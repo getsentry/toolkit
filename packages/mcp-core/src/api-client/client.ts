@@ -100,6 +100,11 @@ import {
   normalizeEventsDataset,
 } from "../utils/events-datasets";
 import {
+  appendTimeSeriesParams,
+  timeSeriesCharts,
+  type TimeSeriesConfig,
+} from "../utils/time-series";
+import {
   type DashboardUrlOptions,
   getAIConversationsUrl as getAIConversationsUrlUtil,
   getAIConversationUrl as getAIConversationUrlUtil,
@@ -299,6 +304,7 @@ type ExplorerAggregateParams = {
   fields?: string[] | undefined;
   aggregateFunctions?: string[] | undefined;
   groupByFields?: string[] | undefined;
+  timeSeries?: TimeSeriesConfig | undefined;
 };
 
 type ExplorerUrlParams = ExplorerAggregateParams & {
@@ -1145,6 +1151,7 @@ export class SentryApiService {
 
   private isAggregateExplorerQuery(params: ExplorerAggregateParams): boolean {
     return Boolean(
+      params.timeSeries ||
       params.aggregateFunctions?.length ||
       params.fields?.some(isAggregateFieldOrEquation),
     );
@@ -1162,6 +1169,12 @@ export class SentryApiService {
     urlParams: URLSearchParams,
     params: ExplorerAggregateParams,
   ): void {
+    if (params.timeSeries) {
+      for (const chart of timeSeriesCharts(params.timeSeries)) {
+        urlParams.append("aggregateField", JSON.stringify(chart));
+      }
+      return;
+    }
     const { fields, aggregateFunctions, groupByFields } = params;
 
     if (aggregateFunctions?.length || groupByFields?.length) {
@@ -1203,8 +1216,12 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      timeSeries?: TimeSeriesConfig | undefined;
     },
   ): void {
+    if (params.timeSeries?.interval) {
+      urlParams.set("interval", params.timeSeries.interval);
+    }
     if (params.start && params.end) {
       urlParams.set("start", params.start);
       urlParams.set("end", params.end);
@@ -1352,6 +1369,7 @@ export class SentryApiService {
     start?: string,
     end?: string,
     eventData?: Record<string, unknown>[],
+    timeSeries?: TimeSeriesConfig,
   ): string {
     if (dataset === "errors") {
       // Route to legacy Discover API
@@ -1383,6 +1401,7 @@ export class SentryApiService {
           aggregateFunctions,
           groupByFields,
           traceMetrics: this.extractTraceMetricsFromResults(eventData),
+          timeSeries,
         },
         this.protocol,
       );
@@ -1418,6 +1437,7 @@ export class SentryApiService {
       end,
       aggregateFunctions,
       groupByFields,
+      timeSeries,
     };
 
     return dataset === "logs"
@@ -4502,7 +4522,7 @@ export class SentryApiService {
   }
 
   /**
-   * Fetch a timeseries (events-timeseries) for a single yAxis, bucketed over
+   * Fetch a timeseries (events-timeseries) for ordered axes, bucketed over
    * time. Buckets that may still receive data are flagged `incomplete`, and
    * `meta.ingestion` reports the measured ingestion delay when available.
    *
@@ -4516,6 +4536,7 @@ export class SentryApiService {
       query,
       yAxis,
       interval,
+      timeSeries,
       projectId,
       dataset = "errors",
       statsPeriod,
@@ -4525,9 +4546,6 @@ export class SentryApiService {
     }: {
       organizationSlug: string;
       query: string;
-      /** One aggregate, or several to fetch one series each. */
-      yAxis: string | readonly [string, ...string[]];
-      interval?: string | undefined;
       projectId?: string | undefined;
       /** `issuePlatform` holds the events of every non-error issue. */
       dataset?: EventsDataset | "issuePlatform";
@@ -4545,7 +4563,15 @@ export class SentryApiService {
       topEvents?:
         | { groupBy: string; limit: number; rankBy?: string | undefined }
         | undefined;
-    },
+    } & (
+      | {
+          /** One aggregate, or several to fetch one series each. */
+          yAxis: string | readonly [string, ...string[]];
+          interval?: string | undefined;
+          timeSeries?: never;
+        }
+      | { timeSeries: TimeSeriesConfig; yAxis?: never; interval?: never }
+    ),
     opts?: RequestOptions,
   ) {
     const queryParams = new URLSearchParams();
@@ -4554,21 +4580,23 @@ export class SentryApiService {
       dataset === "issuePlatform" ? dataset : normalizeEventsDataset(dataset),
     );
     queryParams.set("query", query);
-    const yAxes: readonly [string, ...string[]] =
-      typeof yAxis === "string" ? [yAxis] : yAxis;
-    for (const axis of yAxes) queryParams.append("yAxis", axis);
+    const config: TimeSeriesConfig = timeSeries ?? {
+      axes: (typeof yAxis === "string" ? [yAxis] : yAxis).map((axis) => ({
+        yAxis: axis,
+      })),
+      interval,
+    };
+    // Omit interval to let Sentry pick a sensible bucket size for the range.
+    appendTimeSeriesParams(queryParams, config);
     if (topEvents) {
-      const rankBy = topEvents.rankBy ?? yAxes[0];
+      const yAxes = config.axes.map((axis) => axis.yAxis);
+      const rankBy = topEvents.rankBy ?? yAxes[0]!;
       if (!yAxes.includes(rankBy)) queryParams.append("yAxis", rankBy);
       queryParams.set("topEvents", String(topEvents.limit));
       queryParams.append("groupBy", topEvents.groupBy);
       queryParams.append("groupBy", rankBy);
       queryParams.set("sort", `-${rankBy}`);
       queryParams.set("excludeOther", "1");
-    }
-    // Omit interval to let Sentry pick a sensible bucket size for the range.
-    if (interval) {
-      queryParams.set("interval", interval);
     }
     applyTimeParams(queryParams, statsPeriod, start, end);
     if (projectId) {

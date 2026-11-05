@@ -2690,13 +2690,21 @@ export const EventsTimeSeriesValueSchema = z
     value: z.union([z.number(), z.string()]).nullish(),
     incomplete: z.boolean(),
     incompleteReason: z.string().optional(),
+    comparisonValue: z.union([z.number(), z.string()]).nullish(),
+    filled: z.boolean().optional(),
+    smoothed: z.boolean().optional(),
+    comparisonFilled: z.boolean().optional(),
+    comparisonSmoothed: z.boolean().optional(),
+    sampleCount: z.number().nullish(),
+    sampleRate: z.number().nullish(),
+    confidence: z.enum(["low", "high"]).nullish(),
   })
   .passthrough();
 
 /**
  * Response from the events-timeseries endpoint. `timeSeries` holds one series
- * per yAxis, or with `topEvents` one per group and yAxis, each naming its
- * group in `groupBy` and its aggregate in `yAxis`.
+ * per yAxis in request axis order, or with `topEvents` one per group and
+ * yAxis, each naming its group in `groupBy` and its aggregate in `yAxis`.
  */
 export const EventsTimeSeriesResponseSchema = z
   .object({
@@ -2724,6 +2732,7 @@ export const EventsTimeSeriesResponseSchema = z
               interval: z.number(),
               valueType: z.string().optional(),
               valueUnit: z.string().nullish(),
+              dataScanned: z.enum(["partial", "full"]).optional(),
             })
             .passthrough(),
         })
