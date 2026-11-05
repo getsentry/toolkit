@@ -1,15 +1,15 @@
 import { defineTool } from "../../internal/tool-helpers/define";
 import type { ServerContext } from "../../types";
 import {
-  buildDatasetSearchInputSchema,
+  buildTimeSeriesSearchInputSchema,
   runSearchEvents,
   searchToolBase,
 } from "../support/search-events/search";
-import { buildSearchEventsOutputSchema } from "../support/search-events/structured";
+import { buildTimeSeriesSearchOutputSchema } from "../support/search-events/structured";
 
-export const searchLogsOutputSchema = buildSearchEventsOutputSchema("logs");
+export const searchLogsOutputSchema = buildTimeSeriesSearchOutputSchema("logs");
 
-const datasetSearchInputSchema = buildDatasetSearchInputSchema();
+const timeSeriesSearchInputSchema = buildTimeSeriesSearchInputSchema();
 
 export default defineTool({
   ...searchToolBase("search_logs"),
@@ -18,8 +18,8 @@ export default defineTool({
   description:
     "Search Sentry logs: application log lines at any severity, including trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors; for requests whose trace has a matching log, use search_traces.",
   inputSchema: {
-    ...datasetSearchInputSchema,
-    query: datasetSearchInputSchema.query.describe(
+    ...timeSeriesSearchInputSchema,
+    query: timeSeriesSearchInputSchema.query.describe(
       "What to find, in natural language or Sentry search syntax. Put environment and release filters here. Regex filters are unquoted RE2: `message://timeout \\d+ms//`.",
     ),
   },

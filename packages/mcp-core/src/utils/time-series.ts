@@ -160,7 +160,11 @@ export function getTimeSeriesExploreInterval(
 export function normalizeTimeSeriesConfig(
   value:
     | TimeSeriesConfig
-    | { yAxis: string; transformations?: string[]; interval?: string | null },
+    | {
+        yAxis: string;
+        transformations?: string[] | undefined;
+        interval?: string | null | undefined;
+      },
 ): TimeSeriesConfig {
   if ("axes" in value) {
     return value;

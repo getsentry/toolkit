@@ -114,7 +114,7 @@ export function buildTimeSeriesResult(params: {
   inputQuery: string;
   timeRange: { statsPeriod?: string; start?: string; end?: string };
   url: string;
-  explanation?: string;
+  explanation?: string | undefined;
   notes?: string[];
 }) {
   const { series, configuration } = params;
