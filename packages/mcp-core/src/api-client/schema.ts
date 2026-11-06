@@ -2695,9 +2695,6 @@ export const EventsTimeSeriesValueSchema = z
     smoothed: z.boolean().optional(),
     comparisonFilled: z.boolean().optional(),
     comparisonSmoothed: z.boolean().optional(),
-    sampleCount: z.number().nullish(),
-    sampleRate: z.number().nullish(),
-    confidence: z.enum(["low", "high"]).nullish(),
   })
   .passthrough();
 
@@ -2732,7 +2729,6 @@ export const EventsTimeSeriesResponseSchema = z
               interval: z.number(),
               valueType: z.string().optional(),
               valueUnit: z.string().nullish(),
-              dataScanned: z.enum(["partial", "full"]).optional(),
             })
             .passthrough(),
         })
