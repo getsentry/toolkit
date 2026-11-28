@@ -1,8 +1,11 @@
 import { z } from "zod";
 import type { TraceItemAttribute } from "../../../api-client";
 import { callEmbeddedAgent } from "../../../internal/agents/callEmbeddedAgent";
-import type { SearchAttributesDataset } from "./search";
-import { keyHintsSystemPrompt, shortlistSystemPrompt } from "./config";
+import {
+  keyHintsSystemPrompt,
+  type SearchAttributesDataset,
+  shortlistSystemPrompt,
+} from "./config";
 import { flatten } from "./format";
 
 const MAX_KEY_HINTS = 5;
@@ -23,15 +26,18 @@ type KeyHintsAgentOutput = z.output<typeof keyHintsAgentOutputSchema>;
 export async function generateKeyHintsAgent({
   query,
   dataset,
+  abortSignal,
 }: {
   query: string;
   dataset: SearchAttributesDataset;
+  abortSignal?: AbortSignal | undefined;
 }): Promise<string[]> {
   const { result } = await callEmbeddedAgent<KeyHintsAgentOutput>({
     system: keyHintsSystemPrompt,
     prompt: `Dataset: ${dataset}\nQuestion: ${query}`,
     tools: {},
     schema: keyHintsAgentOutputSchema,
+    abortSignal,
   });
   return cleanKeyHints(result.hints);
 }
@@ -83,6 +89,7 @@ export interface ShortlistAttributesAgentOptions {
   dataset: SearchAttributesDataset;
   attributes: TraceItemAttribute[];
   limit: number;
+  abortSignal?: AbortSignal | undefined;
 }
 
 /**
@@ -97,6 +104,7 @@ export async function shortlistAttributesAgent(
     prompt: buildShortlistPrompt(options),
     tools: {},
     schema: shortlistAttributesAgentOutputSchema,
+    abortSignal: options.abortSignal,
   });
   return toAttributeMatches(result, options.attributes, options.limit);
 }
@@ -151,14 +159,14 @@ export function toAttributeMatches(
   attributes: TraceItemAttribute[],
   limit: number,
 ): AttributeMatches {
-  const byKey = new Map(
+  const attributesByKey = new Map(
     attributes.map((attribute) => [attribute.key, attribute]),
   );
-  const best = result.best ? byKey.get(result.best) : undefined;
+  const best = result.best ? attributesByKey.get(result.best) : undefined;
   const seen = new Set(best ? [best.key] : []);
   const candidates: TraceItemAttribute[] = [];
   for (const key of result.candidates) {
-    const attribute = byKey.get(key);
+    const attribute = attributesByKey.get(key);
     if (!attribute || seen.has(key)) continue;
     seen.add(key);
     candidates.push(attribute);
