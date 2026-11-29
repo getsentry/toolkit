@@ -27,7 +27,7 @@
  *   ({@link ORG_READS}).
  */
 
-import type { ScopeRule } from "./target-scope-rules.js";
+import type { ScopeLookup, ScopeRule } from "./target-scope-rules.js";
 import { sentry } from "./app-identity.js";
 import { getEnv, SCOPE_ORG_ENV_VAR, SCOPE_PROJECT_ENV_VAR } from "./env.js";
 import { ResolutionError } from "./errors.js";
@@ -276,25 +276,28 @@ async function readJson(response: Response): Promise<unknown> {
  */
 async function lookUpFirst(
   context: RequestContext,
-  { path, query }: { path: string; query?: string },
+  { path, query, widerQuery }: ScopeLookup,
 ): Promise<Response | undefined> {
-  if (foundInScope.has(lookupKey(context, path))) {
+  const key = lookupKey(context, path);
+  if (foundInScope.has(key)) {
     return;
   }
-  const response = await context.send(
-    `${context.url.origin}/api/0/${path}${query ? `?${query}` : ""}`,
-  );
-  if (!response.ok) {
-    return response;
-  }
-  if (!foundInScope.has(lookupKey(context, path))) {
-    // The lookup named no project (an empty trace): nothing to read.
-    throw outsideScope(
-      `${context.method} ${context.url.pathname}`,
-      context.scope,
+  for (const attempt of widerQuery ? [query, widerQuery] : [query]) {
+    const response = await context.send(
+      `${context.url.origin}/api/0/${path}${attempt ? `?${attempt}` : ""}`,
     );
+    if (!response.ok) {
+      return response;
+    }
+    if (foundInScope.has(key)) {
+      return;
+    }
   }
-  return;
+  // The lookup named no project (an empty trace): nothing to read.
+  throw outsideScope(
+    `${context.method} ${context.url.pathname}`,
+    context.scope,
+  );
 }
 
 /** Remember that `path` is in scope, so later requests skip the lookup. */
@@ -430,13 +433,15 @@ export async function scopeRequest(
  * Wrap a fetch that sends requests outside the authenticated transport
  * (a share link's) so the invocation's scope applies to it too. The
  * scope's lookups go out with the request's headers, so an authenticated
- * download's lookups carry its token.
+ * download's lookups carry its token. A fetch without the token passes
+ * `lookup`, which sends them instead.
  */
 export function withTargetScope(
   fetchFn: (
     input: Request | string | URL,
     init?: RequestInit,
   ) => Promise<Response>,
+  lookup?: Send,
 ): (input: Request | string | URL, init?: RequestInit) => Promise<Response> {
   const scoped = async (
     input: Request | string | URL,
@@ -444,8 +449,10 @@ export function withTargetScope(
   ): Promise<Response> => {
     const headers =
       init?.headers ?? (input instanceof Request ? input.headers : undefined);
-    const request = await scopeRequest(input, init, (lookup) =>
-      scoped(lookup, headers ? { headers } : undefined),
+    const request = await scopeRequest(
+      input,
+      init,
+      lookup ?? ((path) => scoped(path, headers ? { headers } : undefined)),
     );
     if (request.response) {
       return request.response;
