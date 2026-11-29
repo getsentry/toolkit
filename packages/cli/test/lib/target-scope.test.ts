@@ -370,6 +370,26 @@ describe("a project scope", () => {
     expect(sent).toEqual([]);
   });
 
+  test("sends to an API served under a path", async () => {
+    const sent: string[] = [];
+    const fetchScoped = withTargetScope(async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      sent.push(url.pathname + url.search);
+      return Response.json(url.pathname.endsWith("/web/") ? WEB : []);
+    });
+    await withEnv(
+      { [SCOPE_ORG_ENV_VAR]: "acme", [SCOPE_PROJECT_ENV_VAR]: "web" },
+      () =>
+        fetchScoped(
+          "https://sentry.example.com/sentry/api/0/organizations/acme/issues/",
+        ),
+    );
+    expect(sent).toEqual([
+      "/sentry/api/0/projects/acme/web/",
+      "/sentry/api/0/organizations/acme/issues/?project=1",
+    ]);
+  });
+
   test("refuses a URL outside the API", async () => {
     const fetchScoped = withTargetScope(async () => Response.json({}));
     await withEnv(
