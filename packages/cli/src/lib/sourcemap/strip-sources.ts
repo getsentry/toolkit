@@ -1,9 +1,10 @@
 /**
  * Strip path prefixes from the `sources` of a sourcemap, the way sentry-cli's
  * `sourcemaps upload --strip-prefix` / `--strip-common-prefix` did
- * (rust-sourcemap's `RewriteOptions::strip_prefixes`), with two departures:
- * backslashes in `sources` become `/` first, and the common prefix stops at
- * each source's directory.
+ * (rust-sourcemap's `RewriteOptions::strip_prefixes`), with three
+ * departures: backslashes in `sources` become `/` first, `sourceRoot` is not
+ * prepended to Windows drive paths, and the common prefix stops at each
+ * source's directory.
  */
 
 import { logger } from "../logger.js";
@@ -63,11 +64,12 @@ function stripPrefix(source: string, prefix: string): string {
 
 /**
  * Prepend a `sourceRoot` to a source, unless the source is already absolute
- * (`/…`) or a URL, as v2 did before stripping.
+ * or a URL, as sentry-cli did before stripping. Unlike sentry-cli, Windows
+ * drive paths (`C:/…`) count as absolute too.
  */
 function applySourceRoot(root: string, source: string): string {
   if (
-    source.startsWith("/") ||
+    isAbsolutePath(source) ||
     source.startsWith("http:") ||
     source.startsWith("https:")
   ) {

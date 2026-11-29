@@ -582,6 +582,8 @@ Two behavioral differences to be aware of:
   - they also work with `--no-rewrite`, which v3 rejected;
   - backslashes in `sources` become `/` before stripping, so
     `C:\work\app\a.ts` can be stripped;
+  - a map's `sourceRoot` is not prepended to Windows drive paths such as
+    `C:/work/a.ts`, which v3 treated as relative;
   - `--strip-common-prefix` stops at each source's directory, so a map with a
     single absolute source is stripped to its file name, where v3 left it
     unchanged.

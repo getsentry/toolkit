@@ -60,6 +60,24 @@ describe("stripSourcemapSources with a prefix", () => {
     expect(out).not.toHaveProperty("sourceRoot");
   });
 
+  test("does not prepend sourceRoot to Windows drive paths", () => {
+    const map = {
+      version: 3,
+      sourceRoot: "/root",
+      sources: ["C:\\work\\a.ts", "C:/work/lib/b.ts", "src/c.ts"],
+    };
+    expect(strip(map, { prefix: "C:/work" })?.sources).toEqual([
+      "a.ts",
+      "lib/b.ts",
+      "/root/src/c.ts",
+    ]);
+    const common = { ...map, sources: ["C:/work/a.ts", "C:/work/lib/b.ts"] };
+    expect(strip(common, { common: true })?.sources).toEqual([
+      "a.ts",
+      "lib/b.ts",
+    ]);
+  });
+
   test("strips sources in every index map section", () => {
     const map = {
       version: 3,
