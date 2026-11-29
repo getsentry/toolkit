@@ -49,6 +49,11 @@ const BODIES: Record<string, unknown> = {
   "organizations/acme/detectors/8/": { projectId: "2" },
   "organizations/acme/releases/1.0/": { projects: [API, WEB] },
   "organizations/acme/releases/2.0/": { projects: [API] },
+  // Workflow 5 is connected to `web`; workflow 6 only to `api`.
+  "organizations/acme/workflows/5/": { id: "5" },
+  "organizations/acme/workflows/6/": { id: "6" },
+  "organizations/acme/workflows/?id=5&project=1": [{ id: "5" }],
+  "organizations/acme/workflows/?id=6&project=1": [],
 };
 
 type Sent = { method: string; path: string };
@@ -221,6 +226,11 @@ describe("a project scope", () => {
       "organizations/acme/detectors/7/",
       "organizations/acme/detectors/7/",
     ],
+    [
+      "GET",
+      "organizations/acme/workflows/5/",
+      "organizations/acme/workflows/?id=5&project=1",
+    ],
   ])("looks up what %s %s names first", async (method, path, lookup) => {
     const sent = await send(WEB_SCOPE, method, path);
     expect(sent.map((request) => request.path)).toEqual([lookup, path]);
@@ -237,6 +247,17 @@ describe("a project scope", () => {
       "organizations/acme/trace/old/?statsPeriod=90d",
       "organizations/acme/trace-meta/old/",
     ]);
+  });
+
+  test("looks up a workflow once", async () => {
+    const path = "organizations/acme/workflows/5/";
+    const first = await send(WEB_SCOPE, "GET", path);
+    const second = await send(WEB_SCOPE, "GET", path);
+    expect(first.map((request) => request.path)).toEqual([
+      "organizations/acme/workflows/?id=5&project=1",
+      path,
+    ]);
+    expect(second.map((request) => request.path)).toEqual([path]);
   });
 
   test("looks up an issue once", async () => {
@@ -267,6 +288,7 @@ describe("a project scope", () => {
     ["GET", "organizations/acme/detectors/8/", "another project's alert"],
     ["DELETE", "organizations/acme/detectors/8/", "a change to it"],
     ["GET", "organizations/acme/releases/2.0/", "a release without it"],
+    ["GET", "organizations/acme/workflows/6/", "another project's workflow"],
     ["GET", "organizations/other/dsn-lookup/", "another org's DSN lookup"],
     // Paths no rule covers.
     ["GET", "issues/200/", "an issue outside an organization path"],

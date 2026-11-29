@@ -52,9 +52,15 @@ type LookUpFirst = {
 
 /**
  * A lookup to send, with its query; `widerQuery` is tried when the first
- * names no project (an empty trace).
+ * names no project (an empty trace). A lookup of a project-filtered list
+ * sets `listed`, the ID its response must include.
  */
-export type ScopeLookup = { path: string; query?: string; widerQuery?: string };
+export type ScopeLookup = {
+  path: string;
+  query?: string;
+  widerQuery?: string;
+  listed?: string;
+};
 
 export type ScopeRule = {
   pattern: string;
@@ -211,6 +217,11 @@ function catalogRules(
 
 const CATALOG = catalogRules(operations);
 
+/** Sentry declares it `org-metadata`, but {@link OVERRIDES} check it. */
+const WORKFLOW_DETAIL = patternOf(
+  "/organizations/{organization_id_or_slug}/workflows/{workflow_id}/",
+);
+
 /**
  * Read-only organization metadata a project scope may read: what Sentry
  * declares `org-metadata`, and the reads its schema doesn't publish.
@@ -218,7 +229,7 @@ const CATALOG = catalogRules(operations);
 export const ORG_READS: readonly SimpleRule[] = [
   // getsentry's subscription details, outside Sentry's schema.
   { pattern: "customers/:org/" },
-  ...CATALOG.orgReads,
+  ...CATALOG.orgReads.filter(({ pattern }) => pattern !== WORKFLOW_DETAIL),
 ];
 
 /**
@@ -285,7 +296,8 @@ function traceLookup(params: Record<string, string>, url: URL): ScopeLookup {
 /**
  * Rules the catalog can't give: endpoints Sentry's schema doesn't publish
  * (short IDs, event IDs, share links, traces), endpoints that don't do what
- * their schema says (`trace-logs` ignores `project`), and release writes.
+ * their schema says (`trace-logs` ignores `project`), release writes, and
+ * a workflow's detail, which names no project.
  */
 const OVERRIDES: readonly ScopeRule[] = [
   {
@@ -342,6 +354,21 @@ const OVERRIDES: readonly ScopeRule[] = [
         url.searchParams
           .getAll("traceId")
           .map((trace) => traceLookup({ ...params, trace }, url)),
+    },
+  },
+  {
+    // A workflow is in scope when the scope project's filtered list has it.
+    pattern: "organizations/:org/workflows/:workflow_id/",
+    subject: ({ workflow_id }) => `Alert ${workflow_id}`,
+    enforce: {
+      kind: "look-up-first",
+      lookups: (params) => [
+        {
+          path: `organizations/${encodeURIComponent(params["org"] ?? "")}/workflows/`,
+          query: `id=${encodeURIComponent(params["workflow_id"] ?? "")}`,
+          listed: params["workflow_id"] ?? "",
+        },
+      ],
     },
   },
   {

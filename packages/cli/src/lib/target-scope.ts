@@ -271,6 +271,14 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+/** Whether a list response includes the item with this ID. */
+function lists(body: unknown, id: string): boolean {
+  return (
+    Array.isArray(body) &&
+    body.some((item) => String(record(item)["id"]) === id)
+  );
+}
+
 /**
  * Look up what a request names before it reads or changes it, unless an
  * earlier lookup found it in scope. The lookup goes through `send`, so its
@@ -280,9 +288,13 @@ async function readJson(response: Response): Promise<unknown> {
  */
 async function lookUpFirst(
   context: RequestContext,
-  { path, query, widerQuery }: ScopeLookup,
+  { path, query, widerQuery, listed }: ScopeLookup,
 ): Promise<Response | undefined> {
-  const key = lookupKey(context, path);
+  // A list lookup proves the listed item, not the list, in scope.
+  const key = lookupKey(
+    context,
+    listed === undefined ? path : `${path}${encodeURIComponent(listed)}/`,
+  );
   if (foundInScope.has(key)) {
     return;
   }
@@ -292,6 +304,9 @@ async function lookUpFirst(
     );
     if (!response.ok) {
       return response;
+    }
+    if (listed !== undefined && lists(await readJson(response), listed)) {
+      foundInScope.add(key);
     }
     if (foundInScope.has(key)) {
       return;
