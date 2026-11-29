@@ -386,15 +386,13 @@ export const uploadCommand = buildCommand({
         kind: "boolean",
         brief:
           "Automatically strip the longest common path prefix from all " +
-          "files, and each sourcemap's common absolute sources prefix",
+          "files, and each sourcemap's common sources directory",
         optional: true,
         default: false,
       },
       "no-rewrite": {
         kind: "boolean",
-        brief:
-          "Upload files as-is without injecting debug IDs or stripping " +
-          "sources paths",
+        brief: "Upload files as-is without injecting debug IDs",
         optional: true,
         default: false,
       },
@@ -568,16 +566,14 @@ export const uploadCommand = buildCommand({
       }),
     );
 
-    // As in sentry-cli v2 and v3, the strip flags also rewrite each map's `sources`,
-    // unless --no-rewrite asks for the files as they are.
-    if (!flags["no-rewrite"]) {
-      if (flags["strip-common-prefix"]) {
-        await stripUploadedSources(artifactFiles, { common: true });
-      } else if (pathPrefixToStrip) {
-        await stripUploadedSources(artifactFiles, {
-          prefix: pathPrefixToStrip,
-        });
-      }
+    // As in sentry-cli, the strip flags also rewrite each map's `sources`.
+    // Only the uploaded copy changes, so this applies with --no-rewrite too.
+    if (flags["strip-common-prefix"]) {
+      await stripUploadedSources(artifactFiles, { common: true });
+    } else if (pathPrefixToStrip) {
+      await stripUploadedSources(artifactFiles, {
+        prefix: pathPrefixToStrip,
+      });
     }
 
     await uploadSourcemaps({

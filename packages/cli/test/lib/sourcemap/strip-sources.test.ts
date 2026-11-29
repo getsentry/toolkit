@@ -1,6 +1,6 @@
 /**
- * Tests for stripping prefixes from sourcemap `sources`, matching sentry-cli
- * v2's `--strip-prefix` / `--strip-common-prefix` (rust-sourcemap's
+ * Tests for stripping prefixes from sourcemap `sources`, based on sentry-cli's
+ * `--strip-prefix` / `--strip-common-prefix` (rust-sourcemap's
  * `strip_prefixes` and `find_common_prefix`).
  */
 
@@ -77,6 +77,14 @@ describe("stripSourcemapSources with a prefix", () => {
     ]);
   });
 
+  test("turns backslashes into / before stripping", () => {
+    const map = { version: 3, sources: ["C:\\work\\app\\a.ts", "b\\c.ts"] };
+    expect(strip(map, { prefix: "C:/work" })?.sources).toEqual([
+      "app/a.ts",
+      "b/c.ts",
+    ]);
+  });
+
   test("returns undefined for text that is not JSON", () => {
     expect(stripSourcemapSources("not json", { prefix: "a" })).toBeUndefined();
   });
@@ -103,6 +111,19 @@ describe("stripSourcemapSources with common: true", () => {
   test("handles Windows drive paths", () => {
     const map = { version: 3, sources: ["C:/work/app/a.ts", "C:/work/b.ts"] };
     expect(strip(map, { common: true })?.sources).toEqual(["app/a.ts", "b.ts"]);
+  });
+
+  test("strips the directory of a single absolute source", () => {
+    const map = { version: 3, sources: ["/home/ci/app/src/a.ts", "rel.ts"] };
+    expect(strip(map, { common: true })?.sources).toEqual(["a.ts", "rel.ts"]);
+  });
+
+  test("handles backslash Windows paths", () => {
+    const map = {
+      version: 3,
+      sources: ["C:\\work\\app\\a.ts", "C:\\work\\app\\lib\\b.ts"],
+    };
+    expect(strip(map, { common: true })?.sources).toEqual(["a.ts", "lib/b.ts"]);
   });
 
   test("ignores relative sources and a bare / prefix", () => {

@@ -578,8 +578,13 @@ Two behavioral differences to be aware of:
   `--strip-common-prefix` strip the `sources` paths inside each uploaded
   sourcemap (the files on disk are left as they are), for example
   `--strip-prefix ..` turns `../src/index.ts` into `src/index.ts`. In v4 they
-  also strip the prefix from the uploaded file paths. With `--no-rewrite`,
-  `sources` are uploaded unchanged.
+  also strip the prefix from the uploaded file paths, and a few details differ:
+  - they also work with `--no-rewrite`, which v3 rejected;
+  - backslashes in `sources` become `/` before stripping, so
+    `C:\work\app\a.ts` can be stripped;
+  - `--strip-common-prefix` stops at each source's directory, so a map with a
+    single absolute source is stripped to its file name, where v3 left it
+    unchanged.
 - **`--wait` is on by default in CI:** when a CI environment variable such as
   `CI` or `GITHUB_ACTIONS` is set, `sourcemap upload` waits up to five minutes
   for Sentry to process the upload and exits with an error if processing

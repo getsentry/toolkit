@@ -1,7 +1,9 @@
 /**
- * Strip path prefixes from the `sources` of a sourcemap, the way sentry-cli
- * v2's `sourcemaps upload --strip-prefix` / `--strip-common-prefix` did
- * (rust-sourcemap's `RewriteOptions::strip_prefixes`).
+ * Strip path prefixes from the `sources` of a sourcemap, the way sentry-cli's
+ * `sourcemaps upload --strip-prefix` / `--strip-common-prefix` did
+ * (rust-sourcemap's `RewriteOptions::strip_prefixes`), with two departures:
+ * backslashes in `sources` become `/` first, and the common prefix stops at
+ * each source's directory.
  */
 
 import { logger } from "../logger.js";
@@ -18,39 +20,24 @@ type SourcemapJson = {
   sections?: unknown;
 };
 
-/** Split a path into components that keep their leading separator. */
-function splitPath(path: string): string[] {
-  const parts: string[] = [];
-  let last = 0;
-  for (let i = 0; i < path.length; i += 1) {
-    if (path[i] === "/" || path[i] === "\\") {
-      parts.push(path.slice(last, i));
-      last = i;
-    }
-  }
-  if (last < path.length) {
-    parts.push(path.slice(last));
-  }
-  return parts;
-}
-
 /** Whether `path` is a POSIX or Windows drive absolute path. */
 function isAbsolutePath(path: string): boolean {
-  return path.startsWith("/") || /^[a-zA-Z]:[/\\]./.test(path);
+  return path.startsWith("/") || /^[a-zA-Z]:\/./.test(path);
 }
 
 /**
- * The longest common prefix of the absolute paths in `sources`, compared by
- * path component, as rust-sourcemap's `find_common_prefix` computes it.
- * Returns `undefined` when there is none (or it is only `/`). Relative
- * sources do not take part.
+ * The longest common directory of the absolute paths in `sources`, compared
+ * by path component. Returns `undefined` when there is none (or it is only
+ * `/`). Relative sources do not take part.
  *
- * With only one absolute source the prefix is that whole path, file name
- * included, so the strip (which needs the prefix plus `/`) leaves it alone.
- * sentry-cli behaves the same way.
+ * Unlike rust-sourcemap's `find_common_prefix`, which sentry-cli used, each
+ * path's file name is dropped first, so a map with one absolute source has
+ * its directory stripped instead of being left alone.
  */
 function findCommonSourcesPrefix(sources: string[]): string | undefined {
-  const split = sources.filter(isAbsolutePath).map(splitPath);
+  const split = sources
+    .filter(isAbsolutePath)
+    .map((source) => source.split("/").slice(0, -1));
   if (split.length === 0) {
     return;
   }
@@ -64,7 +51,7 @@ function findCommonSourcesPrefix(sources: string[]): string | undefined {
     }
     matched = n;
   }
-  const prefix = shortest.slice(0, matched).join("");
+  const prefix = shortest.slice(0, matched).join("/");
   return prefix && prefix !== "/" ? prefix : undefined;
 }
 
@@ -108,6 +95,21 @@ function regularMaps(map: SourcemapJson): SourcemapJson[] {
 }
 
 /**
+ * Turn backslashes in a map's `sources` into `/`, as inject does when it
+ * rewrites a map. Returns true when the map changed.
+ */
+function normalizeSeparators(map: SourcemapJson): boolean {
+  const sources = map.sources;
+  if (!Array.isArray(sources)) {
+    return false;
+  }
+  map.sources = sources.map((s: unknown) =>
+    typeof s === "string" ? s.replaceAll("\\", "/") : s,
+  );
+  return (map.sources as unknown[]).some((s, i) => s !== sources[i]);
+}
+
+/**
  * Fold a map's `sourceRoot` into its `sources` and drop `sourceRoot`, so the
  * strip applies to the full source paths. Returns true when the map changed.
  */
@@ -126,12 +128,12 @@ function foldSourceRoot(map: SourcemapJson): boolean {
 /**
  * Strip a prefix from the `sources` paths inside a sourcemap.
  *
- * Matches sentry-cli v2: a source that starts with the prefix plus `/` loses
- * it, others stay as they are. A non-empty `sourceRoot` is folded into
- * `sources` first. With `common`, the prefix is the common prefix of the
- * map's absolute sources (see {@link findCommonSourcesPrefix}); for an index
- * map, of all its sections' sources. When only one absolute source takes
- * part, nothing is stripped.
+ * As in sentry-cli, a source that starts with the prefix plus `/` loses it,
+ * others stay as they are, and a non-empty `sourceRoot` is folded into
+ * `sources` first. Backslashes in `sources` become `/` before that. With
+ * `common`, the prefix is the common directory of the map's absolute sources
+ * (see {@link findCommonSourcesPrefix}); for an index map, of all its
+ * sections' sources.
  *
  * @param json - Sourcemap JSON text
  * @param strip - The prefix to strip, or `{ common: true }`
@@ -155,13 +157,13 @@ export function stripSourcemapSources(
   const map = parsed as SourcemapJson;
   const maps = regularMaps(map);
   let prefix: string | undefined;
-  let changed = false;
+  let changed = maps.map(normalizeSeparators).some(Boolean);
   if ("prefix" in strip) {
     prefix = strip.prefix;
   } else if (Array.isArray(map.sections)) {
     // v2 flattened index maps first, so the common prefix spans every
     // section and is computed after each section's sourceRoot is applied.
-    changed = maps.map(foldSourceRoot).some(Boolean);
+    changed = maps.map(foldSourceRoot).some(Boolean) || changed;
     prefix = findCommonSourcesPrefix(maps.flatMap(stringSources));
   } else {
     // For a regular map, v2 computed the common prefix before applying

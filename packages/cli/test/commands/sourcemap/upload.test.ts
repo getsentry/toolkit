@@ -1016,10 +1016,12 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     }
   });
 
-  test("--strip-prefix + --no-rewrite: uploads sources unchanged", async () => {
-    await writeFile(join(dir, "index.js"), "console.log(1)\n");
+  test("--strip-prefix + --no-rewrite: strips sources in the uploaded copy only", async () => {
+    const jsPath = join(dir, "index.js");
+    const mapPath = join(dir, "index.js.map");
+    await writeFile(jsPath, "console.log(1)\n");
     await writeFile(
-      join(dir, "index.js.map"),
+      mapPath,
       JSON.stringify({
         version: 3,
         sources: ["../src/index.ts"],
@@ -1038,7 +1040,12 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
         dir,
       );
       const files = uploadSpy.mock.calls[0]?.[0]?.files;
-      expect(await uploadedSources(files)).toEqual(["../src/index.ts"]);
+      expect(await uploadedSources(files)).toEqual(["src/index.ts"]);
+      // --no-rewrite still leaves both files on disk untouched.
+      expect(await readFile(jsPath, "utf-8")).toBe("console.log(1)\n");
+      expect(JSON.parse(await readFile(mapPath, "utf-8")).sources).toEqual([
+        "../src/index.ts",
+      ]);
     } finally {
       uploadSpy.mockRestore();
     }
