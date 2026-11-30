@@ -1691,7 +1691,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Read the request body from a file",
-        run: "api projects/my-org/my-project/releases/ -X POST --input release.json",
+        run: "api organizations/my-org/releases/ -X POST --input release.json",
       },
       {
         description: "Show the full HTTP request and response",
