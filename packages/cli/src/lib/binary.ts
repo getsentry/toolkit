@@ -149,22 +149,12 @@ export type UpgradeSource = {
   readonly tagPrefix: string;
 };
 
-/** Ordered CLI release sources. The resolver falls through only on HTTP 404. */
-export const UPGRADE_SOURCES = [
-  {
-    githubRepo: "getsentry/toolkit",
-    ghcrRepo: "getsentry/toolkit",
-    tagPrefix: "cli@",
-  },
-  {
-    githubRepo: "getsentry/cli",
-    ghcrRepo: "getsentry/cli",
-    tagPrefix: "",
-  },
-] as const satisfies readonly [UpgradeSource, ...UpgradeSource[]];
-
-/** The first source used by direct helper calls that do not resolve a source. */
-export const PRIMARY_UPGRADE_SOURCE = UPGRADE_SOURCES[0];
+/** The repository pair that hosts CLI releases (tags `cli@<version>`). */
+export const UPGRADE_SOURCE = {
+  githubRepo: "getsentry/toolkit",
+  ghcrRepo: "getsentry/toolkit",
+  tagPrefix: "cli@",
+} as const satisfies UpgradeSource;
 
 /** Valid methods that can be specified via --method flag */
 export const INSTALLATION_METHODS: readonly InstallationMethod[] = [
@@ -200,10 +190,9 @@ export function parseInstallationMethod(value: string): InstallationMethod {
  * (e.g., Alpine Linux, Void Linux musl variant).
  *
  * Uses two heuristics in order of reliability:
- * 1. Check for `/lib/ld-musl-<arch>.so.1` — the musl dynamic linker is always
- *    at this path on musl systems. Fast stat check, no subprocess.
- * 2. Parse `ldd --version` output — musl's ldd writes "musl libc" to stderr,
+ * 1. Parse `ldd --version` output — musl's ldd writes "musl libc" to stderr,
  *    while glibc outputs "GNU C Library" to stdout.
+ * 2. If `ldd` is unavailable, check for `/lib/ld-musl-<arch>.so.1`.
  *
  * The result is cached after first call since libc cannot change at runtime.
  */
@@ -217,28 +206,24 @@ export function isMusl(): boolean {
     return cachedIsMusl;
   }
 
-  // Heuristic 1: Check for musl dynamic linker
-  const muslArch = process.arch === "x64" ? "x86_64" : "aarch64";
-  if (existsSync(`/lib/ld-musl-${muslArch}.so.1`)) {
-    cachedIsMusl = true;
-    return true;
+  // Heuristic 1: ldd --version output (musl ldd writes "musl libc" to stderr
+  // and exits non-zero, so only a spawn error means ldd is unavailable)
+  const result = spawnSync("ldd", ["--version"], {
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  if (!result.error) {
+    cachedIsMusl = `${result.stdout}${result.stderr}`
+      .toLowerCase()
+      .includes("musl");
+    return cachedIsMusl;
   }
 
-  // Heuristic 2: ldd --version output (musl ldd writes "musl libc" to stderr)
-  try {
-    const result = spawnSync("ldd", ["--version"], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    const output =
-      Buffer.from(result.stdout).toString() +
-      Buffer.from(result.stderr).toString();
-    cachedIsMusl = output.toLowerCase().includes("musl");
-    return cachedIsMusl;
-  } catch {
-    // ldd not found or failed — assume glibc (the common case)
-    cachedIsMusl = false;
-    return false;
-  }
+  // Heuristic 2: no ldd — check for the musl dynamic linker. Only a fallback:
+  // glibc systems can have it too when the musl package is installed.
+  const muslArch = process.arch === "x64" ? "x86_64" : "aarch64";
+  cachedIsMusl = existsSync(`/lib/ld-musl-${muslArch}.so.1`);
+  return cachedIsMusl;
 }
 
 /**
@@ -270,7 +255,7 @@ export function getPlatformBinaryName(): string {
  */
 export function getBinaryDownloadUrl(
   version: string,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): string {
   const tag = `${source.tagPrefix}${version}`;
   return `https://github.com/${source.githubRepo}/releases/download/${tag}/${getPlatformBinaryName()}`;
@@ -278,7 +263,7 @@ export function getBinaryDownloadUrl(
 
 /** Build the GitHub API base URL for a release source. */
 export function getGitHubReleasesUrl(
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): string {
   return `https://api.github.com/repos/${source.githubRepo}/releases`;
 }
@@ -286,7 +271,7 @@ export function getGitHubReleasesUrl(
 /** Build the GitHub API URL for one source-specific release tag. */
 export function getGitHubReleaseByTagUrl(
   version: string,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): string {
   const tag = `${source.tagPrefix}${version}`;
   return `${getGitHubReleasesUrl(source)}/tags/${encodeURIComponent(tag)}`;
@@ -294,103 +279,48 @@ export function getGitHubReleaseByTagUrl(
 
 /** Build the GitHub API URL used to discover a source's latest CLI release. */
 export function getGitHubLatestReleaseUrl(
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): string {
-  return source.tagPrefix
-    ? `${getGitHubReleasesUrl(source)}?per_page=100`
-    : `${getGitHubReleasesUrl(source)}/latest`;
+  return `${getGitHubReleasesUrl(source)}?per_page=100`;
 }
 
-/** Build the GitHub API URL used to verify that a source repository exists. */
-export function getGitHubRepositoryUrl(
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
-): string {
-  return `https://api.github.com/repos/${source.githubRepo}`;
-}
-
-/** GitHub API base URL for the primary release source. */
+/** GitHub API base URL for CLI releases. */
 export const GITHUB_RELEASES_URL = getGitHubReleasesUrl();
 
-/** Result of selecting one source for an upgrade operation. */
-export type ResolvedUpgradeSource = {
-  /** The selected release source. */
-  readonly source: UpgradeSource;
-  /** The successful response from the source probe. */
-  readonly response: Response;
-};
-
-/** All configured upgrade sources returned an HTTP 404 response. */
-export class UpgradeSourceNotFoundError extends UpgradeError {
+/** A CLI release lookup returned HTTP 404. */
+export class UpgradeReleaseNotFoundError extends UpgradeError {
   constructor() {
-    super(
-      "network_error",
-      "No CLI upgrade source was found: every source returned HTTP 404",
-    );
-    this.name = "UpgradeSourceNotFoundError";
-  }
-}
-
-/** Configuration for selecting the first available upgrade source. */
-export type ResolveUpgradeSourceOptions = {
-  /** Build the source-specific URL whose response proves source availability. */
-  readonly getProbeUrl: (source: UpgradeSource) => string;
-  /** Fetch implementation used for the probe. Defaults to the CLI CA-aware fetch. */
-  readonly fetch?: typeof fetch;
-  /** Optional cancellation signal shared by every source probe. */
-  readonly signal?: AbortSignal;
-  /** Ordered sources to probe. Defaults to all configured upgrade sources. */
-  readonly sources?: readonly UpgradeSource[];
-};
-
-async function fetchUpgradeProbe(
-  source: UpgradeSource,
-  options: ResolveUpgradeSourceOptions,
-): Promise<Response> {
-  try {
-    return await (options.fetch ?? customFetch)(options.getProbeUrl(source), {
-      headers: getGitHubHeaders(),
-      signal: options.signal,
-    });
-  } catch (error) {
-    if (options.signal?.aborted) {
-      throw options.signal.reason;
-    }
-    if (error instanceof Error && error.name === "AbortError") {
-      throw error;
-    }
-    if (error instanceof Error && isTlsCertError(error)) {
-      throw new UpgradeTransportError(buildTlsErrorDetail(error));
-    }
-    throw new UpgradeTransportError(
-      `Failed to connect to GitHub: ${stringifyUnknown(error)}`,
-    );
+    super("network_error", "No CLI release was found (HTTP 404)");
+    this.name = "UpgradeReleaseNotFoundError";
   }
 }
 
 /**
- * Select the first available upgrade source.
+ * Request CLI release metadata from GitHub.
  *
- * The caller receives the successful probe response so it never repeats the
- * request. Only HTTP 404 advances to the next source. Every other HTTP or
- * network failure aborts immediately.
+ * Returns the successful response. HTTP 404 throws
+ * {@link UpgradeReleaseNotFoundError}; every other HTTP or network failure
+ * throws an {@link UpgradeError}.
  */
-export async function resolveUpgradeSource(
-  options: ResolveUpgradeSourceOptions,
-): Promise<ResolvedUpgradeSource> {
-  for (const source of options.sources ?? UPGRADE_SOURCES) {
-    const response = await fetchUpgradeProbe(source, options);
-    if (response.ok) {
-      return { source, response };
-    }
-    if (response.status !== 404) {
-      throw new UpgradeError(
-        "network_error",
-        `Failed to fetch from GitHub: HTTP ${response.status}`,
-      );
-    }
+export async function fetchUpgradeRelease(
+  url: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const response = await fetchWithUpgradeError(
+    url,
+    { headers: getGitHubHeaders(), ...(signal && { signal }) },
+    "GitHub",
+  );
+  if (response.status === 404) {
+    throw new UpgradeReleaseNotFoundError();
   }
-
-  throw new UpgradeSourceNotFoundError();
+  if (!response.ok) {
+    throw new UpgradeError(
+      "network_error",
+      `Failed to fetch from GitHub: HTTP ${response.status}`,
+    );
+  }
+  return response;
 }
 
 /**
@@ -477,15 +407,15 @@ export function determineInstallDir(
   homeDir: string,
   env: NodeJS.ProcessEnv,
 ): string {
-  const pathDirs = (env.PATH ?? "").split(delimiter);
+  const pathDirs = (env["PATH"] ?? "").split(delimiter);
 
   // 1. Explicit override via environment variable
-  if (env.SENTRY_INSTALL_DIR) {
-    return env.SENTRY_INSTALL_DIR;
+  if (env["SENTRY_INSTALL_DIR"]) {
+    return env["SENTRY_INSTALL_DIR"];
   }
 
   // 2. XDG_BIN_HOME override — honored only when absolute, per the XDG spec
-  const xdgBinHome = env.XDG_BIN_HOME;
+  const xdgBinHome = env["XDG_BIN_HOME"];
   if (xdgBinHome && isAbsolute(xdgBinHome)) {
     return xdgBinHome;
   }

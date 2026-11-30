@@ -1,6 +1,6 @@
 import { mswServer } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 import { getStructuredContent } from "../../test-utils/structured-content";
 import { prepareToolParams } from "../catalog-runtime/availability";
 import getAlertRule, { getAlertRuleOutputSchema } from "./get-alert-rule.js";
@@ -273,7 +273,7 @@ describe("get_alert_rule", () => {
           return HttpResponse.json({ detectorId: "789" });
         }),
         http.get(`${organizationApi}/detectors/:id/`, ({ params }) => {
-          reads.push(`detector:${String(params.id)}`);
+          reads.push(`detector:${String(params["id"])}`);
           return HttpResponse.json(detector);
         }),
       );
@@ -362,7 +362,7 @@ describe("get_alert_rule", () => {
   });
 
   it("fetches issue alert details after resolving an exact name", async () => {
-    let listRequestUrl: string | null = null;
+    let listRequestUrl: string | undefined;
     mswServer.use(
       http.get(`${organizationApi}/workflows/`, ({ request }) => {
         listRequestUrl = request.url;
@@ -381,7 +381,7 @@ describe("get_alert_rule", () => {
       ruleIdOrName: "Notify backend team",
     });
 
-    expect(listRequestUrl).not.toBeNull();
+    expect(listRequestUrl).toBeDefined();
     const listParams = new URL(listRequestUrl ?? "").searchParams;
     expect(listParams.get("query")).toBe('name:"*Notify backend team*"');
     expect(listParams.get("projectSlug")).toBe("cloudflare-mcp");
@@ -391,7 +391,7 @@ describe("get_alert_rule", () => {
   });
 
   it("quotes issue alert name lookups for workflow query syntax", async () => {
-    let listRequestUrl: string | null = null;
+    let listRequestUrl: string | undefined;
     mswServer.use(
       http.get(`${organizationApi}/workflows/`, ({ request }) => {
         listRequestUrl = request.url;
@@ -406,7 +406,7 @@ describe("get_alert_rule", () => {
       ruleIdOrName: "Critical: backend",
     });
 
-    expect(listRequestUrl).not.toBeNull();
+    expect(listRequestUrl).toBeDefined();
     expect(new URL(listRequestUrl ?? "").searchParams.get("query")).toBe(
       'name:"*Critical: backend*"',
     );
@@ -527,8 +527,10 @@ describe("get_alert_rule", () => {
       ...issueAlertRule.triggers.conditions[0],
       id: `condition-${i}`,
     }));
+    const [actionFilter] = issueAlertRule.actionFilters;
+    assert(actionFilter, "Fixture has no action filter");
     const actions = Array.from({ length: 6 }, (_, i) => ({
-      ...issueAlertRule.actionFilters[0].actions[0],
+      ...actionFilter.actions[0],
       id: `action-${i}`,
     }));
     const groups = Array.from({ length: 6 }, (_, i) => ({

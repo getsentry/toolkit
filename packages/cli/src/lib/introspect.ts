@@ -10,7 +10,7 @@
  * for introspection and documentation generation.
  */
 
-import generatedCommandApi from "../generated/command-api.json";
+import generatedCommandApi from "../generated/command-api.json" with { type: "json" };
 import { type CommandExample, exampleSteps } from "./command-example.js";
 import {
   CHOICE_TARGET,
@@ -108,6 +108,8 @@ export type FlagDef = {
   variadic?: boolean;
   placeholder?: string;
   hidden?: boolean;
+  /** Takes a value only as `--flag=value` (our Stricli patch); bare, it consumes nothing. */
+  inlineOnly?: boolean;
   /** Stricli parser; completion-aware parsers carry a {@link CompletionTarget}. */
   parse?: unknown;
   /** Accepted values of an `enum` flag. */
@@ -122,7 +124,7 @@ export type FlagDef = {
 export type CommandInfo = {
   path: string;
   brief: string;
-  fullDescription?: string;
+  fullDescription?: string | undefined;
   flags: FlagInfo[];
   positional: string;
   /** Structured positional parameter metadata for documentation generation */
@@ -130,7 +132,7 @@ export type CommandInfo = {
   aliases: Record<string, string>;
   examples: string[];
   /** JSON output field metadata extracted from `OutputConfig.schema` */
-  jsonFields?: SchemaFieldInfo[];
+  jsonFields?: SchemaFieldInfo[] | undefined;
   /** Present (and `true`) when the command is destructive or irreversible */
   destructive?: true;
 };
@@ -144,6 +146,8 @@ export type FlagInfo = {
   optional: boolean;
   variadic: boolean;
   hidden: boolean;
+  /** Value attaches only as `--flag=value`. */
+  inlineOnly?: boolean;
 };
 
 /** Extracted metadata for a route group or standalone command */
@@ -228,12 +232,8 @@ export function getPositionalString(params?: PositionalParams): string {
       .join(" ");
   }
 
-  if (params.kind === "array") {
-    const placeholder = params.parameter.placeholder ?? "args";
-    return `<${placeholder}...>`;
-  }
-
-  return "";
+  const placeholder = params.parameter.placeholder ?? "args";
+  return `<${placeholder}...>`;
 }
 
 /**
@@ -262,18 +262,14 @@ export function extractPositionals(
     }));
   }
 
-  if (params.kind === "array") {
-    return [
-      {
-        placeholder: params.parameter.placeholder ?? "args",
-        brief: params.parameter.brief ?? "",
-        optional: false,
-        variadic: true,
-      },
-    ];
-  }
-
-  return [];
+  return [
+    {
+      placeholder: params.parameter.placeholder ?? "args",
+      brief: params.parameter.brief ?? "",
+      optional: false,
+      variadic: true,
+    },
+  ];
 }
 
 /**
@@ -297,6 +293,7 @@ export function extractFlags(
     optional: def.optional ?? def.kind === "boolean",
     variadic: def.variadic ?? false,
     hidden: def.hidden ?? false,
+    ...(def.inlineOnly ? { inlineOnly: true } : {}),
   }));
 }
 
@@ -457,7 +454,7 @@ export type CommandCompletions = Record<string, CommandCompletion>;
 function argumentCompletion(
   parse: unknown,
   enumValues?: readonly string[],
-): { kind: CompletionTarget | null; values?: readonly string[] } {
+): { kind: CompletionTarget | null; values?: readonly string[] | undefined } {
   return enumValues
     ? { kind: CHOICE_TARGET, values: enumValues }
     : {
@@ -492,7 +489,9 @@ function getCommandCompletion(command: Command): CommandCompletion {
   const flagKinds: Record<string, CompletionTarget | null> = {};
   const datasets: Record<string, DatasetCompletion> = {};
   for (const [name, def] of Object.entries(flags)) {
-    if (def.kind !== "boolean") {
+    // An inline-only flag never takes the next word, so completion treats it
+    // like a boolean.
+    if (def.kind !== "boolean" && !def.inlineOnly) {
       const { kind, values } = argumentCompletion(
         def.parse,
         def.kind === "enum" ? def.values : undefined,

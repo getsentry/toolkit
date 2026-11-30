@@ -3,6 +3,7 @@ import { setAuthToken } from "../../src/lib/db/auth.js";
 import { resetEnvTokenHostForTesting } from "../../src/lib/env-token-host.js";
 import {
   buildOrgUrl,
+  buildProjectIssuesUrl,
   buildProjectUrl,
   getSentryBaseUrl,
   isSaaS,
@@ -28,7 +29,7 @@ describe("web URLs for active credential hosts", () => {
   });
 
   test("uses a self-hosted token claim for web links and URL shape", () => {
-    process.env.SENTRY_AUTH_TOKEN = mintSntrysToken({
+    process.env["SENTRY_AUTH_TOKEN"] = mintSntrysToken({
       iat: 1,
       url: "https://sentry.example.com",
     });
@@ -40,10 +41,13 @@ describe("web URLs for active credential hosts", () => {
     expect(buildProjectUrl("acme", "site")).toBe(
       "https://sentry.example.com/settings/acme/projects/site/",
     );
+    expect(buildProjectIssuesUrl("acme", "42")).toBe(
+      "https://sentry.example.com/organizations/acme/issues/?project=42",
+    );
   });
 
   test("stored OAuth host wins over an inactive environment token", () => {
-    process.env.SENTRY_AUTH_TOKEN = mintSntrysToken({
+    process.env["SENTRY_AUTH_TOKEN"] = mintSntrysToken({
       iat: 1,
       url: "https://inactive.example.com",
     });
@@ -54,8 +58,8 @@ describe("web URLs for active credential hosts", () => {
   });
 
   test("explicit URLs still take priority for web links", () => {
-    process.env.SENTRY_URL = "https://configured.example.com/sentry";
-    process.env.SENTRY_AUTH_TOKEN = mintSntrysToken({
+    process.env["SENTRY_URL"] = "https://configured.example.com/sentry";
+    process.env["SENTRY_AUTH_TOKEN"] = mintSntrysToken({
       iat: 1,
       url: "https://token.example.com",
     });

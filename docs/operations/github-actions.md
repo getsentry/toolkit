@@ -11,12 +11,14 @@ and docs when `SENTRY_CLIENT_ID` is available.
 
 ### test.yml
 
-Runs on pushes to `main`, pull requests, and merge queue entries. Discovery
+Runs on pushes to `main` and release branches, pull requests, and merge queue
+entries. Discovery
 reads pnpm workspace projects and their package scripts. Pull requests check
 changed projects, their workspace consumers, and semantic dependencies (the CLI
-docs depend on `sentry`). Root-level changes and non-PR events check every
-enabled project. Each project has its own build, lint, typecheck, test, policy,
-and E2E steps when those scripts exist. The always-present `test` job checks
+docs depend on `sentry`). Root-level changes and pushes check every enabled
+project. Merge queue entries select no projects; the quality job typechecks,
+builds, and policy-checks the whole workspace instead. Each project has its own
+build, lint, typecheck, test, policy, and E2E steps when those scripts exist. The always-present `test` job checks
 discovery, installation, repository quality, and every selected project.
 It is the required status check for `main` and `release/**`, so no other
 job may use the check name `test`: GitHub would accept that check in its place.
@@ -111,6 +113,70 @@ Runs the label publisher's regression tests when its workflow or tests change.
 Covers label replacement, stale revisions, failed classifications, and concurrent
 label creation.
 
+### bump-sentry-api.yml
+
+Keeps one PR that pins the catalog's `@sentry/api` to its newest npm release, on
+the `bot/bump-sentry-api` branch, and updates the package's
+`minimumReleaseAgeExclude` entry so the fresh release installs. `test.yml` runs
+on that PR, so the CLI, MCP and shared packages are checked against each release
+that getsentry/sentry publishes.
+
+getsentry/sentry dispatches it once npm serves each `api@` release, and it also
+runs daily as a fallback. It calls getsentry/sentry's reusable
+[`bump-sentry-api-consumer.yml`](https://github.com/getsentry/sentry/blob/master/.github/workflows/bump-sentry-api-consumer.yml)
+in `rolling-pr` mode, whose script documents the behavior. The release bot's
+token opens the PR, because a PR opened with `github.token` does not start other
+workflows.
+
+- With no open bump PR, it opens one.
+- When a newer release ships while the PR is open, it rebuilds the branch from
+  main with that version, force-pushes it, and retitles the PR. It never opens a
+  second one.
+- The branch belongs to the bump. If someone pushes their own commit to it, the
+  bump stops updating the PR and logs a warning, so the commit is not lost.
+  Merging main into the branch, such as with "Update branch", doesn't count.
+  Rebase it onto the new release by hand, or close it and let the next run open
+  a fresh PR.
+- The PR is never merged automatically.
+
+### regenerate-platform-setup.yml
+
+Keeps one PR with the regenerated `create_project` platform setup data, on the
+`bot/regenerate-platform-setup` branch. It runs daily and on manual dispatch
+from `main`, runs `pnpm --filter @sentry/mcp-core run generate-platform-setup`,
+and hands the result to `scripts/platform-setup-pr.mjs`. The release bot's
+token pushes the branch and opens the PR, so `test.yml` runs on it.
+
+- When the generated data matches `main`, or matches the open PR, it does
+  nothing.
+- With no open PR, it commits the data on a branch from `main`, force-pushes
+  it, and opens a PR. A leftover branch from a closed PR is overwritten.
+- When the open PR has older data, it rebuilds the branch from `main` and
+  force-pushes it. It never opens a second PR, and commits pushed to the
+  branch by hand are lost.
+- The PR is never merged automatically.
+
+### release.yml and merge-jobs.yml
+
+`release.yml` prepares a release of one package with Craft. Its `product`
+choice is a directory under `packages/`, such as `cli`, `http`, or `logger`.
+GitHub cannot fill a choice from `.craft.yml`, so
+`scripts/workflow-policy.test.mjs` fails when the options and the `packages/`
+workspaces in `.craft.yml` differ.
+
+`merge-jobs.yml` runs on `main` and on every release branch. It lists the
+Craft workspaces that use the default artifact provider with
+`scripts/npm-library-workspaces.mjs`, packs each one in a parallel matrix job,
+and merges the tarballs into the artifact named after the commit, where Craft
+reads them. `test.yml` runs the tests on the same commits. The CLI sets its own
+artifact provider: it ships platform binaries, a Homebrew formula, the docs
+site, and `@sentry/mcp-server` along with its npm package, all built by
+`cli-build.yml`.
+
+To publish another package from `packages/`, add its directory name to the
+`packages/{...}` workspace key in `.craft.yml` and to `release.yml`'s
+`product` options.
+
 ## Package CI checks
 
 Add a check for one workspace package to that package's `package.json`, not to
@@ -203,6 +269,16 @@ deploy job is skipped, not failed; the newer commit's `Test` run deploys it.
 If `main` advances after that check, the deploy job's own revision checks fail it.
 Failure to identify the prior active version, verify deployment ownership, or
 confirm the restored version fails the job rather than guessing a recovery.
+
+Every traffic change goes through `deployVersions()` in
+`scripts/cloudflare-deployment.mjs`. Cloudflare can answer 404 (code 100146)
+for a version for a few seconds after `wrangler versions upload`, and
+`wrangler versions deploy` fails on that read. `deployVersions()` waits until
+Cloudflare serves each version by ID on three reads in a row, then deploys. It
+gives up after 60 seconds, before any traffic moves, so a version that never
+appears fails the job instead of holding the deploy queue.
+`scripts/deploy-workflow.test.mjs` fails any workflow that calls
+`wrangler versions deploy` directly.
 
 ## Manual Deployment
 

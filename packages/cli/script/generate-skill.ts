@@ -11,7 +11,7 @@
  *   - index.json: skill discovery manifest for .well-known
  *
  * Usage:
- *   tsx script/generate-skill.ts
+ *   pnpm ts script/generate-skill.ts
  *
  * Output:
  *   plugins/sentry-cli/skills/sentry-cli/SKILL.md
@@ -21,7 +21,7 @@
  *   docs/public/.well-known/skills/index.json
  */
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { access, readFile, writeFile } from "node:fs/promises";
 import { routes } from "../src/app.js";
 import {
@@ -137,7 +137,7 @@ async function loadDoc(relativePath: string): Promise<string | null> {
 /** Extract npm command from PackageManagerCode Astro component */
 function extractPackageManagerCommand(rawContent: string): string | null {
   const match = rawContent.match(PACKAGE_MANAGER_REGEX);
-  return match ? match[1] : null;
+  return match?.[1] ?? null;
 }
 
 /** Generate installation section from docs content */
@@ -301,7 +301,12 @@ function formatFlag(flag: FlagInfo, aliases: Record<string, string>): string {
   if (alias) {
     syntax = `-${alias}, ${syntax}`;
   }
-  if ((flag.kind === "parsed" || flag.kind === "enum") && !flag.variadic) {
+  if (flag.inlineOnly) {
+    syntax += "[=<value>]";
+  } else if (
+    (flag.kind === "parsed" || flag.kind === "enum") &&
+    !flag.variadic
+  ) {
     syntax += " <value>";
   } else if (flag.variadic) {
     syntax += " <value>...";
@@ -407,7 +412,10 @@ function generateReferenceFile(
   groupRoutes: RouteInfo[],
   version: string,
 ): string {
-  const route = groupRoutes[0];
+  const [route] = groupRoutes;
+  if (!route) {
+    throw new Error(`No route for reference file ${refName}`);
+  }
   const title = `${capitalize(refName)} Commands`;
   const description = route.brief;
 

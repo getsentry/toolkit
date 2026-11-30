@@ -24,7 +24,15 @@ import { delimiter, join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { run } from "@stricli/core";
 import { coerce as semverCoerce, inc as semverInc } from "semver";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type MockInstance,
+} from "vitest";
 
 // Make child_process namespace mutable so vi.spyOn works on ESM exports
 vi.mock("node:child_process", async (importOriginal) => {
@@ -118,8 +126,8 @@ function createMockContext(
   // whether to render) is not suppressed in non-TTY test environments.
   // The formatUpgradeResult output will contain ANSI codes, but test
   // assertions use toContain() which matches through them.
-  const origPlain = process.env.SENTRY_PLAIN_OUTPUT;
-  process.env.SENTRY_PLAIN_OUTPUT = "0";
+  const origPlain = process.env["SENTRY_PLAIN_OUTPUT"];
+  process.env["SENTRY_PLAIN_OUTPUT"] = "0";
 
   // Capture logger output (routed to process.stderr)
   const origStderrWrite = process.stderr.write.bind(process.stderr);
@@ -188,9 +196,9 @@ function createMockContext(
       process.stderr.write = origStderrWrite;
       process.stdout.write = origStdoutWrite;
       if (origPlain === undefined) {
-        delete process.env.SENTRY_PLAIN_OUTPUT;
+        delete process.env["SENTRY_PLAIN_OUTPUT"];
       } else {
-        process.env.SENTRY_PLAIN_OUTPUT = origPlain;
+        process.env["SENTRY_PLAIN_OUTPUT"] = origPlain;
       }
     },
   };
@@ -203,10 +211,6 @@ function createMockContext(
 function mockGhcrNightlyVersion(version: string): void {
   mockFetch(async (url) => {
     const urlStr = extractInputUrl(url);
-
-    if (urlStr === "https://api.github.com/repos/getsentry/toolkit") {
-      return new Response(null, { status: 200 });
-    }
 
     // GHCR anonymous token exchange
     if (urlStr.includes("ghcr.io/token")) {
@@ -285,9 +289,6 @@ function mockGitHubVersion(version: string): void {
 function mockNightlyVersion(version: string): void {
   mockFetch(async (url) => {
     const urlStr = extractInputUrl(url);
-    if (urlStr === "https://api.github.com/repos/getsentry/toolkit") {
-      return new Response(null, { status: 200 });
-    }
     if (urlStr.includes("ghcr.io/token")) {
       return new Response(JSON.stringify({ token: "test-token" }), {
         status: 200,
@@ -394,7 +395,7 @@ describe("sentry cli upgrade", () => {
       );
     });
 
-    test("resolves a pinned check target from its exact source", async () => {
+    test("resolves a pinned check target from its exact tag", async () => {
       const requests: string[] = [];
       mockFetch(async (url) => {
         const request = extractInputUrl(url);
@@ -402,14 +403,11 @@ describe("sentry cli upgrade", () => {
         if (
           request.includes("getsentry/toolkit/releases/tags/cli%4088.88.88")
         ) {
-          return new Response("Not Found", { status: 404 });
-        }
-        if (request.includes("getsentry/cli/releases/tags/88.88.88")) {
-          return new Response(JSON.stringify({ tag_name: "88.88.88" }), {
+          return new Response(JSON.stringify({ tag_name: "cli@88.88.88" }), {
             status: 200,
           });
         }
-        if (request.includes("getsentry/cli/releases?per_page=30")) {
+        if (request.includes("getsentry/toolkit/releases?per_page=30")) {
           return new Response(JSON.stringify([]), { status: 200 });
         }
         return new Response("Unexpected", { status: 500 });
@@ -428,12 +426,6 @@ describe("sentry cli upgrade", () => {
         "https://api.github.com/repos/getsentry/toolkit/releases/tags/cli%4088.88.88",
       );
       expect(requests).toContain(
-        "https://api.github.com/repos/getsentry/cli/releases/tags/88.88.88",
-      );
-      expect(requests).toContain(
-        "https://api.github.com/repos/getsentry/cli/releases?per_page=30",
-      );
-      expect(requests).not.toContain(
         "https://api.github.com/repos/getsentry/toolkit/releases?per_page=30",
       );
       expect(
@@ -509,8 +501,43 @@ describe("sentry cli upgrade", () => {
 
       expect(getOutput()).not.toContain("Using cached target");
       expect(errors).not.toEqual([]);
-      expect(requests).toHaveLength(1);
-      expect(requests[0]).toContain("getsentry/toolkit");
+      expect(requests).toHaveLength(2);
+      expect(requests[0]).toBe(
+        "https://release-registry.services.sentry.io/apps/sentry/latest",
+      );
+      expect(requests[1]).toContain("getsentry/toolkit");
+    });
+
+    test("uses the release registry when GitHub returns HTTP 403", async () => {
+      const requests: string[] = [];
+      mockFetch(async (url) => {
+        const request = extractInputUrl(url);
+        requests.push(request);
+        return new URL(request).hostname ===
+          "release-registry.services.sentry.io"
+          ? Response.json({ version: "1.0.0" })
+          : new Response("Forbidden", { status: 403 });
+      });
+      const { context, errors, getOutput, restore } = createMockContext({
+        homeDir: testDir,
+      });
+      restoreStderr = restore;
+
+      await run(
+        app,
+        ["cli", "upgrade", "--check", "--method", "curl"],
+        context,
+      );
+
+      expect(errors).toEqual([]);
+      expect(getOutput()).toContain("1.0.0");
+      // The changelog still comes from GitHub and is best-effort.
+      expect(requests[0]).toBe(
+        "https://release-registry.services.sentry.io/apps/sentry/latest",
+      );
+      expect(requests).not.toContain(
+        "https://api.github.com/repos/getsentry/toolkit/releases?per_page=100",
+      );
     });
   });
 
@@ -569,42 +596,6 @@ describe("sentry cli upgrade", () => {
       expect(combined).toContain("Method: brew");
       expect(combined).toContain("99.99.99");
       expect(combined).toContain("Run 'sentry cli upgrade' to update.");
-    });
-
-    test("uses the selected legacy source for the check-mode changelog", async () => {
-      const requests: string[] = [];
-      mockFetch(async (url) => {
-        const request = extractInputUrl(url);
-        requests.push(request);
-        if (request.includes("getsentry/toolkit/releases?per_page=100")) {
-          return new Response("Not Found", { status: 404 });
-        }
-        if (request.includes("getsentry/cli/releases/latest")) {
-          return new Response(JSON.stringify({ tag_name: "99.99.99" }), {
-            status: 200,
-          });
-        }
-        if (request.includes("getsentry/cli/releases?per_page=30")) {
-          return new Response(JSON.stringify([]), { status: 200 });
-        }
-        return new Response("Unexpected", { status: 500 });
-      });
-
-      const { context, restore } = createMockContext({ homeDir: testDir });
-      restoreStderr = restore;
-
-      await run(
-        app,
-        ["cli", "upgrade", "--check", "--method", "brew"],
-        context,
-      );
-
-      expect(requests).toContain(
-        "https://api.github.com/repos/getsentry/cli/releases?per_page=30",
-      );
-      expect(requests).not.toContain(
-        "https://api.github.com/repos/getsentry/toolkit/releases?per_page=30",
-      );
     });
   });
 
@@ -903,7 +894,7 @@ describe("sentry cli upgrade — curl full upgrade path (child_process.spawn spy
 
   let testDir: string;
   let spawnedArgs: Array<{ cmd: string; args: string[] }>;
-  let spawnSpy: ReturnType<typeof spyOn>;
+  let spawnSpy: MockInstance<(typeof child_process)["spawn"]>;
   let restoreStderr: (() => void) | undefined;
 
   /** Redirect curl install paths to temp dir instead of ~/.sentry/bin/ */
@@ -1574,9 +1565,6 @@ describe("sentry cli upgrade — curl full upgrade path (child_process.spawn spy
     mockFetch(async (url) => {
       const urlStr = extractInputUrl(url);
       capturedUrls.push(urlStr);
-      if (urlStr === "https://api.github.com/repos/getsentry/toolkit") {
-        return new Response(null, { status: 200 });
-      }
       if (urlStr.includes("ghcr.io/token")) {
         return new Response(JSON.stringify({ token: "test-token" }), {
           status: 200,
@@ -1641,9 +1629,6 @@ describe("sentry cli upgrade — curl full upgrade path (child_process.spawn spy
         url.includes(`/v2/getsentry/toolkit/blobs/${digest}`),
       ),
     ).toBe(true);
-    expect(capturedUrls.some((url) => url.includes("/v2/getsentry/cli/"))).toBe(
-      false,
-    );
     expect(spawnedArgs.some((entry) => entry.args.includes("setup"))).toBe(
       true,
     );
@@ -1675,7 +1660,7 @@ describe("sentry cli upgrade — migrateToStandaloneForNightly (child_process.sp
   useTestConfigDir("test-upgrade-migrate-");
 
   let testDir: string;
-  let migrateSpawnSpy: ReturnType<typeof spyOn>;
+  let migrateSpawnSpy: MockInstance<(typeof child_process)["spawn"]>;
   let restoreStderr: (() => void) | undefined;
 
   /** Redirect curl install paths to temp dir instead of ~/.sentry/bin/ */
@@ -1729,9 +1714,6 @@ describe("sentry cli upgrade — migrateToStandaloneForNightly (child_process.sp
     // Nightly is now distributed via GHCR (token → manifest → blob)
     mockFetch(async (url) => {
       const urlStr = extractInputUrl(url);
-      if (urlStr === "https://api.github.com/repos/getsentry/toolkit") {
-        return new Response(null, { status: 200 });
-      }
       if (urlStr.includes("ghcr.io/token")) {
         return new Response(JSON.stringify({ token: "test-token" }), {
           status: 200,
@@ -1809,9 +1791,6 @@ describe("sentry cli upgrade — migrateToStandaloneForNightly (child_process.sp
   test("allows a pinned nightly for a Homebrew installation", async () => {
     mockFetch(async (url) => {
       const request = extractInputUrl(url);
-      if (request === "https://api.github.com/repos/getsentry/toolkit") {
-        return new Response(null, { status: 200 });
-      }
       if (request.includes("ghcr.io/token")) {
         return new Response(JSON.stringify({ token: "test-token" }), {
           status: 200,
@@ -1946,22 +1925,22 @@ describe("resolveUpgradeInstallDir", () => {
   let savedXdgBinHome: string | undefined;
 
   beforeEach(() => {
-    savedInstallDir = process.env.SENTRY_INSTALL_DIR;
-    savedXdgBinHome = process.env.XDG_BIN_HOME;
-    delete process.env.SENTRY_INSTALL_DIR;
-    delete process.env.XDG_BIN_HOME;
+    savedInstallDir = process.env["SENTRY_INSTALL_DIR"];
+    savedXdgBinHome = process.env["XDG_BIN_HOME"];
+    delete process.env["SENTRY_INSTALL_DIR"];
+    delete process.env["XDG_BIN_HOME"];
   });
 
   afterEach(() => {
     if (savedInstallDir === undefined) {
-      delete process.env.SENTRY_INSTALL_DIR;
+      delete process.env["SENTRY_INSTALL_DIR"];
     } else {
-      process.env.SENTRY_INSTALL_DIR = savedInstallDir;
+      process.env["SENTRY_INSTALL_DIR"] = savedInstallDir;
     }
     if (savedXdgBinHome === undefined) {
-      delete process.env.XDG_BIN_HOME;
+      delete process.env["XDG_BIN_HOME"];
     } else {
-      process.env.XDG_BIN_HOME = savedXdgBinHome;
+      process.env["XDG_BIN_HOME"] = savedXdgBinHome;
     }
   });
 

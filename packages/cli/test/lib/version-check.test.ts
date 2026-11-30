@@ -4,7 +4,7 @@
 
 import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { UPGRADE_SOURCES } from "../../src/lib/binary.js";
+import { UPGRADE_SOURCE } from "../../src/lib/binary.js";
 import { setReleaseChannel } from "../../src/lib/db/release-channel.js";
 import {
   getVersionCheckInfo,
@@ -28,6 +28,9 @@ import {
 } from "../../src/lib/version-check.js";
 import { mockFetch, useTestConfigDir } from "../helpers.js";
 
+const RELEASE_REGISTRY_LATEST_URL =
+  "https://release-registry.services.sentry.io/apps/sentry/latest";
+
 /**
  * Force `process.stderr.isTTY` for the duration of a test.
  *
@@ -36,7 +39,7 @@ import { mockFetch, useTestConfigDir } from "../helpers.js";
  * must simulate a TTY first. Restores the previous value on cleanup.
  */
 function withStderrTTY(value: boolean): () => void {
-  const original = process.stderr.isTTY;
+  const original = (process.stderr as { isTTY?: boolean }).isTTY;
   (process.stderr as { isTTY?: boolean }).isTTY = value;
   return () => {
     if (original === undefined) {
@@ -155,8 +158,8 @@ describe("getUpdateNotification", () => {
 
   beforeEach(() => {
     // Save and clear the env var to test real implementation
-    savedNoUpdateCheck = process.env.SENTRY_CLI_NO_UPDATE_CHECK;
-    delete process.env.SENTRY_CLI_NO_UPDATE_CHECK;
+    savedNoUpdateCheck = process.env["SENTRY_CLI_NO_UPDATE_CHECK"];
+    delete process.env["SENTRY_CLI_NO_UPDATE_CHECK"];
     // Reset the in-process "already notified" latch so each test starts fresh.
     resetUpdateNotificationState();
     // Default to TTY so the human-facing banner path is exercised. Tests
@@ -167,7 +170,7 @@ describe("getUpdateNotification", () => {
   afterEach(() => {
     // Restore the env var
     if (savedNoUpdateCheck !== undefined) {
-      process.env.SENTRY_CLI_NO_UPDATE_CHECK = savedNoUpdateCheck;
+      process.env["SENTRY_CLI_NO_UPDATE_CHECK"] = savedNoUpdateCheck;
     }
     restoreTTY?.();
     restoreTTY = undefined;
@@ -272,15 +275,15 @@ describe("getErrorUpdateNotification", () => {
   let restoreTTY: (() => void) | undefined;
 
   beforeEach(() => {
-    savedNoUpdateCheck = process.env.SENTRY_CLI_NO_UPDATE_CHECK;
-    delete process.env.SENTRY_CLI_NO_UPDATE_CHECK;
+    savedNoUpdateCheck = process.env["SENTRY_CLI_NO_UPDATE_CHECK"];
+    delete process.env["SENTRY_CLI_NO_UPDATE_CHECK"];
     resetUpdateNotificationState();
     restoreTTY = withStderrTTY(true);
   });
 
   afterEach(() => {
     if (savedNoUpdateCheck !== undefined) {
-      process.env.SENTRY_CLI_NO_UPDATE_CHECK = savedNoUpdateCheck;
+      process.env["SENTRY_CLI_NO_UPDATE_CHECK"] = savedNoUpdateCheck;
     }
     restoreTTY?.();
     restoreTTY = undefined;
@@ -431,8 +434,8 @@ describe("maybeCheckForUpdateInBackground", () => {
 
   beforeEach(() => {
     // Save and clear the env var to test real implementation
-    savedNoUpdateCheck = process.env.SENTRY_CLI_NO_UPDATE_CHECK;
-    delete process.env.SENTRY_CLI_NO_UPDATE_CHECK;
+    savedNoUpdateCheck = process.env["SENTRY_CLI_NO_UPDATE_CHECK"];
+    delete process.env["SENTRY_CLI_NO_UPDATE_CHECK"];
     // Silence background fetch calls to GitHub API that would otherwise
     // hit the preload mock and produce "unexpected fetch" warnings.
     originalFetch = globalThis.fetch;
@@ -450,7 +453,7 @@ describe("maybeCheckForUpdateInBackground", () => {
     globalThis.fetch = originalFetch;
     // Restore the env var
     if (savedNoUpdateCheck !== undefined) {
-      process.env.SENTRY_CLI_NO_UPDATE_CHECK = savedNoUpdateCheck;
+      process.env["SENTRY_CLI_NO_UPDATE_CHECK"] = savedNoUpdateCheck;
     }
     vi.restoreAllMocks();
   });
@@ -506,15 +509,21 @@ describe("maybeCheckForUpdateInBackground", () => {
       failRequests = false;
       vi.spyOn(Date, "now").mockImplementation(() => now);
       vi.spyOn(deltaUpgrade, "prefetchStablePatches").mockResolvedValue();
-      globalThis.fetch = mockFetch(async () => {
-        checks.push(now);
+      globalThis.fetch = mockFetch(async (input) => {
+        // Every check starts with the release registry; a failed lookup
+        // falls back to GitHub within the same check.
+        const isRegistry = extractInputUrl(input).startsWith(
+          RELEASE_REGISTRY_LATEST_URL,
+        );
+        if (isRegistry) {
+          checks.push(now);
+        }
         if (failRequests) {
           throw new TypeError("fetch failed");
         }
-        return new Response(
-          JSON.stringify([{ tag_name: "cli@99.0.0", draft: false }]),
-          { status: 200 },
-        );
+        return isRegistry
+          ? Response.json({ version: "99.0.0" })
+          : Response.json([{ tag_name: "cli@99.0.0", draft: false }]);
       });
     });
 
@@ -619,6 +628,7 @@ describe("maybeCheckForUpdateInBackground", () => {
             init?.signal ?? (input instanceof Request ? input.signal : null);
           if (signal) {
             signals.push(signal);
+            // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- fetch rejects with the signal's abort reason, like the platform
             signal.addEventListener("abort", () => reject(signal.reason));
           }
         }),
@@ -653,19 +663,13 @@ describe("maybeCheckForUpdateInBackground", () => {
     expect(getVersionCheckInfo().lastChecked).toBeNull();
   });
 
-  test("passes the Toolkit source from stable discovery to patch prefetch without legacy access", async () => {
-    const toolkitSource = UPGRADE_SOURCES[0];
+  test("passes the Toolkit source from stable discovery to patch prefetch", async () => {
+    const toolkitSource = UPGRADE_SOURCE;
     const requestedUrls: string[] = [];
     globalThis.fetch = mockFetch(async (input) => {
       const url = extractInputUrl(input);
       requestedUrls.push(url);
-      if (url.includes("getsentry/cli")) {
-        throw new Error(`Unexpected legacy access: ${url}`);
-      }
-      return new Response(
-        JSON.stringify([{ tag_name: "cli@99.0.0", draft: false }]),
-        { status: 200 },
-      );
+      return Response.json({ version: "99.0.0" });
     });
     const prefetch = vi
       .spyOn(deltaUpgrade, "prefetchStablePatches")
@@ -680,28 +684,17 @@ describe("maybeCheckForUpdateInBackground", () => {
         toolkitSource,
       );
     });
-    expect(requestedUrls).toEqual([
-      "https://api.github.com/repos/getsentry/toolkit/releases?per_page=100",
-    ]);
+    expect(requestedUrls).toEqual([RELEASE_REGISTRY_LATEST_URL]);
   });
 
-  test("keeps stable patch prefetch on the legacy source selected after a Toolkit 404", async () => {
-    const legacySource = UPGRADE_SOURCES[1];
+  test("falls back to GitHub releases when the release registry fails", async () => {
     const requestedUrls: string[] = [];
     globalThis.fetch = mockFetch(async (input) => {
       const url = extractInputUrl(input);
       requestedUrls.push(url);
-      if (url.includes("getsentry/toolkit")) {
-        return new Response("not found", { status: 404 });
-      }
-      if (
-        url === "https://api.github.com/repos/getsentry/cli/releases/latest"
-      ) {
-        return new Response(JSON.stringify({ tag_name: "v99.0.0" }), {
-          status: 200,
-        });
-      }
-      throw new Error(`Unexpected request: ${url}`);
+      return url === RELEASE_REGISTRY_LATEST_URL
+        ? new Response(null, { status: 503 })
+        : Response.json([{ tag_name: "cli@99.0.0", draft: false }]);
     });
     const prefetch = vi
       .spyOn(deltaUpgrade, "prefetchStablePatches")
@@ -713,28 +706,22 @@ describe("maybeCheckForUpdateInBackground", () => {
       expect(prefetch).toHaveBeenCalledWith(
         "99.0.0",
         expect.any(AbortSignal),
-        legacySource,
+        UPGRADE_SOURCE,
       );
     });
     expect(requestedUrls).toEqual([
+      RELEASE_REGISTRY_LATEST_URL,
       "https://api.github.com/repos/getsentry/toolkit/releases?per_page=100",
-      "https://api.github.com/repos/getsentry/cli/releases/latest",
     ]);
   });
 
-  test("passes the Toolkit source from nightly discovery to patch prefetch without legacy access", async () => {
+  test("passes the Toolkit source from nightly discovery to patch prefetch", async () => {
     setReleaseChannel("nightly");
-    const toolkitSource = UPGRADE_SOURCES[0];
+    const toolkitSource = UPGRADE_SOURCE;
     const requestedUrls: string[] = [];
     globalThis.fetch = mockFetch(async (input) => {
       const url = extractInputUrl(input);
       requestedUrls.push(url);
-      if (url.includes("getsentry/cli")) {
-        throw new Error(`Unexpected legacy access: ${url}`);
-      }
-      if (url === "https://api.github.com/repos/getsentry/toolkit") {
-        return new Response("{}", { status: 200 });
-      }
       if (url.includes("/token?scope=repository:getsentry/toolkit:pull")) {
         return new Response(JSON.stringify({ token: "toolkit-token" }), {
           status: 200,
@@ -766,7 +753,6 @@ describe("maybeCheckForUpdateInBackground", () => {
       );
     });
     expect(requestedUrls).toEqual([
-      "https://api.github.com/repos/getsentry/toolkit",
       "https://ghcr.io/token?scope=repository:getsentry/toolkit:pull",
       "https://ghcr.io/v2/getsentry/toolkit/manifests/nightly",
     ]);

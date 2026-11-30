@@ -140,6 +140,11 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     devGuide: "Sentry OAuth app client ID",
   },
   {
+    name: "SENTRY_HANDOFF",
+    description:
+      "Private, short-lived agent handoff code. The install and setup flow exchanges it for the intended Sentry account, authenticates that account, and prints its setup instructions.",
+  },
+  {
     name: "SENTRY_SETUP_CODE",
     description:
       "Private, short-lived code for headless OAuth authentication with sentry auth bootstrap or the installer. Each code can be redeemed once.",
@@ -196,6 +201,13 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
       "Used with the PowerShell install script (`install.ps1`). When set to `1`, the installer leaves the user `PATH` unchanged. The bash install script takes the `--no-modify-path` flag instead.",
     example: "1",
     installOnly: true,
+  },
+  // -- Local development --
+  {
+    name: "SENTRY_SPOTLIGHT",
+    description:
+      "Turns on Spotlight, the local debugger, in Sentry SDKs. Set it to `1`, `true`, or a Spotlight URL when running `sentry wizard` to set up Spotlight for local development instead of a Sentry project, with no login. Empty, `0`, `false`, and `off` leave it off. `sentry local run` sets it for the app it runs.",
+    example: "1",
   },
   // -- Games --
   {

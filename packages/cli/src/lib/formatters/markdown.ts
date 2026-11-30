@@ -233,7 +233,7 @@ function renderHtmlToken(raw: string): string {
 function flattenInline(token: Token): Token[] {
   if (
     "tokens" in token &&
-    token.tokens &&
+    Array.isArray(token.tokens) &&
     token.type !== "strong" &&
     token.type !== "em" &&
     token.type !== "link"
@@ -270,10 +270,10 @@ function renderOneInline(token: Token): string {
     case "link": {
       const link = token as Tokens.Link;
       let linkText = renderInline(link.tokens);
-      let href = link.href ?? "";
+      let href = link.href;
       // GFM autolinks absorb backslash-escapes literally (\_astro → \_astro).
       // Detect autolinks via link.raw (starts with URL, not "[") and strip artifacts.
-      const raw = link.raw ?? "";
+      const raw = link.raw;
       if (raw.startsWith("http://") || raw.startsWith("https://")) {
         const stripEscapes = (s: string) =>
           s.replace(/\\([_*`[\]<>\\])/g, "$1");
@@ -297,7 +297,7 @@ function renderOneInline(token: Token): string {
       }
       return (token as Tokens.Text).text;
     case "html": {
-      const raw = (token as Tokens.HTML).raw ?? (token as Tokens.HTML).text;
+      const raw = (token as Tokens.HTML).raw;
       return renderHtmlToken(raw);
     }
     default:
@@ -324,9 +324,7 @@ function renderInline(tokens: Token[]): string {
 
     // Check for color tag open: <red>, <green>, etc.
     if (token.type === "html") {
-      const raw = (
-        (token as Tokens.HTML).raw ?? (token as Tokens.HTML).text
-      ).trim();
+      const raw = (token as Tokens.HTML).raw.trim();
       const openMatch = RE_OPEN_TAG.exec(raw);
       if (openMatch) {
         const tagName = (openMatch[1] ?? "").toLowerCase();
@@ -340,9 +338,8 @@ function renderInline(tokens: Token[]): string {
             const t = tokens[i] as Token;
             if (
               t.type === "html" &&
-              ((t as Tokens.HTML).raw ?? (t as Tokens.HTML).text)
-                .trim()
-                .toLowerCase() === closeTag.toLowerCase()
+              (t as Tokens.HTML).raw.trim().toLowerCase() ===
+                closeTag.toLowerCase()
             ) {
               i += 1; // consume close tag
               break;
@@ -361,6 +358,76 @@ function renderInline(tokens: Token[]): string {
   }
 
   return parts.join("");
+}
+
+/** `key=<digits>` attributes after the language in a code fence info string. */
+const CODE_ATTR_RE = /(\w+)=(\d+)/g;
+
+/** Whitespace separating words in a code fence info string. */
+const WHITESPACE_RE = /\s+/;
+
+/**
+ * Parse a fenced code block info string such as `c start=38 highlight=43`
+ * into the language and the line-number gutter options.
+ */
+function parseCodeInfo(info: string | undefined): {
+  language?: string | undefined;
+  start?: number | undefined;
+  highlight?: number | undefined;
+} {
+  const [language, ...rest] = (info ?? "").trim().split(WHITESPACE_RE);
+  const attrs: Record<string, number> = {};
+  for (const m of rest.join(" ").matchAll(CODE_ATTR_RE)) {
+    if (m[1] && m[2]) {
+      attrs[m[1]] = Number(m[2]);
+    }
+  }
+  return {
+    language: language || undefined,
+    start: attrs["start"],
+    highlight: attrs["highlight"],
+  };
+}
+
+/**
+ * Render a fenced code block.
+ *
+ * A `start=N` attribute in the info string adds a line-number gutter that
+ * sits outside the highlighted code, so the numbers can't confuse the
+ * highlighter. `highlight=N` marks one line, for example the line a stack
+ * frame points at.
+ */
+function renderCodeBlock(token: Tokens.Code): string {
+  const { language, start, highlight } = parseCodeInfo(token.lang);
+  const highlighted = highlightCode(token.text, language);
+  if (start === undefined) {
+    return highlighted
+      .split("\n")
+      .map((l) => `  ${l}`)
+      .join("\n");
+  }
+
+  // chalk closes and reopens styles at newlines, so splitting the
+  // highlighted block keeps multi-line tokens (block comments) intact.
+  // Fall back to per-line highlighting if the line count ever diverges.
+  const sourceLines = token.text.split("\n");
+  let codeLines = highlighted.split("\n");
+  if (codeLines.length !== sourceLines.length) {
+    codeLines = sourceLines.map((l) => highlightCode(l, language));
+  }
+
+  const width = String(start + codeLines.length - 1).length;
+  return codeLines
+    .map((code, i) => {
+      const lineNo = start + i;
+      const num = String(lineNo).padStart(width);
+      const gutter =
+        lineNo === highlight
+          ? `${chalk.hex(COLORS.red).bold(">")} ${chalk.bold(num)}`
+          : `  ${muted(num)}`;
+      return `  ${gutter} ${muted("|")} ${code}`;
+    })
+    .join("\n");
 }
 
 // ──────────────────────── Block token rendering ──────────────────────
@@ -400,10 +467,7 @@ function renderBlocks(tokens: Token[]): string {
         break;
       }
       case "code": {
-        const t = token as Tokens.Code;
-        const highlighted = highlightCode(t.text, t.lang ?? undefined);
-        const lines = highlighted.split("\n").map((l) => `  ${l}`);
-        parts.push(lines.join("\n"));
+        parts.push(renderCodeBlock(token as Tokens.Code));
         parts.push("");
         break;
       }
@@ -461,7 +525,7 @@ function renderList(list: Tokens.List, depth = 0): string {
     if (!item) {
       continue;
     }
-    const start = Number(list.start ?? 1);
+    const start = Number(list.start);
     const bullet = list.ordered ? `${start + i}.` : "•";
     const body = item.tokens
       .map((t) => {
@@ -472,7 +536,7 @@ function renderList(list: Tokens.List, depth = 0): string {
           return renderInline((t as Tokens.Text).tokens ?? []);
         }
         if ("tokens" in t && (t as Tokens.Generic).tokens) {
-          return renderInline(((t as Tokens.Generic).tokens as Token[]) ?? []);
+          return renderInline((t as Tokens.Generic).tokens as Token[]);
         }
         return (t as { raw?: string }).raw ?? "";
       })
@@ -531,10 +595,10 @@ export function renderMarkdown(md: string): string {
     // Parse and render to get structural formatting (headings, tables, lists),
     // then strip ANSI codes. This produces human-readable output with aligned
     // tables and proper heading emphasis, without ANSI escape sequences.
-    const tokens = marked.lexer(md ?? "");
+    const tokens = marked.lexer(md);
     return stripAnsi(renderBlocks(tokens)).trimEnd();
   }
-  const tokens = marked.lexer(md ?? "");
+  const tokens = marked.lexer(md);
   return renderBlocks(tokens).trimEnd();
 }
 
@@ -551,7 +615,7 @@ export function renderMarkdown(md: string): string {
  * @returns Styled string (TTY) or plain text (non-TTY / plain mode)
  */
 export function renderInlineMarkdown(md: string): string {
-  const tokens = marked.lexer(md ?? "");
+  const tokens = marked.lexer(md);
   const rendered = renderInline(tokens.flatMap(flattenInline));
   return isPlainOutput() ? stripAnsi(rendered) : rendered;
 }

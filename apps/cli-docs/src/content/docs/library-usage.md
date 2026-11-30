@@ -169,8 +169,9 @@ const sdk = createSentrySDK({ token: "...", text: true, cwd: "/my/project" });
 |--------|------|---------|-------------|
 | `token` | `string` | Auto-detected | Auth token for this invocation |
 | `url` | `string` | `sentry.io` | Sentry instance URL for self-hosted |
-| `org` | `string` | Auto-detected | Default organization slug |
-| `project` | `string` | Auto-detected | Default project slug |
+| `org` | `string` | Auto-detected | Organization slug; also a limit while `limitToTarget` is on |
+| `project` | `string` | Auto-detected | Project slug; also a limit while `limitToTarget` is on |
+| `limitToTarget` | `boolean` | `true` | Refuse any request outside `org` and `project`, including what an ID alone names (`12345`, `@latest`, an event ID). With a `project`, requests the CLI has no rule for, such as organization-wide writes, are refused too; read-only organization metadata, such as DSN lookups, stays allowed. Set `false` to use `org` and `project` only as defaults |
 | `text` | `boolean` | `false` | Return human-readable text instead of parsed JSON (`run()` only) |
 | `cwd` | `string` | `process.cwd()` | Working directory for DSN auto-detection |
 | `headers` | `Record<string, string>` | — | Extra HTTP headers for self-hosted instances behind a reverse proxy (same as [`SENTRY_CUSTOM_HEADERS`](../configuration/#sentry_custom_headers)); ignored for sentry.io |
@@ -277,14 +278,15 @@ The WASM SQLite fallback (Node.js 20–22.14) does not support [WAL mode](https:
 
 ## Streaming Commands
 
-Two commands support real-time streaming: `log list --follow` and `dashboard view --refresh`.
-When using streaming flags, methods return an `AsyncIterable` instead of a `Promise`:
+Two commands support real-time streaming: `log tail` and `dashboard view --refresh`.
+`sdk.log.tail()` always returns an `AsyncIterable`; `dashboard view` returns one when you
+pass `--refresh`. Other methods return a `Promise`:
 
 ```typescript
 const sdk = createSentrySDK({ token: "sntrys_..." });
 
 // Stream logs as they arrive (polls every 5 seconds)
-for await (const log of sdk.log.list({ follow: "5" }, "acme/backend")) {
+for await (const log of sdk.log.tail({ interval: 5 }, "acme/backend")) {
   console.log(log);
 }
 
@@ -294,7 +296,7 @@ for await (const snapshot of sdk.run("dashboard", "view", "123", "--refresh", "3
 }
 
 // Stop streaming by breaking out of the loop
-for await (const log of sdk.log.list({ follow: "2" })) {
+for await (const log of sdk.log.tail()) {
   if (someCondition) break; // Streaming stops immediately
 }
 ```
@@ -311,7 +313,7 @@ const sdk = createSentrySDK({ token: "...", signal: controller.signal });
 // Cancel after 30 seconds
 setTimeout(() => controller.abort(), 30_000);
 
-for await (const log of sdk.log.list({ follow: "5" })) {
+for await (const log of sdk.log.tail({ interval: 5 })) {
   console.log(log);
 }
 // Loop exits when signal fires

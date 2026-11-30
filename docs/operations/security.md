@@ -144,7 +144,9 @@ The remote deployment intentionally separates trust boundaries:
 For direct `Sentry-Bearer` sessions, the client intentionally provides the raw
 Sentry token. The worker still enforces MCP tool exposure and passes URL
 constraints into tool context, but token lifetime, refresh, and revocation are
-owned by the caller and upstream Sentry API behavior.
+owned by the caller and upstream Sentry API behavior. When Sentry rejects that
+token, tool calls answer "Access Token Rejected" and tell the caller to replace
+it, not to re-authorize.
 
 ## OAuth Architecture
 
@@ -254,7 +256,7 @@ const validatedHost = validateRegionUrl(regionUrl, baseHost);
 
 ### State Parameter Protection
 
-The OAuth `state` is a compact HMAC-signed payload with a 10‑minute expiry:
+The OAuth `state` sent to Sentry is a compact HMAC-signed payload with a 30‑minute expiry, long enough for a new user to sign in, sign up, and approve consent on Sentry:
 
 ```typescript
 // Payload contains only what's needed on callback

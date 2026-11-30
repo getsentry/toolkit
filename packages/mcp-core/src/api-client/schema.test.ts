@@ -14,6 +14,7 @@ import {
   ClientKeySchema,
   DashboardListItemSchema,
   DashboardSchema,
+  EventAttachmentListSchema,
   EventSchema,
   FlamegraphSchema,
   IssueSchema,
@@ -713,7 +714,7 @@ describe("AutofixRunStateSchema", () => {
 
     expect(state.autofix?.status).toBe("processing");
     expect(state.autofix?.blocks).toHaveLength(1);
-    expect(state.autofix?.blocks[0].todos).toEqual([
+    expect(state.autofix?.blocks[0]?.todos).toEqual([
       { content: "Investigate failing request", status: "completed" },
       { content: "Draft fix plan", status: "in_progress" },
     ]);
@@ -1192,5 +1193,43 @@ describe("dashboard environment", () => {
     expect(() =>
       DashboardListItemSchema.parse({ ...listItem, environment: [1] }),
     ).toThrow();
+  });
+});
+
+describe("EventAttachmentListSchema", () => {
+  it("accepts attachments stored without a content type", () => {
+    const [attachment] = EventAttachmentListSchema.parse([
+      {
+        id: "123",
+        event_id: "c2bcb3b9321c4cccb39079c8202dd082",
+        type: "event.attachment",
+        name: "log.txt",
+        mimetype: null,
+        dateCreated: "2026-11-19T10:20:13.000000Z",
+        size: 42,
+        headers: { "Content-Type": null },
+        sha1: null,
+      },
+    ]);
+    expect(attachment?.mimetype).toBeNull();
+    expect(attachment?.headers).toEqual({ "Content-Type": null });
+  });
+
+  it("accepts a null Content-Type header when mimetype is set", () => {
+    const [attachment] = EventAttachmentListSchema.parse([
+      {
+        id: "124",
+        event_id: "c2bcb3b9321c4cccb39079c8202dd082",
+        type: "event.attachment",
+        name: "screenshot.png",
+        mimetype: "image/png",
+        dateCreated: "2026-11-19T10:20:13.000000Z",
+        size: 42,
+        headers: { "Content-Type": null },
+        sha1: null,
+      },
+    ]);
+    expect(attachment?.mimetype).toBe("image/png");
+    expect(attachment?.headers).toEqual({ "Content-Type": null });
   });
 });

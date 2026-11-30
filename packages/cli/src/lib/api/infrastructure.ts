@@ -7,7 +7,7 @@
  */
 
 import {
-  type BaseUrlRequest,
+  type AutofixPaymentRequiredResponse,
   createSentryClient,
   parseSentryLinkHeader,
   type SdkResult,
@@ -21,17 +21,20 @@ import {
   type FetchAllPagesFailure,
   type CursorPosition,
   paginate as paginateFrom,
+  parseInsufficientScopeChallenge,
   readErrorResponse,
+  routeCellOperations,
 } from "@sentry/api/client";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- Sentry SDK recommends namespace import
 import * as Sentry from "@sentry/node";
 import { type GenericSchema, safeParse } from "valibot";
 
-import { extractRequiredScopes } from "../api-scope.js";
+import { extractRequiredScopes, SENTRY_SCOPES } from "../api-scope.js";
 import { getUrlLoginCommand, sentry } from "../app-identity.js";
 import {
   type CredentialContext,
   getActiveEnvVarName,
+  getCredentialContext,
   isEnvTokenActive,
 } from "../db/auth.js";
 import { getConfiguredSentryUrl } from "../constants.js";
@@ -41,6 +44,8 @@ import {
   ApiError,
   CliError,
   type FunctionArgument,
+  lookupKnownKey,
+  type SeerDenialReason,
   stringifyUnknown,
   TimeoutError,
 } from "../errors.js";
@@ -53,12 +58,130 @@ import {
 } from "../sentry-client.js";
 import { getSdkClientConfig } from "../sentry-sdk-client.js";
 import { isSentrySaasUrl } from "../sentry-urls.js";
+import { OAUTH_SCOPES } from "../oauth.js";
+import { parseSntrysClaim } from "../token-claims.js";
+import { classifySentryToken } from "../token-type.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 /** User-facing detail for a 401/403, and the reason to record for it. */
 type EnrichedDetail = {
   detail: string;
   denialReason: ApiDenialReason;
 };
+
+/** The scope org auth tokens have, and that Sentry's CI endpoints accept. */
+const ORG_CI_SCOPE = "org:ci";
+
+/**
+ * Org slug of an org- or project-scoped API path. Anything that isn't a
+ * plain slug (escapes, IDs with other characters) yields no org to compare.
+ */
+const PATH_ORG_RE = /(?:^|\/)(?:organizations|projects)\/([\w-]+)\//;
+
+/** Numeric org IDs can't be compared with the slug in a token. */
+const NUMERIC_ORG_RE = /^\d+$/;
+
+/**
+ * Organization a failed request was for: from the raw request's endpoint,
+ * or from the response URL for SDK requests.
+ */
+function readTargetOrg(
+  response: Response,
+  endpoint: string | undefined,
+): string | undefined {
+  const path = endpoint ?? response.url;
+  return path ? PATH_ORG_RE.exec(path)?.[1] : undefined;
+}
+
+/**
+ * The org auth token's organization, when it differs from the one the
+ * request was for. An org auth token only works in its own organization:
+ * Sentry answers 403 when the target org is on the same server, and 401
+ * ("Invalid org token") when the token is unknown there.
+ *
+ * Reads the credential requests use ({@link getCredentialContext}), not
+ * `getAuthToken()`: a stored OAuth login that can still refresh is what the
+ * request sent, even when an env var also holds an org auth token. A stored
+ * `sntrys_` token (from `auth login --token`) counts too; an OAuth access
+ * token has no claim.
+ */
+function findOrgMismatch(
+  targetOrg: string | undefined,
+): { tokenOrg: string; targetOrg: string } | undefined {
+  if (!targetOrg || NUMERIC_ORG_RE.test(targetOrg)) {
+    return;
+  }
+  const tokenOrg = parseSntrysClaim(getCredentialContext()?.token)?.org;
+  if (!tokenOrg || tokenOrg.toLowerCase() === targetOrg.toLowerCase()) {
+    return;
+  }
+  return { tokenOrg, targetOrg };
+}
+
+function orgMismatchLines(mismatch: {
+  tokenOrg: string;
+  targetOrg: string;
+}): string[] {
+  return [
+    `This org auth token belongs to organization '${mismatch.tokenOrg}', but the request is for '${mismatch.targetOrg}'.`,
+    `Use an auth token created in '${mismatch.targetOrg}', or target '${mismatch.tokenOrg}' instead.`,
+  ];
+}
+
+/** How to name the token a request sent: its env var, or the stored one. */
+function tokenHolder(credential: CredentialContext | undefined): string {
+  return credential?.source.startsWith("env:")
+    ? `Your ${getActiveEnvVarName()}`
+    : "Your stored";
+}
+
+/** Guidance for a 403 whose challenge named the scopes the endpoint accepts. */
+function acceptedScopeLines(acceptedScopes: string[]): string[] {
+  const scopeList = acceptedScopes.join(", ");
+  // Advise on the credential the request sent, which can be a stored login
+  // even when an env var also holds a token.
+  const credential = getCredentialContext();
+  if (credential?.refreshable) {
+    // `auth refresh --scope` grants exactly the listed scopes, so never name
+    // one scope alone: that would take the rest of the login's access away.
+    // Same rule as the elevation in `scope-recovery.ts`.
+    const lines = [
+      `Your login lacks the scope this request needs. Any one of these works: ${scopeList}.`,
+    ];
+    if (acceptedScopes.some((s) => OAUTH_SCOPES.includes(s))) {
+      lines.push(
+        `Log in again with the CLI's default scopes: ${sentry`auth login --force`}`,
+      );
+      return lines;
+    }
+    // Sentry lists accepted scopes alphabetically, so `admin` comes before
+    // `write`. SENTRY_SCOPES orders each namespace read, write, admin, so its
+    // first match is the least privileged scope `auth refresh` accepts.
+    const extra = SENTRY_SCOPES.find((s) => acceptedScopes.includes(s));
+    if (extra) {
+      lines.push(
+        `Log in again with the default scopes plus ${extra}: ${sentry`auth refresh --scope ${[...OAUTH_SCOPES, extra].join(",")}`}`,
+      );
+    }
+    return lines;
+  }
+  const lines = [
+    `${tokenHolder(credential)} token lacks the scope this request needs. Any one of these works: ${scopeList}.`,
+  ];
+  if (parseSntrysClaim(credential?.token)) {
+    lines.push(
+      "Org auth tokens only have org:ci. Use a personal token with one of these scopes instead.",
+    );
+  } else if (acceptedScopes.includes(ORG_CI_SCOPE)) {
+    lines.push(
+      "An org auth token has org:ci. Create one in your organization's Settings > Auth Tokens.",
+    );
+  }
+  lines.push(
+    "Check token scopes at: https://sentry.io/settings/account/api/auth-tokens/",
+  );
+  return lines;
+}
 
 /**
  * Enrich a 403 Forbidden error detail with actionable guidance.
@@ -69,11 +192,21 @@ type EnrichedDetail = {
  * scope/re-auth enrichment entirely — suggesting re-authentication for this
  * error would be actively wrong and has caused user confusion (CLI-SERVER-E).
  *
- * All other 403s fall through to the existing logic:
+ * Then, in order:
+ * - an org auth token for another organization → name both organizations
+ * - an `insufficient_scope` challenge → name the scopes the endpoint accepts
  * - env-var tokens → suggest checking token scopes
  * - OAuth tokens → suggest re-authentication
+ *
+ * @param acceptedScopes - Scopes from the response's `insufficient_scope`
+ *   challenge; any one of them works
+ * @param targetOrg - Organization in the request path, when it names one
  */
-function enrich403Detail(rawDetail: string | undefined): EnrichedDetail {
+function enrich403Detail(
+  rawDetail: string | undefined,
+  acceptedScopes: string[],
+  targetOrg: string | undefined,
+): EnrichedDetail {
   // Org-level policy — re-auth and token scope advice do not apply here.
   if (rawDetail?.includes("disabled this feature")) {
     return {
@@ -90,6 +223,17 @@ function enrich403Detail(rawDetail: string | undefined): EnrichedDetail {
   const lines: string[] = [];
   if (rawDetail) {
     lines.push(rawDetail, "");
+  }
+
+  const mismatch = findOrgMismatch(targetOrg);
+  if (mismatch) {
+    lines.push(...orgMismatchLines(mismatch));
+    return { detail: lines.join("\n  "), denialReason: "org_mismatch" };
+  }
+
+  if (acceptedScopes.length > 0) {
+    lines.push(...acceptedScopeLines(acceptedScopes));
+    return { detail: lines.join("\n  "), denialReason: "insufficient_scope" };
   }
 
   const scopes = extractRequiredScopes(rawDetail);
@@ -131,12 +275,12 @@ function enrich403Detail(rawDetail: string | undefined): EnrichedDetail {
  * 401 means the token is missing, invalid, or expired — the identity cannot
  * be determined at all. Distinct from 403 (identity known, lacks permission).
  * Scope hints do not apply; the fix is always to re-authenticate or regenerate
- * the token.
+ * the token, unless it is an org auth token for another organization.
  *
  * The Sentry API returns distinct `detail` strings we can branch on:
  * `"Token expired"` when the token is past its expiry date, `"Invalid token"`
- * when it is not found or malformed. We use this to give a more precise message
- * for env-var token users.
+ * or `"Invalid org token"` when it is not found or malformed. We use this to
+ * give a more precise message for env-var and org auth token users.
  *
  * For OAuth users the token lifecycle is transparent — `sentry-client.ts`
  * intercepts 401s and refreshes automatically. A 401 that reaches this function
@@ -144,7 +288,10 @@ function enrich403Detail(rawDetail: string | undefined): EnrichedDetail {
  *
  * @see https://github.com/getsentry/sentry/blob/934f1473f198a62f9268d7140b80cd9ca1e59bb9/src/sentry/api/authentication.py#L536-L539
  */
-function enrich401Detail(rawDetail: string | undefined): EnrichedDetail {
+function enrich401Detail(
+  rawDetail: string | undefined,
+  targetOrg: string | undefined,
+): EnrichedDetail {
   // Seat-limit lockout, not an auth failure. Sentry returns 401 with
   // `code: member-disabled-over-limit` when the org is over its member limit
   // and the caller's seat is disabled — re-authenticating cannot fix this.
@@ -164,18 +311,38 @@ function enrich401Detail(rawDetail: string | undefined): EnrichedDetail {
   if (rawDetail) {
     lines.push(rawDetail, "");
   }
+  const mismatch = findOrgMismatch(targetOrg);
+  if (mismatch) {
+    lines.push(...orgMismatchLines(mismatch));
+    return { detail: lines.join("\n  "), denialReason: "org_mismatch" };
+  }
+
   const expired = rawDetail?.toLowerCase().includes("expired") ?? false;
-  if (isEnvTokenActive()) {
+  // Advise on the credential the request sent, which can be a stored login
+  // even when an env var also holds a token.
+  const credential = getCredentialContext();
+  // By prefix, as the server classifies it: a malformed `sntrys_` token has
+  // no readable claim but is still an org auth token.
+  if (
+    credential &&
+    classifySentryToken(credential.token) === "org-auth-token"
+  ) {
     lines.push(
-      `Your ${getActiveEnvVarName()} token ${expired ? "has expired" : "is not recognized or has been revoked"}.`,
-      "Create a new token at: https://sentry.io/settings/account/api/auth-tokens/",
+      `${tokenHolder(credential)} org auth token ${expired ? "has expired" : "is not recognized or has been revoked"}.`,
+      "Create a new one in your organization's Settings > Auth Tokens.",
     );
-  } else {
+  } else if (!credential?.source.startsWith("env:")) {
     lines.push(
       "Not authenticated or your session has expired.",
       `Re-authenticate with: ${sentry`auth login`}`,
     );
+  } else {
+    lines.push(
+      `Your ${getActiveEnvVarName()} token ${expired ? "has expired" : "is not recognized or has been revoked"}.`,
+      "Create a new token at: https://sentry.io/settings/account/api/auth-tokens/",
+    );
   }
+
   return {
     detail: lines.join("\n  "),
     denialReason: expired ? "expired" : "unrecognized",
@@ -195,15 +362,24 @@ function enrich401Detail(rawDetail: string | undefined): EnrichedDetail {
  * without a noisy `{"detail":null}` prefix.
  */
 function enrichDetail(
-  status: number,
+  response: Response,
   detail: string | undefined,
   hasUsableDetail: boolean,
+  endpoint?: string,
 ): { detail: string | undefined; denialReason?: ApiDenialReason } {
+  const { status } = response;
   if (status === 403) {
-    return enrich403Detail(hasUsableDetail ? detail : undefined);
+    return enrich403Detail(
+      hasUsableDetail ? detail : undefined,
+      parseInsufficientScopeChallenge(response.headers.get("www-authenticate")),
+      readTargetOrg(response, endpoint),
+    );
   }
   if (status === 401) {
-    return enrich401Detail(hasUsableDetail ? detail : undefined);
+    return enrich401Detail(
+      hasUsableDetail ? detail : undefined,
+      readTargetOrg(response, endpoint),
+    );
   }
   return { detail };
 }
@@ -241,33 +417,56 @@ export type ApiRequestOptions<T = unknown> = {
 };
 
 /**
+ * The denial reason for each Seer 402 `denialReason` in the API schema, or
+ * undefined for one the CLI doesn't act on. Keyed by the generated type, so a
+ * reason added to the schema fails type-checking until it is mapped here.
+ */
+const SEER_DENIAL_REASONS: Record<
+  NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
+  SeerDenialReason | undefined
+> = {
+  daily_cap_exceeded: "daily_cap_exceeded",
+  not_enough_credits: undefined,
+};
+
+/**
  * Structured fields of a JSON error body: its string `code` (e.g.
- * `invalid_search_query`) and the rejected `function` and `argument`, with an
- * optional `hint` (sent with `invalid_function_argument`).
+ * `invalid_search_query`), the Seer 402 `denialReason` we act on, and the
+ * rejected `function` and `argument`, with an optional `hint` (sent with
+ * `invalid_function_argument`).
  */
 function readErrorFields(body: unknown): {
-  code?: string;
+  code?: string | undefined;
+  denialReason?: ApiDenialReason;
   functionArgument?: FunctionArgument;
 } {
   if (body === null || typeof body !== "object") {
     return {};
   }
   const fields = body as Record<string, unknown>;
-  const code = typeof fields.code === "string" ? fields.code : undefined;
+  const code = typeof fields["code"] === "string" ? fields["code"] : undefined;
+  // Leave the key out otherwise, so it can't clear the 401/403 denial reason.
+  const seerDenialReason = lookupKnownKey(
+    SEER_DENIAL_REASONS,
+    fields["denialReason"],
+  );
+  const denialReason: { denialReason?: ApiDenialReason } = seerDenialReason
+    ? { denialReason: seerDenialReason }
+    : {};
   if (
-    typeof fields.function !== "string" ||
-    typeof fields.argument !== "string"
+    typeof fields["function"] !== "string" ||
+    typeof fields["argument"] !== "string"
   ) {
-    return { code };
+    return { code, ...denialReason };
   }
   const functionArgument: FunctionArgument = {
-    function: fields.function,
-    argument: fields.argument,
+    function: fields["function"],
+    argument: fields["argument"],
   };
-  if (typeof fields.hint === "string") {
-    functionArgument.hint = fields.hint;
+  if (typeof fields["hint"] === "string") {
+    functionArgument.hint = fields["hint"];
   }
-  return { code, functionArgument };
+  return { code, ...denialReason, functionArgument };
 }
 
 const CONNECT_TIMEOUT_HINT =
@@ -322,7 +521,9 @@ function findNetworkCause(
  */
 function describeUrlSource(): string {
   if (getConfiguredSentryUrl()) {
-    const urlVar = getEnv().SENTRY_HOST?.trim() ? "SENTRY_HOST" : "SENTRY_URL";
+    const urlVar = getEnv()["SENTRY_HOST"]?.trim()
+      ? "SENTRY_HOST"
+      : "SENTRY_URL";
     return `This URL comes from ${urlVar}. If it is not your Sentry server, set ${urlVar} to the right URL.`;
   }
   return `This URL comes from your login. To use another server, run: ${getUrlLoginCommand()} <url>`;
@@ -397,9 +598,9 @@ export function throwApiError(
     ? stringifyUnknown(rawDetail)
     : stringifyUnknown(error);
 
-  const enriched = enrichDetail(status, detail, hasUsableDetail);
+  const enriched = enrichDetail(response, detail, hasUsableDetail);
   throw new ApiError(
-    `${context}: ${status} ${response.statusText ?? "Unknown"}`,
+    `${context}: ${status} ${response.statusText}`,
     status,
     enriched.detail,
     undefined,
@@ -534,21 +735,24 @@ export function appendSearchParams(
 }
 
 /**
- * `resolveBaseUrl` for `@sentry/api` clients: a request whose path names an
- * organization goes to that organization's region, on the server of the
- * stored account that knows it ({@link resolveOrgRegion}). An explicit
- * server still limits the accounts. Unscoped paths keep the base URL.
+ * `resolveBaseUrl` for `@sentry/api` clients. Operations Sentry declares
+ * cell-only go to their organization's region, on the server of the stored
+ * account that knows it ({@link resolveOrgRegion}). Control, `both` and
+ * `unknown` operations keep the configured base URL.
+ *
+ * Raw requests (`sentry api`) have no declared routing, so a path that names
+ * an organization also goes through {@link resolveOrgRegion}: it picks the
+ * account and server that know the organization, which the configured base
+ * URL alone can't. An explicit server still limits the accounts, and
+ * unscoped paths keep the base URL.
  */
-async function resolveOrgBaseUrl({
-  baseUrl,
-  scope,
-}: BaseUrlRequest): Promise<string> {
-  return scope ? await resolveOrgRegion(scope.organization) : baseUrl;
-}
+const resolveOrgBaseUrl = routeCellOperations(resolveOrgRegion, {
+  rawRequests: "lookup",
+});
 
 /**
- * SDK config that sends each request to the region of the organization its
- * path names ({@link resolveOrgBaseUrl}).
+ * SDK config that sends each cell operation to its organization's region and
+ * every other operation to the configured base URL ({@link resolveOrgBaseUrl}).
  */
 export function getOrgSdkConfig(
   options: Parameters<typeof getSdkClientConfig>[1] = {},
@@ -569,7 +773,7 @@ export function getOrgSdkConfig(
  */
 export const MAX_PAGINATION_PAGES = Math.max(
   1,
-  Number(getEnv().SENTRY_MAX_PAGINATION_PAGES) || 50,
+  Number(getEnv()["SENTRY_MAX_PAGINATION_PAGES"]) || 50,
 );
 
 /**
@@ -610,6 +814,19 @@ export type PaginatedResponse<T> = {
 };
 
 /**
+ * Build a {@link PaginatedResponse}, leaving `nextCursor` out on the last page.
+ *
+ * @param data - The page's data
+ * @param nextCursor - Cursor for the next page, if any
+ */
+export function paginatedResponse<T>(
+  data: T,
+  nextCursor: string | undefined,
+): PaginatedResponse<T> {
+  return nextCursor === undefined ? { data } : { data, nextCursor };
+}
+
+/**
  * Auto-paginate across multiple API pages, accumulating results up to `limit`.
  *
  * Calls `fetchPage` repeatedly until enough rows are collected or pages are
@@ -647,7 +864,7 @@ export async function autoPaginate<T>(
       if (allRows.length > limit) {
         return { data: allRows.slice(0, limit) };
       }
-      return { data: allRows, nextCursor: result.nextCursor };
+      return paginatedResponse(allRows, result.nextCursor);
     }
 
     cursor = result.nextCursor;
@@ -679,7 +896,7 @@ export async function autoPaginate<T>(
  * @returns Up to `limit` items with optional nextCursor
  */
 export async function paginate<T>(
-  options: { limit?: number; cursor?: string },
+  options: { limit?: number | undefined; cursor?: string | undefined },
   fetchPage: (
     perPage: number,
     cursor: string | undefined,
@@ -687,12 +904,12 @@ export async function paginate<T>(
   defaultLimit = 10,
 ): Promise<PaginatedResponse<T[]>> {
   const { data, nextCursor, stoppedAtPageCap } = await paginateFrom(
-    {
+    omitUndefined({
       limit: options.limit ?? defaultLimit,
       cursor: options.cursor,
       maxPages: MAX_PAGINATION_PAGES,
-      warn: (message) => logger.warn(message),
-    },
+      warn: (message: string) => logger.warn(message),
+    }),
     fetchPage,
   );
   if (stoppedAtPageCap) {
@@ -701,7 +918,7 @@ export async function paginate<T>(
         "Use the returned cursor to continue.",
     );
   }
-  return nextCursor === undefined ? { data } : { data, nextCursor };
+  return paginatedResponse(data, nextCursor);
 }
 
 /** Error message for each way {@link fetchAllPages} can fail. */
@@ -790,7 +1007,7 @@ export async function apiRequestToRegion<T>(
   const response = await fetchFn(url, {
     method,
     headers,
-    body: body === undefined ? undefined : JSON.stringify(body),
+    ...(body !== undefined && { body: JSON.stringify(body) }),
   });
 
   if (!response.ok) {
@@ -942,7 +1159,12 @@ export async function throwRawApiError(
     "x-sentry-error": response.headers.get("x-sentry-error"),
     "www-authenticate": response.headers.get("www-authenticate"),
   });
-  const enriched = enrichDetail(response.status, detail, detail !== undefined);
+  const enriched = enrichDetail(
+    response,
+    detail,
+    detail !== undefined,
+    endpoint,
+  );
   throw new ApiError(
     `${context}: ${response.status} ${response.statusText}`,
     response.status,
@@ -979,7 +1201,7 @@ export async function apiRequestToRegionNoContent(
   const response = await fetchFn(url, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    ...(body ? { body: JSON.stringify(body) } : {}),
   });
 
   if (!response.ok) {
@@ -1055,9 +1277,9 @@ export function isTextualContentType(contentType: string | null): boolean {
 /** Options for a raw request, retaining the CLI's transport and body policies. */
 type RawApiRequestOptions = ApiRequestOptions & {
   /** Explicit caller headers, before authentication and proxy headers. */
-  headers?: Record<string, string>;
+  headers?: Record<string, string> | undefined;
   /** Caller-selected Sentry origin or instance prefix, checked at dispatch. */
-  baseUrl?: string;
+  baseUrl?: string | undefined;
 };
 
 /** A request snapshot and the CLI transport that will authenticate it. */
@@ -1091,8 +1313,9 @@ export async function prepareRawApiRequest(
   const isStringBody = typeof body === "string";
   const request = await createSentryClient(config).client.prepareRequest({
     method,
-    url: buildSentryApiUrl("", appendSearchParams(endpoint, params)),
-    query,
+    // Relative to the API base path, which the client adds.
+    url: `/${appendSearchParams(endpoint, params).replace(/^\/+/, "")}`,
+    ...(query !== undefined && { query }),
     body,
     headers: isStringBody ? { "Content-Type": null, ...headers } : headers,
     ...(isStringBody ? { bodySerializer: null } : {}),

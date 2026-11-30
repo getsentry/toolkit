@@ -53,6 +53,7 @@ import {
 } from "./infrastructure.js";
 import { getProject } from "./projects.js";
 import { listRepositoriesPaginated } from "./repositories.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 const log = logger.withTag("api.releases");
 
@@ -69,16 +70,16 @@ const log = logger.withTag("api.releases");
  */
 /** Options for listing releases with pagination. */
 export type ListReleasesOptions = {
-  cursor?: string;
+  cursor?: string | undefined;
   perPage?: number;
-  query?: string;
+  query?: string | undefined;
   sort?: string;
   /** Include per-project health/adoption data in the response. */
   health?: boolean;
   /** Filter by numeric project IDs (repeated query param). */
   project?: number[];
   /** Filter by environment names (repeated query param). */
-  environment?: string[];
+  environment?: string[] | undefined;
   /** Stats period for health data, e.g. "24h", "7d", "90d". */
   statsPeriod?: string;
   /** Filter by release status: "open" (active) or "archived". */
@@ -205,7 +206,7 @@ export async function getRelease(
       organization_id_or_slug: orgSlug,
       version,
     },
-    query: {
+    query: omitUndefined({
       health: options?.health,
       adoptionStages: options?.adoptionStages,
       healthStatsPeriod: options?.healthStatsPeriod as
@@ -219,7 +220,7 @@ export async function getRelease(
         | "48h"
         | "90d"
         | undefined,
-    },
+    }),
   });
 
   return unwrapResult<SentryRelease>(
@@ -239,7 +240,7 @@ export async function createRelease(
   orgSlug: string,
   body: {
     version: string;
-    projects?: string[];
+    projects: string[];
     ref?: string;
     url?: string;
     dateReleased?: string;
@@ -250,14 +251,10 @@ export async function createRelease(
   // a resend while the first attempt still sets them returns 409.
   const config = getOrgSdkConfig({ idempotent: true });
 
-  // Cast body through unknown — the SDK's body type requires `projects: string[]`
-  // as non-optional, but the API accepts it as optional at runtime.
   const result = await createOrganizationRelease({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    body: body as unknown as Parameters<
-      typeof createOrganizationRelease
-    >[0]["body"],
+    body,
   });
 
   // 208 = release already exists (idempotent) — treat as success
@@ -295,14 +292,14 @@ const RELEASE_VERSION_ERROR_RE = /"version":\[/;
  */
 function explainCreateReleaseError(
   orgSlug: string,
-  body: { version: string; projects?: string[] },
+  body: { version: string; projects: string[] },
   error: unknown,
 ): unknown {
   if (!(error instanceof ApiError && error.status === 400 && error.detail)) {
     return error;
   }
   const { detail } = error;
-  const projects = body.projects ?? [];
+  const { projects } = body;
   if (detail.includes(INVALID_RELEASE_PROJECTS) && projects.length > 0) {
     return projectsNotFoundError(orgSlug, projects, [
       "Check that your auth token can access the project",
@@ -473,11 +470,10 @@ export async function createReleaseDeploy(
  * @param version - Current release version
  * @returns Previous release's last commit SHA, or undefined if no previous release
  */
-async function getPreviousReleaseCommit(
+export async function getPreviousReleaseCommit(
   orgSlug: string,
   version: string,
 ): Promise<string | undefined> {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const result = await getOrganizationPreviousReleaseWithCommits({
       ...getOrgSdkConfig(),
@@ -490,10 +486,11 @@ async function getPreviousReleaseCommit(
     );
     const id = data.lastCommit?.id;
     return typeof id === "string" ? id : undefined;
-  } catch {
+  } catch (error) {
     // Not critical — if we can't get the previous commit, we still send
     // refs without previousCommit. Sentry will try to determine the range
     // from its own data (may result in 0 commits for first releases).
+    log.debug("Could not read the previous release's commit", error);
     return;
   }
 }
@@ -550,7 +547,7 @@ function resolveAutoCheckout(
   const inGitCheckout = isInsideGitWorkTree(cwd);
   const target = `${orgSlug}/${version}`;
   let note: string | undefined;
-  if (env.VERCEL) {
+  if (env["VERCEL"]) {
     note =
       "Vercel builds have no .git directory, and --auto only reads VERCEL_GIT_* in production builds. Use --commit to associate commits from preview builds.";
   } else if (!inGitCheckout) {

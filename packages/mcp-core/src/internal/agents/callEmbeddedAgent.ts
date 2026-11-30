@@ -114,6 +114,7 @@ export async function callEmbeddedAgent<TOutput>({
   tools,
   schema,
   isReadyToFinalize,
+  abortSignal,
 }: {
   system: string;
   prompt: string;
@@ -121,6 +122,8 @@ export async function callEmbeddedAgent<TOutput>({
   schema: z.ZodType<TOutput>;
   /** Whether this step produced a result that permits a final response. */
   isReadyToFinalize?: (step: StepResult<Record<string, Tool>>) => boolean;
+  /** Cancels the model calls, such as when the MCP client cancels the tool call. */
+  abortSignal?: AbortSignal | undefined;
 }): Promise<EmbeddedAgentResult<TOutput>> {
   const capturedToolCalls: ToolCall[] = [];
 
@@ -144,6 +147,7 @@ export async function callEmbeddedAgent<TOutput>({
       system,
       prompt,
       tools,
+      ...(abortSignal === undefined ? {} : { abortSignal }),
       stopWhen: ({ steps }) =>
         steps.length >= MAX_WORK_STEPS && !shouldAllowFinalResponseStep(steps),
       prepareStep: ({ steps }) => {
@@ -159,13 +163,11 @@ export async function callEmbeddedAgent<TOutput>({
       // See: https://github.com/getsentry/sentry-mcp/issues/623
       providerOptions: provider.getProviderOptions(),
       onStepFinish: (event) => {
-        if (event.toolCalls && event.toolCalls.length > 0) {
-          for (const toolCall of event.toolCalls) {
-            capturedToolCalls.push({
-              toolName: toolCall.toolName,
-              args: toolCall.input,
-            });
-          }
+        for (const toolCall of event.toolCalls) {
+          capturedToolCalls.push({
+            toolName: toolCall.toolName,
+            args: toolCall.input,
+          });
         }
       },
     });
@@ -181,7 +183,6 @@ export async function callEmbeddedAgent<TOutput>({
 
     if (
       typeof rawOutput === "object" &&
-      rawOutput !== null &&
       "error" in rawOutput &&
       typeof (rawOutput as { error?: unknown }).error === "string"
     ) {
@@ -201,6 +202,12 @@ export async function callEmbeddedAgent<TOutput>({
       toolCalls: capturedToolCalls,
     };
   } catch (error: unknown) {
+    // A cancelled call is not an agent failure. Surface the abort reason so the
+    // tool stops, instead of filing an issue or falling back to the raw query.
+    if (abortSignal?.aborted) {
+      throw abortSignal.reason;
+    }
+
     // Rescue NoObjectGeneratedError: try to parse the raw LLM text through the schema
     // (schema defaults like .default("") fill missing fields)
     if (NoObjectGeneratedError.isInstance(error)) {
@@ -373,7 +380,7 @@ function extractJsonCandidates(text: string): string[] {
   const codeBlockRegex = /```(?:json)?\s*\n?([\s\S]*?)\n?```/g;
   const allMatches = [...text.matchAll(codeBlockRegex)];
   for (const match of allMatches) {
-    candidates.add(match[1].trim());
+    candidates.add((match[1] ?? "").trim());
   }
 
   // Strategy 2: Find balanced JSON objects anywhere in the text.
@@ -396,7 +403,7 @@ function rescueFromText<TOutput>(
 ): TOutput | null {
   for (const candidate of extractJsonCandidates(text)) {
     try {
-      const parsed = JSON.parse(candidate);
+      const parsed: unknown = JSON.parse(candidate);
       const result = schema.safeParse(parsed);
       if (result.success) {
         return result.data;

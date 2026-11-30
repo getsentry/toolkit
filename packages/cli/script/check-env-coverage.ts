@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Environment variable documentation coverage.
  *
@@ -16,13 +15,17 @@
  * test-only hooks, and vars inherited from the SDK are listed (with a reason) in
  * INTERNAL_ENV_VARS so their exclusion is explicit and reviewable.
  *
+ * It also fails when any file under src/ names a prefix in
+ * RETIRED_ENV_PREFIXES, such as the `SENTRY_WIZARD_*` vars of `@sentry/wizard`.
+ *
  * Usage:
- *   tsx script/check-env-coverage.ts
+ *   pnpm ts script/check-env-coverage.ts
  *
  * Exit codes:
  *   0 - Every user-facing env var read by the CLI or an installer is documented
  *       or explicitly internal
- *   1 - Coverage gap, redundant allowlist entry, or stale allowlist entry
+ *   1 - Coverage gap, redundant allowlist entry, stale allowlist entry, or a
+ *       retired env var prefix (RETIRED_ENV_PREFIXES) under src/
  */
 
 import { readFile } from "node:fs/promises";
@@ -69,11 +72,30 @@ const INTERNAL_ENV_VARS = new Map<string, string>([
     "SENTRY_CLI_NO_PERSISTENCE",
     "set by createSentrySDK() unless persist: true, for one invocation",
   ],
+  [
+    "SENTRY_CLI_SCOPE_ORG",
+    "set by createSentrySDK({ limitToTarget: true }), for one invocation",
+  ],
+  [
+    "SENTRY_CLI_SCOPE_PROJECT",
+    "set by createSentrySDK({ limitToTarget: true }), for one invocation",
+  ],
   ["SENTRY_RN_BUNDLE_COMMAND", "internal react-native wrapper plumbing"],
   ["SENTRY_RN_NO_DEBUG_ID", "internal react-native wrapper plumbing"],
   ["SENTRY_RN_REAL_HERMES_CLI_PATH", "internal react-native wrapper plumbing"],
   ["SENTRY_RN_REAL_NODE_BINARY", "internal react-native wrapper plumbing"],
   ["SENTRY_RN_SOURCEMAP_REPORT", "internal react-native wrapper plumbing"],
+]);
+
+/**
+ * Env var prefixes the CLI dropped on purpose. No file under src/ may name
+ * one, read or not, so none comes back as a hidden alias. Each has a reason.
+ */
+const RETIRED_ENV_PREFIXES = new Map<string, string>([
+  [
+    "SENTRY_WIZARD_",
+    "`sentry wizard` takes `<org>/<project>` and the integration as positionals, and reads only the CLI's own env vars (SENTRY_URL, SENTRY_SPOTLIGHT, SENTRY_LOG_LEVEL)",
+  ],
 ]);
 
 const registryNames = new Set(ENV_VAR_REGISTRY.map((entry) => entry.name));
@@ -115,9 +137,10 @@ for (const file of files) {
   const content = await readFile(file, "utf-8");
   fileContents.set(file, content);
   for (const match of content.matchAll(ENV_CONST_RE)) {
-    const value = match[2] ?? match[3];
-    if (value && isUserFacing(value)) {
-      constMap.set(match[1], value);
+    const [, name] = match;
+    const value = match.at(2) ?? match.at(3);
+    if (name && value && isUserFacing(value)) {
+      constMap.set(name, value);
     }
   }
 }
@@ -135,12 +158,15 @@ function record(name: string, file: string, content: string, index: number) {
 
 for (const [file, content] of fileContents) {
   for (const match of content.matchAll(ENV_MEMBER_RE)) {
-    record(match[1], file, content, match.index);
+    const [, name] = match;
+    if (name) {
+      record(name, file, content, match.index);
+    }
   }
   for (const match of content.matchAll(ENV_BRACKET_RE)) {
     const ident = match[3];
     const name =
-      match[1] ?? match[2] ?? (ident ? constMap.get(ident) : undefined);
+      match.at(1) ?? match.at(2) ?? (ident ? constMap.get(ident) : undefined);
     if (name) {
       record(name, file, content, match.index);
     }
@@ -220,6 +246,22 @@ for (const name of INTERNAL_ENV_VARS.keys()) {
     errors.push(
       `Stale INTERNAL_ENV_VARS entry: ${name} is no longer read in src/. Remove it.`,
     );
+  }
+}
+
+// Every file type under src/, generated files included, not just the env
+// reads above: a retired name in a string or a comment fails too.
+for (const file of await glob("src/**/*")) {
+  const content = await readFile(file, "utf-8");
+  for (const [prefix, reason] of RETIRED_ENV_PREFIXES) {
+    const index = content.indexOf(prefix);
+    if (index !== -1) {
+      const line = content.slice(0, index).split("\n").length;
+      errors.push(
+        `Retired env var prefix: ${prefix} (at ${file}:${line})\n` +
+          `    Remove it: ${reason}.`,
+      );
+    }
   }
 }
 

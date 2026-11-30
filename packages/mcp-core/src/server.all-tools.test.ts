@@ -78,8 +78,10 @@ function findArraysWithoutItemSchema(
   }
 
   const record = schema as Record<string, unknown>;
-  const types = Array.isArray(record.type) ? record.type : [record.type];
-  const items = record.items;
+  const types = Array.isArray(record["type"])
+    ? record["type"]
+    : [record["type"]];
+  const items = record["items"];
   const violations =
     types.includes("array") &&
     (!items || typeof items !== "object" || Array.isArray(items))
@@ -90,6 +92,25 @@ function findArraysWithoutItemSchema(
     ...violations,
     ...Object.entries(record).flatMap(([key, value]) =>
       findArraysWithoutItemSchema(value, [...path, key]),
+    ),
+  ];
+}
+
+/** Paths of nodes that list `additionalProperties: false`. */
+function findClosedObjects(schema: unknown, path: string[] = []): string[] {
+  if (!schema || typeof schema !== "object") {
+    return [];
+  }
+  const entries = Object.entries(schema);
+  const closed =
+    !Array.isArray(schema) &&
+    (schema as Record<string, unknown>)["additionalProperties"] === false
+      ? [path.join(".") || "(root)"]
+      : [];
+  return [
+    ...closed,
+    ...entries.flatMap(([key, value]) =>
+      findClosedObjects(value, [...path, key]),
     ),
   ];
 }
@@ -154,6 +175,27 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     },
   );
 
+  // A client validates results against the tools/list it cached, so a closed
+  // object breaks it as soon as a later deploy adds a field (#2293).
+  it.each([false, true])(
+    "lists output schemas with open objects (experimentalMode=%s)",
+    async (experimentalMode) => {
+      const listed = await withClient(
+        getContext(),
+        async (client) => (await client.listTools()).tools,
+        experimentalMode,
+      );
+
+      expect(listed.some((tool) => tool.outputSchema)).toBe(true);
+      const violations = listed.flatMap((tool) =>
+        findClosedObjects(tool.outputSchema).map(
+          (path) => `${tool.name}: ${path}`,
+        ),
+      );
+      expect(violations).toEqual([]);
+    },
+  );
+
   it("lists the replacements of deprecated tools instead of the tools", async () => {
     const toolNames = await listToolNames(getContext());
     const deprecatedTools = Object.values(tools).filter(
@@ -184,7 +226,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     expect(instructions).toMatchInlineSnapshot(`
       "Use Sentry tools for questions about the user's production apps or Sentry account: errors, crashes, issues, stack traces, traces, spans, slow requests, logs, metrics, replays, profiles, releases, monitors, alert rules, and Sentry SDK setup and docs.
       - For a Sentry URL or an issue, event, trace, or replay ID, call get_sentry_resource first.
-      - Do not look up the organization first; tools default to it when the user has one. If a tool asks for organizationSlug, call find_organizations and pass the slug and regionUrl it returns.
+      - Do not look up the organization first; tools default to it when the user has one. Read \`org/project\` notation as the organization and project slugs. If a tool asks for organizationSlug, call find_organizations and pass the slug and regionUrl it returns.
       - search_issues finds grouped problems ("what's broken", "top issues"); search_errors, search_logs, search_traces, search_metrics, search_profiles, search_replays find individual events, counts, and aggregates."
     `);
   });

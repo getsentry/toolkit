@@ -9,7 +9,12 @@
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- Sentry SDK recommends namespace import
 import * as Sentry from "@sentry/node";
-import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
+import {
+  codeBlock,
+  inlineCode,
+  tableCell,
+  text,
+} from "@sentry/toolkit-core/markdown";
 import prettyMs from "pretty-ms";
 import type {
   DashboardWidget,
@@ -38,6 +43,7 @@ import { withSerializeSpan } from "../telemetry.js";
 import { tipsSuppressed } from "../tips.js";
 import { formatAccountLabel } from "./accounts.js";
 import { type FixabilityTier, muted } from "./colors.js";
+import { supportsHighlightLanguage } from "./highlight.js";
 import {
   colorTag,
   escapeMarkdownLines,
@@ -51,7 +57,12 @@ import { formatSavedTransformationLines } from "./saved-transformations.js";
 import { sparkline } from "./sparkline.js";
 import { colorizeSql, isDbSpanOp } from "./sql.js";
 import { type Column, writeTable } from "./table.js";
-import { computeSpanDurationMs, formatRelativeTime } from "./time-utils.js";
+import {
+  computeSpanDurationMs,
+  formatLocalDateTime,
+  formatLocalTime,
+  formatRelativeTime,
+} from "./time-utils.js";
 
 // Color tag maps
 
@@ -65,7 +76,8 @@ const FIXABILITY_TAGS: Record<FixabilityTier, Parameters<typeof colorTag>[0]> =
 
 // Status Formatting
 
-const STATUS_ICONS: Record<IssueStatus, string> = {
+const STATUS_ICONS: Partial<Record<string, string>> &
+  Record<IssueStatus, string> = {
   resolved: colorTag("green", "✓"),
   resolvedInNextRelease: colorTag("green", "✓"),
   unresolved: colorTag("yellow", "●"),
@@ -73,7 +85,8 @@ const STATUS_ICONS: Record<IssueStatus, string> = {
   muted: colorTag("muted", "−"),
 };
 
-const STATUS_LABELS: Record<IssueStatus, string> = {
+const STATUS_LABELS: Partial<Record<string, string>> &
+  Record<IssueStatus, string> = {
   resolved: `${colorTag("green", "✓")} Resolved`,
   resolvedInNextRelease: `${colorTag("green", "✓")} Resolved in Next Release`,
   unresolved: `${colorTag("yellow", "●")} Unresolved`,
@@ -204,16 +217,14 @@ function formatFeaturesMarkdown(features: string[] | undefined): string {
  * Get status icon for an issue status
  */
 export function formatStatusIcon(status: string | undefined): string {
-  return STATUS_ICONS[status as IssueStatus] ?? colorTag("yellow", "●");
+  return STATUS_ICONS[status ?? ""] ?? colorTag("yellow", "●");
 }
 
 /**
  * Get full status label for an issue status
  */
 export function formatStatusLabel(status: string | undefined): string {
-  return (
-    STATUS_LABELS[status as IssueStatus] ?? `${colorTag("yellow", "●")} Unknown`
-  );
+  return STATUS_LABELS[status ?? ""] ?? `${colorTag("yellow", "●")} Unknown`;
 }
 
 // Issue Formatting
@@ -259,9 +270,9 @@ function abbreviateCount(raw: string): string {
  */
 export type FormatShortIdOptions = {
   /** Project slug to determine the prefix for suffix highlighting */
-  projectSlug?: string;
+  projectSlug?: string | undefined;
   /** Project alias (e.g., "e", "w", "o1:d") for multi-project display */
-  projectAlias?: string;
+  projectAlias?: string | undefined;
   /** Whether in multi-project mode (highlights alias chars in short ID) */
   isMultiProject?: boolean;
 };
@@ -819,7 +830,7 @@ function releaseVersion(
 export function formatIssueDetails(issue: SentryIssue): string {
   const lines: string[] = [];
 
-  lines.push(`## ${issue.shortId}: ${text(issue.title ?? "")}`);
+  lines.push(`## ${issue.shortId}: ${text(issue.title)}`);
   lines.push("");
 
   // Key-value details as a table
@@ -858,7 +869,7 @@ export function formatIssueDetails(issue: SentryIssue): string {
   if (issue.project) {
     kvRows.push([
       "Project",
-      `${text(issue.project.name ?? "(unknown)")} (${inlineCode(issue.project.slug ?? "")})`,
+      `${text(issue.project.name)} (${inlineCode(issue.project.slug)})`,
     ]);
   }
 
@@ -884,14 +895,14 @@ export function formatIssueDetails(issue: SentryIssue): string {
   kvRows.push(["Users", String(issue.userCount ?? 0)]);
 
   if (issue.firstSeen) {
-    let firstSeenLine = new Date(issue.firstSeen).toLocaleString();
+    let firstSeenLine = formatLocalDateTime(issue.firstSeen);
     if (firstReleaseVersion) {
       firstSeenLine += ` (in ${tableCell(stringifyUnknown(firstReleaseVersion))})`;
     }
     kvRows.push(["First seen", firstSeenLine]);
   }
   if (issue.lastSeen) {
-    let lastSeenLine = new Date(issue.lastSeen).toLocaleString();
+    let lastSeenLine = formatLocalDateTime(issue.lastSeen);
     if (lastReleaseVersion && lastReleaseVersion !== firstReleaseVersion) {
       lastSeenLine += ` (in ${tableCell(stringifyUnknown(lastReleaseVersion))})`;
     }
@@ -928,38 +939,167 @@ export function formatIssueDetails(issue: SentryIssue): string {
 
 // Stack Trace Formatting
 
-/**
- * Format a single stack frame as markdown.
- */
-function formatStackFrameMarkdown(frame: StackFrame): string {
-  const lines: string[] = [];
-  const fn = frame.function || "<anonymous>";
-  const file = frame.filename || frame.absPath || "<unknown>";
-  const line = frame.lineNo ?? "?";
-  const col = frame.colNo ?? "?";
-  const inAppTag = frame.inApp ? " `[in-app]`" : "";
+/** Path separators, for taking the last segment of a file or module path. */
+const PATH_SEPARATOR_RE = /[\\/]/;
 
-  lines.push(`${inlineCode(`at ${fn} (${file}:${line}:${col})`)}${inAppTag}`);
+/**
+ * Pick the highlight.js language for a frame's source context.
+ *
+ * Uses the file extension first, then the frame or event platform. Returns
+ * `plaintext` when neither is known: highlight.js auto-detection guesses a
+ * different language for each frame and colors the code (and any digits)
+ * at random.
+ */
+function frameLanguage(frame: StackFrame, eventPlatform?: string): string {
+  const file = frame.filename || frame.absPath || "";
+  const ext = file.split(PATH_SEPARATOR_RE).pop()?.split(".").slice(1).pop();
+  for (const language of [ext?.toLowerCase(), frame.platform, eventPlatform]) {
+    if (language && supportsHighlightLanguage(language)) {
+      return language;
+    }
+  }
+  return "plaintext";
+}
+
+/** Last path segment of a native module path (`/usr/lib/dyld` → `dyld`). */
+function packageBasename(pkg: string): string {
+  return pkg.split(PATH_SEPARATOR_RE).pop() || pkg;
+}
+
+/** Longest variable value shown before truncation. */
+const MAX_VAR_VALUE_LENGTH = 200;
+
+/** Render a frame variable value as one line of text. */
+function formatVarValue(value: unknown): string {
+  const raw = typeof value === "string" ? value : JSON.stringify(value);
+  return raw.length > MAX_VAR_VALUE_LENGTH
+    ? `${raw.slice(0, MAX_VAR_VALUE_LENGTH)}…`
+    : raw;
+}
+
+/** Build the `at fn (location)` heading line of a stack frame. */
+function formatStackFrameHeading(frame: StackFrame): string {
+  const fn =
+    frame.function || frame.rawFunction || frame.symbol || "<anonymous>";
+  const file = frame.filename || frame.absPath;
+  const pkg = frame.package ? packageBasename(frame.package) : undefined;
+
+  let location = file || pkg || "<unknown>";
+  if (file && typeof frame.lineNo === "number") {
+    location += `:${frame.lineNo}`;
+    if (typeof frame.colNo === "number") {
+      location += `:${frame.colNo}`;
+    }
+  }
+
+  let heading = inlineCode(`at ${fn} (${location})`);
+  if (frame.inApp) {
+    heading += " `[in-app]`";
+  }
+
+  // Native frames: name the binary (unless it's already the location) and
+  // the instruction address, like the Sentry UI does.
+  const nativeInfo = [file ? pkg : undefined, frame.instructionAddr].filter(
+    Boolean,
+  );
+  if (nativeInfo.length > 0) {
+    heading += ` ${colorTag("muted", text(nativeInfo.join(" ")))}`;
+  }
+  return heading;
+}
+
+/**
+ * Format a frame's source context as a fenced code block with a
+ * line-number gutter (see `renderCodeBlock` in markdown.ts).
+ */
+function formatStackFrameContext(
+  frame: StackFrame,
+  context: [number, string][],
+  eventPlatform?: string,
+): string {
+  const block = codeBlock(
+    context.map(([, code]) => code).join("\n"),
+    frameLanguage(frame, eventPlatform),
+  );
+  // Sentry builds `context` from consecutive pre/post context lines, so
+  // the first line number is enough to number the whole block.
+  let attrs = ` start=${context[0]?.[0]}`;
+  if (typeof frame.lineNo === "number") {
+    attrs += ` highlight=${frame.lineNo}`;
+  }
+  const infoEnd = block.indexOf("\n");
+  return `${block.slice(0, infoEnd)}${attrs}${block.slice(infoEnd)}`;
+}
+
+/**
+ * Format a single stack frame as markdown: heading, source context, and
+ * local variables.
+ */
+function formatStackFrameMarkdown(
+  frame: StackFrame,
+  eventPlatform?: string,
+): string {
+  const lines: string[] = [formatStackFrameHeading(frame)];
 
   if (frame.context && frame.context.length > 0) {
     lines.push("");
-    lines.push("```");
-    for (const [lineNo, code] of frame.context) {
-      const isCurrentLine = lineNo === frame.lineNo;
-      const prefix = isCurrentLine ? ">" : " ";
-      lines.push(`${prefix} ${String(lineNo).padStart(6)} | ${code}`);
-    }
-    lines.push("```");
-    lines.push("");
+    lines.push(formatStackFrameContext(frame, frame.context, eventPlatform));
   }
 
+  const vars = Object.entries(frame.vars ?? {});
+  if (vars.length > 0) {
+    lines.push("");
+    lines.push(colorTag("muted", "Variables:"));
+    lines.push("");
+    lines.push(
+      mdKvTable(
+        vars.map(([name, value]) => [text(name), text(formatVarValue(value))]),
+      ),
+    );
+  }
+
+  if (lines.length > 1) {
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+/** Registers shown per table row. */
+const REGISTERS_PER_ROW = 3;
+
+/** Build a compact register table for a native crash. */
+function formatRegistersMarkdown(registers: Record<string, string>): string {
+  const entries = Object.entries(registers);
+  if (entries.length === 0) {
+    return "";
+  }
+  const perRow = Math.min(REGISTERS_PER_ROW, entries.length);
+  const lines: string[] = [colorTag("muted", "Registers:"), ""];
+  lines.push(
+    mdTableHeader(Array.from({ length: perRow * 2 }, () => "")).trimEnd(),
+  );
+  for (let i = 0; i < entries.length; i += perRow) {
+    const cells = entries
+      .slice(i, i + perRow)
+      .flatMap(([name, value]) => [
+        `**${tableCell(name)}**`,
+        tableCell(String(value)),
+      ]);
+    while (cells.length < perRow * 2) {
+      cells.push("");
+    }
+    lines.push(mdRow(cells).trimEnd());
+  }
   return lines.join("\n");
 }
 
 /**
  * Format an exception value (type, message, stack trace) as markdown.
  */
-function formatExceptionValueMarkdown(exception: ExceptionValue): string {
+function formatExceptionValueMarkdown(
+  exception: ExceptionValue,
+  eventPlatform?: string,
+): string {
   const lines: string[] = [];
 
   const type = exception.type || "Error";
@@ -976,7 +1116,16 @@ function formatExceptionValueMarkdown(exception: ExceptionValue): string {
   const frames = exception.stacktrace?.frames ?? [];
   const reversedFrames = [...frames].reverse();
   for (const frame of reversedFrames) {
-    lines.push(formatStackFrameMarkdown(frame));
+    lines.push(formatStackFrameMarkdown(frame, eventPlatform));
+  }
+
+  const registers = exception.stacktrace?.registers;
+  if (registers) {
+    const registersSection = formatRegistersMarkdown(registers);
+    if (registersSection) {
+      lines.push("");
+      lines.push(registersSection);
+    }
   }
 
   return lines.join("\n");
@@ -985,14 +1134,17 @@ function formatExceptionValueMarkdown(exception: ExceptionValue): string {
 /**
  * Build the stack trace section as markdown.
  */
-function buildStackTraceMarkdown(exceptionEntry: ExceptionEntry): string {
+function buildStackTraceMarkdown(
+  exceptionEntry: ExceptionEntry,
+  eventPlatform?: string,
+): string {
   const lines: string[] = [];
   lines.push("### Stack Trace");
   lines.push("");
 
   const values = exceptionEntry.data.values ?? [];
   for (const exception of values) {
-    lines.push(formatExceptionValueMarkdown(exception));
+    lines.push(formatExceptionValueMarkdown(exception, eventPlatform));
   }
 
   return lines.join("\n");
@@ -1017,7 +1169,7 @@ function buildBreadcrumbsMarkdown(breadcrumbsEntry: BreadcrumbsEntry): string {
 
   for (const breadcrumb of breadcrumbs) {
     const timestamp = breadcrumb.timestamp
-      ? new Date(breadcrumb.timestamp).toLocaleTimeString()
+      ? formatLocalTime(breadcrumb.timestamp)
       : "??:??:??";
 
     const level = breadcrumb.level ?? "info";
@@ -1025,15 +1177,15 @@ function buildBreadcrumbsMarkdown(breadcrumbsEntry: BreadcrumbsEntry): string {
     let message = breadcrumb.message ?? "";
     if (!message && breadcrumb.data) {
       const data = breadcrumb.data;
-      if (data.url && data.method) {
-        const status = data.status_code
-          ? ` → ${stringifyUnknown(data.status_code)}`
+      if (data["url"] && data["method"]) {
+        const status = data["status_code"]
+          ? ` → ${stringifyUnknown(data["status_code"])}`
           : "";
-        message = `${stringifyUnknown(data.method)} ${stringifyUnknown(data.url)}${status}`;
-      } else if (data.from && data.to) {
-        message = `${stringifyUnknown(data.from)} → ${stringifyUnknown(data.to)}`;
-      } else if (data.arguments && Array.isArray(data.arguments)) {
-        message = String(data.arguments[0] || "").slice(0, 60);
+        message = `${stringifyUnknown(data["method"])} ${stringifyUnknown(data["url"])}${status}`;
+      } else if (data["from"] && data["to"]) {
+        message = `${stringifyUnknown(data["from"])} → ${stringifyUnknown(data["to"])}`;
+      } else if (data["arguments"] && Array.isArray(data["arguments"])) {
+        message = String(data["arguments"][0] || "").slice(0, 60);
       }
     }
 
@@ -1127,14 +1279,14 @@ function formatSpanSimple(span: TraceSpan, opts: FormatSpanOptions): void {
     line += `  ${plainSafeMuted(`(${prettyMs(durationMs)})`)}`;
   }
 
-  line += `  ${plainSafeMuted(span.span_id ?? "")}`;
+  line += `  ${plainSafeMuted(span.span_id)}`;
 
   lines.push(line);
 
   if (currentDepth < maxDepth) {
     const children = span.children ?? [];
     const childCount = children.length;
-    children.forEach((child, i) => {
+    for (const [i, child] of children.entries()) {
       formatSpanSimple(child, {
         lines,
         prefix: childPrefix,
@@ -1142,7 +1294,7 @@ function formatSpanSimple(span: TraceSpan, opts: FormatSpanOptions): void {
         currentDepth: currentDepth + 1,
         maxDepth,
       });
-    });
+    }
   }
 }
 
@@ -1215,7 +1367,7 @@ export function formatSimpleSpanTree(
     const displaySpans = truncated ? spans.slice(0, MAX_ROOT_SPANS) : spans;
     const displayCount = displaySpans.length;
 
-    displaySpans.forEach((span, i) => {
+    for (const [i, span] of displaySpans.entries()) {
       formatSpanSimple(span, {
         lines,
         prefix: "",
@@ -1223,7 +1375,7 @@ export function formatSimpleSpanTree(
         currentDepth: 1,
         maxDepth: effectiveMaxDepth,
       });
-    });
+    }
 
     if (truncated) {
       const remaining = totalRootSpans - MAX_ROOT_SPANS;
@@ -1321,14 +1473,14 @@ function buildUserMarkdown(event: SentryEvent): string {
   if (user.geo) {
     const geo = user.geo;
     const parts: string[] = [];
-    if (geo.city) {
-      parts.push(geo.city);
+    if (geo["city"]) {
+      parts.push(geo["city"]);
     }
-    if (geo.region && geo.region !== geo.city) {
-      parts.push(geo.region);
+    if (geo["region"] && geo["region"] !== geo["city"]) {
+      parts.push(geo["region"]);
     }
-    if (geo.country_code) {
-      parts.push(`(${geo.country_code})`);
+    if (geo["country_code"]) {
+      parts.push(`(${geo["country_code"]})`);
     }
     if (parts.length > 0) {
       kvRows.push(["Location", parts.join(", ")]);
@@ -1396,10 +1548,7 @@ export function formatEventDetails(
     const infoKvRows: [string, string][] = [];
     infoKvRows.push(["Event ID", `\`${event.eventID}\``]);
     if (event.dateReceived) {
-      infoKvRows.push([
-        "Received",
-        new Date(event.dateReceived).toLocaleString(),
-      ]);
+      infoKvRows.push(["Received", formatLocalDateTime(event.dateReceived)]);
     }
     if (event.location) {
       infoKvRows.push(["Location", inlineCode(event.location)]);
@@ -1455,7 +1604,9 @@ export function formatEventDetails(
     const exceptionEntry = extractEntry(event, "exception");
     if (exceptionEntry) {
       sections.push("");
-      sections.push(buildStackTraceMarkdown(exceptionEntry));
+      sections.push(
+        buildStackTraceMarkdown(exceptionEntry, event.platform ?? undefined),
+      );
     }
 
     // Breadcrumbs
@@ -1511,12 +1662,12 @@ export function formatOrgDetails(org: SentryOrganization): string {
   kvRows.push(["Name", text(org.name || "(unnamed)")]);
   kvRows.push(["ID", String(org.id)]);
   if (org.dateCreated) {
-    kvRows.push(["Created", new Date(org.dateCreated).toLocaleString()]);
+    kvRows.push(["Created", formatLocalDateTime(org.dateCreated)]);
   }
   kvRows.push(["2FA", org.require2FA ? "Required" : "Not required"]);
   kvRows.push(["Early Adopter", org.isEarlyAdopter ? "Yes" : "No"]);
   // orgRole is returned by the detail API but not yet typed in the SDK
-  const orgRole = (org as Record<string, unknown>).orgRole as
+  const orgRole = (org as Record<string, unknown>)["orgRole"] as
     | string
     | undefined;
   if (orgRole) {
@@ -1557,7 +1708,7 @@ export function formatProjectDetails(
   kvRows.push(["DSN", `\`${dsn || "No DSN available"}\``]);
   kvRows.push(["Status", project.status ?? "unknown"]);
   if (project.dateCreated) {
-    kvRows.push(["Created", new Date(project.dateCreated).toLocaleString()]);
+    kvRows.push(["Created", formatLocalDateTime(project.dateCreated)]);
   }
   if (project.organization) {
     const orgName = resolveOrgDisplayName(
@@ -1570,7 +1721,7 @@ export function formatProjectDetails(
     ]);
   }
   if (project.firstEvent) {
-    kvRows.push(["First Event", new Date(project.firstEvent).toLocaleString()]);
+    kvRows.push(["First Event", formatLocalDateTime(project.firstEvent)]);
   } else {
     kvRows.push(["First Event", "No events yet"]);
   }
@@ -1598,13 +1749,13 @@ export function formatProjectDetails(
  */
 type UserIdentityInput = {
   /** User ID (from token response) */
-  id?: string;
+  id?: string | undefined;
   /** User ID (from stored UserInfo) */
   userId?: string;
-  email?: string;
-  username?: string;
+  email?: string | undefined;
+  username?: string | undefined;
   /** Display name (different from username) */
-  name?: string;
+  name?: string | undefined;
 };
 
 /**
@@ -1635,9 +1786,9 @@ export function formatUserIdentity(user: UserIdentityInput): string {
 /** Data shape yielded by `whoami` for `sntrys_` org auth tokens. */
 export type OrgTokenIdentity = {
   type: "org-auth-token";
-  organization?: string;
+  organization?: string | undefined;
   url: string;
-  regionUrl?: string;
+  regionUrl?: string | undefined;
 };
 
 /**
@@ -2118,7 +2269,7 @@ export type ProjectDeleteResult = {
   /** Sentry web URL for the project */
   url: string;
   /** When true, nothing was actually deleted — output uses tentative wording */
-  dryRun?: boolean;
+  dryRun?: boolean | undefined;
 };
 
 /**
@@ -2311,6 +2462,10 @@ function getMaxChangelogLines(): number {
   );
 }
 
+/** GitHub releases page filtered to CLI releases (tags `cli@<version>`). */
+const CLI_RELEASES_URL =
+  "https://github.com/getsentry/toolkit/releases?q=cli%40";
+
 /**
  * Format the changelog section as markdown for rendering.
  *
@@ -2337,7 +2492,7 @@ function formatChangelog(data: UpgradeResult): string {
   if (changelog.truncated) {
     const more = changelog.originalCount - changelog.totalItems;
     lines.push(
-      `<muted>...and ${more} more changes — https://github.com/getsentry/cli/releases</muted>`,
+      `<muted>...and ${more} more changes — ${CLI_RELEASES_URL}</muted>`,
     );
   }
 
@@ -2355,8 +2510,8 @@ function formatChangelog(data: UpgradeResult): string {
   const remaining = changelog.originalCount - changelog.totalItems;
   const moreText =
     remaining > 0
-      ? "...and more — https://github.com/getsentry/cli/releases"
-      : "...truncated — https://github.com/getsentry/cli/releases";
+      ? `...and more — ${CLI_RELEASES_URL}`
+      : `...truncated — ${CLI_RELEASES_URL}`;
   clamped.push(isPlainOutput() ? moreText : muted(moreText));
   return clamped.join("\n");
 }
@@ -2421,8 +2576,8 @@ export function formatUpgradeResult(data: UpgradeResult): string {
     }
     default: {
       // Exhaustive check — all action types should be handled above
-      const _: never = data.action;
-      lines.push(ACTION_DESCRIPTIONS[_ as UpgradeResult["action"]] ?? "Done");
+      data.action satisfies never;
+      lines.push("Done");
     }
   }
 
