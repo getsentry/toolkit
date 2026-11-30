@@ -228,6 +228,7 @@ export const myCommand = buildCommand({
 
 **Key rules:**
 - Functions are `async *func()` generators — yield `new CommandOutput(data)`, return `{ hint }`.
+- The wrapper writes the hint below the output when stdout is a TTY, and to stderr when stdout is piped, so `$(sentry …)` captures only the data ([#2531](https://github.com/getsentry/toolkit/issues/2531)). Never put data a script needs in the hint. A renderer's `finalize(hint)` gets no hint when piped and must still close its output (table footer).
 - `output.human` receives the same data object that gets serialized to JSON — no divergent-data paths.
 - The wrapper auto-injects `--json` and `--fields` flags. Do NOT add your own `json` flag.
 - A `jsonTransform` replaces the default `--fields` filtering, so it must apply its `fields` argument (`filterFieldsIfSet` from `lib/formatters/json.ts`, or per item for list envelopes). The `sentry-cli/json-transform-uses-fields` lint rule rejects one that never reads it ([#1808](https://github.com/getsentry/toolkit/issues/1808)). Drop a transform that only returns its input; the default path already filters.
@@ -1141,6 +1142,28 @@ Different Sentry API endpoints use different project filtering mechanisms. Never
 | Issue index (`listIssuesPaginated`) | `project` parameter or query string | Varies by mode |
 
 When adding a new dataset to `explore`, verify which filtering mechanism the underlying API expects and handle it in `resolveDatasetConfig`. The `explore` command centralizes dataset-specific behavior (sort, query, fetch, field validation) in `resolveDatasetConfig` — add new datasets there rather than scattering `if (dataset === ...)` checks through the `func` body.
+
+## Rules: `help` as an argument
+
+`--help` is the help flag. A `help` argument (`sentry project help`,
+`sentry teams help`) is a value first, because any project, dashboard, team,
+or organization can be named `help`. The CLI guesses help only when the
+normal command cannot use the value:
+
+- The routed command takes no positionals, or the group has no default
+  command: `trailingHelpArgs` in `src/cli.ts` rewrites `<path> help` to
+  `help <path>` before dispatch, since the command would always fail.
+- Otherwise the command runs with `help` as its value. When it fails with a
+  `CliError`, `maybeRecoverWithHelp` in `src/lib/command.ts` shows the
+  command's help and a `--help` tip instead of the error.
+- A lookup that succeeds with nothing in it is a failure too: call
+  `throwIfHelpMatchedNothing(raw, count)` from `src/lib/help-argument.ts`
+  after the lookup. `filterByName` matches a `help` filter only against names
+  that contain it, so fuzzy matches don't count as finding something.
+
+Never compare an argument with `"help"` or call `isHelpArgument` in a
+command; the `sentry-cli/no-help-argument-checks-in-commands` lint rule
+rejects both. `test/lib/group-help.test.ts` runs `help` after every group.
 
 ## Commenting & Documentation (JSDoc-first)
 

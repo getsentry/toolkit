@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-release
-version: 0.51.0-dev.0
+version: 0.52.0-dev.0
 description: Work with Sentry releases
 requires:
   bins: ["sentry"]
@@ -150,7 +150,7 @@ Create a release
 | `<org/version>` | [&lt;org&gt;/]&lt;version&gt; - Release version to create |
 
 **Flags:**
-- `-p, --project <value> - Associate with project(s), comma-separated`
+- `-p, --project <value> - Associate with project(s), comma-separated (default: detected project)`
 - `--finalize - Immediately finalize the release (set dateReleased)`
 - `--ref <value> - Git ref (branch or tag name)`
 - `--url <value> - URL to the release source`

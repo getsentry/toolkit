@@ -64,28 +64,33 @@ type TestContext = CommandContext & {
  * Use as: `const ctx = createTestContext();`
  * Then pass to `run(app, args, ctx as TestContext)`.
  * Access collected output via `ctx.output`.
+ *
+ * stdout is a terminal unless `isTTY` is false, which models piped output.
  */
-function createTestContext() {
+function createTestContext(isTTY = true) {
   const stdoutCollected: string[] = [];
   const stderrCollected: string[] = [];
   const stdoutWriter = {
+    isTTY,
     write: (s: string) => {
       stdoutCollected.push(s);
+      return true;
+    },
+  };
+  const stderrWriter = {
+    write: (s: string) => {
+      stderrCollected.push(s);
       return true;
     },
   };
   return {
     process: {
       stdout: stdoutWriter,
-      stderr: {
-        write: (s: string) => {
-          stderrCollected.push(s);
-          return true;
-        },
-      },
+      stderr: stderrWriter,
     },
     /** stdout on context — used by buildCommand's return-based output handler */
     stdout: stdoutWriter,
+    stderr: stderrWriter,
     /** stdout output chunks only */
     output: stdoutCollected,
     /** stderr output chunks only */
@@ -1562,6 +1567,71 @@ describe("buildCommand return-based output", () => {
     const jsonRaw = ctx2.output.join("");
     expect(jsonRaw).not.toContain("Detected from");
     expect(JSON.parse(jsonRaw)).toEqual({ org: "sentry" });
+  });
+
+  test("piped stdout gets only the data; the hint goes to stderr", async () => {
+    const command = buildCommand<
+      { json: boolean; fields?: string[] },
+      [],
+      TestContext,
+      { version: string }
+    >({
+      auth: false,
+      docs: { brief: "Test" },
+      output: { human: (d: { version: string }) => d.version },
+      parameters: {},
+      async *func(this: TestContext) {
+        yield new CommandOutput({ version: "1.2.3" });
+        return { hint: "Detected from git HEAD" };
+      },
+    });
+    const app = buildApplication(
+      buildRouteMap({ routes: { test: command }, docs: { brief: "Test app" } }),
+      { name: "test" },
+    );
+    const ctx = createTestContext(false);
+    await run(app, ["test"], ctx as TestContext);
+
+    expect(ctx.output.join("")).toBe("1.2.3\n");
+    expect(ctx.errors.join("")).toContain("Detected from git HEAD");
+  });
+
+  test("piped stdout still gets the renderer's finalize output, without the hint", async () => {
+    const finalizeHints: (string | undefined)[] = [];
+    const command = buildCommand<
+      { json: boolean; fields?: string[] },
+      [],
+      TestContext,
+      { row: string }
+    >({
+      auth: false,
+      docs: { brief: "Test" },
+      output: {
+        human: () => ({
+          render: (d: { row: string }) => d.row,
+          finalize: (hint?: string) => {
+            finalizeHints.push(hint);
+            return `-- end of table --\n${hint ?? ""}`;
+          },
+        }),
+      },
+      parameters: {},
+      async *func(this: TestContext) {
+        yield new CommandOutput({ row: "a" });
+        return { hint: "Showing 1 of 5. Next page: -c next" };
+      },
+    });
+    const app = buildApplication(
+      buildRouteMap({ routes: { test: command }, docs: { brief: "Test app" } }),
+      { name: "test" },
+    );
+    const ctx = createTestContext(false);
+    await run(app, ["test"], ctx as TestContext);
+
+    expect(finalizeHints).toEqual([undefined]);
+    expect(ctx.output.join("")).toContain("-- end of table --");
+    expect(ctx.output.join("")).not.toContain("Next page");
+    expect(ctx.errors.join("")).toContain("Showing 1 of 5. Next page: -c next");
   });
 
   test("OutputError renders data and exits with error code", async () => {

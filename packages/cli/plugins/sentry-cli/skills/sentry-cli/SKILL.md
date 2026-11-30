@@ -1,6 +1,6 @@
 ---
 name: sentry-cli
-version: 0.51.0-dev.0
+version: 0.52.0-dev.0
 description: Guide for using the Sentry CLI to interact with Sentry from the command line. Use when the user asks about viewing issues, events, projects, organizations, making API calls, or authenticating with Sentry via CLI.
 requires:
   bins: ["sentry"]
@@ -813,6 +813,14 @@ Print instructions for a coding agent to set up Sentry
 - `sentry init` — Print instructions for a coding agent to set up Sentry
 
 → Full flags and examples: `references/init.md`
+
+### Wizard
+
+Set up the Sentry SDK in your project interactively
+
+- `sentry wizard [<org>/<project>] [<integration>]` — Set up the Sentry SDK in your project interactively
+
+→ Full flags and examples: `references/wizard.md`
 
 ### Info
 

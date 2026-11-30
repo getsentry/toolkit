@@ -121,6 +121,37 @@ export function hasDebugIdRegistration(js: string, debugId: string): boolean {
 }
 
 /**
+ * Read the debug ID a runtime snippet already registers, for a file that
+ * carries it nowhere else. A bundler plugin's output is in that state: the
+ * snippet is in the bundle, while the `//# debugId=` comment and the map's ID
+ * are only added to the copies the plugin uploads.
+ *
+ * Reusing it keeps the bundle on one ID. Minting another would add a second
+ * snippet, and the SDK reports the ID registered last, which is the original
+ * one and not the one the sourcemap was uploaded under.
+ *
+ * @param js - JavaScript file content
+ * @returns The canonical ID, or `undefined` when the file registers none, or
+ *   registers more than one and so does not identify a single bundle
+ * @internal
+ */
+export function readRegisteredDebugId(js: string): string | undefined {
+  let only: string | undefined;
+  for (const match of js.matchAll(DEBUGID_REGISTRATION_RE)) {
+    const id = normalizeDebugId(match[2]);
+    if (!id || id === only) {
+      continue;
+    }
+    if (only) {
+      // A second distinct ID: the file does not identify a single bundle.
+      return;
+    }
+    only = id;
+  }
+  return only;
+}
+
+/**
  * Read a pre-existing debug ID off a parsed sourcemap.
  *
  * `debug_id` wins over `debugId` when both are present. A value that is not a
@@ -146,11 +177,18 @@ export function readSourcemapDebugId(map: unknown): string | undefined {
  * exactly — position 12 is forced to `4` (version), and position 16 is
  * forced to one of `8/9/a/b` (variant, RFC 4122 §4.4).
  *
- * @param content - File content (string or Buffer) to hash
+ * Several parts hash the same as their concatenation, without building it:
+ * for a large bundle and its sourcemap that copy costs hundreds of megabytes.
+ *
+ * @param parts - Content (strings or Buffers) to hash, in order
  * @returns UUID v4 string, e.g. `"a1b2c3d4-e5f6-4789-abcd-ef0123456789"`
  */
-export function contentToDebugId(content: string | Buffer): string {
-  const hash = createHash("sha256").update(content).digest("hex");
+export function contentToDebugId(...parts: (string | Buffer)[]): string {
+  const hasher = createHash("sha256");
+  for (const part of parts) {
+    hasher.update(part);
+  }
+  const hash = hasher.digest("hex");
   // Position 16 (first char of 5th group in the hash) determines the
   // variant nibble. charCodeAt(0) of a hex digit is deterministic.
   const v4variant = ["8", "9", "a", "b"][
@@ -298,7 +336,9 @@ export async function injectDebugId(
     );
   }
   const existingId = jsDebugId ?? readSourcemapDebugId(map);
+  // An ID from the JS comment was already checked above.
   if (
+    !jsDebugId &&
     existingId &&
     (skipRuntimeCheck || hasDebugIdRegistration(jsContent, existingId))
   ) {
@@ -314,25 +354,30 @@ export async function injectDebugId(
   // separator can't occur in JS/JSON text, so the two inputs can't bleed
   // across the boundary. Collisions now require both files to be
   // byte-identical, in which case sharing an ID is correct.
-  const debugId = existingId ?? contentToDebugId(`${jsContent}\0${mapContent}`);
+  //
+  // A file with no ID of its own may still register one at runtime; that ID
+  // is reused, see {@link readRegisteredDebugId}.
+  const registeredId =
+    existingId || skipRuntimeCheck
+      ? undefined
+      : readRegisteredDebugId(jsContent);
+  const debugId =
+    existingId ?? registeredId ?? contentToDebugId(jsContent, "\0", mapContent);
 
   // --- Mutate JS file ---
-  let newJs: string;
-  if (skipSnippet) {
-    // Metadata-only mode: just append the debugId comment, no IIFE snippet.
-    // Used by the CLI's own build where the debug ID is registered in source.
-    newJs = jsContent;
-  } else {
-    // Full mode: prepend the runtime IIFE snippet (for user-facing injection).
-    newJs = prependDebugIdSnippet(jsContent, getDebugIdSnippet(debugId));
-  }
+  // No IIFE snippet in metadata-only mode (the CLI's own build registers the
+  // ID in source), nor when the bundle already registers this ID.
+  const addSnippet = !skipSnippet && !registeredId;
+  let newJs = addSnippet
+    ? prependDebugIdSnippet(jsContent, getDebugIdSnippet(debugId))
+    : jsContent;
   if (!jsDebugId) {
     newJs += `\n${DEBUGID_COMMENT_PREFIX}${debugId}\n`;
   }
 
   // --- Mutate sourcemap ---
   mutateSourcemap(map, debugId, {
-    snippetLine: skipSnippet ? undefined : countHeaderLines(jsContent),
+    snippetLine: addSnippet ? countHeaderLines(jsContent) : undefined,
   });
 
   // Write both files concurrently
@@ -512,8 +557,16 @@ export async function injectInlineDebugId(
   // byte-identical inline map still get distinct debug IDs
   // (getsentry/sentry-cli#3350). `jsContent` already embeds the inline map,
   // so this is belt-and-suspenders, but keeps the two paths symmetric.
+  //
+  // As on the external path, an ID the bundle already registers is reused.
+  const registeredId =
+    existingId || isLikelyBinary(jsBytes)
+      ? undefined
+      : readRegisteredDebugId(jsContent);
   const debugId =
-    existingId ?? contentToDebugId(`${jsContent}\0${decoded.json}`);
+    existingId ??
+    registeredId ??
+    contentToDebugId(jsContent, "\0", decoded.json);
 
   // Locate the LAST inline directive to rewrite. If it can't be found (the
   // discovery parser and this regex disagree on an edge case), abort WITHOUT
@@ -530,9 +583,10 @@ export async function injectInlineDebugId(
   }
 
   // Mutate the decoded map (IIFE adds one top line — same offset as external).
+  // A reused registration adds no snippet, so no line either.
   const map = decoded.map as SourcemapJson;
   mutateSourcemap(map, debugId, {
-    snippetLine: countHeaderLines(jsContent),
+    snippetLine: registeredId ? undefined : countHeaderLines(jsContent),
   });
   const newDataUrl = encodeInlineSourcemap(map, decoded.dataUrlPrefix);
 
@@ -549,7 +603,9 @@ export async function injectInlineDebugId(
     newDataUrl +
     jsContent.slice(end);
 
-  let newJs = prependDebugIdSnippet(rewritten, getDebugIdSnippet(debugId));
+  let newJs = registeredId
+    ? rewritten
+    : prependDebugIdSnippet(rewritten, getDebugIdSnippet(debugId));
   if (!jsDebugId) {
     newJs += `\n${DEBUGID_COMMENT_PREFIX}${debugId}\n`;
   }

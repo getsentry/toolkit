@@ -14,78 +14,73 @@ import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { CHART_UI_RESOURCE, uiToolMeta } from "../../ui-resources";
 import { PUBLIC_EVENTS_DATASETS } from "../../utils/events-datasets";
+import { chartOutputSchema } from "../support/chart/schema";
 import {
-  type ChartResult,
-  renderSentryChartOutputSchema,
-} from "../support/chart/schema";
+  filtersToIssues,
+  formatInterval,
+  type PlottedSeries,
+  resolveTimeRange,
+  seriesTotal,
+  type TimeSeries,
+  timeRangeResult,
+  toChart,
+} from "../support/chart/series";
 import { toStructuredIngestion } from "../support/ingestion";
-import { summarizeSeries } from "../support/search-events/formatters";
 
 /** Top groups plotted when the chart is split by an attribute. */
 const MAX_CHART_SERIES = 5;
 const DEFAULT_PERIOD = "24h";
 
-const INTERVAL_UNITS: [unit: string, ms: number][] = [
-  ["d", 86_400_000],
-  ["h", 3_600_000],
-  ["m", 60_000],
-];
-
-function formatInterval(ms: number): string {
-  for (const [unit, unitMs] of INTERVAL_UNITS) {
-    if (ms % unitMs === 0) return `${ms / unitMs}${unit}`;
-  }
-  return `${ms / 1000}s`;
-}
-
-function seriesLabel(
-  series: EventsTimeSeriesResponse["timeSeries"][number],
-): string {
+function seriesLabel(series: TimeSeries): string {
   if (!series.groupBy?.length) return series.yAxis;
   return series.groupBy
     .map(({ value }) => (value === null || value === "" ? "(none)" : value))
     .join(", ");
 }
 
-function toChartSeries(
+/**
+ * The aggregate that counts the events behind `yAxis`, used to pick the top
+ * groups by volume. Ranking by `yAxis` itself would pick the groups with the
+ * most extreme value, such as a p95 from one event. Trace metric aggregates
+ * name their metric (`fn(value,name,type,unit)`), so its count must too; null
+ * when the metric cannot be read from `yAxis`.
+ */
+function countAggregate(dataset: string, yAxis: string): string | null {
+  if (dataset !== "metrics") return "count()";
+  const args = /^\w+\((value,[^,()]+,[^,()]+,[^,()]+)\)$/.exec(yAxis)?.[1];
+  return args ? `count(${args})` : null;
+}
+
+/**
+ * The plotted series in Sentry's rank order, each with its group's event
+ * count when `countYAxis` fetched one.
+ */
+function plottedSeries(
   response: EventsTimeSeriesResponse,
   yAxis: string,
-): { series: ChartResult["series"]; peak: ChartResult["peak"] } {
-  let peak: ChartResult["peak"] = null;
-  const series = response.timeSeries.map((entry) => {
-    const label = seriesLabel(entry);
-    const summary = summarizeSeries(entry, yAxis);
-    if (summary.peak && (!peak || summary.peak.value > peak.value)) {
-      peak = {
-        series: label,
-        time: new Date(summary.peak.timestamp).toISOString(),
-        value: summary.peak.value,
-      };
-    }
-    return {
-      label,
-      total: summary.total,
-      buckets: summary.points.map((point) => ({
-        time: new Date(point.timestamp).toISOString(),
-        value: point.value,
-        incomplete: point.filling,
-        outsideRetention: point.outsideRetention,
-      })),
-    };
-  });
-  return { series, peak };
+  countYAxis: string | null,
+): PlottedSeries[] {
+  const counts = new Map(
+    response.timeSeries
+      .filter((entry) => countYAxis !== yAxis && entry.yAxis === countYAxis)
+      .map((entry) => [seriesLabel(entry), seriesTotal(entry)]),
+  );
+  return response.timeSeries
+    .filter((entry) => entry.yAxis === yAxis)
+    .map((entry) => {
+      const label = seriesLabel(entry);
+      return { label, entry, count: counts.get(label) };
+    });
 }
 
 export default defineTool({
-  // MCP Apps views ship to experimental sessions first.
-  experimental: true,
   includeInSkillDefinitions: false,
   name: "render_sentry_chart",
   title: "Render Sentry Chart",
   skills: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
-    "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split into the top 5 values of one attribute. Returns every bucket of each series, and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
+    "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -111,7 +106,7 @@ export default defineTool({
       .nullable()
       .default(null)
       .describe(
-        "Attribute to split by, such as `release` or `transaction`; plots its top 5 values. Not supported for profiles.",
+        "Attribute to split by, such as `release` or `transaction`; plots its 5 values with the most events. Not supported for profiles.",
       ),
     projectSlug: ParamProjectSlug.nullable().default(null),
     period: ParamPeriod.nullable()
@@ -144,22 +139,22 @@ export default defineTool({
       .min(1)
       .nullable()
       .default(null)
-      .describe("Chart heading; defaults to the aggregate."),
+      .describe(
+        "Chart heading, such as `Checkout errors`; defaults to the aggregate. Leave out the time range: the chart shows it, and the user can change it.",
+      ),
   },
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
     openWorldHint: true,
   },
-  outputSchema: renderSentryChartOutputSchema,
+  outputSchema: chartOutputSchema,
   _meta: uiToolMeta(CHART_UI_RESOURCE),
   async handler(params, context: ServerContext) {
-    if ((params.start === null) !== (params.end === null)) {
-      throw new UserInputError("Pass both `start` and `end`, or neither.");
-    }
-    if (params.start !== null && params.period !== null) {
+    const timeParams = resolveTimeRange(params, DEFAULT_PERIOD);
+    if (filtersToIssues(params.query)) {
       throw new UserInputError(
-        "Pass either `period` or `start` and `end`, not both.",
+        "To chart an issue, use `render_issue_chart`; it reads the dataset that holds the issue's events. An `issue:` or `issue.id:` filter here can return all-zero buckets.",
       );
     }
     if (params.groupBy !== null && params.dataset === "profiles") {
@@ -189,10 +184,13 @@ export default defineTool({
       projectId = String(project.id);
     }
 
-    const timeParams: { statsPeriod?: string; start?: string; end?: string } =
-      params.start !== null && params.end !== null
-        ? { start: params.start, end: params.end }
-        : { statsPeriod: params.period ?? DEFAULT_PERIOD };
+    const countYAxis = params.groupBy
+      ? countAggregate(params.dataset, params.yAxis)
+      : null;
+    // "Open in Sentry" ranks groups the same way the chart does.
+    const rankBy = countYAxis ?? params.yAxis;
+    const linkAggregates =
+      rankBy === params.yAxis ? [params.yAxis] : [params.yAxis, rankBy];
     const response = await apiService.getEventsTimeSeries({
       organizationSlug,
       query: params.query,
@@ -202,19 +200,25 @@ export default defineTool({
       dataset: params.dataset,
       ...timeParams,
       topEvents: params.groupBy
-        ? { groupBy: params.groupBy, limit: MAX_CHART_SERIES }
+        ? {
+            groupBy: params.groupBy,
+            limit: MAX_CHART_SERIES,
+            rankBy: countYAxis ?? undefined,
+          }
         : undefined,
     });
 
-    const meta = response.timeSeries[0]?.meta;
+    const meta = response.timeSeries.find(
+      (entry) => entry.yAxis === params.yAxis,
+    )?.meta;
     if (meta?.valueType === "string") {
       throw new UserInputError(
         `\`${params.yAxis}\` returns text, which cannot be charted. Use a numeric aggregate such as \`count()\`.`,
       );
     }
-    const { series, peak } = toChartSeries(response, params.yAxis);
 
     return structuredResult({
+      tool: "render_sentry_chart",
       title:
         params.title ??
         (params.groupBy
@@ -229,27 +233,22 @@ export default defineTool({
       interval: meta
         ? formatInterval(meta.interval)
         : (params.interval ?? "auto"),
-      timeRange: {
-        statsPeriod: timeParams.statsPeriod ?? null,
-        start: timeParams.start ?? null,
-        end: timeParams.end ?? null,
-      },
+      timeRange: timeRangeResult(timeParams),
       url: apiService.getEventsExplorerUrl(
         organizationSlug,
         params.query,
         projectId,
         params.dataset,
         // Discover reads group-by columns from `field`, so list it first.
-        params.groupBy ? [params.groupBy, params.yAxis] : [params.yAxis],
-        `-${params.yAxis}`,
-        [params.yAxis],
+        params.groupBy ? [params.groupBy, ...linkAggregates] : linkAggregates,
+        `-${rankBy}`,
+        linkAggregates,
         params.groupBy ? [params.groupBy] : [],
         timeParams.statsPeriod,
         timeParams.start,
         timeParams.end,
       ),
-      series,
-      peak,
+      ...toChart(plottedSeries(response, params.yAxis, countYAxis)),
       ingestion: toStructuredIngestion(response.meta?.ingestion),
     });
   },
