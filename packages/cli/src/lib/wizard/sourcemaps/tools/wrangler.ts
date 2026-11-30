@@ -165,7 +165,9 @@ const PROPOSE_VERSION = "$(sentry release propose-version | head -n 1)";
  * The `sentry:sourcemaps` script: create the release and upload the deploy
  * output for it. The output is uploaded as deployed (`--no-rewrite`): the
  * worker was already deployed without debug IDs, so the files are matched
- * by release and URL, as with sentry-cli. The org and project come from
+ * by release and URL, as with sentry-cli. `--strip-prefix ..` turns the
+ * `../src/index.ts` sources in Wrangler's maps into `src/index.ts`, in the
+ * uploaded copy only. The org and project come from
  * `.sentryclirc` (or `SENTRY_ORG` and `SENTRY_PROJECT` in CI), and a
  * self-hosted URL from `SENTRY_URL`.
  *
@@ -177,7 +179,7 @@ export function getSentryCliCommand(outDir: string): string {
     // oxlint-disable-next-line sentry-cli/no-hardcoded-sentry-command -- a package.json script, not a hint
     'sentry release create "$_SENTRY_RELEASE"',
     // oxlint-disable-next-line sentry-cli/no-hardcoded-sentry-command -- a package.json script, not a hint
-    `sentry sourcemap upload --release="$_SENTRY_RELEASE" --no-rewrite ${quoteShellArg(
+    `sentry sourcemap upload --release="$_SENTRY_RELEASE" --no-rewrite --strip-prefix .. ${quoteShellArg(
       outDir,
     )}`,
   ].join(" && ");

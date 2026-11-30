@@ -24,6 +24,8 @@ describe("getSentryCliCommand", () => {
       "upload",
       "--release=release with spaces",
       "--no-rewrite",
+      "--strip-prefix",
+      "..",
       outDir,
     ]);
   });
@@ -39,13 +41,15 @@ describe("getSentryCliCommand", () => {
       "upload",
       "--release=release with spaces",
       "--no-rewrite",
+      "--strip-prefix",
+      "..",
       outDir,
     ]);
   });
 
   it("reads the org and project from .sentryclirc instead of flags", () => {
     expect(getSentryCliCommand("dist")).toBe(
-      '_SENTRY_RELEASE=$(sentry release propose-version | head -n 1) && sentry release create "$_SENTRY_RELEASE" && sentry sourcemap upload --release="$_SENTRY_RELEASE" --no-rewrite \'dist\'',
+      '_SENTRY_RELEASE=$(sentry release propose-version | head -n 1) && sentry release create "$_SENTRY_RELEASE" && sentry sourcemap upload --release="$_SENTRY_RELEASE" --no-rewrite --strip-prefix .. \'dist\'',
     );
   });
 });
