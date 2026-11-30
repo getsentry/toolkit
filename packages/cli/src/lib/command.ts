@@ -686,9 +686,16 @@ export function buildCommand<
   /**
    * Write post-generator output: either the renderer's `finalize()` result
    * or the default `writeFooter(hint)`. Suppressed in JSON mode.
+   *
+   * The hint is for a person at a terminal. When stdout is not a TTY, a
+   * script is reading it (`$(sentry release propose-version)`), so the hint
+   * goes to stderr and stdout keeps only the command's output. The renderer
+   * still finalizes on stdout, so a streaming table gets its footer.
+   * getsentry/toolkit#2531
    */
   function writeFinalization(
     stdout: Writer,
+    stderr: Writer,
     hint: string | undefined,
     json: unknown,
     // oxlint-disable-next-line typescript/no-explicit-any -- Renderer type mirrors erased OutputConfig<T>
@@ -697,15 +704,17 @@ export function buildCommand<
     if (json) {
       return;
     }
+    const stdoutHint = hint && stdout.isTTY ? hint : undefined;
     if (renderer?.finalize) {
-      const text = renderer.finalize(hint);
+      const text = renderer.finalize(stdoutHint);
       if (text) {
         stdout.write(text);
       }
-      return;
+    } else if (stdoutHint) {
+      writeFooter(stdout, stdoutHint);
     }
-    if (hint) {
-      writeFooter(stdout, hint);
+    if (hint && !stdoutHint) {
+      writeFooter(stderr, hint);
     }
   }
 
@@ -839,7 +848,10 @@ export function buildCommand<
       ),
     );
 
-    const stdout = (this as unknown as { stdout: Writer }).stdout;
+    const { stdout, stderr } = this as unknown as {
+      stdout: Writer;
+      stderr: Writer;
+    };
 
     // Reset per-invocation state
     pendingClear = false;
@@ -934,14 +946,20 @@ export function buildCommand<
         ? appendCacheHint(applyTipsPreference(returned.hint), refreshFlag)
         : undefined;
       await withTracing("render", "cli.command.render", () => {
-        writeFinalization(stdout, finalHint, cleanFlags["json"], renderer);
+        writeFinalization(
+          stdout,
+          stderr,
+          finalHint,
+          cleanFlags["json"],
+          renderer,
+        );
       });
     } catch (err) {
       // Finalize before error handling to close streaming state
       // (e.g., table footer). No hint since the generator didn't
       // complete. Only in human mode — JSON must not be corrupted.
       if (!cleanFlags["json"]) {
-        writeFinalization(stdout, undefined, false, renderer);
+        writeFinalization(stdout, stderr, undefined, false, renderer);
       }
 
       // If a positional arg was "help" and the command failed with a

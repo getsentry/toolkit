@@ -9,6 +9,9 @@
  *   3. Not pass a bare org-looking slug (`my-org`) as a target. A bare name
  *      matches a project first, so examples that mean the org must use the
  *      trailing-slash form (`my-org/`)
+ *   4. For `sentry api`, call an operation in Sentry's public API catalog
+ *      (`@sentry/api`). Deprecated and private routes, such as the unscoped
+ *      `issues/<id>/`, are not in it
  *
  * Hints built with the `` sentry`…` `` tag (src/lib/app-identity.ts) get the
  * same checks, with each interpolation read as a placeholder.
@@ -32,6 +35,7 @@
 import { readdirSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { matchOperation } from "@sentry/api/operations";
 import ts from "@typescript/typescript6";
 import { exampleSteps } from "../src/lib/command-example.js";
 import type {
@@ -54,6 +58,7 @@ import { logger } from "../src/lib/logger.js";
 await writeRouteTreeStubs();
 
 const { routes } = await import("../src/app.js");
+const { apiCommand } = await import("../src/commands/api.js");
 const { isCommand, isRouteMap } = await import("../src/lib/introspect.js");
 const { getCompletionTarget, ORG_PROJECT_TARGET } =
   await import("../src/lib/completion-target.js");
@@ -96,6 +101,7 @@ const CONTINUATION_RE = /\\\n\s*/g;
 const PLACEHOLDER_RE = /[<>[\]{}]|\.\.\.|…|^\$/;
 const SHORT_ALIAS_RE = /^-([a-zA-Z])$/;
 const ENV_ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
+const ABSOLUTE_URL_RE = /^https?:\/\//;
 
 type Finding = { file: string; example: string; problem: string };
 
@@ -144,6 +150,36 @@ function hasFlag(cmd: Command, name: string): boolean {
     Object.hasOwn(flags, name) ||
     (negated !== undefined && Object.hasOwn(flags, negated))
   );
+}
+
+/** Whether `--name` consumes the next word as its value. */
+function takesValue(cmd: Command, name: string): boolean {
+  const def = cmd.parameters.flags?.[name];
+  return def !== undefined && def.kind !== "boolean" && !def.inlineOnly;
+}
+
+/** Problems with the endpoint of one `sentry api` example. */
+function checkApiEndpoint(
+  endpoint: string | undefined,
+  method = "GET",
+): string[] {
+  if (
+    !endpoint ||
+    PLACEHOLDER_RE.test(endpoint) ||
+    PLACEHOLDER_RE.test(method)
+  ) {
+    return [];
+  }
+  const verb = method.toUpperCase();
+  const path =
+    ABSOLUTE_URL_RE.test(endpoint) || endpoint.startsWith("/")
+      ? endpoint
+      : `/${endpoint}`;
+  return matchOperation(verb, path)
+    ? []
+    : [
+        `\`${verb} ${path}\` is not in Sentry's public API catalog (@sentry/api)`,
+      ];
 }
 
 /** Walk the route tree; returns the command and the remaining tokens. */
@@ -230,25 +266,39 @@ function checkWords(words: string[]): string[] {
   const problems: string[] = [];
   const aliases = cmd.parameters.aliases ?? {};
   const positionals: string[] = [];
-  for (const token of rest) {
+  const flagValues: Record<string, string> = {};
+  for (let i = 0; i < rest.length; i += 1) {
+    const token = rest[i] ?? "";
     if (token === "--") {
       break;
     }
+    let name: string | undefined;
     if (token.startsWith("--")) {
-      const name = token.slice(2).split("=")[0] ?? "";
+      const separator = token.indexOf("=");
+      name = token.slice(2, separator === -1 ? undefined : separator);
       if (!(PLACEHOLDER_RE.test(name) || hasFlag(cmd, name))) {
         problems.push(`unknown flag \`--${name}\``);
       }
-      continue;
-    }
-    const alias = token.match(SHORT_ALIAS_RE)?.[1];
-    if (alias) {
+      if (separator !== -1) {
+        flagValues[name] = token.slice(separator + 1);
+        continue;
+      }
+    } else {
+      const alias = token.match(SHORT_ALIAS_RE)?.[1];
+      if (!alias) {
+        positionals.push(token);
+        continue;
+      }
       if (!(BUILTIN_ALIASES.has(alias) || Object.hasOwn(aliases, alias))) {
         problems.push(`unknown flag \`-${alias}\``);
       }
-      continue;
+      name = aliases[alias];
     }
-    positionals.push(token);
+    const value = rest[i + 1];
+    if (name && value !== undefined && takesValue(cmd, name)) {
+      flagValues[name] = value;
+      i += 1;
+    }
   }
 
   const firstParam =
@@ -260,6 +310,9 @@ function checkWords(words: string[]): string[] {
     problems.push(
       `bare \`${first}\` resolves to a project first; use \`${first}/\` for the organization`,
     );
+  }
+  if (cmd === (apiCommand as unknown as Command)) {
+    problems.push(...checkApiEndpoint(first, flagValues["method"]));
   }
   return problems;
 }
