@@ -879,8 +879,13 @@ async function tryEventFallbacks(
       return resolved;
     }
   } catch (sameOrgError) {
-    // Propagate auth errors — they indicate a global problem (expired token)
-    if (sameOrgError instanceof AuthError) {
+    // Propagate auth errors (a global problem, such as an expired token) and
+    // a request the invocation's target scope refuses: falling back to
+    // other organizations would hide it.
+    if (
+      sameOrgError instanceof AuthError ||
+      sameOrgError instanceof ResolutionError
+    ) {
       throw sameOrgError;
     }
     if (sameOrgError instanceof ApiError && sameOrgError.status === 429) {

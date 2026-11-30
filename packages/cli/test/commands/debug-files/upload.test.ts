@@ -163,6 +163,7 @@ async function runUpload(args: string[]): Promise<{
           typeof data === "string" ? data : new TextDecoder().decode(data);
         return true;
       },
+      isTTY: true,
     },
     stderr: {
       write(data: string | Uint8Array) {

@@ -43,7 +43,7 @@ function createContext() {
   const chunks: string[] = [];
   return {
     context: {
-      stdout: { write: vi.fn((s: string) => chunks.push(s)) },
+      stdout: { write: vi.fn((s: string) => chunks.push(s)), isTTY: true },
       stderr: { write: vi.fn<Writer["write"]>(() => true) },
       cwd: "/tmp",
     },
