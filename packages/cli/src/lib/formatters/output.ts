@@ -56,6 +56,9 @@ export type HumanRenderer<T> = {
    * the wrapper writes the returned string directly.
    *
    * When absent, the wrapper falls back to `writeFooter(hint)`.
+   *
+   * When stdout is not a TTY, the wrapper passes no hint and writes the
+   * hint to stderr itself, so finalize must still close any open output.
    */
   finalize?: (hint?: string) => string;
 };
@@ -321,7 +324,8 @@ export type CommandReturn = {
    * When the renderer has a `finalize()` method, the hint is passed
    * to it — the renderer decides how to render it alongside any
    * cleanup output (e.g., table footer). Otherwise the wrapper writes
-   * it via `writeFooter()`.
+   * it via `writeFooter()`. When stdout is not a TTY, the hint goes to
+   * stderr instead, so piped stdout holds only the command's output.
    */
   hint?: string | undefined;
 };
@@ -528,9 +532,9 @@ export function formatFooter(text: string): string {
 }
 
 /**
- * Write a formatted footer hint to stdout.
+ * Write a formatted footer hint to stdout, or to stderr when stdout is piped.
  * Adds empty line separator and applies muted styling.
  */
-export function writeFooter(stdout: Writer, text: string): void {
-  stdout.write(formatFooter(text));
+export function writeFooter(out: Writer, text: string): void {
+  out.write(formatFooter(text));
 }

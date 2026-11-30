@@ -49,22 +49,22 @@ sentry api organizations/ -f per_page=2 --cursor next --json
 sentry api organizations/ -f per_page=2 --cursor prev --json
 
 # Get a specific issue
-sentry api issues/123456789/
+sentry api organizations/my-org/issues/123456789/
 
 # Create a release
 sentry api organizations/my-org/releases/ -X POST -F version=1.0.0
 
 # Update an issue status
-sentry api issues/123456789/ -X PUT -F status=resolved
+sentry api organizations/my-org/issues/123456789/ -X PUT -F status=resolved
 
 # Send an inline JSON body
-sentry api issues/123456789/ -X PUT -d '{"status":"resolved"}'
+sentry api organizations/my-org/issues/123456789/ -X PUT -d '{"status":"resolved"}'
 
 # Set a nested field
 sentry api projects/my-org/my-project/ -X PUT -F options[sampleRate]=0.5
 
 # Assign an issue
-sentry api issues/123456789/ -X PUT --field assignedTo="user@example.com"
+sentry api organizations/my-org/issues/123456789/ -X PUT --field assignedTo="user@example.com"
 
 # Delete a project
 sentry api projects/my-org/my-project/ -X DELETE
@@ -73,7 +73,7 @@ sentry api projects/my-org/my-project/ -X DELETE
 sentry api organizations/ -H "X-Custom: value"
 
 # Read the request body from a file
-sentry api projects/my-org/my-project/releases/ -X POST --input release.json
+sentry api organizations/my-org/releases/ -X POST --input release.json
 
 # Show the full HTTP request and response
 sentry api organizations/ --verbose
