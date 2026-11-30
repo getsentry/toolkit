@@ -497,6 +497,8 @@ v4 produces richer human output (Markdown, rendered on a TTY) but stays
 **script-friendly**:
 
 - **Piping / non-TTY** automatically emits plain text — no ANSI codes.
+  Hints and footers (`Detected from git HEAD`, pagination, cache age) go
+  to stderr, so stdout holds only the result.
 - **`--json`** on any command emits stable JSON for machines; combine with
   `--fields` to select columns.
 - Color respects `NO_COLOR`, `FORCE_COLOR`, and `SENTRY_PLAIN_OUTPUT`.

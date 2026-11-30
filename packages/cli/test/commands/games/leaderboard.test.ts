@@ -20,7 +20,7 @@ async function run(
 ): Promise<string> {
   const chunks: string[] = [];
   const context = {
-    stdout: { write: (s: string) => chunks.push(s) },
+    stdout: { write: (s: string) => chunks.push(s), isTTY: true },
     stderr: { write: () => true },
     stdin: { isTTY: false },
   };

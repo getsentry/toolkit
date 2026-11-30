@@ -589,6 +589,7 @@ describe("project list: comma-separated project slugs", () => {
   function createCommandContext() {
     const stdout = {
       output: "",
+      isTTY: true,
       write(value: string) {
         stdout.output += value;
         return true;
