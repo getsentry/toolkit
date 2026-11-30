@@ -258,6 +258,71 @@ describe("verifyConstraintsAccess", () => {
     }
   });
 
+  describe("numeric project ID", () => {
+    const projectId = "4509062593708032";
+    const projectUrl = `https://us.sentry.io/api/0/projects/sentry-mcp-evals/${projectId}/`;
+
+    /** Answer the project lookup by ID with the project's slug. */
+    function mockProjectById() {
+      const originalFetch = globalThis.fetch;
+      return vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.startsWith(projectUrl)) {
+          return Promise.resolve(
+            Response.json({
+              id: projectId,
+              slug: "cloudflare-mcp",
+              name: "cloudflare-mcp",
+            }),
+          );
+        }
+        return originalFetch(input, init);
+      });
+    }
+
+    it("returns the project's slug, which tools compare with resources", async () => {
+      mockProjectById();
+
+      const result = await verifyConstraintsAccess(
+        { organizationSlug: "sentry-mcp-evals", projectSlug: projectId },
+        { accessToken: token, sentryHost: host },
+      );
+
+      expect(result).toMatchObject({
+        ok: true,
+        constraints: { projectSlug: "cloudflare-mcp" },
+      });
+    });
+
+    it("returns the slug from a cache entry written for the ID", async () => {
+      mockProjectById();
+      const cache: CacheOptions = {
+        kv: createMockKV(),
+        userId: "user-numeric",
+        waitUntil: vi.fn(),
+      };
+      const verify = () =>
+        verifyConstraintsAccess(
+          { organizationSlug: "sentry-mcp-evals", projectSlug: projectId },
+          { accessToken: token, sentryHost: host, cache },
+        );
+
+      await verify();
+      await nthCall(vi.mocked(cache.waitUntil), 0)[0];
+      const cached = await verify();
+
+      expect(cache.kv.get).toHaveBeenCalledWith(
+        `caps:v1:user-numeric:sentry.io:sentry-mcp-evals:project:${projectId}`,
+        "json",
+      );
+      expect(cache.waitUntil).toHaveBeenCalledOnce();
+      expect(cached).toMatchObject({
+        ok: true,
+        constraints: { projectSlug: "cloudflare-mcp" },
+      });
+    });
+  });
+
   describe("project host", () => {
     /** Answer the org with `regionUrl`, recording each requested URL. */
     function mockOrgRegion(regionUrl: string) {
