@@ -173,7 +173,7 @@ export function getSeerPaymentRequiredMessage(
 }
 
 function formatAutoReloadLink(url: string): string {
-  return `\n\nConfigure auto-reload: ${url}`;
+  return `\n\n**Configure auto-reload**: ${url}`;
 }
 
 /**

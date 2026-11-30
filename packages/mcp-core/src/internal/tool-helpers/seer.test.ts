@@ -195,7 +195,7 @@ describe("seer-utils", () => {
         );
         expect(result).toContain(message);
         expect(result.split("\n").at(-1)).toBe(
-          `Configure auto-reload: ${autoReloadUrl}${reasonSuffix}`,
+          `**Configure auto-reload**: ${autoReloadUrl}${reasonSuffix}`,
         );
       },
     );
