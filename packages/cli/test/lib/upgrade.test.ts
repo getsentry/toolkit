@@ -17,7 +17,14 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { access, readFile, unlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdtemp,
+  readFile,
+  rm,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -2628,7 +2635,7 @@ describe("executeUpgrade (brew)", () => {
     await executeUpgrade("brew", "1.0.0");
     expect(capturedCmd).toBe("brew");
     expect(capturedArgs).toEqual(["upgrade", "getsentry/tools/sentry"]);
-    expect(capturedOpts).toHaveProperty("shell", process.platform === "win32");
+    expect(capturedOpts).not.toHaveProperty("shell");
   });
 });
 
@@ -2655,7 +2662,7 @@ describe("executeUpgrade (package managers)", () => {
     await executeUpgrade("npm", "1.2.3");
     expect(capturedCmd).toBe("npm");
     expect(capturedArgs).toEqual(["install", "-g", "sentry@1.2.3"]);
-    expect(capturedOpts).toHaveProperty("shell", process.platform === "win32");
+    expect(capturedOpts).not.toHaveProperty("shell");
   });
 
   test("pnpm: uses correct install arguments", async () => {
@@ -2691,7 +2698,7 @@ describe("executeUpgrade (package managers)", () => {
     await executeUpgrade("yarn", "1.2.3");
     expect(capturedCmd).toBe("yarn");
     expect(capturedArgs).toEqual(["global", "add", "sentry@1.2.3"]);
-    expect(capturedOpts).toHaveProperty("shell", process.platform === "win32");
+    expect(capturedOpts).not.toHaveProperty("shell");
   });
 
   test("npm: throws UpgradeError on non-zero exit", async () => {
@@ -2716,6 +2723,61 @@ describe("executeUpgrade (package managers)", () => {
       expect((err as UpgradeError).reason).toBe("execution_failed");
       expect((err as UpgradeError).message).toContain("npm not found");
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Windows: package managers are .cmd shims run through cmd.exe
+// ---------------------------------------------------------------------------
+
+describe("upgrade commands on Windows", () => {
+  const platformDescriptor = Object.getOwnPropertyDescriptor(
+    process,
+    "platform",
+  );
+  let binDir: string;
+  let calls: Array<{ cmd: string; args: string[]; opts: object }>;
+
+  beforeEach(async () => {
+    binDir = await mkdtemp(join(TEST_TMP_DIR, "upgrade-windows-"));
+    await writeFile(join(binDir, "npm.cmd"), "");
+    Object.defineProperty(process, "platform", { value: "win32" });
+    vi.stubEnv("PATH", binDir);
+    vi.stubEnv("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+    vi.stubEnv("ComSpec", "cmd.exe");
+    calls = [];
+    spawnImpl.fn = (cmd, args, opts) => {
+      calls.push({ cmd, args, opts });
+      return fakeProcess(0);
+    };
+  });
+
+  afterEach(async () => {
+    if (platformDescriptor) {
+      Object.defineProperty(process, "platform", platformDescriptor);
+    }
+    vi.unstubAllEnvs();
+    await rm(binDir, { recursive: true, force: true });
+  });
+
+  test("runs npm.cmd through cmd.exe with each argument quoted", async () => {
+    await executeUpgrade("npm", "1.2.3 beta");
+
+    expect(calls).toEqual([
+      {
+        cmd: "cmd.exe",
+        args: [
+          "/d",
+          "/e:ON",
+          "/v:OFF",
+          "/s",
+          "/c",
+          `""${join(binDir, "npm.cmd")}" "install" "-g" "sentry@1.2.3 beta""`,
+        ],
+        opts: expect.objectContaining({ windowsVerbatimArguments: true }),
+      },
+    ]);
+    expect(calls[0]?.opts).not.toHaveProperty("shell");
   });
 });
 
@@ -2776,8 +2838,7 @@ describe("detectInstallationMethod — legacy pm detection via isInstalledWith",
     };
     const method = await detectInstallationMethod();
     expect(method).toBe("npm");
-    // runCommand passes shell: true on Windows for .cmd compatibility
-    expect(capturedOpts).toHaveProperty("shell", process.platform === "win32");
+    expect(capturedOpts).not.toHaveProperty("shell");
   });
 
   test("detects yarn when 'yarn global list' output includes 'sentry@'", async () => {
