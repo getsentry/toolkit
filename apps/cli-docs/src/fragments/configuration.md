@@ -94,6 +94,8 @@ export SENTRY_DISABLE_TIPS=1   # per-session, overrides the stored preference
 
 Only the tips are removed. Pagination hints, dry-run and cancellation notices, and the cache-age footer (`cached · 3m ago · use -f to refresh`) are still shown.
 
+Hints print below the output only on a terminal. When stdout is piped or redirected, they go to stderr, so `$(sentry release propose-version)` captures just the version.
+
 ## Telemetry
 
 The CLI sends usage data and error reports about itself to Sentry. To opt out, set `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, or run `sentry cli defaults telemetry off`.

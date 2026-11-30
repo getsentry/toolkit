@@ -36,6 +36,7 @@ type ListFunc = (
 function createContext() {
   const stdout = {
     output: "",
+    isTTY: true,
     write(s: string) {
       stdout.output += s;
     },
