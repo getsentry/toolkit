@@ -12948,9 +12948,18 @@
                   "type": ["number", "null"]
                 },
                 "description": "One value per entry of `times`; null where the bucket has no data."
+              },
+              "lowConfidence": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "description": "Indexes into `times` of buckets whose value Sentry extrapolated from too few sampled events to be reliable."
               }
             },
-            "required": ["label", "count", "total", "values"],
+            "required": ["label", "count", "total", "values", "lowConfidence"],
             "additionalProperties": false
           },
           "description": "One series per measure or top group, most events first."
@@ -12968,9 +12977,12 @@
                 },
                 "value": {
                   "type": "number"
+                },
+                "lowConfidence": {
+                  "type": "boolean"
                 }
               },
-              "required": ["series", "time", "value"],
+              "required": ["series", "time", "value", "lowConfidence"],
               "additionalProperties": false
             },
             {
@@ -13250,9 +13262,18 @@
                   "type": ["number", "null"]
                 },
                 "description": "One value per entry of `times`; null where the bucket has no data."
+              },
+              "lowConfidence": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "description": "Indexes into `times` of buckets whose value Sentry extrapolated from too few sampled events to be reliable."
               }
             },
-            "required": ["label", "count", "total", "values"],
+            "required": ["label", "count", "total", "values", "lowConfidence"],
             "additionalProperties": false
           },
           "description": "One series per measure or top group, most events first."
@@ -13270,9 +13291,12 @@
                 },
                 "value": {
                   "type": "number"
+                },
+                "lowConfidence": {
+                  "type": "boolean"
                 }
               },
-              "required": ["series", "time", "value"],
+              "required": ["series", "time", "value", "lowConfidence"],
               "additionalProperties": false
             },
             {
@@ -14851,12 +14875,16 @@
                               },
                               "derivedFromTransformedValues": {
                                 "type": "boolean"
+                              },
+                              "lowConfidence": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "time",
                               "value",
-                              "derivedFromTransformedValues"
+                              "derivedFromTransformedValues",
+                              "lowConfidence"
                             ],
                             "additionalProperties": false
                           },
@@ -14868,6 +14896,10 @@
                       },
                       "bucketCount": {
                         "type": "number"
+                      },
+                      "lowConfidenceBucketCount": {
+                        "type": "number",
+                        "description": "Buckets with low confidence, out of `bucketCount`."
                       },
                       "buckets": {
                         "type": "array",
@@ -14891,9 +14923,18 @@
                             },
                             "smoothed": {
                               "type": "boolean"
+                            },
+                            "lowConfidence": {
+                              "type": "boolean",
+                              "description": "Sentry extrapolated the value from too few sampled events to be reliable."
                             }
                           },
-                          "required": ["time", "value", "incomplete"],
+                          "required": [
+                            "time",
+                            "value",
+                            "incomplete",
+                            "lowConfidence"
+                          ],
                           "additionalProperties": false
                         }
                       }
@@ -14905,6 +14946,7 @@
                       "valueUnit",
                       "maximumBucket",
                       "bucketCount",
+                      "lowConfidenceBucketCount",
                       "buckets"
                     ],
                     "additionalProperties": false
@@ -15882,12 +15924,16 @@
                               },
                               "derivedFromTransformedValues": {
                                 "type": "boolean"
+                              },
+                              "lowConfidence": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "time",
                               "value",
-                              "derivedFromTransformedValues"
+                              "derivedFromTransformedValues",
+                              "lowConfidence"
                             ],
                             "additionalProperties": false
                           },
@@ -15899,6 +15945,10 @@
                       },
                       "bucketCount": {
                         "type": "number"
+                      },
+                      "lowConfidenceBucketCount": {
+                        "type": "number",
+                        "description": "Buckets with low confidence, out of `bucketCount`."
                       },
                       "buckets": {
                         "type": "array",
@@ -15922,9 +15972,18 @@
                             },
                             "smoothed": {
                               "type": "boolean"
+                            },
+                            "lowConfidence": {
+                              "type": "boolean",
+                              "description": "Sentry extrapolated the value from too few sampled events to be reliable."
                             }
                           },
-                          "required": ["time", "value", "incomplete"],
+                          "required": [
+                            "time",
+                            "value",
+                            "incomplete",
+                            "lowConfidence"
+                          ],
                           "additionalProperties": false
                         }
                       }
@@ -15936,6 +15995,7 @@
                       "valueUnit",
                       "maximumBucket",
                       "bucketCount",
+                      "lowConfidenceBucketCount",
                       "buckets"
                     ],
                     "additionalProperties": false
@@ -16264,12 +16324,16 @@
                               },
                               "derivedFromTransformedValues": {
                                 "type": "boolean"
+                              },
+                              "lowConfidence": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "time",
                               "value",
-                              "derivedFromTransformedValues"
+                              "derivedFromTransformedValues",
+                              "lowConfidence"
                             ],
                             "additionalProperties": false
                           },
@@ -16281,6 +16345,10 @@
                       },
                       "bucketCount": {
                         "type": "number"
+                      },
+                      "lowConfidenceBucketCount": {
+                        "type": "number",
+                        "description": "Buckets with low confidence, out of `bucketCount`."
                       },
                       "buckets": {
                         "type": "array",
@@ -16304,9 +16372,18 @@
                             },
                             "smoothed": {
                               "type": "boolean"
+                            },
+                            "lowConfidence": {
+                              "type": "boolean",
+                              "description": "Sentry extrapolated the value from too few sampled events to be reliable."
                             }
                           },
-                          "required": ["time", "value", "incomplete"],
+                          "required": [
+                            "time",
+                            "value",
+                            "incomplete",
+                            "lowConfidence"
+                          ],
                           "additionalProperties": false
                         }
                       }
@@ -16318,6 +16395,7 @@
                       "valueUnit",
                       "maximumBucket",
                       "bucketCount",
+                      "lowConfidenceBucketCount",
                       "buckets"
                     ],
                     "additionalProperties": false
@@ -17181,12 +17259,16 @@
                               },
                               "derivedFromTransformedValues": {
                                 "type": "boolean"
+                              },
+                              "lowConfidence": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "time",
                               "value",
-                              "derivedFromTransformedValues"
+                              "derivedFromTransformedValues",
+                              "lowConfidence"
                             ],
                             "additionalProperties": false
                           },
@@ -17198,6 +17280,10 @@
                       },
                       "bucketCount": {
                         "type": "number"
+                      },
+                      "lowConfidenceBucketCount": {
+                        "type": "number",
+                        "description": "Buckets with low confidence, out of `bucketCount`."
                       },
                       "buckets": {
                         "type": "array",
@@ -17221,9 +17307,18 @@
                             },
                             "smoothed": {
                               "type": "boolean"
+                            },
+                            "lowConfidence": {
+                              "type": "boolean",
+                              "description": "Sentry extrapolated the value from too few sampled events to be reliable."
                             }
                           },
-                          "required": ["time", "value", "incomplete"],
+                          "required": [
+                            "time",
+                            "value",
+                            "incomplete",
+                            "lowConfidence"
+                          ],
                           "additionalProperties": false
                         }
                       }
@@ -17235,6 +17330,7 @@
                       "valueUnit",
                       "maximumBucket",
                       "bucketCount",
+                      "lowConfidenceBucketCount",
                       "buckets"
                     ],
                     "additionalProperties": false
