@@ -42,6 +42,7 @@ const WITHOUT_SENTRY_CREDENTIAL = [
   "lib/wizard/utils/release-registry.ts",
   "lib/wizard/cloudflare/templates.ts",
   "lib/wizard/nextjs/templates.ts",
+  "lib/wizard/nuxt/templates.ts",
   "lib/wizard/react-router/sdk-example.ts",
   "lib/wizard/remix/sdk-example.ts",
   "lib/wizard/sveltekit/templates.ts",

@@ -201,6 +201,31 @@ describe("search_errors structured output", () => {
     expect(projectParams).toEqual(["-1", "-1"]);
   });
 
+  it("searches every accessible project when projectSlug is all", async () => {
+    // Other tools take lowercase `all` for every project, so agents pass it
+    // here too. Looking it up as a project slug returns a 404.
+    const projectParams: (string | null)[] = [];
+    mswServer.use(
+      http.get("https://sentry.io/api/0/projects/test-org/all/", () =>
+        HttpResponse.json(
+          { detail: "Project does not exist" },
+          { status: 404 },
+        ),
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          projectParams.push(new URL(request.url).searchParams.get("project"));
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+
+    await runSearch({ query: "level:error", projectSlug: "all" });
+
+    expect(projectParams).toEqual(["-1"]);
+  });
+
   it("returns aggregate rows without a follow-up when no issue is grouped", async () => {
     mswServer.use(
       http.get("https://sentry.io/api/0/organizations/test-org/events/", () =>

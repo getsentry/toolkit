@@ -542,7 +542,11 @@ export async function renderApprovalDialog(
             ? `This session will be limited to the <strong class="scope-token">${sanitizeHtml(scope.projectSlug)}</strong> project in the <strong class="scope-token">${sanitizeHtml(scope.organizationSlug)}</strong> organization.`
             : `This session will be limited to the <strong class="scope-token">${sanitizeHtml(scope.organizationSlug)}</strong> organization.`
         }</p>
-        <p class="scope-help">The permissions below apply only within this scope.</p>
+        <p class="scope-help">The permissions below apply only within this scope.${
+          scope.projectSlug
+            ? " Distributed traces and their spans are looked up across the organization, so they can include spans from other projects you can access."
+            : ""
+        }</p>
       </section>
     `
     : "";
