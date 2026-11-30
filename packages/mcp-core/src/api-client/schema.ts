@@ -907,6 +907,8 @@ export const RELATED_ISSUE_TYPES = [
   "similar_stacktrace",
   "same_trace",
   "contributing",
+  "same_title",
+  "same_supergroup",
 ] as const;
 
 /** Outcome of each requested relation type (`RelationTypeStatus`). */
@@ -948,6 +950,10 @@ export const RelatedIssuesResponseSchema = z.object({
           status: z.enum(RELATED_ISSUE_TYPE_STATUSES),
           detail: z.string().optional(),
           traceId: z.string().optional(),
+          title: z.string().optional(),
+          supergroup: z
+            .object({ id: z.string(), title: z.string() })
+            .optional(),
         })
         .passthrough(),
     ),
@@ -1578,11 +1584,14 @@ export const EventAttachmentSchema = z.object({
   name: z.string(),
   type: z.string(),
   size: z.number(),
-  mimetype: z.string(),
+  // Sentry declares this as `str | None` (the attachment's `content_type`).
+  mimetype: z.string().nullable(),
   dateCreated: z.string().datetime(),
   // Objectstore-backed attachments do not store a usable SHA1 (checksum is
   // unavailable), so we neither require nor surface it from this endpoint.
-  headers: z.record(z.string(), z.string()).optional(),
+  // Legacy `{ "Content-Type": ... }` field, declared `dict[str, str | None]`.
+  // Sentry has returned a null Content-Type here even when `mimetype` was set.
+  headers: z.record(z.string(), z.string().nullable()).optional(),
 });
 
 export const EventAttachmentListSchema = z.array(EventAttachmentSchema);

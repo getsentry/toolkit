@@ -19,12 +19,16 @@ import type { Writer } from "../../../src/types/index.js";
 
 useTestConfigDir("release-propose-version-");
 
-function createMockContext(cwd = "/tmp", env: Record<string, string> = {}) {
+function createMockContext(
+  cwd = "/tmp",
+  env: Record<string, string> = {},
+  isTTY = false,
+) {
   const stdoutWrite = vi.fn<Writer["write"]>(() => true);
   const stderrWrite = vi.fn<Writer["write"]>(() => true);
   return {
     context: {
-      stdout: { write: stdoutWrite },
+      stdout: { write: stdoutWrite, isTTY },
       stderr: { write: stderrWrite },
       cwd,
       env,
@@ -70,6 +74,38 @@ describe("release propose-version", () => {
 
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
     expect(output).toContain("abc123def456789012345678901234567890abcd");
+  });
+
+  test("piped stdout holds only the version; the hint goes to stderr", async () => {
+    getHeadCommitSpy.mockReturnValue("abc123");
+
+    const { context, stdoutWrite, stderrWrite } = createMockContext();
+    const func = await loadCommand(proposeVersionCommand);
+    await func.call(context, { json: false });
+
+    // `$(sentry release propose-version)` must capture the version alone
+    // (getsentry/toolkit#2531).
+    const stdout = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(stdout).toBe("abc123\n");
+    const stderr = stderrWrite.mock.calls.map((c) => c[0]).join("");
+    expect(stderr).toContain("Detected from git HEAD");
+  });
+
+  test("a terminal shows the hint below the version", async () => {
+    getHeadCommitSpy.mockReturnValue("abc123");
+
+    const { context, stdoutWrite, stderrWrite } = createMockContext(
+      "/tmp",
+      {},
+      true,
+    );
+    const func = await loadCommand(proposeVersionCommand);
+    await func.call(context, { json: false });
+
+    const stdout = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(stdout).toContain("abc123");
+    expect(stdout).toContain("Detected from git HEAD");
+    expect(stderrWrite).not.toHaveBeenCalled();
   });
 
   test("passes cwd to getHeadCommit", async () => {
