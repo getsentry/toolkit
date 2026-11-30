@@ -799,11 +799,14 @@ async function executeSearchEvents(
     isTraceItemDataset(inputDataset) &&
     hasStructuredQuery;
 
+  // Other tools take lowercase `all` for every project, so agents pass it
+  // here too. It means the same thing as no project.
+  const projectSlug = params.projectSlug === "all" ? null : params.projectSlug;
   let projectId: string | undefined;
-  if (params.projectSlug) {
+  if (projectSlug) {
     const project = await apiService.getProject({
       organizationSlug,
-      projectSlugOrId: params.projectSlug,
+      projectSlugOrId: projectSlug,
     });
     projectId = String(project.id);
   }
@@ -1234,7 +1237,7 @@ async function executeSearchEvents(
           availableToolNames: context.availableToolNames,
           directToolNames: context.directToolNames,
         },
-        projectSlug: params.projectSlug,
+        projectSlug,
         regionUrl: params.regionUrl,
       });
     }

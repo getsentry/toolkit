@@ -531,6 +531,24 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     },
   },
   {
+    method: "get",
+    path: "/api/0/projects/:organizationSlug/:projectSlug/members/",
+    fetch: () => {
+      return HttpResponse.json([
+        {
+          id: "100",
+          email: "jane@example.com",
+          name: "Jane Doe",
+          user: { id: "1", name: "Jane Doe", email: "jane@example.com" },
+          orgRole: "member",
+          pending: false,
+          expired: false,
+          inviteStatus: "approved",
+        },
+      ]);
+    },
+  },
+  {
     method: "delete",
     path: "/api/0/projects/:organizationSlug/:projectSlug/teams/:teamSlug/",
     fetch: () => {

@@ -47,7 +47,10 @@ each session reaches only the Sentry data and tools that they chose.
   monitors. Those tools need `triage` or `project-management`. Every skill
   can still send feedback to the Sentry team and report onboarding status.
 - A scoped session works only on its org or project, and a token minted for a
-  scoped URL does not work on a broader one.
+  scoped URL does not work on a broader one. Traces and spans are the
+  exception: they are looked up across the org, so a project-scoped session
+  can get spans from other projects the user can access, and the consent
+  screen says so.
 - Refreshing access never widens it.
 - A sign-in hint never skips the Sentry MCP approval screen or Sentry's
   consent screen. A hinted connection always shows Sentry's consent screen,
