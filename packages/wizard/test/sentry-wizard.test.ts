@@ -19,8 +19,9 @@ const NOTICE =
   "`@sentry/wizard` is deprecated. Use `npx sentry wizard` instead.\n";
 
 // A stand-in for the `sentry` package's bin. It prints its arguments,
-// SENTRY_URL and SENTRY_SPOTLIGHT, then behaves as FAKE_SENTRY says: exit with a code, die from a signal, or wait
-// and report the signals it gets.
+// SENTRY_URL, SENTRY_SPOTLIGHT and SENTRY_CLI_NO_TELEMETRY, then behaves as
+// FAKE_SENTRY says: exit with a code, die from a signal, or wait and report the
+// signals it gets.
 const FAKE_SENTRY_BIN = `
 const [mode, value] = (process.env.FAKE_SENTRY ?? "exit:0").split(":");
 process.stdout.write(
@@ -28,6 +29,7 @@ process.stdout.write(
     args: process.argv.slice(2),
     url: process.env.SENTRY_URL,
     spotlight: process.env.SENTRY_SPOTLIGHT,
+    noTelemetry: process.env.SENTRY_CLI_NO_TELEMETRY,
   }) + "\\n",
 );
 if (mode === "exit") process.exit(Number(value));
@@ -80,17 +82,28 @@ type Run = {
   done: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
 };
 
-function run(bin: string, args: string[], fake = "exit:0"): Run {
+function run(
+  bin: string,
+  args: string[],
+  fake = "exit:0",
+  extraEnv: Record<string, string> = {},
+): Run {
   // `pnpm run` sets NODE_PATH to its store, where Node would find the
-  // workspace CLI instead of the fake.
+  // workspace CLI instead of the fake. CI sets SENTRY_CLI_NO_TELEMETRY.
   const {
     NODE_PATH: _nodePath,
     SENTRY_URL: _sentryUrl,
     SENTRY_SPOTLIGHT: _sentrySpotlight,
+    SENTRY_CLI_NO_TELEMETRY: _noTelemetry,
     ...env
   } = process.env;
+  for (const key of Object.keys(env)) {
+    if (key.startsWith("SENTRY_WIZARD_")) {
+      delete env[key];
+    }
+  }
   const child = spawn(process.execPath, [bin, ...args], {
-    env: { ...env, FAKE_SENTRY: fake },
+    env: { ...env, ...extraEnv, FAKE_SENTRY: fake },
     stdio: ["ignore", "pipe", "pipe"],
   });
   let stdout = "";
@@ -238,11 +251,6 @@ describe("sentry-wizard", () => {
 
   test("drops other old flags and their values, with a notice for each", async () => {
     const result = run(bin, [
-      "--project",
-      "my-app",
-      "--saas",
-      "--debug",
-      "--disable-telemetry",
       "--promo-code",
       "secret-code",
       "--skip-connect",
@@ -261,23 +269,97 @@ describe("sentry-wizard", () => {
     });
     expect(result.stderr()).toBe(
       NOTICE +
-        [
-          "--saas",
-          "--debug",
-          "--disable-telemetry",
-          "--promo-code",
-          "--skip-connect",
-          "--quiet",
-          "--uninstall",
-          "-p",
-        ]
+        ["--promo-code", "--skip-connect", "--quiet", "--uninstall", "-p"]
           .map(
             (flag) =>
               `Ignoring ${flag}: \`sentry wizard\` has no such option.\n`,
           )
-          .join("") +
-        "Ignoring --project: it needs --org, so the wizard asks for the project.\n",
+          .join(""),
     );
+  });
+
+  test("turns --project without --org into a /<project> target", async () => {
+    const result = run(bin, ["--project", "my-app", "-i", "nextjs"]);
+
+    expect(await result.done).toEqual({ code: 0, signal: null });
+    expect(result.stderr()).toBe(NOTICE);
+    expect(JSON.parse(result.stdout())).toEqual({
+      args: ["wizard", "/my-app", "nextjs"],
+    });
+  });
+
+  test("sets SENTRY_CLI_NO_TELEMETRY=1 for --disable-telemetry", async () => {
+    const result = run(bin, ["--disable-telemetry", "-i", "nextjs"]);
+
+    expect(await result.done).toEqual({ code: 0, signal: null });
+    expect(result.stderr()).toBe(NOTICE);
+    expect(JSON.parse(result.stdout())).toEqual({
+      args: ["wizard", "nextjs"],
+      noTelemetry: "1",
+    });
+  });
+
+  test.each([
+    ["--debug", ["--debug"], {}],
+    ["SENTRY_WIZARD_DEBUG=true", [], { SENTRY_WIZARD_DEBUG: "true" }],
+  ])("turns %s into --verbose", async (_label, debugArgs, debugEnv) => {
+    const result = run(bin, [...debugArgs, "-i", "nextjs"], "exit:0", debugEnv);
+
+    expect(await result.done).toEqual({ code: 0, signal: null });
+    expect(result.stderr()).toBe(NOTICE);
+    expect(JSON.parse(result.stdout())).toEqual({
+      args: ["wizard", "nextjs", "--verbose"],
+    });
+  });
+
+  test("accepts --saas with no notice", async () => {
+    const result = run(bin, ["--saas", "-i", "nextjs"]);
+
+    expect(await result.done).toEqual({ code: 0, signal: null });
+    expect(result.stderr()).toBe(NOTICE);
+    expect(JSON.parse(result.stdout())).toEqual({
+      args: ["wizard", "nextjs"],
+    });
+  });
+
+  test("reads SENTRY_WIZARD_* variables as the flags they stood for, over the flags", async () => {
+    const result = run(bin, ["-i", "remix", "--org", "flag-org"], "exit:0", {
+      SENTRY_WIZARD_INTEGRATION: "nextjs",
+      SENTRY_WIZARD_ORG: "my-org",
+      SENTRY_WIZARD_PROJECT: "my-app",
+      SENTRY_WIZARD_URL: "https://sentry.example.com",
+      SENTRY_WIZARD_FORCE_INSTALL: "1",
+      SENTRY_WIZARD_SPOTLIGHT: "true",
+      SENTRY_WIZARD_DISABLE_TELEMETRY: "true",
+      SENTRY_WIZARD_SAAS: "true",
+      SENTRY_WIZARD_UNINSTALL: "false",
+      SENTRY_WIZARD_QUIET: "0",
+      SENTRY_WIZARD_SKIP_CONNECT: "",
+    });
+
+    expect(await result.done).toEqual({ code: 0, signal: null });
+    expect(result.stderr()).toBe(NOTICE);
+    expect(JSON.parse(result.stdout())).toEqual({
+      args: ["wizard", "my-org/my-app", "nextjs", "-f"],
+      url: "https://sentry.example.com",
+      spotlight: "1",
+      noTelemetry: "1",
+    });
+  });
+
+  test("drops SENTRY_WIZARD_* variables with no equivalent, with a notice", async () => {
+    const result = run(bin, ["-i", "nextjs"], "exit:0", {
+      SENTRY_WIZARD_QUIET: "true",
+    });
+
+    expect(await result.done).toEqual({ code: 0, signal: null });
+    expect(result.stderr()).toBe(
+      NOTICE +
+        "Ignoring SENTRY_WIZARD_QUIET: `sentry wizard` has no such option.\n",
+    );
+    expect(JSON.parse(result.stdout())).toEqual({
+      args: ["wizard", "nextjs"],
+    });
   });
 
   test("passes positionals and --help through", async () => {
