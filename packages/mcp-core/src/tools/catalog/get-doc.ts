@@ -14,7 +14,9 @@ const DOC_NOT_FOUND_MESSAGE =
 const NOT_FOUND_HEADER = "x-sentry-docs-not-found";
 
 const DOCS_BASE_URL = "https://docs.sentry.io";
-const ALLOWED_HOSTS = ["docs.sentry.io", "develop.sentry.io"];
+// Hosts that serve each page as markdown at <path>.md. Not all of *.sentry.dev:
+// Vercel preview deployments of unreviewed branches live there too.
+const ALLOWED_HOSTS = ["docs.sentry.io", "develop.sentry.io", "cli.sentry.dev"];
 const MAX_REDIRECTS = 5;
 
 /**

@@ -56,6 +56,10 @@ describe("resolveDocUrl", () => {
       "https://develop.sentry.io/sdk/overview.md#top",
       "https://develop.sentry.io/sdk/overview.md",
     ],
+    [
+      "https://cli.sentry.dev/commands/issue/",
+      "https://cli.sentry.dev/commands/issue.md",
+    ],
     // Section index pages are served at the section path plus .md.
     [
       "/platforms/javascript/",
@@ -69,6 +73,10 @@ describe("resolveDocUrl", () => {
   it.each([
     ["another host", "https://malicious.com/test.md"],
     ["a lookalike subdomain", "https://docs.sentry.io.evil.com/test.md"],
+    [
+      "a preview deployment on sentry.dev",
+      "https://cli-git-some-branch.sentry.dev/test.md",
+    ],
     ["a protocol-relative URL", "//evil.com/test.md"],
     ["a backslash protocol-relative URL", "/\\evil.com/test.md"],
     ["userinfo before another host", "https://docs.sentry.io@evil.com/test.md"],
@@ -381,7 +389,7 @@ describe("get_doc", () => {
       ),
     ).rejects.toThrow(
       new UserInputError(
-        "Invalid documentation path. Use a docs path or an https URL on: docs.sentry.io, develop.sentry.io",
+        "Invalid documentation path. Use a docs path or an https URL on: docs.sentry.io, develop.sentry.io, cli.sentry.dev",
       ),
     );
   });
