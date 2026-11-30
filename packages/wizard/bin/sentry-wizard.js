@@ -82,17 +82,27 @@ const VALUE_FLAGS = new Set(["promo-code", "coming-from", "xcode-project-dir"]);
 /** Old flags that take every value up to the next flag. */
 const ARRAY_FLAGS = new Set(["p", "platform"]);
 
+/** Prefix of the environment variables that stood for old flags. */
+const ENV_PREFIX = "SENTRY_WIZARD_";
+
+/** Values that turn such a variable off, as the old wizard read them. */
+const OFF_VALUES = new Set(["", "0", "false"]);
+
 /**
  * Translate `@sentry/wizard` arguments to `sentry wizard [<org>/<project>]
- * [<integration>] [--app-target <name>] [--hosted-test-target <name>] [-f]`,
- * plus the CLI's environment variables for `--url` and `--spotlight`. Other
- * arguments, such as a target or integration already written as positionals,
- * pass through. Values are never printed: some old flags carried tokens.
+ * [<integration>] [--app-target <name>] [--hosted-test-target <name>] [-f]
+ * [--verbose]`, plus the CLI's environment variables for `--url`,
+ * `--spotlight` and `--disable-telemetry`. Other arguments, such as a target
+ * or integration already written as positionals, pass through. Like the old
+ * wizard, a `SENTRY_WIZARD_<FLAG>` variable in `env` stands for `--<flag>`
+ * and wins over the arguments. Values are never printed: some old flags
+ * carried tokens.
  *
  * @param {readonly string[]} args
+ * @param {NodeJS.ProcessEnv} env
  * @returns {{ args: string[], env: Record<string, string>, notices: string[] }}
  */
-function translateArgs(args) {
+function translateArgs(args, env) {
   /** @type {Map<string, string>} */
   const values = new Map();
   /** @type {string[]} */
@@ -102,6 +112,36 @@ function translateArgs(args) {
   let force = false;
   let help = false;
   let spotlight = false;
+  let verbose = false;
+  let noTelemetry = false;
+  /**
+   * Record one old flag by its name. `label` names it in notices: the flag as
+   * written, or its environment variable.
+   *
+   * @param {string} label
+   * @param {string} name
+   * @param {string | undefined} value
+   */
+  const take = (label, name, value) => {
+    const equivalent = TRANSLATED.get(name);
+    if (FORCE_FLAGS.has(name)) {
+      force = true;
+    } else if (name === "spotlight") {
+      spotlight = true;
+    } else if (name === "debug") {
+      verbose = true;
+    } else if (name === "disable-telemetry") {
+      noTelemetry = true;
+    } else if (name === "saas") {
+      // The CLI's login picks the Sentry instance, so there is nothing to skip.
+    } else if (equivalent === undefined) {
+      notices.push(`Ignoring ${label}: \`sentry wizard\` has no such option.`);
+    } else if (value === undefined) {
+      notices.push(`Ignoring ${label}: it needs a value.`);
+    } else {
+      values.set(equivalent, value);
+    }
+  };
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index] ?? "";
     if (arg === "--") {
@@ -137,26 +177,21 @@ function translateArgs(args) {
         index += 1;
       }
     }
-    if (FORCE_FLAGS.has(name)) {
-      force = true;
-    } else if (name === "spotlight") {
-      spotlight = true;
-    } else if (equivalent === undefined) {
-      notices.push(`Ignoring ${flag}: \`sentry wizard\` has no such option.`);
-    } else if (value === undefined) {
-      notices.push(`Ignoring ${flag}: it needs a value.`);
-    } else {
-      values.set(equivalent, value);
+    take(flag, name, value);
+  }
+  for (const [key, value] of Object.entries(env)) {
+    if (
+      key.startsWith(ENV_PREFIX) &&
+      value !== undefined &&
+      !OFF_VALUES.has(value.toLowerCase())
+    ) {
+      const name = key.slice(ENV_PREFIX.length).toLowerCase();
+      take(key, name.replaceAll("_", "-"), value);
     }
   }
 
   const org = values.get("org");
   const project = values.get("project");
-  if (org === undefined && project !== undefined) {
-    notices.push(
-      "Ignoring --project: it needs --org, so the wizard asks for the project.",
-    );
-  }
   const integration = values.get("integration");
   const url = values.get("url");
   const passedThrough = PASSED_THROUGH.flatMap((name) => {
@@ -165,23 +200,27 @@ function translateArgs(args) {
   });
   return {
     args: [
-      ...(org === undefined ? [] : [`${org}/${project ?? ""}`]),
+      ...(org === undefined && project === undefined
+        ? []
+        : [`${org ?? ""}/${project ?? ""}`]),
       ...positionals,
       ...(integration === undefined ? [] : [integration]),
       ...passedThrough,
       ...(force ? ["-f"] : []),
+      ...(verbose ? ["--verbose"] : []),
       ...(help ? ["--help"] : []),
     ],
     env: {
       ...(url === undefined ? {} : { SENTRY_URL: url }),
       ...(spotlight ? { SENTRY_SPOTLIGHT: "1" } : {}),
+      ...(noTelemetry ? { SENTRY_CLI_NO_TELEMETRY: "1" } : {}),
     },
     notices,
   };
 }
 
 process.stderr.write(`${NOTICE}\n`);
-const translated = translateArgs(process.argv.slice(2));
+const translated = translateArgs(process.argv.slice(2), process.env);
 for (const notice of translated.notices) {
   process.stderr.write(`${notice}\n`);
 }

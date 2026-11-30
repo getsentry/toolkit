@@ -14,6 +14,7 @@ import {
   listOrganizationIssueIntegrations,
   listOrganizationIssues,
   listProjectEventAttachments,
+  listProjectMembers,
 } from "@sentry/api";
 import { operations } from "@sentry/api/operations";
 import {
@@ -104,6 +105,7 @@ import {
   getAIConversationUrl as getAIConversationUrlUtil,
   getContinuousProfileUrl as getContinuousProfileUrlUtil,
   getDashboardUrl as getDashboardUrlUtil,
+  getInvestigationUrl as getInvestigationUrlUtil,
   getIssueUrl as getIssueUrlUtil,
   getLogUrl as getLogUrlUtil,
   getMonitorUrl as getMonitorUrlUtil,
@@ -189,6 +191,7 @@ import {
   StacktraceLinkSchema,
   TagListSchema,
   TeamListSchema,
+  ProjectMemberListSchema,
   TeamSchema,
   TraceMetaSchema,
   TraceSchema,
@@ -223,6 +226,7 @@ import type {
   Event,
   EventAttachment,
   EventAttachmentList,
+  ProjectMemberList,
   ExternalIssue,
   ExternalIssueList,
   Flamegraph,
@@ -862,6 +866,18 @@ export class SentryApiService {
    */
   getTraceUrl(organizationSlug: string, traceId: string): string {
     return getTraceUrlUtil(this.host, organizationSlug, traceId, this.protocol);
+  }
+
+  getInvestigationUrl(
+    organizationSlug: string,
+    investigationId: string,
+  ): string {
+    return getInvestigationUrlUtil(
+      this.host,
+      organizationSlug,
+      investigationId,
+      this.protocol,
+    );
   }
 
   getLogUrl(organizationSlug: string, logId: string): string {
@@ -2313,6 +2329,35 @@ export class SentryApiService {
       { organizationSlug, projectSlug },
       TeamListSchema,
     );
+  }
+
+  /**
+   * Lists the organization members on any team assigned to a project: the
+   * users an issue in the project can be assigned to. Includes pending
+   * invites, which have no user. The endpoint is not paginated.
+   */
+  async listProjectMembers(
+    {
+      organizationSlug,
+      projectSlug,
+    }: {
+      organizationSlug: string;
+      projectSlug: string;
+    },
+    opts?: RequestOptions,
+  ): Promise<ProjectMemberList> {
+    const { data } = await listProjectMembers({
+      client: this.sdkClient(
+        apiPath`/projects/${organizationSlug}/${projectSlug}/members/`,
+        opts?.host,
+      ),
+      path: {
+        organization_id_or_slug: organizationSlug,
+        project_id_or_slug: projectSlug,
+      },
+      throwOnError: true,
+    });
+    return ProjectMemberListSchema.parse(data);
   }
 
   /**

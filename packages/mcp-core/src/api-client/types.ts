@@ -81,6 +81,7 @@ import type {
   FlamegraphProfileSchema,
   FlamegraphSchema,
   GenericEventSchema,
+  ISSUE_RELATION_TYPES,
   IssueActivityListResponseSchema,
   IssueActivitySchema,
   IssueAlertRuleListSchema,
@@ -127,6 +128,7 @@ import type {
   TagListSchema,
   TagSchema,
   TeamListSchema,
+  ProjectMemberListSchema,
   TeamSchema,
   TraceIssueSchema,
   TraceMetaSchema,
@@ -256,6 +258,7 @@ export type StacktraceLink = z.infer<typeof StacktraceLinkSchema>;
 export type SourceMapDebug = z.infer<typeof SourceMapDebugSchema>;
 export type RelatedIssues = z.infer<typeof RelatedIssuesResponseSchema>;
 export type RelatedIssueType = (typeof RELATED_ISSUE_TYPES)[number];
+export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
 
 export type EventAttachment = z.infer<typeof EventAttachmentSchema>;
 export type Tag = z.infer<typeof TagSchema>;
@@ -269,6 +272,7 @@ export type ReplayList = z.infer<typeof ReplayListResponseSchema>["data"];
 
 export type OrganizationList = z.infer<typeof OrganizationListSchema>;
 export type TeamList = z.infer<typeof TeamListSchema>;
+export type ProjectMemberList = z.infer<typeof ProjectMemberListSchema>;
 export type ProjectList = z.infer<typeof ProjectListSchema>;
 export type IssueAlertRuleList = z.infer<typeof IssueAlertRuleListSchema>;
 export type MetricAlertRuleList = z.infer<typeof MetricAlertRuleListSchema>;

@@ -1336,6 +1336,7 @@ describe("event package selection", () => {
               "usersImpacted": 1,
             },
             "relatedIssues": {
+              "investigations": [],
               "issues": [
                 {
                   "project": "CLOUDFLARE-MCP",

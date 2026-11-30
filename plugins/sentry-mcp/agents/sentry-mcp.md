@@ -31,6 +31,7 @@ allowedTools:
   - find_metric_monitors
   - find_monitors
   - find_organizations
+  - find_project_members
   - find_projects
   - find_related_issues
   - find_releases
