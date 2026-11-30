@@ -365,6 +365,7 @@ describe("get_issue_details", () => {
           "usersImpacted": 1,
         },
         "relatedIssues": {
+          "investigations": [],
           "issues": [
             {
               "project": "CLOUDFLARE-MCP",
@@ -3093,6 +3094,7 @@ describe("selected event package versions", () => {
           "usersImpacted": 1,
         },
         "relatedIssues": {
+          "investigations": [],
           "issues": [
             {
               "project": "CLOUDFLARE-MCP",
