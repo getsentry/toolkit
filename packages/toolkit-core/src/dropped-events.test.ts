@@ -55,8 +55,8 @@ describe("summarizeDroppedEvents", () => {
   it("returns null below the materiality threshold", () => {
     expect(
       summarizeDroppedEvents({
-        droppedEvents: [bucket({ count: 10, tags: ["unintentional"] })],
-        acceptedEvents: [bucket({ outcome: "accepted", count: 10_000 })],
+        droppedEvents: [bucket({ count: 399, tags: ["unintentional"] })],
+        acceptedEvents: [bucket({ outcome: "accepted", count: 7601 })],
       }),
     ).toBeNull();
   });

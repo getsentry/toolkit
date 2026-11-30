@@ -878,12 +878,9 @@ export type DashboardDroppedData = DroppedEventsSummary & {
 
 /**
  * Fetch unintentional drops for each dataset of the dashboard's time-series
- * widgets, over the same projects, environments, and time range as
- * {@link queryAllWidgets} rather than each widget's query. Sentry picks the
- * bucket size, so it need not match the widgets' buckets.
- *
- * Datasets whose drops are not material, or whose fetch fails, are left out:
- * dropped data never fails the dashboard.
+ * widgets, over the dashboard's projects, environments, and time range rather
+ * than each widget's query. Datasets whose drops are not material, or whose
+ * fetch fails, are left out so dropped data never fails the dashboard.
  *
  * @param orgSlug - Organization slug
  * @param dashboard - Full dashboard detail with widgets

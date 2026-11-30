@@ -1971,7 +1971,6 @@ describe("formatDashboardWithData", () => {
       expect(section).toContain(
         "Dominant reasons: key_quota, spike_protection",
       );
-      expect(section).not.toContain("Affected buckets");
       expect(section).toContain(
         "event analytics <org>/<project> --dataset spans",
       );

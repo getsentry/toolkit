@@ -2165,8 +2165,7 @@ function describeIngestion(data: DashboardViewData): string | undefined {
 
 /**
  * Markdown section for the datasets where Sentry dropped a material share of
- * events unintentionally, or "" when there are none. The drops cover the
- * dashboard's projects, environments, and period, not each widget's query.
+ * events unintentionally, or "" when there are none.
  */
 export function formatDashboardDroppedData(
   droppedData: DashboardViewData["droppedData"],

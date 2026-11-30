@@ -4,11 +4,8 @@
  * (quota, rate limits, abuse) rather than by configuration (sampling, filters).
  */
 
-/**
- * A window or bucket is material once unintentional drops are at least this
- * share of what Sentry accepted plus dropped.
- */
-const MATERIAL_DROP_SHARE = 0.02;
+/** Minimum unintentional share of accepted plus dropped volume worth noting. */
+const MATERIAL_DROP_SHARE = 0.05;
 
 export type DashboardDroppedEventsDataset =
   | "errors"
@@ -53,7 +50,6 @@ export function dashboardDroppedEventsDatasets(
   return [...datasets];
 }
 
-/** One dropped or accepted bucket, as `events-dropped` returns it. */
 interface DroppedEventsBucket {
   outcome: string;
   reason: string;
@@ -64,8 +60,11 @@ interface DroppedEventsBucket {
 
 /** Unintentional drops over a window, when they are material. */
 export interface DroppedEventsSummary {
+  /** Events Sentry dropped unintentionally over the window. */
   totalDropped: number;
+  /** Dropped share of accepted plus dropped volume, from 0 to 1. */
   share: number;
+  /** Up to three drop reasons, highest volume first. */
   dominantReasons: string[];
 }
 
