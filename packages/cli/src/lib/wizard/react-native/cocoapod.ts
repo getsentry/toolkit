@@ -3,13 +3,16 @@
  * run `pod install`.
  */
 
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { reportCliError } from "../../error-reporting.js";
 import path from "node:path";
-import { execute } from "../utils/bash.js";
+import { promisify } from "node:util";
 import { Sentry } from "../telemetry.js";
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
+
+const execFileAsync = promisify(execFile);
 
 export function usesCocoaPod(projPath: string): boolean {
   return existsSync(path.join(projPath, "Podfile"));
@@ -120,8 +123,9 @@ export async function podInstall(dir = ".") {
   installSpinner.start("Running 'pod install'. This may take a few minutes...");
 
   try {
-    await execute(`cd ${dir} && pod repo update`);
-    await execute(`cd ${dir} && pod install --silent`);
+    // No shell, so `dir` is only ever a working directory.
+    await execFileAsync("pod", ["repo", "update"], { cwd: dir });
+    await execFileAsync("pod", ["install", "--silent"], { cwd: dir });
     installSpinner.stop("Pods installed.");
     Sentry.setTag("pods-installed", true);
   } catch (e) {
