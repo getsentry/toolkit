@@ -73,7 +73,7 @@ sentry api projects/my-org/my-project/ -X DELETE
 sentry api organizations/ -H "X-Custom: value"
 
 # Read the request body from a file
-sentry api projects/my-org/my-project/releases/ -X POST --input release.json
+sentry api organizations/my-org/releases/ -X POST --input release.json
 
 # Show the full HTTP request and response
 sentry api organizations/ --verbose
