@@ -26,7 +26,7 @@ describe("stripSourcemapSources with a prefix", () => {
       sources: ["../src/index.ts", "../node_modules/hono/dist/index.js"],
       mappings: "AAAA",
     };
-    expect(strip(map, { prefix: ".." })?.sources).toEqual([
+    expect(strip(map, { prefixes: [".."] })?.sources).toEqual([
       "src/index.ts",
       "node_modules/hono/dist/index.js",
     ]);
@@ -34,15 +34,37 @@ describe("stripSourcemapSources with a prefix", () => {
 
   test("strips only at a directory boundary", () => {
     const map = { version: 3, sources: ["build/a.js", "builder/b.js"] };
-    expect(strip(map, { prefix: "build" })?.sources).toEqual([
+    expect(strip(map, { prefixes: ["build"] })?.sources).toEqual([
       "a.js",
       "builder/b.js",
     ]);
   });
 
+  test("strips the first matching prefix only", () => {
+    const map = {
+      version: 3,
+      sources: ["../src/a.ts", "webpack://app/src/b.ts", "../../c.ts", "d.ts"],
+    };
+    expect(
+      strip(map, { prefixes: ["webpack://app", "..", "../.."] })?.sources,
+    ).toEqual(["src/a.ts", "src/b.ts", "../c.ts", "d.ts"]);
+  });
+
+  test("tries the common prefix after the explicit prefixes", () => {
+    const map = {
+      version: 3,
+      sources: ["../src/a.ts", "/home/ci/app/a.ts", "/home/ci/app/lib/b.ts"],
+    };
+    expect(strip(map, { prefixes: [".."], common: true })?.sources).toEqual([
+      "src/a.ts",
+      "a.ts",
+      "lib/b.ts",
+    ]);
+  });
+
   test("leaves sources that do not start with the prefix", () => {
     const map = { version: 3, sources: ["src/a.ts", null] };
-    expect(strip(map, { prefix: "dist/../" })).toBeUndefined();
+    expect(strip(map, { prefixes: ["dist/../"] })).toBeUndefined();
   });
 
   test("folds sourceRoot into sources before stripping", () => {
@@ -51,7 +73,7 @@ describe("stripSourcemapSources with a prefix", () => {
       sourceRoot: "/app/",
       sources: ["src/a.ts", "/abs/b.ts", "https://example.com/c.js"],
     };
-    const out = strip(map, { prefix: "/app" });
+    const out = strip(map, { prefixes: ["/app"] });
     expect(out?.sources).toEqual([
       "src/a.ts",
       "/abs/b.ts",
@@ -66,7 +88,7 @@ describe("stripSourcemapSources with a prefix", () => {
       sourceRoot: "/root",
       sources: ["C:\\work\\a.ts", "C:/work/lib/b.ts", "src/c.ts"],
     };
-    expect(strip(map, { prefix: "C:/work" })?.sources).toEqual([
+    expect(strip(map, { prefixes: ["C:/work"] })?.sources).toEqual([
       "a.ts",
       "lib/b.ts",
       "/root/src/c.ts",
@@ -86,7 +108,7 @@ describe("stripSourcemapSources with a prefix", () => {
         { offset: { line: 9, column: 0 }, map: { sources: ["../src/b.ts"] } },
       ],
     };
-    const out = strip(map, { prefix: "../" }) as {
+    const out = strip(map, { prefixes: ["../"] }) as {
       sections: { map: { sources: string[] } }[];
     };
     expect(out.sections.map((s) => s.map.sources)).toEqual([
@@ -97,14 +119,16 @@ describe("stripSourcemapSources with a prefix", () => {
 
   test("turns backslashes into / before stripping", () => {
     const map = { version: 3, sources: ["C:\\work\\app\\a.ts", "b\\c.ts"] };
-    expect(strip(map, { prefix: "C:/work" })?.sources).toEqual([
+    expect(strip(map, { prefixes: ["C:/work"] })?.sources).toEqual([
       "app/a.ts",
       "b/c.ts",
     ]);
   });
 
   test("returns undefined for text that is not JSON", () => {
-    expect(stripSourcemapSources("not json", { prefix: "a" })).toBeUndefined();
+    expect(
+      stripSourcemapSources("not json", { prefixes: ["a"] }),
+    ).toBeUndefined();
   });
 });
 

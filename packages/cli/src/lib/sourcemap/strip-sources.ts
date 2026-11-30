@@ -11,8 +11,14 @@ import { logger } from "../logger.js";
 
 const log = logger.withTag("sourcemap.strip-sources");
 
-/** What to strip: one explicit prefix, or each map's common prefix. */
-export type SourcesStrip = { prefix: string } | { common: true };
+/**
+ * What to strip: explicit prefixes, and with `common`, each map's common
+ * prefix after them. Each source loses the first one it starts with.
+ */
+export type SourcesStrip = {
+  prefixes?: readonly string[];
+  common?: boolean;
+};
 
 /** The parts of a regular or index sourcemap that this module reads. */
 type SourcemapJson = {
@@ -56,10 +62,18 @@ function findCommonSourcesPrefix(sources: string[]): string | undefined {
   return prefix && prefix !== "/" ? prefix : undefined;
 }
 
-/** Remove `prefix` (with a trailing `/` added if missing) from `source`. */
-function stripPrefix(source: string, prefix: string): string {
-  const withSlash = prefix.endsWith("/") ? prefix : `${prefix}/`;
-  return source.startsWith(withSlash) ? source.slice(withSlash.length) : source;
+/**
+ * Remove the first of `prefixes` (each with a trailing `/` added if missing)
+ * that `source` starts with.
+ */
+function stripFirstPrefix(source: string, prefixes: readonly string[]): string {
+  for (const prefix of prefixes) {
+    const withSlash = prefix.endsWith("/") ? prefix : `${prefix}/`;
+    if (source.startsWith(withSlash)) {
+      return source.slice(withSlash.length);
+    }
+  }
+  return source;
 }
 
 /**
@@ -128,17 +142,17 @@ function foldSourceRoot(map: SourcemapJson): boolean {
 }
 
 /**
- * Strip a prefix from the `sources` paths inside a sourcemap.
+ * Strip prefixes from the `sources` paths inside a sourcemap.
  *
- * As in sentry-cli, a source that starts with the prefix plus `/` loses it,
- * others stay as they are, and a non-empty `sourceRoot` is folded into
+ * As in sentry-cli, each source loses the first prefix (plus `/`) it starts
+ * with, others stay as they are, and a non-empty `sourceRoot` is folded into
  * `sources` first. Backslashes in `sources` become `/` before that. With
- * `common`, the prefix is the common directory of the map's absolute sources
- * (see {@link findCommonSourcesPrefix}); for an index map, of all its
- * sections' sources.
+ * `common`, the common directory of the map's absolute sources (see
+ * {@link findCommonSourcesPrefix}; for an index map, of all its sections'
+ * sources) is tried after the explicit prefixes.
  *
  * @param json - Sourcemap JSON text
- * @param strip - The prefix to strip, or `{ common: true }`
+ * @param strip - The prefixes to strip, and whether to strip the common one
  * @returns The rewritten JSON, or `undefined` when nothing changed or the
  *   text is not a JSON object
  */
@@ -158,27 +172,25 @@ export function stripSourcemapSources(
   }
   const map = parsed as SourcemapJson;
   const maps = regularMaps(map);
-  let prefix: string | undefined;
+  let common: string | undefined;
   let changed = maps.map(normalizeSeparators).some(Boolean);
-  if ("prefix" in strip) {
-    prefix = strip.prefix;
-  } else if (Array.isArray(map.sections)) {
+  if (strip.common && Array.isArray(map.sections)) {
     // v2 flattened index maps first, so the common prefix spans every
     // section and is computed after each section's sourceRoot is applied.
     changed = maps.map(foldSourceRoot).some(Boolean) || changed;
-    prefix = findCommonSourcesPrefix(maps.flatMap(stringSources));
-  } else {
+    common = findCommonSourcesPrefix(maps.flatMap(stringSources));
+  } else if (strip.common) {
     // For a regular map, v2 computed the common prefix before applying
     // sourceRoot.
-    prefix = findCommonSourcesPrefix(stringSources(map));
+    common = findCommonSourcesPrefix(stringSources(map));
   }
+  const prefixes = [...(strip.prefixes ?? []), ...(common ? [common] : [])];
   for (const m of maps) {
     changed = foldSourceRoot(m) || changed;
     const sources = m.sources;
-    if (prefix && Array.isArray(sources)) {
-      const p = prefix;
+    if (prefixes.length > 0 && Array.isArray(sources)) {
       m.sources = sources.map((s: unknown) =>
-        typeof s === "string" ? stripPrefix(s, p) : s,
+        typeof s === "string" ? stripFirstPrefix(s, prefixes) : s,
       );
       changed ||= (m.sources as unknown[]).some((s, i) => s !== sources[i]);
     }
