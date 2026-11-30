@@ -38,7 +38,7 @@ type UploadFuncArgs = {
   ext?: string;
   ignore?: string;
   "ignore-file"?: string;
-  "strip-prefix"?: string;
+  "strip-prefix"?: string[];
   "strip-common-prefix"?: boolean;
   "no-rewrite"?: boolean;
   "allow-empty"?: boolean;
@@ -896,7 +896,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       .mockResolvedValue(undefined);
     try {
       const ctx = makeContext();
-      await func.call(ctx, { "strip-prefix": "static/js/" }, dir);
+      await func.call(ctx, { "strip-prefix": ["static/js/"] }, dir);
       expect(uploadSpy).toHaveBeenCalledTimes(1);
       const callArgs = uploadSpy.mock.calls[0]?.[0];
       const urls = callArgs?.files.map((f) => f.url);
@@ -948,8 +948,11 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
   /** Sources of the uploaded map, read the way the artifact bundle reads it. */
   async function uploadedSources(
     files: sourcemapsApi.ArtifactFile[] | undefined,
+    url?: string,
   ): Promise<unknown> {
-    const mapFile = files?.find((f) => f.type === "source_map");
+    const mapFile = files?.find(
+      (f) => f.type === "source_map" && (url === undefined || f.url === url),
+    );
     if (!mapFile) {
       throw new Error("no source_map artifact uploaded");
     }
@@ -974,7 +977,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       .spyOn(sourcemapsApi, "uploadSourcemaps")
       .mockResolvedValue(undefined);
     try {
-      await func.call(makeContext(), { "strip-prefix": ".." }, dir);
+      await func.call(makeContext(), { "strip-prefix": [".."] }, dir);
       const files = uploadSpy.mock.calls[0]?.[0]?.files;
       expect(await uploadedSources(files)).toEqual([
         "src/index.ts",
@@ -1036,7 +1039,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     try {
       await func.call(
         makeContext(),
-        { "strip-prefix": "..", "no-rewrite": true },
+        { "strip-prefix": [".."], "no-rewrite": true },
         dir,
       );
       const files = uploadSpy.mock.calls[0]?.[0]?.files;
@@ -1051,20 +1054,104 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     }
   });
 
-  test("--strip-prefix + --strip-common-prefix: mutually exclusive", async () => {
-    await writeFile(join(dir, "app.js"), "console.log(1)\n");
+  test("--strip-prefix: repeatable, the first matching prefix wins", async () => {
+    await mkdir(join(dir, "static", "js"), { recursive: true });
+    await mkdir(join(dir, "workers"), { recursive: true });
+    await writeFile(join(dir, "static", "js", "app.js"), "console.log(1)\n");
     await writeFile(
-      join(dir, "app.js.map"),
+      join(dir, "static", "js", "app.js.map"),
+      JSON.stringify({
+        version: 3,
+        sources: ["../src/app.ts", "webpack://app/src/util.ts"],
+        names: [],
+        mappings: "AAAA",
+      }),
+    );
+    await writeFile(join(dir, "workers", "index.js"), "console.log(2)\n");
+    await writeFile(
+      join(dir, "workers", "index.js.map"),
       JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
     );
-    const ctx = makeContext();
-    await expect(
-      func.call(
-        ctx,
-        { "strip-prefix": "foo/", "strip-common-prefix": true },
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      await func.call(
+        makeContext(),
+        {
+          "strip-prefix": [
+            "static/js",
+            "static",
+            "workers",
+            "..",
+            "webpack://app",
+          ],
+        },
         dir,
-      ),
-    ).rejects.toBeInstanceOf(ValidationError);
+      );
+      const files = uploadSpy.mock.calls[0]?.[0]?.files;
+      const urls = files?.map((f) => f.url);
+      expect(urls).toEqual(
+        expect.arrayContaining(["~/app.js", "~/app.js.map", "~/index.js"]),
+      );
+      expect(await uploadedSources(files, "~/app.js.map")).toEqual([
+        "src/app.ts",
+        "src/util.ts",
+      ]);
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("--strip-prefix + --strip-common-prefix: explicit prefixes first, then the common prefix", async () => {
+    await mkdir(join(dir, "build", "assets", "js"), { recursive: true });
+    for (const name of ["main", "vendor"]) {
+      await writeFile(
+        join(dir, "build", "assets", "js", `${name}.js`),
+        "console.log(1)\n",
+      );
+      await writeFile(
+        join(dir, "build", "assets", "js", `${name}.js.map`),
+        JSON.stringify({
+          version: 3,
+          sources: [
+            "../src/a.ts",
+            "/home/ci/app/src/b.ts",
+            "/home/ci/app/c.ts",
+          ],
+          names: [],
+          mappings: "AAAA",
+        }),
+      );
+    }
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      await func.call(
+        makeContext(),
+        { "strip-prefix": ["build", ".."], "strip-common-prefix": true },
+        dir,
+      );
+      const files = uploadSpy.mock.calls[0]?.[0]?.files;
+      // "build/" first, then the common "assets/js/" of what's left.
+      expect(files?.map((f) => f.url).sort()).toEqual([
+        "~/main.js",
+        "~/main.js.map",
+        "~/vendor.js",
+        "~/vendor.js.map",
+      ]);
+      // ".." first, then the common "/home/ci/app" of the absolute sources.
+      expect(await uploadedSources(files)).toEqual([
+        "src/a.ts",
+        "src/b.ts",
+        "c.ts",
+      ]);
+    } finally {
+      uploadSpy.mockRestore();
+    }
   });
 
   test("sourceMappingURL: last directive wins over earlier ones", async () => {

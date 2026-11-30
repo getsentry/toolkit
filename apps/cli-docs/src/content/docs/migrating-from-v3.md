@@ -578,7 +578,10 @@ Two behavioral differences to be aware of:
   `--strip-common-prefix` strip the `sources` paths inside each uploaded
   sourcemap (the files on disk are left as they are), for example
   `--strip-prefix ..` turns `../src/index.ts` into `src/index.ts`. In v4 they
-  also strip the prefix from the uploaded file paths, and a few details differ:
+  also strip the prefix from the uploaded file paths. As in v3, `--strip-prefix`
+  can be repeated (each path loses the first prefix it starts with) and
+  combined with `--strip-common-prefix`; uploaded file paths lose the explicit
+  prefix first and then the common prefix of what's left. A few details differ:
   - they also work with `--no-rewrite`, which v3 rejected;
   - backslashes in `sources` become `/` before stripping, so
     `C:\work\app\a.ts` can be stripped;
