@@ -25,6 +25,7 @@ import { CLI_VERSION } from "../../../constants.js";
 import { reportCliError } from "../../../error-reporting.js";
 import { WizardExitError } from "../../../errors.js";
 import { isSea } from "../../../react-native/wrap-call.js";
+import { spawnUserCommand } from "../../../windows-spawn.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
 import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from "../git.js";
@@ -508,8 +509,12 @@ export async function installPackage({
           );
         }
 
-        const installProcess = spawn(pkgManager.name, installArgs, {
-          shell: true,
+        // No shell: package specs such as `pkg@>=1 <2` must reach the package
+        // manager as-is. On Windows this runs the `.cmd` shim through `cmd.exe`
+        // with each argument quoted.
+        const installProcess = spawnUserCommand(pkgManager.name, installArgs, {
+          env: process.env,
+          resolveCwd: process.cwd(),
           // Ignoring Yarn `stdout` to prevent certain node + yarn v4 (observed on ubuntu + snap)
           // combinations from crashing here. See #851
           stdio: [
