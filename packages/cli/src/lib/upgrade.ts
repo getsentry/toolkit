@@ -6,7 +6,6 @@
  * binary.ts and are shared with the setup --install flow.
  */
 
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -70,6 +69,7 @@ import { logger } from "./logger.js";
 import { clearPatchCache } from "./patch-cache.js";
 import { makeByteProgress, type SetMessage } from "./progress.js";
 import { rethrow } from "./rethrow.js";
+import { spawnUserCommand } from "./windows-spawn.js";
 
 /** Scoped logger for upgrade operations */
 const log = logger.withTag("upgrade");
@@ -294,11 +294,11 @@ export function startCleanupOldBinary(): void {
 // Detection
 
 /**
- * Run a shell command and capture stdout.
+ * Run a command and capture stdout.
  *
- * On Windows, package managers (npm, pnpm, yarn) are `.cmd` batch files.
- * `spawn()` without `shell: true` cannot execute `.cmd` files (ENOENT),
- * so we route through cmd.exe on Windows.
+ * On Windows, package managers (npm, pnpm, yarn) are `.cmd` batch files;
+ * {@link spawnUserCommand} runs those through `cmd.exe` with each argument
+ * quoted.
  *
  * @param command - Command to execute
  * @param args - Command arguments
@@ -309,19 +309,20 @@ function runCommand(
   args: string[],
 ): Promise<{ stdout: string; exitCode: number }> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, {
+    const proc = spawnUserCommand(command, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
       stdio: ["ignore", "pipe", "pipe"],
-      shell: process.platform === "win32",
     });
 
     let stdout = "";
 
-    proc.stdout.on("data", (data: Buffer) => {
+    proc.stdout?.on("data", (data: Buffer) => {
       stdout += data.toString();
     });
 
     // Drain stderr to prevent blocking (content is intentionally discarded)
-    proc.stderr.resume();
+    proc.stderr?.resume();
 
     proc.on("close", (code) => {
       resolve({ stdout: stdout.trim(), exitCode: code ?? 1 });
@@ -1350,10 +1351,15 @@ async function downloadFullBinary(
  */
 function executeUpgradeHomebrew(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn("brew", ["upgrade", "getsentry/tools/sentry"], {
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
+    const proc = spawnUserCommand(
+      "brew",
+      ["upgrade", "getsentry/tools/sentry"],
+      {
+        env: process.env,
+        resolveCwd: process.cwd(),
+        stdio: "inherit",
+      },
+    );
 
     proc.on("close", (code) => {
       if (code === 0) {
@@ -1393,11 +1399,12 @@ function executeUpgradePackageManager(
         ? ["global", "add", `sentry@${version}`]
         : ["install", "-g", `sentry@${version}`];
 
-    // npm/pnpm/yarn are .cmd batch files on Windows; spawn() without
-    // shell: true cannot execute .cmd files (ENOENT).
-    const proc = spawn(pm, args, {
+    // npm/pnpm/yarn are .cmd batch files on Windows; spawnUserCommand runs
+    // them through cmd.exe with each argument quoted.
+    const proc = spawnUserCommand(pm, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
       stdio: "inherit",
-      shell: process.platform === "win32",
     });
 
     proc.on("close", (code) => {
