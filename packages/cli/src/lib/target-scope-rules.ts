@@ -217,11 +217,6 @@ function catalogRules(
 
 const CATALOG = catalogRules(operations);
 
-/** Sentry declares it `org-metadata`, but {@link OVERRIDES} check it. */
-const WORKFLOW_DETAIL = patternOf(
-  "/organizations/{organization_id_or_slug}/workflows/{workflow_id}/",
-);
-
 /**
  * Read-only organization metadata a project scope may read: what Sentry
  * declares `org-metadata`, and the reads its schema doesn't publish.
@@ -229,7 +224,7 @@ const WORKFLOW_DETAIL = patternOf(
 export const ORG_READS: readonly SimpleRule[] = [
   // getsentry's subscription details, outside Sentry's schema.
   { pattern: "customers/:org/" },
-  ...CATALOG.orgReads.filter(({ pattern }) => pattern !== WORKFLOW_DETAIL),
+  ...CATALOG.orgReads,
 ];
 
 /**
