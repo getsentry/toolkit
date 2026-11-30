@@ -220,15 +220,33 @@ export function getSentryIntegrationsPlainTextSnippet(
 `;
 }
 
-function getMainAppFilePath(): string | undefined {
-  const prefixGlob = "{.,./src,./app}";
-  const suffixGlob = "@(j|t|cj|mj)s?(x)";
-  const universalGlob = `@(App|_layout).${suffixGlob}`;
-  const jsFileGlob = `${prefixGlob}/+(${universalGlob})`;
-  const jsPath = traceStep("find-app-js-file", () =>
-    getFirstMatchedPath(jsFileGlob),
-  );
-  return jsPath;
+/** The root component's file: `App` (bare React Native) or `_layout` (Expo Router). */
+const APP_FILE_NAMES = "{App,_layout}.{js,jsx,ts,tsx,cjs,mjs}";
+
+/**
+ * Where to look for {@link APP_FILE_NAMES}, in order: the first directory
+ * with a match wins. `src/app` is where the Expo SDK 58 template puts its
+ * layout.
+ */
+const APP_FILE_DIRS = [".", "src", "app", "src/app"];
+
+/**
+ * The app's root component file, relative to the working directory, or
+ * `undefined` when there is none. One glob per directory, because
+ * `tinyglobby` matches nothing for a `.` inside braces (`{.,src}/App.tsx`),
+ * and the loop makes the order deterministic.
+ */
+export function getMainAppFilePath(): string | undefined {
+  return traceStep("find-app-js-file", () => {
+    for (const dir of APP_FILE_DIRS) {
+      const pattern = dir === "." ? APP_FILE_NAMES : `${dir}/${APP_FILE_NAMES}`;
+      const match = getFirstMatchedPath(pattern);
+      if (match) {
+        return match;
+      }
+    }
+    return undefined;
+  });
 }
 
 /**
