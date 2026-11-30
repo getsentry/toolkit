@@ -184,4 +184,19 @@ describe("configureWrangler", () => {
       expect.objectContaining({ packageName: SENTRY_CLI_PACKAGE_SPEC }),
     );
   });
+
+  it("passes forceInstall to the sentry CLI install", async () => {
+    usePackageJson({ "sentry:sourcemaps": "echo existing" });
+    selectMock.mockResolvedValueOnce(false);
+
+    await expect(
+      configureWrangler({ ...options, forceInstall: true }),
+    ).rejects.toThrow(WizardExitError);
+    expect(installPackage).toHaveBeenCalledWith(
+      expect.objectContaining({
+        packageName: SENTRY_CLI_PACKAGE_SPEC,
+        forceInstall: true,
+      }),
+    );
+  });
 });

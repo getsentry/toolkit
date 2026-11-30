@@ -154,6 +154,7 @@ async function runRemixWizardWithTelemetry(
             url: sentryUrl,
             selfHosted,
             authToken,
+            forceInstall,
           });
         } catch (e) {
           clack.log

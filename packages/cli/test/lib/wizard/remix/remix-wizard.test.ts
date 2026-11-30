@@ -117,9 +117,9 @@ describe("runRemixWizard", () => {
     });
 
     it("adds the Sentry Vite plugin", async () => {
-      await expect(runRemixWizard({ telemetryEnabled: false })).rejects.toThrow(
-        "stop at Instrument root route",
-      );
+      await expect(
+        runRemixWizard({ telemetryEnabled: false, forceInstall: true }),
+      ).rejects.toThrow("stop at Instrument root route");
 
       expect(configureVitePluginMock).toHaveBeenCalledWith({
         orgSlug: "org",
@@ -127,6 +127,7 @@ describe("runRemixWizard", () => {
         url: "https://sentry.io/",
         selfHosted: false,
         authToken: "token",
+        forceInstall: true,
       });
     });
 
