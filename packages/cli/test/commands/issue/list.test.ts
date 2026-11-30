@@ -978,7 +978,7 @@ describe("issue list: org-all mode (cursor pagination)", () => {
     const stderrWrite = vi.fn<Writer["write"]>(() => true);
     return {
       context: {
-        stdout: { write: stdoutWrite },
+        stdout: { write: stdoutWrite, isTTY: true },
         stderr: { write: stderrWrite },
         cwd: "/tmp",
       },
@@ -1551,7 +1551,7 @@ describe("issue list: collapse parameter optimization", () => {
     const stderrWrite = vi.fn<Writer["write"]>(() => true);
     return {
       context: {
-        stdout: { write: stdoutWrite },
+        stdout: { write: stdoutWrite, isTTY: true },
         stderr: { write: stderrWrite },
         cwd: "/tmp",
       },
