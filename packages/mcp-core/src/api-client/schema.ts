@@ -86,6 +86,21 @@ export const TeamSchema = z
 
 export const TeamListSchema = z.array(TeamSchema);
 
+// GET /projects/{org}/{project}/members/ — active org members on any team
+// assigned to the project, plus pending invites (`user: null`). Unpaginated.
+export const ProjectMemberSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  name: z.string(),
+  user: z
+    .object({
+      id: z.union([z.string(), z.number()]),
+    })
+    .nullable(),
+});
+
+export const ProjectMemberListSchema = z.array(ProjectMemberSchema);
+
 export const ProjectSchema = z
   .object({
     id: z.union([z.string(), z.number()]),
