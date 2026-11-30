@@ -9,6 +9,7 @@ import type { SentryContext } from "../../context.js";
 import { createRelease } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
+import { ContextError } from "../../lib/errors.js";
 import {
   parseProjectList,
   parseUrl,
@@ -21,6 +22,10 @@ import {
 } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../lib/mutate-command.js";
+import {
+  resolveOrgAndProject,
+  resolveTargetSlugs,
+} from "../../lib/resolve-target.js";
 import type { SentryRelease, WithOutputFields } from "../../types/index.js";
 import { type ReleaseTarget, releaseParameter } from "./parse.js";
 import { ReleaseCreateOutputSchema } from "../../generated/output-schemas/release.js";
@@ -34,6 +39,44 @@ type ReleaseCreateDryRun = WithOutputFields<
   Pick<SentryRelease, "version" | "ref" | "url" | "dateReleased">,
   typeof ReleaseCreateOutputFields
 > & { projects: { slug: string }[] };
+
+/**
+ * Projects to create the release in. Sentry rejects a release without any.
+ *
+ * `--project` wins. Otherwise this uses the project that project-scoped
+ * commands detect (`SENTRY_PROJECT`, `.sentryclirc`, defaults, DSN, directory
+ * name), but only when it belongs to the release's organization.
+ *
+ * @throws {ContextError} When no project of the release's organization is found
+ */
+async function resolveReleaseProjects(
+  flagProject: string | undefined,
+  org: string,
+  version: string,
+  cwd: string,
+): Promise<string[]> {
+  if (flagProject) {
+    return flagProject.split(",").map((p) => p.trim());
+  }
+  const usage = sentry`release create ${org}/${version} --project <project>`;
+  const detected = await resolveOrgAndProject({ cwd, usageHint: usage });
+  const target = detected ? await resolveTargetSlugs(detected) : null;
+  if (target?.org === org) {
+    return [target.project];
+  }
+  const source = target?.detectedFrom ? ` (from ${target.detectedFrom})` : "";
+  throw new ContextError(
+    "Project",
+    usage,
+    [
+      `Set SENTRY_PROJECT=${org}/<project>`,
+      `Run '${sentry`project list ${org}/`}' to find project slugs`,
+    ],
+    target
+      ? `The detected project '${target.org}/${target.project}'${source} is not in organization '${org}'.`
+      : undefined,
+  );
+}
 
 function formatReleaseCreated(release: SentryRelease): string {
   const lines: string[] = [];
@@ -61,7 +104,9 @@ export const createCommand = buildCommand({
       "Create a new Sentry release.\n\n" +
       "The version must match the `release` value in Sentry.init().\n" +
       "Use `org/version` to specify the org — the `org/` prefix is the org slug, not\n" +
-      "part of the version. E.g., `sentry/1.0.0` means org=sentry, version=1.0.0.",
+      "part of the version. E.g., `sentry/1.0.0` means org=sentry, version=1.0.0.\n\n" +
+      "Without `--project`, the release goes to the detected project (SENTRY_PROJECT,\n" +
+      ".sentryclirc, defaults, DSN, or directory name) when it is in the release's org.",
     examples: [
       {
         description: "Create a release",
@@ -109,9 +154,7 @@ export const createCommand = buildCommand({
         const projects = data.projects.map((p) => p.slug);
         return renderMarkdown(
           `Would create release ${inlineCode(data.version)}` +
-            (projects.length > 0
-              ? ` in projects: ${projects.join(", ")}`
-              : "") +
+            ` in projects: ${projects.join(", ")}` +
             (data.dateReleased ? " (finalized)" : "") +
             " (dry run)",
         );
@@ -134,7 +177,8 @@ export const createCommand = buildCommand({
       project: {
         kind: "parsed",
         parse: parseProjectList,
-        brief: "Associate with project(s), comma-separated",
+        brief:
+          "Associate with project(s), comma-separated (default: detected project)",
         optional: true,
       },
       finalize: {
@@ -173,10 +217,15 @@ export const createCommand = buildCommand({
   ) {
     const { version, org } = await target.resolved;
 
-    const body: Parameters<typeof createRelease>[1] = { version };
-    if (flags.project) {
-      body.projects = flags.project.split(",").map((p) => p.trim());
-    }
+    const body: Parameters<typeof createRelease>[1] = {
+      version,
+      projects: await resolveReleaseProjects(
+        flags.project,
+        org,
+        version,
+        this.cwd,
+      ),
+    };
     if (flags.ref) {
       body.ref = flags.ref;
     }
@@ -192,7 +241,7 @@ export const createCommand = buildCommand({
       const preview: ReleaseCreateDryRun = omitUndefined({
         dryRun: true as const,
         version,
-        projects: (body.projects ?? []).map((slug) => ({ slug })),
+        projects: body.projects.map((slug) => ({ slug })),
         ref: body.ref,
         url: body.url,
         dateReleased: body.dateReleased,
