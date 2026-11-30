@@ -21,16 +21,18 @@ type WheelTarget = {
 };
 
 /**
- * One wheel per binary target. The binaries embed Node's official builds:
- * Linux ones need glibc 2.28, so there are no musllinux wheels. macOS ones need
- * 13.5, but pip only matches `_0` tags from macOS 11 on, so 13.0 is the closest
- * tag it installs.
+ * One wheel per binary target except linux-x64-musl. That binary needs
+ * libstdc++ and libatomic from the system, which a wheel can't declare, so
+ * there is no musllinux wheel. The glibc binaries embed Node's official builds
+ * and need glibc 2.28. macOS ones need 13.5, but pip only matches `_0` tags
+ * from macOS 11 on, so 13.0 is the closest tag it installs.
  */
 export const WHEEL_TARGETS: Record<string, WheelTarget> = {
   "darwin-arm64": { platform: "macosx_13_0_arm64", exe: "sentry" },
   "darwin-x64": { platform: "macosx_13_0_x86_64", exe: "sentry" },
   "linux-arm64": { platform: "manylinux_2_28_aarch64", exe: "sentry" },
   "linux-x64": { platform: "manylinux_2_28_x86_64", exe: "sentry" },
+  "windows-arm64": { platform: "win_arm64", exe: "sentry.exe" },
   "windows-x64": { platform: "win_amd64", exe: "sentry.exe" },
 };
 

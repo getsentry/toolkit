@@ -65,12 +65,13 @@ describe("buildWheel", () => {
     );
   });
 
-  test("has a wheel for every standalone binary", () => {
+  test("has a wheel for every standalone binary but linux-x64-musl", () => {
     expect(Object.keys(WHEEL_TARGETS).sort()).toEqual([
       "darwin-arm64",
       "darwin-x64",
       "linux-arm64",
       "linux-x64",
+      "windows-arm64",
       "windows-x64",
     ]);
   });

@@ -92,7 +92,7 @@ A global install of `@sentry/cli@4` and one of `sentry` both provide the
 you installed, so it upgrades an `@sentry/cli` install in place.
 
 The PyPI wheels need macOS 13.5 or later, or Linux with glibc 2.28 or later, on
-x64 or arm64, or Windows on x64. There are no musl (Alpine) wheels; use
+x64 or arm64, or Windows on x64 or arm64. There are no musl (Alpine) wheels; use
 `npm install -g sentry` there. The `sentry` PyPI package, which is self-hosted
 Sentry, also installs a `sentry` command, so do not install both into one
 environment.

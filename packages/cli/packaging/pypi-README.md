@@ -4,7 +4,7 @@ The command-line interface for [Sentry](https://sentry.io), built for
 developers and AI agents.
 
 Each wheel contains the standalone `sentry` binary for one platform: macOS
-(arm64, x64), Linux with glibc 2.28 or later (arm64, x64), and Windows (x64).
+(arm64, x64), Linux with glibc 2.28 or later (arm64, x64), and Windows (arm64, x64).
 There is no source distribution, so pip cannot install it on other platforms,
 such as Alpine Linux. Use `npm install -g sentry` there.
 

@@ -53,6 +53,8 @@ jobs:
             os: ubuntu-latest
           - target: linux-x64-musl
             os: ubuntu-latest
+            # See WHEEL_TARGETS in packages/cli/script/lib/python-wheel.ts.
+            skip-wheel: true
           - target: windows-arm64
             os: ubuntu-latest
           - target: windows-x64
@@ -149,8 +151,9 @@ jobs:
         with:
           name: sentry-${{ matrix.target }}-gz
           path: packages/cli/dist-bin/*.gz
-      # PyPI `sentry-cli` (the v3 package name) ships one wheel per binary.
+      # PyPI `sentry-cli` (the v3 package name) ships one wheel per binary but musl.
       - name: Build PyPI wheel
+        if: ${{ !matrix.skip-wheel }}
         working-directory: packages/cli
         env:
           TARGET: ${{ matrix.target }}
@@ -163,6 +166,7 @@ jobs:
           SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
         run: pipx run --spec packages/cli/dist-wheel/sentry_cli-*.whl sentry --help
       - name: Upload PyPI wheel artifact
+        if: ${{ !matrix.skip-wheel }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pypi-wheel-${{ matrix.target }}
