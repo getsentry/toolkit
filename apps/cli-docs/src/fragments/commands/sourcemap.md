@@ -38,7 +38,8 @@ common cause is a bundler that isn't emitting `.map` files:
 
 For CI steps that may run against legitimately-empty directories (e.g.,
 library-only repos, conditional release skips), pass `--allow-empty` to
-suppress the error.
+suppress the error. With `--allow-empty`, `sourcemap upload` also skips a
+directory that does not exist and names it in the output.
 
 Sentry processes an upload after it accepts it, and processing can still
 fail. In CI, `sentry sourcemap upload` waits up to five minutes for
