@@ -34,6 +34,10 @@ a terminal, with as little setup as the current project allows.
   `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns it off.
 - `-f` means `--fresh` in every command that can bypass the response cache,
   and a cached result's footer names the flag that refreshes that command.
+- A command's hint (the line under its output, such as a pagination or
+  cache-age notice) goes to stdout only when stdout is a terminal. When
+  stdout is piped, the hint goes to stderr, so a script that captures
+  stdout gets only the result. `--json` output never has a hint.
 - Live output is its own command, such as `sentry log tail`, not a mode flag
   on a list or view command. List and view commands return once.
 - The library SDK returns an `AsyncIterable` for exactly the invocations that

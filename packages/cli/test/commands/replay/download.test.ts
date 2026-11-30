@@ -83,7 +83,7 @@ function createContext() {
   };
   return {
     context: {
-      stdout: { write: collect(writes) },
+      stdout: { write: collect(writes), isTTY: true },
       stderr: { write: collect(errors) },
       cwd: tmpDir,
       env: {} as NodeJS.ProcessEnv,

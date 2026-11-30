@@ -191,7 +191,10 @@ describe("createRelease", () => {
         : Response.json(SAMPLE_RELEASE, { status });
     });
 
-    const release = await createRelease("test-org", { version: "1.0.0" });
+    const release = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    });
 
     expect(release.version).toBe("1.0.0");
     expect(statuses).toEqual([502, 208]);
@@ -206,7 +209,10 @@ describe("createRelease", () => {
         : Response.json(SAMPLE_RELEASE, { status: 201 });
     });
 
-    const release = await createRelease("test-org", { version: "1.0.0" });
+    const release = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    });
 
     expect(release.version).toBe("1.0.0");
     expect(calls).toBe(2);
@@ -222,9 +228,10 @@ describe("createRelease", () => {
       );
     });
 
-    const error = await createRelease("test-org", { version: "1.0.0" }).catch(
-      (e: unknown) => e,
-    );
+    const error = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    }).catch((e: unknown) => e);
 
     expect((error as ApiError).status).toBe(400);
     expect(calls).toBe(1);
@@ -299,9 +306,10 @@ describe("createRelease", () => {
   test("keeps other 400s as ApiError so they are captured", async () => {
     reject400({ projects: ["This field is required."] });
 
-    const error = await createRelease("test-org", { version: "1.0.0" }).catch(
-      (e: unknown) => e,
-    );
+    const error = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ApiError);
     expect(classifySilenced(error)).toBeNull();
