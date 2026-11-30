@@ -1117,6 +1117,32 @@ export function formatEmptyErrorBody(
   return `HTTP ${statusLabel}${request}`;
 }
 
+const LEGACY_ISSUE_PREFIX = /^(?:issues|groups)\/(?=[^/?]+\/)/;
+
+/**
+ * Suggest the org-scoped form of a legacy unscoped `issues/<id>/` route.
+ * Sentry deprecated those routes and serves them from one region only, so
+ * they 404 for organizations in other regions and 410 during deprecation
+ * brownouts. The org-scoped form is routed to the organization's region.
+ * @internal Exported for testing
+ */
+export function formatLegacyIssueRouteHint(
+  status: number,
+  endpoint: string,
+): string | undefined {
+  if (
+    (status !== 404 && status !== 410) ||
+    !LEGACY_ISSUE_PREFIX.test(endpoint)
+  ) {
+    return;
+  }
+  const scoped = endpoint.replace(
+    LEGACY_ISSUE_PREFIX,
+    "organizations/<org>/issues/",
+  );
+  return `Unscoped issue routes are deprecated and reach only one region. Use ${scoped} instead.`;
+}
+
 type ApiResponseOutputOptions = {
   silent: boolean;
   isTTY: boolean | undefined;
@@ -1487,9 +1513,9 @@ function logResponse(response: {
   log.debug(
     `< HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}`,
   );
-  response.headers.forEach((value, key) => {
+  for (const [key, value] of response.headers) {
     log.debug(`< ${key}: ${value}`);
-  });
+  }
   log.debug("<");
 }
 
@@ -1633,7 +1659,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Get a specific issue",
-        run: "api issues/123456789/",
+        run: "api organizations/my-org/issues/123456789/",
       },
       {
         description: "Create a release",
@@ -1641,11 +1667,11 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Update an issue status",
-        run: "api issues/123456789/ -X PUT -F status=resolved",
+        run: "api organizations/my-org/issues/123456789/ -X PUT -F status=resolved",
       },
       {
         description: "Send an inline JSON body",
-        run: 'api issues/123456789/ -X PUT -d \'{"status":"resolved"}\'',
+        run: 'api organizations/my-org/issues/123456789/ -X PUT -d \'{"status":"resolved"}\'',
       },
       {
         description: "Set a nested field",
@@ -1653,7 +1679,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Assign an issue",
-        run: 'api issues/123456789/ -X PUT --field assignedTo="user@example.com"',
+        run: 'api organizations/my-org/issues/123456789/ -X PUT --field assignedTo="user@example.com"',
       },
       {
         description: "Delete a project",
@@ -1665,7 +1691,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Read the request body from a file",
-        run: "api projects/my-org/my-project/releases/ -X POST --input release.json",
+        run: "api organizations/my-org/releases/ -X POST --input release.json",
       },
       {
         description: "Show the full HTTP request and response",
@@ -1842,6 +1868,13 @@ export const apiCommand = buildCommand({
         normalizedEndpoint,
         flags.method,
       );
+      const hint = formatLegacyIssueRouteHint(
+        response.status,
+        normalizedEndpoint,
+      );
+      if (hint) {
+        log.warn(hint);
+      }
     }
 
     let pagination: ApiPaginationMetadata = parseLinkHeader(

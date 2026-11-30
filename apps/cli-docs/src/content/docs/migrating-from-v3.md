@@ -497,6 +497,8 @@ v4 produces richer human output (Markdown, rendered on a TTY) but stays
 **script-friendly**:
 
 - **Piping / non-TTY** automatically emits plain text — no ANSI codes.
+  Hints and footers (`Detected from git HEAD`, pagination, cache age) go
+  to stderr, so stdout holds only the result.
 - **`--json`** on any command emits stable JSON for machines; combine with
   `--fields` to select columns.
 - Color respects `NO_COLOR`, `FORCE_COLOR`, and `SENTRY_PLAIN_OUTPUT`.
@@ -568,11 +570,35 @@ Two behavioral differences to be aware of:
   directory.
 - **Flags:** v4 `sourcemap upload` keeps `--release`, `--dist`, `--url-prefix`,
   `--ext`, `--ignore`, `--ignore-file`, `--strip-prefix`,
-  `--strip-common-prefix`, `--no-rewrite`, `--allow-empty`. These v3 flags are
+  `--strip-common-prefix`, `--no-rewrite`, `--allow-empty`, `--wait`. These
+  v3 flags are
   **not present** in v4: `--url-suffix`, `--note`, `--validate`, `--decompress`,
-  `--wait`, `--wait-for`, `--no-sourcemap-reference`, `--debug-id-reference`,
+  `--wait-for` (use `--wait=<seconds>`), `--no-sourcemap-reference`, `--debug-id-reference`,
   `--bundle`, `--bundle-sourcemap`, `--strict`. `sourcemap inject` also drops
   `--release`. Run `sentry sourcemap upload --help` for the current set.
+- **Strip flags also rename uploaded files:** as in v3, `--strip-prefix` and
+  `--strip-common-prefix` strip the `sources` paths inside each uploaded
+  sourcemap (the files on disk are left as they are), for example
+  `--strip-prefix ..` turns `../src/index.ts` into `src/index.ts`. In v4 they
+  also strip the prefix from the uploaded file paths. As in v3, `--strip-prefix`
+  can be repeated (each path loses the first prefix it starts with) and
+  combined with `--strip-common-prefix`; uploaded file paths lose the explicit
+  prefix first and then the common prefix of what's left. A few details differ:
+  - they also work with `--no-rewrite`, which v3 rejected;
+  - backslashes in `sources` become `/` before stripping, so
+    `C:\work\app\a.ts` can be stripped;
+  - a map's `sourceRoot` is not prepended to Windows drive paths such as
+    `C:/work/a.ts`, which v3 treated as relative;
+  - `--strip-common-prefix` stops at each source's directory, so a map with a
+    single absolute source is stripped to its file name, where v3 left it
+    unchanged.
+- **`--wait` is on by default in CI:** when a CI environment variable such as
+  `CI` or `GITHUB_ACTIONS` is set, `sourcemap upload` waits up to five minutes
+  for Sentry to process the upload and exits with an error if processing
+  fails or times out. Pass `--no-wait` to return as soon as Sentry accepts the
+  upload, or `--wait` to wait outside CI. Replace v3's `--wait-for 600` with
+  `--wait=600`; `--wait=0` waits with no limit. The value must be attached
+  with `=`, because `--wait 600` reads `600` as the directory.
 - **`--debug-id-reference` is now automatic:** in v3 that flag let `sourcemaps
   upload` take the debug ID from the linked sourcemap when it couldn't verify
   one in the bundle itself, for example in binary bundles.
