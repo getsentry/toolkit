@@ -72,6 +72,7 @@ vi.mock("../../../../src/lib/wizard/utils/node-version.js", () => ({
   warnIfNodeVersionUnsupportedBySdkV11: vi.fn(),
 }));
 
+import { WizardExitError } from "../../../../src/lib/errors.js";
 import { runRemixWizard } from "../../../../src/lib/wizard/remix/remix-wizard.js";
 import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
@@ -140,6 +141,20 @@ describe("runRemixWizard", () => {
       );
 
       expect(warnSpy).toHaveBeenCalledWith(
+        expect.stringContaining("Could not update vite configuration"),
+      );
+    });
+
+    it("stops when the Vite setup exits the wizard", async () => {
+      const exit = new WizardExitError(0);
+      configureVitePluginMock.mockRejectedValue(exit);
+      const warnSpy = vi.spyOn(clack.log, "warn").mockImplementation(() => {});
+
+      await expect(runRemixWizard({ telemetryEnabled: false })).rejects.toBe(
+        exit,
+      );
+
+      expect(warnSpy).not.toHaveBeenCalledWith(
         expect.stringContaining("Could not update vite configuration"),
       );
     });

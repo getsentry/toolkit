@@ -29,6 +29,7 @@ import {
   sdkSupportsDataCollection,
 } from "../utils/data-collection.js";
 import { debug } from "../utils/debug.js";
+import { WizardExitError } from "../../errors.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
@@ -157,6 +158,10 @@ async function runRemixWizardWithTelemetry(
             forceInstall,
           });
         } catch (e) {
+          // The setup stopped on purpose, e.g. the user cancelled a prompt.
+          if (e instanceof WizardExitError) {
+            throw e;
+          }
           clack.log
             .warn(`Could not update vite configuration to generate and upload sourcemaps.
   Please update your vite configuration manually using instructions from https://docs.sentry.io/platforms/javascript/guides/remix/sourcemaps/`);
