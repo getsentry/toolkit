@@ -137,15 +137,19 @@ export function hasDebugIdRegistration(js: string, debugId: string): boolean {
  * @internal
  */
 export function readRegisteredDebugId(js: string): string | undefined {
-  const ids = new Set<string>();
+  let only: string | undefined;
   for (const match of js.matchAll(DEBUGID_REGISTRATION_RE)) {
     const id = normalizeDebugId(match[2]);
-    if (id) {
-      ids.add(id);
+    if (!id || id === only) {
+      continue;
     }
+    if (only) {
+      // A second distinct ID: the file does not identify a single bundle.
+      return;
+    }
+    only = id;
   }
-  const [only] = ids;
-  return ids.size === 1 ? only : undefined;
+  return only;
 }
 
 /**
@@ -240,11 +244,18 @@ export async function setSourcemapDebugId(
  * exactly — position 12 is forced to `4` (version), and position 16 is
  * forced to one of `8/9/a/b` (variant, RFC 4122 §4.4).
  *
- * @param content - File content (string or Buffer) to hash
+ * Several parts hash the same as their concatenation, without building it:
+ * for a large bundle and its sourcemap that copy costs hundreds of megabytes.
+ *
+ * @param parts - Content (strings or Buffers) to hash, in order
  * @returns UUID v4 string, e.g. `"a1b2c3d4-e5f6-4789-abcd-ef0123456789"`
  */
-export function contentToDebugId(content: string | Buffer): string {
-  const hash = createHash("sha256").update(content).digest("hex");
+export function contentToDebugId(...parts: (string | Buffer)[]): string {
+  const hasher = createHash("sha256");
+  for (const part of parts) {
+    hasher.update(part);
+  }
+  const hash = hasher.digest("hex");
   // Position 16 (first char of 5th group in the hash) determines the
   // variant nibble. charCodeAt(0) of a hex digit is deterministic.
   const v4variant = ["8", "9", "a", "b"][
@@ -392,7 +403,9 @@ export async function injectDebugId(
     );
   }
   const existingId = jsDebugId ?? readSourcemapDebugId(map);
+  // An ID from the JS comment was already checked above.
   if (
+    !jsDebugId &&
     existingId &&
     (skipRuntimeCheck || hasDebugIdRegistration(jsContent, existingId))
   ) {
@@ -416,9 +429,7 @@ export async function injectDebugId(
       ? undefined
       : readRegisteredDebugId(jsContent);
   const debugId =
-    existingId ??
-    registeredId ??
-    contentToDebugId(`${jsContent}\0${mapContent}`);
+    existingId ?? registeredId ?? contentToDebugId(jsContent, "\0", mapContent);
 
   // --- Mutate JS file ---
   // No IIFE snippet in metadata-only mode (the CLI's own build registers the
@@ -622,7 +633,7 @@ export async function injectInlineDebugId(
   const debugId =
     existingId ??
     registeredId ??
-    contentToDebugId(`${jsContent}\0${decoded.json}`);
+    contentToDebugId(jsContent, "\0", decoded.json);
 
   // Locate the LAST inline directive to rewrite. If it can't be found (the
   // discovery parser and this regex disagree on an edge case), abort WITHOUT

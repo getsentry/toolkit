@@ -428,6 +428,29 @@ describe("injectDirectory — debug ID uniqueness (regression #3350)", () => {
     const ids = debugIdsByName(await injectDirectory(dir));
     expect(ids["a.js"]).toBe(ids["b.js"]);
   });
+
+  test("derives the same debug IDs as earlier releases", async () => {
+    // Pinned IDs: a change to how the content is hashed must not move the
+    // debug ID of an unchanged artifact. Non-ASCII text pins the encoding.
+    const js = 'const greeting = "héllo wörld — 👋";\nconsole.log(greeting);\n';
+    const map = {
+      version: 3,
+      sources: ["greeting.ts"],
+      names: [],
+      mappings: "AAAA;AACA",
+    };
+    writeFileSync(join(dir, "external.js"), js);
+    writeFileSync(join(dir, "external.js.map"), JSON.stringify(map));
+    writeFileSync(
+      join(dir, "inline.js"),
+      `${js}//# sourceMappingURL=${toDataUrl(map)}\n`,
+    );
+
+    expect(debugIdsByName(await injectDirectory(dir))).toEqual({
+      "external.js": "a5990d77-f6cd-4d7f-883b-c5edf83942c8",
+      "inline.js": "aa29bd7c-8da6-4078-b014-71baf34f6c5f",
+    });
+  });
 });
 
 /**
@@ -775,10 +798,24 @@ describe.each(["external", "inline"] as const)(
       expect(readFileSync(jsPath, "utf-8")).toBe(after);
     });
 
-    test("mints an ID when two different IDs are registered at runtime", async () => {
-      const otherId = "99999999-8888-5777-9666-555555555555";
+    test("reuses an ID that is registered more than once", async () => {
+      writeUnstampedBundle(
+        `${pluginSnippet(debugId)}\n${pluginSnippet(debugId)}`,
+      );
+
+      expect((await injectDirectory(dir))[0]).toMatchObject({
+        debugId,
+        injected: true,
+      });
+    });
+
+    const otherId = "99999999-8888-5777-9666-555555555555";
+    test.each([
+      ["two different IDs", [debugId, otherId]],
+      ["a repeated ID and then another", [debugId, debugId, otherId]],
+    ])("mints an ID when %s are registered at runtime", async (_, ids) => {
       const { jsPath } = writeUnstampedBundle(
-        `${pluginSnippet(debugId)}\n${pluginSnippet(otherId)}`,
+        ids.map((id) => pluginSnippet(id)).join("\n"),
       );
 
       const [result] = await injectDirectory(dir);

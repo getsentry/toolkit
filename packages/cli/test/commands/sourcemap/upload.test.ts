@@ -846,6 +846,92 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     }
   });
 
+  // getsentry/toolkit#2595: a bundler plugin can leave only its runtime
+  // snippet in the output, with no comment and no map ID. `--no-rewrite` must
+  // send the ID the snippet registers, which is the one events carry.
+  test.each([
+    {
+      name: "plugin snippet",
+      js: `${getDebugIdSnippet(existingId)}\nconsole.log(1)\n//# sourceMappingURL=app.js.map\n`,
+    },
+    {
+      name: "Oxc-minified snippet",
+      js: `(function(){try{var e=typeof globalThis<\`u\`?globalThis:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=\`${existingId}\`)}catch{}})();\nconsole.log(1)\n`,
+    },
+  ])(
+    "--no-rewrite: sends the debug ID the bundle registers ($name), files untouched",
+    async ({ js }) => {
+      const jsPath = join(dir, "app.js");
+      const mapPath = join(dir, "app.js.map");
+      const mapJson = JSON.stringify(plainMap);
+      await writeFile(jsPath, js);
+      await writeFile(mapPath, mapJson);
+
+      const uploadSpy = vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined);
+      try {
+        const ctx = makeContext();
+        await func.call(ctx, { "no-rewrite": true }, dir);
+        const files = uploadSpy.mock.calls[0]?.[0]?.files ?? [];
+        expect(files.map((f) => [f.type, f.debugId])).toEqual([
+          ["minified_source", existingId],
+          ["source_map", existingId],
+        ]);
+        expect(await readFile(jsPath, "utf-8")).toBe(js);
+        expect(await readFile(mapPath, "utf-8")).toBe(mapJson);
+      } finally {
+        uploadSpy.mockRestore();
+      }
+    },
+  );
+
+  test("--no-rewrite + inline map: sends the debug ID the bundle registers", async () => {
+    const jsPath = join(dir, "inline-norw-registered.js");
+    const dataUrl = `data:application/json;base64,${Buffer.from(JSON.stringify(plainMap)).toString("base64")}`;
+    const js = `${getDebugIdSnippet(existingId)}\nconsole.log(1)\n//# sourceMappingURL=${dataUrl}\n`;
+    await writeFile(jsPath, js);
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = makeContext();
+      await func.call(ctx, { "no-rewrite": true }, dir);
+      const files = uploadSpy.mock.calls[0]?.[0]?.files ?? [];
+      expect(files.map((f) => [f.type, f.debugId])).toEqual([
+        ["minified_source", existingId],
+        ["source_map", existingId],
+      ]);
+      expect(await readFile(jsPath, "utf-8")).toBe(js);
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("--no-rewrite: sends no debug ID when the bundle registers two", async () => {
+    const otherId = "99999999-8888-4777-9666-555555555555";
+    await writeFile(
+      join(dir, "app.js"),
+      `${getDebugIdSnippet(existingId)}\n${getDebugIdSnippet(otherId)}\nconsole.log(1)\n`,
+    );
+    await writeFile(join(dir, "app.js.map"), JSON.stringify(plainMap));
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = makeContext();
+      await func.call(ctx, { "no-rewrite": true }, dir);
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
+      for (const file of uploadSpy.mock.calls[0]?.[0]?.files ?? []) {
+        expect(file.debugId).toBeUndefined();
+      }
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
   test("--ext: discovers files with custom extensions", async () => {
     await writeFile(join(dir, "app.ts"), "console.log(1)\n");
     await writeFile(
@@ -1791,6 +1877,59 @@ describe("sourcemap upload command — waiting for processing", () => {
     await func.call(makeContext({ CI: "true" }), {}, dir);
 
     expect(assembleCalls()).toBe(2);
+  });
+
+  test("uploads a DEFLATE bundle with no wire codec even when zstd is offered", async () => {
+    const uploads: {
+      encoding: string | null;
+      fields: string[];
+      zip: Buffer;
+    }[] = [];
+    let assembleCalls = 0;
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const req = new Request(input, init);
+      let body: unknown = {};
+      if (req.url.endsWith("/chunk-upload/") && req.method === "POST") {
+        const form = await req.formData();
+        const blob = form.get("file");
+        uploads.push({
+          encoding: req.headers.get("Content-Encoding"),
+          fields: [...form.keys()],
+          zip: Buffer.from(await (blob as Blob).arrayBuffer()),
+        });
+      } else if (req.url.endsWith("/chunk-upload/")) {
+        body = {
+          url: "https://us.sentry.io/api/0/organizations/test-org/chunk-upload/",
+          chunkSize: 8_388_608,
+          chunksPerRequest: 64,
+          maxRequestSize: 33_554_432,
+          hashAlgorithm: "sha1",
+          concurrency: 8,
+          compression: ["gzip", "zstd"],
+        };
+      } else if (req.url.endsWith("/artifactbundle/assemble/")) {
+        const { chunks } = (await req.json()) as { chunks: string[] };
+        assembleCalls += 1;
+        body =
+          assembleCalls === 1
+            ? { state: "not_found", missingChunks: chunks }
+            : { state: "ok", missingChunks: [] };
+      }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    await func.call(makeContext(), {}, dir);
+
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]?.encoding).toBeNull();
+    expect(uploads[0]?.fields).toEqual(["file"]);
+    // SYSB header (8 bytes), then the first local file header; its
+    // compression method sits at offset 8: 8 = DEFLATE.
+    expect(uploads[0]?.zip.subarray(0, 4).toString("ascii")).toBe("SYSB");
+    expect(uploads[0]?.zip.readUInt16LE(16)).toBe(8);
   });
 
   test("outside CI: returns once Sentry accepts the bundle", async () => {

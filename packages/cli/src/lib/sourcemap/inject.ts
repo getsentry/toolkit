@@ -226,6 +226,8 @@ export async function injectDirectory(
  * Read the debug IDs that discovered pairs already carry, without changing
  * any file. Used by `sourcemap upload --no-rewrite`, which uploads the files
  * as-is but must still send the IDs a bundler or an earlier `inject` wrote.
+ * A file with no comment and no map ID may still register one at runtime;
+ * that ID is sent, as `inject` would reuse it.
  *
  * @param pairs - Pairs from {@link discoverFilePairs}
  * @returns One result per pair, with `injected: false` and `debugId` set to
@@ -236,13 +238,19 @@ export async function readExistingDebugIds(
 ): Promise<InjectResult[]> {
   const results: InjectResult[] = [];
   for (const { jsPath, map } of pairs) {
-    const js = await readFile(jsPath, "utf-8");
+    const jsBytes = await readFile(jsPath);
+    const js = jsBytes.toString("utf-8");
+    const existing = await readPairDebugId(js, map);
+    const registered =
+      existing || isLikelyBinary(jsBytes)
+        ? undefined
+        : readRegisteredDebugId(js);
     results.push({
       jsPath,
       map,
       mapPath: map.kind === "external" ? map.mapPath : undefined,
       injected: false,
-      debugId: (await readPairDebugId(js, map)) ?? "",
+      debugId: existing ?? registered ?? "",
     });
   }
   return results;

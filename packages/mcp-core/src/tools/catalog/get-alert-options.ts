@@ -169,7 +169,7 @@ export default defineTool({
           },
           notes: [
             "Integration actions also require integrationId; choose a returned integration and service ID when applicable.",
-            "Email team IDs can be found with find_teams; member destinations require a user ID.",
+            "Email team IDs can be found with find_teams; member destinations require a user ID, which find_project_members returns.",
             "Sentry App settings include static field choices. Dynamic fields require explicit values; preserve existing settings when editing unrelated fields.",
           ],
         },

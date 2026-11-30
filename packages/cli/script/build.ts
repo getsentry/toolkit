@@ -51,6 +51,7 @@ import {
   requireAliasPlugin,
 } from "./lib/require-alias-plugin.js";
 import { buildSplitBundle } from "./lib/split-bundle.js";
+import { umdRequirePlugin } from "./lib/umd-require-plugin.js";
 import { zodEnglishLocalesPlugin } from "./lib/zod-locales-plugin.js";
 import { zodV3StubPlugin } from "./lib/zod-v3-stub-plugin.js";
 import { textImportPlugin } from "./text-import-plugin.js";
@@ -202,6 +203,8 @@ const BUNDLE_OPTIONS = {
     zodV3StubPlugin,
     // `_require()` → `require()`, so esbuild bundles the lazy requires
     requireAliasPlugin,
+    // `function (require, …)` UMD factories (simple-plist) → bundled requires
+    umdRequirePlugin,
   ],
 } satisfies BuildOptions;
 
