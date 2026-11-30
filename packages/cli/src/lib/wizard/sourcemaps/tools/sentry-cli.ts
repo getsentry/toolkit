@@ -48,8 +48,6 @@ let addedToBuildCommand = false;
 
 type configureSentryCLIOptions = SourceMapUploadToolConfigurationOptions & {
   defaultArtifactPath?: string | undefined;
-  /** Passed to the package manager when installing the `sentry` CLI. */
-  forceInstall?: boolean | undefined;
 };
 
 /**
