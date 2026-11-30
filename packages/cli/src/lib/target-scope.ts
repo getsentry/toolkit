@@ -124,6 +124,8 @@ const NOTHING_TO_VERIFY = async (): Promise<void> => {
 /** Project slugs are never entirely numeric, so digits are a project ID. */
 const NUMERIC_ID = /^\d+$/;
 
+const API_ROOT = "/api/0/";
+
 /** A scope project's numeric ID and slug. */
 type ScopeProject = { id: string; slug?: string | undefined };
 
@@ -143,23 +145,25 @@ export function __resetScopeLookupsForTests(): void {
 type RequestContext = {
   scope: TargetScope & { project: string };
   url: URL;
+  /** The API root the request went to, such as `https://host/sentry/api/0/`. */
+  api: string;
   method: string;
   send: Send;
 };
 
-function lookupKey({ scope, url }: RequestContext, path: string): string {
-  return `${scopeLabel(scope)}|${url.origin}/api/0/${path}`;
+function lookupKey({ scope, api }: RequestContext, path: string): string {
+  return `${scopeLabel(scope)}|${api}${path}`;
 }
 
 /** The scope's project, looked up once per process. */
 function lookUpScopeProject(context: RequestContext): Promise<ScopeProject> {
-  const { scope, url, send } = context;
+  const { scope, api, send } = context;
   const path = `projects/${encodeURIComponent(scope.org)}/${encodeURIComponent(scope.project)}/`;
   const key = lookupKey(context, path);
   let pending = scopeProjects.get(key);
   if (!pending) {
     pending = (async () => {
-      const response = await send(`${url.origin}/api/0/${path}`);
+      const response = await send(`${api}${path}`);
       const project = response.ok ? record(await readJson(response)) : {};
       const { id, slug } = project;
       if (typeof id !== "string" && typeof id !== "number") {
@@ -267,6 +271,14 @@ async function readJson(response: Response): Promise<unknown> {
   }
 }
 
+/** Whether a list response includes the item with this ID. */
+function lists(body: unknown, id: string): boolean {
+  return (
+    Array.isArray(body) &&
+    body.some((item) => String(record(item)["id"]) === id)
+  );
+}
+
 /**
  * Look up what a request names before it reads or changes it, unless an
  * earlier lookup found it in scope. The lookup goes through `send`, so its
@@ -276,18 +288,25 @@ async function readJson(response: Response): Promise<unknown> {
  */
 async function lookUpFirst(
   context: RequestContext,
-  { path, query, widerQuery }: ScopeLookup,
+  { path, query, widerQuery, listed }: ScopeLookup,
 ): Promise<Response | undefined> {
-  const key = lookupKey(context, path);
+  // A list lookup proves the listed item, not the list, in scope.
+  const key = lookupKey(
+    context,
+    listed === undefined ? path : `${path}${encodeURIComponent(listed)}/`,
+  );
   if (foundInScope.has(key)) {
     return;
   }
   for (const attempt of widerQuery ? [query, widerQuery] : [query]) {
     const response = await context.send(
-      `${context.url.origin}/api/0/${path}${attempt ? `?${attempt}` : ""}`,
+      `${context.api}${path}${attempt ? `?${attempt}` : ""}`,
     );
     if (!response.ok) {
       return response;
+    }
+    if (listed !== undefined && lists(await readJson(response), listed)) {
+      foundInScope.add(key);
     }
     if (foundInScope.has(key)) {
       return;
@@ -391,12 +410,13 @@ export async function scopeRequest(
     init?.method ?? (input instanceof Request ? input.method : "GET")
   ).toUpperCase();
   const subject = `${method} ${url.pathname}`;
-  const path = url.pathname.startsWith("/api/0/")
-    ? url.pathname.slice("/api/0/".length)
-    : undefined;
-  if (path === undefined) {
+  // Self-hosted installs can serve the API under a path, such as `/sentry`.
+  const apiAt = url.pathname.indexOf(API_ROOT);
+  if (apiAt === -1) {
     throw outsideScope(subject, scope);
   }
+  const api = `${url.origin}${url.pathname.slice(0, apiAt)}${API_ROOT}`;
+  const path = url.pathname.slice(apiAt + API_ROOT.length);
   const segments = path.split("/").filter(Boolean).map(decodeURIComponent);
 
   // Every organization path names the scope's organization.
@@ -424,7 +444,7 @@ export async function scopeRequest(
   return await applyRule(
     match.rule,
     match.params,
-    { scope: { ...scope, project: scope.project }, url, method, send },
+    { scope: { ...scope, project: scope.project }, url, api, method, send },
     input,
   );
 }
