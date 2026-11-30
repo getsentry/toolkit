@@ -133,12 +133,11 @@ async function createAndAddSentrySourcemapsScript(
 }
 
 /**
- * Prints the proposed release version. `sentry release propose-version`
- * prints a hint after the version when its output is piped, so only the
- * first line is kept.
+ * Prints the proposed release version. When captured, stdout holds only the
+ * version: the command's hint goes to stderr (getsentry/toolkit#2531).
  */
 // oxlint-disable-next-line sentry-cli/no-hardcoded-sentry-command -- runs the project's installed `sentry` package from its package.json scripts, not a hint
-const PROPOSE_VERSION = "$(sentry release propose-version | head -n 1)";
+const PROPOSE_VERSION = "$(sentry release propose-version)";
 
 /**
  * The `sentry:sourcemaps` script: create the release and upload the deploy
@@ -438,8 +437,7 @@ const COMMAND_SEPARATORS = ["&&", "||", ">>", ">", "<", "|", ";"];
 /**
  * Split a package script into its individual commands at the operators in
  * {@link COMMAND_SEPARATORS}. Operators inside quotes or a `$(…)` command
- * substitution (such as the `| head -n 1` of the release version this
- * wizard adds) don't split. The commands are substrings of `script`.
+ * substitution don't split. The commands are substrings of `script`.
  */
 function splitShellCommands(script: string): string[] {
   const commands: string[] = [];
