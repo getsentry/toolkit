@@ -11,6 +11,7 @@ import {
   listDashboardRevisionsPaginated,
   periodToSeconds,
   queryAllWidgets,
+  queryDashboardDroppedData,
   restoreDashboardRevision,
 } from "../../../src/lib/api/dashboards.js";
 import { ApiError } from "../../../src/lib/errors.js";
@@ -21,12 +22,14 @@ import type {
 
 const {
   listOrganizationDashboardRevisionsMock,
+  listOrganizationEventsDroppedMock,
   listOrganizationEventsMock,
   listOrganizationEventsTimeseriesMock,
   reportCliErrorMock,
   restoreOrganizationDashboardRevisionMock,
 } = vi.hoisted(() => ({
   listOrganizationDashboardRevisionsMock: vi.fn(),
+  listOrganizationEventsDroppedMock: vi.fn(),
   listOrganizationEventsMock: vi.fn(),
   listOrganizationEventsTimeseriesMock: vi.fn(),
   reportCliErrorMock: vi.fn(),
@@ -39,6 +42,7 @@ vi.mock("@sentry/api", async (importOriginal) => {
     ...actual,
     listOrganizationDashboardRevisions: listOrganizationDashboardRevisionsMock,
     listOrganizationEvents: listOrganizationEventsMock,
+    listOrganizationEventsDropped: listOrganizationEventsDroppedMock,
     listOrganizationEventsTimeseries: listOrganizationEventsTimeseriesMock,
     restoreOrganizationDashboardRevision:
       restoreOrganizationDashboardRevisionMock,
@@ -1015,5 +1019,106 @@ describe("queryAllWidgets timeseries", () => {
     });
 
     expect(results.get(0)).toMatchObject({ type: "error" });
+  });
+});
+
+describe("queryDashboardDroppedData", () => {
+  const ORG = "my-org";
+  const START = 1_700_000_000_000;
+
+  beforeEach(() => {
+    listOrganizationEventsDroppedMock.mockReset();
+  });
+
+  function dropped(dataset: string, droppedCount: number, accepted: number) {
+    const bucket = {
+      type: "system",
+      category: dataset,
+      start: START,
+      end: START + 3_600_000,
+    };
+    return {
+      data: {
+        meta: { dataset, start: START, end: START, interval: 3_600_000 },
+        droppedEvents: [
+          {
+            ...bucket,
+            outcome: "rate_limited",
+            reason: "key_quota",
+            count: droppedCount,
+            tags: ["unintentional"],
+          },
+        ],
+        acceptedEvents: [
+          {
+            ...bucket,
+            outcome: "accepted",
+            reason: "accepted",
+            count: accepted,
+          },
+        ],
+      },
+      response: new Response(),
+    };
+  }
+
+  function requests(): Map<unknown, Record<string, unknown>> {
+    return new Map(
+      listOrganizationEventsDroppedMock.mock.calls.map(([options]) => {
+        const { query } = options as { query: Record<string, unknown> };
+        return [query["dataset"], query];
+      }),
+    );
+  }
+
+  test("fetches each time-series dataset once over the dashboard's filters", async () => {
+    listOrganizationEventsDroppedMock.mockImplementation(
+      async ({ query }: { query: { dataset: string } }) =>
+        query.dataset === "spans"
+          ? dropped("spans", 400, 600)
+          : dropped(query.dataset, 1, 10_000),
+    );
+    const dashboard = {
+      ...makeDashboard([
+        { title: "Spans", displayType: "line", widgetType: "spans" },
+        { title: "Errors", displayType: "bar", widgetType: "error-events" },
+        { title: "More spans", displayType: "area", widgetType: "spans" },
+        { title: "Logs", displayType: "table", widgetType: "logs" },
+      ]),
+      projects: [1, 2],
+      environment: ["production"],
+    };
+
+    const results = await queryDashboardDroppedData(ORG, dashboard, {
+      period: "7d",
+    });
+
+    expect(results).toEqual([
+      {
+        dataset: "spans",
+        totalDropped: 400,
+        share: 0.4,
+        dominantReasons: ["key_quota"],
+      },
+    ]);
+    const byDataset = requests();
+    expect([...byDataset.keys()]).toEqual(["spans", "errors"]);
+    expect(byDataset.get("spans")).toEqual({
+      dataset: "spans",
+      project: ["1", "2"],
+      environment: ["production"],
+      statsPeriod: "7d",
+    });
+  });
+
+  test("leaves out a dataset whose fetch fails", async () => {
+    listOrganizationEventsDroppedMock.mockRejectedValue(new Error("boom"));
+    const dashboard = makeDashboard([
+      { title: "Spans", displayType: "line", widgetType: "spans" },
+    ]);
+
+    await expect(queryDashboardDroppedData(ORG, dashboard)).resolves.toEqual(
+      [],
+    );
   });
 });
