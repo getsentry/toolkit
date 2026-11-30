@@ -402,45 +402,9 @@ The wizard will import ${chalk.cyan(
     }
   });
 
-  await traceStep("add-generate-metadata-function", async () => {
-    const isNext14 = getNextJsVersionBucket(nextVersion) === "14.x";
-    const appDirLocation = getMaybeAppDirLocation();
-
-    // We only need this specific change for app router on next@14
-    if (!appDirLocation || !isNext14) {
-      return;
-    }
-
-    const appDirPath = path.join(process.cwd(), ...appDirLocation);
-    const hasRootLayout = hasRootLayoutFile(appDirPath);
-
-    if (!hasRootLayout) {
-      const newRootLayoutFilename = `layout.${
-        typeScriptDetected ? "tsx" : "jsx"
-      }`;
-
-      await promises.writeFile(
-        path.join(appDirPath, newRootLayoutFilename),
-        getRootLayoutWithGenerateMetadata(typeScriptDetected),
-        { encoding: "utf8", flag: "w" },
-      );
-
-      clack.log.success(
-        `Created ${chalk.cyan(
-          path.join(...appDirLocation, newRootLayoutFilename),
-        )}.`,
-      );
-    } else {
-      clack.log.info(
-        `It seems like you already have a root layout component. Please add or modify your generateMetadata function.`,
-      );
-
-      await showCopyPasteInstructions({
-        filename: `layout.${typeScriptDetected ? "tsx" : "jsx"}`,
-        codeSnippet: getGenerateMetadataSnippet(typeScriptDetected),
-      });
-    }
-  });
+  await traceStep("add-generate-metadata-function", () =>
+    addGenerateMetadataFunction(nextVersion, typeScriptDetected),
+  );
 
   const shouldCreateExamplePage = await askShouldCreateExamplePage();
   if (shouldCreateExamplePage) {
@@ -1086,6 +1050,47 @@ async function createOrMergeNextJsFiles(
       }
     }
   });
+}
+
+export async function addGenerateMetadataFunction(
+  nextVersion: string | undefined,
+  typeScriptDetected: boolean,
+): Promise<void> {
+  const isNext14 = getNextJsVersionBucket(nextVersion) === "14.x";
+  const appDirLocation = getMaybeAppDirLocation();
+
+  // We only need this specific change for app router on next@14
+  if (!appDirLocation || !isNext14) {
+    return;
+  }
+
+  const appDirPath = path.join(process.cwd(), ...appDirLocation);
+  const hasRootLayout = hasRootLayoutFile(appDirPath);
+
+  if (!hasRootLayout) {
+    const newRootLayoutFilename = `layout.${typeScriptDetected ? "tsx" : "jsx"}`;
+
+    await promises.writeFile(
+      path.join(appDirPath, newRootLayoutFilename),
+      getRootLayoutWithGenerateMetadata(typeScriptDetected),
+      { encoding: "utf8", flag: "w" },
+    );
+
+    clack.log.success(
+      `Created ${chalk.cyan(
+        path.join(...appDirLocation, newRootLayoutFilename),
+      )}.`,
+    );
+  } else {
+    clack.log.info(
+      `It seems like you already have a root layout component. Please add or modify your generateMetadata function.`,
+    );
+
+    await showCopyPasteInstructions({
+      filename: `layout.${typeScriptDetected ? "tsx" : "jsx"}`,
+      codeSnippet: getGenerateMetadataSnippet(typeScriptDetected),
+    });
+  }
 }
 
 function hasDirectoryPathFromRoot(dirnameOrDirs: string | string[]): boolean {
