@@ -574,6 +574,19 @@ Two behavioral differences to be aware of:
   `--wait-for` (use `--wait=<seconds>`), `--no-sourcemap-reference`, `--debug-id-reference`,
   `--bundle`, `--bundle-sourcemap`, `--strict`. `sourcemap inject` also drops
   `--release`. Run `sentry sourcemap upload --help` for the current set.
+- **Strip flags also rename uploaded files:** as in v3, `--strip-prefix` and
+  `--strip-common-prefix` strip the `sources` paths inside each uploaded
+  sourcemap (the files on disk are left as they are), for example
+  `--strip-prefix ..` turns `../src/index.ts` into `src/index.ts`. In v4 they
+  also strip the prefix from the uploaded file paths, and a few details differ:
+  - they also work with `--no-rewrite`, which v3 rejected;
+  - backslashes in `sources` become `/` before stripping, so
+    `C:\work\app\a.ts` can be stripped;
+  - a map's `sourceRoot` is not prepended to Windows drive paths such as
+    `C:/work/a.ts`, which v3 treated as relative;
+  - `--strip-common-prefix` stops at each source's directory, so a map with a
+    single absolute source is stripped to its file name, where v3 left it
+    unchanged.
 - **`--wait` is on by default in CI:** when a CI environment variable such as
   `CI` or `GITHUB_ACTIONS` is set, `sourcemap upload` waits up to five minutes
   for Sentry to process the upload and exits with an error if processing
