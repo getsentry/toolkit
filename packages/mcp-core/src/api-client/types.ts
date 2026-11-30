@@ -128,6 +128,7 @@ import type {
   TagListSchema,
   TagSchema,
   TeamListSchema,
+  ProjectMemberListSchema,
   TeamSchema,
   TraceIssueSchema,
   TraceMetaSchema,
@@ -271,6 +272,7 @@ export type ReplayList = z.infer<typeof ReplayListResponseSchema>["data"];
 
 export type OrganizationList = z.infer<typeof OrganizationListSchema>;
 export type TeamList = z.infer<typeof TeamListSchema>;
+export type ProjectMemberList = z.infer<typeof ProjectMemberListSchema>;
 export type ProjectList = z.infer<typeof ProjectListSchema>;
 export type IssueAlertRuleList = z.infer<typeof IssueAlertRuleListSchema>;
 export type MetricAlertRuleList = z.infer<typeof MetricAlertRuleListSchema>;

@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 50,
+    "toolCount": 51,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -36,6 +36,11 @@
         "name": "find_organizations",
         "description": "List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; 25 per page.",
         "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_project_members",
+        "description": "List the users and teams that can be assigned issues in a Sentry project, such as to look up a person's user ID by email. Returns each member's user ID, name, email, and assignee actor, and each team with access to the project.",
+        "requiredScopes": ["project:read"]
       },
       {
         "name": "find_projects",
@@ -416,7 +421,7 @@
     "description": "Resolve, assign, and update issues",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 27,
+    "toolCount": 28,
     "tools": [
       {
         "name": "add_issue_note",
@@ -427,6 +432,11 @@
         "name": "find_organizations",
         "description": "List or search the Sentry organizations the user can access. Returns each organization's slug and region URL, which other Sentry tools take, plus its web URL; 25 per page.",
         "requiredScopes": ["org:read"]
+      },
+      {
+        "name": "find_project_members",
+        "description": "List the users and teams that can be assigned issues in a Sentry project, such as to look up a person's user ID by email. Returns each member's user ID, name, email, and assignee actor, and each team with access to the project.",
+        "requiredScopes": ["project:read"]
       },
       {
         "name": "find_projects",
