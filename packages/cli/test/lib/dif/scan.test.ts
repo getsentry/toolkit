@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   buildDifFilters,
   prepareDifs,
+  scanFiles,
   scanPaths,
 } from "../../../src/lib/dif/scan.js";
 
@@ -171,5 +172,38 @@ describe("scanPaths traversal", () => {
     await expect(scanPaths([join(tempDir, "does-not-exist")])).rejects.toThrow(
       /does not exist/,
     );
+  });
+});
+
+describe("scanFiles", () => {
+  test("keeps each file's path relative to its scan root", async () => {
+    await mkdir(join(tempDir, "sub"), { recursive: true });
+    const nested = join(tempDir, "sub", "app.wasm");
+    const explicit = join(tempDir, "top.wasm");
+    await writeFile(nested, "");
+    await writeFile(explicit, "");
+
+    const files = await scanFiles([join(tempDir, "sub"), explicit]);
+
+    expect(files).toEqual([
+      { path: nested, relativePath: "app.wasm" },
+      { path: explicit, relativePath: "top.wasm" },
+    ]);
+  });
+
+  test("filters directory walks by extension, but not explicit files", async () => {
+    await writeFile(join(tempDir, "app.wasm"), "");
+    await writeFile(join(tempDir, "app.js"), "");
+    const explicit = join(tempDir, "app.js");
+
+    const walked = await scanFiles([tempDir], {
+      extensions: new Set([".wasm"]),
+    });
+    const named = await scanFiles([explicit], {
+      extensions: new Set([".wasm"]),
+    });
+
+    expect(walked.map((file) => file.relativePath)).toEqual(["app.wasm"]);
+    expect(named.map((file) => file.path)).toEqual([explicit]);
   });
 });

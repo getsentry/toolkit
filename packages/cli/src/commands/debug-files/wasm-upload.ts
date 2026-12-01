@@ -16,7 +16,7 @@
  */
 
 import { readFile, stat } from "node:fs/promises";
-import { basename, relative, resolve, sep } from "node:path";
+import { basename, resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
@@ -34,13 +34,13 @@ import {
   parseText,
 } from "../../lib/completion-target.js";
 import { createSourceBundle } from "../../lib/dif/index.js";
-import { scanPaths } from "../../lib/dif/scan.js";
+import { scanFiles } from "../../lib/dif/scan.js";
 import { ContextError, ValidationError } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { formatPrepareResult } from "../../lib/formatters/wasm-prepare.js";
 import { logger } from "../../lib/logger.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { buildIgnoreMatcher, normalizePath } from "../../lib/scan/index.js";
+import { buildIgnoreMatcher } from "../../lib/scan/index.js";
 import { debugIdFromBuildId, uuidToBytes } from "../../lib/wasm/build-id.js";
 import {
   findCustomCompanions,
@@ -57,6 +57,9 @@ import { readSourceFile } from "./read-file.js";
 import { resolveWaitMode, type WaitFlags } from "./wait.js";
 
 const log = logger.withTag("debug-files.wasm-upload");
+
+/** Extensions a directory walk keeps. Explicit files are checked by name. */
+const WASM_EXTENSIONS: ReadonlySet<string> = new Set([".wasm"]);
 
 const usageHint = () => sentry`debug-files wasm-upload <path>...`;
 
@@ -266,32 +269,6 @@ async function collectCompanionDifs(
     }
   }
   return difs;
-}
-
-/**
- * Path of a scanned file relative to the scan root it came from.
- *
- * Ignore patterns are written against the tree the user pointed at — `--ignore
- * 'vendor/**'` for `prepare ./dist` means `./dist/vendor` — so they must be
- * tested against a root-relative path rather than one relative to the process
- * working directory. Separators are normalized to `/` because the `ignore`
- * package only understands POSIX paths.
- */
-function pathRelativeToRoot(path: string, roots: string[]): string {
-  const resolved = resolve(path);
-  let deepestRoot = "";
-  for (const root of roots) {
-    const rootPath = resolve(root);
-    const contains =
-      resolved === rootPath || resolved.startsWith(`${rootPath}${sep}`);
-    if (contains && rootPath.length > deepestRoot.length) {
-      deepestRoot = rootPath;
-    }
-  }
-  // A root naming the file itself leaves nothing relative to match on, so fall
-  // back to the basename.
-  const rel = deepestRoot ? relative(deepestRoot, resolved) : "";
-  return normalizePath(rel === "" ? basename(resolved) : rel);
 }
 
 /**
@@ -511,12 +488,14 @@ export const wasmUploadCommand = buildCommand({
     );
 
     // Companions are inputs to a previous run, never candidates themselves.
-    const candidates = (await scanPaths(paths)).filter(
-      (path) =>
-        isWasmPath(path) &&
-        !isDebugCompanionPath(path) &&
-        !ignoreMatcher?.ignores(pathRelativeToRoot(path, paths)),
-    );
+    // Ignore patterns are written against the tree the user pointed at, so they
+    // match the path relative to its scan root.
+    const candidates = (await scanFiles(paths, { extensions: WASM_EXTENSIONS }))
+      .filter(
+        ({ path, relativePath }) =>
+          !(isDebugCompanionPath(path) || ignoreMatcher?.ignores(relativePath)),
+      )
+      .map(({ path }) => path);
 
     // A custom-named companion looks like a module with DWARF; splitting it
     // would strip the debug info its deployable points at.
@@ -564,6 +543,7 @@ export const wasmUploadCommand = buildCommand({
           outDir: flags["out-dir"],
           buildId,
           stripNames: flags["strip-names"],
+          roots: paths,
         }),
       );
     }

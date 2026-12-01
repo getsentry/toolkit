@@ -298,23 +298,61 @@ export function objectPassesFilters(
  *   accessed.
  */
 export async function scanPaths(paths: string[]): Promise<string[]> {
-  const files: string[] = [];
+  return (await scanFiles(paths)).map((file) => file.path);
+}
+
+/** A file found by {@link scanFiles}. */
+type ScannedFile = {
+  /** Absolute for walked entries; as given for explicit file arguments. */
+  path: string;
+  /**
+   * POSIX path relative to the directory argument it was found under, or the
+   * basename for an explicit file argument. Ignore patterns match against it.
+   */
+  relativePath: string;
+};
+
+/** Options for {@link scanFiles}. */
+type ScanFilesOptions = {
+  /**
+   * Lowercase extensions (with the dot) to keep from directory walks. Explicit
+   * file arguments are kept regardless, so callers can reject them by name.
+   */
+  extensions?: ReadonlySet<string> | undefined;
+};
+
+/**
+ * {@link scanPaths}, keeping each file's path relative to its scan root.
+ *
+ * A file reached through several overlapping arguments keeps the relative path
+ * of the first argument that reached it.
+ *
+ * @param paths - Files and/or directories to scan.
+ * @param options - Extension filter for directory walks.
+ * @throws {ValidationError} If an explicit path does not exist or cannot be
+ *   accessed.
+ */
+export async function scanFiles(
+  paths: string[],
+  options: ScanFilesOptions = {},
+): Promise<ScannedFile[]> {
+  const files: ScannedFile[] = [];
   const seen = new Set<string>();
-  const add = (filePath: string): void => {
-    const key = resolve(filePath);
+  const add = (path: string, relativePath: string): void => {
+    const key = resolve(path);
     if (!seen.has(key)) {
       seen.add(key);
-      files.push(filePath);
+      files.push({ path, relativePath });
     }
   };
 
   for (const path of paths) {
     const info = await statExplicitPath(path);
     if (info.isFile()) {
-      add(path);
+      add(path, basename(path));
     } else if (info.isDirectory()) {
-      for await (const entry of walkDebugFileDir(path)) {
-        add(entry.absolutePath);
+      for await (const entry of walkDebugFileDir(path, options.extensions)) {
+        add(entry.absolutePath, entry.relativePath);
       }
     } else {
       // Sockets, FIFOs, devices, etc. are not debug files — skip them.
@@ -372,11 +410,16 @@ async function statExplicitPath(
  * Symlinks are followed; the walker detects cycles via a visited inode set.
  *
  * @param dir - Absolute or relative directory path to walk.
+ * @param extensions - Only yield files with these extensions, when set.
  * @returns An async iterable of every file found beneath `dir`.
  */
-function walkDebugFileDir(dir: string): AsyncIterable<WalkEntry> {
+function walkDebugFileDir(
+  dir: string,
+  extensions?: ReadonlySet<string>,
+): AsyncIterable<WalkEntry> {
   return walkFiles({
     cwd: resolve(dir),
+    extensions,
     respectGitignore: false,
     alwaysSkipDirs: [],
     maxFileSize: Number.POSITIVE_INFINITY,

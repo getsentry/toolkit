@@ -19,6 +19,9 @@
 - `--require-dwarf` exits non-zero when any scanned module lacks DWARF, which is
   the flag to use in CI. A module whose `external_debug_info` names a companion
   that cannot be found fails the gate too, since its debug info is unreachable.
+- An `external_debug_info` pointer is followed only into the scanned paths, the
+  module's own directory, or `--out-dir`. A pointer anywhere else is treated
+  like a remote URL, so pass the companion's directory as a path too.
 
 ## Notes on `find`
 

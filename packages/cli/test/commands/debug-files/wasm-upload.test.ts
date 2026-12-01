@@ -9,7 +9,7 @@
  * emits no stray tag markup.
  */
 
-import { mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import chalk from "chalk";
@@ -343,5 +343,50 @@ describe("upload target", () => {
     } finally {
       spy.mockRestore();
     }
+  });
+});
+
+describe("--ignore", () => {
+  /** A module carrying inline DWARF, which a real run splits. */
+  const dwarfModule = () =>
+    wasmModule([
+      section(CODE_SECTION_ID, fromHex("00")),
+      customSection(".debug_info", fromHex("0102")),
+    ]);
+
+  test("matches paths relative to the scanned directory", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wasm-upload-ignore-"));
+    await mkdir(join(root, "vendor"));
+    const kept = join(root, "app.wasm");
+    const ignored = join(root, "vendor", "lib.wasm");
+    await writeFile(kept, dwarfModule());
+    await writeFile(ignored, dwarfModule());
+    const before = new Uint8Array(await readFile(ignored));
+
+    const func = (await wasmUploadCommand.loader()) as unknown as (
+      this: unknown,
+      flags: Record<string, unknown>,
+      ...rest: string[]
+    ) => Promise<unknown>;
+    const context = {
+      stdout: { write: vi.fn(() => true) },
+      stderr: { write: vi.fn(() => true) },
+      // Not the scanned directory: patterns must not depend on the cwd.
+      cwd: tmpdir(),
+      env: {} as NodeJS.ProcessEnv,
+      process: { ...process, exitCode: undefined } as typeof process,
+    };
+    await func.call(
+      context,
+      { ignore: ["vendor/**"], "no-upload": true },
+      root,
+    );
+
+    expect(new Uint8Array(await readFile(ignored))).toEqual(before);
+    expect(await readdir(join(root, "vendor"))).toEqual(["lib.wasm"]);
+    const companions = (await readdir(root)).filter((name) =>
+      name.endsWith(".debug.wasm"),
+    );
+    expect(companions).toHaveLength(1);
   });
 });
