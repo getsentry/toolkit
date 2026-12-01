@@ -176,6 +176,8 @@ Or setup using ${chalk.cyan(
     packageName: RN_SDK_PACKAGE,
     alreadyInstalled: hasPackageInstalled(RN_SDK_PACKAGE, packageJson),
     forceInstall,
+    // Expo picks the SDK version that matches the project's Expo SDK.
+    viaExpo: hasInstalled("expo"),
   });
   const sdkVersion = getPackageVersion(
     RN_SDK_PACKAGE,
