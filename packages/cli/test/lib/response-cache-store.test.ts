@@ -144,6 +144,27 @@ describe("createFileStore", () => {
     expect(await keys()).toEqual([]);
   });
 
+  test("deletes and reclaims structurally malformed JSON cache entries", async () => {
+    const s = store();
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, "partial.json"),
+      JSON.stringify({ url: `${API}/organizations/acme/issues/` }),
+    );
+    await writeFile(join(dir, "empty.json"), "{}");
+    await writeFile(join(dir, "nullish.v2.json"), "null");
+    await writeFile(
+      join(dir, "badv2.v2.json"),
+      JSON.stringify({ v: 2, expiresAt: "not-a-number" }),
+    );
+
+    expect(await s.get("partial")).toBeUndefined();
+    expect(await s.get("badv2")).toBeUndefined();
+    await s.cleanup();
+
+    expect(await keys()).toEqual([]);
+  });
+
   describe("entries from older CLI versions", () => {
     async function writeLegacy(key: string, fields: object): Promise<void> {
       await writeFile(
