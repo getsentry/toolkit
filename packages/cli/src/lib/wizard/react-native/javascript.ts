@@ -191,8 +191,12 @@ Sentry.init({
 ${
   enableSessionReplay
     ? `
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: ${sessionReplaySampleRate},
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: ${sessionReplayOnErrorSampleRate},
 `
     : ""
