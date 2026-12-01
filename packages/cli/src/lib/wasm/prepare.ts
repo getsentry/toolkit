@@ -201,9 +201,24 @@ function isCompanionLikePath(path: string): boolean {
   );
 }
 
-/** Whether a path names a WebAssembly module. */
-export function isWasmPath(path: string): boolean {
-  return basename(path).toLowerCase().endsWith(".wasm");
+/**
+ * Whether a file starts with the WebAssembly magic bytes and version.
+ *
+ * @throws If the file cannot be opened or read.
+ */
+export async function hasWasmHeader(path: string): Promise<boolean> {
+  const file = await open(path, "r");
+  try {
+    assertWasmHeader(await readAt(file, 0, WASM_HEADER_LENGTH));
+    return true;
+  } catch (error) {
+    if (error instanceof WasmParseError) {
+      return false;
+    }
+    throw error;
+  } finally {
+    await file.close();
+  }
 }
 
 /**
@@ -230,15 +245,17 @@ export function companionPath(
  */
 function splitCompanionPath(wasmPath: string): string {
   const name = basename(wasmPath);
-  const extension = name.slice(-".wasm".length);
+  const extension = WASM_EXTENSION.exec(name)?.[0] ?? ".wasm";
+  const stem = name.replace(WASM_EXTENSION, "");
   const debug = extension === extension.toUpperCase() ? ".DEBUG" : ".debug";
-  return join(
-    dirname(wasmPath),
-    name.slice(0, -extension.length) + debug + extension,
-  );
+  return join(dirname(wasmPath), stem + debug + extension);
 }
 
-/** Path relative to the module, for its `external_debug_info` section. */
+/**
+ * Path relative to the module, for its `external_debug_info` section.
+ *
+ * The pointer is stored in the module and read on any OS, so it always uses `/`.
+ */
 function externalDebugInfoPath(wasmPath: string, companion: string): string {
   return relative(dirname(wasmPath), companion).split(sep).join("/");
 }
@@ -265,21 +282,21 @@ type SectionSurvey = {
   externalDebugInfo: string | null;
 };
 
-/** Record what one section contributes to the survey. */
-function surveySection(found: SectionSurvey, section: WasmSection): void {
+/** What one section contributes to the survey. */
+function surveySection(section: WasmSection): Partial<SectionSurvey> {
   if (isCodeSection(section)) {
-    found.hasCode = true;
+    return { hasCode: true };
   }
   if (!section.contents) {
-    return;
+    return {};
   }
   if (isNameSection(section)) {
-    found.hasNameSection = true;
-  } else if (isExternalDebugInfoSection(section)) {
-    found.externalDebugInfo = decodeExternalDebugInfo(section.contents);
-  } else if (isDebugSection(section)) {
-    found.hasDwarf = true;
+    return { hasNameSection: true };
   }
+  if (isExternalDebugInfoSection(section)) {
+    return { externalDebugInfo: decodeExternalDebugInfo(section.contents) };
+  }
+  return isDebugSection(section) ? { hasDwarf: true } : {};
 }
 
 /**
@@ -310,15 +327,16 @@ export function inspectWasm(bytes: Uint8Array): WasmInspection {
 
 /** Classify a module's debug information from its parsed sections. */
 function inspectSections(sections: WasmSection[]): WasmInspection {
-  const found: SectionSurvey = {
-    hasDwarf: false,
-    hasNameSection: false,
-    hasCode: false,
-    externalDebugInfo: null,
-  };
-  for (const section of sections) {
-    surveySection(found, section);
-  }
+  // Later sections win, so a module's last pointer is the one followed.
+  const found = sections.reduce<SectionSurvey>(
+    (survey, section) => ({ ...survey, ...surveySection(section) }),
+    {
+      hasDwarf: false,
+      hasNameSection: false,
+      hasCode: false,
+      externalDebugInfo: null,
+    },
+  );
 
   return {
     quality: classifyDebugQuality(found),
@@ -334,14 +352,21 @@ function inspectSections(sections: WasmSection[]): WasmInspection {
  * @returns The id, or `null` when the file is missing, unparseable, carries no
  *   DWARF, or has no readable `build_id`. Callers treat all four the same way:
  *   there is no usable companion here to match against.
+ * @throws If the file exists but cannot be read.
  */
 async function readCompanionBuildId(path: string): Promise<Uint8Array | null> {
   try {
     const companion = await inspectWasmFile(path);
     return companion.quality === "dwarf" ? companion.buildId : null;
   } catch (error) {
-    log.debug(`No usable companion at ${path}`, error);
-    return null;
+    if (
+      error instanceof WasmParseError ||
+      (error as NodeJS.ErrnoException).code === "ENOENT"
+    ) {
+      log.debug(`No usable companion at ${path}`, error);
+      return null;
+    }
+    throw error;
   }
 }
 

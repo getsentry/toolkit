@@ -40,16 +40,26 @@ export async function readDebugFile(path: string): Promise<Buffer> {
  *
  * A debug file names the sources it was compiled from, but those sources are
  * often absent on the machine running the upload. A missing one is expected, so
- * it is skipped rather than failing the bundle.
+ * it is skipped rather than failing the bundle. Any other read failure is
+ * skipped too, but reported.
  *
  * @param sourcePath - Path the debug file references.
- * @returns The contents, or `null` when the file is not available locally.
+ * @returns The contents, or `null` when the file is missing (logged at debug
+ *   level) or cannot be read (logged as a warning).
  */
 export function readSourceFile(sourcePath: string): Uint8Array | null {
   try {
     return readFileSync(sourcePath);
   } catch (err) {
-    log.debug(`Source file not available, skipping: ${sourcePath}`, err);
+    // Every caller swallows a thrown error into a skipped bundle, so warn here
+    // instead: one unreadable source should not cost the whole bundle.
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") {
+      log.debug(`Source file not available, skipping: ${sourcePath}`);
+    } else {
+      log.warn(
+        `Cannot read source file ${sourcePath}, skipping: ${(err as Error).message}`,
+      );
+    }
     return null;
   }
 }

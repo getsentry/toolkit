@@ -44,6 +44,7 @@ export {
   MONOREPO_ROOTS,
   normalizePath,
   TEXT_EXTENSIONS,
+  VCS_AND_DEPENDENCY_DIRS,
 } from "./constants.js";
 export { collectGrep, grepFiles } from "./grep.js";
 export type { IgnoreStackOptions } from "./ignore.js";

@@ -253,7 +253,7 @@ describe("--build-id", () => {
   async function moduleDir(): Promise<{ dir: string; module: string }> {
     const dir = await mkdtemp(join(tmpdir(), "prepare-build-id-"));
     const module = join(dir, "app.wasm");
-    await writeFile(module, Uint8Array.from([0x00, 0x61, 0x73, 0x6d]));
+    await writeFile(module, wasmModule([]));
     return { dir, module };
   }
 
@@ -442,5 +442,75 @@ describe("directory scans", () => {
       name.endsWith(".debug.wasm"),
     );
     expect(companions).toHaveLength(1);
+  });
+});
+
+describe("review follow-ups", () => {
+  const dwarfModule = () =>
+    wasmModule([
+      section(CODE_SECTION_ID, fromHex("00")),
+      customSection(".debug_info", fromHex("0102")),
+    ]);
+
+  /** Run the command over `paths` with `flags`, writing nothing to Sentry. */
+  async function run(
+    flags: Record<string, unknown>,
+    ...paths: string[]
+  ): Promise<void> {
+    const func = (await wasmUploadCommand.loader()) as unknown as (
+      this: unknown,
+      flags: Record<string, unknown>,
+      ...rest: string[]
+    ) => Promise<unknown>;
+    const context = {
+      stdout: { write: vi.fn(() => true) },
+      stderr: { write: vi.fn(() => true) },
+      cwd: "/tmp",
+      env: {} as NodeJS.ProcessEnv,
+      process: { ...process, exitCode: undefined } as typeof process,
+    };
+    await func.call(context, { "no-upload": true, ...flags }, ...paths);
+  }
+
+  test("-n is --dry-run and -o is --out-dir", () => {
+    expect(wasmUploadCommand.parameters.aliases).toMatchObject({
+      n: "dry-run",
+      o: "out-dir",
+    });
+  });
+
+  test("accepts a named module whatever its extension", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wasm-upload-ext-"));
+    const module = join(dir, "app.bin");
+    await writeFile(module, dwarfModule());
+
+    await run({}, module);
+
+    expect(await readdir(dir)).toHaveLength(2);
+  });
+
+  test("rejects a named file that is not a module", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wasm-upload-ext-"));
+    const notes = join(dir, "notes.wasm");
+    await writeFile(notes, "not a module");
+
+    await expect(run({}, notes)).rejects.toThrow(/WebAssembly module/);
+  });
+
+  test("reads every --ignore-file", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "wasm-upload-ignore-files-"));
+    for (const name of ["a.wasm", "b.wasm", "c.wasm"]) {
+      await writeFile(join(dir, name), dwarfModule());
+    }
+    const lists = await mkdtemp(join(tmpdir(), "wasm-upload-ignore-lists-"));
+    await writeFile(join(lists, "one"), "a.wasm\n");
+    await writeFile(join(lists, "two"), "b.wasm\n");
+
+    await run({ "ignore-file": [join(lists, "one"), join(lists, "two")] }, dir);
+
+    const companions = (await readdir(dir)).filter((name) =>
+      name.endsWith(".debug.wasm"),
+    );
+    expect(companions).toEqual([expect.stringMatching(/^c\./)]);
   });
 });

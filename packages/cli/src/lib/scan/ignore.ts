@@ -49,44 +49,56 @@ import { handleFileError } from "../fs-utils.js";
 import type { IgnoreMatcher } from "./types.js";
 
 /**
- * Build an `ignore` matcher from user-supplied `--ignore` patterns and/or an
- * `--ignore-file` path. Returns `undefined` when neither is set, so callers can
+ * Build an `ignore` matcher from user-supplied `--ignore` patterns and/or
+ * `--ignore-file` paths. Returns `undefined` when neither is set, so callers can
  * skip the per-file check entirely.
  *
  * Patterns follow gitignore semantics (negations, anchoring, directory-only
  * `dir/` entries) rather than plain glob matching, and the ignore file is
  * parsed by the `ignore` package — blank lines and `#` comments are dropped.
  *
- * @throws {ValidationError} If `ignoreFilePath` is set but does not exist.
+ * @throws {ValidationError} If an ignore file does not exist.
  */
 export async function buildIgnoreMatcher(
   patterns?: readonly string[],
-  ignoreFilePath?: string,
+  ignoreFilePaths?: string | readonly string[],
 ): Promise<Ignore | undefined> {
   const hasPatterns = patterns !== undefined && patterns.length > 0;
-  if (!(hasPatterns || ignoreFilePath)) {
+  const files =
+    typeof ignoreFilePaths === "string"
+      ? [ignoreFilePaths]
+      : (ignoreFilePaths ?? []);
+  if (!hasPatterns && files.length === 0) {
     return;
   }
   const ig = ignore();
   if (hasPatterns) {
     ig.add([...patterns]);
   }
-  if (ignoreFilePath) {
-    try {
-      const content = await readFile(ignoreFilePath, "utf-8");
-      ig.add(content);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") {
-        throw new ValidationError(
-          `Ignore file '${ignoreFilePath}' does not exist.`,
-          "ignore-file",
-        );
-      }
-      throw err;
-    }
+  for (const content of await Promise.all(files.map(readIgnoreFile))) {
+    ig.add(content);
   }
   return ig;
+}
+
+/**
+ * Read one `--ignore-file`.
+ *
+ * @throws {ValidationError} If the file does not exist.
+ */
+async function readIgnoreFile(ignoreFilePath: string): Promise<string> {
+  try {
+    return await readFile(ignoreFilePath, "utf-8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      throw new ValidationError(
+        `Ignore file '${ignoreFilePath}' does not exist.`,
+        "ignore-file",
+      );
+    }
+    throw err;
+  }
 }
 
 /** Options for constructing an `IgnoreStack`. */

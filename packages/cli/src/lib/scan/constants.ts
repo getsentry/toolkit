@@ -79,6 +79,25 @@ export const TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Version control and installed dependencies: directories that hold no build
+ * output of the project being scanned. Part of `DEFAULT_SKIP_DIRS`, and used on
+ * its own by callers that must walk build outputs.
+ */
+export const VCS_AND_DEPENDENCY_DIRS: readonly string[] = [
+  // Version control
+  ".git",
+  ".hg",
+  ".svn",
+  // Installed dependencies
+  "node_modules",
+  "bower_components",
+  ".pnpm-store",
+  "venv",
+  ".venv",
+  "vendor",
+];
+
+/**
  * Default directories the walker always skips, independent of any user
  * `.gitignore`. Limited to VCS + common build outputs — explicitly NOT
  * including test / fixture / IDE dirs, because a general-purpose scanner
@@ -86,19 +105,11 @@ export const TEXT_EXTENSIONS: ReadonlySet<string> = new Set([
  * have stricter policy, combine this list with `DSN_ADDITIONAL_SKIP_DIRS`.
  */
 export const DEFAULT_SKIP_DIRS: readonly string[] = [
-  // Version control
-  ".git",
-  ".hg",
-  ".svn",
+  ...VCS_AND_DEPENDENCY_DIRS,
   // Node / JS
-  "node_modules",
-  "bower_components",
-  ".pnpm-store",
   ".parcel-cache",
   // Python
   "__pycache__",
-  "venv",
-  ".venv",
   ".pytest_cache",
   ".mypy_cache",
   ".ruff_cache",
@@ -122,8 +133,7 @@ export const DEFAULT_SKIP_DIRS: readonly string[] = [
   "CMakeFiles",
   "cmake-build-debug",
   "cmake-build-release",
-  // Go / Ruby / Gradle
-  "vendor",
+  // Ruby / Gradle
   ".gradle",
   ".bundle",
   // Coverage + caches
