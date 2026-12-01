@@ -18,7 +18,7 @@ import {
   inheritEnvTokenHost,
 } from "./env-token-host.js";
 import { toLoginUser } from "./interactive-login.js";
-import { exchangeSetupCode } from "./oauth.js";
+import { exchangeSetupCode, getClientId } from "./oauth.js";
 import { registerLoginTrustAnchor } from "./token-host.js";
 import { ValidationError } from "./errors.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
@@ -116,10 +116,12 @@ export async function bootstrapAuthentication(
   inheritEnvTokenHost(env);
 
   return await withEnv(env, async () => {
-    const token = await exchangeSetupCode(code, host, options.clientId);
+    const clientId = options.clientId ?? getClientId();
+    const token = await exchangeSetupCode(code, host, clientId);
     const accessToken = normalizeAuthToken(token.access_token);
     setAuthToken(accessToken, token.expires_in, token.refresh_token, {
       host,
+      clientId,
     });
     pointDefaultUrlAtAccount(host);
 
