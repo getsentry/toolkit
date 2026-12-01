@@ -166,16 +166,12 @@ export async function patchMain(
     const selectedFeatures = await featureSelectionPrompt([
       {
         id: "tracing",
-        prompt: `Do you want to enable ${chalk.bold(
-          "Tracing",
-        )} to track the performance of your application?`,
+        flag: "tracing",
         enabledHint: "recommended",
       },
       {
         id: "replay",
-        prompt: `Do you want to enable ${chalk.bold(
-          "Session Replay",
-        )} to record user interactions and debug issues?`,
+        flag: "replay",
         enabledHint: "recommended",
       },
     ] as const);

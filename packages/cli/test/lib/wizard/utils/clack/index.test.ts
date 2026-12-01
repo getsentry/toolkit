@@ -1,16 +1,27 @@
 import {
   abort,
   askForToolConfigPath,
+  askShouldCreateExampleComponent,
+  askShouldCreateExamplePage,
   confirmContinueIfNoOrDirtyGitRepo,
   createNewConfigFile,
+  featureSelectionPrompt,
   getPackageManager,
   installPackage,
   printSdkV11MigrationGuideIfOutdated,
 } from "../../../../../src/lib/wizard/utils/clack/index.js";
+import {
+  answerFlagBrief,
+  answerFlagQuestion,
+  setWizardAnswers,
+  WIZARD_ANSWER_FLAG_NAMES,
+  WIZARD_ANSWER_FLAGS,
+} from "../../../../../src/lib/wizard/utils/answers.js";
 import { WizardExitError } from "../../../../../src/lib/errors.js";
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as fs from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as ChildProcess from "node:child_process";
 import type { PackageManager } from "../../../../../src/lib/wizard/utils/package-manager.js";
@@ -716,4 +727,70 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
       expect(exitSpy).not.toHaveBeenCalled();
     });
   });
+});
+
+describe("questions a flag answers", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    setWizardAnswers({});
+  });
+
+  const features = [
+    { id: "performance", flag: "tracing" },
+    { id: "replay", flag: "replay" },
+  ] as const;
+
+  it("featureSelectionPrompt asks only the features whose flag is unset", async () => {
+    setWizardAnswers({ replay: false });
+    mockUserResponse(clack.select as Mock, true);
+
+    const selected = await featureSelectionPrompt(features);
+
+    expect(selected).toEqual({ performance: true, replay: false });
+    expect(clackMock.select).toHaveBeenCalledTimes(1);
+    expect(clackMock.select).toHaveBeenCalledWith(
+      expect.objectContaining({ message: answerFlagQuestion("tracing") }),
+    );
+    expect(clackMock.log.info).toHaveBeenCalledWith(
+      "Session Replay: no (--no-replay)",
+    );
+  });
+
+  it("featureSelectionPrompt asks every feature without flags", async () => {
+    mockUserResponse(clack.select as Mock, false);
+    mockUserResponse(clack.select as Mock, true);
+
+    const selected = await featureSelectionPrompt(features);
+
+    expect(selected).toEqual({ performance: false, replay: true });
+    expect(clackMock.select).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])(
+    "--example-page and --example-component answer the example questions (%s)",
+    async (answer) => {
+      setWizardAnswers({
+        "example-page": answer,
+        "example-component": !answer,
+      });
+
+      expect(await askShouldCreateExamplePage()).toBe(answer);
+      expect(await askShouldCreateExampleComponent()).toBe(!answer);
+      expect(clackMock.select).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(WIZARD_ANSWER_FLAG_NAMES)(
+    "--%s's help and prompt show the same question",
+    (flag) => {
+      const { label, question } = WIZARD_ANSWER_FLAGS[flag];
+
+      expect(question).toContain(label);
+      expect(answerFlagBrief(flag)).toContain(`"${question}"`);
+      expect(stripVTControlCharacters(answerFlagQuestion(flag))).toBe(question);
+    },
+  );
 });

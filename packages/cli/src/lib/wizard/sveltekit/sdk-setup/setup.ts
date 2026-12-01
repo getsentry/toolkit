@@ -45,16 +45,12 @@ export async function createOrMergeSvelteKitFiles(
   const selectedFeatures = await featureSelectionPrompt([
     {
       id: "performance",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Tracing",
-      )} to track the performance of your application?`,
+      flag: "tracing",
       enabledHint: "recommended",
     },
     {
       id: "replay",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Session Replay",
-      )} to get a video-like reproduction of errors during a user session?`,
+      flag: "replay",
       enabledHint: "recommended, but increases bundle size",
     },
   ] as const);

@@ -12,8 +12,8 @@ import { abortIfSpotlightNotSupported } from "../utils/abort-if-sportlight-not-s
 import {
   type CliSetupConfig,
   abort,
-  abortIfCancelled,
   addSentryCliConfig,
+  askFlagQuestion,
   confirmContinueIfNoOrDirtyGitRepo,
   getOrAskForProjectData,
   printWelcome,
@@ -83,12 +83,9 @@ async function runAndroidWizardWithTelemetry(
   const { selectedProject, selfHosted, sentryUrl, authToken } = projectData;
 
   // Ask if user wants to enable Sentry Logs
-  const enableLogs = await abortIfCancelled(
-    clack.confirm({
-      message:
-        "Do you want to enable Logs? (See https://docs.sentry.io/platforms/android/logs/)",
-    }),
-  );
+  const enableLogs = await askFlagQuestion("logs", {
+    enabledHint: "See https://docs.sentry.io/platforms/android/logs/",
+  });
   Sentry.setTag("enable-logs", enableLogs);
 
   if (enableLogs) {
