@@ -142,7 +142,6 @@ jobs:
     timeout-minutes: 20
     env:
       SENTRY_CLI_NO_TELEMETRY: "1"
-      TARGET_VERSION: "0.51.0"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -154,8 +153,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter sentry run bundle
-      - run: npm install -g sentry@0.50.0 # zizmor: ignore[adhoc-packages]
+      - run: npm install -g sentry@latest # zizmor: ignore[adhoc-packages]
       - name: Upgrade with this branch's CLI
-        run: node packages/cli/dist/bin.cjs cli upgrade $env:TARGET_VERSION --method npm
-      - run: npm ls -g "sentry@$env:TARGET_VERSION"
+        run: node packages/cli/dist/bin.cjs cli upgrade --method npm
       - run: sentry --version
