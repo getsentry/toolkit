@@ -125,6 +125,7 @@ const BOUND_TARGET_TYPES = new Set([
   "ProjectBoundTarget",
   "ReleaseTarget",
   "AlertRuleArgument",
+  "AttributeViewArguments",
   "BoundArguments",
   "ConversationArguments",
   "DashboardArguments",
@@ -483,6 +484,8 @@ const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/api/projects.ts", ["findProjectByDsnKeyOnOldServer"]],
   // `replay list --json` prints `info_ids`/`warning_ids`, which the generated field enum omits.
   ["lib/api/replays.ts", ["fetchReplayPage"]],
+  // `attributes/details/` isn't in the SDK.
+  ["lib/api/traces.ts", ["getTraceItemAttributeDetails"]],
   // getsentry billing (`/customers/{org}/`, `/product-trial/`) stays private.
   ["lib/api/trials.ts", ["getCustomerTrialInfo", "startProductTrial"]],
   [
