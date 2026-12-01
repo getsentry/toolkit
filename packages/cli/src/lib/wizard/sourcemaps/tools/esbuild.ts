@@ -44,7 +44,10 @@ require("esbuild").build({
 
 export const configureEsbuildPlugin: SourceMapUploadToolConfigurationFunction =
   async (options) => {
-    const importPath = await ensureBundlerPlugin("esbuild");
+    const importPath = await ensureBundlerPlugin(
+      "esbuild",
+      options.forceInstall,
+    );
 
     clack.log.step(`Add the following code to your esbuild config:`);
 

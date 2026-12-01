@@ -7,11 +7,18 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { debug } from "../utils/debug.js";
-import { findFilesWithExtension } from "../utils/find-files-with-extension.js";
+import { findFilesWithExtension } from "../utils/files.js";
+
+/** Names of the entries of `searchPath` that end with `extension`. */
+function findEntryNames(searchPath: string, extension: string): string[] {
+  return findFilesWithExtension(searchPath, extension, {
+    recursive: false,
+  }).map((entryPath) => path.basename(entryPath));
+}
 
 export function searchXcodeProjectAtPath(searchPath: string): string[] {
   debug("Searching for Xcode project at path: " + searchPath);
-  const projs = findFilesWithExtension(searchPath, ".xcodeproj");
+  const projs = findEntryNames(searchPath, ".xcodeproj");
   if (projs.length > 0) {
     debug("Found Xcode project at paths:");
     for (const proj of projs) {
@@ -21,7 +28,7 @@ export function searchXcodeProjectAtPath(searchPath: string): string[] {
   }
 
   debug("Searching for Xcode workspace at path: " + searchPath);
-  const workspace = findFilesWithExtension(searchPath, ".xcworkspace");
+  const workspace = findEntryNames(searchPath, ".xcworkspace");
   const [workspaceName] = workspace;
   if (workspaceName === undefined) {
     debug("No Xcode workspace found at path: " + searchPath);

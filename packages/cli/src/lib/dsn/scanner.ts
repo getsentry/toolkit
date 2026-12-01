@@ -7,7 +7,7 @@
 
 import { open } from "node:fs/promises";
 import { join } from "node:path";
-import { handleFileError, isRegularFile } from "./fs-utils.js";
+import { handleFileError, isRegularFile } from "../fs-utils.js";
 import type { DetectedDsn } from "./types.js";
 
 /** Result of processing a single file for DSN extraction. */

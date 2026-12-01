@@ -408,6 +408,24 @@ describe("prepareWasmFile", () => {
     expect(prepared.quality).toBe("external-debug-info");
   });
 
+  test("recognizes a wasm-split -d companion behind a remote external_debug_info URL", async () => {
+    // `wasm-split -d app.debug.wasm --external-dwarf-url https://…` leaves a
+    // pointer that names no local file, so only the shared build id ties the
+    // pair together. The companion must still come back for upload.
+    const result = split(dwarfModule(), "https://example.com/app.debug.wasm");
+    const path = await writeModule("app.wasm", result.module);
+    const companion = await writeModule(
+      "app.debug.wasm",
+      result.companion as Uint8Array,
+    );
+
+    const prepared = await prepareWasmFile(path);
+
+    expect(prepared.action).toBe("already-prepared");
+    expect(prepared.quality).toBe("external-debug-info");
+    expect(uploadPath(prepared)).toBe(companion);
+  });
+
   test("skips a file that is not a WASM module", async () => {
     const path = join(dir, "not-wasm.wasm");
     await writeFile(path, "definitely not wasm");

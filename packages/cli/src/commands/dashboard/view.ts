@@ -6,7 +6,12 @@
  */
 
 import type { SentryContext } from "../../context.js";
-import { getDashboard, queryAllWidgets } from "../../lib/api-client.js";
+import {
+  type DashboardDroppedData,
+  getDashboard,
+  queryAllWidgets,
+  queryDashboardDroppedData,
+} from "../../lib/api-client.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { textParser } from "../../lib/completion-target.js";
@@ -92,6 +97,7 @@ function buildViewData(
     rendererPreference: GraphicsRendererPreference;
     graphicsCap: boolean;
     url: string;
+    droppedData: DashboardDroppedData[];
   },
 ): DashboardViewData {
   return {
@@ -118,6 +124,7 @@ function buildViewData(
         message: "No data returned",
       },
     })),
+    ...(opts.droppedData.length > 0 ? { droppedData: opts.droppedData } : {}),
   };
 }
 
@@ -302,12 +309,13 @@ export const viewCommand = buildCommand({
 
       try {
         while (!controller.signal.aborted) {
-          const widgetData = await queryAllWidgets(
-            regionUrl,
-            orgSlug,
-            dashboard,
-            { ...widgetTimeOpts, periodSeconds },
-          );
+          const [widgetData, droppedData] = await Promise.all([
+            queryAllWidgets(regionUrl, orgSlug, dashboard, {
+              ...widgetTimeOpts,
+              periodSeconds,
+            }),
+            queryDashboardDroppedData(orgSlug, dashboard, widgetTimeOpts),
+          ]);
 
           // Build output data before clearing so clear→render is instantaneous
           const viewData = buildViewData(dashboard, widgetData, widgets, {
@@ -315,6 +323,7 @@ export const viewCommand = buildCommand({
             rendererPreference: flags.renderer,
             graphicsCap: !flags["no-graphics-cap"],
             url,
+            droppedData,
           });
 
           if (!isFirstRender) {
@@ -333,13 +342,16 @@ export const viewCommand = buildCommand({
     }
 
     // ── Single fetch mode ──
-    const widgetData = await withProgress(
+    const [widgetData, droppedData] = await withProgress(
       { message: "Querying widget data...", json: flags.json },
       () =>
-        queryAllWidgets(regionUrl, orgSlug, dashboard, {
-          ...widgetTimeOpts,
-          periodSeconds,
-        }),
+        Promise.all([
+          queryAllWidgets(regionUrl, orgSlug, dashboard, {
+            ...widgetTimeOpts,
+            periodSeconds,
+          }),
+          queryDashboardDroppedData(orgSlug, dashboard, widgetTimeOpts),
+        ]),
     );
 
     yield new CommandOutput(
@@ -348,6 +360,7 @@ export const viewCommand = buildCommand({
         rendererPreference: flags.renderer,
         graphicsCap: !flags["no-graphics-cap"],
         url,
+        droppedData,
       }),
     );
     return { hint: `Dashboard: ${url}` };

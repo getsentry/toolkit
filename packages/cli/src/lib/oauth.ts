@@ -75,7 +75,7 @@ const DEFAULT_OAUTH_CLIENT_ID =
  * @see script/build.ts
  */
 declare const SENTRY_CLIENT_ID_BUILD: string | undefined;
-function getClientId(): string {
+export function getClientId(): string {
   return (
     getEnv()["SENTRY_CLIENT_ID"] ??
     (typeof SENTRY_CLIENT_ID_BUILD !== "undefined"
@@ -502,6 +502,10 @@ export type StoreTokenOptions = {
    * (scope recovery for an account picked for the target org).
    */
   accountId?: string | undefined;
+  /**
+   * OAuth client ID that issued the token. Defaults to {@link getClientId}.
+   */
+  clientId?: string | undefined;
 };
 
 /**
@@ -522,6 +526,7 @@ export async function completeOAuthFlow(
     tokenResponse.refresh_token,
     {
       host: getSentryUrl(),
+      clientId: options.clientId ?? getClientId(),
       newAccount: options.newAccount,
       accountId: options.accountId,
     },
@@ -549,9 +554,9 @@ export async function setApiToken(
 /** Refresh an access token using a refresh token. */
 export async function refreshAccessToken(
   refreshToken: string,
-  options: { credentialHost: string },
+  options: { credentialHost: string; clientId?: string | undefined },
 ): Promise<TokenResponse> {
-  const clientId = getClientId();
+  const clientId = options.clientId || getClientId();
   const credentialHost = assertRefreshHostTrusted(options.credentialHost);
 
   const response = await fetchWithConnectionError(

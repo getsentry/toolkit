@@ -523,7 +523,9 @@ type ExistingCompanion = { companion: string; quality: DebugQuality };
  *
  * The module's own `external_debug_info` pointer is followed first, so a
  * companion named by another tool (as `wasm-split` may produce) is still
- * recognized. The conventional path is the fallback.
+ * recognized. Next comes `<stem>.debug.wasm`, the `wasm-split -d` name, which
+ * a remote `--external-dwarf-url` pointer can't lead to (the same pairing
+ * {@link findCustomCompanions} uses). The conventional path is the fallback.
  */
 async function findExistingCompanion(
   wasmPath: string,
@@ -545,6 +547,19 @@ async function findExistingCompanion(
     ) {
       return { companion: referenced, quality: "external-debug-info" };
     }
+  }
+
+  const splitCompanion = join(
+    dirname(wasmPath),
+    basename(wasmPath).replace(WASM_EXTENSION, "") + COMPANION_SUFFIX,
+  );
+  if (
+    buildIdsMatch(
+      await readCompanionBuildId(splitCompanion),
+      inspection.buildId,
+    )
+  ) {
+    return { companion: splitCompanion, quality: inspection.quality };
   }
 
   if (

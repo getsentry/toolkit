@@ -4,11 +4,11 @@ import { ChevronLeft, ChevronRight } from "lucide-react";
 import * as React from "react";
 import { cn } from "@/client/lib/utils";
 import { AmpIcon } from "../ui/icons/amp";
+import { AntigravityIcon } from "../ui/icons/antigravity";
 import { ClaudeIcon } from "../ui/icons/claude";
 import { CodexIcon } from "../ui/icons/codex";
-import { CursorIcon } from "../ui/icons/cursor";
 import { FxIcon } from "../ui/icons/fx";
-import { GeminiIcon } from "../ui/icons/gemini";
+import { GrokIcon } from "../ui/icons/grok";
 import { OpenCodeIcon } from "../ui/icons/opencode";
 import { PiIcon } from "../ui/icons/pi";
 import { VSCodeIcon } from "../ui/icons/vscode";
@@ -304,11 +304,11 @@ export default function InstallTabs({
 
 const iconsByID: Record<string, React.ReactNode> = {
   amp: <AmpIcon />,
+  antigravity: <AntigravityIcon />,
   "claude-code": <ClaudeIcon />,
   "codex-cli": <CodexIcon />,
-  cursor: <CursorIcon />,
   fx: <FxIcon />,
-  gemini: <GeminiIcon />,
+  "grok-build": <GrokIcon />,
   opencode: <OpenCodeIcon />,
   pi: <PiIcon />,
   vscode: <VSCodeIcon />,

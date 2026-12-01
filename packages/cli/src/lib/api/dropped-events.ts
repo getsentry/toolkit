@@ -17,8 +17,10 @@ import { omitUndefined } from "../omit-undefined.js";
 export type DroppedEventsOptions = {
   /** API-level dataset name. Callers resolve user-facing aliases first. */
   dataset?: ListOrganizationEventsDroppedData["query"]["dataset"];
-  /** Numeric project ID. Omit to span every project the token can read. */
-  projectId?: string | undefined;
+  /** Numeric project ID or IDs. Omit to span every project the token can read. */
+  projectId?: string | readonly string[] | undefined;
+  /** Environment names to filter by. Omit for every environment. */
+  environment?: readonly string[] | undefined;
   /** Relative time period (e.g. "24h", "7d"). Mutually exclusive with start/end. */
   statsPeriod?: string;
   /** Absolute start datetime (ISO-8601). Mutually exclusive with statsPeriod. */
@@ -44,7 +46,14 @@ export async function getDroppedEvents(
     query: omitUndefined({
       dataset: options.dataset ?? "errors",
       project:
-        options.projectId === undefined ? undefined : [options.projectId],
+        typeof options.projectId === "string"
+          ? [options.projectId]
+          : options.projectId?.length
+            ? [...options.projectId]
+            : undefined,
+      environment: options.environment?.length
+        ? [...options.environment]
+        : undefined,
       statsPeriod:
         options.start || options.end ? undefined : options.statsPeriod,
       start: options.start,

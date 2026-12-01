@@ -117,6 +117,28 @@ describe("ensureBundlerPlugin", () => {
     );
   });
 
+  it("passes forceInstall to both installs", async () => {
+    mockPackageJson({ "@sentry/node": "^9.0.0" });
+
+    await ensureBundlerPlugin("vite", true);
+
+    expect(mocks.installPackage).toHaveBeenCalledTimes(2);
+    expect(mocks.installPackage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        packageName: "@sentry/node@^11",
+        forceInstall: true,
+      }),
+    );
+    expect(mocks.installPackage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        packageName: "@sentry/bundler-plugins@^11",
+        forceInstall: true,
+      }),
+    );
+  });
+
   it("imports the webpack plugin from @sentry/nestjs", async () => {
     mockPackageJson({
       "@sentry/nestjs": "^11.10.0",

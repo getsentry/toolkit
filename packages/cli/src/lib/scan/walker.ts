@@ -43,7 +43,7 @@ import { type Dirent, readdirSync, statSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
-import { handleFileError } from "../dsn/fs-utils.js";
+import { handleFileError } from "../fs-utils.js";
 import { logger } from "../logger.js";
 import { classifyByExtension, readHeadAndSniff } from "./binary.js";
 import {

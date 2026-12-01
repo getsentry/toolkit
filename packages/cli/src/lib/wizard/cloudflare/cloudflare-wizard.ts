@@ -112,9 +112,7 @@ async function runCloudflareWizardWithTelemetry(
   const selectedFeatures = await featureSelectionPrompt([
     {
       id: "performance",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Tracing",
-      )} to track the performance of your application?`,
+      flag: "tracing",
       enabledHint: "recommended",
     },
   ] as const);

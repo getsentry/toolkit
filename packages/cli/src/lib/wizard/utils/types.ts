@@ -4,6 +4,7 @@
  */
 
 import type { ParsedOrgProject } from "../../arg-parsing.js";
+import type { WizardAnswerFlag } from "./answers.js";
 
 export interface SentryProjectData {
   id: string;
@@ -69,7 +70,8 @@ export type WizardOptions = {
 
 export interface Feature {
   id: string;
-  prompt: string;
+  /** The `sentry wizard` flag that answers this question; it also words it */
+  flag: WizardAnswerFlag;
   enabledHint?: string | undefined;
   disabledHint?: string | undefined;
 }

@@ -28,8 +28,9 @@
  *       retired env var prefix (RETIRED_ENV_PREFIXES) under src/
  */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { glob } from "tinyglobby";
+import { join } from "node:path";
 import { ENV_VAR_REGISTRY } from "../src/lib/env-registry.js";
 import { logger } from "../src/lib/logger.js";
 
@@ -125,8 +126,8 @@ function isUserFacing(name: string): boolean {
   return name.startsWith("SENTRY_") || PUBLIC_ENV_VARS.has(name);
 }
 
-const files = await glob("src/**/*.ts", {
-  ignore: ["src/generated/**", "**/*.test.ts"],
+const files = globSync("src/**/*.ts", {
+  exclude: ["src/generated/**", "**/*.test.ts"],
 });
 
 // Pass 1: resolve `const X = "SENTRY_..."` declarations across the tree so that
@@ -251,7 +252,11 @@ for (const name of INTERNAL_ENV_VARS.keys()) {
 
 // Every file type under src/, generated files included, not just the env
 // reads above: a retired name in a string or a comment fails too.
-for (const file of await glob("src/**/*")) {
+for (const entry of globSync("src/**/*", { withFileTypes: true })) {
+  if (!entry.isFile()) {
+    continue;
+  }
+  const file = join(entry.parentPath, entry.name);
   const content = await readFile(file, "utf-8");
   for (const [prefix, reason] of RETIRED_ENV_PREFIXES) {
     const index = content.indexOf(prefix);

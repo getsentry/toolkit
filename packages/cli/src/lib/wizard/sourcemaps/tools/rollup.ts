@@ -44,7 +44,10 @@ export default {
 
 export const configureRollupPlugin: SourceMapUploadToolConfigurationFunction =
   async (options) => {
-    const importPath = await ensureBundlerPlugin("rollup");
+    const importPath = await ensureBundlerPlugin(
+      "rollup",
+      options.forceInstall,
+    );
 
     clack.log.step(`Add the following code to your rollup config:`);
 
