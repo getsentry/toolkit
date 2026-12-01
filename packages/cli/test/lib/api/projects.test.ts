@@ -333,3 +333,46 @@ describe("listProjects cache seeding", () => {
     }
   });
 });
+
+describe("listProjects region discovery", () => {
+  test("discovers the region once when discovery fails across pages", async () => {
+    const requests: string[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      requests.push(`${url.pathname}${url.search}`);
+      if (url.pathname === "/api/0/organizations/no-org-read/") {
+        return new Response(JSON.stringify({ detail: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      const firstPage = !url.searchParams.has("cursor");
+      return new Response(
+        JSON.stringify([
+          {
+            ...SAMPLE_PROJECT,
+            id: firstPage ? "1" : "2",
+            slug: `p${firstPage ? 1 : 2}`,
+          },
+        ]),
+        {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            Link: firstPage
+              ? '<https://sentry.io/next>; rel="next"; results="true"; cursor="0:100:0"'
+              : '<https://sentry.io/next>; rel="next"; results="false"; cursor=""',
+          },
+        },
+      );
+    });
+
+    const projects = await listProjects("no-org-read");
+
+    expect(projects.map((project) => project.slug)).toEqual(["p1", "p2"]);
+    expect(
+      requests.filter((path) => path === "/api/0/organizations/no-org-read/"),
+    ).toHaveLength(1);
+    expect(requests).toHaveLength(3);
+  });
+});
