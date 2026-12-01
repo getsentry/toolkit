@@ -1,5 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { mswServer } from "@sentry/mcp-server-mocks";
+import { HttpResponse, http } from "msw";
+import { afterEach, describe, expect, it } from "vitest";
 import getEventAttachment from "./get-event-attachment.js";
+
+afterEach(() => {
+  mswServer.resetHandlers();
+});
 
 describe("get_event_attachment", () => {
   it("lists attachments for an event", async () => {
@@ -271,5 +277,156 @@ describe("get_event_attachment", () => {
         },
       ),
     ).rejects.toThrow("Invalid regionUrl provided. Must be a valid URL.");
+  });
+
+  it("returns a presigned download link without inlining bytes when downloadUrlOnly is true", async () => {
+    const eventId = "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4";
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/events/${eventId}/attachments/`,
+        () =>
+          HttpResponse.json([
+            {
+              id: "555",
+              name: "bundle.tar.gz",
+              type: "event.attachment",
+              size: 23_439_996,
+              mimetype: "application/gzip",
+              dateCreated: "2026-04-08T21:15:04.000Z",
+              sha1: "0000000000000000000000000000000000000000",
+              headers: {},
+            },
+          ]),
+      ),
+      http.get(
+        `https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/events/${eventId}/attachments/555/`,
+        () =>
+          HttpResponse.redirect(
+            "https://objectstore.example.test/attachments/555/blob?sig=link-only",
+            302,
+          ),
+      ),
+      http.get("https://objectstore.example.test/attachments/555/blob", () =>
+        HttpResponse.text("should-not-be-inlined"),
+      ),
+    );
+
+    const result = await getEventAttachment.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        projectSlug: "cloudflare-mcp",
+        eventId,
+        attachmentId: "555",
+        downloadUrlOnly: true,
+        regionUrl: null,
+      },
+      {
+        constraints: { organizationSlug: null, projectSlug: null },
+        accessToken: "access-token",
+        userId: "1",
+      },
+    );
+
+    expect(typeof result).toBe("string");
+    const text = result as string;
+    expect(text).toContain("# Event Attachment — Download Link");
+    expect(text).toContain("downloadUrlOnly: true");
+    expect(text).toContain("22.4 MB");
+    expect(text).not.toContain("should-not-be-inlined");
+    expect(text).toContain(
+      "https://objectstore.example.test/attachments/555/blob?sig=link-only",
+    );
+    expect(text).toContain(
+      `sentry api projects/sentry-mcp-evals/cloudflare-mcp/events/${eventId}/attachments/555/?download=1 > attachment-555`,
+    );
+  });
+
+  it("skips download for a 0-byte legacy attachment when downloadUrlOnly is true", async () => {
+    const eventId = "b1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d5";
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/events/${eventId}/attachments/`,
+        () =>
+          HttpResponse.json([
+            {
+              id: "556",
+              name: "empty.log",
+              type: "event.attachment",
+              size: 0,
+              mimetype: "text/plain",
+              dateCreated: "2026-04-08T21:15:04.000Z",
+              sha1: "da39a3ee5e6b4b0d3255bfef95601890afd80709",
+              headers: {},
+            },
+          ]),
+      ),
+      http.get(
+        `https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/events/${eventId}/attachments/556/`,
+        () => new HttpResponse("", { status: 200 }),
+      ),
+    );
+
+    const result = await getEventAttachment.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        projectSlug: "cloudflare-mcp",
+        eventId,
+        attachmentId: "556",
+        downloadUrlOnly: true,
+        regionUrl: null,
+      },
+      {
+        constraints: { organizationSlug: null, projectSlug: null },
+        accessToken: "access-token",
+        userId: "1",
+      },
+    );
+
+    expect(typeof result).toBe("string");
+    const text = result as string;
+    expect(text).toContain("# Event Attachment — Download Link");
+    expect(text).toContain("downloadUrlOnly: true");
+    expect(text).toContain("requires your Sentry credentials");
+  });
+
+  it("notes downloadUrlOnly when listing large attachments", async () => {
+    const eventId = "c1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d6";
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/events/${eventId}/attachments/`,
+        () =>
+          HttpResponse.json([
+            {
+              id: "557",
+              name: "archive.tar.gz",
+              type: "event.attachment",
+              size: 23_439_996,
+              mimetype: "application/gzip",
+              dateCreated: "2026-04-08T21:15:04.000Z",
+              sha1: "0000000000000000000000000000000000000000",
+              headers: {},
+            },
+          ]),
+      ),
+    );
+
+    const result = await getEventAttachment.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        projectSlug: "cloudflare-mcp",
+        eventId,
+        attachmentId: null,
+        regionUrl: null,
+      },
+      {
+        constraints: { organizationSlug: null, projectSlug: null },
+        accessToken: "access-token",
+        userId: "1",
+      },
+    );
+
+    expect(typeof result).toBe("string");
+    expect(result).toContain("22.4 MB");
+    expect(result).toContain("downloadUrlOnly: true");
   });
 });

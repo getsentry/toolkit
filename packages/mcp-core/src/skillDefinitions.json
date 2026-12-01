@@ -94,7 +94,7 @@
       },
       {
         "name": "get_event_attachment",
-        "description": "List or download the attachments of a Sentry event, such as screenshots, log files, and minidumps uploaded with an error report.",
+        "description": "List or download the attachments of a Sentry event, such as screenshots, log files, and minidumps uploaded with an error report. Pass downloadUrlOnly: true to get a download link without inlining large file bytes over MCP.",
         "requiredScopes": ["event:read"]
       },
       {

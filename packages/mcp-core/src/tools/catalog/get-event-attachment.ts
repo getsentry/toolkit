@@ -3,6 +3,7 @@ import type {
   ImageContent,
   TextContent,
 } from "@modelcontextprotocol/server";
+import { z } from "zod";
 import { DEFAULT_MAX_INLINE_ATTACHMENT_BYTES } from "../../api-client";
 import { bytesToBase64 } from "../../internal/blob-utils";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
@@ -18,15 +19,19 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 
+const LARGE_ATTACHMENT_HINT_BYTES = 5 * 1024 * 1024;
+
 function formatMegabytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 /**
- * Render the response for an attachment too large to inline: a presigned direct
- * link when available, otherwise authenticated-download instructions.
+ * Render the response when attachment bytes are not returned inline — either
+ * because the caller requested `downloadUrlOnly: true` or because the file
+ * exceeds the inline limit: a presigned direct link when available, otherwise
+ * authenticated-download instructions.
  */
-function formatOversizedAttachment(
+function formatAttachmentDownloadReference(
   params: {
     organizationSlug: string;
     projectSlug: string;
@@ -40,6 +45,7 @@ function formatOversizedAttachment(
     contentType: string;
     attachment: { type: string; size: number; dateCreated: string };
   },
+  reason: "oversized" | "requested",
 ): string {
   const sizeBytes = attachment.attachment.size;
   const downloadApiPath = `projects/${params.organizationSlug}/${params.projectSlug}/events/${params.eventId}/attachments/${params.attachmentId}/?download=1`;
@@ -47,7 +53,10 @@ function formatOversizedAttachment(
   // output name so the command examples can't carry shell metacharacters.
   const outputName = `attachment-${params.attachmentId}`;
 
-  let output = "# Event Attachment — Too Large to Return Inline\n\n";
+  let output =
+    reason === "requested"
+      ? "# Event Attachment — Download Link\n\n"
+      : "# Event Attachment — Too Large to Return Inline\n\n";
   output += `**Event ID:** ${params.eventId}\n`;
   output += `**Attachment ID:** ${params.attachmentId}\n`;
   output += `**Filename:** ${attachment.filename}\n`;
@@ -55,9 +64,14 @@ function formatOversizedAttachment(
   output += `**Size:** ${sizeBytes} bytes (${formatMegabytes(sizeBytes)})\n`;
   output += `**MIME Type:** ${attachment.contentType}\n`;
   output += `**Created:** ${attachment.attachment.dateCreated}\n\n`;
-  output += `This attachment (${formatMegabytes(sizeBytes)}) exceeds the ${formatMegabytes(
-    DEFAULT_MAX_INLINE_ATTACHMENT_BYTES,
-  )} inline limit for MCP responses, so its contents were not downloaded.\n\n`;
+  if (reason === "requested") {
+    output +=
+      "Attachment contents were not downloaded inline (`downloadUrlOnly: true`).\n\n";
+  } else {
+    output += `This attachment (${formatMegabytes(sizeBytes)}) exceeds the ${formatMegabytes(
+      DEFAULT_MAX_INLINE_ATTACHMENT_BYTES,
+    )} inline limit for MCP responses, so its contents were not downloaded.\n\n`;
+  }
   output += "## How to download it\n\n";
 
   if (attachment.directDownloadUrl) {
@@ -87,7 +101,7 @@ export default defineTool({
   skills: ["inspect"], // Only available in inspect skill
   requiredScopes: ["event:read"],
   description:
-    "List or download the attachments of a Sentry event, such as screenshots, log files, and minidumps uploaded with an error report.",
+    "List or download the attachments of a Sentry event, such as screenshots, log files, and minidumps uploaded with an error report. Pass downloadUrlOnly: true to get a download link without inlining large file bytes over MCP.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     projectSlug: ParamProjectSlug,
@@ -96,6 +110,12 @@ export default defineTool({
       .default(null)
       .describe(
         "The attachment to download. Omit to list the event's attachments.",
+      ),
+    downloadUrlOnly: z
+      .boolean()
+      .optional()
+      .describe(
+        "When true, return attachment metadata and a download link (presigned URL when available) without downloading or inlining the file bytes. Recommended for large files or binary archives.",
       ),
     regionUrl: ParamRegionUrl.nullable().default(null),
   },
@@ -113,16 +133,18 @@ export default defineTool({
 
     // If attachmentId is provided, download the specific attachment
     if (params.attachmentId) {
+      const downloadUrlOnly = params.downloadUrlOnly === true;
       const attachment = await apiService.getEventAttachment({
         organizationSlug: params.organizationSlug,
         projectSlug: params.projectSlug,
         eventId: params.eventId,
         attachmentId: params.attachmentId,
+        skipDownload: downloadUrlOnly,
       });
 
-      // Too large to inline — return download instructions instead of the bytes.
+      // Skipped download (either requested link-only or too large to inline).
       if (attachment.bytes === null) {
-        return formatOversizedAttachment(
+        return formatAttachmentDownloadReference(
           {
             organizationSlug: params.organizationSlug,
             projectSlug: params.projectSlug,
@@ -130,6 +152,7 @@ export default defineTool({
             attachmentId: params.attachmentId,
           },
           attachment,
+          downloadUrlOnly ? "requested" : "oversized",
         );
       }
 
@@ -229,6 +252,9 @@ export default defineTool({
       output += `**Size:** ${attachment.size} bytes\n`;
       output += `**MIME Type:** ${attachment.mimetype ?? "unknown"}\n`;
       output += `**Created:** ${attachment.dateCreated}\n\n`;
+      if (attachment.size >= LARGE_ATTACHMENT_HINT_BYTES) {
+        output += `Note: this attachment is ${formatMegabytes(attachment.size)}; pass \`downloadUrlOnly: true\` to get a download link instead of inlining it over MCP.\n\n`;
+      }
       output += "To download this attachment with the attachmentId provided:\n";
       output += `${formatToolCallInstruction({
         toolName: "get_event_attachment",
