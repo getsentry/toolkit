@@ -30,7 +30,12 @@ import {
   isPersistedDefaultUrlInEffect,
   markPersistedDefaultUrl,
 } from "../constants.js";
-import { getEnv, withEnv } from "../env.js";
+import {
+  getEnv,
+  getPreservedRcAuthToken,
+  setPreservedRcAuthToken,
+  withEnv,
+} from "../env.js";
 import {
   getBootConfiguredSentryUrl,
   getEnvTokenHost,
@@ -295,20 +300,28 @@ export function getRawEnvToken(): string | undefined {
  * which check the DB first when `SENTRY_FORCE_ENV_TOKEN` is not set.
  */
 function getEnvToken(): { token: string; source: AuthSource } | undefined {
+  const env = getEnv();
   // Preserve presence rules: whitespace is unset, but control-only credentials
   // must remain selected so validation cannot silently fall back to another identity.
-  const authToken = getEnv()["SENTRY_AUTH_TOKEN"]?.trim();
+  const authToken = env["SENTRY_AUTH_TOKEN"]?.trim();
   if (authToken) {
     return {
       token: trimAuthToken(authToken) || authToken,
       source: "env:SENTRY_AUTH_TOKEN",
     };
   }
-  const sentryToken = getEnv()["SENTRY_TOKEN"]?.trim();
+  const sentryToken = env["SENTRY_TOKEN"]?.trim();
   if (sentryToken) {
     return {
       token: trimAuthToken(sentryToken) || sentryToken,
       source: "env:SENTRY_TOKEN",
+    };
+  }
+  const rcToken = getPreservedRcAuthToken(env);
+  if (rcToken) {
+    return {
+      token: trimAuthToken(rcToken) || rcToken,
+      source: "env:SENTRY_AUTH_TOKEN",
     };
   }
   return;
@@ -1210,10 +1223,15 @@ export function withEnvAccount<T>(
   account: EnvAccount,
   fn: () => Promise<T>,
 ): Promise<T> {
-  const env: NodeJS.ProcessEnv = { ...getEnv() };
+  const currentEnv = getEnv();
+  const env: NodeJS.ProcessEnv = { ...currentEnv };
   delete env["SENTRY_HOST"];
   env["SENTRY_URL"] = account.host;
   env["SENTRY_FORCE_ENV_TOKEN"] = "1";
+  const preserved = getPreservedRcAuthToken(currentEnv);
+  if (preserved) {
+    setPreservedRcAuthToken(env, preserved);
+  }
   return withEnv(env, fn);
 }
 

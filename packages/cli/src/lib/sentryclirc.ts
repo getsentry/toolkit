@@ -20,10 +20,17 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { isSaaSTrustOrigin } from "@sentry/toolkit-core/sentry-origin";
+import { trimAuthToken } from "./auth-header.js";
 import { normalizeUrl } from "./constants.js";
 import { hasStoredAccountForHost } from "./db/auth.js";
 import { CONFIG_DIR_ENV_VAR, getConfigDir } from "./db/index.js";
-import { getEnv, invocationState } from "./env.js";
+import {
+  clearPreservedRcAuthToken,
+  getEnv,
+  getPreservedRcAuthToken,
+  invocationState,
+  setPreservedRcAuthToken,
+} from "./env.js";
 import { scopeRcTokenToClaim } from "./env-token-host.js";
 import { HostScopeError } from "./errors.js";
 import { parseIni } from "./ini.js";
@@ -385,12 +392,22 @@ export async function applySentryCliRcEnvShim(cwd: string): Promise<void> {
   if (
     config.token &&
     !env["SENTRY_AUTH_TOKEN"]?.trim() &&
-    !env["SENTRY_TOKEN"]?.trim()
+    !env["SENTRY_TOKEN"]?.trim() &&
+    !getPreservedRcAuthToken(env)
   ) {
     log.debug(
       `Setting SENTRY_AUTH_TOKEN from ${CONFIG_FILENAME} (${config.sources.token})`,
     );
-    env["SENTRY_AUTH_TOKEN"] = config.token;
+    const token = trimAuthToken(config.token) || config.token;
+    if (token.includes("\0")) {
+      // Node silently truncates values assigned to process.env at the first
+      // NUL byte. Preserve the complete value in memory for this env so
+      // validation rejects it instead of transmitting a truncated prefix.
+      setPreservedRcAuthToken(env, token);
+    } else {
+      clearPreservedRcAuthToken(env);
+      env["SENTRY_AUTH_TOKEN"] = token;
+    }
     rcInjectedTokenSource().path = config.sources.token;
     scopeRcTokenToClaim();
   }
@@ -466,4 +483,5 @@ export function clearSentryCliRcCache(): void {
   // Reset global paths — tests change SENTRY_CONFIG_DIR between runs
   globalPaths = null;
   rcInjectedTokenSource().path = undefined;
+  clearPreservedRcAuthToken(getEnv());
 }

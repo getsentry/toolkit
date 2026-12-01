@@ -8,8 +8,17 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { formatAuthHeader } from "../../src/lib/auth-header.js";
+import {
+  getAuthToken,
+  getCredentialContext,
+  getRawEnvToken,
+  resetAuthTokenCache,
+  setAuthToken,
+} from "../../src/lib/db/auth.js";
 import { closeDatabase } from "../../src/lib/db/index.js";
-import { withEnv } from "../../src/lib/env.js";
+import { withEnv, withInvocation } from "../../src/lib/env.js";
+import { MalformedAuthTokenError } from "../../src/lib/errors.js";
 import {
   captureEnvTokenHost,
   resetEnvTokenHostForTesting,
@@ -37,6 +46,7 @@ let savedEnv: Record<string, string | undefined>;
 
 beforeEach(async () => {
   clearSentryCliRcCache();
+  resetAuthTokenCache();
   closeDatabase();
   // Save env vars we'll modify
   savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]));
@@ -389,6 +399,107 @@ describe("applySentryCliRcEnvShim", () => {
     // (they're handled in the resolution chain, not via env shim)
     expect(readEnv("SENTRY_ORG")).toBe(orgBefore);
     expect(readEnv("SENTRY_PROJECT")).toBe(projBefore);
+  });
+
+  test("preserves embedded NUL rc tokens before process.env can truncate them (issue #1380)", async () => {
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
+    writeRcFile(
+      testDir,
+      "[auth]\ntoken = synthetic-prefix\u0000synthetic-tail\n",
+    );
+
+    // Boot-time shim must not throw (keeps help/login/logout recovery working).
+    await expect(applySentryCliRcEnvShim(testDir)).resolves.toBeUndefined();
+
+    // Must never write a NUL-truncated prefix into process.env.
+    expect(readEnv("SENTRY_AUTH_TOKEN")).toBeUndefined();
+    expect(getRcInjectedTokenSource()).toBe(join(testDir, CONFIG_FILENAME));
+
+    // Auth selection sees the complete value and rejects it on bearer validation.
+    expect(getRawEnvToken()).toBe("synthetic-prefix\u0000synthetic-tail");
+    expect(getAuthToken()).toBe("synthetic-prefix\u0000synthetic-tail");
+    expect(getCredentialContext()?.token).toBe(
+      "synthetic-prefix\u0000synthetic-tail",
+    );
+    expect(() => formatAuthHeader(getAuthToken() ?? "")).toThrow(
+      MalformedAuthTokenError,
+    );
+  });
+
+  test("preserves NUL-only rc token without silently dropping it", async () => {
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
+    writeRcFile(testDir, "[auth]\ntoken = \u0000\n");
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(readEnv("SENTRY_AUTH_TOKEN")).toBeUndefined();
+    expect(getRawEnvToken()).toBe("\u0000");
+    expect(getAuthToken()).toBe("\u0000");
+    expect(() => formatAuthHeader(getAuthToken() ?? "")).toThrow(
+      MalformedAuthTokenError,
+    );
+  });
+
+  test("strips surrounding NUL edge padding using shared token normalization", async () => {
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
+    writeRcFile(testDir, "[auth]\ntoken = \u0000valid-rc-token\u0000\n");
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(readEnv("SENTRY_AUTH_TOKEN")).toBe("valid-rc-token");
+    expect(getAuthToken()).toBe("valid-rc-token");
+    expect(formatAuthHeader(getAuthToken() ?? "")).toBe(
+      "Bearer valid-rc-token",
+    );
+  });
+
+  test("allows stored OAuth to shadow an invalid NUL rc token", async () => {
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
+    setAuthToken("stored-oauth-token");
+    writeRcFile(
+      testDir,
+      "[auth]\ntoken = synthetic-prefix\u0000synthetic-tail\n",
+    );
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(getRcInjectedTokenSource()).toBe(join(testDir, CONFIG_FILENAME));
+    expect(getAuthToken()).toBe("stored-oauth-token");
+    expect(getCredentialContext()?.token).toBe("stored-oauth-token");
+  });
+
+  test("keeps explicit env precedence over a NUL rc token", async () => {
+    process.env["SENTRY_AUTH_TOKEN"] = "explicit-env-token";
+    delete process.env["SENTRY_TOKEN"];
+    writeRcFile(
+      testDir,
+      "[auth]\ntoken = synthetic-prefix\u0000synthetic-tail\n",
+    );
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(getRcInjectedTokenSource()).toBeUndefined();
+    expect(getAuthToken()).toBe("explicit-env-token");
+  });
+
+  test("maintains CLI/process.env and SDK/in-memory env parity for embedded NUL rc tokens", async () => {
+    writeRcFile(
+      testDir,
+      "[auth]\ntoken = synthetic-prefix\u0000synthetic-tail\n",
+    );
+
+    const sdkEnv: NodeJS.ProcessEnv = {
+      SENTRY_CONFIG_DIR: process.env["SENTRY_CONFIG_DIR"],
+    };
+    await withInvocation(sdkEnv, async () => {
+      await applySentryCliRcEnvShim(testDir);
+      expect(sdkEnv["SENTRY_AUTH_TOKEN"]).toBeUndefined();
+      expect(getRawEnvToken()).toBe("synthetic-prefix\u0000synthetic-tail");
+      expect(getAuthToken()).toBe("synthetic-prefix\u0000synthetic-tail");
+      expect(() => formatAuthHeader(getAuthToken() ?? "")).toThrow(
+        MalformedAuthTokenError,
+      );
+    });
   });
 });
 

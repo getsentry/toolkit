@@ -56,6 +56,32 @@ export function withInvocation<T>(
   return withEnv(env, () => invocationStores.run(new Map(), callback));
 }
 
+const preservedRcAuthTokens = new WeakMap<NodeJS.ProcessEnv, string>();
+
+/**
+ * Store a `.sentryclirc` auth token in memory for `env` when it cannot be
+ * represented safely in `process.env` (for example, an embedded NUL byte
+ * that Node would otherwise truncate before credential validation).
+ */
+export function setPreservedRcAuthToken(
+  env: NodeJS.ProcessEnv,
+  token: string,
+): void {
+  preservedRcAuthTokens.set(env, token);
+}
+
+/** Read the preserved `.sentryclirc` auth token for `env`, if any. */
+export function getPreservedRcAuthToken(
+  env: NodeJS.ProcessEnv,
+): string | undefined {
+  return preservedRcAuthTokens.get(env);
+}
+
+/** Clear any preserved `.sentryclirc` auth token for `env`. */
+export function clearPreservedRcAuthToken(env: NodeJS.ProcessEnv): void {
+  preservedRcAuthTokens.delete(env);
+}
+
 /**
  * Declare one piece of per-invocation state. The returned getter builds the
  * value with `init` the first time an invocation reads it, then returns the
