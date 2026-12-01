@@ -125,7 +125,10 @@ const SEER_START_DENIAL_MESSAGES: Record<
 };
 
 /** The same, for a run that stopped partway. */
-const SEER_CONTINUE_DENIAL_MESSAGES: typeof SEER_START_DENIAL_MESSAGES = {
+const SEER_CONTINUE_DENIAL_MESSAGES: Record<
+  NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
+  string
+> = {
   daily_cap_exceeded: SEER_DAILY_CAP_MESSAGE,
   not_enough_credits: SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE,
 };
