@@ -1,5 +1,5 @@
 /**
- * Run a shell command for a wizard step, such as `pod install`.
+ * Run a shell command for a wizard step, such as the Android Gradle build.
  *
  * Ported from sentry-wizard's `utils/bash.ts` without its `sentry-cli`
  * install and version checks: the wizard runs through `sentry`, so there is

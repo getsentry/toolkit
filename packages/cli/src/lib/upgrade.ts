@@ -6,7 +6,6 @@
  * binary.ts and are shared with the setup --install flow.
  */
 
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -35,6 +34,7 @@ import {
   getGitHubHeaders,
   getGitHubLatestReleaseUrl,
   getGitHubReleaseByTagUrl,
+  getNpmPackageName,
   getPlatformBinaryName,
   type InstallationMethod,
   isHomebrewInstall,
@@ -70,6 +70,7 @@ import { logger } from "./logger.js";
 import { clearPatchCache } from "./patch-cache.js";
 import { makeByteProgress, type SetMessage } from "./progress.js";
 import { rethrow } from "./rethrow.js";
+import { spawnUserCommand } from "./windows-spawn.js";
 
 /** Scoped logger for upgrade operations */
 const log = logger.withTag("upgrade");
@@ -97,8 +98,10 @@ export type OfflineMode = false | "explicit" | "network-fallback";
 /** The git tag used for the rolling nightly GitHub release (stable fallback only). */
 export const NIGHTLY_TAG = "nightly";
 
-/** npm registry base URL */
-const NPM_REGISTRY_URL = "https://registry.npmjs.org/sentry";
+/** npm registry URL of the package the CLI runs from. */
+function getNpmRegistryUrl(): string {
+  return `https://registry.npmjs.org/${getNpmPackageName()}`;
+}
 
 /**
  * Sentry's release registry, which Craft updates on every stable release.
@@ -294,11 +297,11 @@ export function startCleanupOldBinary(): void {
 // Detection
 
 /**
- * Run a shell command and capture stdout.
+ * Run a command and capture stdout.
  *
- * On Windows, package managers (npm, pnpm, yarn) are `.cmd` batch files.
- * `spawn()` without `shell: true` cannot execute `.cmd` files (ENOENT),
- * so we route through cmd.exe on Windows.
+ * On Windows, package managers (npm, pnpm, yarn) are `.cmd` batch files;
+ * {@link spawnUserCommand} runs those through `cmd.exe` with each argument
+ * quoted.
  *
  * @param command - Command to execute
  * @param args - Command arguments
@@ -309,19 +312,20 @@ function runCommand(
   args: string[],
 ): Promise<{ stdout: string; exitCode: number }> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, {
+    const proc = spawnUserCommand(command, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
       stdio: ["ignore", "pipe", "pipe"],
-      shell: process.platform === "win32",
     });
 
     let stdout = "";
 
-    proc.stdout.on("data", (data: Buffer) => {
+    proc.stdout?.on("data", (data: Buffer) => {
       stdout += data.toString();
     });
 
     // Drain stderr to prevent blocking (content is intentionally discarded)
-    proc.stderr.resume();
+    proc.stderr?.resume();
 
     proc.on("close", (code) => {
       resolve({ stdout: stdout.trim(), exitCode: code ?? 1 });
@@ -613,7 +617,7 @@ export async function fetchLatestStableWithSource(
  */
 export async function fetchLatestFromNpm(): Promise<string> {
   const response = await fetchWithUpgradeError(
-    `${NPM_REGISTRY_URL}/latest`,
+    `${getNpmRegistryUrl()}/latest`,
     { headers: { Accept: "application/json" } },
     "npm registry",
   );
@@ -850,7 +854,7 @@ export async function versionExists(
   validateStableVersion(version, "Requested package version");
 
   const response = await fetchWithUpgradeError(
-    `${NPM_REGISTRY_URL}/${version}`,
+    `${getNpmRegistryUrl()}/${version}`,
     { method: "HEAD" },
     "npm registry",
   );
@@ -1350,10 +1354,15 @@ async function downloadFullBinary(
  */
 function executeUpgradeHomebrew(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn("brew", ["upgrade", "getsentry/tools/sentry"], {
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
+    const proc = spawnUserCommand(
+      "brew",
+      ["upgrade", "getsentry/tools/sentry"],
+      {
+        env: process.env,
+        resolveCwd: process.cwd(),
+        stdio: "inherit",
+      },
+    );
 
     proc.on("close", (code) => {
       if (code === 0) {
@@ -1377,7 +1386,8 @@ function executeUpgradeHomebrew(): Promise<void> {
 }
 
 /**
- * Execute upgrade via package manager global install.
+ * Execute upgrade via package manager global install of the package the CLI
+ * runs from (`sentry` or `@sentry/cli`).
  *
  * @param pm - Package manager to use
  * @param version - Target version to install
@@ -1388,16 +1398,16 @@ function executeUpgradePackageManager(
   version: string,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    const spec = `${getNpmPackageName()}@${version}`;
     const args =
-      pm === "yarn"
-        ? ["global", "add", `sentry@${version}`]
-        : ["install", "-g", `sentry@${version}`];
+      pm === "yarn" ? ["global", "add", spec] : ["install", "-g", spec];
 
-    // npm/pnpm/yarn are .cmd batch files on Windows; spawn() without
-    // shell: true cannot execute .cmd files (ENOENT).
-    const proc = spawn(pm, args, {
+    // npm/pnpm/yarn are .cmd batch files on Windows; spawnUserCommand runs
+    // them through cmd.exe with each argument quoted.
+    const proc = spawnUserCommand(pm, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
       stdio: "inherit",
-      shell: process.platform === "win32",
     });
 
     proc.on("close", (code) => {

@@ -47,7 +47,8 @@ import {
   recordToolFailure,
 } from "./internal/error-handling";
 import type { Skill } from "./skills";
-import { type LogIssueOptions, logIssue } from "./telem/logging";
+import { type LogIssueOptions, logIssue, logWarn } from "./telem/logging";
+import { isClientTransportRejection } from "./telem/sentry";
 import {
   executeToolHandler,
   getAvailableTools,
@@ -336,6 +337,17 @@ export function buildServer({
         },
       },
     };
+
+    // Malformed client requests (e.g. a missing `Accept: text/event-stream`)
+    // are already answered with a 4xx by the transport. They are client
+    // mistakes, so log them without creating a Sentry issue.
+    if (isClientTransportRejection(error)) {
+      logWarn(error, {
+        loggerScope: ["server", "transport"],
+        extra: { phase: "server.onerror" },
+      });
+      return;
+    }
 
     logIssue(error, transportLogOptions);
   };

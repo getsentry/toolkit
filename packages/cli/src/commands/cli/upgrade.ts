@@ -23,6 +23,7 @@ import { sentry } from "../../lib/app-identity.js";
 import {
   compareVersions,
   determineInstallDir,
+  getPackageManagerUninstallCommand,
   isDowngrade,
   isNightlyVersion,
   LEGACY_INSTALL_SUBDIR,
@@ -79,6 +80,10 @@ import {
   versionExists,
 } from "../../lib/upgrade.js";
 import { whichSync } from "../../lib/which.js";
+import {
+  resolveSpawnTarget,
+  type SpawnTarget,
+} from "../../lib/windows-spawn.js";
 
 const log = logger.withTag("cli.upgrade");
 
@@ -655,14 +660,15 @@ export function isEnoentSpawnError(error: unknown): boolean {
  */
 async function spawnWithRetry(
   binaryPath: string,
-  args: string[],
+  target: SpawnTarget,
   env: NodeJS.ProcessEnv | undefined,
 ): Promise<number> {
   for (let attempt = 1; attempt <= SPAWN_MAX_ATTEMPTS; attempt++) {
     try {
-      const proc = spawn(binaryPath, args, {
+      const proc = spawn(target.command, target.args, {
         stdio: "inherit",
         env,
+        windowsVerbatimArguments: target.windowsVerbatimArguments,
       });
       return await new Promise<number>((resolve, reject) => {
         proc.on("close", (code, signal) => {
@@ -781,10 +787,20 @@ async function runSetupOnNewBinary(opts: SetupOptions): Promise<void> {
     ? { ...process.env, SENTRY_INSTALL_DIR: installDir }
     : undefined;
 
+  // A package manager's CLI on PATH is a `.cmd` shim on Windows, which
+  // `spawn()` cannot run directly. The curl download is a real executable
+  // (`sentry.exe.download`), so it is spawned as is.
+  const target = install
+    ? { command: binaryPath, args }
+    : resolveSpawnTarget(binaryPath, args, {
+        cwd: process.cwd(),
+        env: env ?? process.env,
+      });
+
   await prepareDatabaseForNewBinary(database, install);
   let exitCode: number | undefined;
   try {
-    exitCode = await spawnWithRetry(binaryPath, args, env);
+    exitCode = await spawnWithRetry(binaryPath, target, env);
   } finally {
     // With --install the new binary installs itself during setup, so a
     // failed setup leaves this version installed. Package managers install
@@ -1035,18 +1051,11 @@ async function migrateToStandaloneForNightly(opts: {
   // Build warnings about the potentially shadowing old installation.
   // Note: install info is already recorded by the child `setup --install`
   // process, so no redundant setInstallInfo call is needed here.
-  const uninstallHints: Record<string, string> = {
-    npm: "npm uninstall -g sentry",
-    pnpm: "pnpm remove -g sentry",
-    bun: "bun remove -g sentry",
-    yarn: "yarn global remove sentry",
-    brew: "brew uninstall getsentry/tools/sentry",
-  };
   const warnings: string[] = [];
   warnings.push(
     `Your ${method}-installed sentry may still appear earlier in PATH.`,
   );
-  const hint = uninstallHints[method];
+  const hint = getPackageManagerUninstallCommand(method);
   if (hint) {
     warnings.push(`Consider removing it: ${hint}`);
   }

@@ -17,10 +17,22 @@ takes an optional `<org>/<project>` first, then an optional integration:
   like an integration, write `my-org/nextjs`.
 - `-f`/`--force` changes a project with uncommitted changes without asking,
   and installs the SDK even when the package manager's checks fail.
+- `--tracing`, `--replay`, `--logs`, `--profiling`, `--example-page`, and
+  the other flags `--help` lists answer yes to their question instead of
+  asking it, in every wizard that asks it, and their `--no-` forms, such as
+  `--no-replay`, answer no. The wizard still asks the questions no flag
+  answers.
 - For `appleSnapshots`, `--app-target` and `--hosted-test-target` name the
   Xcode app target and hosted XCTest target to use instead of picking them.
   Without a terminal, the wizard uses the only target or stops with the list,
   so pass these when the project has several.
+
+Without a terminal, the wizard skips the questions that its arguments and
+flags answer, such as `<org>/<project>`, the integration, or `--app-target`.
+When it reaches a question that nothing answered and its input has ended
+(`/dev/null` or a closed pipe, as in CI or a coding agent's shell), it stops
+there with exit code 1 instead of finishing as if it had succeeded. Changes
+it made before that question stay.
 
 It logs in with your `sentry auth login` account, or starts a login when you
 have none, on the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or

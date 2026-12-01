@@ -19,7 +19,7 @@ import { logger } from "../logger.js";
 import { storedCredentialIdentity } from "./identity-hash.js";
 import type { Database } from "./sqlite.js";
 
-export const CURRENT_SCHEMA_VERSION = 21;
+export const CURRENT_SCHEMA_VERSION = 22;
 
 /** Environment variable to disable auto-repair */
 const NO_AUTO_REPAIR_ENV = "SENTRY_CLI_NO_AUTO_REPAIR";
@@ -89,6 +89,11 @@ export const TABLE_SCHEMAS: Record<string, TableSchema> = {
       name: { type: "TEXT" },
       token: { type: "TEXT" },
       refresh_token: { type: "TEXT" },
+      // OAuth client ID that issued this credential's refresh token. Used on
+      // refresh so Sentry looks up the refresh token under the issuing OAuth
+      // application even if SENTRY_CLIENT_ID changes later. NULL for API tokens
+      // and rows stored before v22 (refresh falls back to getClientId()).
+      client_id: { type: "TEXT", addedInVersion: 22 },
       expires_at: { type: "INTEGER" },
       issued_at: { type: "INTEGER" },
       is_active: { type: "INTEGER", notNull: true, default: "0" },
@@ -1194,6 +1199,12 @@ export function runMigrations(db: Database): void {
   // that failed to send, retried by the next run.
   if (currentVersion < 21) {
     db.exec(EXPECTED_TABLES["telemetry_envelope_queue"] as string);
+  }
+
+  // Migration 21 -> 22: Persist the issuing OAuth client ID per account so
+  // token refresh uses the same OAuth application that issued the credential.
+  if (currentVersion < 22) {
+    addColumnIfMissing(db, "accounts", "client_id", "TEXT");
   }
 
   if (currentVersion < CURRENT_SCHEMA_VERSION) {

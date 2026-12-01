@@ -12,7 +12,7 @@ import path from "node:path";
 import recast from "recast";
 
 import { Sentry } from "../../telemetry.js";
-import { findFile } from "../../../dsn/fs-utils.js";
+import { findFile } from "../../../fs-utils.js";
 import { hasSentryContent } from "../../utils/ast-utils.js";
 import {
   abortIfCancelled,
@@ -60,7 +60,10 @@ module.exports = {
 
 export const configureWebPackPlugin: SourceMapUploadToolConfigurationFunction =
   async (options) => {
-    const importPath = await ensureBundlerPlugin("webpack");
+    const importPath = await ensureBundlerPlugin(
+      "webpack",
+      options.forceInstall,
+    );
 
     const webpackConfigPath =
       (await findFile(path.resolve(process.cwd(), "webpack.config"))) ??
