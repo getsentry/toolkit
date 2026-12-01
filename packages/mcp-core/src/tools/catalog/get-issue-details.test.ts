@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   autofixStateFixture,
   createCspEvent,
@@ -17,6 +19,7 @@ import {
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
+import { buildServer } from "../../server.js";
 import type { Skill } from "../../skills";
 import * as logging from "../../telem/logging";
 import { getStructuredContent } from "../../test-utils/structured-content";
@@ -1305,6 +1308,89 @@ describe("get_issue_details", () => {
         - organizationSlug: 'test-org'
         - issueId: 'NONEXISTENT-ISSUE-123']
     `);
+  });
+
+  describe.each([
+    { name: "get_issue_details", urlParam: "issueUrl" },
+    { name: "get_sentry_resource", urlParam: "url" },
+  ])("$name latest-event 404s", ({ name, urlParam }) => {
+    async function callWithLatestEvent404(detail: string) {
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
+          () => HttpResponse.json({ detail }, { status: 404 }),
+          { once: true },
+        ),
+      );
+
+      const server = buildServer({
+        context: {
+          ...baseContext,
+          grantedSkills: new Set<Skill>(["inspect", "triage"]),
+        },
+      });
+      const client = new Client({ name: "issue-details-test", version: "1" });
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      try {
+        return await client.callTool({
+          name,
+          arguments: {
+            [urlParam]:
+              "https://sentry-mcp-evals.sentry.io/issues/CLOUDFLARE-MCP-41/",
+          },
+        });
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    }
+
+    it("reports when no matching event is available", async () => {
+      const result = await callWithLatestEvent404(
+        "No matching event found. Try changing the environments, date range, or query.",
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+      expect(result.content).toMatchInlineSnapshot(`
+        [
+          {
+            "text": "**No Event Available**
+
+        Issue \`CLOUDFLARE-MCP-41\` is \`unresolved\` and was last seen \`2025-04-12T11:34:11Z\`, but Sentry returned no latest event for it, so its details can't be shown. Its events may have aged out of retention.
+
+        Retrying won't change this.",
+            "type": "text",
+          },
+        ]
+      `);
+    });
+
+    it("preserves a generic 404", async () => {
+      const result = await callWithLatestEvent404(
+        "The requested resource does not exist",
+      );
+
+      expect(result.isError).toBe(true);
+      expect(result.structuredContent).toBeUndefined();
+      expect(result.content).toMatchInlineSnapshot(`
+        [
+          {
+            "text": "**Input Error**
+
+        There was an HTTP 404 error with your request to the Sentry API.
+
+        API error (404): The requested resource does not exist. Please verify that the organization, project, or resource ID is correct and that you have access to it.
+
+        You may be able to resolve the issue by addressing the concern and trying again.",
+            "type": "text",
+          },
+        ]
+      `);
+    });
   });
 
   // These tests verify that Seer analysis is properly formatted when available
