@@ -7,11 +7,23 @@
  */
 
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import {
+  link,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { parseSections } from "../../../src/lib/wasm/binary.js";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as replaceFileModule from "../../../src/lib/replace-file.js";
+import {
+  decodeExternalDebugInfo,
+  parseSections,
+} from "../../../src/lib/wasm/binary.js";
 import { formatBuildId, uuidToBytes } from "../../../src/lib/wasm/build-id.js";
 import {
   companionPath,
@@ -832,5 +844,204 @@ describe("prepareWasmFile: pointers outside the scanned paths", () => {
     const prepared = await prepareWasmFile(path, { outDir, roots: [scanned] });
 
     expect(uploadPath(prepared)).toBe(companion);
+  });
+});
+
+/** Every `external_debug_info` pointer a module carries, in order. */
+function pointersIn(bytes: Uint8Array): string[] {
+  return parseSections(bytes)
+    .filter((entry) => entry.name === "external_debug_info" && entry.contents)
+    .map(
+      (entry) => decodeExternalDebugInfo(entry.contents as Uint8Array) ?? "",
+    );
+}
+
+describe("prepareWasmFile: failed writes", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  test("a module that can't be replaced keeps its DWARF and leaves no companion", async () => {
+    const original = dwarfModule();
+    const path = await writeModule("app.wasm", original);
+    vi.spyOn(replaceFileModule, "replaceFile").mockRejectedValueOnce(
+      new Error("disk full"),
+    );
+
+    const result = await prepareWasmFile(path);
+
+    expect(result.action).toBe("skipped");
+    expect(result.warning).toContain("disk full");
+    expect(new Uint8Array(await readFile(path))).toEqual(original);
+    expect(await companionsIn()).toEqual([]);
+  });
+
+  test("a repair interrupted after the companion leaves a pair the next run finishes", async () => {
+    const module = await writeModule(
+      "app.wasm",
+      wasmModule([code(), externalDebugInfoSection("app.dbg.wasm")]),
+    );
+    const companion = await writeModule(
+      "app.dbg.wasm",
+      wasmModule([code(), dwarf()]),
+    );
+    const realReplace = replaceFileModule.replaceFile;
+    vi.spyOn(replaceFileModule, "replaceFile").mockImplementation(
+      async (target, data) => {
+        if (target === module) {
+          throw new Error("disk full");
+        }
+        await realReplace(target, data);
+      },
+    );
+
+    expect((await prepareWasmFile(module)).action).toBe("skipped");
+    vi.restoreAllMocks();
+    const stamped = inspectWasm(await readFile(companion));
+    expect(stamped.quality).toBe("dwarf");
+
+    const rerun = await prepareWasmFile(module);
+
+    expect(rerun.action).toBe("already-prepared");
+    expect(rerun.buildId).toBe(formatBuildId(stamped.buildId as Uint8Array));
+  });
+
+  test("a module isn't written through a hard link", async () => {
+    const elsewhere = await mkdtemp(join(tmpdir(), "wasm-linked-"));
+    const original = join(elsewhere, "app.wasm");
+    await writeFile(original, dwarfModule());
+    const path = join(dir, "app.wasm");
+    await link(original, path);
+
+    expect((await prepareWasmFile(path)).action).toBe("split");
+    expect(new Uint8Array(await readFile(original))).toEqual(dwarfModule());
+  });
+});
+
+describe("prepareWasmFile: repair pairing checks", () => {
+  test("refuses a companion whose code differs from the module", async () => {
+    const module = await writeModule(
+      "app.wasm",
+      wasmModule([code(), externalDebugInfoSection("other.wasm")]),
+    );
+    const other = wasmModule([
+      section(CODE_SECTION_ID, fromHex("01")),
+      dwarf(),
+    ]);
+    const companion = await writeModule("other.wasm", other);
+
+    const result = await prepareWasmFile(module);
+
+    expect(result.action).toBe("skipped");
+    expect(result.warning).toContain("does not match");
+    expect(new Uint8Array(await readFile(companion))).toEqual(other);
+    expect(inspectWasm(await readFile(module)).buildId).toBeNull();
+  });
+
+  test("refuses a companion two scanned modules point at", async () => {
+    const pointer = externalDebugInfoSection("shared.dbg.wasm");
+    const first = await writeModule("a.wasm", wasmModule([code(), pointer]));
+    const second = await writeModule("b.wasm", wasmModule([code(), pointer]));
+    const companionBytes = wasmModule([code(), dwarf()]);
+    const companion = await writeModule("shared.dbg.wasm", companionBytes);
+
+    const { shared } = await findCustomCompanions([first, second, companion]);
+    const results = [
+      await prepareWasmFile(first, { sharedCompanions: shared }),
+      await prepareWasmFile(second, { sharedCompanions: shared }),
+    ];
+
+    expect(shared).toEqual(new Set([companion]));
+    expect(results.map((result) => result.action)).toEqual([
+      "skipped",
+      "skipped",
+    ]);
+    expect(new Uint8Array(await readFile(companion))).toEqual(companionBytes);
+  });
+});
+
+describe("external_debug_info: modules carrying two pointers", () => {
+  test("the scan and the prepare step follow the same one", async () => {
+    const module = await writeModule(
+      "app.wasm",
+      wasmModule([
+        code(),
+        externalDebugInfoSection("first.wasm"),
+        externalDebugInfoSection("second.wasm"),
+      ]),
+    );
+    const followed = inspectWasm(await readFile(module)).externalDebugInfo;
+
+    expect(await findReferencedCompanions([module])).toEqual(
+      new Set([join(dir, followed as string)]),
+    );
+  });
+});
+
+describe("prepareWasmFile: re-runs with --out-dir", () => {
+  test("finds the companion with the same --out-dir, and not without it", async () => {
+    const scanned = join(dir, "dist");
+    const outDir = join(dir, "symbols");
+    await mkdir(scanned);
+    const path = join(scanned, "app.wasm");
+    await writeFile(path, dwarfModule());
+
+    const first = await prepareWasmFile(path, { outDir, roots: [scanned] });
+    const same = await prepareWasmFile(path, { outDir, roots: [scanned] });
+    const without = await prepareWasmFile(path, { roots: [scanned] });
+
+    expect(first.action).toBe("split");
+    expect(same).toMatchObject({
+      action: "already-prepared",
+      companion: first.companion,
+    });
+    expect(without.action).toBe("skipped");
+    expect(uploadPath(without)).toBeNull();
+  });
+});
+
+describe("prepareWasmFile: split output", () => {
+  test("replaces a pointer a DWARF module already carried", async () => {
+    const path = await writeModule(
+      "app.wasm",
+      wasmModule([code(), dwarf(), externalDebugInfoSection("stale.wasm")]),
+    );
+
+    const result = await prepareWasmFile(path);
+
+    expect(pointersIn(await readFile(path))).toEqual([
+      basename(result.companion as string),
+    ]);
+    expect(pointersIn(await readFile(result.companion as string))).toEqual([]);
+  });
+
+  test("stripNames drops the name section from the module only", async () => {
+    const path = await writeModule(
+      "app.wasm",
+      wasmModule([code(), dwarf(), customSection("name", fromHex("00"))]),
+    );
+
+    const result = await prepareWasmFile(path, { stripNames: true });
+
+    expect(hasSection(await readFile(path), "name")).toBe(false);
+    expect(hasSection(await readFile(result.companion as string), "name")).toBe(
+      true,
+    );
+  });
+});
+
+describe("findCustomCompanions: file name case", () => {
+  test("pairs an upper-case companion with its upper-case module", async () => {
+    const result = split(dwarfModule(), "https://example.com/APP.DEBUG.WASM");
+    const module = await writeModule("APP.WASM", result.module);
+    const companion = await writeModule(
+      "APP.DEBUG.WASM",
+      result.companion as Uint8Array,
+    );
+
+    const found = await findCustomCompanions([module, companion]);
+
+    expect(found.companions).toEqual(new Set([companion]));
+    expect(found.ambiguous).toEqual(new Set());
   });
 });

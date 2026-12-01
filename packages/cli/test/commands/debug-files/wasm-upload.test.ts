@@ -9,7 +9,14 @@
  * emits no stray tag markup.
  */
 
-import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import chalk from "chalk";
@@ -384,6 +391,53 @@ describe("--ignore", () => {
 
     expect(new Uint8Array(await readFile(ignored))).toEqual(before);
     expect(await readdir(join(root, "vendor"))).toEqual(["lib.wasm"]);
+    const companions = (await readdir(root)).filter((name) =>
+      name.endsWith(".debug.wasm"),
+    );
+    expect(companions).toHaveLength(1);
+  });
+});
+
+describe("directory scans", () => {
+  test("skip node_modules and VCS dirs, and don't follow symlinks", async () => {
+    const dwarfModule = () =>
+      wasmModule([
+        section(CODE_SECTION_ID, fromHex("00")),
+        customSection(".debug_info", fromHex("0102")),
+      ]);
+    const root = await mkdtemp(join(tmpdir(), "wasm-upload-scan-"));
+    const elsewhere = await mkdtemp(join(tmpdir(), "wasm-upload-outside-"));
+    const untouched = [
+      join(root, "node_modules", "dep", "dep.wasm"),
+      join(root, ".git", "objects.wasm"),
+      join(elsewhere, "linked.wasm"),
+    ];
+    for (const path of untouched) {
+      await mkdir(join(path, ".."), { recursive: true });
+      await writeFile(path, dwarfModule());
+    }
+    await symlink(join(elsewhere, "linked.wasm"), join(root, "linked.wasm"));
+    await symlink(elsewhere, join(root, "linked-dir"));
+    await writeFile(join(root, "app.wasm"), dwarfModule());
+
+    const func = (await wasmUploadCommand.loader()) as unknown as (
+      this: unknown,
+      flags: Record<string, unknown>,
+      ...rest: string[]
+    ) => Promise<unknown>;
+    const context = {
+      stdout: { write: vi.fn(() => true) },
+      stderr: { write: vi.fn(() => true) },
+      cwd: root,
+      env: {} as NodeJS.ProcessEnv,
+      process: { ...process, exitCode: undefined } as typeof process,
+    };
+    await func.call(context, { "no-upload": true }, root);
+
+    for (const path of untouched) {
+      expect(new Uint8Array(await readFile(path))).toEqual(dwarfModule());
+    }
+    expect(await readdir(elsewhere)).toEqual(["linked.wasm"]);
     const companions = (await readdir(root)).filter((name) =>
       name.endsWith(".debug.wasm"),
     );

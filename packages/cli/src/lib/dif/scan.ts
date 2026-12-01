@@ -319,6 +319,10 @@ type ScanFilesOptions = {
    * file arguments are kept regardless, so callers can reject them by name.
    */
   extensions?: ReadonlySet<string> | undefined;
+  /** Directory basenames to skip anywhere below a root. Defaults to none. */
+  skipDirs?: readonly string[] | undefined;
+  /** Follow symlinks found while walking. Defaults to true. */
+  followSymlinks?: boolean | undefined;
 };
 
 /**
@@ -351,7 +355,7 @@ export async function scanFiles(
     if (info.isFile()) {
       add(path, basename(path));
     } else if (info.isDirectory()) {
-      for await (const entry of walkDebugFileDir(path, options.extensions)) {
+      for await (const entry of walkDebugFileDir(path, options)) {
         add(entry.absolutePath, entry.relativePath);
       }
     } else {
@@ -410,20 +414,20 @@ async function statExplicitPath(
  * Symlinks are followed; the walker detects cycles via a visited inode set.
  *
  * @param dir - Absolute or relative directory path to walk.
- * @param extensions - Only yield files with these extensions, when set.
+ * @param options - Extension filter, skipped directories, and symlink policy.
  * @returns An async iterable of every file found beneath `dir`.
  */
 function walkDebugFileDir(
   dir: string,
-  extensions?: ReadonlySet<string>,
+  options: ScanFilesOptions = {},
 ): AsyncIterable<WalkEntry> {
   return walkFiles({
     cwd: resolve(dir),
-    extensions,
+    extensions: options.extensions,
     respectGitignore: false,
-    alwaysSkipDirs: [],
+    alwaysSkipDirs: options.skipDirs ?? [],
     maxFileSize: Number.POSITIVE_INFINITY,
-    followSymlinks: true,
+    followSymlinks: options.followSymlinks ?? true,
     classifyBinary: false,
   });
 }
