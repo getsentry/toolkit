@@ -31,6 +31,7 @@ import {
   TraceMetaSchema,
   TransactionProfileSampleSchema,
   TransactionProfileSchema,
+  UptimeMonitorListSchema,
 } from "./schema";
 
 describe("IssueActivitySchema", () => {
@@ -1244,5 +1245,25 @@ describe("EventAttachmentListSchema", () => {
     ]);
     expect(attachment?.mimetype).toBe("image/png");
     expect(attachment?.headers).toEqual({ "Content-Type": null });
+  });
+});
+
+describe("UptimeMonitorListSchema", () => {
+  it("drops null entries returned by the API", () => {
+    const monitors = UptimeMonitorListSchema.parse([
+      null,
+      {
+        id: "123",
+        projectSlug: "backend",
+        environment: "production",
+        name: "Homepage",
+        status: "active",
+        url: "https://example.com",
+        intervalSeconds: 60,
+        timeoutMs: 5000,
+      },
+    ]);
+    expect(monitors).toHaveLength(1);
+    expect(monitors[0]?.name).toBe("Homepage");
   });
 });

@@ -708,7 +708,17 @@ export const UptimeMonitorSchema = z
   })
   .passthrough();
 
-export const UptimeMonitorListSchema = z.array(UptimeMonitorSchema);
+// The list endpoint can serialize detectors it cannot resolve (e.g. a missing
+// uptime subscription) as `null`. Drop those entries instead of failing the
+// whole list.
+export const UptimeMonitorListSchema = z
+  .array(UptimeMonitorSchema.nullable())
+  .transform((monitors) =>
+    monitors.filter(
+      (monitor): monitor is z.infer<typeof UptimeMonitorSchema> =>
+        monitor !== null,
+    ),
+  );
 
 export const UptimeCheckSchema = z
   .object({
