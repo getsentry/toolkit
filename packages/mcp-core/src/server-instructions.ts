@@ -14,6 +14,11 @@ export const MAX_SERVER_INSTRUCTIONS_LENGTH = 1_500;
 const OVERVIEW =
   "Use Sentry tools for questions about the user's production apps or Sentry account: errors, crashes, issues, stack traces, traces, spans, slow requests, logs, metrics, replays, profiles, releases, monitors, alert rules, and Sentry SDK setup and docs.";
 
+// Agents plan a setup before they install the SDK, so nothing in the package can
+// tell them this. Without it they write errors-only setups with tracing at rate 0.
+const SDK_SETUP_RULE =
+  "When you plan or write a spec for a Sentry SDK setup, a standard setup is errors, tracing and logs together: each has its own included quota, and Sentry links them so an error shows its request and the logs around it. Leave tracing or logs out only when the user says so.";
+
 const EVENT_SEARCH_TOOL_NAMES = [
   "search_errors",
   "search_logs",
@@ -68,6 +73,8 @@ export function buildServerInstructions(
       "For a Sentry task no listed tool covers, find the tool with search_sentry_tools and run it with execute_sentry_tool.",
     );
   }
+
+  rules.push(SDK_SETUP_RULE);
 
   return [OVERVIEW, ...rules.map((rule) => `- ${rule}`)].join("\n");
 }

@@ -59,8 +59,10 @@ search/execute pattern.
 Harnesses that defer tools still load the server `instructions` at session
 start, so that text is how the model learns when to search for Sentry tools.
 `buildServerInstructions` in `packages/mcp-core/src/server-instructions.ts`
-writes them from the registered tools: one line on when to use Sentry, plus
-routing rules that name a tool only when the session registered it. Every line
+writes them from the registered tools: one line on when to use Sentry, routing
+rules that name a tool only when the session registered it, and one rule on what
+a Sentry SDK setup includes. An agent plans a setup before it installs the SDK,
+so this is the only Sentry text it has at that point. Every line
 must change what the model does; leave out product description and anything a
 tool description covers. Keep them under 1,500 characters; Claude Code cuts
 server instructions at 4,096.
