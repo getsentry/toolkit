@@ -218,7 +218,10 @@ export type TmuxInfo = {
  * @internal
  */
 export function parseTmuxInfo(output: string): TmuxInfo {
-  const [passthrough = "", features = ""] = output.trim().split(" ");
+  const line = output.replace(/[\r\n]+$/, "");
+  const separator = line.indexOf(" ");
+  const passthrough = separator === -1 ? line : line.slice(0, separator);
+  const features = separator === -1 ? "" : line.slice(separator + 1).trim();
   return {
     passthrough: passthrough === "on" || passthrough === "all",
     outerSixel: features.split(",").includes("sixel"),
@@ -360,8 +363,14 @@ export function parseSixelCaps(reply: string): SixelCaps {
   }
   const size = reply.match(CELL_SIZE_RE);
   if (size) {
-    caps.cellHeight = Number(size[1]);
-    caps.cellWidth = Number(size[2]);
+    const cellHeight = Number(size[1]);
+    const cellWidth = Number(size[2]);
+    if (cellHeight > 0) {
+      caps.cellHeight = cellHeight;
+    }
+    if (cellWidth > 0) {
+      caps.cellWidth = cellWidth;
+    }
   }
   return caps;
 }
