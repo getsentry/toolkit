@@ -6,14 +6,15 @@
  */
 
 import { spawn } from "node:child_process";
-import { setTimeout } from "node:timers/promises";
 import { generateQRCode } from "./qrcode.js";
 import { whichSync } from "./which.js";
 
-/** No-op error handler to prevent unhandled error crashes from spawn. */
+/** No-op error handler to absorb late spawn errors after settlement. */
 function noop(): void {
-  // Intentionally empty — absorbs async spawn errors (e.g., ENOENT)
+  // Intentionally empty — prevents unhandled error events on detached child
 }
+
+const OPEN_SETTLE_MS = 500;
 
 /**
  * Open a URL in the user's default browser.
@@ -60,14 +61,42 @@ export async function openBrowser(url: string): Promise<boolean> {
     const proc = spawn(command, args, {
       stdio: ["ignore", "ignore", "ignore"],
     });
-    // Prevent unhandled error crash if the binary disappears between
-    // whichSync() and spawn() (TOCTOU window).
-    proc.on("error", noop);
 
-    // Give browser time to open, then detach
-    await setTimeout(500);
-    proc.unref();
-    return true;
+    return await new Promise<boolean>((resolve) => {
+      let settled = false;
+
+      const finish = (opened: boolean, detach: boolean) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        proc.off("error", onError);
+        proc.off("exit", onExit);
+        // Keep a no-op error listener after settlement so any late error
+        // emitted on a detached child cannot crash the process.
+        proc.on("error", noop);
+        if (detach) {
+          proc.unref();
+        }
+        resolve(opened);
+      };
+
+      const onError = () => {
+        finish(false, false);
+      };
+
+      const onExit = (code: number | null, signal: NodeJS.Signals | null) => {
+        finish(code === 0 && signal === null, false);
+      };
+
+      const timer = setTimeout(() => {
+        finish(true, true);
+      }, OPEN_SETTLE_MS);
+
+      proc.on("error", onError);
+      proc.on("exit", onExit);
+    });
   } catch {
     return false;
   }
