@@ -17,7 +17,8 @@ import {
   updateOrganizationRelease,
 } from "@sentry/api";
 import { encodeApiPathSegment } from "@sentry/api/client";
-import { looseObject, string } from "valibot";
+import { vOrgReleaseResponse } from "@sentry/api/valibot";
+import { looseObject } from "valibot";
 import type {
   SentryDeploy,
   SentryRelease,
@@ -63,11 +64,12 @@ const log = logger.withTag("api.releases");
 /**
  * Minimum runtime shape required by release response callers.
  *
- * Matches {@link SentryRelease}, where only `version` is required and all
- * other SDK fields are optional.
+ * Takes `version` from the generated `OrgReleaseResponse` schema and keeps the
+ * other fields unchecked, matching {@link SentryRelease}, where only `version`
+ * is required. `looseObject` keeps those fields in the output.
  */
 const ReleaseResponseSchema = looseObject({
-  version: string(),
+  version: vOrgReleaseResponse.entries.version,
 });
 
 function releasesPath(orgSlug: string): string {
