@@ -115,7 +115,7 @@ Resolve and report sourcemap linkage for JavaScript files
 **Flags:**
 - `--ext <value> - Comma-separated file extensions to process (default: .js,.cjs,.mjs)`
 - `--ignore <value> - Comma-separated glob patterns to exclude (gitignore-style)`
-- `--ignore-file <value> - Path to a file with gitignore-style patterns to exclude`
+- `--ignore-file <value>... - Path to a file with gitignore-style patterns to exclude (repeatable)`
 
 **Examples:**
 
