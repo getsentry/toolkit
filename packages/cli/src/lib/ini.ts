@@ -54,11 +54,11 @@ function stripQuotes(value: string): string {
  * @returns Parsed data keyed by lowercase section name, then lowercase key
  */
 export function parseIni(content: string): IniData {
-  const data: IniData = {};
+  const data = Object.create(null) as IniData;
   let currentSection = "";
 
   // Ensure the global section always exists
-  data[currentSection] = {};
+  data[currentSection] = Object.create(null) as Record<string, string>;
 
   // Strip UTF-8 BOM if present
   const text = content.startsWith(BOM) ? content.slice(1) : content;
@@ -75,8 +75,8 @@ export function parseIni(content: string): IniData {
     const sectionMatch = SECTION_RE.exec(line);
     if (sectionMatch?.[1]) {
       currentSection = sectionMatch[1].trim().toLowerCase();
-      if (!(currentSection in data)) {
-        data[currentSection] = {};
+      if (!Object.hasOwn(data, currentSection)) {
+        data[currentSection] = Object.create(null) as Record<string, string>;
       }
       continue;
     }
@@ -84,13 +84,13 @@ export function parseIni(content: string): IniData {
     // Check for key = value pair
     const eqIndex = line.indexOf("=");
     if (eqIndex === -1) {
-      log.debug(`Skipping malformed INI line: ${line}`);
+      log.debug("Skipping malformed INI line (missing '=' separator)");
       continue;
     }
 
     const key = line.slice(0, eqIndex).trim().toLowerCase();
     if (key === "") {
-      log.debug(`Skipping INI line with empty key: ${line}`);
+      log.debug("Skipping INI line with empty key");
       continue;
     }
 

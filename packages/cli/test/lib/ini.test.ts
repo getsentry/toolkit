@@ -171,4 +171,22 @@ token = sntrys_eyJpYXQiOjE3MTkzODM1MjQuNjQ0OTgyfQ==_abc123
     const result = parseIni("[auth]\ntoken = abc=def=ghi");
     expect(result["auth"]?.["token"]).toBe("abc=def=ghi");
   });
+
+  test("handles Object.prototype section and key names without prototype pollution", () => {
+    const result = parseIni(
+      "[__proto__]\npolluted = yes\n[constructor]\nvalue = ok\n[defaults]\n__proto__ = literal\nconstructor = safe",
+    );
+
+    expect(({} as Record<string, unknown>)["polluted"]).toBeUndefined();
+    expect(
+      (Object.prototype.constructor as unknown as Record<string, unknown>)[
+        "value"
+      ],
+    ).toBeUndefined();
+    expect(result["__proto__"]?.["polluted"]).toBe("yes");
+    expect(result["constructor"]?.["value"]).toBe("ok");
+    expect(result["defaults"]?.["__proto__"]).toBe("literal");
+    expect(result["defaults"]?.["constructor"]).toBe("safe");
+    expect(result["toString"]).toBeUndefined();
+  });
 });
