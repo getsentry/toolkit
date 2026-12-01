@@ -20,9 +20,10 @@
 
 import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
+import pLimit from "p-limit";
 import { ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
-import { type WalkEntry, walkFiles } from "../scan/index.js";
+import { CONCURRENCY_LIMIT, type WalkEntry, walkFiles } from "../scan/index.js";
 import {
   type DifObjectFile,
   type DifObjectInfo,
@@ -350,20 +351,42 @@ export async function scanFiles(
     }
   };
 
-  for (const path of paths) {
-    const info = await statExplicitPath(path);
-    if (info.isFile()) {
-      add(path, basename(path));
-    } else if (info.isDirectory()) {
-      for await (const entry of walkDebugFileDir(path, options)) {
-        add(entry.absolutePath, entry.relativePath);
-      }
-    } else {
-      // Sockets, FIFOs, devices, etc. are not debug files — skip them.
-      log.debug(`Skipping non-file, non-directory path: ${path}`);
+  // Arguments are scanned in parallel, then merged in argument order so the
+  // first argument that reaches a file still names it.
+  const limit = pLimit(CONCURRENCY_LIMIT);
+  const scanned = await Promise.allSettled(
+    paths.map((path) => limit(() => scanExplicitPath(path, options))),
+  );
+  for (const result of scanned) {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    for (const file of result.value) {
+      add(file.path, file.relativePath);
     }
   }
 
+  return files;
+}
+
+/** Files one explicit path argument yields: itself, or a directory's walk. */
+async function scanExplicitPath(
+  path: string,
+  options: ScanFilesOptions,
+): Promise<ScannedFile[]> {
+  const info = await statExplicitPath(path);
+  if (info.isFile()) {
+    return [{ path, relativePath: basename(path) }];
+  }
+  if (!info.isDirectory()) {
+    // Sockets, FIFOs, devices, etc. are not debug files — skip them.
+    log.debug(`Skipping non-file, non-directory path: ${path}`);
+    return [];
+  }
+  const files: ScannedFile[] = [];
+  for await (const entry of walkDebugFileDir(path, options)) {
+    files.push({ path: entry.absolutePath, relativePath: entry.relativePath });
+  }
   return files;
 }
 

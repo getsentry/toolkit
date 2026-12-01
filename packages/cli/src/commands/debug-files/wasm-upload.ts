@@ -17,6 +17,7 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
+import pLimit from "p-limit";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
@@ -39,14 +40,19 @@ import { ContextError, ValidationError } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { formatPrepareResult } from "../../lib/formatters/wasm-prepare.js";
 import { logger } from "../../lib/logger.js";
+import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../lib/mutate-command.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { buildIgnoreMatcher } from "../../lib/scan/index.js";
+import {
+  buildIgnoreMatcher,
+  CONCURRENCY_LIMIT,
+  VCS_AND_DEPENDENCY_DIRS,
+} from "../../lib/scan/index.js";
 import { debugIdFromBuildId, uuidToBytes } from "../../lib/wasm/build-id.js";
 import {
   findCustomCompanions,
   hasDwarfQuality,
+  hasWasmHeader,
   isDebugCompanionPath,
-  isWasmPath,
   type PrepareAction,
   type PrepareCommandResult,
   type PrepareResult,
@@ -59,14 +65,14 @@ import { resolveWaitMode, type WaitFlags } from "./wait.js";
 const log = logger.withTag("debug-files.wasm-upload");
 
 /**
- * How directories are walked for modules. Explicit files are checked by name.
+ * How directories are walked for modules. Explicit files are checked by content.
  *
  * Unlike `debug-files upload`, this command rewrites what it finds, so it stays
  * out of dependencies and version control, and does not follow symlinks.
  */
 const WASM_SCAN_OPTIONS = {
   extensions: new Set([".wasm"]),
-  skipDirs: [".git", ".hg", ".svn", "node_modules"],
+  skipDirs: VCS_AND_DEPENDENCY_DIRS,
   followSymlinks: false,
 };
 
@@ -106,7 +112,7 @@ type PrepareFlags = WaitFlags & {
   "build-id"?: string;
   "include-sources"?: boolean;
   ignore?: string[];
-  "ignore-file"?: string;
+  "ignore-file"?: string[];
 };
 
 /**
@@ -254,13 +260,17 @@ async function collectCompanionDifs(
   results: PrepareResult[],
   includeSources: boolean,
 ): Promise<DebugFileUpload[]> {
+  const limit = pLimit(CONCURRENCY_LIMIT);
+  const companions = await Promise.all(
+    results.flatMap((result) => {
+      const path = uploadPath(result);
+      return path
+        ? [limit(async () => ({ result, path, content: await readFile(path) }))]
+        : [];
+    }),
+  );
   const difs: DebugFileUpload[] = [];
-  for (const result of results) {
-    const path = uploadPath(result);
-    if (!path) {
-      continue;
-    }
-    const content = await readFile(path);
+  for (const { result, path, content } of companions) {
     // The server re-parses the bytes and indexes every slice itself, so the id
     // is advisory; send it in the canonical dashed form or not at all.
     const debugId = result.buildId
@@ -284,21 +294,30 @@ async function collectCompanionDifs(
  * Reject an explicitly named file that is not a WebAssembly module.
  *
  * A directory is scanned recursively and simply yields nothing, but naming a
- * non-`.wasm` file directly is a mistake worth reporting rather than silently
- * treating as an empty scan.
+ * non-WebAssembly file directly is a mistake worth reporting rather than
+ * silently treating as an empty scan. Files are checked by content, so any
+ * extension works.
  *
- * @throws {ValidationError} If an explicit path is a file without a `.wasm`
- *   extension.
+ * @throws {ValidationError} If an explicit path is a file that does not start
+ *   with the WebAssembly magic bytes.
  */
 async function assertWasmPaths(paths: string[]): Promise<void> {
-  for (const path of paths) {
-    const info = await stat(path).catch(() => null);
-    if (info?.isFile() && !isWasmPath(path)) {
-      throw new ValidationError(
-        `Expected a .wasm file or a directory, but got ${path}`,
-        "path",
-      );
-    }
+  const limit = pLimit(CONCURRENCY_LIMIT);
+  const rejected = await Promise.all(
+    paths.map((path) =>
+      limit(async () => {
+        // A path that does not exist is left to the scan, which names it.
+        const info = await stat(path).catch(() => null);
+        return info?.isFile() && !(await hasWasmHeader(path)) ? path : null;
+      }),
+    ),
+  );
+  const path = rejected.find((entry) => entry !== null);
+  if (path) {
+    throw new ValidationError(
+      `Expected a WebAssembly module or a directory, but got ${path}`,
+      "path",
+    );
   }
 }
 
@@ -405,10 +424,8 @@ export const wasmUploadCommand = buildCommand({
     },
     flags: {
       "dry-run": {
-        kind: "boolean",
+        ...DRY_RUN_FLAG,
         brief: "Classify modules without writing or uploading anything",
-        optional: true,
-        default: false,
       },
       "no-upload": {
         kind: "boolean",
@@ -459,8 +476,9 @@ export const wasmUploadCommand = buildCommand({
       "ignore-file": {
         kind: "parsed",
         parse: parseFilePath,
-        brief: "Skip files and folders listed in this ignore file",
+        brief: "Skip files and folders listed in this ignore file (repeatable)",
         optional: true,
+        variadic: true,
       },
       wait: {
         kind: "boolean",
@@ -475,6 +493,7 @@ export const wasmUploadCommand = buildCommand({
         optional: true,
       },
     },
+    aliases: { ...DRY_RUN_ALIASES, o: "out-dir" },
   },
   async *func(this: SentryContext, flags: PrepareFlags, ...paths: string[]) {
     if (paths.length === 0) {

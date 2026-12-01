@@ -1065,3 +1065,18 @@ describe("findCustomCompanions: file name case", () => {
     expect(found.ambiguous.size).toBe(0);
   });
 });
+
+describe("readCompanionBuildId errors", () => {
+  test("a companion that can't be read is reported, not treated as missing", async () => {
+    const module = await writeModule(
+      "app.wasm",
+      wasmModule([code(), buildIdSection(new Uint8Array(16).fill(0x42))]),
+    );
+    await mkdir(join(dir, "app.debug.wasm"));
+
+    const result = await prepareWasmFile(module);
+
+    expect(result.action).toBe("skipped");
+    expect(result.warning).toContain("EISDIR");
+  });
+});

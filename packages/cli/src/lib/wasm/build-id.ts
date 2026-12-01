@@ -11,6 +11,7 @@
  */
 
 import { UUID, uuidv4obj } from "uuidv7";
+import { HEX_ID_RE } from "../hex-id.js";
 import { BUILD_ID_SECTION, decodeBuildId, type WasmSection } from "./binary.js";
 
 /**
@@ -41,12 +42,6 @@ export function uuidToBytes(uuid: string): Uint8Array | null {
   }
 }
 
-/** Hex digits in a UUID, excluding hyphens. */
-const UUID_HEX_LENGTH = 32;
-
-/** Hex-digit counts of a canonical UUID's five hyphen-separated groups. */
-const UUID_GROUP_SIZES = [8, 4, 4, 4, 12];
-
 /**
  * Render a hex build id as the dashed debug id Sentry indexes it under.
  *
@@ -56,16 +51,9 @@ const UUID_GROUP_SIZES = [8, 4, 4, 4, 12];
  * malformed one.
  */
 export function debugIdFromBuildId(buildId: string): string | undefined {
-  if (buildId.length < UUID_HEX_LENGTH) {
-    return;
-  }
-  const groups: string[] = [];
-  let offset = 0;
-  for (const size of UUID_GROUP_SIZES) {
-    groups.push(buildId.slice(offset, offset + size));
-    offset += size;
-  }
-  return groups.join("-");
+  // The first 16 bytes are the leading 32 hex digits HEX_ID_RE matches.
+  const leading = buildId.slice(0, 32);
+  return HEX_ID_RE.test(leading) ? UUID.parse(leading).toString() : undefined;
 }
 
 /**
