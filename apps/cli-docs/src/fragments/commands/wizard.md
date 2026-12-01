@@ -22,6 +22,13 @@ takes an optional `<org>/<project>` first, then an optional integration:
   Without a terminal, the wizard uses the only target or stops with the list,
   so pass these when the project has several.
 
+Without a terminal, the wizard skips the questions that its arguments and
+flags answer, such as `<org>/<project>`, the integration, or `--app-target`.
+When it reaches a question that nothing answered and its input has ended
+(`/dev/null` or a closed pipe, as in CI or a coding agent's shell), it stops
+there with exit code 1 instead of finishing as if it had succeeded. Changes
+it made before that question stay.
+
 It logs in with your `sentry auth login` account, or starts a login when you
 have none, on the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or
 the stored login's. To use a self-hosted instance, log in to it first with
