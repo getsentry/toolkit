@@ -55,4 +55,27 @@ describe("clack prompts when stdin ends", () => {
     expect(mocks.cancel).not.toHaveBeenCalled();
     expect(process.stdin.listenerCount("end")).toBe(endListeners);
   });
+
+  it("returns the answer when stdin ends right after it", async () => {
+    // A stream delivers the last answer and the end of the input in one I/O
+    // callback: the prompt resolves, then `end` fires on the next tick, which
+    // Node runs before the promise's callbacks.
+    let resolveAnswer: (value: boolean) => void = () => undefined;
+    mocks.confirm.mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        resolveAnswer = resolve;
+      }),
+    );
+    setImmediate(() => {
+      resolveAnswer(true);
+      process.nextTick(() => process.stdin.emit("end"));
+    });
+
+    await expect(clack.confirm({ message: "Continue?" })).resolves.toBe(true);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    expect(mocks.cancel).not.toHaveBeenCalled();
+    expect(mocks.setTag).not.toHaveBeenCalled();
+    expect(process.stdin.listenerCount("end")).toBe(endListeners);
+  });
 });

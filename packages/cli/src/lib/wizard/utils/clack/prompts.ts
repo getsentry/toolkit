@@ -57,10 +57,20 @@ function failWhenInputEnds<F extends (...args: never[]) => Promise<unknown>>(
 ): F {
   const wrapped = (...args: Parameters<F>): Promise<unknown> => {
     const { stdin } = process;
-    const answer = prompt(...args);
+    // A prompt mocked in a test may return a plain value.
+    const answer = Promise.resolve(prompt(...args));
+    let answered = false;
+    const markAnswered = () => {
+      answered = true;
+    };
+    answer.then(markAnswered, markAnswered);
+
     let onEnd: (() => void) | undefined;
     const inputEnded = new Promise<never>((_, reject) => {
-      onEnd = () => {
+      const fail = () => {
+        if (answered) {
+          return;
+        }
         if (process.stdout.isTTY) {
           process.stdout.write(SHOW_CURSOR);
         }
@@ -69,6 +79,12 @@ function failWhenInputEnds<F extends (...args: never[]) => Promise<unknown>>(
         );
         Sentry.setTag("wizard.outcome", "no-input");
         reject(new WizardExitError(1));
+      };
+      // When the last answer and the end of the input arrive in the same
+      // read, the stream emits `end` before the prompt's promise callbacks
+      // run. Decide after them, so an answered prompt doesn't fail.
+      onEnd = () => {
+        setImmediate(fail);
       };
       if (stdin.readableEnded) {
         onEnd();
