@@ -89,6 +89,7 @@ export const OAUTH_SCOPES: readonly string[] = [
   "project:read",
   "project:write",
   "project:admin",
+  "project:releases",
   "org:read",
   "org:integrations",
   "event:read",
