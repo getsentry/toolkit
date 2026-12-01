@@ -181,9 +181,7 @@ Or setup using ${chalk.cyan(
         "node_modules",
       )}, so the wizard installs ${chalk.cyan(
         RN_SDK_PACKAGE,
-      )} with your package manager. Afterwards, run ${chalk.cyan(
-        "npx expo install --fix",
-      )} to match the version to your Expo SDK.`,
+      )} with your package manager, which may not match your Expo SDK. For the version your Expo SDK expects, install your project's dependencies and run the wizard again.`,
     );
   }
   await installPackage({
