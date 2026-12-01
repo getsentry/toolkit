@@ -30,6 +30,9 @@ a terminal, with as little setup as the current project allows.
 - A command that needs a login and has none exits non-zero with a message
   that says to run `sentry auth login`.
 - The CLI never prints a token in full.
+- The CLI sends a token only to the server it belongs to. Files in a
+  project, such as `.sentryclirc`, can pick the org and project, but never
+  move a token to another server.
 - Telemetry goes only to the Sentry CLI's own project, and
   `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns it off.
 - `-f` means `--fresh` in every command that can bypass the response cache,

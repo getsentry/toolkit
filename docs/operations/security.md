@@ -1,6 +1,6 @@
 # Security
 
-Authentication and security patterns for the Sentry MCP server.
+Authentication and security patterns for the Sentry MCP server and CLI.
 
 ## Remote HTTP Auth Model
 
@@ -339,6 +339,85 @@ if (!organizations.find((org) => org.slug === requestedOrg)) {
   throw new UserInputError("No access to organization");
 }
 ```
+
+## CLI Host Trust
+
+The CLI, the SDK, and `sentry mcp` send a token only to the server it belongs
+to. Each source that can name a server is trusted according to who controls
+it, not how hard it is to write.
+
+| Source                                        | Controlled by                                            | Scopes a token                   |
+| --------------------------------------------- | -------------------------------------------------------- | -------------------------------- |
+| `url` claim of an `sntrys_` org auth token    | The Sentry server that issued the token                  | Yes, over every other source     |
+| `SENTRY_HOST`/`SENTRY_URL` at startup         | Whoever runs the command: shell profile or CI workflow   | Yes, for a token without a claim |
+| `sentry mcp --host`/`--url`, the SDK `url`    | The caller                                               | Yes, the same as `SENTRY_URL`    |
+| Stored login (`sentry auth login --url`)      | The user, interactively                                  | Yes, for that account            |
+| `.sentryclirc` `[defaults] url`               | Whoever controls the files in the working tree or `HOME` | Never                            |
+| Persisted default URL (`sentry cli defaults`) | The CLI config directory                                 | Never                            |
+
+### Threat: Files Without the Environment
+
+The attacker can write files the CLI reads, such as a `.sentryclirc`, but
+cannot change the environment or the CI workflow definition, and cannot read
+the token:
+
+- A developer clones a repo and runs `sentry` with `SENTRY_AUTH_TOKEN` in their
+  shell profile. The repo's author controls its files, not that shell.
+- A `pull_request_target` or `workflow_run` job checks out the PR head. The
+  workflow file comes from the base branch and the job has secrets, but the
+  fork author controls the files in the workspace.
+- The attacker can only append to a `.sentryclirc`, or add a project-level
+  one under a global rc that holds the token.
+
+Defense: a non-SaaS `.sentryclirc` URL that the CLI would route requests to
+must match the active token's host or a stored login, or the command fails
+with `HostScopeError` before sending anything. An `sntrys_` token from the
+file is compared with its own claim, never with anything else in the file:
+a "URL and token come from the same file" rule fails against an append-only
+write.
+
+### Accepted Risk: Environment Injection
+
+The attacker can set environment variables for a later step but cannot read
+the token, such as a CI step that appends `SENTRY_URL` to `$GITHUB_ENV`. For a
+token without a claim, the environment is the only signal of its server, so
+the CLI follows it. Refusing a self-hosted environment URL for such tokens
+would break every self-hosted CI job that uses one.
+
+This is accepted, not defended, because the attacker runs code inside the job:
+it can usually also rewrite the files the CLI reads, so no file check stops
+it. The mitigation is an `sntrys_` org auth token in CI. Its claim wins over
+an injected `SENTRY_HOST`/`SENTRY_URL`, and the fetch guard refuses to attach
+it to a request for any other host.
+
+A self-hosted `SENTRY_HOST`/`SENTRY_URL` alone is still not trusted enough to
+make the env token an account next to stored logins; only a claim or a SaaS
+host is.
+
+### Out of Scope: Workflow Authors
+
+Anyone who can edit the workflow file of a job that has secrets can print the
+token directly, so no CLI check helps. A `pull_request` job from a fork runs
+the fork's workflow file but gets no secrets.
+
+### Rules for Changes
+
+- Nothing from the working tree or `HOME` (`.sentryclirc`, project files) and
+  no persisted default may scope a token or count as trust in a host.
+- A check on a file URL matters only when the CLI would send requests to that
+  URL. When the environment, a flag, or the SDK `url` names the server, the
+  file URL is not used, and refusing it protects nothing.
+- An environment URL may scope a token without a claim, but must never
+  override a claim.
+- A change that moves a source to another row of the table above needs a
+  security review, not only a code review.
+
+### References
+
+- Host snapshot and trust model: `packages/cli/src/lib/env-token-host.ts`
+- `.sentryclirc` shim and URL check: `packages/cli/src/lib/sentryclirc.ts`
+- `sentry mcp` credential handling: [Stdio Authentication](stdio-auth.md)
+- Tests: `packages/cli/test/lib/security/`
 
 ## Environment Variables
 
