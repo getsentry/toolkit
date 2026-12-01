@@ -14,7 +14,6 @@ import {
   existsSync,
   promises,
   readFileSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -24,6 +23,7 @@ import { gte, minVersion, validRange } from "semver";
 import { sentry } from "../../../app-identity.js";
 import { CLI_VERSION } from "../../../constants.js";
 import { reportCliError } from "../../../error-reporting.js";
+import { isRegularFile } from "../../../dsn/fs-utils.js";
 import { WizardExitError } from "../../../errors.js";
 import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
@@ -808,30 +808,30 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
 }
 
 /**
- * Returns the changed or untracked files for the formatter step, or null if not
- * in a git repo or nothing changed.
+ * The changed or untracked files for the formatter step, or null if not in a
+ * git repo or none changed.
+ *
+ * Keeps only regular files: `git status` lists a new untracked directory as a
+ * single `dir/` entry (like the `*.xcworkspace/` that `pod install` creates),
+ * and it lists deleted files. Prettier 2 exits non-zero on either.
+ *
+ * `git status` paths are relative to the repository root, and both this check
+ * and the formatter resolve them against the working directory. When the
+ * wizard runs in a subdirectory of the repository (a monorepo package), no
+ * path resolves, so the formatters are skipped.
  */
-function getFormatterTargetFiles(): string[] | null {
+async function getFormatterTargetFiles(): Promise<string[] | null> {
   if (!isInGitRepo({ cwd: undefined })) {
     return null;
   }
 
-  // `git status` lists a new untracked directory as a single `dir/` entry
-  // (like the `*.xcworkspace/` that `pod install` creates), and it lists
-  // deleted files. Prettier 2 exits non-zero on either, so pass only files.
-  const changedOrUntrackedFiles =
-    getUncommittedOrUntrackedFilePaths().filter(isExistingFile);
+  const paths = getUncommittedOrUntrackedFilePaths();
+  const isFile = await Promise.all(
+    paths.map((filePath) => isRegularFile(filePath, "getFormatterTargetFiles")),
+  );
+  const files = paths.filter((_, index) => isFile[index]);
 
-  return changedOrUntrackedFiles.length ? changedOrUntrackedFiles : null;
-}
-
-function isExistingFile(filePath: string): boolean {
-  try {
-    return statSync(filePath).isFile();
-  } catch (error) {
-    debug(error);
-    return false;
-  }
+  return files.length ? files : null;
 }
 
 /** Resolves a package's bin entry point from the target project, or null. */
@@ -947,7 +947,7 @@ export async function runFormatters(_opts: {
   cwd: string | undefined;
 }): Promise<void> {
   return await traceStep("run-formatters", async () => {
-    const targetFiles = getFormatterTargetFiles();
+    const targetFiles = await getFormatterTargetFiles();
     if (!targetFiles) {
       return;
     }
@@ -1041,7 +1041,7 @@ export async function runPrettierIfInstalled(_opts: {
   cwd: string | undefined;
 }): Promise<void> {
   return await traceStep("run-prettier", async () => {
-    const changedOrUntrackedFiles = getFormatterTargetFiles();
+    const changedOrUntrackedFiles = await getFormatterTargetFiles();
     if (!changedOrUntrackedFiles) {
       return;
     }
@@ -1099,7 +1099,7 @@ export async function runBiomeIfInstalled(_opts: {
   cwd: string | undefined;
 }): Promise<void> {
   return await traceStep("run-biome", async () => {
-    const changedOrUntrackedFiles = getFormatterTargetFiles();
+    const changedOrUntrackedFiles = await getFormatterTargetFiles();
     if (!changedOrUntrackedFiles) {
       return;
     }
