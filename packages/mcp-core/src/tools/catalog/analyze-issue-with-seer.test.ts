@@ -778,14 +778,21 @@ describe("analyze_issue_with_seer", () => {
     expect(result).toContain("The request used the wrong bottle ID.");
   });
 
+  const continueOutOfCredits =
+    "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.";
+
   it.each([
-    [undefined, ""],
-    ["daily_cap_exceeded", ":daily_cap_exceeded"],
-    ["not_enough_credits", ":not_enough_credits"],
-    ["constructor", ""],
+    [undefined, continueOutOfCredits, ""],
+    [
+      "daily_cap_exceeded",
+      "Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.",
+      ":daily_cap_exceeded",
+    ],
+    ["not_enough_credits", continueOutOfCredits, ":not_enough_credits"],
+    ["constructor", continueOutOfCredits, ""],
   ])(
     "explains a run that stopped because the org ran out of credits, with credit denial reason %s",
-    async (creditDenialReason, reasonSuffix) => {
+    async (creditDenialReason, message, reasonSuffix) => {
       const run = failedRun(456, "out_of_credits");
       const { result } = await analyzeWithStates(
         [
@@ -802,7 +809,7 @@ describe("analyze_issue_with_seer", () => {
 
       expect(result).toContain("## Analysis Failed");
       expect(result).toContain(
-        `Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal${reasonSuffix}\n`,
+        `${message}\n\n**Configure auto-reload**: https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal${reasonSuffix}\n`,
       );
     },
   );

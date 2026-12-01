@@ -96,7 +96,7 @@ export const SEER_START_OUT_OF_CREDITS_MESSAGE =
 export const SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE =
   "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.";
 
-const SEER_START_DAILY_CAP_MESSAGE =
+const SEER_DAILY_CAP_MESSAGE =
   "Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.";
 
 const SEER_NO_QUOTA_MESSAGE =
@@ -120,8 +120,14 @@ const SEER_DENIAL_MESSAGES: Record<
   NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
   string
 > = {
-  daily_cap_exceeded: SEER_START_DAILY_CAP_MESSAGE,
+  daily_cap_exceeded: SEER_DAILY_CAP_MESSAGE,
   not_enough_credits: SEER_START_OUT_OF_CREDITS_MESSAGE,
+};
+
+/** The same, for a run that stopped partway. */
+const SEER_CONTINUE_DENIAL_MESSAGES: typeof SEER_DENIAL_MESSAGES = {
+  daily_cap_exceeded: SEER_DAILY_CAP_MESSAGE,
+  not_enough_credits: SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE,
 };
 
 /**
@@ -216,7 +222,10 @@ export function getFailureReasonGuidance(
   autoReloadUrl: string,
 ): string {
   if (failureReason === "out_of_credits") {
-    return `\n${SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE}${formatAutoReloadLink(autoReloadUrl, creditDenialReason)}\n`;
+    const message =
+      lookupKnownKey(SEER_CONTINUE_DENIAL_MESSAGES, creditDenialReason) ??
+      SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE;
+    return `\n${message}${formatAutoReloadLink(autoReloadUrl, creditDenialReason)}\n`;
   }
   return "";
 }
