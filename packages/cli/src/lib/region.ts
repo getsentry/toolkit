@@ -310,7 +310,8 @@ export async function resolveEffectiveOrg(orgSlug: string): Promise<string> {
   // DSN numeric ID: refresh the full org list to populate ID → slug mapping.
   // listOrganizationsUncached() populates org_regions with slug, region, org_id, and name.
   try {
-    const { listOrganizationsUncached } = await import("./api-client.js");
+    const { listOrganizationsUncached } =
+      await import("./api/organizations.js");
     await listOrganizationsUncached();
   } catch (error) {
     // Same as above: the command fails downstream and is reported there.

@@ -27,6 +27,7 @@ import {
   findProjectsBySlug,
   getProject,
   listOrganizations,
+  listOrganizationsUncached,
   listProjects,
   listProjectsPaginated,
   ORG_FANOUT_CONCURRENCY,
@@ -420,7 +421,6 @@ async function normalizeNumericOrg(orgId: string): Promise<string | null> {
   // so we do a targeted refresh via listOrganizationsUncached().
   let organizations: { id: string; slug: string }[];
   try {
-    const { listOrganizationsUncached } = await import("./api-client.js");
     organizations = await listOrganizationsUncached();
   } catch (error) {
     // Can't verify membership (offline, not authenticated): keep the raw ID
