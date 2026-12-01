@@ -1473,6 +1473,11 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     path: "/api/0/organizations/:org/issues/:issueId/external-issues/",
     fetch: () => HttpResponse.json([]),
   },
+  {
+    method: "get",
+    path: "/api/0/organizations/:org/issues/:issueId/integrations/",
+    fetch: () => HttpResponse.json([]),
+  },
   // User reports endpoints
   {
     method: "get",

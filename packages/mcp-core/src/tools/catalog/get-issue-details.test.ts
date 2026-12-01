@@ -343,7 +343,7 @@ describe("get_issue_details", () => {
             "username": null,
           },
         },
-        "externalIssues": null,
+        "externalIssues": [],
         "issue": {
           "assignedTo": "Jane Developer",
           "culprit": "Object.fetch(index)",
@@ -1884,7 +1884,93 @@ describe("get_issue_details", () => {
     ]);
   });
 
-  it("reports no external issue links when there are none", async () => {
+  it("reports empty externalIssues array when both lookups succeed with no links", async () => {
+    const result = await getIssueDetails.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        issueId: "CLOUDFLARE-MCP-41",
+        eventId: undefined,
+        issueUrl: undefined,
+        regionUrl: null,
+      },
+      baseContext,
+    );
+
+    expect(parsePayload(result).externalIssues).toEqual([]);
+  });
+
+  it("includes native integration external links alongside Sentry App links", async () => {
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/external-issues/",
+        () =>
+          HttpResponse.json([
+            {
+              id: "123",
+              issueId: "6507376925",
+              serviceType: "linear",
+              displayName: "ENG-42",
+              webUrl: "https://linear.app/acme/issue/ENG-42",
+            },
+          ]),
+        { once: true },
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/integrations/",
+        () =>
+          HttpResponse.json([
+            {
+              id: "10",
+              name: "getsentry",
+              provider: { key: "github", slug: "github", name: "GitHub" },
+              externalIssues: [
+                {
+                  id: "900",
+                  key: "getsentry/sentry#99",
+                  displayName: "getsentry/sentry#99",
+                  url: "https://github.com/getsentry/sentry/issues/99",
+                },
+              ],
+            },
+          ]),
+        { once: true },
+      ),
+    );
+
+    const result = await getIssueDetails.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        issueId: "CLOUDFLARE-MCP-41",
+        eventId: undefined,
+        issueUrl: undefined,
+        regionUrl: null,
+      },
+      baseContext,
+    );
+
+    expect(parsePayload(result).externalIssues).toEqual([
+      {
+        serviceType: "linear",
+        displayName: "ENG-42",
+        webUrl: "https://linear.app/acme/issue/ENG-42",
+      },
+      {
+        serviceType: "github",
+        displayName: "getsentry/sentry#99",
+        webUrl: "https://github.com/getsentry/sentry/issues/99",
+      },
+    ]);
+  });
+
+  it("returns externalIssues as null when an external links lookup fails and no links were found", async () => {
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/integrations/",
+        () => HttpResponse.json({ detail: "Forbidden" }, { status: 403 }),
+        { once: true },
+      ),
+    );
+
     const result = await getIssueDetails.handler(
       {
         organizationSlug: "sentry-mcp-evals",
@@ -3072,7 +3158,7 @@ describe("selected event package versions", () => {
           "type": "default",
           "user": null,
         },
-        "externalIssues": null,
+        "externalIssues": [],
         "issue": {
           "assignedTo": "Jane Developer",
           "culprit": "Object.fetch(index)",

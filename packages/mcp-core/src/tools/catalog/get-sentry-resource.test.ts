@@ -1314,7 +1314,7 @@ describe("event package selection", () => {
               "type": "default",
               "user": null,
             },
-            "externalIssues": null,
+            "externalIssues": [],
             "issue": {
               "assignedTo": "Jane Developer",
               "culprit": "Object.fetch(index)",
