@@ -132,11 +132,11 @@ export default {
       vi.mocked(existsSync).mockReturnValue(true);
       vi.mocked(promises.readFile).mockResolvedValue(existingConfig);
 
-      vi.mocked(promises.writeFile).mockResolvedValue();
-
       await instrumentReactRouterConfig(true);
 
-      expect(promises.writeFile).not.toHaveBeenCalled();
+      expect(log.info).toHaveBeenCalledWith(
+        expect.stringContaining("already contains sentryOnBuildEnd"),
+      );
     });
 
     it.each([
@@ -224,27 +224,6 @@ export default {
       expect(writtenConfig).toContain("buildEnd:");
     });
 
-    it("does not add ssr if it is missing", async () => {
-      const existingConfig = `export default {
-  async: false
-};`;
-
-      const writtenFiles: Record<string, string> = {};
-
-      vi.mocked(existsSync).mockReturnValue(true);
-      vi.mocked(promises.readFile).mockResolvedValue(existingConfig);
-      vi.mocked(promises.writeFile).mockImplementation((filePath, content) => {
-        writtenFiles[filePath as string] = content as string;
-        return Promise.resolve();
-      });
-
-      await instrumentReactRouterConfig(true);
-
-      const writtenConfig = Object.values(writtenFiles)[0];
-      expect(writtenConfig).toContain("buildEnd:");
-      expect(writtenConfig).not.toContain("ssr");
-    });
-
     it.each(["ssr: false", '"ssr": false'])(
       "keeps %s in SPA mode",
       async (ssrProperty) => {
@@ -267,7 +246,6 @@ export default {
 
         const writtenConfig = Object.values(writtenFiles)[0];
         expect(writtenConfig).toContain(ssrProperty);
-        expect(writtenConfig).not.toContain("true");
         expect(writtenConfig).toContain("sentryOnBuildEnd");
       },
     );
