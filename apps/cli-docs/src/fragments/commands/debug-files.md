@@ -21,7 +21,13 @@
   that cannot be found fails the gate too, since its debug info is unreachable.
 - An `external_debug_info` pointer is followed only into the scanned paths, the
   module's own directory, or `--out-dir`. A pointer anywhere else is treated
-  like a remote URL, so pass the companion's directory as a path too.
+  like a remote URL. Re-runs need the same `--out-dir` as the first run to find
+  the companions it wrote.
+- Directory scans skip `node_modules` and version-control directories, and do
+  not follow symlinks.
+- Stripping changes the deployable module's bytes, so content-hashed file names
+  and SRI or integrity manifests produced before the run go stale. Run the
+  command before the step that hashes your build output.
 
 ## Notes on `find`
 

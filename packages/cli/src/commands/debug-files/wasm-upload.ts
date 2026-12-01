@@ -58,8 +58,17 @@ import { resolveWaitMode, type WaitFlags } from "./wait.js";
 
 const log = logger.withTag("debug-files.wasm-upload");
 
-/** Extensions a directory walk keeps. Explicit files are checked by name. */
-const WASM_EXTENSIONS: ReadonlySet<string> = new Set([".wasm"]);
+/**
+ * How directories are walked for modules. Explicit files are checked by name.
+ *
+ * Unlike `debug-files upload`, this command rewrites what it finds, so it stays
+ * out of dependencies and version control, and does not follow symlinks.
+ */
+const WASM_SCAN_OPTIONS = {
+  extensions: new Set([".wasm"]),
+  skipDirs: [".git", ".hg", ".svn", "node_modules"],
+  followSymlinks: false,
+};
 
 const usageHint = () => sentry`debug-files wasm-upload <path>...`;
 
@@ -490,7 +499,7 @@ export const wasmUploadCommand = buildCommand({
     // Companions are inputs to a previous run, never candidates themselves.
     // Ignore patterns are written against the tree the user pointed at, so they
     // match the path relative to its scan root.
-    const candidates = (await scanFiles(paths, { extensions: WASM_EXTENSIONS }))
+    const candidates = (await scanFiles(paths, WASM_SCAN_OPTIONS))
       .filter(
         ({ path, relativePath }) =>
           !(isDebugCompanionPath(path) || ignoreMatcher?.ignores(relativePath)),
@@ -499,7 +508,8 @@ export const wasmUploadCommand = buildCommand({
 
     // A custom-named companion looks like a module with DWARF; splitting it
     // would strip the debug info its deployable points at.
-    const { companions, ambiguous } = await findCustomCompanions(candidates);
+    const { companions, ambiguous, shared } =
+      await findCustomCompanions(candidates);
     const modules = candidates.filter((path) => {
       const absolute = resolve(path);
       if (companions.has(absolute)) {
@@ -544,6 +554,7 @@ export const wasmUploadCommand = buildCommand({
           buildId,
           stripNames: flags["strip-names"],
           roots: paths,
+          sharedCompanions: shared,
         }),
       );
     }

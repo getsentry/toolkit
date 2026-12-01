@@ -14,11 +14,14 @@
  * tool are interchangeable in Sentry.
  */
 
+import { constants } from "node:fs";
 import {
+  access,
   type FileHandle,
   mkdir,
   open,
   readFile,
+  rm,
   writeFile,
 } from "node:fs/promises";
 import {
@@ -31,8 +34,10 @@ import {
   sep,
 } from "node:path";
 import { logger } from "../logger.js";
+import { replaceFile } from "../replace-file.js";
 import {
   assertWasmHeader,
+  BUILD_ID_SECTION,
   decodeExternalDebugInfo,
   EXTERNAL_DEBUG_INFO_SECTION,
   encodeModule,
@@ -44,6 +49,7 @@ import {
   readCustomHeader,
   readSectionFrame,
   WASM_HEADER_LENGTH,
+  WasmParseError,
   type WasmSection,
 } from "./binary.js";
 import {
@@ -152,6 +158,11 @@ export type PrepareOptions = {
    * module's own directory and `outDir`.
    */
   roots?: readonly string[] | undefined;
+  /**
+   * Companions more than one scanned module points at. They are never repaired,
+   * since one id cannot belong to several modules.
+   */
+  sharedCompanions?: ReadonlySet<string> | undefined;
 };
 
 /**
@@ -211,6 +222,20 @@ export function companionPath(
   const stem = basename(wasmPath).replace(WASM_EXTENSION, "");
   const fileName = `${stem}.${buildId}${COMPANION_SUFFIX}`;
   return join(outDir ?? dirname(wasmPath), fileName);
+}
+
+/**
+ * `<stem>.debug.wasm` beside a module, the `wasm-split -d` name, in the case the
+ * module's own extension uses.
+ */
+function splitCompanionPath(wasmPath: string): string {
+  const name = basename(wasmPath);
+  const extension = name.slice(-".wasm".length);
+  const debug = extension === extension.toUpperCase() ? ".DEBUG" : ".debug";
+  return join(
+    dirname(wasmPath),
+    name.slice(0, -extension.length) + debug + extension,
+  );
 }
 
 /** Path relative to the module, for its `external_debug_info` section. */
@@ -280,14 +305,17 @@ function classifyDebugQuality(found: SectionSurvey): DebugQuality {
  * @throws {WasmParseError} If the buffer is not a well-formed module.
  */
 export function inspectWasm(bytes: Uint8Array): WasmInspection {
+  return inspectSections(parseSections(bytes));
+}
+
+/** Classify a module's debug information from its parsed sections. */
+function inspectSections(sections: WasmSection[]): WasmInspection {
   const found: SectionSurvey = {
     hasDwarf: false,
     hasNameSection: false,
     hasCode: false,
     externalDebugInfo: null,
   };
-
-  const sections = parseSections(bytes);
   for (const section of sections) {
     surveySection(found, section);
   }
@@ -309,7 +337,7 @@ export function inspectWasm(bytes: Uint8Array): WasmInspection {
  */
 async function readCompanionBuildId(path: string): Promise<Uint8Array | null> {
   try {
-    const companion = inspectWasm(await readFile(path));
+    const companion = await inspectWasmFile(path);
     return companion.quality === "dwarf" ? companion.buildId : null;
   } catch (error) {
     log.debug(`No usable companion at ${path}`, error);
@@ -319,10 +347,7 @@ async function readCompanionBuildId(path: string): Promise<Uint8Array | null> {
 
 /** Whether two build ids are byte-identical. */
 function buildIdsMatch(a: Uint8Array | null, b: Uint8Array | null): boolean {
-  if (!(a && b) || a.length !== b.length) {
-    return false;
-  }
-  return a.every((byte, index) => byte === b[index]);
+  return a !== null && b !== null && Buffer.from(a).equals(b);
 }
 
 /** Explain why a module of the given quality cannot be split. */
@@ -401,7 +426,7 @@ function localExternalDebugPath(
     return path;
   }
   log.warn(
-    `Not following the external_debug_info of ${wasmPath}: ${url} is outside the scanned paths. Add its directory to the paths to upload it.`,
+    `Not following the external_debug_info of ${wasmPath}: ${url} is outside the scanned paths. If an earlier run used --out-dir, pass the same --out-dir again.`,
   );
   return null;
 }
@@ -420,43 +445,74 @@ async function readAt(
   return buffer.subarray(0, bytesRead);
 }
 
+/** Custom sections whose payload the on-disk survey reads. */
+const SURVEYED_PAYLOADS = new Set([
+  BUILD_ID_SECTION,
+  EXTERNAL_DEBUG_INFO_SECTION,
+]);
+
 /**
- * Read a module's `external_debug_info` pointer without loading the module.
+ * {@link inspectWasm} for a module on disk, without loading the module.
  *
- * Walks section headers on disk and seeks past every payload but the pointer's,
- * so a module carrying hundreds of megabytes of DWARF costs a few small reads.
+ * Walks section headers and reads only the small `build_id` and
+ * `external_debug_info` payloads, seeking past the rest, so a module carrying
+ * hundreds of megabytes of DWARF costs a few small reads.
  *
- * @returns The pointer, or `null` when there is none, the file is unreadable,
- *   or its envelope is malformed. Malformed modules are reported when they are
- *   prepared, so they are not reported here.
+ * @throws {WasmParseError} If the file is not a well-formed module envelope.
  */
-async function readExternalDebugInfoFromFile(
-  path: string,
-): Promise<string | null> {
-  let file: FileHandle | undefined;
+async function inspectWasmFile(path: string): Promise<WasmInspection> {
+  const file = await open(path, "r");
   try {
-    file = await open(path, "r");
     const { size } = await file.stat();
     assertWasmHeader(await readAt(file, 0, WASM_HEADER_LENGTH));
+    const sections: WasmSection[] = [];
     let offset = WASM_HEADER_LENGTH;
     while (offset < size) {
       const frame = readSectionFrame(
         await readAt(file, offset, SECTION_PROBE_LENGTH),
       );
       const payloadOffset = offset + frame.headerLength;
-      if (frame.name === EXTERNAL_DEBUG_INFO_SECTION) {
-        const payload = await readAt(file, payloadOffset, frame.payloadLength);
-        const { contents } = readCustomHeader(frame.id, payload);
-        return contents ? decodeExternalDebugInfo(contents) : null;
-      }
       offset = payloadOffset + frame.payloadLength;
+      if (offset > size) {
+        throw new WasmParseError("section runs past the end of the file");
+      }
+      const section: WasmSection = { id: frame.id, payload: new Uint8Array(0) };
+      if (frame.name !== undefined && SURVEYED_PAYLOADS.has(frame.name)) {
+        section.payload = await readAt(
+          file,
+          payloadOffset,
+          frame.payloadLength,
+        );
+        Object.assign(section, readCustomHeader(frame.id, section.payload));
+      } else if (frame.name !== undefined) {
+        // Classification only asks whether other named sections exist, so
+        // their payloads stay on disk.
+        section.name = frame.name;
+        section.contents = section.payload;
+      }
+      sections.push(section);
     }
-    return null;
+    return inspectSections(sections);
+  } finally {
+    await file.close();
+  }
+}
+
+/**
+ * Read a module's `external_debug_info` pointer without loading the module.
+ *
+ * @returns The pointer {@link inspectWasm} would report, or `null` when there
+ *   is none or the file is unreadable or malformed. Malformed modules are
+ *   reported when they are prepared, so they are not reported here.
+ */
+async function readExternalDebugInfoFromFile(
+  path: string,
+): Promise<string | null> {
+  try {
+    return (await inspectWasmFile(path)).externalDebugInfo;
   } catch (error) {
     log.debug(`No readable external_debug_info in ${path}`, error);
     return null;
-  } finally {
-    await file?.close();
   }
 }
 
@@ -476,15 +532,23 @@ async function readExternalDebugInfoFromFile(
 export async function findReferencedCompanions(
   paths: string[],
 ): Promise<Set<string>> {
-  const companions = new Set<string>();
+  return new Set((await countCompanionReferences(paths)).keys());
+}
+
+/** How many of the scanned modules point at each referenced companion. */
+async function countCompanionReferences(
+  paths: string[],
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
   for (const path of paths) {
     const url = await readExternalDebugInfoFromFile(path);
     const companion = url && resolveExternalDebugPath(path, url);
     if (companion && resolve(companion) !== resolve(path)) {
-      companions.add(resolve(companion));
+      const key = resolve(companion);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
     }
   }
-  return companions;
+  return counts;
 }
 
 /** Scanned paths that must not be prepared as modules. */
@@ -493,12 +557,14 @@ type CustomCompanions = {
   companions: Set<string>;
   /** `*.debug.wasm` files that may be companions but can't be matched. */
   ambiguous: Set<string>;
+  /** Companions more than one scanned module points at. */
+  shared: Set<string>;
 };
 
 /** Read a module's build id as hex, or `null` when it has none or is unreadable. */
 async function readBuildIdHex(path: string): Promise<string | null> {
   try {
-    const { buildId } = inspectWasm(await readFile(path));
+    const { buildId } = await inspectWasmFile(path);
     return buildId ? formatBuildId(buildId) : null;
   } catch (error) {
     log.debug(`No readable build_id in ${path}`, error);
@@ -527,7 +593,11 @@ async function readBuildIdHex(path: string): Promise<string | null> {
 export async function findCustomCompanions(
   paths: string[],
 ): Promise<CustomCompanions> {
-  const companions = await findReferencedCompanions(paths);
+  const references = await countCompanionReferences(paths);
+  const companions = new Set(references.keys());
+  const shared = new Set(
+    [...references].filter(([, count]) => count > 1).map(([path]) => path),
+  );
   const ambiguous = new Set<string>();
   const scanned = new Set(paths.map((path) => resolve(path)));
   for (const path of paths) {
@@ -535,9 +605,10 @@ export async function findCustomCompanions(
     if (companions.has(absolute) || !isCompanionLikePath(path)) {
       continue;
     }
+    const name = basename(absolute);
     const sibling = join(
       dirname(absolute),
-      basename(absolute).slice(0, -COMPANION_SUFFIX.length) + ".wasm",
+      name.slice(0, -COMPANION_SUFFIX.length) + name.slice(-".wasm".length),
     );
     if (!scanned.has(sibling)) {
       ambiguous.add(absolute);
@@ -548,7 +619,7 @@ export async function findCustomCompanions(
       companions.add(absolute);
     }
   }
-  return { companions, ambiguous };
+  return { companions, ambiguous, shared };
 }
 
 /** An existing companion, and the quality to report for the pair. */
@@ -591,10 +662,7 @@ async function findExistingCompanion(
     }
   }
 
-  const splitCompanion = join(
-    dirname(wasmPath),
-    basename(wasmPath).replace(WASM_EXTENSION, "") + COMPANION_SUFFIX,
-  );
+  const splitCompanion = splitCompanionPath(wasmPath);
   if (
     buildIdsMatch(
       await readCompanionBuildId(splitCompanion),
@@ -649,6 +717,43 @@ async function reportSkip(
   };
 }
 
+/** The Code section's payload, or `null` when there is none. */
+function codePayload(sections: WasmSection[]): Uint8Array | null {
+  return sections.find(isCodeSection)?.payload ?? null;
+}
+
+/**
+ * Why a module and the companion it names can't be given one build id.
+ *
+ * A companion is a copy of its module with the DWARF kept, so both carry the
+ * same Code section. One that differs belongs to another build, and one that
+ * several modules point at can't take a single module's id.
+ *
+ * @returns The warning to report, or `null` when the pair may be repaired.
+ */
+function pairingRefusal(
+  companion: string,
+  moduleBytes: Uint8Array,
+  companionSections: WasmSection[],
+  options: PrepareOptions,
+): string | null {
+  if (options.sharedCompanions?.has(resolve(companion))) {
+    return "companion is named by several modules; not reconciling build_id";
+  }
+  const moduleCode = codePayload(parseSections(moduleBytes));
+  const companionCode = codePayload(companionSections);
+  if (
+    !(
+      moduleCode &&
+      companionCode &&
+      Buffer.from(moduleCode).equals(companionCode)
+    )
+  ) {
+    return "companion's code does not match the module; not reconciling build_id";
+  }
+  return null;
+}
+
 /**
  * Give a module and the companion it names a shared build id.
  *
@@ -686,19 +791,30 @@ async function repairUnpairedCompanion(
   }
 
   let companionBytes: Uint8Array;
-  let companionInspection: WasmInspection;
+  let companionSections: WasmSection[];
   try {
     companionBytes = await readFile(companion);
-    companionInspection = inspectWasm(companionBytes);
+    companionSections = parseSections(companionBytes);
   } catch (error) {
     log.debug(`No usable companion at ${companion}`, error);
     return null;
   }
+  const companionInspection = inspectSections(companionSections);
 
   // Without DWARF the companion is not a debug file, so pairing with it would
   // upload nothing useful under an id the module now claims.
   if (companionInspection.quality !== "dwarf") {
     return null;
+  }
+
+  const refusal = pairingRefusal(companion, bytes, companionSections, options);
+  if (refusal) {
+    return {
+      path: wasmPath,
+      action: "skipped",
+      quality: "external-debug-info",
+      warning: refusal,
+    };
   }
 
   const adopted = companionInspection.buildId;
@@ -717,9 +833,9 @@ async function repairUnpairedCompanion(
   }
 
   if (!adopted) {
-    await writeFile(companion, stampBuildId(companionBytes, buildId).module);
+    await replaceFile(companion, stampBuildId(companionBytes, buildId).module);
   }
-  await writeFile(wasmPath, stampBuildId(bytes, buildId).module);
+  await replaceFile(wasmPath, stampBuildId(bytes, buildId).module);
 
   return {
     path: wasmPath,
@@ -772,6 +888,26 @@ function reportWouldSplit(
 export async function prepareWasmFile(
   path: string,
   options: PrepareOptions = {},
+): Promise<PrepareResult> {
+  // One module failing must not stop the rest of a scan from being prepared
+  // and uploaded.
+  try {
+    return await prepareModule(path, options);
+  } catch (error) {
+    log.debug(`Could not prepare ${path}`, error);
+    return {
+      path,
+      action: "skipped",
+      quality: "none",
+      warning: `could not prepare: ${(error as Error).message}`,
+    };
+  }
+}
+
+/** {@link prepareWasmFile}, throwing when a read or write fails. */
+async function prepareModule(
+  path: string,
+  options: PrepareOptions,
 ): Promise<PrepareResult> {
   if (isDebugCompanionPath(path)) {
     return {
@@ -857,13 +993,25 @@ export async function prepareWasmFile(
     externalDebugInfo: externalDebugInfoPath(path, companion),
   });
 
+  // The module is replaced after its companion is written, so check it can be
+  // before writing anything.
+  await access(path, constants.W_OK);
+  await access(dirname(path), constants.W_OK);
+
   // Write the companion first: if the process dies between the two writes, an
   // orphan companion is recoverable, whereas a stripped module whose DWARF was
   // never saved anywhere is not.
   // `--out-dir` may name a directory that does not exist yet.
   await mkdir(dirname(companion), { recursive: true });
   await writeFile(companion, split.companion as Uint8Array);
-  await writeFile(path, split.module);
+  try {
+    await replaceFile(path, split.module);
+  } catch (error) {
+    // The module keeps its DWARF, so the companion is not needed and would
+    // only be left behind under an id the module never got.
+    await rm(companion, { force: true });
+    throw error;
+  }
 
   return {
     path,
