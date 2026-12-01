@@ -109,6 +109,8 @@ const TARGET_AND_FILTER_RE = /^([^/]*\/[^/]*)\/(.+)$/s;
  *   a project search would only pick an org)
  * - `<org>/` or `<org>/<project>`: a target, no filter
  * - `<org>/<project>/<filter>`: a target, then the filter
+ * - `<org>/<filter with spaces>`: an org, then the filter (a project slug
+ *   cannot contain whitespace)
  * - `<target> <filter...>`: the filter's words may be separate arguments,
  *   and a bare `<org>` means `<org>/`
  * - `<org-url> [<filter...>]`: a Sentry URL with only an org
@@ -161,9 +163,21 @@ export function parseDashboardListArgs(
   if (split?.[1] !== undefined && split[2] !== undefined) {
     return { targetArg: split[1], titleFilter: split[2], warnings: [] };
   }
-  return first.includes("/")
-    ? { targetArg: first, warnings: [] }
-    : { titleFilter: first, warnings: [] };
+  const slash = first.indexOf("/");
+  if (slash === -1) {
+    return { titleFilter: first, warnings: [] };
+  }
+  // A project slug never contains whitespace, so `<org>/<words with spaces>`
+  // names the org and a title filter (dashboards are org-scoped).
+  const right = first.slice(slash + 1);
+  if (/\s/.test(right) && right.trim() !== "") {
+    return {
+      targetArg: first.slice(0, slash + 1),
+      titleFilter: right,
+      warnings: [],
+    };
+  }
+  return { targetArg: first, warnings: [] };
 }
 
 function titleFilter(words: readonly string[]): { titleFilter?: string } {
