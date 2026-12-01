@@ -98,6 +98,7 @@ View a dashboard
 | `dateCreated` | string | Creation date (ISO 8601) |
 | `environment` | array | Environment filter |
 | `widgets` | array | Widgets with their query results |
+| `droppedData` | array | Datasets of the time-series widgets where Sentry dropped at least 5% of events unintentionally (quota, rate limits, abuse) over the dashboard's projects, environments, and period; omitted when none |
 
 **Examples:**
 

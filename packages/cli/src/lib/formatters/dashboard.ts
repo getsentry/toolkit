@@ -8,6 +8,7 @@
  * overlapping layouts where tall widgets span multiple rows.
  */
 
+import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import chalk from "chalk";
 import stringWidth from "string-width";
 import wrapAnsi from "wrap-ansi";
@@ -18,6 +19,7 @@ import type {
   TableResult,
   TimeseriesResult,
 } from "../../types/dashboard.js";
+import { sentry } from "../app-identity.js";
 import { stringifyUnknown } from "../errors.js";
 import { encodeImageToKitty } from "../kitty-image.js";
 import { logger } from "../logger.js";
@@ -2161,6 +2163,41 @@ function describeIngestion(data: DashboardViewData): string | undefined {
   return;
 }
 
+/**
+ * Markdown section for the datasets where Sentry dropped a material share of
+ * events unintentionally, or "" when there are none.
+ */
+export function formatDashboardDroppedData(
+  droppedData: DashboardViewData["droppedData"],
+): string {
+  if (!droppedData?.length) {
+    return "";
+  }
+  const sections = droppedData.flatMap((entry) => {
+    const pct = (entry.share * 100).toFixed(1);
+    const lines = [
+      "",
+      `⚠️ Sentry dropped **${entry.totalDropped.toLocaleString()}** ` +
+        `${text(entry.dataset)} (**${pct}%** of volume) across this ` +
+        "dashboard's projects in this period. A dip or flatline in " +
+        `${text(entry.dataset)} widgets may be dropped data rather than an ` +
+        "actual change.",
+      "",
+      `- **Dominant reasons**: ${entry.dominantReasons.map(inlineCode).join(", ")}`,
+    ];
+    return lines;
+  });
+  const [only] = droppedData;
+  const datasetArg =
+    droppedData.length === 1 && only ? only.dataset : "<dataset>";
+  return [
+    "### Dropped data",
+    ...sections,
+    "",
+    `Run ${inlineCode(sentry`event analytics <org>/<project> --dataset ${datasetArg}`)} for the breakdown by outcome and reason.`,
+  ].join("\n");
+}
+
 /** Format an ingestion delay as a short duration ("90s", "3m", "2h"). */
 function formatDelay(seconds: number): string {
   if (seconds < 120) {
@@ -2193,6 +2230,11 @@ export function formatDashboardWithData(data: DashboardViewData): string {
     lines.push(graphics.output);
   } else {
     lines.push(...renderGrid(data.widgets, termWidth));
+  }
+
+  const droppedData = formatDashboardDroppedData(data.droppedData);
+  if (droppedData) {
+    lines.push("", renderMarkdown(droppedData));
   }
 
   const transformations = formatDashboardSavedTransformations(data.widgets);
