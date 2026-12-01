@@ -35,7 +35,13 @@ function cwdPrefix(): string | undefined {
  * `util.inspect`, this leaves out the error's other properties, which can
  * hold request or response details.
  */
-function formatError(error: ErrorLike, depth: number, stack: boolean): string {
+function formatError(
+  error: ErrorLike,
+  depth: number,
+  stack: boolean,
+  seen: Set<ErrorLike> = new Set(),
+): string {
+  seen.add(error);
   const message =
     typeof error.message === "string"
       ? error.message
@@ -43,10 +49,13 @@ function formatError(error: ErrorLike, depth: number, stack: boolean): string {
   const prefix = depth > 0 ? `${"  ".repeat(depth)}[cause]: ` : "";
   let cause = "";
   if (isErrorLike(error.cause)) {
-    cause = `${stack ? "\n\n" : " "}${formatError(error.cause, depth + 1, stack)}`;
+    cause = seen.has(error.cause)
+      ? `${stack ? `\n\n${"  ".repeat(depth + 1)}` : " "}[cause]: [Circular]`
+      : `${stack ? "\n\n" : " "}${formatError(error.cause, depth + 1, stack, seen)}`;
   } else if ("cause" in error) {
     cause = `${stack ? `\n\n${"  ".repeat(depth + 1)}` : " "}[cause]: ${formatWithOptions(INSPECT_OPTIONS, error.cause)}`;
   }
+  seen.delete(error);
   if (!stack) {
     return `${depth > 0 ? "[cause]: " : ""}${message}${cause}`;
   }
