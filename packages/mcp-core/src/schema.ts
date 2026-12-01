@@ -213,7 +213,7 @@ export const ParamAssignedTo = z
   .min(1)
   .nullable()
   .describe(
-    "`user:<id>`, `team:<id>`, or `team:<slug>`. `null` unassigns. `whoami` returns your user ID.",
+    "`user:<id>`, `team:<id>`, or `team:<slug>`. `null` unassigns. `whoami` returns your user ID; `find_project_members` returns the users and teams the project allows.",
   );
 
 export const ParamIgnoreDurationMinutes = z

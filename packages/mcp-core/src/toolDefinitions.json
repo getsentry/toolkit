@@ -3030,6 +3030,108 @@
     "surface": "direct"
   },
   {
+    "name": "find_project_members",
+    "title": "Find Project Members",
+    "description": "List the users and teams that can be assigned issues in a Sentry project, such as to look up a person's user ID by email. Returns each member's user ID, name, email, and assignee actor, and each team with access to the project.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "projectSlug": {
+          "type": "string",
+          "description": "The project slug. In `org/project` notation, the part after the slash."
+        },
+        "query": {
+          "default": null,
+          "description": "Case-insensitive text to match against a member's name or email, or a team's slug or name.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug", "projectSlug"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "members": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "userId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "email": {
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              }
+            },
+            "required": ["userId", "name", "email", "actor"],
+            "additionalProperties": false
+          }
+        },
+        "omittedMembers": {
+          "type": "number"
+        },
+        "teams": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "slug": {
+                "type": "string"
+              },
+              "actor": {
+                "type": "string"
+              }
+            },
+            "required": ["id", "slug", "actor"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["members", "omittedMembers", "teams"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["project:read"],
+    "skills": ["inspect", "triage"],
+    "surface": "direct"
+  },
+  {
     "name": "find_projects",
     "title": "Find Projects",
     "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
@@ -7518,6 +7620,27 @@
                 "additionalProperties": false
               }
             },
+            "investigations": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "title": {
+                    "type": "string"
+                  },
+                  "url": {
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "Why Seer found this issue relevant.",
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["title", "url", "reason"],
+                "additionalProperties": false
+              },
+              "description": "Seer investigations whose evidence pointed to this issue."
+            },
             "unavailableTypes": {
               "type": "array",
               "items": {
@@ -7527,13 +7650,14 @@
                   "same_trace",
                   "contributing",
                   "same_title",
-                  "same_supergroup"
+                  "same_supergroup",
+                  "investigations"
                 ]
               },
               "description": "Relation types that failed, so some may be missing."
             }
           },
-          "required": ["issues", "unavailableTypes"],
+          "required": ["issues", "investigations", "unavailableTypes"],
           "additionalProperties": false
         },
         "event": {
@@ -17220,7 +17344,7 @@
               "type": "null"
             }
           ],
-          "description": "`user:<id>`, `team:<id>`, or `team:<slug>`. `null` unassigns. `whoami` returns your user ID."
+          "description": "`user:<id>`, `team:<id>`, or `team:<slug>`. `null` unassigns. `whoami` returns your user ID; `find_project_members` returns the users and teams the project allows."
         },
         "priority": {
           "type": "string",

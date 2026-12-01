@@ -1,4 +1,5 @@
 import { setTag } from "@sentry/node";
+import { type ChildProcess, execFile } from "node:child_process";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as fs from "node:fs";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -12,15 +13,29 @@ import {
 } from "../../../../src/lib/wizard/react-native/cocoapod.js";
 import { reportCliError } from "../../../../src/lib/error-reporting.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as bash from "../../../../src/lib/wizard/utils/bash.js";
-// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as clack from "@clack/prompts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@clack/prompts", async () => ({
   ...(await vi.importActual<typeof clack>("@clack/prompts")),
 }));
 
-vi.mock("../../../../src/lib/wizard/utils/bash.js");
+vi.mock("node:child_process", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:child_process")>()),
+  execFile: vi.fn(),
+}));
+
+/** Make every `execFile` call finish with `error`, or succeed without it. */
+function mockExecFile(error: Error | null = null) {
+  vi.mocked(execFile).mockImplementation(((
+    _file: string,
+    _args: string[],
+    _options: object,
+    callback: (error: Error | null, stdout: string, stderr: string) => void,
+  ) => {
+    callback(error, "", "");
+    return {} as ChildProcess;
+  }) as unknown as typeof execFile);
+}
 vi.mock("../../../../src/lib/error-reporting.js", () => ({
   reportCliError: vi.fn(),
 }));
@@ -41,6 +56,7 @@ const clackSpinnerMock = {
 
 describe("cocoapod", () => {
   beforeEach(() => {
+    mockExecFile();
     vi.spyOn(clack, "spinner").mockReturnValue(clackSpinnerMock);
     vi.spyOn(clack.log, "error").mockImplementation(() => {
       /* empty */
@@ -334,7 +350,7 @@ describe("cocoapod", () => {
 
     describe("any bash scripts fail", () => {
       beforeEach(() => {
-        vi.spyOn(bash, "execute").mockRejectedValue(new Error("test error"));
+        mockExecFile(new Error("test error"));
       });
 
       it("should not throw an error", async () => {
@@ -375,20 +391,22 @@ describe("cocoapod", () => {
     });
 
     describe("all bash scripts work", () => {
-      beforeEach(() => {
-        vi.spyOn(bash, "execute").mockResolvedValue("");
-      });
-
       it("should call pod update and install", async () => {
         // -- Act --
         await podInstall(workDir);
 
         // -- Assert --
-        expect(bash.execute).toHaveBeenCalledWith(
-          `cd ${workDir} && pod repo update`,
+        expect(execFile).toHaveBeenCalledWith(
+          "pod",
+          ["repo", "update"],
+          { cwd: workDir },
+          expect.any(Function),
         );
-        expect(bash.execute).toHaveBeenCalledWith(
-          `cd ${workDir} && pod install --silent`,
+        expect(execFile).toHaveBeenCalledWith(
+          "pod",
+          ["install", "--silent"],
+          { cwd: workDir },
+          expect.any(Function),
         );
       });
 
@@ -418,9 +436,17 @@ describe("cocoapod", () => {
         await podInstall();
 
         // -- Assert --
-        expect(bash.execute).toHaveBeenCalledWith(`cd . && pod repo update`);
-        expect(bash.execute).toHaveBeenCalledWith(
-          `cd . && pod install --silent`,
+        expect(execFile).toHaveBeenCalledWith(
+          "pod",
+          ["repo", "update"],
+          { cwd: "." },
+          expect.any(Function),
+        );
+        expect(execFile).toHaveBeenCalledWith(
+          "pod",
+          ["install", "--silent"],
+          { cwd: "." },
+          expect.any(Function),
         );
       });
     });

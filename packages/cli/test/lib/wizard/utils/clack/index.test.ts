@@ -239,7 +239,7 @@ describe("installPackage", () => {
     expect(spawnSpy).toHaveBeenCalledWith(
       "npm",
       ["install", "@some/package", "--force"],
-      { shell: true, stdio: ["pipe", "pipe", "pipe"] },
+      { env: process.env, stdio: ["pipe", "pipe", "pipe"] },
     );
   });
 
@@ -270,7 +270,7 @@ describe("installPackage", () => {
       expect(spawnSpy).toHaveBeenCalledWith(
         "npm",
         ["install", "@sentry/sveltekit"],
-        { shell: true, stdio: ["pipe", "pipe", "pipe"] },
+        { env: process.env, stdio: ["pipe", "pipe", "pipe"] },
       );
     },
   );
@@ -301,7 +301,7 @@ describe("installPackage", () => {
       "npm",
 
       ["install", "@some/package", "--ignore-workspace-root-check", "--force"],
-      { shell: true, stdio: ["pipe", "pipe", "pipe"] },
+      { env: process.env, stdio: ["pipe", "pipe", "pipe"] },
     );
   });
 
@@ -314,7 +314,7 @@ describe("installPackage", () => {
     });
 
     expect(spawnSpy).toHaveBeenCalledWith("yarn", ["add", "@sentry/nextjs"], {
-      shell: true,
+      env: process.env,
       stdio: ["pipe", "ignore", "pipe"],
     });
   });

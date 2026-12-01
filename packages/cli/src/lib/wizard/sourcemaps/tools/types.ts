@@ -8,6 +8,8 @@ export type SourceMapUploadToolConfigurationOptions = {
   authToken: string;
   orgSlug: string;
   projectSlug: string;
+  /** Passed to the package manager when the tool setup installs packages. */
+  forceInstall?: boolean | undefined;
 };
 
 export type SourceMapUploadToolConfigurationFunction = (

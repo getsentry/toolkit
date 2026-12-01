@@ -6,12 +6,10 @@
 
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
-import path from "node:path";
 
 import { traceStep, withTelemetry } from "../telemetry.js";
 import { findFile } from "../../dsn/fs-utils.js";
 import {
-  addDotEnvSentryBuildPluginFile,
   addSentryCliConfig,
   askShouldCreateExamplePage,
   confirmContinueIfNoOrDirtyGitRepo,
@@ -31,12 +29,14 @@ import {
   sdkSupportsDataCollection,
 } from "../utils/data-collection.js";
 import { debug } from "../utils/debug.js";
+import { WizardExitError } from "../../errors.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
 } from "../utils/package-json.js";
 import type { WizardOptions } from "../utils/types.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
+import { configureVitePlugin } from "../sourcemaps/tools/vite.js";
 import { createExamplePage } from "./sdk-example.js";
 import {
   createServerInstrumentationFile,
@@ -145,17 +145,28 @@ async function runRemixWizardWithTelemetry(
   ] as const);
 
   if (viteConfig) {
-    // The source maps wizard's Vite setup isn't in the CLI yet, so point at
-    // the manual steps and write the auth token the plugin reads.
     await traceStep(
       "Update vite configuration for sourcemap uploads",
       async () => {
-        clack.log.info(
-          `To upload source maps, add the Sentry Vite plugin to your ${chalk.cyan(
-            path.basename(viteConfig),
-          )} using the instructions at https://docs.sentry.io/platforms/javascript/guides/remix/sourcemaps/`,
-        );
-        await addDotEnvSentryBuildPluginFile(authToken);
+        try {
+          await configureVitePlugin({
+            orgSlug: selectedProject.organization.slug,
+            projectSlug: selectedProject.slug,
+            url: sentryUrl,
+            selfHosted,
+            authToken,
+            forceInstall,
+          });
+        } catch (e) {
+          // The setup stopped on purpose, e.g. the user cancelled a prompt.
+          if (e instanceof WizardExitError) {
+            throw e;
+          }
+          clack.log
+            .warn(`Could not update vite configuration to generate and upload sourcemaps.
+  Please update your vite configuration manually using instructions from https://docs.sentry.io/platforms/javascript/guides/remix/sourcemaps/`);
+          debug(e);
+        }
       },
     );
   } else {

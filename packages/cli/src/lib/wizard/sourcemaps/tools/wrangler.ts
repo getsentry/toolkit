@@ -87,6 +87,7 @@ Otherwise, let's proceed with the Wrangler setup.`,
     packageName: SENTRY_CLI_PACKAGE_SPEC,
     alreadyInstalled: hasPackageInstalled("sentry", await getPackageDotJson()),
     devDependency: true,
+    forceInstall: options.forceInstall,
   });
 
   if (!(await askContinueIfHasSentrySourcemapsScript())) {

@@ -62,7 +62,7 @@ export default defineConfig({
 
 export const configureVitePlugin: SourceMapUploadToolConfigurationFunction =
   async (options) => {
-    const importPath = await ensureBundlerPlugin("vite");
+    const importPath = await ensureBundlerPlugin("vite", options.forceInstall);
 
     const viteConfigPath =
       (await findFile(path.resolve(process.cwd(), "vite.config"))) ??

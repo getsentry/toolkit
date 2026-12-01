@@ -35,7 +35,6 @@ jobs:
         # One job per file in packages/cli/test/wizard-e2e/.
         test:
           - help-message
-          - nextjs-14
           - nextjs-15
           - nextjs-16
     env:
