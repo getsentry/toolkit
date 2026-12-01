@@ -36,6 +36,8 @@ export interface ParsedSentryUrl {
   organizationSlug: string;
   /** Issue ID (for issue and event URLs) */
   issueId?: string;
+  /** Environment filter (for issue URLs with `?environment=`) */
+  environment?: string | undefined;
   /** Trace ID (for trace URLs) */
   traceId?: string;
   /** AI conversation ID (for Explore conversation URLs) */
@@ -406,10 +408,13 @@ function identifyResource(
         }
       }
 
+      const environment =
+        parsedUrl.searchParams.get("environment")?.trim() || undefined;
       return {
         type: "issue",
         organizationSlug,
         issueId,
+        ...(environment ? { environment } : {}),
       };
     }
   }
