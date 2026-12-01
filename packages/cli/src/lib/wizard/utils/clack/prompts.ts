@@ -13,7 +13,7 @@
  * loads this module.
  *
  * The question prompts stop the wizard with exit code 1 when stdin ends
- * before they are answered; see {@link failWhenInputEnds}.
+ * before they are answered; see {@link withRequiredInput}.
  */
 
 import {
@@ -42,17 +42,17 @@ function rawOutput(value: string): void {
 }
 
 /**
- * Wrap a clack prompt so the wizard stops with exit code 1 when stdin ends
- * before the prompt is answered.
+ * Wrap a clack prompt so the wizard stops with exit code 1 when the prompt
+ * needs an answer but stdin ends before one arrives.
  *
  * Clack doesn't handle the end of its input: the prompt's promise never
  * settles, Node's event loop empties, and the process exits 0, as if the
  * wizard had finished. That happens when the wizard runs without a terminal
- * (`< /dev/null`, a closed pipe, a coding agent's shell), possibly after it
- * already installed packages. Input that is piped and still open, such as the
- * wizard e2e tests' answers, keeps working.
+ * (`< /dev/null`, a closed pipe, a coding agent's shell) and reaches a
+ * question that no flag or argument answered. Input that is piped and still
+ * open, such as the wizard e2e tests' answers, keeps working.
  */
-function failWhenInputEnds<F extends (...args: never[]) => Promise<unknown>>(
+function withRequiredInput<F extends (...args: never[]) => Promise<unknown>>(
   prompt: F,
 ): F {
   const wrapped = (...args: Parameters<F>): Promise<unknown> => {
@@ -75,7 +75,7 @@ function failWhenInputEnds<F extends (...args: never[]) => Promise<unknown>>(
           process.stdout.write(SHOW_CURSOR);
         }
         cancel(
-          `The wizard needs answers, but its input ended. Run ${sentry`wizard`} in an interactive terminal, or run ${sentry`init`} to have a coding agent set up Sentry.`,
+          `The wizard needs an answer to this question, but its input ended. Run ${sentry`wizard`} in an interactive terminal, or pass the answer as a flag where ${sentry`wizard --help`} lists one.`,
         );
         Sentry.setTag("wizard.outcome", "no-input");
         reject(new WizardExitError(1));
@@ -107,7 +107,7 @@ export const clack = {
     return cancel;
   },
   get confirm() {
-    return failWhenInputEnds(confirm);
+    return withRequiredInput(confirm);
   },
   get intro() {
     return intro;
@@ -119,7 +119,7 @@ export const clack = {
     return log;
   },
   get multiselect() {
-    return failWhenInputEnds(multiselect);
+    return withRequiredInput(multiselect);
   },
   get note() {
     return note;
@@ -129,12 +129,12 @@ export const clack = {
   },
   rawOutput,
   get select() {
-    return failWhenInputEnds(select);
+    return withRequiredInput(select);
   },
   get spinner() {
     return spinner;
   },
   get text() {
-    return failWhenInputEnds(text);
+    return withRequiredInput(text);
   },
 };
