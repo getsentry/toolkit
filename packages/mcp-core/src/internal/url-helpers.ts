@@ -213,6 +213,16 @@ function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
+function decodePathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    throw new UserInputError(
+      "Invalid Sentry URL. Malformed percent-encoding in URL path.",
+    );
+  }
+}
+
 function extractPathGroup(
   pathParts: string[],
   patterns: RegExp[],
@@ -285,7 +295,7 @@ function identifyResource(
     return {
       type: "ai_conversation",
       organizationSlug,
-      conversationId: decodeURIComponent(conversationId),
+      conversationId: decodePathSegment(conversationId),
       projectSlugOrId: project,
       spanId,
       start,
@@ -338,17 +348,16 @@ function identifyResource(
   // Release URL: /releases/{version}/
   const releasesIndex = pathParts.indexOf("releases");
   if (releasesIndex !== -1) {
-    const releaseVersion = pathParts[releasesIndex + 1];
-    if (
-      releaseVersion &&
-      releaseVersion !== "new-events" &&
-      releaseVersion !== "all-events"
-    ) {
-      return {
-        type: "release",
-        organizationSlug,
-        releaseVersion,
-      };
+    const rawReleaseVersion = pathParts[releasesIndex + 1];
+    if (rawReleaseVersion) {
+      const releaseVersion = decodePathSegment(rawReleaseVersion);
+      if (releaseVersion !== "new-events" && releaseVersion !== "all-events") {
+        return {
+          type: "release",
+          organizationSlug,
+          releaseVersion,
+        };
+      }
     }
   }
 
