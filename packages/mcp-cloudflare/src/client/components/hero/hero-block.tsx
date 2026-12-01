@@ -58,7 +58,19 @@ export default function HeroBlock() {
             <div className="inline-flex items-center justify-center gap-2 whitespace-nowrap text-sm font-medium transition-all disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg:not([class*='size-'])]:size-4 shrink-0 [&_svg]:shrink-0 outline-none focus-visible:border-ring focus-visible:ring-ring/50 focus-visible:ring-[3px] aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive cursor-pointer shadow-xs hover:text-black py-2 has-[>svg]:px-3 h-13 group-hover:rotate-x-30 group-hover:translate-2 group-hover:-rotate-y-4 group-active:rotate-x-6 group-active:translate-1 group-active:rotate-y-2 !px-6 relative rounded-xl bg-white text-black duration-200 hover:bg-white transform-3d perspective-distant backface-hidden ease-[cubic-bezier(0.175,0.885,0.32,1.275)] origin-bottom-right">
               <div className="bg-grid absolute inset-0 opacity-0 duration-300 group-hover:opacity-30 [--size:10px] [--grid-color:#44130644] [mask-image:radial-gradient(ellipse_at_center,transparent,red)]" />
               <ClaudeIcon />
-              {copied ? "Copied! Paste in your terminal" : "Add to Claude Code"}
+              {/* Both labels share one grid cell so the button keeps its width. */}
+              <span className="grid">
+                <span
+                  className={`col-start-1 row-start-1 ${copied ? "invisible" : ""}`}
+                >
+                  Add to Claude Code
+                </span>
+                <span
+                  className={`col-start-1 row-start-1 text-center ${copied ? "" : "invisible"}`}
+                >
+                  Copied!
+                </span>
+              </span>
             </div>
           </button>
         </div>
