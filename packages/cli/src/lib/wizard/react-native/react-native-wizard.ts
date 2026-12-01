@@ -35,6 +35,7 @@ import {
   hasPackageInstalled,
 } from "../utils/package-json.js";
 import {
+  canInstallWithExpo,
   isExpoCNG,
   patchExpoAppConfig,
   printSentryExpoMigrationOutro,
@@ -172,12 +173,24 @@ Or setup using ${chalk.cyan(
     });
   }
 
+  // Expo picks the SDK version that matches the project's Expo SDK.
+  const viaExpo = canInstallWithExpo(packageJson);
+  if (hasInstalled("expo") && !viaExpo) {
+    clack.log.warn(
+      `${chalk.cyan("expo")} isn't installed in ${chalk.cyan(
+        "node_modules",
+      )}, so the wizard installs ${chalk.cyan(
+        RN_SDK_PACKAGE,
+      )} with your package manager. Afterwards, run ${chalk.cyan(
+        "npx expo install --fix",
+      )} to match the version to your Expo SDK.`,
+    );
+  }
   await installPackage({
     packageName: RN_SDK_PACKAGE,
     alreadyInstalled: hasPackageInstalled(RN_SDK_PACKAGE, packageJson),
     forceInstall,
-    // Expo picks the SDK version that matches the project's Expo SDK.
-    viaExpo: hasInstalled("expo"),
+    viaExpo,
   });
   const sdkVersion = getPackageVersion(
     RN_SDK_PACKAGE,

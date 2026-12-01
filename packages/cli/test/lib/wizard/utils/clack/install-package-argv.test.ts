@@ -24,7 +24,11 @@ vi.mock("node:child_process", async () => ({
   ...(await vi.importActual<typeof ChildProcess>("node:child_process")),
 }));
 
+const mocks = vi.hoisted(() => ({ confirm: vi.fn() }));
+
 vi.mock("@clack/prompts", () => ({
+  confirm: mocks.confirm,
+  isCancel: () => false,
   log: { info: vi.fn(), error: vi.fn() },
   outro: vi.fn(),
   spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
@@ -136,6 +140,26 @@ describe.skipIf(process.platform === "win32")("installPackage via Expo", () => {
       "--ignore-workspace-root-check",
       "--force",
     ]);
+  });
+});
+
+describe("installPackage when the package is already installed", () => {
+  test.each([
+    [false, "the latest version"],
+    [true, "the version your Expo SDK expects"],
+  ])("with viaExpo %s, asks to update it to %s", async (viaExpo, version) => {
+    mocks.confirm.mockResolvedValue(false);
+
+    await installPackage({
+      alreadyInstalled: true,
+      packageName: "@sentry/react-native",
+      packageManager: NPM,
+      viaExpo,
+    });
+
+    expect(mocks.confirm).toHaveBeenCalledWith({
+      message: expect.stringContaining(`update it to ${version}?`),
+    });
   });
 });
 

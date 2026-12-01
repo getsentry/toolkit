@@ -436,7 +436,9 @@ export async function installPackage({
         clack.confirm({
           message: `The ${chalk.bold.cyan(
             packageNameDisplayLabel ?? packageName,
-          )} package is already installed. Do you want to update it to the latest version?`,
+          )} package is already installed. Do you want to update it to ${
+            viaExpo ? "the version your Expo SDK expects" : "the latest version"
+          }?`,
         }),
       );
 
@@ -861,21 +863,33 @@ const PRETTIER_WRITE_ARGS = [
   "--write",
 ];
 
+/**
+ * The path of `packageName`'s `package.json`, resolved the way Node would
+ * from the project in the working directory (so a package hoisted to a
+ * parent `node_modules` counts), or null when the project can't resolve it:
+ * it isn't installed, or its `exports` hide `package.json`.
+ */
+export function resolvePackageJsonFromProject(
+  packageName: string,
+): string | null {
+  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
+  try {
+    return requireFromProject.resolve(`${packageName}/package.json`);
+  } catch (error) {
+    debug(error);
+    return null;
+  }
+}
+
 /** Resolves a package's bin entry point from the target project, or null. */
 function resolveFormatterBinary(
   packageName: string,
   binName: string,
 ): string | null {
-  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
-
   const packageJsonCandidates: string[] = [];
-  try {
-    packageJsonCandidates.push(
-      requireFromProject.resolve(`${packageName}/package.json`),
-    );
-  } catch (error) {
-    debug(error);
-    // Package may not expose package.json via exports; fall through.
+  const resolved = resolvePackageJsonFromProject(packageName);
+  if (resolved) {
+    packageJsonCandidates.push(resolved);
   }
   packageJsonCandidates.push(
     join(process.cwd(), "node_modules", packageName, "package.json"),
