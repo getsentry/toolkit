@@ -14,6 +14,7 @@ import {
   existsSync,
   promises,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
@@ -815,10 +816,22 @@ function getFormatterTargetFiles(): string[] | null {
     return null;
   }
 
+  // `git status` lists a new untracked directory as a single `dir/` entry
+  // (like the `*.xcworkspace/` that `pod install` creates), and it lists
+  // deleted files. Prettier 2 exits non-zero on either, so pass only files.
   const changedOrUntrackedFiles =
-    getUncommittedOrUntrackedFilePaths().filter(Boolean);
+    getUncommittedOrUntrackedFilePaths().filter(isExistingFile);
 
   return changedOrUntrackedFiles.length ? changedOrUntrackedFiles : null;
+}
+
+function isExistingFile(filePath: string): boolean {
+  try {
+    return statSync(filePath).isFile();
+  } catch (error) {
+    debug(error);
+    return false;
+  }
 }
 
 /** Resolves a package's bin entry point from the target project, or null. */
