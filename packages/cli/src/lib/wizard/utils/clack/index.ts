@@ -23,7 +23,6 @@ import { gte, minVersion, validRange } from "semver";
 import { sentry } from "../../../app-identity.js";
 import { CLI_VERSION } from "../../../constants.js";
 import { reportCliError } from "../../../error-reporting.js";
-import { isRegularFile } from "../../../dsn/fs-utils.js";
 import { WizardExitError } from "../../../errors.js";
 import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
@@ -808,33 +807,35 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
 }
 
 /**
- * The changed or untracked files for the formatter step, or null if not in a
- * git repo or none changed.
- *
- * Lists each file inside a new untracked directory, such as the example page
- * the Next.js wizard creates, rather than the directory. Prettier 2 exits
- * non-zero on a directory with nothing it can format, like the
- * `*.xcworkspace/` that `pod install` creates. Keeps only regular files, which
- * drops deleted files, another non-zero exit.
- *
- * `git status` paths are relative to the repository root, and both this check
- * and the formatter resolve them against the working directory. When the
- * wizard runs in a subdirectory of the repository (a monorepo package), no
- * path resolves, so the formatters are skipped.
+ * Returns the changed or untracked files for the formatter step, or null if not
+ * in a git repo or nothing changed.
  */
-async function getFormatterTargetFiles(): Promise<string[] | null> {
+function getFormatterTargetFiles(): string[] | null {
   if (!isInGitRepo({ cwd: undefined })) {
     return null;
   }
 
-  const paths = getUncommittedOrUntrackedFilePaths({ allUntrackedFiles: true });
-  const isFile = await Promise.all(
-    paths.map((filePath) => isRegularFile(filePath, "getFormatterTargetFiles")),
-  );
-  const files = paths.filter((_, index) => isFile[index]);
+  const changedOrUntrackedFiles =
+    getUncommittedOrUntrackedFilePaths().filter(Boolean);
 
-  return files.length ? files : null;
+  return changedOrUntrackedFiles.length ? changedOrUntrackedFiles : null;
 }
+
+/**
+ * Prettier's arguments for the formatter step, before the file list.
+ *
+ * The files come from `git status`, which lists a new untracked directory as
+ * one `dir/` entry (like the `*.xcworkspace/` that `pod install` creates) and
+ * lists deleted files. Without `--no-error-on-unmatched-pattern`, Prettier
+ * exits non-zero on a deleted file or a directory with nothing it can format,
+ * and the wizard reports that Prettier failed. Prettier still formats the
+ * files inside the other directories, and skips `node_modules`.
+ */
+const PRETTIER_WRITE_ARGS = [
+  "--ignore-unknown",
+  "--no-error-on-unmatched-pattern",
+  "--write",
+];
 
 /** Resolves a package's bin entry point from the target project, or null. */
 function resolveFormatterBinary(
@@ -949,7 +950,7 @@ export async function runFormatters(_opts: {
   cwd: string | undefined;
 }): Promise<void> {
   return await traceStep("run-formatters", async () => {
-    const targetFiles = await getFormatterTargetFiles();
+    const targetFiles = getFormatterTargetFiles();
     if (!targetFiles) {
       return;
     }
@@ -992,7 +993,7 @@ export async function runFormatters(_opts: {
         await runFormatterCommand(
           "prettier",
           "prettier",
-          ["--ignore-unknown", "--write"],
+          PRETTIER_WRITE_ARGS,
           targetFiles,
           { ignoreExitCode: false },
         );
@@ -1043,7 +1044,7 @@ export async function runPrettierIfInstalled(_opts: {
   cwd: string | undefined;
 }): Promise<void> {
   return await traceStep("run-prettier", async () => {
-    const changedOrUntrackedFiles = await getFormatterTargetFiles();
+    const changedOrUntrackedFiles = getFormatterTargetFiles();
     if (!changedOrUntrackedFiles) {
       return;
     }
@@ -1076,7 +1077,7 @@ export async function runPrettierIfInstalled(_opts: {
       await runFormatterCommand(
         "prettier",
         "prettier",
-        ["--ignore-unknown", "--write"],
+        PRETTIER_WRITE_ARGS,
         changedOrUntrackedFiles,
         { ignoreExitCode: false },
       );
@@ -1101,7 +1102,7 @@ export async function runBiomeIfInstalled(_opts: {
   cwd: string | undefined;
 }): Promise<void> {
   return await traceStep("run-biome", async () => {
-    const changedOrUntrackedFiles = await getFormatterTargetFiles();
+    const changedOrUntrackedFiles = getFormatterTargetFiles();
     if (!changedOrUntrackedFiles) {
       return;
     }

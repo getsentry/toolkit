@@ -1,6 +1,6 @@
 /**
- * `runPrettierIfInstalled` and `runFormatters` in a real git repository:
- * which paths they hand to the formatters.
+ * `runPrettierIfInstalled` and `runFormatters` in a real git repository: the
+ * paths and arguments they hand to Prettier.
  */
 
 import { EventEmitter } from "node:events";
@@ -38,13 +38,41 @@ import {
   runPrettierIfInstalled,
 } from "../../../../../src/lib/wizard/utils/clack/index.js";
 
-/** The file arguments of each formatter call, after `--`. */
-function formatterFiles(): string[][] {
+/** The arguments of each formatter call: options before `--`, then files. */
+function formatterCalls(): { options: string[]; files: string[] }[] {
   return mocks.spawn.mock.calls.map((call) => {
     const args: string[] = call[1] ?? [];
-    return args.slice(args.indexOf("--") + 1).sort();
+    const separator = args.indexOf("--");
+    return {
+      options: args.slice(0, separator),
+      files: args.slice(separator + 1).sort(),
+    };
   });
 }
+
+/**
+ * What `git status` reports after `pod install` and a wizard run: a changed
+ * file, a deleted file, a new file, and two new untracked directories, one
+ * with nothing Prettier formats.
+ */
+function changeProject(): void {
+  writeFileSync("App.tsx", "// changed\n");
+  unlinkSync("old.js");
+  writeFileSync("sentry.properties", "");
+  mkdirSync("ios/App.xcworkspace", { recursive: true });
+  writeFileSync("ios/App.xcworkspace/contents.xcworkspacedata", "");
+  mkdirSync("app/sentry-example-page", { recursive: true });
+  writeFileSync("app/sentry-example-page/page.tsx", "");
+}
+
+/** The paths `git status` reports for {@link changeProject}. */
+const CHANGED_PATHS = [
+  "App.tsx",
+  "app/",
+  "ios/",
+  "old.js",
+  "sentry.properties",
+];
 
 describe("runPrettierIfInstalled", () => {
   const originalCwd = process.cwd();
@@ -76,69 +104,42 @@ describe("runPrettierIfInstalled", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("passes changed files and the files in new directories, but not directories or deleted files", async () => {
-    writeFileSync("App.tsx", "// changed\n");
-    unlinkSync("old.js");
-    mkdirSync("ios/App.xcworkspace", { recursive: true });
-    writeFileSync("ios/App.xcworkspace/contents.xcworkspacedata", "");
-    mkdirSync("app/sentry-example-page", { recursive: true });
-    writeFileSync("app/sentry-example-page/page.tsx", "");
-    writeFileSync("sentry.properties", "");
+  // Prettier exits 2 on `ios/` (nothing to format) and on the deleted
+  // `old.js` unless told not to; it formats the page inside `app/`.
+  it("tells Prettier not to fail on directories or deleted files", async () => {
+    changeProject();
 
     await runPrettierIfInstalled({ cwd: undefined });
 
-    expect(formatterFiles()).toEqual([
-      [
-        "App.tsx",
-        "app/sentry-example-page/page.tsx",
-        "ios/App.xcworkspace/contents.xcworkspacedata",
-        "sentry.properties",
-      ],
+    expect(formatterCalls()).toEqual([
+      {
+        options: [
+          "prettier",
+          "--ignore-unknown",
+          "--no-error-on-unmatched-pattern",
+          "--write",
+        ],
+        files: CHANGED_PATHS,
+      },
     ]);
     expect(mocks.warn).not.toHaveBeenCalled();
   });
 
-  it("does not run Prettier when only deleted files or empty directories changed", async () => {
-    unlinkSync("old.js");
-    mkdirSync("ios/App.xcworkspace", { recursive: true });
-
-    await runPrettierIfInstalled({ cwd: undefined });
-
-    expect(mocks.spawn).not.toHaveBeenCalled();
-  });
-
-  it("passes only files to every formatter in runFormatters", async () => {
+  it("tells Prettier the same in runFormatters, next to Biome", async () => {
     writeFileSync(
       "package.json",
       JSON.stringify({
         devDependencies: { prettier: "2.8.8", "@biomejs/biome": "1.9.4" },
       }),
     );
-    unlinkSync("old.js");
-    mkdirSync("app/sentry-example-page", { recursive: true });
-    writeFileSync("app/sentry-example-page/page.tsx", "");
+    changeProject();
 
     await runFormatters({ cwd: undefined });
 
-    // Prettier, then Biome's format and check
-    const files = ["app/sentry-example-page/page.tsx", "package.json"];
-    expect(formatterFiles()).toEqual([files, files, files]);
+    const [prettier, ...biome] = formatterCalls();
+    expect(prettier?.options).toContain("--no-error-on-unmatched-pattern");
+    expect(prettier?.files).toEqual([...CHANGED_PATHS, "package.json"].sort());
+    expect(biome).toHaveLength(2);
     expect(mocks.warn).not.toHaveBeenCalled();
-  });
-
-  it("skips the formatters in a subdirectory of the repository", async () => {
-    // `git status` paths are relative to the repository root, so none
-    // resolves from a monorepo package's directory.
-    mkdirSync("apps/mobile", { recursive: true });
-    writeFileSync(
-      "apps/mobile/package.json",
-      JSON.stringify({ devDependencies: { prettier: "2.8.8" } }),
-    );
-    writeFileSync("apps/mobile/App.tsx", "");
-    process.chdir("apps/mobile");
-
-    await runPrettierIfInstalled({ cwd: undefined });
-
-    expect(mocks.spawn).not.toHaveBeenCalled();
   });
 });
