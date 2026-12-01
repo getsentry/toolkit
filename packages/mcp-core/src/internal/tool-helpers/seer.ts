@@ -116,7 +116,7 @@ const SEER_OUT_OF_CREDITS_CODES: Record<
 };
 
 /** The out-of-credits message for each 402 `denialReason` in the API schema. */
-const SEER_DENIAL_MESSAGES: Record<
+const SEER_START_DENIAL_MESSAGES: Record<
   NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
   string
 > = {
@@ -125,7 +125,7 @@ const SEER_DENIAL_MESSAGES: Record<
 };
 
 /** The same, for a run that stopped partway. */
-const SEER_CONTINUE_DENIAL_MESSAGES: typeof SEER_DENIAL_MESSAGES = {
+const SEER_CONTINUE_DENIAL_MESSAGES: typeof SEER_START_DENIAL_MESSAGES = {
   daily_cap_exceeded: SEER_DAILY_CAP_MESSAGE,
   not_enough_credits: SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE,
 };
@@ -173,7 +173,7 @@ export function getSeerPaymentRequiredMessage(
   }
   const denialReason = responseBody["denialReason"];
   const message =
-    lookupKnownKey(SEER_DENIAL_MESSAGES, denialReason) ??
+    lookupKnownKey(SEER_START_DENIAL_MESSAGES, denialReason) ??
     SEER_START_OUT_OF_CREDITS_MESSAGE;
   return `${message}${formatAutoReloadLink(autoReloadUrl, denialReason)}`;
 }
@@ -186,7 +186,7 @@ function formatAutoReloadLink(
   autoReloadUrl: string,
   denialReason: unknown,
 ): string {
-  const url = lookupKnownKey(SEER_DENIAL_MESSAGES, denialReason)
+  const url = lookupKnownKey(SEER_START_DENIAL_MESSAGES, denialReason)
     ? `${autoReloadUrl}:${denialReason as string}`
     : autoReloadUrl;
   return `\n\n**Configure auto-reload**: ${url}`;

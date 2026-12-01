@@ -778,18 +778,27 @@ describe("analyze_issue_with_seer", () => {
     expect(result).toContain("The request used the wrong bottle ID.");
   });
 
-  const continueOutOfCredits =
-    "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.";
-
   it.each([
-    [undefined, continueOutOfCredits, ""],
+    [
+      undefined,
+      "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
+      "",
+    ],
     [
       "daily_cap_exceeded",
       "Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.",
       ":daily_cap_exceeded",
     ],
-    ["not_enough_credits", continueOutOfCredits, ":not_enough_credits"],
-    ["constructor", continueOutOfCredits, ""],
+    [
+      "not_enough_credits",
+      "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
+      ":not_enough_credits",
+    ],
+    [
+      "constructor",
+      "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
+      "",
+    ],
   ])(
     "explains a run that stopped because the org ran out of credits, with credit denial reason %s",
     async (creditDenialReason, message, reasonSuffix) => {
