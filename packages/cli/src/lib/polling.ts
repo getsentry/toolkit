@@ -134,6 +134,7 @@ function startSpinner(initialMessage: string): {
   let currentMessage = initialMessage;
   let tick = 0;
   let stopped = false;
+  let frameTimer: NodeJS.Timeout | undefined;
 
   const scheduleFrame = () => {
     if (stopped) {
@@ -142,7 +143,8 @@ function startSpinner(initialMessage: string): {
     const display = truncateProgressMessage(currentMessage);
     process.stdout.write(`\r\x1b[K${formatProgressLine(display, tick)}`);
     tick += 1;
-    setTimeout(scheduleFrame, ANIMATION_INTERVAL_MS).unref();
+    frameTimer = setTimeout(scheduleFrame, ANIMATION_INTERVAL_MS);
+    frameTimer.unref();
   };
   scheduleFrame();
 
@@ -152,6 +154,10 @@ function startSpinner(initialMessage: string): {
     },
     stop: () => {
       stopped = true;
+      if (frameTimer !== undefined) {
+        clearTimeout(frameTimer);
+        frameTimer = undefined;
+      }
     },
   };
 }
@@ -295,6 +301,8 @@ export async function withProgress<T>(
   }
 }
 
+const DECIMAL_DIGITS_RE = /^\d+$/;
+
 /**
  * Parse a poll-interval flag value: a whole number of seconds, at least `min`.
  * Shared by the commands that stream until Ctrl+C (`log tail --interval`,
@@ -308,8 +316,8 @@ export function parsePollInterval(
   options: { flag: string; min?: number },
 ): number {
   const min = options.min ?? 1;
-  const seconds = Number(value);
-  if (!Number.isInteger(seconds) || seconds < min) {
+  const seconds = DECIMAL_DIGITS_RE.test(value) ? Number(value) : Number.NaN;
+  if (!Number.isSafeInteger(seconds) || seconds < min) {
     throw new Error(
       `${options.flag} must be a whole number of seconds, at least ${min}`,
     );
