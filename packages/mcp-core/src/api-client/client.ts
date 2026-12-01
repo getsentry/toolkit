@@ -4088,6 +4088,7 @@ export class SentryApiService {
       issueId,
       query,
       limit = 50,
+      cursor,
       statsPeriod,
       start,
       end,
@@ -4097,15 +4098,17 @@ export class SentryApiService {
       issueId: string;
       query?: string;
       limit?: number;
+      cursor?: string | null | undefined;
       statsPeriod?: string;
       start?: string;
       end?: string;
       full?: boolean;
     },
     opts?: RequestOptions,
-  ): Promise<unknown> {
+  ): Promise<{ events: unknown; nextCursor: string | null }> {
     // Sentry always returns these newest first; the endpoint has no sort.
-    const { data } = await listOrganizationIssueEvents({
+    const trimmedCursor = cursor?.trim() || undefined;
+    const { data, response } = await listOrganizationIssueEvents({
       client: this.sdkClient(
         apiPath`/organizations/${organizationSlug}/issues/${issueId}/events/`,
         opts?.host,
@@ -4114,12 +4117,16 @@ export class SentryApiService {
       query: omitUndefined({
         query: query || undefined,
         per_page: limit,
+        cursor: trimmedCursor,
         ...(statsPeriod ? { statsPeriod } : start && end ? { start, end } : {}),
         full: full || undefined,
       }),
       throwOnError: true,
     });
-    return data;
+    return {
+      events: data,
+      nextCursor: nextPageCursor(response),
+    };
   }
 
   async listEventAttachments(

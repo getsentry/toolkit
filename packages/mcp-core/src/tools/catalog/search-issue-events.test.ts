@@ -226,7 +226,9 @@ describe("search_issue_events", () => {
           },
         },
         "explanation": null,
+        "hasMore": false,
         "issueUrl": "https://test-org.sentry.io/issues/MCP-41",
+        "nextCursor": null,
         "notes": [],
         "presentationHint": "Useful details to surface include severity, event IDs, and links. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "Events in issue MCP-41: from last hour",
@@ -1166,5 +1168,100 @@ describe("search_issue_events", () => {
     expect(mockGenerateText).not.toHaveBeenCalled();
     expect(sc(result).query).toContain("Events in issue MCP-41");
     expect(sc(result).events[0]?.title).toBe("Test Error");
+  });
+
+  it("should expose nextCursor from Link header and forward cursor for subsequent pages", async () => {
+    process.env["OPENAI_API_KEY"] = "";
+    process.env["ANTHROPIC_API_KEY"] = "";
+    process.env["OPENROUTER_API_KEY"] = "";
+
+    const seenCursors: (string | null)[] = [];
+
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/*/events/",
+        ({ request }) => {
+          const url = new URL(request.url);
+          const cursor = url.searchParams.get("cursor");
+          seenCursors.push(cursor);
+
+          if (!cursor) {
+            return HttpResponse.json(
+              [
+                {
+                  id: "event-page-1",
+                  title: "Page 1 Event",
+                  dateCreated: "2025-01-15T10:00:00Z",
+                },
+              ],
+              {
+                headers: {
+                  Link: '<https://sentry.io/api/0/organizations/test-org/issues/MCP-41/events/?cursor=0:100:0>; rel="next"; results="true"; cursor="0:100:0"',
+                },
+              },
+            );
+          }
+
+          return HttpResponse.json(
+            [
+              {
+                id: "event-page-2",
+                title: "Page 2 Event",
+                dateCreated: "2025-01-14T10:00:00Z",
+              },
+            ],
+            {
+              headers: {
+                Link: '<https://sentry.io/api/0/organizations/test-org/issues/MCP-41/events/?cursor=0:200:0>; rel="next"; results="false"; cursor="0:200:0"',
+              },
+            },
+          );
+        },
+      ),
+    );
+
+    const firstPage = await searchIssueEvents.handler(
+      {
+        organizationSlug: "test-org",
+        issueId: "MCP-41",
+        query: "environment:production",
+        sort: "-timestamp",
+        period: "7d",
+        projectSlug: null,
+        regionUrl: null,
+        limit: 100,
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    const firstStructured = searchIssueEventsOutputSchema.parse(sc(firstPage));
+    expect(firstStructured.hasMore).toBe(true);
+    expect(firstStructured.nextCursor).toBe("0:100:0");
+    expect(firstStructured.events[0]?.id).toBe("event-page-1");
+
+    const secondPage = await searchIssueEvents.handler(
+      {
+        organizationSlug: "test-org",
+        issueId: "MCP-41",
+        query: "environment:production",
+        sort: "-timestamp",
+        period: "7d",
+        projectSlug: null,
+        regionUrl: null,
+        limit: 100,
+        cursor: firstStructured.nextCursor,
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    const secondStructured = searchIssueEventsOutputSchema.parse(
+      sc(secondPage),
+    );
+    expect(secondStructured.hasMore).toBe(false);
+    expect(secondStructured.nextCursor).toBeNull();
+    expect(secondStructured.events[0]?.id).toBe("event-page-2");
+    expect(seenCursors).toEqual([null, "0:100:0"]);
   });
 });

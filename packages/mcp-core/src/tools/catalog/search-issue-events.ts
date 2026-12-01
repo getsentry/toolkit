@@ -7,6 +7,7 @@ import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { ensureIssueWithinProjectConstraint } from "../../internal/tool-helpers/issue";
 import {
+  ParamCursor,
   ParamOrganizationSlug,
   ParamPeriod,
   ParamProjectSlug,
@@ -95,6 +96,7 @@ export default defineTool({
       .max(100)
       .default(50)
       .describe("Maximum events to return."),
+    cursor: ParamCursor.nullable().optional(),
     includeExplanation: z
       .boolean()
       .default(false)
@@ -216,13 +218,15 @@ export default defineTool({
     }
 
     // Execute search using issue-specific endpoint
-    const eventsResponse = await apiService.listEventsForIssue({
-      organizationSlug,
-      issueId,
-      query,
-      limit: params.limit,
-      ...timeParams,
-    });
+    const { events: eventsResponse, nextCursor } =
+      await apiService.listEventsForIssue({
+        organizationSlug,
+        issueId,
+        query,
+        limit: params.limit,
+        cursor: params.cursor,
+        ...timeParams,
+      });
 
     // Generate explorer URL (include issue: prefix for the explorer)
     const explorerQuery = query
@@ -269,6 +273,7 @@ export default defineTool({
 
     return buildIssueEventResults({
       events: eventsResponse,
+      nextCursor,
       organizationSlug,
       issueId,
       issueUrl: apiService.getIssueUrl(organizationSlug, issueId),

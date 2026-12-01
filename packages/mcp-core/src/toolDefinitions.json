@@ -14452,6 +14452,17 @@
           "minimum": 1,
           "maximum": 100
         },
+        "cursor": {
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "includeExplanation": {
           "default": false,
           "description": "Return how the query was translated or repaired.",
@@ -14642,6 +14653,13 @@
           },
           "description": "Newest first; the issue events endpoint has no sort."
         },
+        "hasMore": {
+          "type": "boolean"
+        },
+        "nextCursor": {
+          "description": "Pass as cursor with the same inputs for the next page.",
+          "type": ["string", "null"]
+        },
         "suggestedActions": {
           "type": "array",
           "items": {
@@ -14679,6 +14697,8 @@
         "presentationHint",
         "notes",
         "events",
+        "hasMore",
+        "nextCursor",
         "suggestedActions"
       ],
       "additionalProperties": false
