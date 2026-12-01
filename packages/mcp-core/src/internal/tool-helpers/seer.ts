@@ -5,7 +5,7 @@ import type {
 import { z } from "zod";
 import type { AutofixRunState } from "../../api-client/index";
 import type { Issue } from "../../api-client/types";
-import { isPlainObject } from "../type-guards";
+import { isPlainObject, lookupKnownKey } from "../type-guards";
 
 type AutofixRun = NonNullable<AutofixRunState["autofix"]>;
 
@@ -136,19 +136,6 @@ const SEER_SETUP_REQUIRED_CODES: Record<
   repos_not_linked: true,
   run_in_flight: false,
 };
-
-/**
- * `values[key]` when `key` is one of the record's own keys, so an untrusted
- * value such as `constructor` from an error body matches nothing.
- */
-function lookupKnownKey<K extends string, V>(
-  values: Record<K, V>,
-  key: unknown,
-): V | undefined {
-  return typeof key === "string" && Object.hasOwn(values, key)
-    ? values[key as K]
-    : undefined;
-}
 
 /**
  * Explain a 402 from starting a run. Sentry tags the 402 with a `code`. Older
