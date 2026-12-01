@@ -27,6 +27,7 @@ import {
 import { formatBuildId, uuidToBytes } from "../../../src/lib/wasm/build-id.js";
 import {
   companionPath,
+  findCompanionCollisions,
   findCustomCompanions,
   findReferencedCompanions,
   hasDwarfQuality,
@@ -997,6 +998,93 @@ describe("prepareWasmFile: re-runs with --out-dir", () => {
     });
     expect(without.action).toBe("skipped");
     expect(uploadPath(without)).toBeNull();
+  });
+});
+
+describe("findCompanionCollisions", () => {
+  const sharedId = new Uint8Array(16).fill(0x42);
+
+  /** A DWARF module with the shared build id and its own code. */
+  function stampedDwarfModule(codeByte: string): Uint8Array {
+    return wasmModule([
+      section(CODE_SECTION_ID, fromHex(codeByte)),
+      buildIdSection(sharedId),
+      dwarf(),
+    ]);
+  }
+
+  /** Payload of a module's Code section. */
+  function codeOf(bytes: Uint8Array): string {
+    const entry = parseSections(bytes).find(({ id }) => id === CODE_SECTION_ID);
+    return toHex(entry?.payload ?? new Uint8Array(0));
+  }
+
+  async function writeIn(sub: string, bytes: Uint8Array): Promise<string> {
+    await mkdir(join(dir, sub), { recursive: true });
+    return await writeModule(join(sub, "app.wasm"), bytes);
+  }
+
+  test("skips a later module whose companion would replace an earlier one's", async () => {
+    const outDir = join(dir, "symbols");
+    const first = await writeIn("a", stampedDwarfModule("01"));
+    const second = await writeIn("b", stampedDwarfModule("02"));
+    const paths = [first, second];
+
+    const companionClaims = await findCompanionCollisions(paths, outDir);
+    const results = [];
+    for (const path of paths) {
+      results.push(
+        await prepareWasmFile(path, { outDir, roots: [dir], companionClaims }),
+      );
+    }
+
+    expect(results[0]?.action).toBe("split");
+    expect(results[1]).toMatchObject({ action: "skipped", quality: "dwarf" });
+    expect(results[1]?.warning).toContain(first);
+    // The first module's companion still holds the first module's code.
+    const companion = await readFile(results[0]?.companion as string);
+    expect(codeOf(companion)).toBe("01");
+    // The skipped module keeps its DWARF instead of pointing at the wrong file.
+    expect(hasSection(await readFile(second), ".debug_info")).toBe(true);
+  });
+
+  test("reports the same skip on a dry run", async () => {
+    const outDir = join(dir, "symbols");
+    const paths = [
+      await writeIn("a", stampedDwarfModule("01")),
+      await writeIn("b", stampedDwarfModule("02")),
+    ];
+    const companionClaims = await findCompanionCollisions(paths, outDir);
+
+    const second = await prepareWasmFile(paths[1] as string, {
+      dryRun: true,
+      outDir,
+      companionClaims,
+    });
+
+    expect(second.action).toBe("skipped");
+    expect(existsSync(outDir)).toBe(false);
+  });
+
+  test("finds none when companions land next to their own modules", async () => {
+    const paths = [
+      await writeIn("a", stampedDwarfModule("01")),
+      await writeIn("b", stampedDwarfModule("02")),
+    ];
+
+    expect((await findCompanionCollisions(paths)).size).toBe(0);
+  });
+
+  test("ignores modules without a build id or without DWARF", async () => {
+    const outDir = join(dir, "symbols");
+    const paths = [
+      await writeIn("a", dwarfModule()),
+      await writeIn("b", dwarfModule()),
+      await writeIn("c", strippedModule()),
+      await writeIn("d", strippedModule()),
+    ];
+
+    expect((await findCompanionCollisions(paths, outDir)).size).toBe(0);
   });
 });
 

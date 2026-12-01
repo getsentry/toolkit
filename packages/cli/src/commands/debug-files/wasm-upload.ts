@@ -49,6 +49,7 @@ import {
 } from "../../lib/scan/index.js";
 import { debugIdFromBuildId, uuidToBytes } from "../../lib/wasm/build-id.js";
 import {
+  findCompanionCollisions,
   findCustomCompanions,
   hasDwarfQuality,
   hasWasmHeader,
@@ -564,6 +565,10 @@ export const wasmUploadCommand = buildCommand({
     const target =
       dryRun || flags["no-upload"] ? null : await resolveUploadTarget(this.cwd);
 
+    const companionClaims = await findCompanionCollisions(
+      modules,
+      flags["out-dir"],
+    );
     const results: PrepareResult[] = [];
     for (const path of modules) {
       results.push(
@@ -574,6 +579,7 @@ export const wasmUploadCommand = buildCommand({
           stripNames: flags["strip-names"],
           roots: paths,
           sharedCompanions: shared,
+          companionClaims,
         }),
       );
     }

@@ -23,6 +23,9 @@
   module's own directory, or `--out-dir`. A pointer anywhere else is treated
   like a remote URL. Re-runs need the same `--out-dir` as the first run to find
   the companions it wrote.
+- Two modules with the same file name and `build_id` would write the same
+  companion into `--out-dir`. The first one scanned is prepared, and the rest
+  are skipped with a warning and keep their DWARF.
 - Directory scans skip `node_modules` and version-control directories, and do
   not follow symlinks.
 - Stripping changes the deployable module's bytes, so content-hashed file names

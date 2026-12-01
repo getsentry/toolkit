@@ -25,9 +25,11 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import pLimit from "p-limit";
 import { logger } from "../logger.js";
 import { isPathInside, resolveLocalReference } from "../path-utils.js";
 import { replaceFile } from "../replace-file.js";
+import { CONCURRENCY_LIMIT } from "../scan/index.js";
 import {
   assertWasmHeader,
   BUILD_ID_SECTION,
@@ -156,6 +158,12 @@ export type PrepareOptions = {
    * since one id cannot belong to several modules.
    */
   sharedCompanions?: ReadonlySet<string> | undefined;
+  /**
+   * Modules whose companion path an earlier scanned module already claims,
+   * mapped to that module (see {@link findCompanionCollisions}). They are
+   * skipped rather than split.
+   */
+  companionClaims?: ReadonlyMap<string, string> | undefined;
 };
 
 /**
@@ -621,6 +629,73 @@ export async function findCustomCompanions(
   return { companions, ambiguous, shared };
 }
 
+/**
+ * Find DWARF modules that would write their companion to a path an earlier
+ * module's split also writes.
+ *
+ * A split names its companion `<stem>.<build_id>.debug.wasm`, so two modules
+ * with the same file name and build id that share a companion folder (as with
+ * `--out-dir`) would write the same file, and the later one would replace the
+ * companion the earlier one points at. Modules without a build id get a fresh
+ * one each and never collide. The first module in `paths` keeps the path.
+ *
+ * @param paths - Scanned modules, in the order they will be prepared
+ * @param outDir - Companion folder, as passed to {@link prepareWasmFile}
+ * @returns Each later module's absolute path mapped to the earlier module
+ */
+export async function findCompanionCollisions(
+  paths: string[],
+  outDir?: string,
+): Promise<Map<string, string>> {
+  const limit = pLimit(CONCURRENCY_LIMIT);
+  const targets = await Promise.all(
+    paths.map((path) =>
+      limit(async () => ({
+        path,
+        target: await plannedCompanionPath(path, outDir),
+      })),
+    ),
+  );
+  const owners = new Map<string, string>();
+  const claims = new Map<string, string>();
+  for (const { path, target } of targets) {
+    if (target === null) {
+      continue;
+    }
+    const owner = owners.get(target);
+    if (owner === undefined) {
+      owners.set(target, path);
+    } else {
+      claims.set(resolve(path), owner);
+    }
+  }
+  return claims;
+}
+
+/**
+ * Absolute path a split of `path` would write its companion to, or `null`
+ * when the module won't be split under an id it already carries.
+ */
+async function plannedCompanionPath(
+  path: string,
+  outDir: string | undefined,
+): Promise<string | null> {
+  let inspection: WasmInspection;
+  try {
+    inspection = await inspectWasmFile(path);
+  } catch (error) {
+    // Reported when the module itself is prepared.
+    log.debug(`Could not inspect ${path} for companion collisions`, error);
+    return null;
+  }
+  if (inspection.quality !== "dwarf" || !inspection.buildId) {
+    return null;
+  }
+  return resolve(
+    companionPath(path, formatBuildId(inspection.buildId), outDir),
+  );
+}
+
 /** An existing companion, and the quality to report for the pair. */
 type ExistingCompanion = { companion: string; quality: DebugQuality };
 
@@ -972,6 +1047,16 @@ async function prepareModule(
   const skipped = await reportSkip(path, bytes, inspection, options);
   if (skipped) {
     return skipped;
+  }
+
+  const claimedBy = options.companionClaims?.get(resolve(path));
+  if (claimedBy !== undefined) {
+    return {
+      path,
+      action: "skipped",
+      quality: inspection.quality,
+      warning: `Its companion would replace the one ${claimedBy} writes, since both share a file name and build id. Prepare it separately or with a different --out-dir.`,
+    };
   }
 
   if (options.dryRun) {

@@ -32,6 +32,7 @@ import { formatPrepareResult } from "../../../src/lib/formatters/wasm-prepare.js
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import type { PrepareResult } from "../../../src/lib/wasm/prepare.js";
 import {
+  byteVector,
   CODE_SECTION_ID,
   customSection,
   fromHex,
@@ -512,5 +513,35 @@ describe("review follow-ups", () => {
       name.endsWith(".debug.wasm"),
     );
     expect(companions).toEqual([expect.stringMatching(/^c\./)]);
+  });
+
+  test("never lets two modules write one companion", async () => {
+    const root = await mkdtemp(join(tmpdir(), "wasm-upload-collide-"));
+    const buildId = customSection(
+      "build_id",
+      byteVector(new Uint8Array(16).fill(0x42)),
+    );
+    const modules = ["01", "02"].map((byte) =>
+      wasmModule([
+        section(CODE_SECTION_ID, fromHex(byte)),
+        buildId,
+        customSection(".debug_info", fromHex("0102")),
+      ]),
+    );
+    for (const [index, sub] of ["a", "b"].entries()) {
+      await mkdir(join(root, sub));
+      await writeFile(
+        join(root, sub, "app.wasm"),
+        modules[index] as Uint8Array,
+      );
+    }
+    const outDir = join(root, "symbols");
+
+    await run({ "out-dir": outDir }, join(root, "a"), join(root, "b"));
+
+    expect(await readdir(outDir)).toHaveLength(1);
+    expect(new Uint8Array(await readFile(join(root, "b", "app.wasm")))).toEqual(
+      modules[1],
+    );
   });
 });
