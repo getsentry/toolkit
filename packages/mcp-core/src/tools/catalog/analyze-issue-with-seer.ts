@@ -38,7 +38,7 @@ export default defineTool({
   skills: ["seer"], // Only available in seer skill
   requiredScopes: [], // No Sentry API scopes required - authorization via 'seer' skill
   description:
-    "Run Seer AI root cause analysis on a Sentry issue and return the root cause, affected code locations, and a suggested code fix. Returns an existing analysis at once; a new one takes minutes, so call it only when the user asks for Seer or a fix, or the issue details do not show the cause. Does not support metric alert issues.",
+    "Run Seer AI root cause analysis on a Sentry issue and return the root cause, affected code locations, and a suggested code fix. Returns an existing analysis at once; a new one takes minutes and spends Seer credits, so call it only when the user asks for Seer or a fix, or the issue details do not show the cause. Does not support metric alert issues.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -47,6 +47,12 @@ export default defineTool({
     instruction: z
       .string()
       .describe("Extra guidance for the analysis.")
+      .optional(),
+    force: z
+      .boolean()
+      .describe(
+        "Start a new Seer analysis even when a completed run already exists (spends Seer credits). Omit to reuse an existing analysis.",
+      )
       .optional(),
   },
   annotations: {
@@ -103,10 +109,18 @@ export default defineTool({
       },
     );
 
-    // Step 2: Start analysis if none exists or the last one failed, so a run
-    // that stopped (e.g. out of credits) can be retried.
+    // Step 2: Start analysis if none exists, the last one failed, or the caller
+    // explicitly requested a fresh run (`force: true`) to replace a terminal run.
+    // Never start a duplicate run while one is still in progress.
     const previousRun = autofixState.autofix;
-    if (!previousRun || previousRun.status === "error") {
+    const forceReplace =
+      params.force === true &&
+      previousRun !== null &&
+      previousRun.status !== "error" &&
+      isTerminalStatus(previousRun.status);
+    let expectedRunId: number | undefined;
+
+    if (!previousRun || previousRun.status === "error" || forceReplace) {
       let startResult: Awaited<ReturnType<typeof apiService.startAutofix>>;
       try {
         startResult = await apiService.startAutofix({
@@ -119,13 +133,16 @@ export default defineTool({
         // Seer credits or quota.
         if (error instanceof ApiError && error.status === 402) {
           output += `## Analysis Not Started\n\n${getSeerPaymentRequiredMessage(error.responseBody)}\n`;
-          // The failed run may already hold paid-for analysis, e.g. a root
-          // cause found before the org ran out of credits.
+          // The previous run may already hold paid-for analysis (either partial
+          // results from a failed run, or a prior completed run when `force` was set).
           const previousOutput = previousRun
             ? getOutputForAutofixRun(previousRun)
             : "";
           if (previousRun && previousOutput) {
-            output += `\nThe previous analysis (Run ID: ${previousRun.run_id}) failed before it finished. Its partial results:\n\n${previousOutput}`;
+            output +=
+              previousRun.status === "error"
+                ? `\nThe previous analysis (Run ID: ${previousRun.run_id}) failed before it finished. Its partial results:\n\n${previousOutput}`
+                : `\nPrevious analysis (Run ID: ${previousRun.run_id}) results:\n\n${previousOutput}`;
           }
           return output;
         }
@@ -140,9 +157,12 @@ export default defineTool({
         }
         throw error;
       }
-      output += previousRun
-        ? `Previous analysis (Run ID: ${previousRun.run_id}) failed, starting a new one...\n\n`
-        : `Starting new analysis...\n\n`;
+      expectedRunId = startResult.run_id;
+      output += forceReplace
+        ? `Starting a new analysis to replace existing Run ID ${previousRun.run_id}...\n\n`
+        : previousRun
+          ? `Previous analysis (Run ID: ${previousRun.run_id}) failed, starting a new one...\n\n`
+          : `Starting new analysis...\n\n`;
       output += `Analysis started with Run ID: ${startResult.run_id}\n\n`;
 
       // Give it a moment to initialize
@@ -173,6 +193,10 @@ export default defineTool({
       // Completed and waiting-for-input runs are returned as they are
       const existingStatus = previousRun.status;
       if (isTerminalStatus(existingStatus)) {
+        if (params.instruction?.trim()) {
+          output +=
+            "Note: Returned the existing analysis without applying `instruction`. Pass `force: true` to start a new analysis with your instruction (spends Seer credits).\n\n";
+        }
         output += `## Analysis ${getStatusDisplayName(existingStatus)}\n\n`;
         output += getOutputForAutofixRun(previousRun);
 
@@ -202,10 +226,18 @@ export default defineTool({
         return output;
       }
 
+      // After starting a replacement run, ignore a stale poll that still
+      // returns the previous run ID before Sentry switches latest run state.
+      const isStalePreviousRun =
+        expectedRunId !== undefined &&
+        previousRun !== null &&
+        expectedRunId !== previousRun.run_id &&
+        autofixState.autofix.run_id === previousRun.run_id;
+
       const status = autofixState.autofix.status;
 
       // Check if completed (terminal state)
-      if (isTerminalStatus(status)) {
+      if (!isStalePreviousRun && isTerminalStatus(status)) {
         output += `## Analysis ${getStatusDisplayName(status)}\n\n`;
         output += getOutputForAutofixRun(autofixState.autofix);
 
@@ -221,7 +253,7 @@ export default defineTool({
       }
 
       // Update status if changed
-      if (status !== lastStatus) {
+      if (!isStalePreviousRun && status !== lastStatus) {
         const activeTodo = getActiveAutofixTodo(autofixState.autofix);
         if (activeTodo) {
           output += `Processing: ${activeTodo}...\n`;
