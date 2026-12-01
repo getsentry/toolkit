@@ -6,6 +6,7 @@
  */
 
 import {
+  type Commit,
   createOrganizationRelease,
   createOrganizationReleaseDeploy,
   deleteOrganizationRelease,
@@ -378,14 +379,7 @@ export async function updateRelease(
     dateReleased?: string;
     /** Release lifecycle status: "open" (active) or "archived". */
     status?: "open" | "archived";
-    commits?: Array<{
-      id: string;
-      repository?: string;
-      message?: string;
-      author_name?: string;
-      author_email?: string;
-      timestamp?: string;
-    }>;
+    commits?: Commit[];
   },
 ): Promise<SentryRelease> {
   // Resending a metadata update leaves the same release: Sentry sets the
@@ -1038,14 +1032,7 @@ export async function explainSetCommitsError(
 export function setCommitsLocal(
   orgSlug: string,
   version: string,
-  commits: Array<{
-    id: string;
-    repository?: string;
-    message?: string;
-    author_name?: string;
-    author_email?: string;
-    timestamp?: string;
-  }>,
+  commits: Commit[],
 ): Promise<SentryRelease> {
   return updateRelease(orgSlug, version, { commits });
 }
