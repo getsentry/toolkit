@@ -12,12 +12,8 @@ import {
   usesCocoaPod,
 } from "../../../../src/lib/wizard/react-native/cocoapod.js";
 import { reportCliError } from "../../../../src/lib/error-reporting.js";
-// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as clack from "@clack/prompts";
+import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@clack/prompts", async () => ({
-  ...(await vi.importActual<typeof clack>("@clack/prompts")),
-}));
 
 vi.mock("node:child_process", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:child_process")>()),
