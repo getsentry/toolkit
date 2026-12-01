@@ -17,6 +17,11 @@
  * @returns `true` if a process with this PID currently exists.
  */
 export function isProcessRunning(pid: number): boolean {
+  // On Unix, kill(0, 0) probes the caller's process group and kill(-1, 0) or
+  // kill(-pgid, 0) probes all processes or a process group rather than a PID.
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return false;
+  }
   try {
     process.kill(pid, 0); // Signal 0 just checks if the process exists.
     return true;
