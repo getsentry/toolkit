@@ -40,7 +40,10 @@ import type { WizardOptions } from "../utils/types.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { createExamplePage } from "./sdk-example.js";
 import { createOrMergeSvelteKitFiles } from "./sdk-setup/setup.js";
-import { loadSvelteConfig } from "./sdk-setup/svelte-config.js";
+import {
+  adapterSupportsInstrumentation,
+  loadSvelteConfig,
+} from "./sdk-setup/svelte-config.js";
 import {
   getKitVersionBucket,
   getSvelteVersionBucket,
@@ -214,6 +217,26 @@ without SvelteKit's builtin observability.`,
   await addDotEnvSentryBuildPluginFile(authToken);
 
   const svelteConfig = await traceStep("load-svelte-config", loadSvelteConfig);
+
+  const adapterName = svelteConfig.kit?.adapter?.name;
+  Sentry.setTag("sveltekit-adapter", adapterName ?? "none");
+
+  if (
+    setupForSvelteKitTracing &&
+    !adapterSupportsInstrumentation(svelteConfig)
+  ) {
+    setupForSvelteKitTracing = false;
+    Sentry.setTag("adapter-supports-instrumentation", false);
+    clack.log.warn(
+      `Your SvelteKit adapter (${chalk.cyan(
+        adapterName ?? "unknown",
+      )}) does not support ${chalk.cyan(
+        "instrumentation.server",
+      )} files, so the wizard will initialize Sentry in your server hooks file instead.
+If you deploy with an adapter that supports it, you can switch to SvelteKit's builtin observability later:
+${chalk.cyan("https://svelte.dev/docs/kit/observability")}`,
+    );
+  }
 
   try {
     await traceStep("configure-sdk", () =>
