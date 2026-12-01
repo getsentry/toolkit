@@ -13,14 +13,24 @@ import { EOL } from "node:os";
 import { Sentry } from "../telemetry.js";
 import {
   makeCodeSnippet,
+  resolvePackageJsonFromProject,
   showCopyPasteInstructions,
 } from "../utils/clack/index.js";
+import {
+  hasPackageInstalled,
+  type PackageDotJson,
+} from "../utils/package-json.js";
 import { type RNCliSetupConfigContent } from "./react-native-wizard.js";
 import { traceStep } from "../telemetry.js";
 import { isFolderInGitignore } from "./git.js";
 
 export const SENTRY_EXPO_PLUGIN_NAME = "@sentry/react-native/expo";
 export const DEPRECATED_SENTRY_EXPO_PLUGIN_NAME = "sentry-expo";
+/**
+ * The plugin entry `npx expo install @sentry/react-native` adds to `app.json`:
+ * the package's root plugin, without the org, project and URL options.
+ */
+const SENTRY_PACKAGE_PLUGIN_NAME = "@sentry/react-native";
 
 export const SENTRY_PLUGIN_FUNCTION_NAME = "withSentry";
 
@@ -28,8 +38,21 @@ const APP_CONFIG_JSON = `app.json`;
 
 export interface AppConfigJson {
   expo?: {
-    plugins?: Array<[string, undefined | Record<string, unknown>]>;
+    plugins?: Array<string | [string, undefined | Record<string, unknown>]>;
   };
+}
+
+/**
+ * Whether to install the SDK with `npx expo install`, which picks the version
+ * that matches the project's Expo SDK: in an Expo project whose `expo` package
+ * is installed. `npx expo install` reads the Expo SDK version from that
+ * package and fails without it, as in a fresh clone before `npm install`.
+ */
+export function canInstallWithExpo(packageJson: PackageDotJson): boolean {
+  return (
+    hasPackageInstalled("expo", packageJson) &&
+    resolvePackageJsonFromProject("expo") !== null
+  );
 }
 
 export function printSentryExpoMigrationOutro(): void {
@@ -147,15 +170,39 @@ export function addWithSentryToAppConfigJson(
     }
 
     parsedAppConfig.expo = parsedAppConfig.expo ?? {};
-    parsedAppConfig.expo.plugins = parsedAppConfig.expo.plugins ?? [];
-    parsedAppConfig.expo.plugins.push([
+    const plugins = parsedAppConfig.expo.plugins ?? [];
+    parsedAppConfig.expo.plugins = plugins;
+
+    const configuredPackagePlugin = plugins.some(
+      (plugin) =>
+        Array.isArray(plugin) && plugin[0] === SENTRY_PACKAGE_PLUGIN_NAME,
+    );
+    if (configuredPackagePlugin) {
+      Sentry.setTag("app-config-file-status", "already-patched");
+      clack.log.warn(
+        `Your ${chalk.cyan(
+          "app.config.json",
+        )} already includes the Sentry Expo plugin.`,
+      );
+      return null;
+    }
+
+    const sentryPlugin: [string, Record<string, unknown>] = [
       SENTRY_EXPO_PLUGIN_NAME,
       {
         url: options.url,
         project: options.project,
         organization: options.org,
       },
-    ]);
+    ];
+    // `npx expo install` added the plugin without its options: configure it
+    // in place instead of listing the Sentry plugin twice.
+    const unconfiguredIndex = plugins.indexOf(SENTRY_PACKAGE_PLUGIN_NAME);
+    if (unconfiguredIndex >= 0) {
+      plugins[unconfiguredIndex] = sentryPlugin;
+    } else {
+      plugins.push(sentryPlugin);
+    }
 
     return JSON.stringify(parsedAppConfig, null, 2) + EOL;
   } catch (error) {
