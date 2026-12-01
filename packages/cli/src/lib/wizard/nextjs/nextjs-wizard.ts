@@ -266,7 +266,7 @@ The wizard will import ${chalk.cyan(
 
       await promises.writeFile(
         path.join(process.cwd(), ...pagesLocation, underscoreErrorFileName),
-        getSentryDefaultUnderscoreErrorPage(),
+        getSentryDefaultUnderscoreErrorPage(typeScriptDetected),
         { encoding: "utf8", flag: "w" },
       );
 
