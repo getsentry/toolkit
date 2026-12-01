@@ -1044,4 +1044,24 @@ describe("findCustomCompanions: file name case", () => {
     expect(found.companions).toEqual(new Set([companion]));
     expect(found.ambiguous).toEqual(new Set());
   });
+
+  test("finds an upper-case sibling of a lower-case debug build", async () => {
+    const module = await writeModule(
+      "app.WASM",
+      wasmModule([code(), buildIdSection(new Uint8Array(16).fill(0x42))]),
+    );
+    const debugBuild = await writeModule(
+      "app.debug.wasm",
+      wasmModule([
+        code(),
+        dwarf(),
+        buildIdSection(new Uint8Array(16).fill(0x43)),
+      ]),
+    );
+
+    const found = await findCustomCompanions([module, debugBuild]);
+
+    expect(found.companions.size).toBe(0);
+    expect(found.ambiguous.size).toBe(0);
+  });
 });

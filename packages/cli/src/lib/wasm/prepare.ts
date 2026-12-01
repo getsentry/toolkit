@@ -599,18 +599,22 @@ export async function findCustomCompanions(
     [...references].filter(([, count]) => count > 1).map(([path]) => path),
   );
   const ambiguous = new Set<string>();
-  const scanned = new Set(paths.map((path) => resolve(path)));
+  // Keyed with a lower-case extension so `app.WASM` pairs with `app.debug.wasm`.
+  const scanned = new Map(
+    paths.map((path) => {
+      const absolute = resolve(path);
+      return [absolute.replace(WASM_EXTENSION, ".wasm"), absolute] as const;
+    }),
+  );
   for (const path of paths) {
     const absolute = resolve(path);
     if (companions.has(absolute) || !isCompanionLikePath(path)) {
       continue;
     }
-    const name = basename(absolute);
-    const sibling = join(
-      dirname(absolute),
-      name.slice(0, -COMPANION_SUFFIX.length) + name.slice(-".wasm".length),
+    const sibling = scanned.get(
+      `${absolute.slice(0, -COMPANION_SUFFIX.length)}.wasm`,
     );
-    if (!scanned.has(sibling)) {
+    if (sibling === undefined) {
       ambiguous.add(absolute);
       continue;
     }
