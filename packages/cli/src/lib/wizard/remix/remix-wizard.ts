@@ -8,7 +8,7 @@ import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
 
 import { traceStep, withTelemetry } from "../telemetry.js";
-import { findFile } from "../../dsn/fs-utils.js";
+import { findFile } from "../../fs-utils.js";
 import {
   addSentryCliConfig,
   askShouldCreateExamplePage,

@@ -9,7 +9,7 @@ import chalk from "chalk";
 import path from "node:path";
 import { cwd } from "node:process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { findFile } from "../../dsn/fs-utils.js";
+import { findFile } from "../../fs-utils.js";
 import { Sentry } from "../telemetry.js";
 
 import { traceStep } from "../telemetry.js";

@@ -22,7 +22,7 @@ import {
   isUsingTypeScript,
   showCopyPasteInstructions,
 } from "../../utils/clack/index.js";
-import { findFile } from "../../../dsn/fs-utils.js";
+import { findFile } from "../../../fs-utils.js";
 import { hasSentryContent } from "../../utils/ast-utils.js";
 import { getDataCollectionSnippet } from "../../utils/data-collection.js";
 

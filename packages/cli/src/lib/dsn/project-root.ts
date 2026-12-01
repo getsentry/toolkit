@@ -30,7 +30,7 @@ import {
 import { withFsSpan, withTracingSpan } from "../telemetry.js";
 import { walkUpFrom } from "../walk-up.js";
 import { ENV_FILES, extractDsnFromEnvContent } from "./env-file.js";
-import { handleFileError, isRegularFile } from "./fs-utils.js";
+import { handleFileError, isRegularFile } from "../fs-utils.js";
 import { createDetectedDsn } from "./parser.js";
 import type { DetectedDsn } from "./types.js";
 

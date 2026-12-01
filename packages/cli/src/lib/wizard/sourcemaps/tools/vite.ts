@@ -17,7 +17,7 @@ import {
   hasSentryContent,
   preserveTrailingNewline,
 } from "../../utils/ast-utils.js";
-import { findFile } from "../../../dsn/fs-utils.js";
+import { findFile } from "../../../fs-utils.js";
 import {
   abortIfCancelled,
   addDotEnvSentryBuildPluginFile,

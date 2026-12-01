@@ -15,13 +15,12 @@ const { reportCliError } = vi.hoisted(() => ({
   reportCliError: vi.fn(),
 }));
 
-vi.mock("../../../src/lib/error-reporting.js", () => ({ reportCliError }));
+vi.mock("../../src/lib/error-reporting.js", () => ({ reportCliError }));
 vi.mock("@sentry/node", () => ({
   startSpan: (_opts: unknown, fn: () => unknown) => fn(),
 }));
 
-const { findFile, handleFileError } =
-  await import("../../../src/lib/dsn/fs-utils.js");
+const { findFile, handleFileError } = await import("../../src/lib/fs-utils.js");
 
 /** Create an Error with a `code` property, mimicking Node/Bun errno errors. */
 function errnoError(code: string, message?: string): Error {
