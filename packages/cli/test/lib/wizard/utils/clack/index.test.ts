@@ -738,7 +738,7 @@ describe("questions a flag answers", () => {
 
   it("featureSelectionPrompt asks only the features whose flag is unset", async () => {
     setWizardAnswers({ replay: false });
-    mockUserResponse(clackMock.select, true);
+    mockUserResponse(clack.select as Mock, true);
 
     const selected = await featureSelectionPrompt(features);
 
@@ -753,8 +753,8 @@ describe("questions a flag answers", () => {
   });
 
   it("featureSelectionPrompt asks every feature without flags", async () => {
-    mockUserResponse(clackMock.select, false);
-    mockUserResponse(clackMock.select, true);
+    mockUserResponse(clack.select as Mock, false);
+    mockUserResponse(clack.select as Mock, true);
 
     const selected = await featureSelectionPrompt(features);
 
