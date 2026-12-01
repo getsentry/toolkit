@@ -125,8 +125,10 @@ export const injectCommand = buildCommand({
       "ignore-file": {
         kind: "parsed",
         parse: parseFilePath,
-        brief: "Path to a file with gitignore-style patterns to exclude",
+        brief:
+          "Path to a file with gitignore-style patterns to exclude (repeatable)",
         optional: true,
+        variadic: true,
       },
       "dry-run": {
         kind: "boolean",
@@ -149,7 +151,7 @@ export const injectCommand = buildCommand({
     flags: {
       ext?: string;
       ignore?: string;
-      "ignore-file"?: string;
+      "ignore-file"?: string[];
       "dry-run"?: boolean;
       "allow-empty"?: boolean;
     },

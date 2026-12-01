@@ -370,8 +370,10 @@ export const uploadCommand = buildCommand({
       "ignore-file": {
         kind: "parsed",
         parse: parseFilePath,
-        brief: "Path to a file with gitignore-style patterns to exclude",
+        brief:
+          "Path to a file with gitignore-style patterns to exclude (repeatable)",
         optional: true,
+        variadic: true,
       },
       "strip-prefix": {
         kind: "parsed",
@@ -431,7 +433,7 @@ export const uploadCommand = buildCommand({
       "url-prefix"?: string;
       ext?: string;
       ignore?: string;
-      "ignore-file"?: string;
+      "ignore-file"?: string[];
       "strip-prefix"?: string[];
       "strip-common-prefix"?: boolean;
       "no-rewrite"?: boolean;

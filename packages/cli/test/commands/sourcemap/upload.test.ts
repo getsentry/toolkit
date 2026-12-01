@@ -34,7 +34,7 @@ type UploadFuncArgs = {
   "url-prefix"?: string;
   ext?: string;
   ignore?: string;
-  "ignore-file"?: string;
+  "ignore-file"?: string[];
   "strip-prefix"?: string[];
   "strip-common-prefix"?: boolean;
   "no-rewrite"?: boolean;
@@ -865,7 +865,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       .mockResolvedValue(undefined);
     try {
       const ctx = makeContext();
-      await func.call(ctx, { "ignore-file": ignoreFilePath }, dir);
+      await func.call(ctx, { "ignore-file": [ignoreFilePath] }, dir);
       expect(uploadSpy).toHaveBeenCalledTimes(1);
       const callArgs = uploadSpy.mock.calls[0]?.[0];
       expect(callArgs?.files).toHaveLength(2);
@@ -985,7 +985,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     );
     const ctx = makeContext();
     try {
-      await func.call(ctx, { "ignore-file": join(dir, "nonexistent") }, dir);
+      await func.call(ctx, { "ignore-file": [join(dir, "nonexistent")] }, dir);
       expect.unreachable("should have thrown");
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError);
