@@ -79,6 +79,10 @@ import {
   versionExists,
 } from "../../lib/upgrade.js";
 import { whichSync } from "../../lib/which.js";
+import {
+  resolveSpawnTarget,
+  type SpawnTarget,
+} from "../../lib/windows-spawn.js";
 
 const log = logger.withTag("cli.upgrade");
 
@@ -655,14 +659,15 @@ export function isEnoentSpawnError(error: unknown): boolean {
  */
 async function spawnWithRetry(
   binaryPath: string,
-  args: string[],
+  target: SpawnTarget,
   env: NodeJS.ProcessEnv | undefined,
 ): Promise<number> {
   for (let attempt = 1; attempt <= SPAWN_MAX_ATTEMPTS; attempt++) {
     try {
-      const proc = spawn(binaryPath, args, {
+      const proc = spawn(target.command, target.args, {
         stdio: "inherit",
         env,
+        windowsVerbatimArguments: target.windowsVerbatimArguments,
       });
       return await new Promise<number>((resolve, reject) => {
         proc.on("close", (code, signal) => {
@@ -781,10 +786,20 @@ async function runSetupOnNewBinary(opts: SetupOptions): Promise<void> {
     ? { ...process.env, SENTRY_INSTALL_DIR: installDir }
     : undefined;
 
+  // A package manager's CLI on PATH is a `.cmd` shim on Windows, which
+  // `spawn()` cannot run directly. The curl download is a real executable
+  // (`sentry.exe.download`), so it is spawned as is.
+  const target = install
+    ? { command: binaryPath, args }
+    : resolveSpawnTarget(binaryPath, args, {
+        cwd: process.cwd(),
+        env: env ?? process.env,
+      });
+
   await prepareDatabaseForNewBinary(database, install);
   let exitCode: number | undefined;
   try {
-    exitCode = await spawnWithRetry(binaryPath, args, env);
+    exitCode = await spawnWithRetry(binaryPath, target, env);
   } finally {
     // With --install the new binary installs itself during setup, so a
     // failed setup leaves this version installed. Package managers install

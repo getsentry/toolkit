@@ -1434,6 +1434,58 @@ describe("sentry cli upgrade — curl full upgrade path (child_process.spawn spy
     expect(setupCall?.args).toContain("--ensure-auth-scopes");
   });
 
+  test("runs setup through npm's .cmd shim after an npm upgrade on Windows", async () => {
+    // npm installs an extensionless sh shim next to `sentry.cmd`, and
+    // `where.exe` lists the shim first. Windows cannot run the shim.
+    const binDir = join(testDir, "npm global");
+    mkdirSync(binDir);
+    writeFileSync(join(binDir, "sentry"), "");
+    writeFileSync(join(binDir, "sentry.cmd"), "");
+    const platformDescriptor = Object.getOwnPropertyDescriptor(
+      process,
+      "platform",
+    );
+    Object.defineProperty(process, "platform", { value: "win32" });
+    vi.stubEnv("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+    vi.stubEnv("ComSpec", "cmd.exe");
+    const spawnOpts: child_process.SpawnOptions[] = [];
+    spawnSpy.mockImplementation(
+      (cmd: string, args?: readonly string[], opts?: object) => {
+        spawnedArgs.push({ cmd, args: [...(args ?? [])] });
+        spawnOpts.push(opts ?? {});
+        return fakeChildProcess(0);
+      },
+    );
+    mockGitHubVersion("99.99.99");
+    const { context, restore } = createMockContext({
+      homeDir: testDir,
+      execPath: "C:\\node\\node.exe",
+      argv: ["C:\\node\\node.exe", join(binDir, "sentry")],
+    });
+    restoreStderr = restore;
+
+    try {
+      await run(app, ["cli", "upgrade", "--method", "npm"], context);
+    } finally {
+      if (platformDescriptor) {
+        Object.defineProperty(process, "platform", platformDescriptor);
+      }
+      vi.unstubAllEnvs();
+    }
+
+    const setupIndex = spawnedArgs.findIndex((entry) =>
+      entry.args.some((arg) => arg.includes("setup")),
+    );
+    expect(spawnedArgs[setupIndex]?.cmd).toBe("cmd.exe");
+    expect(spawnedArgs[setupIndex]?.args.at(-1)).toContain(
+      `"${join(binDir, "sentry.cmd")}" "cli" "setup"`,
+    );
+    expect(spawnOpts[setupIndex]).toHaveProperty(
+      "windowsVerbatimArguments",
+      true,
+    );
+  });
+
   test.each(["npm", "pnpm", "bun", "yarn"] as const)(
     "classifies a missing pinned %s version without running the package manager",
     async (method) => {
