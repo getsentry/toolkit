@@ -1,7 +1,6 @@
 /**
- * `getMainAppFilePath` against the real filesystem and `tinyglobby`, for
- * the layouts of the React Native and Expo templates. The glob helper is
- * not mocked: the pattern is what's under test.
+ * `getMainAppFilePath` against the real filesystem, for the layouts of
+ * the React Native and Expo templates.
  */
 
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -38,26 +37,27 @@ describe("getMainAppFilePath", () => {
     ["src/App.js", "src directory"],
     ["App.jsx", "JSX"],
     ["src/app/_layout.js", "Expo Router in JavaScript"],
-  ])("finds %s (%s)", (file) => {
+  ])("finds %s (%s)", async (file) => {
     touch(file, "package.json", "index.js");
 
-    expect(getMainAppFilePath()).toBe(file);
+    expect(await getMainAppFilePath()).toBe(join(file));
   });
 
-  it("checks the root first, then src, app, and src/app", () => {
+  it("checks the root first, then src, app, and src/app", async () => {
     touch("src/app/_layout.tsx", "app/_layout.tsx", "src/App.tsx", "App.tsx");
-    expect(getMainAppFilePath()).toBe("App.tsx");
+    expect(await getMainAppFilePath()).toBe("App.tsx");
 
     rmSync(join(dir, "App.tsx"));
-    expect(getMainAppFilePath()).toBe("src/App.tsx");
+    expect(await getMainAppFilePath()).toBe(join("src/App.tsx"));
 
     rmSync(join(dir, "src/App.tsx"));
-    expect(getMainAppFilePath()).toBe("app/_layout.tsx");
+    expect(await getMainAppFilePath()).toBe(join("app/_layout.tsx"));
   });
 
-  it("ignores App files in node_modules and other directories", () => {
+  it("ignores App files elsewhere, and a directory named App.tsx", async () => {
     touch("node_modules/x/App.js", "lib/App.js", "App.ts.bak");
+    mkdirSync(join(dir, "App.tsx"));
 
-    expect(getMainAppFilePath()).toBeUndefined();
+    expect(await getMainAppFilePath()).toBeUndefined();
   });
 });

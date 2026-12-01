@@ -9,6 +9,7 @@ import chalk from "chalk";
 import path from "node:path";
 import { cwd } from "node:process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { findFile } from "../../dsn/fs-utils.js";
 import { Sentry } from "../telemetry.js";
 
 import { traceStep } from "../telemetry.js";
@@ -16,7 +17,6 @@ import {
   makeCodeSnippet,
   showCopyPasteInstructions,
 } from "../utils/clack/index.js";
-import { getFirstMatchedPath } from "./glob.js";
 import { RN_SDK_PACKAGE } from "./react-native-wizard.js";
 import { preserveTrailingNewline } from "../utils/ast-utils.js";
 
@@ -41,7 +41,7 @@ export async function addSentryInit({
   enableFeedbackWidget?: boolean | undefined;
   enableLogs?: boolean | undefined;
 }) {
-  const jsPath = getMainAppFilePath();
+  const jsPath = await getMainAppFilePath();
   Sentry.setTag("app-js-file-status", jsPath ? "found" : "not-found");
   if (!jsPath) {
     clack.log.warn(
@@ -221,7 +221,8 @@ export function getSentryIntegrationsPlainTextSnippet(
 }
 
 /** The root component's file: `App` (bare React Native) or `_layout` (Expo Router). */
-const APP_FILE_NAMES = "{App,_layout}.{js,jsx,ts,tsx,cjs,mjs}";
+const APP_FILE_NAMES = ["App", "_layout"];
+const APP_FILE_EXTENSIONS = [".js", ".jsx", ".ts", ".tsx", ".cjs", ".mjs"];
 
 /**
  * Where to look for {@link APP_FILE_NAMES}, in order: the first directory
@@ -232,17 +233,16 @@ const APP_FILE_DIRS = [".", "src", "app", "src/app"];
 
 /**
  * The app's root component file, relative to the working directory, or
- * `undefined` when there is none. One glob per directory, because
- * `tinyglobby` matches nothing for a `.` inside braces (`{.,src}/App.tsx`),
- * and the loop makes the order deterministic.
+ * `undefined` when there is none.
  */
-export function getMainAppFilePath(): string | undefined {
-  return traceStep("find-app-js-file", () => {
+export function getMainAppFilePath(): Promise<string | undefined> {
+  return traceStep("find-app-js-file", async () => {
     for (const dir of APP_FILE_DIRS) {
-      const pattern = dir === "." ? APP_FILE_NAMES : `${dir}/${APP_FILE_NAMES}`;
-      const match = getFirstMatchedPath(pattern);
-      if (match) {
-        return match;
+      for (const name of APP_FILE_NAMES) {
+        const match = await findFile(path.join(dir, name), APP_FILE_EXTENSIONS);
+        if (match) {
+          return match;
+        }
       }
     }
     return undefined;
@@ -259,7 +259,7 @@ export async function wrapRootComponent() {
       codeSnippet: getSentryWrapColoredCodeSnippet(),
     });
 
-  const jsPath = getMainAppFilePath();
+  const jsPath = await getMainAppFilePath();
   Sentry.setTag("app-js-file-status", jsPath ? "found" : "not-found");
   if (!jsPath) {
     clack.log.warn(
