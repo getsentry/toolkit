@@ -149,6 +149,22 @@ describe("getRelease", () => {
     expect(release.shortVersion).toBe("1.0.0");
     expect(release.id).toBe(1);
   });
+
+  test("rejects a 200 response missing version with ApiError", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await getRelease("test-org", "1.0.0").catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+  });
 });
 
 // =============================================================================
@@ -314,6 +330,24 @@ describe("createRelease", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(classifySilenced(error)).toBeNull();
   });
+
+  test.each([200, 208])(
+    "rejects a %i response missing version with ApiError",
+    async (status) => {
+      globalThis.fetch = mockFetch(async () => Response.json({}, { status }));
+
+      const error = await createRelease("test-org", {
+        version: "1.0.0",
+        projects: ["web"],
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(status);
+      expect((error as ApiError).message).toContain(
+        "/organizations/test-org/releases/",
+      );
+    },
+  );
 });
 
 // =============================================================================
@@ -389,6 +423,23 @@ describe("updateRelease", () => {
 
     expect((error as ApiError).status).toBe(503);
     expect(calls).toBe(1);
+  });
+
+  test("rejects a 200 {} response with ApiError naming the release endpoint", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await setCommitsLocal("test-org", "1.0.0", [
+      { id: "abc123" },
+    ]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+    expect((error as ApiError).exitCode).toBe(EXIT.API);
   });
 });
 
@@ -1165,6 +1216,23 @@ describe("setCommitsWithRefs", () => {
     expect(requestPaths).toEqual([
       "/api/0/organizations/test-org/releases/release%2Ffeature/",
     ]);
+  });
+
+  test("rejects a 200 {} response with ApiError naming the release endpoint", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await setCommitsWithRefs("test-org", "1.0.0", []).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+    expect((error as ApiError).exitCode).toBe(EXIT.API);
   });
 });
 
