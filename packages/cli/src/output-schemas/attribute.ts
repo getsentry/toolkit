@@ -20,9 +20,7 @@ const sdkAttribute = vListOrganizationTraceItemAttributesResponse.item.entries;
 /** The fields `attribute view` documents: the basic details everyone gets. */
 const attributeViewBasicFields = {
   name: pipe(string(), description("Attribute display name")),
-  key: optional(
-    pipe(string(), description("Exact key for --query and --fields")),
-  ),
+  key: pipe(string(), description("Exact key for --query and --fields")),
   type: pipe(
     sdkAttribute.attributeType,
     description("string, number, boolean, or array"),

@@ -32,7 +32,7 @@ import {
   choiceParser,
   ORG_PROJECT_TARGET,
 } from "../../lib/completion-target.js";
-import { buildDatasetParser } from "../../lib/datasets.js";
+import { buildDatasetParser, datasetDisplayName } from "../../lib/datasets.js";
 import {
   ContextError,
   ResolutionError,
@@ -242,10 +242,11 @@ export const viewCommand = buildCommand({
         }),
     );
     if (!view) {
+      const dataset = flags.dataset && datasetDisplayName(flags.dataset);
       throw new ResolutionError(
         `Attribute '${name}' (${type})`,
-        `was not found in ${org}/${project}`,
-        sentry`attribute list ${org}/${project} ${shellQuote(name)}`,
+        `was not found in ${org}/${project}${dataset ? ` ${dataset}` : ""}`,
+        sentry`attribute list ${org}/${project} ${shellQuote(name)}${dataset ? ` --dataset ${dataset}` : ""}`,
         defaulted
           ? [
               "It may not be a string attribute; pass --type number, boolean, or array",
@@ -281,7 +282,7 @@ export const viewCommand = buildCommand({
       "spans";
     const tip = buildUsageTip(dataset, org, project, [
       {
-        key: output.key ?? output.name,
+        key: output.key,
         name: output.name,
         type: output.type,
         source: output.source,

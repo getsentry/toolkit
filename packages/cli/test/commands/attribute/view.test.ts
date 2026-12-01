@@ -238,6 +238,9 @@ describe("viewCommand.func", () => {
     await expect(
       run({ type: "number" }, "my-org/web", "cart.total"),
     ).rejects.not.toThrow(/--type number, boolean/);
+    await expect(
+      run({ dataset: "logs" }, "my-org/web", "cart.total"),
+    ).rejects.toThrow(/my-org\/web logs[\s\S]*'cart\.total' --dataset logs/);
   });
 
   test("shows the not-found hint for the details endpoint's 404", async () => {

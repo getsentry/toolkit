@@ -149,6 +149,14 @@ export function toAttributeViewOutput(
   const { attribute } = view;
   const output: AttributeViewOutput = {
     name: attribute.name,
+    key:
+      view.details === "basic"
+        ? view.attribute.key
+        : buildAttributeKey(
+            attribute.name,
+            attribute.attributeType,
+            attribute.attributeSource.source_type,
+          ),
     type: attribute.attributeType,
     source: attribute.attributeSource.source_type,
     datasets: attribute.datasets,
@@ -160,14 +168,11 @@ export function toAttributeViewOutput(
     output.context = attribute.context;
   }
   if (view.details === "basic") {
-    output.key = view.attribute.key;
     if (view.attribute.secondaryAliases?.length) {
       output.aliases = view.attribute.secondaryAliases;
     }
     return output;
   }
-  // The details endpoint has no `key`, so build the one the list would show.
-  output.key = buildAttributeKey(output.name, output.type, output.source);
   output.stats = view.attribute.stats;
   output.lastSeen = view.attribute.lastSeen;
   if (view.attribute.changelog?.length) {
@@ -186,7 +191,7 @@ export function formatAttributeDetails(output: AttributeViewOutput): string {
     ["Type", output.type],
     ["Source", output.source],
   ];
-  if (output.key && output.key !== output.name) {
+  if (output.key !== output.name) {
     rows.push(["Key", inlineCode(output.key)]);
   }
   if (output.aliases?.length) {
