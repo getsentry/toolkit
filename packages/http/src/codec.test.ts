@@ -1,5 +1,5 @@
 import * as zlib from "node:zlib";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   type BodyEncoding,
   createBodyCodec,
@@ -105,5 +105,24 @@ describe("createBodyCodec", () => {
     await expect(
       codec.decode({ ...entry, bytes: entry.bytes.subarray(0, 8) }),
     ).rejects.toThrow();
+  });
+
+  it("rejects negative, fractional, or non-finite rawSize before invoking zlib", async () => {
+    const brotliDecompress = vi.fn<ZlibRuntime["brotliDecompress"]>(
+      (input, options, callback) =>
+        zlib.brotliDecompress(input, options, callback),
+    );
+    const codec = createBodyCodec({
+      ...zlibWithoutZstd,
+      brotliDecompress,
+    });
+    const entry = await codec.encode(issueListBody());
+
+    for (const rawSize of [-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      await expect(codec.decode({ ...entry, rawSize })).rejects.toThrow(
+        RangeError,
+      );
+    }
+    expect(brotliDecompress).not.toHaveBeenCalled();
   });
 });
