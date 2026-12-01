@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SentryApiService } from "../../../api-client";
+import { lookupKnownKey } from "../../type-guards";
 import { agentTool } from "./utils";
 
 export type DatasetType = "events" | "errors" | "replays" | "search_issues";
@@ -328,16 +329,16 @@ export function getFieldExamples(
   };
 
   if (dataset === "search_issues") {
-    return issueExamples[key];
+    return lookupKnownKey(issueExamples, key);
   }
   if (dataset === "replays") {
-    return replayExamples[key];
+    return lookupKnownKey(replayExamples, key);
   }
   if (dataset === "events" || dataset === "errors") {
-    return eventExamples[key];
+    return lookupKnownKey(eventExamples, key);
   }
 
-  return commonExamples[key];
+  return lookupKnownKey(commonExamples, key);
 }
 
 /**
