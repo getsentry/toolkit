@@ -8,6 +8,7 @@ import { buildProjectIssuesUrl } from "../../sentry-web-urls.js";
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
 import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { Sentry } from "../telemetry.js";
 import { platform } from "node:os";
@@ -41,11 +42,6 @@ import {
 import { addExpoEnvLocal } from "./expo-env-file.js";
 import { addSentryToExpoMetroConfig } from "./expo-metro.js";
 import {
-  APP_BUILD_GRADLE,
-  XCODE_PROJECT,
-  getFirstMatchedPath,
-} from "./glob.js";
-import {
   addRNSentryGradlePlugin,
   doesAppBuildGradleIncludeRNSentryGradlePlugin,
   writeAppBuildGradle,
@@ -70,7 +66,44 @@ import {
 } from "./xcode.js";
 
 import xcode from "xcode";
+import { DEFAULT_SKIP_DIRS, walkFiles } from "../../scan/index.js";
 import { abortIfSpotlightNotSupported } from "../utils/abort-if-sportlight-not-supported.js";
+
+/**
+ * The first file under `dir` whose POSIX path relative to `dir` matches
+ * `pattern`, skipping dotfiles, `node_modules`, build output, and CocoaPods'
+ * `Pods`. Ignores `.gitignore`: Expo prebuild projects often ignore
+ * `android/` and `ios/`.
+ */
+async function findProjectFile(
+  dir: string,
+  pattern: RegExp,
+): Promise<string | undefined> {
+  for await (const entry of walkFiles({
+    cwd: path.resolve(dir),
+    alwaysSkipDirs: [...DEFAULT_SKIP_DIRS, "Pods"],
+    hidden: false,
+    respectGitignore: false,
+    maxFileSize: Number.POSITIVE_INFINITY,
+    classifyBinary: false,
+    concurrency: 1,
+  })) {
+    if (pattern.test(entry.relativePath)) {
+      return path.join(dir, entry.relativePath);
+    }
+  }
+  return undefined;
+}
+
+/** `ios/<name>.xcodeproj/project.pbxproj`, relative to the cwd. */
+export function findXcodeProject(): Promise<string | undefined> {
+  return findProjectFile("ios", /^[^/]+\.xcodeproj\/project\.pbxproj$/);
+}
+
+/** `app/build.gradle` in any folder, usually `android/`, relative to the cwd. */
+export function findAppBuildGradle(): Promise<string | undefined> {
+  return findProjectFile(".", /(^|\/)app\/build\.gradle$/);
+}
 
 export const RN_SDK_PACKAGE = "@sentry/react-native";
 export const RN_SDK_SUPPORTED_RANGE = ">=6.12.0";
@@ -358,8 +391,8 @@ async function patchXcodeFiles(config: RNCliSetupConfigContent) {
     gitignore: false,
   });
 
-  const xcodeProjectPath = traceStep("find-xcode-project", () =>
-    getFirstMatchedPath(XCODE_PROJECT),
+  const xcodeProjectPath = await traceStep("find-xcode-project", () =>
+    findXcodeProject(),
   );
 
   // `react-native spm add --deintegrate` keeps a Podfile that `pod install`
@@ -396,7 +429,7 @@ async function patchXcodeFiles(config: RNCliSetupConfigContent) {
   );
   if (!xcodeProjectPath) {
     clack.log.warn(
-      `Could not find Xcode project file using ${chalk.cyan(XCODE_PROJECT)}.`,
+      `Could not find an Xcode project file in ${chalk.cyan("ios/")}.`,
     );
     return;
   }
@@ -457,8 +490,8 @@ async function patchAndroidFiles(config: RNCliSetupConfigContent) {
     gitignore: false,
   });
 
-  const appBuildGradlePath = traceStep("find-app-build-gradle", () =>
-    getFirstMatchedPath(APP_BUILD_GRADLE),
+  const appBuildGradlePath = await traceStep("find-app-build-gradle", () =>
+    findAppBuildGradle(),
   );
   Sentry.setTag(
     "app-build-gradle-status",
@@ -466,9 +499,7 @@ async function patchAndroidFiles(config: RNCliSetupConfigContent) {
   );
   if (!appBuildGradlePath) {
     clack.log.warn(
-      `Could not find Android ${chalk.cyan(
-        "app/build.gradle",
-      )} file using ${chalk.cyan(APP_BUILD_GRADLE)}.`,
+      `Could not find Android ${chalk.cyan("app/build.gradle")} file.`,
     );
     return;
   }

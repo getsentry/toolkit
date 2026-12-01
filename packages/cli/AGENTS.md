@@ -1063,7 +1063,7 @@ grep -rnE "^export (async )?function \w*[Ff]ind\w*" src/lib
 grep -rn "existsSync\|isRegularFile" src/lib/wizard
 ```
 
-Don't copy a pattern from a neighboring file without this check. The wizards were ported from `sentry-wizard` and still carry one-off helpers (`react-native/glob.ts`, `flutter/code-tools.ts`'s `findFile`), so the file next to yours is not proof that a shared helper doesn't exist.
+Don't copy a pattern from a neighboring file without this check. The wizards were ported from `sentry-wizard` and may still carry one-off helpers, so the file next to yours is not proof that a shared helper doesn't exist. To search a tree, use the scanner's `walkFiles()`; scripts can use `globSync` from `node:fs`.
 
 | If you need... | Check first... |
 |----------------|---------------|

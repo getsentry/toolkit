@@ -842,9 +842,6 @@ importers:
       string-width:
         specifier: ^8.2.1
         version: 8.2.2
-      tinyglobby:
-        specifier: ^0.2.17
-        version: 0.2.17
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
