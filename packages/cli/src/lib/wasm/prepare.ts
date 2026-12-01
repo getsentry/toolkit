@@ -24,16 +24,9 @@ import {
   rm,
   writeFile,
 } from "node:fs/promises";
-import {
-  basename,
-  dirname,
-  isAbsolute,
-  join,
-  relative,
-  resolve,
-  sep,
-} from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { logger } from "../logger.js";
+import { isPathInside, resolveLocalReference } from "../path-utils.js";
 import { replaceFile } from "../replace-file.js";
 import {
   assertWasmHeader,
@@ -405,29 +398,6 @@ function skipRecommendation(quality: DebugQuality): string | null {
 }
 
 /**
- * Resolve an `external_debug_info` URL to a local path.
- *
- * Remote URLs have no local companion to check, so they resolve to nothing.
- * Relative paths are taken against the module's own directory, which is how the
- * companion filename written during a split is meant to be read.
- */
-function resolveExternalDebugPath(
-  wasmPath: string,
-  url: string,
-): string | null {
-  if (url.startsWith("http://") || url.startsWith("https://")) {
-    return null;
-  }
-  return isAbsolute(url) ? url : join(dirname(wasmPath), url);
-}
-
-/** Whether `path` is `root` or sits below it. */
-function isInside(root: string, path: string): boolean {
-  const rel = relative(resolve(root), resolve(path));
-  return !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
-}
-
-/**
  * Resolve an `external_debug_info` URL to a local file this run may read,
  * stamp, and upload.
  *
@@ -439,7 +409,7 @@ function localExternalDebugPath(
   url: string,
   options: PrepareOptions,
 ): string | null {
-  const path = resolveExternalDebugPath(wasmPath, url);
+  const path = resolveLocalReference(wasmPath, url);
   if (!path) {
     return null;
   }
@@ -447,7 +417,7 @@ function localExternalDebugPath(
   if (options.outDir) {
     roots.push(options.outDir);
   }
-  if (roots.some((root) => isInside(root, path))) {
+  if (roots.some((root) => isPathInside(root, path))) {
     return path;
   }
   log.warn(
@@ -567,7 +537,7 @@ async function countCompanionReferences(
   const counts = new Map<string, number>();
   for (const path of paths) {
     const url = await readExternalDebugInfoFromFile(path);
-    const companion = url && resolveExternalDebugPath(path, url);
+    const companion = url && resolveLocalReference(path, url);
     if (companion && resolve(companion) !== resolve(path)) {
       const key = resolve(companion);
       counts.set(key, (counts.get(key) ?? 0) + 1);

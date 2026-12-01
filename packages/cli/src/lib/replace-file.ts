@@ -14,6 +14,14 @@ import { rename, rm, stat, writeFile } from "node:fs/promises";
 /**
  * Atomically replace `path` with `data`.
  *
+ * Temp file plus rename is on purpose, not an in-place write:
+ * - A crash or full disk can't leave a half-written module, or a half-written
+ *   companion that is the only copy of a module's DWARF.
+ * - Rename gives `path` a new inode, so other hard links to the old file keep
+ *   their contents instead of being rewritten too.
+ * - Stripping changes the file's length, so an in-place write would have to
+ *   truncate anyway.
+ *
  * @param path - Existing file to replace
  * @param data - New contents
  */
