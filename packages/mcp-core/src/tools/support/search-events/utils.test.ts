@@ -11,6 +11,7 @@ import {
   formatEventsValidationResults,
   formatEventValue,
   formatKnownUserValue,
+  isBareLiteralSearchQuery,
   isSemanticFilterDowngrade,
   looksLikeSentrySearchSyntax,
   normalizeNumericIssueFilters,
@@ -419,6 +420,29 @@ describe("search query helpers", () => {
     expect(looksLikeSentrySearchSyntax("message://^Timeout//", "errors")).toBe(
       false,
     );
+  });
+
+  it("detects bare literal queries that should not be rewritten by translators", () => {
+    expect(
+      isBareLiteralSearchQuery("550e8400-e29b-41d4-a716-446655440000"),
+    ).toBe(true);
+    expect(isBareLiteralSearchQuery('"prj_abc123"')).toBe(true);
+    expect(isBareLiteralSearchQuery('"connection refused"')).toBe(true);
+    expect(isBareLiteralSearchQuery("tn75x9k2m4p8q1w3e5r7t9y2u4i6o8p0")).toBe(
+      true,
+    );
+    expect(isBareLiteralSearchQuery("prj_123456")).toBe(true);
+
+    expect(isBareLiteralSearchQuery("")).toBe(false);
+    expect(isBareLiteralSearchQuery('""')).toBe(false);
+    expect(isBareLiteralSearchQuery("errors")).toBe(false);
+    expect(isBareLiteralSearchQuery("24h")).toBe(false);
+    expect(isBareLiteralSearchQuery("level:error")).toBe(false);
+    expect(
+      isBareLiteralSearchQuery(
+        "events with trace ID a4d1a9c3b8e24f1092a3b4c5d6e7f809",
+      ),
+    ).toBe(false);
   });
 
   it("detects regex filters rewritten into plain or wildcard filters", () => {

@@ -1223,5 +1223,18 @@ describe("search_issues", () => {
         expect(mockSeerStart).not.toHaveBeenCalled();
       },
     );
+
+    it.each(['"prj_abc123"', "550e8400-e29b-41d4-a716-446655440000"])(
+      "skips Seer and the embedded agent for bare literal query %s",
+      async (query) => {
+        mswServer.use(mockOrganization(SEER_FEATURES));
+
+        await runSearch({ ...seerParams, query }, mockContext);
+
+        expect(mockSeerStart).not.toHaveBeenCalled();
+        expect(mockGenerateText).not.toHaveBeenCalled();
+        expect(issueRequests[0]?.searchParams.get("query")).toBe(query);
+      },
+    );
   });
 });

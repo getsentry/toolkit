@@ -14,6 +14,7 @@ import {
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+import { isBareLiteralSearchQuery } from "../support/search-events/utils";
 import { searchIssueEventsAgent } from "../support/search-issue-events/agent";
 import { RECOMMENDED_FIELDS } from "../support/search-issue-events/config";
 import {
@@ -151,7 +152,9 @@ export default defineTool({
     let timeParams: { statsPeriod?: string; start?: string; end?: string };
     let explanation: string | undefined;
 
-    if (hasAgentProvider()) {
+    const hasLiteralQuery = isBareLiteralSearchQuery(params.query);
+
+    if (hasAgentProvider() && !hasLiteralQuery) {
       // Agent mode: repair either natural language or already-structured params.
       // If the optional AI provider is unavailable, execute the direct request.
       const parsed = await withProviderFallback<

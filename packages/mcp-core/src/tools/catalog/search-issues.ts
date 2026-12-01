@@ -21,6 +21,7 @@ import { isNumericId, validateSlugOrId } from "../../utils/slug-validation";
 import { translateIssuesWithSeer } from "../support/search-events/seer";
 import {
   formatUntranslatedQueryNote,
+  isBareLiteralSearchQuery,
   looksLikeSentrySearchSyntax,
 } from "../support/search-events/utils";
 import { searchIssuesAgent } from "../support/search-issues/agent";
@@ -156,9 +157,14 @@ export default defineTool({
       }
     }
 
-    // Seer only sees the natural language query, so skip it for Sentry syntax.
+    const hasLiteralQuery = isBareLiteralSearchQuery(params.query);
+
+    // Seer only sees the natural language query, so skip it for Sentry syntax
+    // and bare literals (quoted phrases, UUIDs, opaque IDs).
     const seerTranslation =
-      !params.query || looksLikeSentrySearchSyntax(params.query, "issues")
+      !params.query ||
+      hasLiteralQuery ||
+      looksLikeSentrySearchSyntax(params.query, "issues")
         ? null
         : await translateIssuesWithSeer({
             apiService,
@@ -177,7 +183,7 @@ export default defineTool({
         period = seerTranslation.statsPeriod;
       }
       explanation = seerTranslation.explanation;
-    } else if (hasAgentProvider()) {
+    } else if (hasAgentProvider() && !hasLiteralQuery) {
       // Agent mode: repair requests before calling Sentry. If the optional AI
       // provider is unavailable, preserve the original query and continue.
       const translatedQuery = await withProviderFallback<

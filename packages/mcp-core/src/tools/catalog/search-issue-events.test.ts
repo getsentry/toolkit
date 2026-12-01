@@ -1167,4 +1167,36 @@ describe("search_issue_events", () => {
     expect(sc(result).query).toContain("Events in issue MCP-41");
     expect(sc(result).events[0]?.title).toBe("Test Error");
   });
+
+  it("skips the agent for a bare opaque identifier instead of rewriting it to trace:", async () => {
+    const opaqueId = "tn75x9k2m4p8q1w3e5r7t9y2u4i6o8p0";
+    let seenQuery: string | null = null;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/*/events/",
+        ({ request }) => {
+          seenQuery = new URL(request.url).searchParams.get("query");
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    await searchIssueEvents.handler(
+      {
+        organizationSlug: "test-org",
+        issueId: "MCP-41",
+        query: opaqueId,
+        sort: "-timestamp",
+        period: "90d",
+        projectSlug: null,
+        regionUrl: null,
+        limit: 50,
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(seenQuery).toBe(opaqueId);
+  });
 });

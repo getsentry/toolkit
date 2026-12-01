@@ -72,6 +72,7 @@ import {
   formatEventsValidationResults,
   formatUntranslatedQueryNote,
   isAggregateQuery,
+  isBareLiteralSearchQuery,
   isSemanticFilterDowngrade,
   looksLikeSentrySearchSyntax,
   normalizeNumericIssueFilters,
@@ -794,6 +795,7 @@ async function executeSearchEvents(
     params.query,
     inputDataset,
   );
+  const hasLiteralQuery = isBareLiteralSearchQuery(params.query);
   const canApplyEnvironmentFilter =
     inputDataset !== "replays" &&
     isTraceItemDataset(inputDataset) &&
@@ -835,7 +837,12 @@ async function executeSearchEvents(
     ? appendSearchFilter(params.query ?? "", environmentFilter)
     : (params.query ?? "");
   const canRunWithoutAgent =
-    shouldTrustStructuredTraceSearch && hasExplicitFields && hasExplicitSort;
+    (shouldTrustStructuredTraceSearch &&
+      hasExplicitFields &&
+      hasExplicitSort) ||
+    (hasLiteralQuery &&
+      hasExplicitDataset &&
+      (!params.environment || inputDataset === "replays"));
 
   // Fetch the org's real environments once: used to ground the agent prompt
   // (below) and to flag any requested environment that doesn't exist. Skipped
@@ -843,13 +850,14 @@ async function executeSearchEvents(
   // that skips the agent but puts `environment:` in the query string.
   // Seer only translates into the dataset it is given, so it runs only when
   // one is explicit. It only sees the natural language query, so skip it for
-  // structured queries and explicit fields or sort, which the embedded agent
-  // preserves. Like the UI, an explicit environment is added to Seer's query
-  // afterwards.
+  // structured queries, bare literals (UUIDs, opaque IDs, quoted phrases), and
+  // explicit fields or sort, which the embedded agent preserves. Like the UI,
+  // an explicit environment is added to Seer's query afterwards.
   const seerTranslation =
     params.query &&
     isSeerSearchDataset(params.dataset) &&
     !hasStructuredQuery &&
+    !hasLiteralQuery &&
     !hasExplicitFields &&
     !hasExplicitSort
       ? await translateWithSeer({
@@ -979,14 +987,19 @@ async function executeSearchEvents(
           filter: environmentFilter,
           dataset,
         })
-      : looksLikeSentrySearchSyntax(params.query, dataset) &&
-          isSemanticFilterDowngrade(
+      : hasLiteralQuery
+        ? appendSearchFilter(
             params.query ?? "",
-            parsed.query || "",
-            dataset,
+            dataset === "replays" ? undefined : environmentFilter,
           )
-        ? (params.query ?? "")
-        : parsed.query || "";
+        : looksLikeSentrySearchSyntax(params.query, dataset) &&
+            isSemanticFilterDowngrade(
+              params.query ?? "",
+              parsed.query || "",
+              dataset,
+            )
+          ? (params.query ?? "")
+          : parsed.query || "";
     sortParam =
       shouldTrustExplicitSearchParams && explicitSort
         ? explicitSort
