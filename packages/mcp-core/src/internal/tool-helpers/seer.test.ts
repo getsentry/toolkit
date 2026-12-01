@@ -10,6 +10,7 @@ import {
   getAutofixArtifactSummaries,
   getSeerPaymentRequiredMessage,
   getSeerSetupRequiredMessage,
+  SEER_DAILY_CAP_MESSAGE,
   SEER_START_OUT_OF_CREDITS_MESSAGE,
 } from "./seer";
 import type { AutofixRunState } from "../../api-client/index";
@@ -174,7 +175,7 @@ describe("seer-utils", () => {
     });
 
     it.each([
-      ["daily_cap_exceeded", "daily Seer spend limit", ":daily_cap_exceeded"],
+      ["daily_cap_exceeded", SEER_DAILY_CAP_MESSAGE, ":daily_cap_exceeded"],
       [
         "not_enough_credits",
         SEER_START_OUT_OF_CREDITS_MESSAGE,
@@ -193,9 +194,8 @@ describe("seer-utils", () => {
           },
           autoReloadUrl,
         );
-        expect(result).toContain(message);
-        expect(result.split("\n").at(-1)).toBe(
-          `**Configure auto-reload**: ${autoReloadUrl}${reasonSuffix}`,
+        expect(result).toBe(
+          `${message}\n\n**Configure auto-reload**: ${autoReloadUrl}${reasonSuffix}`,
         );
       },
     );
