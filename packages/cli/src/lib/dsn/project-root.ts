@@ -556,8 +556,10 @@ async function finalizeSentryCliRc(
  * so that a later `loadSentryCliRc` call for the same `cwd` is a cache hit
  * instead of a second walk.
  *
- * Stops at the `stopBoundary` (home dir) after processing it, or when the
- * generator reaches the filesystem root.
+ * Stops project-root detection at a DSN `.env`, a VCS/CI marker, or the
+ * `stopBoundary` (home dir) after processing it, then continues checking
+ * ancestor `.sentryclirc` files until all fields are populated or the
+ * generator reaches the filesystem root (matching `loadSentryCliRc`).
  */
 async function walkUpDirectories(
   resolvedStart: string,
@@ -567,34 +569,52 @@ async function walkUpDirectories(
   let languageMarkerAt: string | null = null;
   let buildSystemAt: string | null = null;
   const rcConfig = createSentryCliRcConfig();
+  let projectRootResult: ProjectRootResult | undefined;
 
   for await (const currentDir of walkUpFrom(resolvedStart)) {
+    if (projectRootResult) {
+      if (await applySentryCliRcDir(rcConfig, currentDir)) {
+        break;
+      }
+      continue;
+    }
+
     levelsTraversed += 1;
 
     // Check project-root markers AND .sentryclirc in parallel
-    const [{ dsnResult, repoRootResult, hasLang, hasBuild }] =
+    const [{ dsnResult, repoRootResult, hasLang, hasBuild }, rcComplete] =
       await Promise.all([
         processDirectoryLevel(currentDir, languageMarkerAt, buildSystemAt),
         applySentryCliRcDir(rcConfig, currentDir),
       ]);
 
-    // 1. Check for DSN in .env files - immediate return (unless at/above home directory)
+    // 1. Check for DSN in .env files - immediate match (unless at/above home directory)
     // Don't use a .env in the home directory as a project root indicator,
     // as users may have global configs that shouldn't define project boundaries
     if (dsnResult && currentDir !== stopBoundary) {
-      await finalizeSentryCliRc(resolvedStart, rcConfig);
-      return createDsnFoundResult(currentDir, dsnResult, levelsTraversed);
+      projectRootResult = createDsnFoundResult(
+        currentDir,
+        dsnResult,
+        levelsTraversed,
+      );
+      if (rcComplete) {
+        break;
+      }
+      continue;
     }
 
-    // 2. Check for VCS/CI markers - definitive root, stop walking
+    // 2. Check for VCS/CI markers - definitive project root
     if (repoRootResult.found) {
-      await finalizeSentryCliRc(resolvedStart, rcConfig);
-      return createRepoRootResult(
+      projectRootResult = createRepoRootResult(
         currentDir,
         repoRootResult.type,
         levelsTraversed,
         languageMarkerAt,
       );
+      if (rcComplete) {
+        break;
+      }
+      continue;
     }
 
     // 3. Remember language marker (closest to cwd wins)
@@ -607,14 +627,31 @@ async function walkUpDirectories(
       buildSystemAt = currentDir;
     }
 
-    // Stop at boundary after processing it (e.g., home dir)
+    // Stop project-root detection at boundary after processing it (e.g., home dir),
+    // but keep walking up for `.sentryclirc` until complete or filesystem root.
     if (currentDir === stopBoundary) {
-      break;
+      const selected = selectProjectRoot(
+        languageMarkerAt,
+        buildSystemAt,
+        resolvedStart,
+      );
+      projectRootResult = {
+        projectRoot: selected.projectRoot,
+        reason: selected.reason,
+        levelsTraversed,
+      };
+      if (rcComplete) {
+        break;
+      }
     }
   }
 
   // Populate sentryclirc cache from accumulated data
   await finalizeSentryCliRc(resolvedStart, rcConfig);
+
+  if (projectRootResult) {
+    return projectRootResult;
+  }
 
   // Determine project root from candidates (priority order)
   const selected = selectProjectRoot(
