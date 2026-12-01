@@ -8,27 +8,19 @@
  * `rawOutput` prints text the user copies as-is (code snippets, tokens):
  * outside clack's gutter, so nothing gets prefixed to the copied lines.
  *
- * Each member is a getter, so a test that mocks `@clack/prompts` with only
- * the functions its code path calls (as the sentry-wizard tests do) still
- * loads this module.
+ * The object spreads clack's exports instead of naming each one, and the
+ * question prompts look up their clack function when called. So a test that
+ * mocks `@clack/prompts` with only the functions its code path calls (as the
+ * tests ported from sentry-wizard do) still loads this module: Vitest throws
+ * when code reads an export the mock doesn't define, and a spread reads only
+ * the ones it defines.
  *
  * The question prompts stop the wizard with exit code 1 when stdin ends
  * before they are answered; see {@link withRequiredInput}.
  */
 
-import {
-  cancel,
-  confirm,
-  intro,
-  isCancel,
-  log,
-  multiselect,
-  note,
-  outro,
-  select,
-  spinner,
-  text,
-} from "@clack/prompts";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- spread into `clack` so tests can mock only the prompts they use
+import * as clackPrompts from "@clack/prompts";
 import { sentry } from "../../../app-identity.js";
 import { WizardExitError } from "../../../errors.js";
 import { Sentry } from "../../telemetry.js";
@@ -36,14 +28,17 @@ import { Sentry } from "../../telemetry.js";
 /** Shows the terminal cursor, which a prompt hides while it waits. */
 const SHOW_CURSOR = "\u001B[?25h";
 
+/** The clack prompts that ask a question. */
+type QuestionPrompt = "confirm" | "multiselect" | "select" | "text";
+
 /** Print `value` to stdout on its own lines, outside clack's gutter. */
 function rawOutput(value: string): void {
   process.stdout.write(`${value}\n`);
 }
 
 /**
- * Wrap a clack prompt so the wizard stops with exit code 1 when the prompt
- * needs an answer but stdin ends before one arrives.
+ * Clack's `name` prompt, which stops the wizard with exit code 1 when the
+ * prompt needs an answer but stdin ends before one arrives.
  *
  * Clack doesn't handle the end of its input: the prompt's promise never
  * settles, Node's event loop empties, and the process exits 0, as if the
@@ -52,12 +47,13 @@ function rawOutput(value: string): void {
  * question that no flag or argument answered. Input that is piped and still
  * open, such as the wizard e2e tests' answers, keeps working.
  */
-function withRequiredInput<F extends (...args: never[]) => Promise<unknown>>(
-  prompt: F,
-): F {
-  const wrapped = (...args: Parameters<F>): Promise<unknown> => {
+function withRequiredInput<K extends QuestionPrompt>(
+  name: K,
+): (typeof clackPrompts)[K] {
+  const wrapped = (...args: unknown[]): Promise<unknown> => {
     const { stdin } = process;
     // A prompt mocked in a test may return a plain value.
+    const prompt = clackPrompts[name] as (...promptArgs: unknown[]) => unknown;
     const answer = Promise.resolve(prompt(...args));
     let answered = false;
     const markAnswered = () => {
@@ -74,7 +70,7 @@ function withRequiredInput<F extends (...args: never[]) => Promise<unknown>>(
         if (process.stdout.isTTY) {
           process.stdout.write(SHOW_CURSOR);
         }
-        cancel(
+        clackPrompts.cancel(
           `The wizard needs an answer to this question, but its input ended. Run ${sentry`wizard`} in an interactive terminal, or pass the answer as a flag where ${sentry`wizard --help`} lists one.`,
         );
         Sentry.setTag("wizard.outcome", "no-input");
@@ -98,43 +94,15 @@ function withRequiredInput<F extends (...args: never[]) => Promise<unknown>>(
       }
     });
   };
-  return wrapped as F;
+  return wrapped as (typeof clackPrompts)[K];
 }
 
 /** The clack prompts and log helpers the wizards call. */
 export const clack = {
-  get cancel() {
-    return cancel;
-  },
-  get confirm() {
-    return withRequiredInput(confirm);
-  },
-  get intro() {
-    return intro;
-  },
-  get isCancel() {
-    return isCancel;
-  },
-  get log() {
-    return log;
-  },
-  get multiselect() {
-    return withRequiredInput(multiselect);
-  },
-  get note() {
-    return note;
-  },
-  get outro() {
-    return outro;
-  },
+  ...clackPrompts,
+  confirm: withRequiredInput("confirm"),
+  multiselect: withRequiredInput("multiselect"),
+  select: withRequiredInput("select"),
+  text: withRequiredInput("text"),
   rawOutput,
-  get select() {
-    return withRequiredInput(select);
-  },
-  get spinner() {
-    return spinner;
-  },
-  get text() {
-    return withRequiredInput(text);
-  },
 };
