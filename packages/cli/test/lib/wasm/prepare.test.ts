@@ -740,3 +740,97 @@ describe("findReferencedCompanions", () => {
     expect((await findReferencedCompanions(paths)).size).toBe(0);
   });
 });
+
+describe("prepareWasmFile: pointers outside the scanned paths", () => {
+  /** Write `bytes` to `name` under `parent`, creating directories as needed. */
+  async function writeAt(
+    parent: string,
+    name: string,
+    bytes: Uint8Array,
+  ): Promise<string> {
+    const path = join(parent, name);
+    await mkdir(join(path, ".."), { recursive: true });
+    await writeFile(path, bytes);
+    return path;
+  }
+
+  /** Unstamped module pointing at `url`, plus a DWARF companion with no id. */
+  function unstampedPair(url: string) {
+    return {
+      module: wasmModule([code(), externalDebugInfoSection(url)]),
+      companion: wasmModule([code(), dwarf()]),
+    };
+  }
+
+  test("does not follow an absolute pointer outside them", async () => {
+    const elsewhere = await mkdtemp(join(tmpdir(), "wasm-elsewhere-"));
+    const companionBytes = split(dwarfModule(), "unused")
+      .companion as Uint8Array;
+    const companion = await writeAt(elsewhere, "app.dbg.wasm", companionBytes);
+    const result = split(dwarfModule(), companion);
+    const path = await writeModule("app.wasm", result.module);
+
+    const prepared = await prepareWasmFile(path, { roots: [dir] });
+
+    expect(prepared.action).toBe("skipped");
+    expect(prepared.quality).toBe("external-debug-info");
+    expect(uploadPath(prepared)).toBeNull();
+  });
+
+  test("does not read or stamp a ../ pointer outside them", async () => {
+    const pair = unstampedPair("../outside/app.dbg.wasm");
+    const scanned = join(dir, "dist");
+    const path = await writeAt(scanned, "app.wasm", pair.module);
+    const companion = await writeAt(
+      dir,
+      "outside/app.dbg.wasm",
+      pair.companion,
+    );
+
+    const prepared = await prepareWasmFile(path, { roots: [scanned] });
+
+    expect(prepared.action).toBe("skipped");
+    expect(uploadPath(prepared)).toBeNull();
+    expect(new Uint8Array(await readFile(companion))).toEqual(pair.companion);
+    expect(new Uint8Array(await readFile(path))).toEqual(pair.module);
+  });
+
+  test("follows a ../ pointer that stays inside them", async () => {
+    const pair = unstampedPair("../symbols/app.dbg.wasm");
+    const path = await writeAt(dir, "dist/app.wasm", pair.module);
+    const companion = await writeAt(
+      dir,
+      "symbols/app.dbg.wasm",
+      pair.companion,
+    );
+
+    const prepared = await prepareWasmFile(path, { roots: [dir] });
+
+    expect(prepared.action).toBe("already-prepared");
+    expect(uploadPath(prepared)).toBe(companion);
+    expect(inspectWasm(await readFile(companion)).buildId).not.toBeNull();
+  });
+
+  test("follows an absolute pointer that stays inside them", async () => {
+    const companion = join(dir, "symbols", "app.dbg.wasm");
+    const pair = unstampedPair(companion);
+    const path = await writeAt(dir, "dist/app.wasm", pair.module);
+    await writeAt(dir, "symbols/app.dbg.wasm", pair.companion);
+
+    const prepared = await prepareWasmFile(path, { roots: [dir] });
+
+    expect(uploadPath(prepared)).toBe(companion);
+  });
+
+  test("follows a pointer into --out-dir", async () => {
+    const pair = unstampedPair("../symbols/app.dbg.wasm");
+    const scanned = join(dir, "dist");
+    const outDir = join(dir, "symbols");
+    const path = await writeAt(scanned, "app.wasm", pair.module);
+    const companion = await writeAt(outDir, "app.dbg.wasm", pair.companion);
+
+    const prepared = await prepareWasmFile(path, { outDir, roots: [scanned] });
+
+    expect(uploadPath(prepared)).toBe(companion);
+  });
+});

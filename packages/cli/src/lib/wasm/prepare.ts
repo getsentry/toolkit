@@ -146,6 +146,11 @@ export type PrepareOptions = {
   buildId?: Uint8Array | undefined;
   /** Also drop the `name` section from split deployable modules. */
   stripNames?: boolean | undefined;
+  /**
+   * Scanned paths an `external_debug_info` pointer may lead into, besides the
+   * module's own directory and `outDir`.
+   */
+  roots?: readonly string[] | undefined;
 };
 
 /**
@@ -408,6 +413,41 @@ function resolveExternalDebugPath(
   return isAbsolute(url) ? url : join(dirname(wasmPath), url);
 }
 
+/** Whether `path` is `root` or sits below it. */
+function isInside(root: string, path: string): boolean {
+  const rel = relative(resolve(root), resolve(path));
+  return !(rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel));
+}
+
+/**
+ * Resolve an `external_debug_info` URL to a local file this run may read,
+ * stamp, and upload.
+ *
+ * Only pointers inside the scanned paths, the module's own directory, or
+ * `outDir` are followed. Any other pointer is treated like a remote URL.
+ */
+function localExternalDebugPath(
+  wasmPath: string,
+  url: string,
+  options: PrepareOptions,
+): string | null {
+  const path = resolveExternalDebugPath(wasmPath, url);
+  if (!path) {
+    return null;
+  }
+  const roots = [dirname(wasmPath), ...(options.roots ?? [])];
+  if (options.outDir) {
+    roots.push(options.outDir);
+  }
+  if (roots.some((root) => isInside(root, path))) {
+    return path;
+  }
+  log.warn(
+    `Not following the external_debug_info of ${wasmPath}: ${url} is outside the scanned paths. Add its directory to the paths to upload it.`,
+  );
+  return null;
+}
+
 /** Bytes read per section header: id, length, name length, and the name. */
 const SECTION_PROBE_LENGTH = 32;
 
@@ -563,9 +603,9 @@ type ExistingCompanion = { companion: string; quality: DebugQuality };
  * exists. Re-splitting such a module would replace a good companion with one
  * holding no DWARF, so this check runs before the quality classification.
  *
- * The module's own `external_debug_info` pointer is followed first, so a
- * companion named by another tool (as `wasm-split` may produce) is still
- * recognized. Next comes `<stem>.debug.wasm`, the `wasm-split -d` name, which
+ * The module's own `external_debug_info` pointer is followed first, when it
+ * stays inside the scanned paths, so a companion named by another tool (as
+ * `wasm-split` may produce) is still recognized. Next comes `<stem>.debug.wasm`, the `wasm-split -d` name, which
  * a remote `--external-dwarf-url` pointer can't lead to (the same pairing
  * {@link findCustomCompanions} uses). The conventional path is the fallback.
  */
@@ -573,15 +613,17 @@ async function findExistingCompanion(
   wasmPath: string,
   inspection: WasmInspection,
   expectedCompanion: string,
+  options: PrepareOptions,
 ): Promise<ExistingCompanion | null> {
   if (!inspection.buildId) {
     return null;
   }
 
   if (inspection.externalDebugInfo) {
-    const referenced = resolveExternalDebugPath(
+    const referenced = localExternalDebugPath(
       wasmPath,
       inspection.externalDebugInfo,
+      options,
     );
     if (
       referenced &&
@@ -674,11 +716,13 @@ async function repairUnpairedCompanion(
   if (!inspection.externalDebugInfo) {
     return null;
   }
-  const companion = resolveExternalDebugPath(
+  const companion = localExternalDebugPath(
     wasmPath,
     inspection.externalDebugInfo,
+    options,
   );
-  // A remote URL names no file this run can stamp.
+  // A remote URL, or a path outside the scanned paths, names no file this run
+  // may stamp.
   if (!companion) {
     return null;
   }
@@ -805,6 +849,7 @@ export async function prepareWasmFile(
       path,
       inspection,
       knownCompanion,
+      options,
     );
     if (existing) {
       return {

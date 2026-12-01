@@ -543,6 +543,7 @@ export const wasmUploadCommand = buildCommand({
           outDir: flags["out-dir"],
           buildId,
           stripNames: flags["strip-names"],
+          roots: paths,
         }),
       );
     }
