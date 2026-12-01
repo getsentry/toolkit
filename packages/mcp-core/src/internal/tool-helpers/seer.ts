@@ -99,7 +99,7 @@ export const SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE =
 export const SEER_DAILY_CAP_MESSAGE =
   "Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.";
 
-const SEER_NO_QUOTA_MESSAGE =
+export const SEER_NO_QUOTA_MESSAGE =
   "Your organization does not have enough Seer quota to start an Autofix run.";
 
 /**

@@ -7,7 +7,16 @@ import {
 import { http, HttpResponse, type JsonBodyType } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatErrorForUser } from "../../internal/error-handling.js";
+import {
+  SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE,
+  SEER_DAILY_CAP_MESSAGE,
+  SEER_NO_QUOTA_MESSAGE,
+  SEER_START_OUT_OF_CREDITS_MESSAGE,
+} from "../../internal/tool-helpers/seer.js";
 import analyzeIssueWithSeer from "./analyze-issue-with-seer.js";
+
+const AUTO_RELOAD_URL =
+  "https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal";
 
 describe("analyze_issue_with_seer", () => {
   beforeEach(() => {
@@ -434,7 +443,7 @@ describe("analyze_issue_with_seer", () => {
           "Your organization does not have enough credits to start an Autofix run.",
         code: "seer_out_of_credits",
       },
-      "Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal",
+      `${SEER_START_OUT_OF_CREDITS_MESSAGE}\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}`,
     ],
     [
       "out of credits, not enough credits",
@@ -444,7 +453,7 @@ describe("analyze_issue_with_seer", () => {
         code: "seer_out_of_credits",
         denialReason: "not_enough_credits",
       },
-      "Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal:not_enough_credits",
+      `${SEER_START_OUT_OF_CREDITS_MESSAGE}\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}:not_enough_credits`,
     ],
     [
       "out of credits, null denial reason",
@@ -454,7 +463,7 @@ describe("analyze_issue_with_seer", () => {
         code: "seer_out_of_credits",
         denialReason: null,
       },
-      "Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal",
+      `${SEER_START_OUT_OF_CREDITS_MESSAGE}\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}`,
     ],
     [
       "daily spend limit reached",
@@ -464,17 +473,17 @@ describe("analyze_issue_with_seer", () => {
         code: "seer_out_of_credits",
         denialReason: "daily_cap_exceeded",
       },
-      "Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.\n\n**Configure auto-reload**: https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal:daily_cap_exceeded",
+      `${SEER_DAILY_CAP_MESSAGE}\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}:daily_cap_exceeded`,
     ],
     [
       "out of quota",
       { detail: "No budget for Seer Autofix.", code: "seer_out_of_quota" },
-      "Your organization does not have enough Seer quota to start an Autofix run.",
+      SEER_NO_QUOTA_MESSAGE,
     ],
     [
       "out of quota, older Sentry without a code",
       "No budget for Seer Autofix.",
-      "Your organization does not have enough Seer quota to start an Autofix run.",
+      SEER_NO_QUOTA_MESSAGE,
     ],
   ])(
     "explains why the run did not start when Sentry answers 402 (%s)",
@@ -768,9 +777,7 @@ describe("analyze_issue_with_seer", () => {
 
     expect(postCallCount).toBe(1);
     expect(result).toContain("## Analysis Not Started");
-    expect(result).toContain(
-      "Your organization does not have enough credits to start an Autofix run.",
-    );
+    expect(result).toContain(SEER_START_OUT_OF_CREDITS_MESSAGE);
     expect(result).toContain(
       "The previous analysis (Run ID: 456) failed before it finished. Its partial results:",
     );
@@ -779,26 +786,14 @@ describe("analyze_issue_with_seer", () => {
   });
 
   it.each([
-    [
-      undefined,
-      "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
-      "",
-    ],
-    [
-      "daily_cap_exceeded",
-      "Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.",
-      ":daily_cap_exceeded",
-    ],
+    [undefined, SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE, ""],
+    ["daily_cap_exceeded", SEER_DAILY_CAP_MESSAGE, ":daily_cap_exceeded"],
     [
       "not_enough_credits",
-      "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
+      SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE,
       ":not_enough_credits",
     ],
-    [
-      "constructor",
-      "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
-      "",
-    ],
+    ["constructor", SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE, ""],
   ])(
     "explains a run that stopped because the org ran out of credits, with credit denial reason %s",
     async (creditDenialReason, message, reasonSuffix) => {
@@ -818,7 +813,7 @@ describe("analyze_issue_with_seer", () => {
 
       expect(result).toContain("## Analysis Failed");
       expect(result).toContain(
-        `${message}\n\n**Configure auto-reload**: https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal${reasonSuffix}\n`,
+        `${message}\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}${reasonSuffix}\n`,
       );
     },
   );
