@@ -7318,7 +7318,7 @@
   {
     "name": "get_issue_breadcrumbs",
     "title": "Get Issue Breadcrumbs",
-    "description": "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error.",
+    "description": "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error. Pass breadcrumbIndex to return a single breadcrumb with its full untruncated message and pretty-printed data.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7362,6 +7362,12 @@
             }
           ]
         },
+        "breadcrumbIndex": {
+          "description": "Zero-based index into the event's breadcrumbs array to return only that single breadcrumb with its full untruncated message and pretty-printed data.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
         "fresh": {
           "description": "Bypass cached reads.",
           "type": "boolean"
@@ -7395,11 +7401,11 @@
                 "type": ["string", "null"]
               },
               "message": {
-                "description": "Single line, truncated after 120 characters.",
+                "description": "Single line truncated after 120 characters by default, or the full untruncated message when breadcrumbIndex is specified.",
                 "type": ["string", "null"]
               },
               "data": {
-                "description": "Compact JSON of the breadcrumb data, truncated after 200 characters.",
+                "description": "Compact JSON of the breadcrumb data truncated after 200 characters by default, or full pretty-printed JSON when breadcrumbIndex is specified.",
                 "type": ["string", "null"]
               }
             },
