@@ -1,7 +1,11 @@
 import { z } from "zod";
 import type { SentryApiService } from "../../api-client";
 import { ApiClientError, ApiNotFoundError } from "../../api-client";
-import { ISSUE_STATUSES, RELATED_ISSUE_TYPES } from "../../api-client/schema";
+import {
+  ISSUE_RELATION_TYPES,
+  ISSUE_STATUSES,
+  RELATED_ISSUE_TYPES,
+} from "../../api-client/schema";
 import type {
   AutofixRunState,
   CommitterList,
@@ -11,6 +15,7 @@ import type {
   ExternalIssueList,
   Issue,
   RelatedIssues,
+  RelatedIssueType,
   SourceMapDebug,
   Trace,
 } from "../../api-client/types";
@@ -38,6 +43,7 @@ import { defineTool } from "../../internal/tool-helpers/define";
 import { enhanceNotFoundError } from "../../internal/tool-helpers/enhance-error";
 import {
   assertIssueWithinProjectConstraint,
+  isErrorIssue,
   parseIssueParams,
 } from "../../internal/tool-helpers/issue";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -83,6 +89,17 @@ const AI_CONVERSATION_LOOKUP_WINDOW_MS = 24 * 60 * 60 * 1000;
 const TRACE_ID_PATTERN = /^[0-9a-fA-F]{32}$/;
 // also the per-type limit sent to /related/, so the top few are the endpoint's own top few
 const MAX_RELATED_ISSUES = 5;
+/**
+ * Because this is a high-volume tool, it asks only for the relation types that are quick to
+ * compute and light on rate limits.
+ */
+const ISSUE_DETAILS_RELATED_TYPES = [
+  "similar_stacktrace",
+  "same_trace",
+  "contributing",
+  "same_supergroup",
+  "investigations",
+] as const satisfies readonly RelatedIssueType[];
 
 /**
  * The issue payload as `structuredContent`.
@@ -120,16 +137,28 @@ export const getIssueDetailsOutputSchema = z.object({
           title: z.string(),
           status: z.enum(ISSUE_STATUSES).nullable(),
           project: z.string().nullable(),
-          relations: z.array(z.enum(RELATED_ISSUE_TYPES)),
+          relations: z.array(z.enum(ISSUE_RELATION_TYPES)),
         }),
       ),
+      investigations: z
+        .array(
+          z.object({
+            title: z.string(),
+            url: z.string(),
+            reason: z
+              .string()
+              .nullable()
+              .describe("Why Seer found this issue relevant."),
+          }),
+        )
+        .describe("Seer investigations whose evidence pointed to this issue."),
       unavailableTypes: z
         .array(z.enum(RELATED_ISSUE_TYPES))
         .describe("Relation types that failed, so some may be missing."),
     })
     .optional()
     .describe(
-      `Up to ${MAX_RELATED_ISSUES} other issues related to this one, most relations first: similar_stacktrace (likely duplicate), same_trace (same request), contributing (behind a metric alert). Check them before resolving or ignoring this issue.`,
+      `Up to ${MAX_RELATED_ISSUES} other issues related to this one, most relations first: similar_stacktrace (likely duplicate), same_trace (same request), contributing (behind a metric alert), same_supergroup (same root cause per Seer). Check them before resolving or ignoring this issue.`,
     ),
   event: issueEventSchema,
   seer: z
@@ -141,7 +170,7 @@ export const getIssueDetailsOutputSchema = z.object({
         .string()
         .nullable()
         .describe(
-          'Why the Seer run failed, when Sentry can explain it. "out_of_credits": the organization ran out of Seer credits, so someone with billing access must adjust Seer spend and auto-reload in Sentry before the run can continue.',
+          'Why the Seer run failed, when Sentry can explain it. "out_of_credits": the organization does not have enough Seer credits, so someone with billing access must adjust Seer spend and auto-reload in Sentry before the run can continue.',
         ),
     })
     .nullable(),
@@ -247,13 +276,21 @@ function toIssueStatus(
 }
 
 /**
- * The endpoint's top few related issues. Same-trace issues can be in any project, so a
- * project-scoped session drops the ones outside its project, as find_related_issues does.
+ * The endpoint's top few related issues and the investigations that linked this one.
+ * Same-trace and same-supergroup issues can be in any project, so a project-scoped session
+ * drops the ones outside its project, as find_related_issues does.
  */
-function buildRelatedIssues(
-  related: RelatedIssues,
-  projectSlug: string | null | undefined,
-): NonNullable<GetIssueDetailsPayload["relatedIssues"]> {
+function buildRelatedIssues({
+  related,
+  projectSlug,
+  organizationSlug,
+  apiService,
+}: {
+  related: RelatedIssues;
+  projectSlug: string | null | undefined;
+  organizationSlug: string;
+  apiService: SentryApiService;
+}): NonNullable<GetIssueDetailsPayload["relatedIssues"]> {
   const inScope = projectSlug
     ? related.data.filter(({ issue }) => issue.project.slug === projectSlug)
     : related.data;
@@ -267,6 +304,11 @@ function buildRelatedIssues(
         project: nonEmptyString(issue.project.name),
         relations: relations.map((relation) => relation.type),
       })),
+    investigations: related.investigations.map(({ investigation, reason }) => ({
+      title: investigation.title,
+      url: apiService.getInvestigationUrl(organizationSlug, investigation.id),
+      reason,
+    })),
     unavailableTypes: related.meta.types
       .filter((meta) => meta.status === "unavailable")
       .map((meta) => meta.type),
@@ -333,7 +375,12 @@ function buildIssueDetailsPayload({
     packageNames,
   });
   const related = relatedIssues
-    ? buildRelatedIssues(relatedIssues, projectSlug)
+    ? buildRelatedIssues({
+        related: relatedIssues,
+        projectSlug,
+        organizationSlug,
+        apiService,
+      })
     : undefined;
 
   return {
@@ -450,8 +497,8 @@ function toCount(value: unknown): number | null {
 
 /**
  * Follow-up calls, most specific first: a metric issue's monitor and query, the related
- * issues, the agent conversations in the trace, the trace itself, another thread's
- * stacktrace, and the breadcrumbs.
+ * issues, the issue's chart, the agent conversations in the trace, the trace itself,
+ * another thread's stacktrace, and the breadcrumbs.
  */
 function buildIssueSuggestedActions({
   organizationSlug,
@@ -515,6 +562,15 @@ function buildIssueSuggestedActions({
       }),
     );
   }
+
+  candidates.push(
+    buildSuggestedToolAction({
+      toolName: "render_issue_chart",
+      arguments: { organizationSlug, issueId: issue.shortId },
+      reason: "Chart this issue's events and affected users over time.",
+      ...session,
+    }),
+  );
 
   if (aiConversations?.length) {
     candidates.push(
@@ -681,7 +737,6 @@ export default defineTool({
           organizationSlug: orgSlug,
           issue,
           seerEnabled: isSeerGranted(context),
-          includeRelatedIssues: context.experimentalMode ?? false,
           // same_trace follows the event's trace, so it must be the event shown
           eventId,
         }),
@@ -782,8 +837,6 @@ export default defineTool({
         organizationSlug: orgSlug,
         issue,
         seerEnabled: isSeerGranted(context),
-        // experimental only until the Seer load and rate limits are checked
-        includeRelatedIssues: context.experimentalMode ?? false,
       }),
     ]);
 
@@ -910,22 +963,19 @@ async function maybeFetchCommitters({
  * Fetches supplementary data for an issue in parallel: Seer analysis, external links, replays
  * and related issues. All calls are non-blocking -- failures are caught so they never
  * prevent the primary issue details from being returned. Seer analysis is
- * skipped entirely when the `seer` skill is not granted, and related issues unless
- * `includeRelatedIssues` is set.
+ * skipped entirely when the `seer` skill is not granted.
  */
 async function fetchIssueEnrichmentData({
   apiService,
   organizationSlug,
   issue,
   seerEnabled,
-  includeRelatedIssues,
   eventId,
 }: {
   apiService: SentryApiService;
   organizationSlug: string;
   issue: Issue;
   seerEnabled: boolean;
-  includeRelatedIssues: boolean;
   /** The event the response shows; related issues come from the latest event when omitted. */
   eventId?: string;
 }): Promise<{
@@ -953,14 +1003,12 @@ async function fetchIssueEnrichmentData({
           dataSource: getReplayDataSource(issue),
         })
         .catch(() => undefined),
-      includeRelatedIssues
-        ? maybeFetchRelatedIssues({
-            apiService,
-            organizationSlug,
-            issueId,
-            eventId,
-          })
-        : undefined,
+      maybeFetchRelatedIssues({
+        apiService,
+        organizationSlug,
+        issueId,
+        eventId,
+      }),
     ]);
 
   return { autofixState, externalIssues, relatedReplayIds, relatedIssues };
@@ -982,6 +1030,7 @@ async function maybeFetchRelatedIssues({
     return await apiService.getRelatedIssues({
       organizationSlug,
       issueId,
+      types: ISSUE_DETAILS_RELATED_TYPES,
       eventId,
       limit: MAX_RELATED_ISSUES,
     });
@@ -1192,8 +1241,6 @@ function shouldFetchTraceForEvent(event: Event): { traceId: string } | null {
   return { traceId };
 }
 
-function getReplayDataSource(issue: Issue): "discover" | "search_issues" {
-  return issue.issueCategory === "error" || issue.type === "error"
-    ? "discover"
-    : "search_issues";
+function getReplayDataSource(issue: Issue): "errors" | "search_issues" {
+  return isErrorIssue(issue) ? "errors" : "search_issues";
 }

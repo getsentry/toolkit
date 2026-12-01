@@ -208,6 +208,7 @@ describe("approval-dialog", () => {
       expect(html).toContain(
         "The permissions below apply only within this scope.",
       );
+      expect(html).not.toContain("Distributed traces");
     });
 
     it("should render project scope summary when provided", async () => {
@@ -229,6 +230,9 @@ describe("approval-dialog", () => {
 
       expect(html).toContain(">javascript</strong> project");
       expect(html).toContain(">sentry</strong> organization");
+      expect(html).toContain(
+        "Distributed traces and their spans are looked up across the organization, so they can include spans from other projects you can access.",
+      );
     });
   });
 

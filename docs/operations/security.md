@@ -99,7 +99,12 @@ captures three separate kinds of restriction:
 Today, runtime authorization for remote HTTP sessions is driven primarily by:
 
 - `grantedSkills` for which tools the session can access
-- path constraints for which org/project the session can access
+- path constraints for which org/project the session can access, except that
+  trace and span lookups (`get_trace_details`, `get_span_details`, and trace or
+  span resources in `get_sentry_resource`) are org-scoped: Sentry's
+  organization trace endpoint ignores project filters because a distributed
+  trace can span any project in the organization, so a project-scoped session
+  can receive spans from other projects the user can access
 - Sentry's own upstream bearer-token checks for whether the user can perform the underlying API operation
 
 `grantedScopes` still exists on tokens for backward compatibility with older
@@ -144,7 +149,9 @@ The remote deployment intentionally separates trust boundaries:
 For direct `Sentry-Bearer` sessions, the client intentionally provides the raw
 Sentry token. The worker still enforces MCP tool exposure and passes URL
 constraints into tool context, but token lifetime, refresh, and revocation are
-owned by the caller and upstream Sentry API behavior.
+owned by the caller and upstream Sentry API behavior. When Sentry rejects that
+token, tool calls answer "Access Token Rejected" and tell the caller to replace
+it, not to re-authorize.
 
 ## OAuth Architecture
 

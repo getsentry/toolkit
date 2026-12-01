@@ -8,15 +8,23 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runInNewContext } from "node:vm";
+import { buildApplication, run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { injectCommand } from "../../../src/commands/sourcemap/inject.js";
-import { uploadCommand } from "../../../src/commands/sourcemap/upload.js";
+import {
+  parseWaitSeconds,
+  uploadCommand,
+} from "../../../src/commands/sourcemap/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as sourcemapsApi from "../../../src/lib/api/sourcemaps.js";
-import { ValidationError } from "../../../src/lib/errors.js";
+import { setAuthToken } from "../../../src/lib/db/auth.js";
+import { setOrgRegion } from "../../../src/lib/db/regions.js";
+import { buildRouteMap } from "../../../src/lib/route-map.js";
+import { ApiError, ValidationError } from "../../../src/lib/errors.js";
 import { getDebugIdSnippet } from "../../../src/lib/sourcemap/debug-id.js";
 import { buildEmptyDiscoveryError } from "../../../src/lib/sourcemap/inject.js";
 import type { Writer } from "../../../src/types/index.js";
+import { mockFetch, useTestConfigDir } from "../../helpers.js";
 
 type InjectFuncArgs = {
   ext?: string;
@@ -30,18 +38,21 @@ type UploadFuncArgs = {
   ext?: string;
   ignore?: string;
   "ignore-file"?: string;
-  "strip-prefix"?: string;
+  "strip-prefix"?: string[];
   "strip-common-prefix"?: boolean;
   "no-rewrite"?: boolean;
   "allow-empty"?: boolean;
+  wait?: number | string;
+  "no-wait"?: boolean;
 };
 type CmdFunc<A> = (this: unknown, flags: A, dir: string) => Promise<unknown>;
 
-function makeContext() {
+function makeContext(env: NodeJS.ProcessEnv = {}) {
   return {
     stdout: { write: vi.fn<Writer["write"]>(() => true) },
     stderr: { write: vi.fn<Writer["write"]>(() => true) },
     cwd: "/tmp",
+    env,
   };
 }
 
@@ -336,9 +347,40 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       expect.unreachable("should have thrown");
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError);
-      const msg = (err as Error).message;
-      expect(msg).toMatch(/does not exist/i);
+      expect((err as Error).message).toBe(
+        `Directory '${missing}' does not exist.`,
+      );
     }
+  });
+
+  test("non-existent directory with --allow-empty: skips it and names it", async () => {
+    // Bundler plugins upload each build output in turn with allowEmpty, so a
+    // missing output must not abort the outputs after it.
+    const missing = join(dir, "does-not-exist");
+    const ctx = makeContext();
+    await func.call(ctx, { "allow-empty": true }, missing);
+    expect(ctx.stdout.write.mock.calls.join("")).toMatch(/Files uploaded\W+0/);
+    // The hint goes to stderr because the test's stdout is not a TTY.
+    expect(ctx.stderr.write.mock.calls.join("")).toContain(
+      `Directory '${missing}' does not exist`,
+    );
+  });
+
+  test("path that is a file with --allow-empty: still throws", async () => {
+    const file = join(dir, "bundle.js");
+    await writeFile(file, "console.log(1)\n");
+    await expect(
+      func.call(makeContext(), { "allow-empty": true }, file),
+    ).rejects.toThrow(`Path '${file}' is not a directory.`);
+  });
+
+  test("stat failure other than ENOENT with --allow-empty: still throws", async () => {
+    // A path under a file fails with ENOTDIR, which is not a missing directory.
+    await writeFile(join(dir, "bundle.js"), "console.log(1)\n");
+    const target = join(dir, "bundle.js", "dist");
+    await expect(
+      func.call(makeContext(), { "allow-empty": true }, target),
+    ).rejects.toThrow(`Cannot read directory '${target}'`);
   });
 
   test("error path does not mutate files (js-only dir)", async () => {
@@ -391,6 +433,71 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       uploadSpy.mockRestore();
     }
   });
+
+  test.each<[string, NodeJS.ProcessEnv, UploadFuncArgs, boolean, number]>([
+    ["outside CI", {}, {}, false, 300_000],
+    ["in CI", { CI: "true" }, {}, true, 300_000],
+    [
+      "in CI with --no-wait",
+      { GITHUB_ACTIONS: "true" },
+      { "no-wait": true },
+      false,
+      300_000,
+    ],
+    ["outside CI with --wait", {}, { wait: 300 }, true, 300_000],
+    ["outside CI with --wait=600", {}, { wait: 600 }, true, 600_000],
+    ["with wait: 0", {}, { wait: 0 }, true, Number.POSITIVE_INFINITY],
+    [
+      'from the SDK with wait: "0"',
+      {},
+      { wait: "0" },
+      true,
+      Number.POSITIVE_INFINITY,
+    ],
+    ['from the SDK with wait: "600"', {}, { wait: "600" }, true, 600_000],
+  ])(
+    "waits for processing %s",
+    async (_name, env, flags, expectedWait, expectedMaxWaitMs) => {
+      await writeFile(join(dir, "app.js"), "console.log(1)\n");
+      await writeFile(
+        join(dir, "app.js.map"),
+        JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+      );
+      const uploadSpy = vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined);
+      try {
+        await func.call(makeContext(env), flags, dir);
+        expect(uploadSpy.mock.calls[0]?.[0]).toMatchObject({
+          wait: expectedWait,
+          maxWaitMs: expectedMaxWaitMs,
+        });
+      } finally {
+        uploadSpy.mockRestore();
+      }
+    },
+  );
+
+  test("rejects --wait with --no-wait", async () => {
+    await expect(
+      func.call(makeContext(), { wait: 300, "no-wait": true }, dir),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  test.each<[string, number]>([
+    ["", 300],
+    ["600", 600],
+    ["0", 0],
+  ])("parseWaitSeconds(%o) is %d", (input, expected) => {
+    expect(parseWaitSeconds(input)).toBe(expected);
+  });
+
+  test.each(["./dist", "-1", "1.5", "ten"])(
+    "parseWaitSeconds rejects %o",
+    (input) => {
+      expect(() => parseWaitSeconds(input)).toThrow(ValidationError);
+    },
+  );
 
   test("inline sourcemap: uploads decoded map as a source_map with content", async () => {
     const jsPath = join(dir, "inline.js");
@@ -514,7 +621,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       await func.call(ctx, { "no-rewrite": true }, dir);
       expect(uploadSpy).toHaveBeenCalledTimes(1);
       const callArgs = uploadSpy.mock.calls[0]?.[0];
-      // Files should have no debugId when --no-rewrite is used
+      // A pair that carries no debug ID uploads without one
       for (const file of callArgs?.files ?? []) {
         expect(file.debugId).toBeUndefined();
       }
@@ -522,6 +629,170 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       const afterJs = await readFile(jsPath, "utf-8");
       expect(afterJs).toBe(originalJs);
       expect(afterJs).not.toContain("_sentryDebugIds");
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  // getsentry/toolkit#2500: Turbopack and bundler plugins write the ID into
+  // the files themselves, and `--no-rewrite` must still send it, or a bundle
+  // without `--release` is rejected.
+  const existingId = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const plainMap = { version: 3, sources: ["app.ts"], names: [], mappings: "" };
+  test.each([
+    {
+      name: "JS comment only",
+      js: `console.log(1)\n//# sourceMappingURL=app.js.map\n//# debugId=${existingId}\n`,
+      map: plainMap,
+    },
+    {
+      name: "JS comment in simple uppercase form",
+      js: `console.log(1)\n//# debugId=${existingId.replaceAll("-", "").toUpperCase()}\n`,
+      map: plainMap,
+    },
+    {
+      name: "map debug_id only",
+      js: "console.log(1)\n",
+      map: { ...plainMap, debug_id: existingId },
+    },
+    {
+      name: "map debugId only",
+      js: "console.log(1)\n",
+      map: { ...plainMap, debugId: existingId },
+    },
+  ])(
+    "--no-rewrite: sends the existing debug ID ($name), files untouched",
+    async ({ js, map }) => {
+      const jsPath = join(dir, "app.js");
+      const mapPath = join(dir, "app.js.map");
+      const mapJson = JSON.stringify(map);
+      await writeFile(jsPath, js);
+      await writeFile(mapPath, mapJson);
+
+      const uploadSpy = vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined);
+      try {
+        const ctx = makeContext();
+        await func.call(ctx, { "no-rewrite": true }, dir);
+        const files = uploadSpy.mock.calls[0]?.[0]?.files ?? [];
+        expect(files.map((f) => [f.type, f.debugId])).toEqual([
+          ["minified_source", existingId],
+          ["source_map", existingId],
+        ]);
+        expect(await readFile(jsPath, "utf-8")).toBe(js);
+        expect(await readFile(mapPath, "utf-8")).toBe(mapJson);
+      } finally {
+        uploadSpy.mockRestore();
+      }
+    },
+  );
+
+  test("--no-rewrite + inline map: sends the map's existing debug ID", async () => {
+    const jsPath = join(dir, "inline-norw-id.js");
+    const map = { ...plainMap, debug_id: existingId };
+    const dataUrl = `data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString("base64")}`;
+    const js = `console.log(1)\n//# sourceMappingURL=${dataUrl}\n`;
+    await writeFile(jsPath, js);
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = makeContext();
+      await func.call(ctx, { "no-rewrite": true }, dir);
+      const files = uploadSpy.mock.calls[0]?.[0]?.files ?? [];
+      expect(files.map((f) => [f.type, f.debugId])).toEqual([
+        ["minified_source", existingId],
+        ["source_map", existingId],
+      ]);
+      expect(await readFile(jsPath, "utf-8")).toBe(js);
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  // getsentry/toolkit#2595: a bundler plugin can leave only its runtime
+  // snippet in the output, with no comment and no map ID. `--no-rewrite` must
+  // send the ID the snippet registers, which is the one events carry.
+  test.each([
+    {
+      name: "plugin snippet",
+      js: `${getDebugIdSnippet(existingId)}\nconsole.log(1)\n//# sourceMappingURL=app.js.map\n`,
+    },
+    {
+      name: "Oxc-minified snippet",
+      js: `(function(){try{var e=typeof globalThis<\`u\`?globalThis:{},t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=\`${existingId}\`)}catch{}})();\nconsole.log(1)\n`,
+    },
+  ])(
+    "--no-rewrite: sends the debug ID the bundle registers ($name), files untouched",
+    async ({ js }) => {
+      const jsPath = join(dir, "app.js");
+      const mapPath = join(dir, "app.js.map");
+      const mapJson = JSON.stringify(plainMap);
+      await writeFile(jsPath, js);
+      await writeFile(mapPath, mapJson);
+
+      const uploadSpy = vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined);
+      try {
+        const ctx = makeContext();
+        await func.call(ctx, { "no-rewrite": true }, dir);
+        const files = uploadSpy.mock.calls[0]?.[0]?.files ?? [];
+        expect(files.map((f) => [f.type, f.debugId])).toEqual([
+          ["minified_source", existingId],
+          ["source_map", existingId],
+        ]);
+        expect(await readFile(jsPath, "utf-8")).toBe(js);
+        expect(await readFile(mapPath, "utf-8")).toBe(mapJson);
+      } finally {
+        uploadSpy.mockRestore();
+      }
+    },
+  );
+
+  test("--no-rewrite + inline map: sends the debug ID the bundle registers", async () => {
+    const jsPath = join(dir, "inline-norw-registered.js");
+    const dataUrl = `data:application/json;base64,${Buffer.from(JSON.stringify(plainMap)).toString("base64")}`;
+    const js = `${getDebugIdSnippet(existingId)}\nconsole.log(1)\n//# sourceMappingURL=${dataUrl}\n`;
+    await writeFile(jsPath, js);
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = makeContext();
+      await func.call(ctx, { "no-rewrite": true }, dir);
+      const files = uploadSpy.mock.calls[0]?.[0]?.files ?? [];
+      expect(files.map((f) => [f.type, f.debugId])).toEqual([
+        ["minified_source", existingId],
+        ["source_map", existingId],
+      ]);
+      expect(await readFile(jsPath, "utf-8")).toBe(js);
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("--no-rewrite: sends no debug ID when the bundle registers two", async () => {
+    const otherId = "99999999-8888-4777-9666-555555555555";
+    await writeFile(
+      join(dir, "app.js"),
+      `${getDebugIdSnippet(existingId)}\n${getDebugIdSnippet(otherId)}\nconsole.log(1)\n`,
+    );
+    await writeFile(join(dir, "app.js.map"), JSON.stringify(plainMap));
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = makeContext();
+      await func.call(ctx, { "no-rewrite": true }, dir);
+      expect(uploadSpy).toHaveBeenCalledTimes(1);
+      for (const file of uploadSpy.mock.calls[0]?.[0]?.files ?? []) {
+        expect(file.debugId).toBeUndefined();
+      }
     } finally {
       uploadSpy.mockRestore();
     }
@@ -704,6 +975,17 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       ).rejects.toThrow(`Directory '${join(dir, "missing")}' does not exist.`);
     });
 
+    test("missing glob base with --allow-empty: skips the base directory", async () => {
+      const ctx = makeContext();
+      await func.call(ctx, { "allow-empty": true }, join(dir, "missing", "**"));
+      expect(ctx.stdout.write.mock.calls.join("")).toMatch(
+        /Files uploaded\W+0/,
+      );
+      expect(ctx.stderr.write.mock.calls.join("")).toContain(
+        `Directory '${join(dir, "missing")}' does not exist`,
+      );
+    });
+
     test("glob that matches no pairs: throws the zero-pairs error", async () => {
       await writePair("static/app");
 
@@ -742,7 +1024,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       .mockResolvedValue(undefined);
     try {
       const ctx = makeContext();
-      await func.call(ctx, { "strip-prefix": "static/js/" }, dir);
+      await func.call(ctx, { "strip-prefix": ["static/js/"] }, dir);
       expect(uploadSpy).toHaveBeenCalledTimes(1);
       const callArgs = uploadSpy.mock.calls[0]?.[0];
       const urls = callArgs?.files.map((f) => f.url);
@@ -791,20 +1073,213 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     }
   });
 
-  test("--strip-prefix + --strip-common-prefix: mutually exclusive", async () => {
-    await writeFile(join(dir, "app.js"), "console.log(1)\n");
+  /** Sources of the uploaded map, read the way the artifact bundle reads it. */
+  async function uploadedSources(
+    files: sourcemapsApi.ArtifactFile[] | undefined,
+    url?: string,
+  ): Promise<unknown> {
+    const mapFile = files?.find(
+      (f) => f.type === "source_map" && (url === undefined || f.url === url),
+    );
+    if (!mapFile) {
+      throw new Error("no source_map artifact uploaded");
+    }
+    const json = mapFile.content ?? (await readFile(mapFile.path));
+    return JSON.parse(json.toString("utf-8")).sources;
+  }
+
+  test("--strip-prefix: strips sources inside the uploaded map (Wrangler ../src)", async () => {
+    const mapPath = join(dir, "index.js.map");
+    await writeFile(join(dir, "index.js"), "console.log(1)\n");
     await writeFile(
-      join(dir, "app.js.map"),
+      mapPath,
+      JSON.stringify({
+        version: 3,
+        sources: ["../src/index.ts", "../node_modules/hono/dist/index.js"],
+        names: [],
+        mappings: "AAAA",
+      }),
+    );
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      await func.call(makeContext(), { "strip-prefix": [".."] }, dir);
+      const files = uploadSpy.mock.calls[0]?.[0]?.files;
+      expect(await uploadedSources(files)).toEqual([
+        "src/index.ts",
+        "node_modules/hono/dist/index.js",
+      ]);
+      // Only the uploaded copy changes, as in sentry-cli v2.
+      const onDisk = JSON.parse(await readFile(mapPath, "utf-8"));
+      expect(onDisk.sources).toEqual([
+        "../src/index.ts",
+        "../node_modules/hono/dist/index.js",
+      ]);
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("--strip-common-prefix: strips the common absolute sources prefix of an inline map", async () => {
+    const map = {
+      version: 3,
+      sources: ["/home/ci/app/src/a.ts", "/home/ci/app/src/lib/b.ts"],
+      names: [],
+      mappings: "AAAA",
+    };
+    const dataUrl = `data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString("base64")}`;
+    await writeFile(
+      join(dir, "inline.js"),
+      `console.log(1)\n//# sourceMappingURL=${dataUrl}\n`,
+    );
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      await func.call(makeContext(), { "strip-common-prefix": true }, dir);
+      const files = uploadSpy.mock.calls[0]?.[0]?.files;
+      expect(await uploadedSources(files)).toEqual(["a.ts", "lib/b.ts"]);
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("--strip-prefix + --no-rewrite: strips sources in the uploaded copy only", async () => {
+    const jsPath = join(dir, "index.js");
+    const mapPath = join(dir, "index.js.map");
+    await writeFile(jsPath, "console.log(1)\n");
+    await writeFile(
+      mapPath,
+      JSON.stringify({
+        version: 3,
+        sources: ["../src/index.ts"],
+        names: [],
+        mappings: "AAAA",
+      }),
+    );
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      await func.call(
+        makeContext(),
+        { "strip-prefix": [".."], "no-rewrite": true },
+        dir,
+      );
+      const files = uploadSpy.mock.calls[0]?.[0]?.files;
+      expect(await uploadedSources(files)).toEqual(["src/index.ts"]);
+      // --no-rewrite still leaves both files on disk untouched.
+      expect(await readFile(jsPath, "utf-8")).toBe("console.log(1)\n");
+      expect(JSON.parse(await readFile(mapPath, "utf-8")).sources).toEqual([
+        "../src/index.ts",
+      ]);
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("--strip-prefix: repeatable, the first matching prefix wins", async () => {
+    await mkdir(join(dir, "static", "js"), { recursive: true });
+    await mkdir(join(dir, "workers"), { recursive: true });
+    await writeFile(join(dir, "static", "js", "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "static", "js", "app.js.map"),
+      JSON.stringify({
+        version: 3,
+        sources: ["../src/app.ts", "webpack://app/src/util.ts"],
+        names: [],
+        mappings: "AAAA",
+      }),
+    );
+    await writeFile(join(dir, "workers", "index.js"), "console.log(2)\n");
+    await writeFile(
+      join(dir, "workers", "index.js.map"),
       JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
     );
-    const ctx = makeContext();
-    await expect(
-      func.call(
-        ctx,
-        { "strip-prefix": "foo/", "strip-common-prefix": true },
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      await func.call(
+        makeContext(),
+        {
+          "strip-prefix": [
+            "static/js",
+            "static",
+            "workers",
+            "..",
+            "webpack://app",
+          ],
+        },
         dir,
-      ),
-    ).rejects.toBeInstanceOf(ValidationError);
+      );
+      const files = uploadSpy.mock.calls[0]?.[0]?.files;
+      const urls = files?.map((f) => f.url);
+      expect(urls).toEqual(
+        expect.arrayContaining(["~/app.js", "~/app.js.map", "~/index.js"]),
+      );
+      expect(await uploadedSources(files, "~/app.js.map")).toEqual([
+        "src/app.ts",
+        "src/util.ts",
+      ]);
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("--strip-prefix + --strip-common-prefix: explicit prefixes first, then the common prefix", async () => {
+    await mkdir(join(dir, "build", "assets", "js"), { recursive: true });
+    for (const name of ["main", "vendor"]) {
+      await writeFile(
+        join(dir, "build", "assets", "js", `${name}.js`),
+        "console.log(1)\n",
+      );
+      await writeFile(
+        join(dir, "build", "assets", "js", `${name}.js.map`),
+        JSON.stringify({
+          version: 3,
+          sources: [
+            "../src/a.ts",
+            "/home/ci/app/src/b.ts",
+            "/home/ci/app/c.ts",
+          ],
+          names: [],
+          mappings: "AAAA",
+        }),
+      );
+    }
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      await func.call(
+        makeContext(),
+        { "strip-prefix": ["build", ".."], "strip-common-prefix": true },
+        dir,
+      );
+      const files = uploadSpy.mock.calls[0]?.[0]?.files;
+      // "build/" first, then the common "assets/js/" of what's left.
+      expect(files?.map((f) => f.url).sort()).toEqual([
+        "~/main.js",
+        "~/main.js.map",
+        "~/vendor.js",
+        "~/vendor.js.map",
+      ]);
+      // ".." first, then the common "/home/ci/app" of the absolute sources.
+      expect(await uploadedSources(files)).toEqual([
+        "src/a.ts",
+        "src/b.ts",
+        "c.ts",
+      ]);
+    } finally {
+      uploadSpy.mockRestore();
+    }
   });
 
   test("sourceMappingURL: last directive wins over earlier ones", async () => {
@@ -999,5 +1474,238 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     } finally {
       uploadSpy.mockRestore();
     }
+  });
+});
+
+describe("sourcemap upload command — waiting for processing", () => {
+  useTestConfigDir("sourcemap-upload-wait-");
+
+  let dir: string;
+  let func: CmdFunc<UploadFuncArgs>;
+  let originalFetch: typeof globalThis.fetch;
+  let savedEnv: Record<string, string | undefined>;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "sentry-upload-wait-"));
+    await writeFile(join(dir, "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "app.js.map"),
+      JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+    );
+    savedEnv = {
+      SENTRY_ORG: process.env["SENTRY_ORG"],
+      SENTRY_PROJECT: process.env["SENTRY_PROJECT"],
+    };
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    setAuthToken("test-token");
+    setOrgRegion("test-org", "https://us.sentry.io");
+    originalFetch = globalThis.fetch;
+    func = (await uploadCommand.loader()) as unknown as CmdFunc<UploadFuncArgs>;
+  });
+
+  afterEach(async () => {
+    globalThis.fetch = originalFetch;
+    await rm(dir, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = v;
+      }
+    }
+  });
+
+  /**
+   * Answer the chunk-upload options request, and each assemble request with
+   * the next entry of `states` (the last one repeats). Returns the number of
+   * assemble requests made so far.
+   */
+  function serveAssembleStates(
+    states: { state: string; detail?: string }[],
+  ): () => number {
+    let assembleCalls = 0;
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const req = new Request(input, init);
+      let body: unknown = {};
+      if (req.url.endsWith("/chunk-upload/")) {
+        body = {
+          url: "https://us.sentry.io/api/0/organizations/test-org/chunk-upload/",
+          chunkSize: 8_388_608,
+          chunksPerRequest: 64,
+          maxRequestSize: 33_554_432,
+          hashAlgorithm: "sha1",
+          concurrency: 8,
+          compression: [],
+        };
+      } else if (req.url.endsWith("/artifactbundle/assemble/")) {
+        const next = states[Math.min(assembleCalls, states.length - 1)];
+        assembleCalls += 1;
+        body = { missingChunks: [], ...next };
+      }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    return () => assembleCalls;
+  }
+
+  test("in CI: fails when Sentry reports a processing error after accepting the bundle", async () => {
+    const assembleCalls = serveAssembleStates([
+      { state: "created" },
+      { state: "error", detail: "Invalid source map" },
+    ]);
+
+    const error = await func
+      .call(makeContext({ CI: "true" }), {}, dir)
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).message).toBe("Artifact bundle assembly failed");
+    expect((error as ApiError).detail).toBe("Invalid source map");
+    expect(assembleCalls()).toBe(2);
+  });
+
+  test("in CI: polls past created until Sentry reports ok", async () => {
+    const assembleCalls = serveAssembleStates([
+      { state: "created" },
+      { state: "ok" },
+    ]);
+
+    await func.call(makeContext({ CI: "true" }), {}, dir);
+
+    expect(assembleCalls()).toBe(2);
+  });
+
+  test("uploads a DEFLATE bundle with no wire codec even when zstd is offered", async () => {
+    const uploads: {
+      encoding: string | null;
+      fields: string[];
+      zip: Buffer;
+    }[] = [];
+    let assembleCalls = 0;
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const req = new Request(input, init);
+      let body: unknown = {};
+      if (req.url.endsWith("/chunk-upload/") && req.method === "POST") {
+        const form = await req.formData();
+        const blob = form.get("file");
+        uploads.push({
+          encoding: req.headers.get("Content-Encoding"),
+          fields: [...form.keys()],
+          zip: Buffer.from(await (blob as Blob).arrayBuffer()),
+        });
+      } else if (req.url.endsWith("/chunk-upload/")) {
+        body = {
+          url: "https://us.sentry.io/api/0/organizations/test-org/chunk-upload/",
+          chunkSize: 8_388_608,
+          chunksPerRequest: 64,
+          maxRequestSize: 33_554_432,
+          hashAlgorithm: "sha1",
+          concurrency: 8,
+          compression: ["gzip", "zstd"],
+        };
+      } else if (req.url.endsWith("/artifactbundle/assemble/")) {
+        const { chunks } = (await req.json()) as { chunks: string[] };
+        assembleCalls += 1;
+        body =
+          assembleCalls === 1
+            ? { state: "not_found", missingChunks: chunks }
+            : { state: "ok", missingChunks: [] };
+      }
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    await func.call(makeContext(), {}, dir);
+
+    expect(uploads).toHaveLength(1);
+    expect(uploads[0]?.encoding).toBeNull();
+    expect(uploads[0]?.fields).toEqual(["file"]);
+    // SYSB header (8 bytes), then the first local file header; its
+    // compression method sits at offset 8: 8 = DEFLATE.
+    expect(uploads[0]?.zip.subarray(0, 4).toString("ascii")).toBe("SYSB");
+    expect(uploads[0]?.zip.readUInt16LE(16)).toBe(8);
+  });
+
+  test("outside CI: returns once Sentry accepts the bundle", async () => {
+    const assembleCalls = serveAssembleStates([
+      { state: "created" },
+      { state: "error", detail: "Invalid source map" },
+    ]);
+
+    await func.call(makeContext(), {}, dir);
+
+    expect(assembleCalls()).toBe(1);
+  });
+
+  describe("flag parsing", () => {
+    const app = buildApplication(
+      buildRouteMap({
+        routes: { upload: uploadCommand },
+        docs: { brief: "Test app" },
+      }),
+      // The CLI's scanner style, which `--no-wait` needs.
+      { name: "test", scanner: { caseStyle: "allow-kebab-for-camel" } },
+    );
+
+    function makeRunContext(env: NodeJS.ProcessEnv) {
+      const writer = { write: () => true };
+      return {
+        process: { stdout: writer, stderr: writer },
+        stdout: writer,
+        stderr: writer,
+        cwd: dir,
+        env,
+      };
+    }
+
+    test.each<[string[], NodeJS.ProcessEnv, boolean, number]>([
+      [["--wait"], {}, true, 300_000],
+      [["--wait=600"], {}, true, 600_000],
+      [["--wait=0"], {}, true, Number.POSITIVE_INFINITY],
+      [["--no-wait"], { CI: "true" }, false, 300_000],
+      [["--wait"], { CI: "true" }, true, 300_000],
+    ])(
+      "%o with env %o waits: %s",
+      async (flags, env, expectedWait, expectedMaxWaitMs) => {
+        const uploadSpy = vi
+          .spyOn(sourcemapsApi, "uploadSourcemaps")
+          .mockResolvedValue(undefined);
+        try {
+          // `--wait` before the directory must not consume it as a value.
+          await run(
+            app,
+            ["upload", ...flags, dir],
+            makeRunContext(env) as never,
+          );
+          expect(uploadSpy.mock.calls[0]?.[0]).toMatchObject({
+            wait: expectedWait,
+            maxWaitMs: expectedMaxWaitMs,
+          });
+        } finally {
+          uploadSpy.mockRestore();
+        }
+      },
+    );
+
+    test.each([
+      // A spaced value is not the limit: `600` becomes an extra positional.
+      [["--wait", "600"]],
+      [["--wait=ten"]],
+    ])("%o fails without uploading", async (flags) => {
+      const uploadSpy = vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined);
+      try {
+        await run(app, ["upload", ...flags, dir], makeRunContext({}) as never);
+        expect(uploadSpy).not.toHaveBeenCalled();
+      } finally {
+        uploadSpy.mockRestore();
+      }
+    });
   });
 });

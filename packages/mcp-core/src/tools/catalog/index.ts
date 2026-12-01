@@ -2,6 +2,7 @@ import whoami from "./whoami";
 import getSentryMcpInfo from "./get-sentry-mcp-info";
 import findOrganizations from "./find-organizations";
 import findTeams from "./find-teams";
+import findProjectMembers from "./find-project-members";
 import findProjects from "./find-projects";
 import findReleases from "./find-releases";
 import getReleaseDetails from "./get-release-details";
@@ -42,6 +43,7 @@ import linkIssue from "./link-issue";
 import unlinkIssue from "./unlink-issue";
 import searchEvents from "./search-events";
 import searchErrors from "./search-errors";
+import renderIssueChart from "./render-issue-chart";
 import renderSentryChart from "./render-sentry-chart";
 import searchLogs from "./search-logs";
 import searchTraces from "./search-traces";
@@ -131,6 +133,7 @@ const catalogTools = withFreshReadInputs({
   whoami,
   find_organizations: findOrganizations,
   find_teams: findTeams,
+  find_project_members: findProjectMembers,
   find_projects: findProjects,
   find_releases: findReleases,
   get_release_details: getReleaseDetails,
@@ -178,6 +181,7 @@ const catalogTools = withFreshReadInputs({
   search_replays: searchReplays,
   search_events: searchEvents,
   render_sentry_chart: renderSentryChart,
+  render_issue_chart: renderIssueChart,
   create_team: createTeam,
   create_project: createProject,
   update_project: updateProject,

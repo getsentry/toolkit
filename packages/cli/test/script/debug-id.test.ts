@@ -69,6 +69,15 @@ describe("property: contentToDebugId", () => {
     );
   });
 
+  test("hashes several parts the same as their concatenation", () => {
+    fcAssert(
+      property(string(), string(), string(), (a, b, c) => {
+        expect(contentToDebugId(a, b, c)).toBe(contentToDebugId(a + b + c));
+      }),
+      { numRuns: DEFAULT_NUM_RUNS },
+    );
+  });
+
   test("is always lowercase", () => {
     fcAssert(
       property(string(), (input) => {

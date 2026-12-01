@@ -52,6 +52,7 @@ import monitorCheckInsFixture from "./fixtures/monitor-checkins.json" with { typ
 import monitorStatsFixture from "./fixtures/monitor-stats.json" with { type: "json" };
 import organizationFixture from "./fixtures/organization.json" with { type: "json" };
 import performanceEventFixture from "./fixtures/performance-event.json" with { type: "json" };
+import performanceIssueFixture from "./fixtures/performance-issue.json" with { type: "json" };
 import profileChunkFixture from "./fixtures/profile-chunk.json" with { type: "json" };
 import projectFixture from "./fixtures/project.json" with { type: "json" };
 import releaseFixture from "./fixtures/release.json" with { type: "json" };
@@ -530,6 +531,24 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     },
   },
   {
+    method: "get",
+    path: "/api/0/projects/:organizationSlug/:projectSlug/members/",
+    fetch: () => {
+      return HttpResponse.json([
+        {
+          id: "100",
+          email: "jane@example.com",
+          name: "Jane Doe",
+          user: { id: "1", name: "Jane Doe", email: "jane@example.com" },
+          orgRole: "member",
+          pending: false,
+          expired: false,
+          inviteStatus: "approved",
+        },
+      ]);
+    },
+  },
+  {
     method: "delete",
     path: "/api/0/projects/:organizationSlug/:projectSlug/teams/:teamSlug/",
     fetch: () => {
@@ -933,6 +952,16 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   },
 
   // Performance issue with N+1 query detection
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/issues/PERF-N1-001/",
+    fetch: () => HttpResponse.json(performanceIssueFixture),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/issues/7890123456/",
+    fetch: () => HttpResponse.json(performanceIssueFixture),
+  },
   {
     method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/issues/PERF-N1-001/events/latest/",

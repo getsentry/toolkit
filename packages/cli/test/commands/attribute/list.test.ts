@@ -91,7 +91,7 @@ function createMockContext() {
   const stderrWrite = vi.fn((_chunk: string) => true);
   return {
     context: {
-      stdout: { write: stdoutWrite },
+      stdout: { write: stdoutWrite, isTTY: true },
       stderr: { write: stderrWrite },
       cwd: "/tmp",
       commandPrefix: ["sentry", "attribute", "list"],

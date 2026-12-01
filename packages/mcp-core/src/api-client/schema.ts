@@ -86,6 +86,21 @@ export const TeamSchema = z
 
 export const TeamListSchema = z.array(TeamSchema);
 
+// GET /projects/{org}/{project}/members/ — active org members on any team
+// assigned to the project, plus pending invites (`user: null`). Unpaginated.
+export const ProjectMemberSchema = z.object({
+  id: z.string(),
+  email: z.string(),
+  name: z.string(),
+  user: z
+    .object({
+      id: z.union([z.string(), z.number()]),
+    })
+    .nullable(),
+});
+
+export const ProjectMemberListSchema = z.array(ProjectMemberSchema);
+
 export const ProjectSchema = z
   .object({
     id: z.union([z.string(), z.number()]),
@@ -160,17 +175,19 @@ export const DashboardWidgetPreviewSchema = z
 
 export const DashboardWidgetQuerySchema = z
   .object({
-    id: z.union([z.string(), z.number()]),
+    // Prebuilt dashboards (e.g. `default-overview`) are static definitions
+    // whose queries have no persisted `id`, `widgetId`, or `fieldAliases`.
+    id: z.union([z.string(), z.number()]).optional(),
     name: z.string(),
     fields: z.array(z.string()),
     aggregates: z.array(z.string()),
     // Keyed by aggregate position; omitted by servers that predate the field.
     transformations: z.record(z.string(), z.array(z.string())).optional(),
     columns: z.array(z.string()),
-    fieldAliases: z.array(z.string()),
+    fieldAliases: z.array(z.string()).optional(),
     conditions: z.string(),
     orderby: z.string(),
-    widgetId: z.union([z.string(), z.number()]),
+    widgetId: z.union([z.string(), z.number()]).optional(),
     isHidden: z.boolean().optional(),
     selectedAggregate: z.number().nullable().optional(),
     linkedDashboards: z
@@ -188,13 +205,15 @@ export const DashboardWidgetQuerySchema = z
 
 export const DashboardWidgetSchema = z
   .object({
-    id: z.union([z.string(), z.number()]),
+    // Prebuilt dashboards (e.g. `default-overview`) return widgets that were
+    // never persisted, so `id`, `dateCreated`, and `dashboardId` are omitted.
+    id: z.union([z.string(), z.number()]).optional(),
     title: z.string(),
     description: z.string().nullable().optional(),
     displayType: z.string().nullable(),
     interval: z.string().nullable().optional(),
-    dateCreated: z.string(),
-    dashboardId: z.union([z.string(), z.number()]),
+    dateCreated: z.string().optional(),
+    dashboardId: z.union([z.string(), z.number()]).optional(),
     queries: z.array(DashboardWidgetQuerySchema).default([]),
     limit: z.number().nullable().optional(),
     widgetType: z.string().nullable().optional(),
@@ -714,7 +733,7 @@ export const UptimeCheckListSchema = z.array(UptimeCheckSchema);
 export const ReleaseDetailsSchema = ReleaseSchema.extend({
   adoptionStages: z.unknown().optional(),
   authors: z.array(ApiActorSchema).optional(),
-  commitCount: z.number().optional(),
+  commitCount: z.number().nullish(),
   currentProjectMeta: z.record(z.string(), z.unknown()).optional(),
   deployCount: z.number().optional(),
   lastDeploy: ReleaseSchema.shape.lastDeploy.optional(),
@@ -902,11 +921,22 @@ export const ISSUE_STATUSES = [
   "unresolved",
 ] as const;
 
-/** Relation types the related issues endpoint supports (`RelationType`). */
-export const RELATED_ISSUE_TYPES = [
+/** Relation types that find related issues, filling the response's `data`. */
+export const ISSUE_RELATION_TYPES = [
   "similar_stacktrace",
   "same_trace",
   "contributing",
+  "same_title",
+  "same_supergroup",
+] as const;
+
+/**
+ * Relation types the related issues endpoint supports (`RelationType`).
+ * investigations fills the response's `investigations` instead of `data`.
+ */
+export const RELATED_ISSUE_TYPES = [
+  ...ISSUE_RELATION_TYPES,
+  "investigations",
 ] as const;
 
 /** Outcome of each requested relation type (`RelationTypeStatus`). */
@@ -933,7 +963,7 @@ export const RelatedIssuesResponseSchema = z.object({
       relations: z.array(
         z
           .object({
-            type: z.enum(RELATED_ISSUE_TYPES),
+            type: z.enum(ISSUE_RELATION_TYPES),
             score: z.number().optional(),
           })
           .passthrough(),
@@ -948,10 +978,25 @@ export const RelatedIssuesResponseSchema = z.object({
           status: z.enum(RELATED_ISSUE_TYPE_STATUSES),
           detail: z.string().optional(),
           traceId: z.string().optional(),
+          title: z.string().optional(),
+          supergroup: z
+            .object({ id: z.string(), title: z.string() })
+            .optional(),
         })
         .passthrough(),
     ),
   }),
+  // Seer investigations that linked the issue, from the investigations type.
+  // Missing from Sentry versions without that type.
+  investigations: z
+    .array(
+      z.object({
+        investigation: z.object({ id: z.string(), title: z.string() }),
+        hypothesisStatement: z.string(),
+        reason: z.string().nullable(),
+      }),
+    )
+    .default([]),
 });
 
 export const FrameInterface = z
@@ -1578,11 +1623,14 @@ export const EventAttachmentSchema = z.object({
   name: z.string(),
   type: z.string(),
   size: z.number(),
-  mimetype: z.string(),
+  // Sentry declares this as `str | None` (the attachment's `content_type`).
+  mimetype: z.string().nullable(),
   dateCreated: z.string().datetime(),
   // Objectstore-backed attachments do not store a usable SHA1 (checksum is
   // unavailable), so we neither require nor surface it from this endpoint.
-  headers: z.record(z.string(), z.string()).optional(),
+  // Legacy `{ "Content-Type": ... }` field, declared `dict[str, str | None]`.
+  // Sentry has returned a null Content-Type here even when `mimetype` was set.
+  headers: z.record(z.string(), z.string().nullable()).optional(),
 });
 
 export const EventAttachmentListSchema = z.array(EventAttachmentSchema);
@@ -2667,9 +2715,9 @@ export const EventsTimeSeriesValueSchema = z
   .passthrough();
 
 /**
- * Response from the events-timeseries endpoint. The MCP always requests a
- * single yAxis, so `timeSeries` holds one series, or one per group with
- * `topEvents`, each naming its group in `groupBy`.
+ * Response from the events-timeseries endpoint. `timeSeries` holds one series
+ * per yAxis, or with `topEvents` one per group and yAxis, each naming its
+ * group in `groupBy` and its aggregate in `yAxis`.
  */
 export const EventsTimeSeriesResponseSchema = z
   .object({

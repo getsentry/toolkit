@@ -364,6 +364,31 @@ describe("get_issue_details", () => {
           "url": "https://sentry-mcp-evals.sentry.io/issues/CLOUDFLARE-MCP-41",
           "usersImpacted": 1,
         },
+        "relatedIssues": {
+          "investigations": [],
+          "issues": [
+            {
+              "project": "CLOUDFLARE-MCP",
+              "relations": [
+                "similar_stacktrace",
+                "same_trace",
+              ],
+              "shortId": "CLOUDFLARE-MCP-42",
+              "status": "resolved",
+              "title": "Error: Tool list_projects is already registered",
+            },
+            {
+              "project": "web",
+              "relations": [
+                "same_trace",
+              ],
+              "shortId": "WEB-1A2",
+              "status": "unresolved",
+              "title": "TypeError: Failed to fetch",
+            },
+          ],
+          "unavailableTypes": [],
+        },
         "replays": null,
         "seer": null,
         "sideQuests": [
@@ -381,19 +406,29 @@ describe("get_issue_details", () => {
         "suggestedActions": [
           {
             "arguments": {
+              "issueId": "CLOUDFLARE-MCP-41",
+              "organizationSlug": "sentry-mcp-evals",
+            },
+            "reason": "List every related issue with its similarity score before resolving or ignoring this one.",
+            "toolName": "find_related_issues",
+            "type": "tool_call",
+          },
+          {
+            "arguments": {
+              "issueId": "CLOUDFLARE-MCP-41",
+              "organizationSlug": "sentry-mcp-evals",
+            },
+            "reason": "Chart this issue's events and affected users over time.",
+            "toolName": "render_issue_chart",
+            "type": "tool_call",
+          },
+          {
+            "arguments": {
               "organizationSlug": "sentry-mcp-evals",
               "traceId": "3032af8bcdfe4423b937fc5c041d5d82",
             },
             "reason": "Inspect the distributed trace this event belongs to.",
             "toolName": "get_trace_details",
-            "type": "tool_call",
-          },
-          {
-            "arguments": {
-              "issueUrl": "https://sentry-mcp-evals.sentry.io/issues/CLOUDFLARE-MCP-41",
-            },
-            "reason": "Read the breadcrumb trail leading up to this event.",
-            "toolName": "get_issue_breadcrumbs",
             "type": "tool_call",
           },
         ],
@@ -934,7 +969,7 @@ describe("get_issue_details", () => {
           const url = new URL(request.url);
           expect(url.searchParams.get("returnIds")).toBe("true");
           expect(url.searchParams.get("query")).toBe("issue.id:[6507376925]");
-          expect(url.searchParams.get("data_source")).toBe("discover");
+          expect(url.searchParams.get("data_source")).toBe("errors");
           expect(url.searchParams.get("statsPeriod")).toBe("90d");
           expect(url.searchParams.get("project")).toBe("-1");
 
@@ -2014,7 +2049,7 @@ describe("structuredContent", () => {
     expect(() => getIssueDetailsOutputSchema.parse(payload)).not.toThrow();
   });
 
-  it("returns the same structured payload outside experimental mode, apart from related issues", async () => {
+  it("returns the same structured payload outside experimental mode", async () => {
     mockLatestEvent();
 
     const result = await getIssueDetails.handler(params, baseContext);
@@ -2025,15 +2060,11 @@ describe("structuredContent", () => {
       experimentalContext,
     );
 
-    // related issues are experimental only until the Seer load is checked
-    const { relatedIssues, ...rest } = parsePayload(experimental);
-    expect(relatedIssues).toBeDefined();
-    expect(parsePayload(result)).toEqual({
-      ...rest,
-      suggestedActions: rest.suggestedActions.filter(
-        (action) => action.toolName !== "find_related_issues",
-      ),
-    });
+    expect(parsePayload(result).relatedIssues).toBeDefined();
+    expect(parsePayload(result)).toEqual(parsePayload(experimental));
+    expect(
+      parsePayload(result).suggestedActions.map((action) => action.toolName),
+    ).toContain("render_issue_chart");
   });
 
   describe("related issues", () => {
@@ -2061,10 +2092,13 @@ describe("structuredContent", () => {
       const payload = parsePayload(result);
 
       expect(requests).toHaveLength(1);
+      // Not same_title: its issue search would add to every call.
       expect(requests[0]?.searchParams.getAll("type")).toEqual([
         "similar_stacktrace",
         "same_trace",
         "contributing",
+        "same_supergroup",
+        "investigations",
       ]);
       expect(requests[0]?.searchParams.get("limit")).toBe("5");
       // the latest event is the endpoint's default
@@ -2086,6 +2120,7 @@ describe("structuredContent", () => {
             relations: ["same_trace"],
           },
         ],
+        investigations: [],
         unavailableTypes: [],
       });
       expect(payload.suggestedActions[0]).toEqual({
@@ -2100,15 +2135,15 @@ describe("structuredContent", () => {
       });
     });
 
-    it("doesn't look them up outside experimental mode", async () => {
+    it("looks them up outside experimental mode too", async () => {
       mockLatestEvent();
       const requests = captureRelatedRequest();
 
       const result = await getIssueDetails.handler(params, baseContext);
       const payload = parsePayload(result);
 
-      expect(requests).toHaveLength(0);
-      expect(payload).not.toHaveProperty("relatedIssues");
+      expect(requests).toHaveLength(1);
+      expect(payload.relatedIssues?.issues).toHaveLength(2);
     });
 
     it("keeps an empty list when nothing is related, without the suggestion", async () => {
@@ -2125,6 +2160,7 @@ describe("structuredContent", () => {
 
       expect(payload.relatedIssues).toEqual({
         issues: [],
+        investigations: [],
         unavailableTypes: [],
       });
       expect(
@@ -2237,6 +2273,53 @@ describe("structuredContent", () => {
         "similar_stacktrace",
         "same_trace",
         "contributing",
+        "same_supergroup",
+        "investigations",
+      ]);
+    });
+
+    it("lists same-supergroup issues and the investigations that linked this one", async () => {
+      mockLatestEvent();
+      captureRelatedRequest(() =>
+        HttpResponse.json({
+          data: [
+            {
+              issue: relatedIssuesFixture.data[0]?.issue,
+              relations: [{ type: "same_supergroup" }],
+            },
+          ],
+          investigations: [
+            {
+              investigation: { id: "42", title: "Checkout outage" },
+              hypothesisStatement: "A bad deploy broke the payment client.",
+              reason: "Its timeouts start with the deploy.",
+            },
+          ],
+          meta: {
+            types: [
+              {
+                type: "same_supergroup",
+                status: "ok",
+                supergroup: { id: "17", title: "Payment client times out" },
+              },
+              { type: "investigations", status: "ok" },
+            ],
+          },
+        }),
+      );
+
+      const result = await getIssueDetails.handler(params, experimentalContext);
+      const payload = parsePayload(result);
+
+      expect(payload.relatedIssues?.issues).toMatchObject([
+        { shortId: "CLOUDFLARE-MCP-42", relations: ["same_supergroup"] },
+      ]);
+      expect(payload.relatedIssues?.investigations).toEqual([
+        {
+          title: "Checkout outage",
+          url: "https://sentry-mcp-evals.sentry.io/seer/investigations/42/",
+          reason: "Its timeouts start with the deploy.",
+        },
       ]);
     });
   });
@@ -3010,6 +3093,31 @@ describe("selected event package versions", () => {
           "url": "https://sentry-mcp-evals.sentry.io/issues/CLOUDFLARE-MCP-41",
           "usersImpacted": 1,
         },
+        "relatedIssues": {
+          "investigations": [],
+          "issues": [
+            {
+              "project": "CLOUDFLARE-MCP",
+              "relations": [
+                "similar_stacktrace",
+                "same_trace",
+              ],
+              "shortId": "CLOUDFLARE-MCP-42",
+              "status": "resolved",
+              "title": "Error: Tool list_projects is already registered",
+            },
+            {
+              "project": "web",
+              "relations": [
+                "same_trace",
+              ],
+              "shortId": "WEB-1A2",
+              "status": "unresolved",
+              "title": "TypeError: Failed to fetch",
+            },
+          ],
+          "unavailableTypes": [],
+        },
         "replays": null,
         "seer": null,
         "sideQuests": [
@@ -3025,6 +3133,24 @@ describe("selected event package versions", () => {
           },
         ],
         "suggestedActions": [
+          {
+            "arguments": {
+              "issueId": "CLOUDFLARE-MCP-41",
+              "organizationSlug": "sentry-mcp-evals",
+            },
+            "reason": "List every related issue with its similarity score before resolving or ignoring this one.",
+            "toolName": "find_related_issues",
+            "type": "tool_call",
+          },
+          {
+            "arguments": {
+              "issueId": "CLOUDFLARE-MCP-41",
+              "organizationSlug": "sentry-mcp-evals",
+            },
+            "reason": "Chart this issue's events and affected users over time.",
+            "toolName": "render_issue_chart",
+            "type": "tool_call",
+          },
           {
             "arguments": {
               "issueUrl": "https://sentry-mcp-evals.sentry.io/issues/CLOUDFLARE-MCP-41",

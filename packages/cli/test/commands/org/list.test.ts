@@ -123,7 +123,7 @@ function createContext() {
   const chunks: string[] = [];
   return {
     context: {
-      stdout: { write: vi.fn((s: string) => chunks.push(s)) },
+      stdout: { write: vi.fn((s: string) => chunks.push(s)), isTTY: true },
       stderr: { write: vi.fn<Writer["write"]>(() => true) },
       cwd: "/tmp",
     },
@@ -418,6 +418,13 @@ describe("org list filter", () => {
   test("--limit applies after filtering", async () => {
     expect(await slugsFor("acme", { limit: 1 })).toHaveLength(1);
     expect(await slugsFor("acme-dev", { limit: 1 })).toEqual(["acme-dev"]);
+  });
+
+  test("help that matches no organization fails, so the command shows its help", async () => {
+    await expect(runList({}, "help")).rejects.toThrow("Nothing matches 'help'");
+
+    orgsByToken["saas-token"]?.push(org("help-center"));
+    expect(await slugsFor("help")).toEqual(["help-center"]);
   });
 
   test("no match says how many organizations were filtered out", async () => {

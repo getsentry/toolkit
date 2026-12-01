@@ -12,6 +12,7 @@ import {
   AutofixRunSchema,
   AutofixRunStateSchema,
   ClientKeySchema,
+  EventAttachmentListSchema,
   EventSchema,
   FlamegraphSchema,
   IssueSchema,
@@ -21,6 +22,7 @@ import {
   ProfileChunkSampleSchema,
   ProfileChunkSchema,
   ProfileFrameSchema,
+  ReleaseDetailsSchema,
   ReleaseSchema,
   ReplayDetailsSchema,
   TagSchema,
@@ -638,6 +640,18 @@ describe("ReleaseSchema", () => {
   });
 });
 
+describe("ReleaseDetailsSchema", () => {
+  it("accepts a null commitCount for releases without associated commits", () => {
+    const release = ReleaseDetailsSchema.parse({
+      id: "1",
+      version: "247",
+      commitCount: null,
+    });
+
+    expect(release.commitCount).toBeNull();
+  });
+});
+
 describe("TagSchema", () => {
   it("normalizes upstream tag counts when only uniqueValues is present", () => {
     const tag = TagSchema.parse(tagsFixture[0]);
@@ -1157,5 +1171,43 @@ describe("event packages", () => {
   ])("retains $label package metadata during event parsing", ({ packages }) => {
     const event = EventSchema.parse({ ...createDefaultEvent(), packages });
     expect(event.packages).toEqual(packages);
+  });
+});
+
+describe("EventAttachmentListSchema", () => {
+  it("accepts attachments stored without a content type", () => {
+    const [attachment] = EventAttachmentListSchema.parse([
+      {
+        id: "123",
+        event_id: "c2bcb3b9321c4cccb39079c8202dd082",
+        type: "event.attachment",
+        name: "log.txt",
+        mimetype: null,
+        dateCreated: "2026-11-19T10:20:13.000000Z",
+        size: 42,
+        headers: { "Content-Type": null },
+        sha1: null,
+      },
+    ]);
+    expect(attachment?.mimetype).toBeNull();
+    expect(attachment?.headers).toEqual({ "Content-Type": null });
+  });
+
+  it("accepts a null Content-Type header when mimetype is set", () => {
+    const [attachment] = EventAttachmentListSchema.parse([
+      {
+        id: "124",
+        event_id: "c2bcb3b9321c4cccb39079c8202dd082",
+        type: "event.attachment",
+        name: "screenshot.png",
+        mimetype: "image/png",
+        dateCreated: "2026-11-19T10:20:13.000000Z",
+        size: 42,
+        headers: { "Content-Type": null },
+        sha1: null,
+      },
+    ]);
+    expect(attachment?.mimetype).toBe("image/png");
+    expect(attachment?.headers).toEqual({ "Content-Type": null });
   });
 });

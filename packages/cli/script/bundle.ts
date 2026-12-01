@@ -23,6 +23,7 @@ import {
   requireAliasPlugin,
 } from "./lib/require-alias-plugin.js";
 import { buildSplitBundle, removeBundleOutputs } from "./lib/split-bundle.js";
+import { umdRequirePlugin } from "./lib/umd-require-plugin.js";
 import { zodEnglishLocalesPlugin } from "./lib/zod-locales-plugin.js";
 import { zodV3StubPlugin } from "./lib/zod-v3-stub-plugin.js";
 import { buildCoreDeclarations, SDK_TYPES_PATH } from "./sdk-declarations.js";
@@ -106,6 +107,7 @@ const plugins: Plugin[] = [
   zodV3StubPlugin,
   textImportPlugin,
   requireAliasPlugin,
+  umdRequirePlugin,
 ];
 
 if (process.env["SENTRY_AUTH_TOKEN"]) {

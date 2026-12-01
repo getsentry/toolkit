@@ -428,6 +428,29 @@ describe("injectDirectory — debug ID uniqueness (regression #3350)", () => {
     const ids = debugIdsByName(await injectDirectory(dir));
     expect(ids["a.js"]).toBe(ids["b.js"]);
   });
+
+  test("derives the same debug IDs as earlier releases", async () => {
+    // Pinned IDs: a change to how the content is hashed must not move the
+    // debug ID of an unchanged artifact. Non-ASCII text pins the encoding.
+    const js = 'const greeting = "héllo wörld — 👋";\nconsole.log(greeting);\n';
+    const map = {
+      version: 3,
+      sources: ["greeting.ts"],
+      names: [],
+      mappings: "AAAA;AACA",
+    };
+    writeFileSync(join(dir, "external.js"), js);
+    writeFileSync(join(dir, "external.js.map"), JSON.stringify(map));
+    writeFileSync(
+      join(dir, "inline.js"),
+      `${js}//# sourceMappingURL=${toDataUrl(map)}\n`,
+    );
+
+    expect(debugIdsByName(await injectDirectory(dir))).toEqual({
+      "external.js": "a5990d77-f6cd-4d7f-883b-c5edf83942c8",
+      "inline.js": "aa29bd7c-8da6-4078-b014-71baf34f6c5f",
+    });
+  });
 });
 
 /**
@@ -696,6 +719,112 @@ describe.each(["external", "inline"] as const)(
         ).toEqual([debugId]);
       },
     );
+
+    // What a bundler plugin leaves in its output directory: the snippet, but
+    // neither the comment nor a map ID (getsentry/toolkit#2269).
+    const pluginSnippet = (id: string): string =>
+      `!function(){try{var e="undefined"!=typeof globalThis?globalThis:"undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof self?self:{};var n=(new e.Error).stack;n&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[n]="${id}",e._sentryDebugIdIdentifier="sentry-dbid-${id}");}catch(e){}}();`;
+
+    /** Write `main.js` with no debug ID comment and a map with no ID. */
+    function writeUnstampedBundle(body: string): {
+      jsPath: string;
+      js: string;
+    } {
+      const jsPath = join(dir, "main.js");
+      const mapContent = JSON.stringify({
+        version: 3,
+        sources: ["main.ts"],
+        names: [],
+        mappings: ";AAAA",
+      });
+      const mapUrl =
+        kind === "inline"
+          ? `data:application/json;base64,${Buffer.from(mapContent).toString("base64")}`
+          : "main.js.map";
+      const js = `${body}\n//# sourceMappingURL=${mapUrl}\n`;
+      writeFileSync(jsPath, js);
+      if (kind === "external") {
+        writeFileSync(`${jsPath}.map`, mapContent);
+      }
+      return { jsPath, js };
+    }
+
+    /** Read back the map that injection wrote, external or inline. */
+    function readInjectedMap(jsPath: string): Record<string, unknown> {
+      if (kind === "external") {
+        return JSON.parse(readFileSync(`${jsPath}.map`, "utf-8"));
+      }
+      const url = readFileSync(jsPath, "utf-8").match(
+        /\/\/# sourceMappingURL=(\S+)/,
+      )?.[1];
+      return tryDecodeInlineSourcemap(url ?? "")?.map as Record<
+        string,
+        unknown
+      >;
+    }
+
+    test("reuses an ID that is only registered at runtime", async () => {
+      const snippet = pluginSnippet(debugId);
+      const { jsPath, js } = writeUnstampedBundle(snippet);
+
+      expect((await injectDirectory(dir, { dryRun: true }))[0]).toMatchObject({
+        debugId,
+        injected: true,
+      });
+      expect(readFileSync(jsPath, "utf-8")).toBe(js);
+
+      expect((await injectDirectory(dir))[0]).toMatchObject({
+        debugId,
+        injected: true,
+      });
+      const after = readFileSync(jsPath, "utf-8");
+      // No second snippet: the bundle still starts with its own.
+      expect(after.startsWith(snippet)).toBe(true);
+      expect(after).toContain(`//# debugId=${debugId}`);
+      expect(readInjectedMap(jsPath)).toMatchObject({
+        debug_id: debugId,
+        debugId,
+        mappings: ";AAAA",
+      });
+      const sandbox: { _sentryDebugIds?: Record<string, string> } = {};
+      runInNewContext(after, sandbox, { filename: "main.js" });
+      expect(Object.values(sandbox._sentryDebugIds ?? {})).toEqual([debugId]);
+
+      // A second run finds the comment and the registration, and does nothing.
+      expect((await injectDirectory(dir))[0]).toMatchObject({
+        debugId,
+        injected: false,
+      });
+      expect(readFileSync(jsPath, "utf-8")).toBe(after);
+    });
+
+    test("reuses an ID that is registered more than once", async () => {
+      writeUnstampedBundle(
+        `${pluginSnippet(debugId)}\n${pluginSnippet(debugId)}`,
+      );
+
+      expect((await injectDirectory(dir))[0]).toMatchObject({
+        debugId,
+        injected: true,
+      });
+    });
+
+    const otherId = "99999999-8888-5777-9666-555555555555";
+    test.each([
+      ["two different IDs", [debugId, otherId]],
+      ["a repeated ID and then another", [debugId, debugId, otherId]],
+    ])("mints an ID when %s are registered at runtime", async (_, ids) => {
+      const { jsPath } = writeUnstampedBundle(
+        ids.map((id) => pluginSnippet(id)).join("\n"),
+      );
+
+      const [result] = await injectDirectory(dir);
+      expect(result?.injected).toBe(true);
+      expect([debugId, otherId]).not.toContain(result?.debugId);
+      // Two chunks concatenated into one file do not identify one bundle, so
+      // the file gets its own ID and snippet as before.
+      expect(readFileSync(jsPath, "utf-8").startsWith(";!function")).toBe(true);
+    });
 
     test.each(["comment", "debugId", "debug_id", "comment and map"])(
       "registers an ID from %s exactly once",
