@@ -35,11 +35,13 @@ export async function addSentryInit({
   enableSessionReplay = false,
   enableFeedbackWidget = false,
   enableLogs = false,
+  enableTracing = false,
 }: {
   dsn: string;
   enableSessionReplay?: boolean | undefined;
   enableFeedbackWidget?: boolean | undefined;
   enableLogs?: boolean | undefined;
+  enableTracing?: boolean | undefined;
 }) {
   const jsPath = await getMainAppFilePath();
   Sentry.setTag("app-js-file-status", jsPath ? "found" : "not-found");
@@ -55,6 +57,7 @@ export async function addSentryInit({
         enableSessionReplay,
         enableFeedbackWidget,
         enableLogs,
+        enableTracing,
       ),
       hint: "This ensures the Sentry SDK is ready to capture errors.",
     });
@@ -81,6 +84,7 @@ export async function addSentryInit({
     enableSessionReplay,
     enableFeedbackWidget,
     enableLogs,
+    enableTracing,
   });
   if (newContent === js) {
     Sentry.setTag("app-js-file-status", "no-import-found");
@@ -94,6 +98,7 @@ export async function addSentryInit({
         enableSessionReplay,
         enableFeedbackWidget,
         enableLogs,
+        enableTracing,
       ),
       hint: "This ensures the Sentry SDK is ready to capture errors.",
     });
@@ -125,11 +130,13 @@ export function addSentryInitWithSdkImport(
     enableSessionReplay = false,
     enableFeedbackWidget = false,
     enableLogs = false,
+    enableTracing = false,
   }: {
     dsn: string;
     enableSessionReplay?: boolean | undefined;
     enableFeedbackWidget?: boolean | undefined;
     enableLogs?: boolean | undefined;
+    enableTracing?: boolean | undefined;
   },
 ): string {
   return js.replace(
@@ -142,6 +149,7 @@ ${getSentryInitPlainTextSnippet(
   enableSessionReplay,
   enableFeedbackWidget,
   enableLogs,
+  enableTracing,
 )}`,
   );
 }
@@ -158,6 +166,7 @@ export function getSentryInitColoredCodeSnippet(
   enableSessionReplay = false,
   enableFeedbackWidget = false,
   enableLogs = false,
+  enableTracing = false,
 ) {
   return makeCodeSnippet(true, (_unchanged, plus, _minus) => {
     return plus(
@@ -166,6 +175,7 @@ export function getSentryInitColoredCodeSnippet(
         enableSessionReplay,
         enableFeedbackWidget,
         enableLogs,
+        enableTracing,
       ),
     );
   });
@@ -176,6 +186,7 @@ export function getSentryInitPlainTextSnippet(
   enableSessionReplay = false,
   enableFeedbackWidget = false,
   enableLogs = false,
+  enableTracing = false,
 ) {
   return `import * as Sentry from '@sentry/react-native';
 
@@ -185,7 +196,14 @@ Sentry.init({
   // Adds more context data to events (IP address, cookies, user, etc.)
   // For more information, visit: https://docs.sentry.io/platforms/react-native/data-management/data-collected/
   sendDefaultPii: true,
-
+${
+  enableTracing
+    ? `
+  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
+  tracesSampleRate: 1.0,
+`
+    : ""
+}
   // Enable Logs
   enableLogs: ${enableLogs ? "true" : "false"},
 ${

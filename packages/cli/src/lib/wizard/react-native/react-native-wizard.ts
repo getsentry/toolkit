@@ -236,6 +236,18 @@ Or setup using ${chalk.cyan(
     url: sentryUrl,
   };
 
+  // Ask if user wants to enable Tracing
+  const enableTracing = await askFlagQuestion("tracing", {
+    enabledHint: "recommended",
+  });
+  Sentry.setTag("enable-tracing", enableTracing);
+
+  if (enableTracing) {
+    clack.log.info(
+      `Tracing will be enabled with tracesSampleRate: 1.0, which captures every trace. Lower it in production.`,
+    );
+  }
+
   // Ask if user wants to enable Logs
   const enableLogs = await askFlagQuestion("logs", {
     enabledHint: "See https://docs.sentry.io/platforms/react-native/logs/",
@@ -285,6 +297,7 @@ Or setup using ${chalk.cyan(
       enableSessionReplay,
       enableFeedbackWidget,
       enableLogs,
+      enableTracing,
     }),
   );
 
