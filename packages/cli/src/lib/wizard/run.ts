@@ -6,10 +6,13 @@
  * dependencies, such as magicast).
  */
 
+import { fstatSync } from "node:fs";
 import { isatty } from "node:tty";
-import { ValidationError } from "../errors.js";
+import { sentry } from "../app-identity.js";
+import { CliError, ValidationError } from "../errors.js";
 import type { AppleSnapshotsWizardOptions } from "./apple/options.js";
 import { abortIfCancelled } from "./utils/clack/index.js";
+import { debug } from "./utils/debug.js";
 import { clack } from "./utils/clack/prompts.js";
 import type { WizardOptions } from "./utils/types.js";
 import { CLI_VERSION } from "../constants.js";
@@ -149,8 +152,17 @@ export type RunWizardArgs = {
  *
  * @throws {ValidationError} For an integration that has no flow in this
  *   version yet
+ * @throws {CliError} When stdin can't answer the wizard's questions, before
+ *   anything changes
  */
 export async function runWizard(args: RunWizardArgs): Promise<void> {
+  // Apple Snapshots has a mode without a terminal (`nonInteractive`).
+  if (args.integration !== "appleSnapshots" && !stdinCanAnswer()) {
+    throw new CliError(
+      `${sentry`wizard`} asks questions, but its input is empty (no terminal). Run it in an interactive terminal, or run ${sentry`init`} to have a coding agent set up Sentry.`,
+    );
+  }
+
   const integration = args.integration ?? (await askForIntegration());
 
   const runner = WIZARD_RUNNERS[integration];
@@ -161,6 +173,25 @@ export async function runWizard(args: RunWizardArgs): Promise<void> {
     );
   }
   await runner(args.wizardOptions, args.appleSnapshotsTargets ?? {});
+}
+
+/**
+ * Whether stdin can deliver answers: false when it is `/dev/null` (a character
+ * device that isn't a terminal) or closed. A pipe or a file may hold answers;
+ * if it ends before a question, the prompt stops the wizard instead (see
+ * `failWhenInputEnds` in `utils/clack/prompts.ts`).
+ */
+function stdinCanAnswer(): boolean {
+  if (isatty(0)) {
+    return true;
+  }
+  try {
+    return !fstatSync(0).isCharacterDevice();
+  } catch (error) {
+    // EBADF: stdin is closed.
+    debug("Could not inspect stdin:", error);
+    return false;
+  }
 }
 
 /** Ask which integration to set up, out of the ones that have a flow. */

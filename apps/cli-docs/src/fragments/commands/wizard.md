@@ -22,6 +22,13 @@ takes an optional `<org>/<project>` first, then an optional integration:
   Without a terminal, the wizard uses the only target or stops with the list,
   so pass these when the project has several.
 
+The wizard asks questions, so run it in a terminal. When stdin is empty
+(`/dev/null` or closed, as in CI or a coding agent's shell), it stops with
+exit code 1 before changing anything, except for `appleSnapshots`. Answers
+can also be piped in; if the input ends before a question, the wizard stops
+there with exit code 1. To have a coding agent set up Sentry instead, run
+`sentry init`.
+
 It logs in with your `sentry auth login` account, or starts a login when you
 have none, on the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or
 the stored login's. To use a self-hosted instance, log in to it first with
