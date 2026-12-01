@@ -213,6 +213,7 @@ export default defineTool({
           output += `\n**Status**: ${status}\n`;
           output += getFailureReasonGuidance(
             autofixState.autofix.failure_reason,
+            autofixState.autofix.credit_denial_reason,
             apiService.getSeerAutoReloadUrl(orgSlug),
           );
           output += getHumanInterventionGuidance(status);

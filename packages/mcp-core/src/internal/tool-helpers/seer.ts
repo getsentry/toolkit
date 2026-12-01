@@ -166,13 +166,23 @@ export function getSeerPaymentRequiredMessage(
     return SEER_NO_QUOTA_MESSAGE;
   }
   const denialReason = responseBody["denialReason"];
-  const message = lookupKnownKey(SEER_DENIAL_MESSAGES, denialReason);
-  return message
-    ? `${message}${formatAutoReloadLink(`${autoReloadUrl}:${denialReason as string}`)}`
-    : `${SEER_START_OUT_OF_CREDITS_MESSAGE}${formatAutoReloadLink(autoReloadUrl)}`;
+  const message =
+    lookupKnownKey(SEER_DENIAL_MESSAGES, denialReason) ??
+    SEER_START_OUT_OF_CREDITS_MESSAGE;
+  return `${message}${formatAutoReloadLink(autoReloadUrl, denialReason)}`;
 }
 
-function formatAutoReloadLink(url: string): string {
+/**
+ * The auto-reload link, with the denial reason after a colon when it's one
+ * Sentry's billing page knows.
+ */
+function formatAutoReloadLink(
+  autoReloadUrl: string,
+  denialReason: unknown,
+): string {
+  const url = lookupKnownKey(SEER_DENIAL_MESSAGES, denialReason)
+    ? `${autoReloadUrl}:${denialReason as string}`
+    : autoReloadUrl;
   return `\n\n**Configure auto-reload**: ${url}`;
 }
 
@@ -202,10 +212,11 @@ export function getSeerSetupRequiredMessage(
  */
 export function getFailureReasonGuidance(
   failureReason: string | null | undefined,
+  creditDenialReason: string | null | undefined,
   autoReloadUrl: string,
 ): string {
   if (failureReason === "out_of_credits") {
-    return `\n${SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE}${formatAutoReloadLink(autoReloadUrl)}\n`;
+    return `\n${SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE}${formatAutoReloadLink(autoReloadUrl, creditDenialReason)}\n`;
   }
   return "";
 }
