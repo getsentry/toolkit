@@ -44,7 +44,7 @@
       },
       {
         "name": "find_projects",
-        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "description": "List or search projects in a Sentry organization. Returns each project's ID, slug, name, and platform, 25 per page.",
         "requiredScopes": ["project:read"]
       },
       {
@@ -284,7 +284,7 @@
       },
       {
         "name": "find_projects",
-        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "description": "List or search projects in a Sentry organization. Returns each project's ID, slug, name, and platform, 25 per page.",
         "requiredScopes": ["project:read"]
       },
       {
@@ -385,7 +385,7 @@
       },
       {
         "name": "find_projects",
-        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "description": "List or search projects in a Sentry organization. Returns each project's ID, slug, name, and platform, 25 per page.",
         "requiredScopes": ["project:read"]
       },
       {
@@ -440,7 +440,7 @@
       },
       {
         "name": "find_projects",
-        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "description": "List or search projects in a Sentry organization. Returns each project's ID, slug, name, and platform, 25 per page.",
         "requiredScopes": ["project:read"]
       },
       {
@@ -645,7 +645,7 @@
       },
       {
         "name": "find_projects",
-        "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+        "description": "List or search projects in a Sentry organization. Returns each project's ID, slug, name, and platform, 25 per page.",
         "requiredScopes": ["project:read"]
       },
       {
