@@ -387,12 +387,20 @@ export async function applySentryCliRcEnvShim(cwd: string): Promise<void> {
     !env["SENTRY_AUTH_TOKEN"]?.trim() &&
     !env["SENTRY_TOKEN"]?.trim()
   ) {
-    log.debug(
-      `Setting SENTRY_AUTH_TOKEN from ${CONFIG_FILENAME} (${config.sources.token})`,
-    );
-    env["SENTRY_AUTH_TOKEN"] = config.token;
-    rcInjectedTokenSource().path = config.sources.token;
-    scopeRcTokenToClaim();
+    // Node truncates env values at the first NUL, which would send a
+    // prefix of the token instead of the token.
+    if (config.token.includes("\0")) {
+      log.warn(
+        `Ignoring the [auth] token in ${config.sources.token}: it contains a NUL byte.`,
+      );
+    } else {
+      log.debug(
+        `Setting SENTRY_AUTH_TOKEN from ${CONFIG_FILENAME} (${config.sources.token})`,
+      );
+      env["SENTRY_AUTH_TOKEN"] = config.token;
+      rcInjectedTokenSource().path = config.sources.token;
+      scopeRcTokenToClaim();
+    }
   }
 
   const normalizedRcUrl = config.url ? normalizeUrl(config.url) : undefined;

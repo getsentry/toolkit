@@ -254,6 +254,16 @@ describe("applySentryCliRcEnvShim", () => {
     expect(readEnv("SENTRY_AUTH_TOKEN")).toBe("rc-token");
   });
 
+  test("skips an rc token with a NUL byte instead of truncating it", async () => {
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
+    writeRcFile(testDir, "[auth]\ntoken = rc-prefix\u0000rc-tail\n");
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(readEnv("SENTRY_AUTH_TOKEN")).toBeUndefined();
+    expect(getRcInjectedTokenSource()).toBeUndefined();
+  });
+
   test("records the rc file as the injected token source", async () => {
     delete process.env["SENTRY_AUTH_TOKEN"];
     delete process.env["SENTRY_TOKEN"];
