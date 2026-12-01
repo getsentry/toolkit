@@ -136,8 +136,12 @@ Sentry.init({
   // Enable Logs
   enableLogs: false,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration()],
 
@@ -366,8 +370,12 @@ Sentry.init({
   // Enable Logs
   enableLogs: false,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
 
@@ -428,8 +436,12 @@ Sentry.init({
   // Enable Logs
   enableLogs: true,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
 
