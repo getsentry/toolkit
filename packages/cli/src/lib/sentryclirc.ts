@@ -25,7 +25,6 @@ import { hasStoredAccountForHost } from "./db/auth.js";
 import { CONFIG_DIR_ENV_VAR, getConfigDir } from "./db/index.js";
 import { getEnv, invocationState } from "./env.js";
 import {
-  captureEnvTokenHost,
   getBootConfiguredSentryUrl,
   scopeRcTokenToClaim,
 } from "./env-token-host.js";
@@ -391,9 +390,6 @@ export function getRcInjectedTokenSource(): string | undefined {
  * Call this once, early in the CLI boot process (before any auth or API calls).
  */
 export async function applySentryCliRcEnvShim(cwd: string): Promise<void> {
-  // Snapshot pre-shim env host before writing SENTRY_URL/SENTRY_AUTH_TOKEN
-  // (idempotent when preloadProjectContext already captured it at boot).
-  captureEnvTokenHost();
   const config = await loadSentryCliRc(cwd);
   const env = getEnv();
 
