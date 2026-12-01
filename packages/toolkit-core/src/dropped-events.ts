@@ -13,14 +13,15 @@ export type DashboardDroppedEventsDataset =
   | "logs"
   | "tracemetrics";
 
-const WIDGET_TYPE_TO_DROPPED_EVENTS_DATASET: Readonly<
-  Record<string, DashboardDroppedEventsDataset>
-> = {
-  "error-events": "errors",
-  spans: "spans",
-  logs: "logs",
-  tracemetrics: "tracemetrics",
-};
+const WIDGET_TYPE_TO_DROPPED_EVENTS_DATASET: ReadonlyMap<
+  string,
+  DashboardDroppedEventsDataset
+> = new Map([
+  ["error-events", "errors"],
+  ["spans", "spans"],
+  ["logs", "logs"],
+  ["tracemetrics", "tracemetrics"],
+]);
 
 const DROPPED_EVENTS_DISPLAY_TYPES = new Set(["line", "area", "bar", "top_n"]);
 
@@ -37,7 +38,7 @@ export function dashboardDroppedEventsDatasets(
   const datasets = new Set<DashboardDroppedEventsDataset>();
   for (const { widgetType, displayType } of widgets) {
     const dataset = widgetType
-      ? WIDGET_TYPE_TO_DROPPED_EVENTS_DATASET[widgetType]
+      ? WIDGET_TYPE_TO_DROPPED_EVENTS_DATASET.get(widgetType)
       : undefined;
     if (
       dataset &&
@@ -72,8 +73,12 @@ function isUnintentional(bucket: DroppedEventsBucket): boolean {
   return !(bucket.tags ?? []).includes("intentional");
 }
 
+function positiveCount(count: number): number {
+  return Number.isFinite(count) && count > 0 ? count : 0;
+}
+
 function sumCount(buckets: readonly { count: number }[]): number {
-  return buckets.reduce((total, b) => total + b.count, 0);
+  return buckets.reduce((total, b) => total + positiveCount(b.count), 0);
 }
 
 /**
@@ -89,7 +94,7 @@ export function summarizeDroppedEvents({
 }): DroppedEventsSummary | null {
   const dropped = droppedEvents.filter(isUnintentional);
   const totalDropped = sumCount(dropped);
-  if (totalDropped === 0) {
+  if (totalDropped <= 0) {
     return null;
   }
 
@@ -102,7 +107,10 @@ export function summarizeDroppedEvents({
 
   const byReason = new Map<string, number>();
   for (const b of dropped) {
-    byReason.set(b.reason, (byReason.get(b.reason) ?? 0) + b.count);
+    const count = positiveCount(b.count);
+    if (count > 0) {
+      byReason.set(b.reason, (byReason.get(b.reason) ?? 0) + count);
+    }
   }
   const dominantReasons = [...byReason.entries()]
     .sort((a, b) => b[1] - a[1])
