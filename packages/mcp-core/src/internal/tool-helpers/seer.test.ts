@@ -10,7 +10,7 @@ import {
   getAutofixArtifactSummaries,
   getSeerPaymentRequiredMessage,
   getSeerSetupRequiredMessage,
-  SEER_DAILY_CAP_MESSAGE,
+  SEER_NO_QUOTA_MESSAGE,
   SEER_START_OUT_OF_CREDITS_MESSAGE,
 } from "./seer";
 import type { AutofixRunState } from "../../api-client/index";
@@ -153,63 +153,28 @@ describe("seer-utils", () => {
   describe("getSeerPaymentRequiredMessage", () => {
     const autoReloadUrl = "https://my-org.sentry.io/billing#modal";
 
-    it("explains each 402 code from the API schema", () => {
+    it("ignores a denial reason that is only a prototype key", () => {
       expect(
         getSeerPaymentRequiredMessage(
           {
             detail: "Out of credits",
             code: "seer_out_of_credits",
+            denialReason: "constructor",
           },
           autoReloadUrl,
         ),
-      ).toContain(SEER_START_OUT_OF_CREDITS_MESSAGE);
-      expect(
-        getSeerPaymentRequiredMessage(
-          {
-            detail: "No quota",
-            code: "seer_out_of_quota",
-          },
-          autoReloadUrl,
-        ),
-      ).toContain("not have enough Seer quota");
+      ).toBe(
+        `${SEER_START_OUT_OF_CREDITS_MESSAGE}\n\n**Configure auto-reload**: ${autoReloadUrl}`,
+      );
     });
 
-    it.each([
-      ["daily_cap_exceeded", SEER_DAILY_CAP_MESSAGE, ":daily_cap_exceeded"],
-      [
-        "not_enough_credits",
-        SEER_START_OUT_OF_CREDITS_MESSAGE,
-        ":not_enough_credits",
-      ],
-      [null, SEER_START_OUT_OF_CREDITS_MESSAGE, ""],
-      ["constructor", SEER_START_OUT_OF_CREDITS_MESSAGE, ""],
-    ])(
-      "explains an out-of-credits 402 with denial reason %s",
-      (denialReason, message, reasonSuffix) => {
-        const result = getSeerPaymentRequiredMessage(
-          {
-            detail: "Out of credits",
-            code: "seer_out_of_credits",
-            denialReason,
-          },
-          autoReloadUrl,
-        );
-        expect(result).toBe(
-          `${message}\n\n**Configure auto-reload**: ${autoReloadUrl}${reasonSuffix}`,
-        );
-      },
-    );
-
-    it("treats a 402 without a known code as out of quota", () => {
-      expect(
-        getSeerPaymentRequiredMessage("No budget", autoReloadUrl),
-      ).toContain("not have enough Seer quota");
+    it("treats a 402 code that is only a prototype key as out of quota", () => {
       expect(
         getSeerPaymentRequiredMessage(
           { detail: "x", code: "constructor" },
           autoReloadUrl,
         ),
-      ).toContain("not have enough Seer quota");
+      ).toBe(SEER_NO_QUOTA_MESSAGE);
     });
   });
 

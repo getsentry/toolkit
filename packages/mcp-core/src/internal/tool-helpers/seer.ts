@@ -115,6 +115,15 @@ const SEER_OUT_OF_CREDITS_CODES: Record<
   seer_out_of_quota: false,
 };
 
+/** The credit denial reasons in the API schema that the auto-reload link can carry. */
+const SEER_OUT_OF_CREDITS_DENIAL_REASONS: Record<
+  NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
+  true
+> = {
+  daily_cap_exceeded: true,
+  not_enough_credits: true,
+};
+
 /** The out-of-credits message for each 402 `denialReason` in the API schema, for runs not yet started. */
 const SEER_START_DENIAL_MESSAGES: Record<
   NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
@@ -124,7 +133,7 @@ const SEER_START_DENIAL_MESSAGES: Record<
   not_enough_credits: SEER_START_OUT_OF_CREDITS_MESSAGE,
 };
 
-/** The out-of-credits message for each 402 `denialReason` in the API schema, for runs stopped partway. */
+/** The out-of-credits message for each run state `credit_denial_reason`, for runs stopped partway. */
 const SEER_CONTINUE_DENIAL_MESSAGES: Record<
   NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
   string
@@ -189,7 +198,7 @@ function formatAutoReloadLink(
   autoReloadUrl: string,
   denialReason: unknown,
 ): string {
-  const url = lookupKnownKey(SEER_START_DENIAL_MESSAGES, denialReason)
+  const url = lookupKnownKey(SEER_OUT_OF_CREDITS_DENIAL_REASONS, denialReason)
     ? `${autoReloadUrl}:${denialReason as string}`
     : autoReloadUrl;
   return `\n\n**Configure auto-reload**: ${url}`;
