@@ -217,10 +217,6 @@
                 "name": "@stricli/core",
                 "importNames": ["buildCommand", "buildRouteMap"],
                 "message": "Import the CLI command and route-map wrappers instead; they provide telemetry and standard aliases."
-              },
-              {
-                "name": "tinyglobby",
-                "message": "Use the scanner's walkFiles() (src/lib/scan/) to search a tree, or findFile() (src/lib/fs-utils.ts) for one of several candidate paths. See packages/cli/AGENTS.md#reuse-existing-helpers."
               }
             ]
           }
@@ -298,10 +294,6 @@
                 "name": "@stricli/core",
                 "importNames": ["buildCommand", "buildRouteMap"],
                 "message": "Import the CLI command and route-map wrappers instead; they provide telemetry and standard aliases."
-              },
-              {
-                "name": "tinyglobby",
-                "message": "Use the scanner's walkFiles() (src/lib/scan/) to search a tree, or findFile() (src/lib/fs-utils.ts) for one of several candidate paths. See packages/cli/AGENTS.md#reuse-existing-helpers."
               },
               {
                 "name": "chalk",

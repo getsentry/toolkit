@@ -148,7 +148,6 @@
     "semver": "^7.8.5",
     "shell-quote": "^1.11.0",
     "string-width": "^8.2.1",
-    "tinyglobby": "^0.2.17",
     "typescript": "catalog:",
     "undici-types": "^6.21.0",
     "uuidv7": "^1.2.1",
