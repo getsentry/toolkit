@@ -10,7 +10,14 @@ import submitFeedbackToSentryTeam from "./submit-feedback-to-sentry-team.js";
 
 vi.mock("@sentry/core", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@sentry/core")>();
-  return { ...actual, captureFeedback: vi.fn(() => "event-id") };
+  return {
+    ...actual,
+    captureFeedback: vi.fn(() => "event-id"),
+    getClient: vi.fn(() => ({
+      getDsn: () => ({ host: "o1.ingest.sentry.io" }),
+      getDataCollectionOptions: () => ({ userInfo: true }),
+    })),
+  };
 });
 
 describe("submit_feedback_to_sentry_team", () => {

@@ -196,6 +196,7 @@
     "@sentry/api": "catalog:",
     "@sentry/core": "catalog:",
     "@sentry/http": "workspace:*",
+    "@sentry/mcp": "catalog:",
     "@sentry/search-syntax": "catalog:",
     "@sentry/toolkit-core": "workspace:*",
     "ai": "catalog:",

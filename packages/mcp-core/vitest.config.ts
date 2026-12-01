@@ -32,6 +32,8 @@ export default defineConfig({
     ],
   },
   test: {
+    // Inline so the tests' `@sentry/core` mock also applies inside `@sentry/mcp`.
+    server: { deps: { inline: ["@sentry/mcp"] } },
     include: ["**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"],
     coverage: {
       provider: "v8",
