@@ -1,6 +1,6 @@
 import { describe, expect, test } from "vitest";
 import { ValidationError } from "../../src/lib/errors.js";
-import { parseWaitSeconds, waitLimitMs } from "../../src/lib/upload-wait.js";
+import { parseWaitSeconds, waitLimitMs } from "../../src/lib/upload-flags.js";
 
 describe("parseWaitSeconds", () => {
   test.each<[string, number]>([

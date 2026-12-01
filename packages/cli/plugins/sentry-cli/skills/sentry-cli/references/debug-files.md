@@ -85,7 +85,7 @@ Upload debug information files to Sentry
 - `--derived-data - Also scan Xcode's DerivedData folder (macOS only)`
 - `--no-zips - Do not scan inside .zip archives`
 - `--no-upload - Scan and print what would be uploaded without uploading`
-- `--wait[=<value>] - Wait for server-side processing and report any errors, up to the given seconds (default: 300, 0 = no limit)`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit)`
 
 **Examples:**
 

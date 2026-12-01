@@ -25,7 +25,7 @@ import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { parseWaitSeconds, waitLimitMs } from "../../lib/upload-wait.js";
+import { WAIT_FLAG, waitLimitMs } from "../../lib/upload-flags.js";
 import { injectDebugId } from "../../lib/sourcemap/debug-id.js";
 import { sentry } from "../../lib/app-identity.js";
 
@@ -174,16 +174,7 @@ export const gradleCommand = buildCommand({
         brief: "Distribution(s) to publish (repeatable; requires --release)",
         optional: true,
       },
-      wait: {
-        kind: "parsed",
-        parse: parseWaitSeconds,
-        brief:
-          "Wait for the server to fully process the uploaded files, up to " +
-          "the given seconds (default: 300, 0 = no limit)",
-        placeholder: "seconds",
-        optional: true,
-        inlineOnly: true,
-      },
+      wait: WAIT_FLAG,
     },
   },
   async *func(this: SentryContext, flags: GradleFlags) {

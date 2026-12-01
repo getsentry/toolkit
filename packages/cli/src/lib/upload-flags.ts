@@ -1,9 +1,13 @@
 /**
- * `--wait[=seconds]` for upload commands that poll Sentry processing, shared
- * so `sourcemap upload` and `debug-files upload` read it the same way.
+ * Flags shared by the upload commands (`sourcemap`, `debug-files upload`,
+ * `react-native gradle`/`xcode`), so they define and parse them the same way.
+ *
+ * `sentry-cli/use-shared-upload-flags` rejects an inline `wait` or
+ * `ignore-file` flag in a command; a command may override only `brief`.
  */
 
 import { DEFAULT_UPLOAD_MAX_WAIT_MS } from "./api/sourcemaps.js";
+import { parseFilePath } from "./completion-target.js";
 import { ValidationError } from "./errors.js";
 
 /**
@@ -38,3 +42,24 @@ export function waitLimitMs(wait: number | string | undefined): number {
   }
   return seconds === 0 ? Number.POSITIVE_INFINITY : seconds * 1000;
 }
+
+/** `--wait[=seconds]`: wait for Sentry to process the upload. */
+export const WAIT_FLAG = {
+  kind: "parsed" as const,
+  parse: parseWaitSeconds,
+  brief:
+    "Wait for the server to fully process the uploaded files, up to the " +
+    "given seconds (default: 300, 0 = no limit)",
+  placeholder: "seconds",
+  optional: true as const,
+  inlineOnly: true,
+};
+
+/** `--ignore-file <path>` (repeatable): gitignore-style exclude patterns. */
+export const IGNORE_FILE_FLAG = {
+  kind: "parsed" as const,
+  parse: parseFilePath,
+  brief: "Path to a file with gitignore-style patterns to exclude (repeatable)",
+  optional: true as const,
+  variadic: true as const,
+};

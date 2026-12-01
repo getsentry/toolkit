@@ -1076,6 +1076,7 @@ Don't copy a pattern from a neighboring file without this check. The wizards wer
 | Hex ID validation/normalization | `src/lib/hex-id.ts` (`validateHexId`, `tryNormalizeHexId`, `normalizeHexId`) |
 | Relative time display | `src/lib/formatters/time-utils.ts` (`formatRelativeTime`) |
 | Absolute date/time display | `src/lib/formatters/time-utils.ts` (`formatLocalDateTime` and `formatLocalTime` for epoch ms or ISO strings, `formatUtcTimestamp`, `formatAxisTimestamp` for chart axes). `sentry-cli/no-inline-date-format` rejects `new Date(x).toLocale*String()` elsewhere in `src/`. |
+| Upload `--wait[=seconds]` and `--ignore-file` flags | `src/lib/upload-flags.ts` (`WAIT_FLAG`, `IGNORE_FILE_FLAG`, `waitLimitMs`). `sentry-cli/use-shared-upload-flags` rejects an inline `wait` or `ignore-file` flag in `src/commands/`; spread the constant to override only `brief`. |
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
 | Error classes | `src/lib/errors.ts` (never create ad-hoc error types) |

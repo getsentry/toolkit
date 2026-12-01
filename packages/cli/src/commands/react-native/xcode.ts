@@ -43,7 +43,7 @@ import {
   resolveReleaseAndDist,
 } from "../../lib/react-native/xcode-env.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { parseWaitSeconds, waitLimitMs } from "../../lib/upload-wait.js";
+import { WAIT_FLAG, waitLimitMs } from "../../lib/upload-flags.js";
 import { sentry } from "../../lib/app-identity.js";
 
 const log = logger.withTag("react-native.xcode");
@@ -480,16 +480,7 @@ export const xcodeCommand = buildCommand({
         brief: "Distribution(s) to publish (repeatable)",
         optional: true,
       },
-      wait: {
-        kind: "parsed",
-        parse: parseWaitSeconds,
-        brief:
-          "Wait for the server to fully process the uploaded files, up to " +
-          "the given seconds (default: 300, 0 = no limit)",
-        placeholder: "seconds",
-        optional: true,
-        inlineOnly: true,
-      },
+      wait: WAIT_FLAG,
       "no-auto-release": {
         kind: "boolean",
         brief: "Don't read the release from Xcode project files",

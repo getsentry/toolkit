@@ -22,7 +22,6 @@ import { buildCommand } from "../../lib/command.js";
 import {
   choiceListParser,
   parseDirectoryPath,
-  parseFilePath,
   parseRelease,
   parseText,
 } from "../../lib/completion-target.js";
@@ -46,7 +45,11 @@ import {
   type SourcesStrip,
   stripSourcemapSources,
 } from "../../lib/sourcemap/strip-sources.js";
-import { parseWaitSeconds, waitLimitMs } from "../../lib/upload-wait.js";
+import {
+  IGNORE_FILE_FLAG,
+  WAIT_FLAG,
+  waitLimitMs,
+} from "../../lib/upload-flags.js";
 import { sentry } from "../../lib/app-identity.js";
 
 /** Result type for the upload command. */
@@ -367,14 +370,7 @@ export const uploadCommand = buildCommand({
         brief: "Comma-separated glob patterns to exclude (gitignore-style)",
         optional: true,
       },
-      "ignore-file": {
-        kind: "parsed",
-        parse: parseFilePath,
-        brief:
-          "Path to a file with gitignore-style patterns to exclude (repeatable)",
-        optional: true,
-        variadic: true,
-      },
+      "ignore-file": IGNORE_FILE_FLAG,
       "strip-prefix": {
         kind: "parsed",
         parse: parseText,
@@ -408,14 +404,10 @@ export const uploadCommand = buildCommand({
         default: false,
       },
       wait: {
-        kind: "parsed",
-        parse: parseWaitSeconds,
+        ...WAIT_FLAG,
         brief:
           "Wait for the server to fully process the uploaded files, up to " +
           "the given seconds (default: 300, 0 = no limit; on in CI)",
-        placeholder: "seconds",
-        optional: true,
-        inlineOnly: true,
       },
       "no-wait": {
         kind: "boolean",

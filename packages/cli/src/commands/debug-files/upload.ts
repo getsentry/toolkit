@@ -74,7 +74,7 @@ import {
 } from "../../lib/resolve-target.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseSntrysClaim } from "../../lib/token-claims.js";
-import { parseWaitSeconds, waitLimitMs } from "../../lib/upload-wait.js";
+import { WAIT_FLAG, waitLimitMs } from "../../lib/upload-flags.js";
 import { isAllDigits } from "../../lib/utils.js";
 
 const log = logger.withTag("debug-files.upload");
@@ -711,16 +711,7 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: false,
       },
-      wait: {
-        kind: "parsed",
-        parse: parseWaitSeconds,
-        brief:
-          "Wait for server-side processing and report any errors, up to " +
-          "the given seconds (default: 300, 0 = no limit)",
-        placeholder: "seconds",
-        optional: true,
-        inlineOnly: true,
-      },
+      wait: WAIT_FLAG,
     },
     aliases: {
       t: "type",
