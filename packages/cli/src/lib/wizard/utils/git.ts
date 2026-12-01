@@ -33,12 +33,16 @@ export function isInGitRepo(opts: { cwd: string | undefined }) {
  * non-shell child process; do not interpolate them into a shell string.
  *
  * @param opts.cwd The project directory. Defaults to the current working directory.
+ * @param opts.allUntrackedFiles List each file inside a new untracked
+ *   directory, instead of the directory as one `dir/` entry.
  */
 export function getUncommittedOrUntrackedFilePaths(opts?: {
-  cwd: string | undefined;
+  cwd?: string | undefined;
+  allUntrackedFiles?: boolean;
 }): string[] {
   try {
-    const gitStatus = execSync("git status --porcelain=v1 -z", {
+    const untracked = opts?.allUntrackedFiles ? " --untracked-files=all" : "";
+    const gitStatus = execSync(`git status --porcelain=v1 -z${untracked}`, {
       // we only care about stdout
       stdio: ["ignore", "pipe", "ignore"],
       cwd: opts?.cwd,

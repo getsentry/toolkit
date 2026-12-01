@@ -76,23 +76,31 @@ describe("runPrettierIfInstalled", () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  it("passes changed and untracked files, but not untracked directories or deleted files", async () => {
+  it("passes changed files and the files in new directories, but not directories or deleted files", async () => {
     writeFileSync("App.tsx", "// changed\n");
     unlinkSync("old.js");
     mkdirSync("ios/App.xcworkspace", { recursive: true });
     writeFileSync("ios/App.xcworkspace/contents.xcworkspacedata", "");
+    mkdirSync("app/sentry-example-page", { recursive: true });
+    writeFileSync("app/sentry-example-page/page.tsx", "");
     writeFileSync("sentry.properties", "");
 
     await runPrettierIfInstalled({ cwd: undefined });
 
-    expect(formatterFiles()).toEqual([["App.tsx", "sentry.properties"]]);
+    expect(formatterFiles()).toEqual([
+      [
+        "App.tsx",
+        "app/sentry-example-page/page.tsx",
+        "ios/App.xcworkspace/contents.xcworkspacedata",
+        "sentry.properties",
+      ],
+    ]);
     expect(mocks.warn).not.toHaveBeenCalled();
   });
 
-  it("does not run Prettier when only directories or deleted files changed", async () => {
+  it("does not run Prettier when only deleted files or empty directories changed", async () => {
     unlinkSync("old.js");
     mkdirSync("ios/App.xcworkspace", { recursive: true });
-    writeFileSync("ios/App.xcworkspace/contents.xcworkspacedata", "");
 
     await runPrettierIfInstalled({ cwd: undefined });
 
@@ -107,18 +115,14 @@ describe("runPrettierIfInstalled", () => {
       }),
     );
     unlinkSync("old.js");
-    mkdirSync("ios/App.xcworkspace", { recursive: true });
-    writeFileSync("ios/App.xcworkspace/contents.xcworkspacedata", "");
-    writeFileSync("sentry.properties", "");
+    mkdirSync("app/sentry-example-page", { recursive: true });
+    writeFileSync("app/sentry-example-page/page.tsx", "");
 
     await runFormatters({ cwd: undefined });
 
     // Prettier, then Biome's format and check
-    expect(formatterFiles()).toEqual([
-      ["package.json", "sentry.properties"],
-      ["package.json", "sentry.properties"],
-      ["package.json", "sentry.properties"],
-    ]);
+    const files = ["app/sentry-example-page/page.tsx", "package.json"];
+    expect(formatterFiles()).toEqual([files, files, files]);
     expect(mocks.warn).not.toHaveBeenCalled();
   });
 

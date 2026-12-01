@@ -811,9 +811,11 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
  * The changed or untracked files for the formatter step, or null if not in a
  * git repo or none changed.
  *
- * Keeps only regular files: `git status` lists a new untracked directory as a
- * single `dir/` entry (like the `*.xcworkspace/` that `pod install` creates),
- * and it lists deleted files. Prettier 2 exits non-zero on either.
+ * Lists each file inside a new untracked directory, such as the example page
+ * the Next.js wizard creates, rather than the directory. Prettier 2 exits
+ * non-zero on a directory with nothing it can format, like the
+ * `*.xcworkspace/` that `pod install` creates. Keeps only regular files, which
+ * drops deleted files, another non-zero exit.
  *
  * `git status` paths are relative to the repository root, and both this check
  * and the formatter resolve them against the working directory. When the
@@ -825,7 +827,7 @@ async function getFormatterTargetFiles(): Promise<string[] | null> {
     return null;
   }
 
-  const paths = getUncommittedOrUntrackedFilePaths();
+  const paths = getUncommittedOrUntrackedFilePaths({ allUntrackedFiles: true });
   const isFile = await Promise.all(
     paths.map((filePath) => isRegularFile(filePath, "getFormatterTargetFiles")),
   );
