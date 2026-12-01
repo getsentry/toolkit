@@ -229,8 +229,8 @@ catalogs:
       specifier: 11.12.0
       version: 11.12.0
     '@sentry/roach':
-      specifier: 0.3.0
-      version: 0.3.0
+      specifier: 0.4.0
+      version: 0.4.0
     '@sentry/search-syntax':
       specifier: ^1.0.0
       version: 1.0.0
@@ -1190,7 +1190,7 @@ importers:
     devDependencies:
       '@sentry/roach':
         specifier: 'catalog:'
-        version: 0.3.0(vitest@5.0.5)
+        version: 0.4.0(vitest@5.0.5)
 
   packages/mcp-server-mocks:
     dependencies:
@@ -4580,8 +4580,8 @@ packages:
     resolution: {integrity: sha512-SF1064TKmOvIQTKo8WelVB34IZWtYtrflInsydPeB9jMTpy2iE3LqKRizDJr3YivjMUPDgIGn67b+0kaxiwQ4g==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
 
-  '@sentry/roach@0.3.0':
-    resolution: {integrity: sha512-vgYiE3t/Cd5Ruff0KdCNktRNFYoXJTj10RUlcgqqhuMYTBbGlY+e/pU48M02WuueoQWx6zRZMm76jQRJQwp7KA==}
+  '@sentry/roach@0.4.0':
+    resolution: {integrity: sha512-v+xUR9H6BMvchCLsOX7zBilxeT0KJgFrLw9NMTd4KhxHA5Q9D4UxjzJaqR9QKXQth0UUReKn/OVDOzXAxqc0Rg==}
     engines: {node: '>=24'}
     peerDependencies:
       vitest: '>=3'
@@ -11715,7 +11715,7 @@ snapshots:
       '@sentry/browser-utils': 11.12.0
       '@sentry/core': 11.12.0
 
-  '@sentry/roach@0.3.0(vitest@5.0.5)':
+  '@sentry/roach@0.4.0(vitest@5.0.5)':
     optionalDependencies:
       vitest: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.20.3)(@vitest/coverage-v8@5.0.5)(jsdom@28.1.0(supports-color@10.1.0))(msw@2.15.0(@types/node@22.20.3)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
