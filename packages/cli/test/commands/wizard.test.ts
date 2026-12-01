@@ -50,12 +50,17 @@ import {
 import type { SentryContext } from "../../src/context.js";
 import { buildCommand } from "../../src/lib/command.js";
 import { ValidationError, WizardExitError } from "../../src/lib/errors.js";
-import { hasWizardRunner, INTEGRATION_IDS } from "../../src/lib/wizard/run.js";
+import {
+  hasWizardRunner,
+  INTEGRATION_IDS,
+  runWizard,
+} from "../../src/lib/wizard/run.js";
 import {
   answerOrAsk,
   WIZARD_ANSWER_FLAG_NAMES,
   type WizardAnswerFlag,
 } from "../../src/lib/wizard/utils/answers.js";
+import type { WizardOptions } from "../../src/lib/wizard/utils/types.js";
 import type { Writer } from "../../src/types/index.js";
 import { loadCommand, useTestConfigDir } from "../helpers.js";
 
@@ -271,13 +276,15 @@ describe("sentry wizard", () => {
 
   /**
    * Run `sentry wizard` from its command line and return the answer each
-   * flag gave the Next.js flow: `true`/`false`, or `"asked"` when unset.
+   * flag gave `flow` (the Next.js flow by default): `true`/`false`, or
+   * `"asked"` when unset.
    */
   async function answersSeenByFlow(
     argv: string[],
+    flow = runNextjsWizard,
   ): Promise<Record<WizardAnswerFlag, boolean | "asked">> {
     const seen: Partial<Record<WizardAnswerFlag, boolean | "asked">> = {};
-    runNextjsWizard.mockImplementation(async () => {
+    flow.mockImplementation(async () => {
       for (const flag of WIZARD_ANSWER_FLAG_NAMES) {
         const ask = vi.fn(async () => true);
         const answer = await answerOrAsk(flag, ask);
@@ -319,6 +326,23 @@ describe("sentry wizard", () => {
       "example-page": false,
       "example-component": "asked",
     });
+  });
+
+  test("a flow that hands over to another wizard keeps the answers", async () => {
+    // As `sentry wizard sourcemaps` does when it redirects to SvelteKit.
+    runNextjsWizard.mockImplementation((options) =>
+      runWizard({
+        integration: "sveltekit",
+        wizardOptions: options as WizardOptions,
+      }),
+    );
+
+    const seen = await answersSeenByFlow(
+      ["nextjs", "--no-replay"],
+      runSvelteKitWizard,
+    );
+
+    expect(seen.replay).toBe(false);
   });
 
   test("a later run doesn't keep an earlier run's answers", async () => {

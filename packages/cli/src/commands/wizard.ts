@@ -34,6 +34,7 @@ import {
 } from "../lib/wizard/run.js";
 import {
   answerFlagBrief,
+  setWizardAnswers,
   WIZARD_ANSWER_FLAG_NAMES,
   type WizardAnswerFlag,
   type WizardAnswers,
@@ -268,6 +269,7 @@ export const wizardCommand = buildCommand({
   // oxlint-disable-next-line require-yield -- The wizard prints its own interactive output; the command yields none.
   async *func(this: SentryContext, flags: WizardFlags, args: WizardArguments) {
     const { target, integration } = await args.resolved;
+    setWizardAnswers(answersFromFlags(flags));
     try {
       await runWizard({
         integration,
@@ -282,7 +284,6 @@ export const wizardCommand = buildCommand({
           appTarget: flags["app-target"],
           hostedTestTarget: flags["hosted-test-target"],
         },
-        answers: answersFromFlags(flags),
       });
     } catch (error) {
       if (!(error instanceof WizardExitError)) {

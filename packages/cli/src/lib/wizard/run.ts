@@ -11,7 +11,6 @@ import { ValidationError } from "../errors.js";
 import type { AppleSnapshotsWizardOptions } from "./apple/options.js";
 import { abortIfCancelled } from "./utils/clack/index.js";
 import { clack } from "./utils/clack/prompts.js";
-import { setWizardAnswers, type WizardAnswers } from "./utils/answers.js";
 import type { WizardOptions } from "./utils/types.js";
 import { CLI_VERSION } from "../constants.js";
 
@@ -142,8 +141,6 @@ export type RunWizardArgs = {
   wizardOptions: WizardOptions;
   /** The Xcode targets Apple Snapshots uses instead of picking them. */
   appleSnapshotsTargets?: AppleSnapshotsTargets | undefined;
-  /** The questions the flags answered; the flow asks the rest. */
-  answers?: WizardAnswers | undefined;
 };
 
 /**
@@ -154,7 +151,6 @@ export type RunWizardArgs = {
  *   version yet
  */
 export async function runWizard(args: RunWizardArgs): Promise<void> {
-  setWizardAnswers(args.answers ?? {});
   const integration = args.integration ?? (await askForIntegration());
 
   const runner = WIZARD_RUNNERS[integration];

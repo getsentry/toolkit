@@ -7,9 +7,10 @@
  * asked as before, so a run with flags for some questions still prompts for
  * the rest.
  *
- * `sentry wizard` builds its flags from {@link WIZARD_ANSWER_FLAGS}, and
- * {@link runWizard} stores the parsed values with {@link setWizardAnswers}
- * before a flow starts. Flows ask these questions with `askFlagQuestion`
+ * `sentry wizard` builds its flags from {@link WIZARD_ANSWER_FLAGS} and
+ * stores the parsed values with {@link setWizardAnswers} before a flow
+ * starts, so a flow that hands over to another wizard, such as sourcemaps
+ * redirecting to SvelteKit, keeps them. Flows ask these questions with `askFlagQuestion`
  * (`clack/index.ts`), which reads the answers through {@link answerOrAsk},
  * so a flow doesn't pass them along.
  */
@@ -87,7 +88,7 @@ let answers: WizardAnswers = {};
 
 /**
  * Store the answers of this run, replacing those of an earlier one. Called
- * once by {@link runWizard} before the flow starts.
+ * once by `sentry wizard` before the flow starts.
  */
 export function setWizardAnswers(value: WizardAnswers): void {
   answers = { ...value };
