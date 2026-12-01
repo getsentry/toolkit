@@ -43,7 +43,13 @@ import {
   toAttributeViewOutput,
 } from "../../lib/formatters/attribute.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
-import { LIST_PERIOD_FLAG, PERIOD_ALIASES } from "../../lib/list-command.js";
+import {
+  applyFreshFlag,
+  FRESH_ALIASES,
+  FRESH_FLAG,
+  LIST_PERIOD_FLAG,
+  PERIOD_ALIASES,
+} from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -72,6 +78,7 @@ type ViewFlags = {
   readonly dataset?: TraceItemAttributeDataset;
   readonly period: TimeRange;
   readonly web: boolean;
+  readonly fresh: boolean;
   readonly json: boolean;
   readonly fields?: string[];
 };
@@ -195,21 +202,23 @@ export const viewCommand = buildCommand({
         brief: `Only look in one dataset (${DATASETS.names.join(", ")})`,
         optional: true,
       },
-      period: { ...LIST_PERIOD_FLAG, default: "14d" },
+      period: LIST_PERIOD_FLAG,
       web: {
         kind: "boolean",
         brief: "Open the attribute's page in the browser",
         default: false,
         hidden: true,
       },
+      fresh: FRESH_FLAG,
     },
-    aliases: { ...PERIOD_ALIASES, d: "dataset", w: "web" },
+    aliases: { ...FRESH_ALIASES, ...PERIOD_ALIASES, d: "dataset", w: "web" },
   },
   async *func(
     this: SentryContext,
     flags: ViewFlags,
     target: AttributeViewArguments,
   ) {
+    applyFreshFlag(flags);
     const { org, project, attribute } = await target.resolved;
     const { name, type, defaulted } = resolveAttributeNameAndType(
       attribute,
