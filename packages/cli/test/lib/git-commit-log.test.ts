@@ -134,4 +134,102 @@ describe("getCommitLog pathspec argv", () => {
       },
     ]);
   });
+
+  test("requests NUL-delimited --name-status with full commit message (%B)", () => {
+    getCommitLog("/repo", {});
+    const args = lastGitArgs();
+    expect(args).toContain("-z");
+    expect(args).toContain("--no-renames");
+    expect(args).toContain("--name-status");
+    expect(args).toContain("--format=%H%x00%B%x00%aN%x00%aE%x00%aI");
+  });
+
+  test("parses multi-line commit messages, patch_set entries, and empty commits", () => {
+    const output = [
+      "472c60c000000000000000000000000000000001",
+      "Change the answer\n\nFixes EXAMPLE-APP-1\n",
+      "Example",
+      "example@example.com",
+      "2026-01-01T00:00:00Z",
+      "\nA",
+      "answer.test.js",
+      "M",
+      "app.js",
+      "D",
+      "old.js",
+      "T",
+      "link.js",
+      "444c070300000000000000000000000000000002",
+      "Empty commit\n",
+      "Example",
+      "example@example.com",
+      "2026-01-01T00:00:00Z",
+      "9fda718000000000000000000000000000000003",
+      "Add the app\n",
+      "Example",
+      "example@example.com",
+      "2026-01-01T00:00:00Z",
+      "\nA",
+      "app.js",
+      "",
+    ].join("\x00");
+    execFileSyncMock.mockReturnValue(output);
+
+    const commits = getCommitLog("/repo", {});
+    expect(commits).toEqual([
+      {
+        id: "472c60c000000000000000000000000000000001",
+        message: "Change the answer\n\nFixes EXAMPLE-APP-1",
+        author_name: "Example",
+        author_email: "example@example.com",
+        timestamp: "2026-01-01T00:00:00Z",
+        patch_set: [
+          { path: "answer.test.js", type: "A" },
+          { path: "app.js", type: "M" },
+          { path: "old.js", type: "D" },
+          { path: "link.js", type: "M" },
+        ],
+      },
+      {
+        id: "444c070300000000000000000000000000000002",
+        message: "Empty commit",
+        author_name: "Example",
+        author_email: "example@example.com",
+        timestamp: "2026-01-01T00:00:00Z",
+      },
+      {
+        id: "9fda718000000000000000000000000000000003",
+        message: "Add the app",
+        author_name: "Example",
+        author_email: "example@example.com",
+        timestamp: "2026-01-01T00:00:00Z",
+        patch_set: [{ path: "app.js", type: "A" }],
+      },
+    ]);
+  });
+
+  test("maps rename and copy status entries to D/A patch_set entries", () => {
+    const output = [
+      "abc0000000000000000000000000000000000001",
+      "Rename and copy\n",
+      "Example",
+      "example@example.com",
+      "2026-01-01T00:00:00Z",
+      "\nR100",
+      "before.ts",
+      "after.ts",
+      "C090",
+      "src.ts",
+      "copy.ts",
+      "",
+    ].join("\x00");
+    execFileSyncMock.mockReturnValue(output);
+
+    const commits = getCommitLog("/repo", {});
+    expect(commits[0]?.patch_set).toEqual([
+      { path: "before.ts", type: "D" },
+      { path: "after.ts", type: "A" },
+      { path: "copy.ts", type: "A" },
+    ]);
+  });
 });

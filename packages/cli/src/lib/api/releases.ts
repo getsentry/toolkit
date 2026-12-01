@@ -349,6 +349,10 @@ export async function updateRelease(
       author_name?: string;
       author_email?: string;
       timestamp?: string;
+      patch_set?: Array<{
+        path: string;
+        type: "A" | "M" | "D";
+      }>;
     }>;
   },
 ): Promise<SentryRelease> {
@@ -1005,6 +1009,10 @@ export function setCommitsLocal(
     author_name?: string;
     author_email?: string;
     timestamp?: string;
+    patch_set?: Array<{
+      path: string;
+      type: "A" | "M" | "D";
+    }>;
   }>,
 ): Promise<SentryRelease> {
   return updateRelease(orgSlug, version, { commits });
