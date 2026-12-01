@@ -821,6 +821,22 @@ function getFormatterTargetFiles(): string[] | null {
   return changedOrUntrackedFiles.length ? changedOrUntrackedFiles : null;
 }
 
+/**
+ * Prettier's arguments for the formatter step, before the file list.
+ *
+ * The files come from `git status`, which lists a new untracked directory as
+ * one `dir/` entry (like the `*.xcworkspace/` that `pod install` creates) and
+ * lists deleted files. Without `--no-error-on-unmatched-pattern`, Prettier
+ * exits non-zero on a deleted file or a directory with nothing it can format,
+ * and the wizard reports that Prettier failed. Prettier still formats the
+ * files inside the other directories, and skips `node_modules`.
+ */
+const PRETTIER_WRITE_ARGS = [
+  "--ignore-unknown",
+  "--no-error-on-unmatched-pattern",
+  "--write",
+];
+
 /** Resolves a package's bin entry point from the target project, or null. */
 function resolveFormatterBinary(
   packageName: string,
@@ -977,7 +993,7 @@ export async function runFormatters(_opts: {
         await runFormatterCommand(
           "prettier",
           "prettier",
-          ["--ignore-unknown", "--write"],
+          PRETTIER_WRITE_ARGS,
           targetFiles,
           { ignoreExitCode: false },
         );
@@ -1061,7 +1077,7 @@ export async function runPrettierIfInstalled(_opts: {
       await runFormatterCommand(
         "prettier",
         "prettier",
-        ["--ignore-unknown", "--write"],
+        PRETTIER_WRITE_ARGS,
         changedOrUntrackedFiles,
         { ignoreExitCode: false },
       );
