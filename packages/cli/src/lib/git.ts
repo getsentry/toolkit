@@ -44,7 +44,7 @@ function isUnknownGitRefError(error: unknown): boolean {
 }
 
 /** A file change in a commit's `patch_set`, matching the Sentry releases API. */
-export type GitPatchSetEntry = {
+type GitPatchSetEntry = {
   path: string;
   type: "A" | "M" | "D";
 };
@@ -67,7 +67,8 @@ export type GitCommit = {
  * `ERR_CHILD_PROCESS_STDIO_MAXBUFFER` once exceeded. Uncapped `git log`
  * (e.g. `getCommitLog` with `--from` and no `--max-count`) can emit far more
  * than 1 MB on a large `from..HEAD` range, so raise the limit to avoid
- * crashing on big histories. ~200 bytes/commit → this allows ~500k commits.
+ * crashing on big histories. Each commit costs its full message plus one
+ * line per changed file, so a range of tens of thousands of commits fits.
  */
 const GIT_MAX_BUFFER = 100 * 1024 * 1024;
 
@@ -164,75 +165,59 @@ export function isShallowRepository(cwd?: string): boolean {
 /** NUL byte used as record separator in git log output */
 const NUL = "\x00";
 
-/** Git `--name-status` status token (uppercase letter, optional rename/copy score). */
-const GIT_STATUS_RE = /^[AMDTRCUXB][0-9]*$/;
+/**
+ * `patch_set` type for each `--name-status` letter. `T` (type change, such as
+ * file to symlink) counts as a modification. Other letters are skipped.
+ */
+const PATCH_SET_TYPES: Record<string, GitPatchSetEntry["type"]> = {
+  A: "A",
+  D: "D",
+  M: "M",
+  T: "M",
+};
+
+/** A `--name-status` letter. `--no-renames` leaves no rename or copy scores. */
+const NAME_STATUS_RE = /^[A-Z]$/;
 
 /**
- * Parse NUL-delimited `git log -z --name-status` output produced with
+ * Parse `git log -z --no-renames --name-status` output produced with
  * `--format=%H%x00%B%x00%aN%x00%aE%x00%aI`.
  *
- * With `-z`, git terminates the format string with NUL. If the commit has
- * changed files, git then emits `\n<status>\0<path>\0...` before the next
- * commit's SHA. Commits without file changes (e.g. empty or merge commits)
- * proceed straight to the next commit's SHA.
+ * Each commit is five NUL-terminated fields. A commit that changes files is
+ * followed by `\n<status>\0<path>\0` and more `<status>\0<path>\0` pairs.
+ * A commit with no file changes, such as an empty or merge commit, is
+ * followed directly by the next commit's SHA.
  */
 function parseCommitLogOutput(raw: string): GitCommit[] {
-  if (!raw) {
-    return [];
-  }
-
   const tokens = raw.split(NUL);
   const commits: GitCommit[] = [];
   let i = 0;
 
-  while (i < tokens.length && tokens[i]) {
-    const id = tokens[i] ?? "";
-    const message = (tokens[i + 1] ?? "").trimEnd();
-    const authorName = tokens[i + 2] ?? "";
-    const authorEmail = tokens[i + 3] ?? "";
-    const timestamp = tokens[i + 4] ?? "";
+  while (tokens[i]) {
+    const [
+      id = "",
+      message = "",
+      authorName = "",
+      authorEmail = "",
+      timestamp = "",
+    ] = tokens.slice(i, i + 5);
     i += 5;
 
     const patchSet: GitPatchSetEntry[] = [];
-    if (i < tokens.length && tokens[i]?.startsWith("\n")) {
-      let first = true;
-      while (i < tokens.length) {
-        const token = tokens[i] ?? "";
-        const status = first ? token.slice(1) : token;
-        if (!GIT_STATUS_RE.test(status)) {
-          break;
-        }
-        first = false;
-        i += 1;
-        const code = status[0];
-        if (code === "R" || code === "C") {
-          const oldPath = tokens[i] ?? "";
-          const newPath = tokens[i + 1] ?? "";
-          i += 2;
-          if (code === "R" && oldPath) {
-            patchSet.push({ path: oldPath, type: "D" });
-          }
-          if (newPath) {
-            patchSet.push({ path: newPath, type: "A" });
-          }
-        } else {
-          const filePath = tokens[i] ?? "";
-          i += 1;
-          if (!filePath) {
-            continue;
-          }
-          if (code === "A" || code === "D") {
-            patchSet.push({ path: filePath, type: code });
-          } else if (code === "M" || code === "T") {
-            patchSet.push({ path: filePath, type: "M" });
-          }
-        }
+    let status = tokens[i]?.startsWith("\n") ? tokens[i]?.slice(1) : undefined;
+    while (status !== undefined && NAME_STATUS_RE.test(status)) {
+      const path = tokens[i + 1];
+      const type = PATCH_SET_TYPES[status];
+      if (path && type) {
+        patchSet.push({ path, type });
       }
+      i += 2;
+      status = tokens[i];
     }
 
     commits.push({
       id,
-      message,
+      message: message.trimEnd(),
       author_name: authorName,
       author_email: authorEmail,
       timestamp,

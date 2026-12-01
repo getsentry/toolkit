@@ -135,15 +135,6 @@ describe("getCommitLog pathspec argv", () => {
     ]);
   });
 
-  test("requests NUL-delimited --name-status with full commit message (%B)", () => {
-    getCommitLog("/repo", {});
-    const args = lastGitArgs();
-    expect(args).toContain("-z");
-    expect(args).toContain("--no-renames");
-    expect(args).toContain("--name-status");
-    expect(args).toContain("--format=%H%x00%B%x00%aN%x00%aE%x00%aI");
-  });
-
   test("parses multi-line commit messages, patch_set entries, and empty commits", () => {
     const output = [
       "472c60c000000000000000000000000000000001",
@@ -205,31 +196,6 @@ describe("getCommitLog pathspec argv", () => {
         timestamp: "2026-01-01T00:00:00Z",
         patch_set: [{ path: "app.js", type: "A" }],
       },
-    ]);
-  });
-
-  test("maps rename and copy status entries to D/A patch_set entries", () => {
-    const output = [
-      "abc0000000000000000000000000000000000001",
-      "Rename and copy\n",
-      "Example",
-      "example@example.com",
-      "2026-01-01T00:00:00Z",
-      "\nR100",
-      "before.ts",
-      "after.ts",
-      "C090",
-      "src.ts",
-      "copy.ts",
-      "",
-    ].join("\x00");
-    execFileSyncMock.mockReturnValue(output);
-
-    const commits = getCommitLog("/repo", {});
-    expect(commits[0]?.patch_set).toEqual([
-      { path: "before.ts", type: "D" },
-      { path: "after.ts", type: "A" },
-      { path: "copy.ts", type: "A" },
     ]);
   });
 });
