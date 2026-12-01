@@ -89,7 +89,8 @@ View an attribute's details
 **Flags:**
 - `--type <value> - Attribute type: string, number, boolean, array (string when omitted)`
 - `-d, --dataset <value> - Only look in one dataset (spans, logs, metrics)`
-- `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "14d")`
+- `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "7d")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 

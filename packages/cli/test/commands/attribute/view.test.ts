@@ -74,8 +74,9 @@ function createMockContext() {
 /** Flags as Stricli would hand them to func (defaults applied). */
 function flags(overrides: Record<string, unknown> = {}) {
   return {
-    period: parsePeriod("14d"),
+    period: parsePeriod("7d"),
     web: false,
+    fresh: false,
     json: true,
     ...overrides,
   };
@@ -193,7 +194,7 @@ describe("viewCommand.func", () => {
         attributeName: "http.request.method",
         attributeType: "string",
         project: "web",
-        statsPeriod: "14d",
+        statsPeriod: "7d",
       }),
     );
     expect(listSpy).not.toHaveBeenCalled();
