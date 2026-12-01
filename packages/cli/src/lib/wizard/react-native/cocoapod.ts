@@ -11,11 +11,34 @@ import { promisify } from "node:util";
 import { Sentry } from "../telemetry.js";
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
+import { lt } from "semver";
+import { safeMinVersion } from "../utils/semver.js";
 
 const execFileAsync = promisify(execFile);
 
+/**
+ * The first React Native version whose `React-hermes` pod defines a module
+ * (facebook/react-native#50283), so the Swift `RNSentry` pod, which depends on
+ * it, integrates without `use_modular_headers!`. On 0.78 and earlier,
+ * `pod install` fails with "The Swift pod `RNSentry` depends upon
+ * `React-hermes`, which does not define modules."
+ */
+const RN_MODULAR_PODS_VERSION = "0.79.0";
+
 export function usesCocoaPod(projPath: string): boolean {
   return existsSync(path.join(projPath, "Podfile"));
+}
+
+/**
+ * Whether the Podfile needs `use_modular_headers!` for the React Native
+ * version in `package.json` (a range such as `^0.74.0`): when the lowest
+ * version it allows is below 0.79, or when the version is unknown.
+ */
+export function needsModularHeaders(
+  rnVersionRange: string | undefined,
+): boolean {
+  const lowest = rnVersionRange ? safeMinVersion(rnVersionRange) : undefined;
+  return !lowest || lt(lowest, RN_MODULAR_PODS_VERSION);
 }
 
 /**

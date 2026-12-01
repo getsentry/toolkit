@@ -12,7 +12,12 @@ import path from "node:path";
 
 import { Sentry } from "../telemetry.js";
 import { platform } from "node:os";
-import { addModularHeaders, podInstall, usesCocoaPod } from "./cocoapod.js";
+import {
+  addModularHeaders,
+  needsModularHeaders,
+  podInstall,
+  usesCocoaPod,
+} from "./cocoapod.js";
 import { traceStep, withTelemetry } from "../telemetry.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import {
@@ -311,7 +316,9 @@ Or setup using ${chalk.cyan(
   } else {
     if (existsSync("ios")) {
       Sentry.setTag("patch-ios", true);
-      await traceStep("patch-xcode-files", () => patchXcodeFiles(cliConfig));
+      await traceStep("patch-xcode-files", () =>
+        patchXcodeFiles(cliConfig, rnVersion),
+      );
     }
 
     if (existsSync("android")) {
@@ -383,7 +390,10 @@ ${chalk.cyan(issuesStreamUrl)}`);
   );
 }
 
-async function patchXcodeFiles(config: RNCliSetupConfigContent) {
+async function patchXcodeFiles(
+  config: RNCliSetupConfigContent,
+  rnVersion: string | undefined,
+) {
   await addSentryCliConfig(config, {
     ...propertiesCliSetupConfig,
     name: "source maps and iOS debug files",
@@ -411,10 +421,11 @@ async function patchXcodeFiles(config: RNCliSetupConfigContent) {
       )} and does not run ${chalk.cyan("pod install")}.`,
     );
   } else {
-    // The RNSentry pod is a Swift pod and requires `use_modular_headers!` in the
-    // Podfile to integrate as a static library. Patch it before `pod install` so
-    // the install succeeds now and any later manual `pod install` keeps working.
-    if (usesCocoaPod("ios")) {
+    // The RNSentry pod is a Swift pod. Below React Native 0.79 it needs
+    // `use_modular_headers!` in the Podfile to integrate as a static library.
+    // Patch it before `pod install` so the install succeeds now and any later
+    // manual `pod install` keeps working.
+    if (usesCocoaPod("ios") && needsModularHeaders(rnVersion)) {
       traceStep("add-modular-headers", () => addModularHeaders("ios"));
     }
 
