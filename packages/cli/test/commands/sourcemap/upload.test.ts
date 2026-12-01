@@ -11,10 +11,7 @@ import { runInNewContext } from "node:vm";
 import { buildApplication, run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { injectCommand } from "../../../src/commands/sourcemap/inject.js";
-import {
-  parseWaitSeconds,
-  uploadCommand,
-} from "../../../src/commands/sourcemap/upload.js";
+import { uploadCommand } from "../../../src/commands/sourcemap/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as sourcemapsApi from "../../../src/lib/api/sourcemaps.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
@@ -483,21 +480,6 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       func.call(makeContext(), { wait: 300, "no-wait": true }, dir),
     ).rejects.toBeInstanceOf(ValidationError);
   });
-
-  test.each<[string, number]>([
-    ["", 300],
-    ["600", 600],
-    ["0", 0],
-  ])("parseWaitSeconds(%o) is %d", (input, expected) => {
-    expect(parseWaitSeconds(input)).toBe(expected);
-  });
-
-  test.each(["./dist", "-1", "1.5", "ten"])(
-    "parseWaitSeconds rejects %o",
-    (input) => {
-      expect(() => parseWaitSeconds(input)).toThrow(ValidationError);
-    },
-  );
 
   test("inline sourcemap: uploads decoded map as a source_map with content", async () => {
     const jsPath = join(dir, "inline.js");

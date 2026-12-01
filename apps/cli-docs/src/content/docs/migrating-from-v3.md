@@ -197,6 +197,11 @@ These live under a different group now:
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
 
+`debug-files upload` takes the same `--wait[=seconds]` as `sourcemap upload`:
+replace v3's `--wait-for 600` with `--wait=600`; `--wait=0` waits with no
+limit. The value must be attached with `=`, because `--wait 600` reads `600`
+as a path.
+
 `sentry-cli send-envelope` also has no direct v4 equivalent. To send an existing
 envelope file, use `sentry event send ./envelope-file --raw` and update any v3
 flags in the call. The shim below cannot translate `send-envelope` for you.

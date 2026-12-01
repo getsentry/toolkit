@@ -31,13 +31,12 @@ import {
   getChunkUploadOptions,
 } from "../../lib/api/chunk-upload.js";
 import {
-  DEBUG_FILES_MAX_WAIT_MS,
   type DebugFileUpload,
   type DebugFileUploadResult,
   type DebugFilesUploadProgress,
   uploadDebugFiles,
 } from "../../lib/api/debug-files.js";
-import { buildCommand, numberParser } from "../../lib/command.js";
+import { buildCommand } from "../../lib/command.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
@@ -59,7 +58,7 @@ import {
   parseFilePath,
   parseText,
 } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
+import { ContextError } from "../../lib/errors.js";
 import {
   colorTag,
   mdKvTable,
@@ -75,6 +74,7 @@ import {
 } from "../../lib/resolve-target.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseSntrysClaim } from "../../lib/token-claims.js";
+import { parseWaitSeconds, waitLimitMs } from "../../lib/upload-wait.js";
 import { isAllDigits } from "../../lib/utils.js";
 
 const log = logger.withTag("debug-files.upload");
@@ -156,8 +156,7 @@ type UploadFlags = {
   "derived-data"?: boolean;
   "no-zips"?: boolean;
   "no-upload"?: boolean;
-  wait?: boolean;
-  "wait-for"?: number;
+  wait?: number | string;
   json?: boolean;
 };
 
@@ -368,34 +367,6 @@ function missingRequestedIds(
   );
 }
 
-/**
- * Resolve the wait mode and deadline from `--wait` / `--wait-for`.
- *
- * @throws {ValidationError} If both flags are set, or `--wait-for` is invalid.
- */
-function resolveWaitMode(flags: UploadFlags): {
-  wait: boolean;
-  maxWaitMs: number;
-} {
-  const waitFor = flags["wait-for"];
-  if (flags.wait && waitFor !== undefined) {
-    throw new ValidationError(
-      "--wait and --wait-for cannot be combined",
-      "wait",
-    );
-  }
-  if (waitFor !== undefined) {
-    if (!Number.isFinite(waitFor) || waitFor <= 0) {
-      throw new ValidationError(
-        "--wait-for must be a positive number of seconds",
-        "wait-for",
-      );
-    }
-    return { wait: true, maxWaitMs: Math.round(waitFor * 1000) };
-  }
-  return { wait: Boolean(flags.wait), maxWaitMs: DEBUG_FILES_MAX_WAIT_MS };
-}
-
 // ── Command ─────────────────────────────────────────────────────────
 
 /**
@@ -594,6 +565,10 @@ export const uploadCommand = buildCommand({
       "  --no-zips        Do not scan inside .zip archives\n\n" +
       ".zip archives are scanned in place by default; nested archives are not " +
       "recursed.\n\n" +
+      "Pass --wait to wait up to five minutes for Sentry to process the " +
+      "upload and exit with an error if processing fails, and " +
+      "--wait=<seconds> to change the limit (--wait=0 waits with no limit). " +
+      "The value must be attached with =.\n\n" +
       "Managed PE assemblies (.NET) that embed a Portable PDB have it extracted " +
       "and uploaded automatically as a separate <name>.pdb debug file.\n\n" +
       "With --il2cpp-mapping, Unity IL2CPP C++->C# line mappings are computed " +
@@ -624,6 +599,10 @@ export const uploadCommand = buildCommand({
       {
         description: "Upload only dSYMs and wait for server-side processing",
         run: "debug-files upload ./dsyms --type dsym --wait",
+      },
+      {
+        description: "Wait up to ten minutes for processing",
+        run: "debug-files upload ./dsyms --wait=600",
       },
       {
         description: "Fail unless the requested debug ID is found",
@@ -733,16 +712,14 @@ export const uploadCommand = buildCommand({
         default: false,
       },
       wait: {
-        kind: "boolean",
-        brief: "Wait for server-side processing and report any errors",
-        optional: true,
-        default: false,
-      },
-      "wait-for": {
         kind: "parsed",
-        parse: numberParser,
-        brief: "Wait up to this many seconds for server-side processing",
+        parse: parseWaitSeconds,
+        brief:
+          "Wait for server-side processing and report any errors, up to " +
+          "the given seconds (default: 300, 0 = no limit)",
+        placeholder: "seconds",
         optional: true,
+        inlineOnly: true,
       },
     },
     aliases: {
@@ -754,7 +731,8 @@ export const uploadCommand = buildCommand({
     if (scanTargets.length === 0) {
       throw new ContextError("Debug file path(s)", usageHint(), []);
     }
-    const { wait, maxWaitMs } = resolveWaitMode(flags);
+    const wait = flags.wait !== undefined;
+    const maxWaitMs = waitLimitMs(flags.wait);
     const requireAll = Boolean(flags["require-all"]);
     const setExitCode = (c: number) => {
       this.process.exitCode = c;
