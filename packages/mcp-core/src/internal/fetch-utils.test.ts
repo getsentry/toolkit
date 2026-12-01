@@ -109,6 +109,45 @@ describe("fetch-utils", () => {
         }),
       );
     });
+
+    it("should throw immediately without calling fetch when options.signal is already aborted", async () => {
+      global.fetch = vi.fn();
+      const controller = new AbortController();
+      controller.abort("caller cancelled");
+
+      await expect(
+        fetchWithTimeout(
+          "https://example.com",
+          { signal: controller.signal },
+          5000,
+        ),
+      ).rejects.toBe("caller cancelled");
+      expect(fetch).not.toHaveBeenCalled();
+    });
+
+    it("should preserve caller abort reason when options.signal aborts in flight", async () => {
+      const controller = new AbortController();
+      let rejectFn: (error: unknown) => void;
+      global.fetch = vi.fn().mockImplementation(
+        () =>
+          new Promise((_, reject) => {
+            rejectFn = reject;
+          }),
+      );
+
+      const responsePromise = fetchWithTimeout(
+        "https://example.com",
+        { signal: controller.signal },
+        5000,
+      );
+
+      controller.abort("client disconnected");
+      const abortError = new Error("The operation was aborted");
+      abortError.name = "AbortError";
+      rejectFn!(abortError);
+
+      await expect(responsePromise).rejects.toBe(abortError);
+    });
   });
 
   describe("retryWithBackoff", () => {
@@ -258,6 +297,17 @@ describe("fetch-utils", () => {
         retryWithBackoff(fn, { signal: controller.signal }),
       ).rejects.toBe("client cancelled");
       expect(fn).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not invoke fn when the signal is already aborted before the first attempt", async () => {
+      const controller = new AbortController();
+      controller.abort("already cancelled");
+      const fn = vi.fn().mockResolvedValue("success");
+
+      await expect(
+        retryWithBackoff(fn, { signal: controller.signal }),
+      ).rejects.toBe("already cancelled");
+      expect(fn).not.toHaveBeenCalled();
     });
   });
 });
