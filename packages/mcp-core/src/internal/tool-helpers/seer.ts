@@ -90,10 +90,10 @@ export function getHumanInterventionGuidance(status: string): string {
   return "";
 }
 
-export const SEER_START_OUT_OF_CREDITS_MESSAGE =
+const SEER_START_OUT_OF_CREDITS_MESSAGE =
   "Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.";
 
-export const SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE =
+const SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE =
   "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.";
 
 const SEER_DAILY_CAP_MESSAGE =
