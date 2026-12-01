@@ -144,8 +144,34 @@ describe("createMemoryStore", () => {
   it("does not store a body whose original size is over the ceiling", async () => {
     const store = createMemoryStore({ maxRawBytes: 10_000 });
     await store.set("k", entry(`${API}/a/`, bodyOfSize(100, 10_001)), MINUTE);
+    await store.set(
+      "nan",
+      entry(`${API}/b/`, bodyOfSize(100, Number.NaN)),
+      MINUTE,
+    );
+    await store.set("neg", entry(`${API}/c/`, bodyOfSize(100, -1)), MINUTE);
 
     expect(await store.get("k")).toBeUndefined();
+    expect(await store.get("nan")).toBeUndefined();
+    expect(await store.get("neg")).toBeUndefined();
+    expect(store.stats()).toEqual({ entries: 0, bytes: 0 });
+  });
+
+  it("evicts expired entries before live LRU entries when over budget", async () => {
+    const size = 100 + ENTRY_OVERHEAD_BYTES;
+    const store = createMemoryStore({ maxBytes: size * 2 });
+
+    await store.set("live", entry(`${API}/live/`, bodyOfSize(100)), MINUTE);
+    await store.set("short", entry(`${API}/short/`, bodyOfSize(100)), 1000);
+
+    // `short` expires first even though it is more recently inserted than `live`.
+    vi.setSystemTime(Date.now() + 2000);
+    await store.set("next", entry(`${API}/next/`, bodyOfSize(100)), MINUTE);
+
+    expect(await store.get("live")).toBeDefined();
+    expect(await store.get("next")).toBeDefined();
+    expect(await store.get("short")).toBeUndefined();
+    expect(store.stats()).toEqual({ entries: 2, bytes: size * 2 });
   });
 
   it("does not store an entry larger than the whole budget", async () => {
