@@ -8,7 +8,6 @@ import { AntigravityInstructions } from "./instructions/antigravity";
 import { ClaudeCodeInstructions } from "./instructions/claude-code";
 import { CodexCLIInstructions } from "./instructions/codex-cli";
 import { FxInstructions } from "./instructions/fx";
-import { GeminiInstructions } from "./instructions/gemini";
 import { GrokBuildInstructions } from "./instructions/grok-build";
 import { OpenCodeInstructions } from "./instructions/opencode";
 import { PiInstructions } from "./instructions/pi";
@@ -119,7 +118,7 @@ interface CliSetupTabsProps {
 export function CliSetupTabs({ selectedIde, onIdeChange }: CliSetupTabsProps) {
   return (
     <InstallTabs selectedTab={selectedIde} onTabChange={onIdeChange}>
-      {/* Keep the primary IDEs first, then alphabetize within each group. */}
+      {/* Most used clients first; the long tail alphabetized. */}
       <Tab id="claude-code" title="Claude Code">
         <ClaudeCodeInstructions transport="cli" />
       </Tab>
@@ -132,40 +131,36 @@ export function CliSetupTabs({ selectedIde, onIdeChange }: CliSetupTabsProps) {
         <GrokBuildInstructions transport="cli" />
       </Tab>
 
-      <Tab id="amp" title="Amp">
-        <AmpInstructions transport="cli" />
+      <Tab id="opencode" title="OpenCode">
+        <OpenCodeInstructions transport="cli" />
       </Tab>
 
       <Tab id="antigravity" title="Antigravity">
         <AntigravityInstructions transport="cli" />
       </Tab>
 
-      <Tab id="fx" title="fx">
-        <FxInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="gemini" title="Gemini CLI">
-        <GeminiInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="opencode" title="OpenCode">
-        <OpenCodeInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="pi" title="Pi">
-        <PiInstructions transport="cli" />
+      <Tab id="zed" title="Zed">
+        <ZedInstructions transport="cli" />
       </Tab>
 
       <Tab id="vscode" title="VSCode">
         <VSCodeInstructions transport="cli" />
       </Tab>
 
-      <Tab id="warp" title="Warp">
-        <WarpInstructions transport="cli" />
+      <Tab id="pi" title="Pi">
+        <PiInstructions transport="cli" />
       </Tab>
 
-      <Tab id="zed" title="Zed">
-        <ZedInstructions transport="cli" />
+      <Tab id="amp" title="Amp">
+        <AmpInstructions transport="cli" />
+      </Tab>
+
+      <Tab id="fx" title="fx">
+        <FxInstructions transport="cli" />
+      </Tab>
+
+      <Tab id="warp" title="Warp">
+        <WarpInstructions transport="cli" />
       </Tab>
     </InstallTabs>
   );

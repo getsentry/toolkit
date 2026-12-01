@@ -24,9 +24,15 @@ function parseTransport(value: string | null): Transport {
   return value === "cli" || value === "stdio" ? "cli" : "cloud";
 }
 
+// Renamed or replaced clients; keep their old ?ide= links working.
+const LEGACY_IDES: Record<string, string> = {
+  cursor: "grok-build",
+  gemini: "antigravity",
+};
+
 function parseIde(value: string | null): string {
-  // Cursor is now Grok Build; keep old ?ide=cursor links working.
-  return value === "cursor" ? "grok-build" : value || "claude-code";
+  if (!value) return "claude-code";
+  return LEGACY_IDES[value] ?? value;
 }
 
 export default function Integration() {
