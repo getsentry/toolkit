@@ -70,9 +70,8 @@ export type WizardOptions = {
 
 export interface Feature {
   id: string;
-  /** The `sentry wizard` flag that answers this question instead of asking */
+  /** The `sentry wizard` flag that answers this question; it also words it */
   flag: WizardAnswerFlag;
-  prompt: string;
   enabledHint?: string | undefined;
   disabledHint?: string | undefined;
 }

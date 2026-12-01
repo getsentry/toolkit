@@ -28,15 +28,16 @@ describe("sentry wizard --help", () => {
         SENTRY_SPOTLIGHT=1 sentry wizard nextjs # Set up Next.js for Spotlight, without a Sentry account
 
       FLAGS
-        -f [--force]                                         Change a project with uncommitted changes without asking, and install the SDK even when the package manager's checks fail                 [default = false]
+        -f [--force]                                         Change a project with uncommitted changes without asking, and install the SDK even when the package manager's checks fail                                                                       [default = false]
            [--app-target]                                    Xcode app target that SnapshotPreviews uses, instead of picking one (appleSnapshots only)
            [--hosted-test-target]                            Hosted XCTest target that renders the snapshots, instead of picking one (appleSnapshots only)
-           [--tracing/--no-tracing]                          Turn tracing on (--no-tracing: off) instead of asking
-           [--replay/--no-replay]                            Turn Session Replay on (--no-replay: off) instead of asking
-           [--logs/--no-logs]                                Turn Logs on (--no-logs: off) instead of asking
-           [--profiling/--no-profiling]                      Turn profiling on (--no-profiling: off) instead of asking
-           [--instrumentation-api/--no-instrumentation-api]  Trace loaders, actions and middleware with the Instrumentation API (--no-instrumentation-api: don't) instead of asking (reactRouter only)
-           [--example/--no-example]                          Create an example page or component that sends a test error (--no-example: don't) instead of asking
+           [--tracing/--no-tracing]                          Answer yes to "Do you want to enable Tracing to track the performance of your application?" instead of asking; --no-tracing answers no
+           [--replay/--no-replay]                            Answer yes to "Do you want to enable Session Replay to get a video-like reproduction of errors during a user session?" instead of asking; --no-replay answers no
+           [--logs/--no-logs]                                Answer yes to "Do you want to enable Logs to send your application logs to Sentry?" instead of asking; --no-logs answers no
+           [--profiling/--no-profiling]                      Answer yes to "Do you want to enable Profiling to track application performance in detail?" instead of asking; --no-profiling answers no
+           [--instrumentation-api/--no-instrumentation-api]  Answer yes to "Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?" instead of asking; --no-instrumentation-api answers no (reactRouter only)
+           [--example-page/--no-example-page]                Answer yes to "Do you want to create an example page to test your Sentry setup?" instead of asking; --no-example-page answers no
+           [--example-component/--no-example-component]      Answer yes to "Do you want to create an example component to test your Sentry setup?" instead of asking; --no-example-component answers no (angular, nuxt only)
         -h  --help                                           Print help information and exit
             --                                               All subsequent inputs should be interpreted as arguments
 

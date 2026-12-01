@@ -164,25 +164,16 @@ The wizard will continue, but you may need to upgrade React Router before moving
     {
       id: "performance",
       flag: "tracing",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Tracing",
-      )} to track the performance of your application?`,
       enabledHint: "recommended",
     },
     {
       id: "replay",
       flag: "replay",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Session Replay",
-      )} to get a video-like reproduction of errors during a user session?`,
       enabledHint: "recommended, but increases bundle size",
     },
     {
       id: "profiling",
       flag: "profiling",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Profiling",
-      )} to track application performance in detail?`,
       enabledHint: "recommended for production debugging",
     },
   ] as const);
@@ -194,9 +185,6 @@ The wizard will continue, but you may need to upgrade React Router before moving
       {
         id: "instrumentationAPI",
         flag: "instrumentation-api",
-        prompt: `Do you want to use the ${chalk.bold(
-          "Instrumentation API",
-        )} for automatic tracing of loaders, actions, and middleware?`,
         enabledHint: "recommended",
       },
     ] as const);

@@ -14,13 +14,13 @@ import { Sentry } from "../telemetry.js";
 import { platform } from "node:os";
 import { addModularHeaders, podInstall, usesCocoaPod } from "./cocoapod.js";
 import { traceStep, withTelemetry } from "../telemetry.js";
-import { answerOrAsk } from "../utils/answers.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import {
   type CliSetupConfigContent,
   abort,
   abortIfCancelled,
   addSentryCliConfig,
+  askFlagQuestion,
   confirmContinueIfNoOrDirtyGitRepo,
   confirmContinueIfPackageVersionNotSupported,
   ensurePackageIsInstalled,
@@ -233,14 +233,9 @@ Or setup using ${chalk.cyan(
   };
 
   // Ask if user wants to enable Logs
-  const enableLogs = await answerOrAsk("logs", () =>
-    abortIfCancelled(
-      clack.confirm({
-        message:
-          "Do you want to enable Logs? Structured logs allow you to send, view and query logs and parameters sent from your applications (See https://docs.sentry.io/platforms/react-native/logs/)",
-      }),
-    ),
-  );
+  const enableLogs = await askFlagQuestion("logs", {
+    enabledHint: "See https://docs.sentry.io/platforms/react-native/logs/",
+  });
   Sentry.setTag("enable-logs", enableLogs);
 
   if (enableLogs) {
@@ -250,14 +245,10 @@ Or setup using ${chalk.cyan(
   }
 
   // Ask if user wants to enable Session Replay
-  const enableSessionReplay = await answerOrAsk("replay", () =>
-    abortIfCancelled(
-      clack.confirm({
-        message:
-          "Do you want to enable Session Replay to help debug issues? (See https://docs.sentry.io/platforms/react-native/session-replay/)",
-      }),
-    ),
-  );
+  const enableSessionReplay = await askFlagQuestion("replay", {
+    enabledHint:
+      "See https://docs.sentry.io/platforms/react-native/session-replay/",
+  });
   Sentry.setTag("enable-session-replay", enableSessionReplay);
 
   if (enableSessionReplay) {

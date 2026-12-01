@@ -33,8 +33,8 @@ import {
   type WizardIntegration,
 } from "../lib/wizard/run.js";
 import {
+  answerFlagBrief,
   WIZARD_ANSWER_FLAG_NAMES,
-  WIZARD_ANSWER_FLAGS,
   type WizardAnswerFlag,
   type WizardAnswers,
 } from "../lib/wizard/utils/answers.js";
@@ -50,7 +50,7 @@ type WizardFlags = {
 } & Readonly<WizardAnswers>;
 
 /**
- * One optional boolean flag per {@link WIZARD_ANSWER_FLAGS} entry. Unset asks
+ * One optional boolean flag per `WIZARD_ANSWER_FLAGS` entry. Unset asks
  * the question; `--<flag>` answers yes and `--no-<flag>` answers no.
  */
 const answerFlags = Object.fromEntries(
@@ -58,7 +58,7 @@ const answerFlags = Object.fromEntries(
     name,
     {
       kind: "boolean",
-      brief: WIZARD_ANSWER_FLAGS[name].brief,
+      brief: answerFlagBrief(name),
       optional: true,
     } as const,
   ]),

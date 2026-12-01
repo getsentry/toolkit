@@ -9,47 +9,66 @@
  *
  * `sentry wizard` builds its flags from {@link WIZARD_ANSWER_FLAGS}, and
  * {@link runWizard} stores the parsed values with {@link setWizardAnswers}
- * before a flow starts. The shared prompt helpers then read them through
- * {@link answerOrAsk}, so a flow doesn't pass them along.
+ * before a flow starts. Flows ask these questions with `askFlagQuestion`
+ * (`clack/index.ts`), which reads the answers through {@link answerOrAsk},
+ * so a flow doesn't pass them along.
  */
 
+import chalk from "chalk";
 import { clack } from "./clack/prompts.js";
 
-/** A flag that answers a wizard question. */
+/** A yes/no wizard question and the flag that answers it. */
 type WizardAnswerFlagSpec = {
-  /** What the question turns on, as the wizard's log names it */
+  /** What the question turns on; the prompt shows it in bold */
   readonly label: string;
-  /** Help text of the flag, naming its `--no-` form too */
-  readonly brief: string;
+  /** The question, which contains {@link label} */
+  readonly question: string;
+  /** The integrations that ask it, when not most of them */
+  readonly only?: string;
 };
 
-/** The flags that answer wizard questions, in the order `--help` lists them. */
+/**
+ * The yes/no questions flags answer, in the order `--help` lists them. Each
+ * question's wording lives only here: the prompt, the flag's help text and
+ * the log line of an answered question are all built from it.
+ */
 export const WIZARD_ANSWER_FLAGS = {
   tracing: {
     label: "Tracing",
-    brief: "Turn tracing on (--no-tracing: off) instead of asking",
+    question:
+      "Do you want to enable Tracing to track the performance of your application?",
   },
   replay: {
     label: "Session Replay",
-    brief: "Turn Session Replay on (--no-replay: off) instead of asking",
+    question:
+      "Do you want to enable Session Replay to get a video-like reproduction of errors during a user session?",
   },
   logs: {
     label: "Logs",
-    brief: "Turn Logs on (--no-logs: off) instead of asking",
+    question:
+      "Do you want to enable Logs to send your application logs to Sentry?",
   },
   profiling: {
     label: "Profiling",
-    brief: "Turn profiling on (--no-profiling: off) instead of asking",
+    question:
+      "Do you want to enable Profiling to track application performance in detail?",
   },
   "instrumentation-api": {
     label: "Instrumentation API",
-    brief:
-      "Trace loaders, actions and middleware with the Instrumentation API (--no-instrumentation-api: don't) instead of asking (reactRouter only)",
+    question:
+      "Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?",
+    only: "reactRouter",
   },
-  example: {
-    label: "Example page or component",
-    brief:
-      "Create an example page or component that sends a test error (--no-example: don't) instead of asking",
+  "example-page": {
+    label: "example page",
+    question:
+      "Do you want to create an example page to test your Sentry setup?",
+  },
+  "example-component": {
+    label: "example component",
+    question:
+      "Do you want to create an example component to test your Sentry setup?",
+    only: "angular, nuxt",
   },
 } as const satisfies Record<string, WizardAnswerFlagSpec>;
 
@@ -72,6 +91,19 @@ let answers: WizardAnswers = {};
  */
 export function setWizardAnswers(value: WizardAnswers): void {
   answers = { ...value };
+}
+
+/** The question `flag` answers, as the prompt shows it. */
+export function answerFlagQuestion(flag: WizardAnswerFlag): string {
+  const { label, question } = WIZARD_ANSWER_FLAGS[flag];
+  return question.replace(label, chalk.bold(label));
+}
+
+/** The help text of `flag`. */
+export function answerFlagBrief(flag: WizardAnswerFlag): string {
+  const spec: WizardAnswerFlagSpec = WIZARD_ANSWER_FLAGS[flag];
+  const only = spec.only ? ` (${spec.only} only)` : "";
+  return `Answer yes to "${spec.question}" instead of asking; --no-${flag} answers no${only}`;
 }
 
 /**

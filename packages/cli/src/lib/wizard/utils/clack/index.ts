@@ -42,7 +42,11 @@ import {
 } from "../package-manager.js";
 import { fulfillsVersionRange } from "../semver.js";
 import type { Feature } from "../types.js";
-import { answerOrAsk } from "../answers.js";
+import {
+  answerFlagQuestion,
+  answerOrAsk,
+  type WizardAnswerFlag,
+} from "../answers.js";
 import { clack } from "./prompts.js";
 
 export { getOrAskForProjectData } from "../project-data.js";
@@ -1517,28 +1521,56 @@ export async function createNewConfigFile(
   return false;
 }
 
+/** Hints a yes/no question shows next to its answers. */
+type FlagQuestionHints = {
+  /** Shown next to "Yes" */
+  enabledHint?: string | undefined;
+  /** Shown next to "No" */
+  disabledHint?: string | undefined;
+};
+
+/**
+ * Ask the yes/no question `flag` answers, in the wording
+ * `WIZARD_ANSWER_FLAGS` gives it, unless the flag already answered it.
+ * "Yes" is preselected.
+ */
+export async function askFlagQuestion(
+  flag: WizardAnswerFlag,
+  { enabledHint, disabledHint }: FlagQuestionHints = {},
+): Promise<boolean> {
+  return await answerOrAsk(flag, () =>
+    abortIfCancelled(
+      clack.select({
+        message: answerFlagQuestion(flag),
+        initialValue: true,
+        options: [
+          {
+            value: true,
+            label: "Yes",
+            ...(enabledHint && { hint: enabledHint }),
+          },
+          {
+            value: false,
+            label: "No",
+            ...(disabledHint && { hint: disabledHint }),
+          },
+        ],
+      }),
+    ),
+  );
+}
+
+const EXAMPLE_HINT = "Recommended - Check your git status before committing!";
+
 export async function askShouldCreateExamplePage(
   customRoute?: string,
 ): Promise<boolean> {
   const route = chalk.cyan(customRoute ?? "/sentry-example-page");
 
   const createExamplePage = await traceStep("ask-create-example-page", () =>
-    answerOrAsk("example", () =>
-      abortIfCancelled(
-        clack.select({
-          message: `Do you want to create an example page ("${route}") to test your Sentry setup?`,
-          initialValue: true,
-          options: [
-            {
-              value: true,
-              label: "Yes",
-              hint: "Recommended - Check your git status before committing!",
-            },
-            { value: false, label: "No" },
-          ],
-        }),
-      ),
-    ),
+    askFlagQuestion("example-page", {
+      enabledHint: `Creates ${route}. ${EXAMPLE_HINT}`,
+    }),
   );
 
   Sentry.setTag("create-example-page", createExamplePage);
@@ -1547,21 +1579,7 @@ export async function askShouldCreateExamplePage(
 
 export async function askShouldCreateExampleComponent(): Promise<boolean> {
   return await traceStep("ask-create-example-component", () =>
-    answerOrAsk("example", () =>
-      abortIfCancelled(
-        clack.select({
-          message: `Do you want to create an example component to test your Sentry setup?`,
-          options: [
-            {
-              value: true,
-              label: "Yes",
-              hint: "Recommended - Check your git status before committing!",
-            },
-            { value: false, label: "No" },
-          ],
-        }),
-      ),
-    ),
+    askFlagQuestion("example-component", { enabledHint: EXAMPLE_HINT }),
   );
 }
 
@@ -1572,28 +1590,10 @@ export async function featureSelectionPrompt<F extends ReadonlyArray<Feature>>(
     const selectedFeatures: Record<string, boolean> = {};
 
     for (const feature of features) {
-      const selected = await answerOrAsk(feature.flag, () =>
-        abortIfCancelled(
-          clack.select({
-            message: feature.prompt,
-            initialValue: true,
-            options: [
-              {
-                value: true,
-                label: "Yes",
-                ...(feature.enabledHint ? { hint: feature.enabledHint } : {}),
-              },
-              {
-                value: false,
-                label: "No",
-                ...(feature.disabledHint ? { hint: feature.disabledHint } : {}),
-              },
-            ],
-          }),
-        ),
+      selectedFeatures[feature.id] = await askFlagQuestion(
+        feature.flag,
+        feature,
       );
-
-      selectedFeatures[feature.id] = selected;
     }
 
     return selectedFeatures;

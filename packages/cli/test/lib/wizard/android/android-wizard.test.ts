@@ -16,6 +16,7 @@ import {
   addSentryCliConfig,
   getOrAskForProjectData,
 } from "../../../../src/lib/wizard/utils/clack/index.js";
+import { setWizardAnswers } from "../../../../src/lib/wizard/utils/answers.js";
 import type { WizardProjectData } from "../../../../src/lib/wizard/utils/project-data.js";
 import type { WizardOptions } from "../../../../src/lib/wizard/utils/types.js";
 
@@ -87,11 +88,13 @@ describe("runAndroidWizard", () => {
     );
     projectDir = mkdtempSync(path.join(tmpdir(), "android-wizard-test-"));
     process.chdir(projectDir);
+    setWizardAnswers({ logs: false });
   });
 
   afterEach(() => {
     process.chdir(originalCwd);
     rmSync(projectDir, { recursive: true });
+    setWizardAnswers({});
     vi.mocked(reportCliError).mockClear();
     vi.restoreAllMocks();
   });

@@ -167,17 +167,11 @@ export async function patchMain(
       {
         id: "tracing",
         flag: "tracing",
-        prompt: `Do you want to enable ${chalk.bold(
-          "Tracing",
-        )} to track the performance of your application?`,
         enabledHint: "recommended",
       },
       {
         id: "replay",
         flag: "replay",
-        prompt: `Do you want to enable ${chalk.bold(
-          "Session Replay",
-        )} to record user interactions and debug issues?`,
         enabledHint: "recommended",
       },
     ] as const);

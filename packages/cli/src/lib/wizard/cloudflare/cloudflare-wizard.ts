@@ -113,9 +113,6 @@ async function runCloudflareWizardWithTelemetry(
     {
       id: "performance",
       flag: "tracing",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Tracing",
-      )} to track the performance of your application?`,
       enabledHint: "recommended",
     },
   ] as const);

@@ -5,7 +5,6 @@
  */
 
 import { clack } from "../utils/clack/prompts.js";
-import chalk from "chalk";
 
 import { withTelemetry } from "../telemetry.js";
 import {
@@ -99,9 +98,6 @@ async function runAppleWizardWithTelementry(
     {
       id: "logs",
       flag: "logs",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Logs",
-      )} to send your application logs to Sentry?`,
       enabledHint: "optional",
     },
   ]);
