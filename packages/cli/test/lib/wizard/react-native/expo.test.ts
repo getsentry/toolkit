@@ -51,6 +51,42 @@ describe("expo", () => {
       ).toBeNull();
     });
 
+    test("configures the plugin entry that npx expo install added", () => {
+      const appConfigJson = `{
+        "expo": {
+          "plugins": ["expo-router", "@sentry/react-native", "expo-font"]
+        }
+      }`;
+      const result = addWithSentryToAppConfigJson(appConfigJson, MOCK_CONFIG);
+      expect(JSON.parse(result ?? "{}")).toStrictEqual({
+        expo: {
+          plugins: [
+            "expo-router",
+            [
+              "@sentry/react-native/expo",
+              {
+                url: "https://sentry.mock/",
+                organization: "sentry-mock",
+                project: "project-mock",
+              },
+            ],
+            "expo-font",
+          ],
+        },
+      });
+    });
+
+    test("do not add if @sentry/react-native is present with options", () => {
+      const appConfigJson = `{
+        "expo": {
+          "plugins": [["@sentry/react-native", { "organization": "my-org" }]]
+        }
+      }`;
+      expect(
+        addWithSentryToAppConfigJson(appConfigJson, MOCK_CONFIG),
+      ).toBeNull();
+    });
+
     test.each([
       [
         `{

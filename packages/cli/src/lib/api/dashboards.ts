@@ -16,6 +16,12 @@ import {
   restoreOrganizationDashboardRevision,
   updateOrganizationDashboard,
 } from "@sentry/api";
+import {
+  type DashboardDroppedEventsDataset,
+  dashboardDroppedEventsDatasets,
+  type DroppedEventsSummary,
+  summarizeDroppedEvents,
+} from "@sentry/toolkit-core/dropped-events";
 import { resolveEventsSort } from "@sentry/toolkit-core/events-sort";
 import { statsPeriodToSeconds } from "@sentry/toolkit-core/stats-period";
 
@@ -46,6 +52,7 @@ import {
 import type { EventsDataset } from "../datasets.js";
 import { reportCliError } from "../error-reporting.js";
 import { ApiError, stringifyUnknown } from "../errors.js";
+import { logger } from "../logger.js";
 
 import { getSdkClientConfig } from "../sentry-sdk-client.js";
 
@@ -58,6 +65,7 @@ import {
   unwrapValidatedResult,
   validateResponse,
 } from "./infrastructure.js";
+import { getDroppedEvents } from "./dropped-events.js";
 import { omitUndefined } from "../omit-undefined.js";
 
 /**
@@ -861,4 +869,56 @@ export async function queryAllWidgets(
   }
 
   return results;
+}
+
+/** Material unintentional drops for one dataset of a dashboard's widgets. */
+export type DashboardDroppedData = DroppedEventsSummary & {
+  dataset: DashboardDroppedEventsDataset;
+};
+
+/**
+ * Fetch unintentional drops for each dataset of the dashboard's time-series
+ * widgets, over the dashboard's projects, environments, and time range rather
+ * than each widget's query. Datasets whose drops are not material, or whose
+ * fetch fails, are left out so dropped data never fails the dashboard.
+ *
+ * @param orgSlug - Organization slug
+ * @param dashboard - Full dashboard detail with widgets
+ * @param options - Time range (period or start/end), as for queryAllWidgets
+ * @returns One entry per dataset with material drops, in widget order
+ */
+export async function queryDashboardDroppedData(
+  orgSlug: string,
+  dashboard: DashboardDetail,
+  options: Pick<WidgetQueryOptions, "period" | "start" | "end"> = {},
+): Promise<DashboardDroppedData[]> {
+  const statsPeriod =
+    options.start || options.end
+      ? undefined
+      : (options.period ?? dashboard.period ?? "24h");
+  const results = await Promise.all(
+    dashboardDroppedEventsDatasets(dashboard.widgets ?? []).map(
+      async (dataset): Promise<DashboardDroppedData | null> => {
+        try {
+          const response = await getDroppedEvents(
+            orgSlug,
+            omitUndefined({
+              dataset,
+              projectId: dashboard.projects?.map(String),
+              environment: dashboard.environment,
+              statsPeriod,
+              start: options.start,
+              end: options.end,
+            }),
+          );
+          const summary = summarizeDroppedEvents(response);
+          return summary ? { dataset, ...summary } : null;
+        } catch (error) {
+          logger.debug(`Failed to fetch dropped ${dataset} data`, error);
+          return null;
+        }
+      },
+    ),
+  );
+  return results.filter((result) => result !== null);
 }

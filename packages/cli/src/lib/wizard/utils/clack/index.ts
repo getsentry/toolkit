@@ -25,6 +25,7 @@ import { CLI_VERSION } from "../../../constants.js";
 import { reportCliError } from "../../../error-reporting.js";
 import { WizardExitError } from "../../../errors.js";
 import { isSea } from "../../../react-native/wrap-call.js";
+import { spawnUserCommand } from "../../../windows-spawn.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
 import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from "../git.js";
@@ -41,6 +42,11 @@ import {
 } from "../package-manager.js";
 import { fulfillsVersionRange } from "../semver.js";
 import type { Feature } from "../types.js";
+import {
+  answerFlagQuestion,
+  answerOrAsk,
+  type WizardAnswerFlag,
+} from "../answers.js";
 import { clack } from "./prompts.js";
 
 export { getOrAskForProjectData } from "../project-data.js";
@@ -403,6 +409,14 @@ type InstallPackageOptions = {
   forceInstall?: boolean | undefined;
   /** Install as a dev dependency (@default: false) */
   devDependency?: boolean | undefined;
+  /**
+   * Install with `npx expo install`, for an Expo project. Expo picks the
+   * version that matches the project's Expo SDK, where the package manager
+   * would install the latest one, and runs the project's package manager
+   * itself. The package manager's own flags go after `--`, which Expo passes
+   * on. (@default: false)
+   */
+  viaExpo?: boolean | undefined;
 };
 
 /**
@@ -419,6 +433,7 @@ export async function installPackage({
   packageManager,
   forceInstall = false,
   devDependency = false,
+  viaExpo = false,
 }: InstallPackageOptions): Promise<{ packageManager?: PackageManager }> {
   return await traceStep("install-package", async () => {
     if (alreadyInstalled && askBeforeUpdating) {
@@ -426,7 +441,9 @@ export async function installPackage({
         clack.confirm({
           message: `The ${chalk.bold.cyan(
             packageNameDisplayLabel ?? packageName,
-          )} package is already installed. Do you want to update it to the latest version?`,
+          )} package is already installed. Do you want to update it to ${
+            viaExpo ? "the version your Expo SDK expects" : "the latest version"
+          }?`,
         }),
       );
 
@@ -449,27 +466,42 @@ export async function installPackage({
       );
     }
 
+    const installerLabel = viaExpo ? "npx expo install" : pkgManager.label;
+
     sdkInstallSpinner.start(
       `${alreadyInstalled ? "Updating" : "Installing"} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
-      )} with ${chalk.bold(pkgManager.label)}.`,
+      )} with ${chalk.bold(installerLabel)}.`,
     );
 
     try {
       await new Promise<void>((resolve, reject) => {
-        const installArgs = [
-          pkgManager.installCommand,
+        const packageManagerFlags = [
           ...(devDependency ? ["-D"] : []),
-          pkgManager.registry
-            ? `${pkgManager.registry}:${packageName}`
-            : packageName,
           ...(pkgManager.flags ? pkgManager.flags.split(" ") : []),
           ...(forceInstall ? [pkgManager.forceInstallFlag] : []),
         ];
+        const command = viaExpo ? "npx" : pkgManager.name;
+        const installArgs = viaExpo
+          ? [
+              "expo",
+              "install",
+              packageName,
+              ...(packageManagerFlags.length
+                ? ["--", ...packageManagerFlags]
+                : []),
+            ]
+          : [
+              pkgManager.installCommand,
+              ...(devDependency ? ["-D"] : []),
+              pkgManager.registry
+                ? `${pkgManager.registry}:${packageName}`
+                : packageName,
+              ...(pkgManager.flags ? pkgManager.flags.split(" ") : []),
+              ...(forceInstall ? [pkgManager.forceInstallFlag] : []),
+            ];
 
-        const stringifiedInstallCmd = `${pkgManager.name} ${installArgs.join(
-          " ",
-        )}`;
+        const stringifiedInstallCmd = `${command} ${installArgs.join(" ")}`;
 
         function handleErrorAndReject(
           code: number | null,
@@ -508,8 +540,12 @@ export async function installPackage({
           );
         }
 
-        const installProcess = spawn(pkgManager.name, installArgs, {
-          shell: true,
+        // No shell: package specs such as `pkg@>=1 <2` must reach the package
+        // manager as-is. On Windows this runs the `.cmd` shim through `cmd.exe`
+        // with each argument quoted.
+        const installProcess = spawnUserCommand(command, installArgs, {
+          env: process.env,
+          resolveCwd: process.cwd(),
           // Ignoring Yarn `stdout` to prevent certain node + yarn v4 (observed on ubuntu + snap)
           // combinations from crashing here. See #851
           stdio: [
@@ -557,7 +593,7 @@ export async function installPackage({
     sdkInstallSpinner.stop(
       `${alreadyInstalled ? "Updated" : "Installed"} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
-      )} with ${chalk.bold(pkgManager.label)}.`,
+      )} with ${chalk.bold(installerLabel)}.`,
     );
 
     return { packageManager: pkgManager };
@@ -816,21 +852,49 @@ function getFormatterTargetFiles(): string[] | null {
   return changedOrUntrackedFiles.length ? changedOrUntrackedFiles : null;
 }
 
+/**
+ * Prettier's arguments for the formatter step, before the file list.
+ *
+ * The files come from `git status`, which lists a new untracked directory as
+ * one `dir/` entry (like the `*.xcworkspace/` that `pod install` creates) and
+ * lists deleted files. Without `--no-error-on-unmatched-pattern`, Prettier
+ * exits non-zero on a deleted file or a directory with nothing it can format,
+ * and the wizard reports that Prettier failed. Prettier still formats the
+ * files inside the other directories, and skips `node_modules`.
+ */
+const PRETTIER_WRITE_ARGS = [
+  "--ignore-unknown",
+  "--no-error-on-unmatched-pattern",
+  "--write",
+];
+
+/**
+ * The path of `packageName`'s `package.json`, resolved the way Node would
+ * from the project in the working directory (so a package hoisted to a
+ * parent `node_modules` counts), or null when the project can't resolve it:
+ * it isn't installed, or its `exports` hide `package.json`.
+ */
+export function resolvePackageJsonFromProject(
+  packageName: string,
+): string | null {
+  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
+  try {
+    return requireFromProject.resolve(`${packageName}/package.json`);
+  } catch (error) {
+    debug(error);
+    return null;
+  }
+}
+
 /** Resolves a package's bin entry point from the target project, or null. */
 function resolveFormatterBinary(
   packageName: string,
   binName: string,
 ): string | null {
-  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
-
   const packageJsonCandidates: string[] = [];
-  try {
-    packageJsonCandidates.push(
-      requireFromProject.resolve(`${packageName}/package.json`),
-    );
-  } catch (error) {
-    debug(error);
-    // Package may not expose package.json via exports; fall through.
+  const resolved = resolvePackageJsonFromProject(packageName);
+  if (resolved) {
+    packageJsonCandidates.push(resolved);
   }
   packageJsonCandidates.push(
     join(process.cwd(), "node_modules", packageName, "package.json"),
@@ -972,7 +1036,7 @@ export async function runFormatters(_opts: {
         await runFormatterCommand(
           "prettier",
           "prettier",
-          ["--ignore-unknown", "--write"],
+          PRETTIER_WRITE_ARGS,
           targetFiles,
           { ignoreExitCode: false },
         );
@@ -1056,7 +1120,7 @@ export async function runPrettierIfInstalled(_opts: {
       await runFormatterCommand(
         "prettier",
         "prettier",
-        ["--ignore-unknown", "--write"],
+        PRETTIER_WRITE_ARGS,
         changedOrUntrackedFiles,
         { ignoreExitCode: false },
       );
@@ -1495,26 +1559,56 @@ export async function createNewConfigFile(
   return false;
 }
 
+/** Hints a yes/no question shows next to its answers. */
+type FlagQuestionHints = {
+  /** Shown next to "Yes" */
+  enabledHint?: string | undefined;
+  /** Shown next to "No" */
+  disabledHint?: string | undefined;
+};
+
+/**
+ * Ask the yes/no question `flag` answers, in the wording
+ * `WIZARD_ANSWER_FLAGS` gives it, unless the flag already answered it.
+ * "Yes" is preselected.
+ */
+export async function askFlagQuestion(
+  flag: WizardAnswerFlag,
+  { enabledHint, disabledHint }: FlagQuestionHints = {},
+): Promise<boolean> {
+  return await answerOrAsk(flag, () =>
+    abortIfCancelled(
+      clack.select({
+        message: answerFlagQuestion(flag),
+        initialValue: true,
+        options: [
+          {
+            value: true,
+            label: "Yes",
+            ...(enabledHint && { hint: enabledHint }),
+          },
+          {
+            value: false,
+            label: "No",
+            ...(disabledHint && { hint: disabledHint }),
+          },
+        ],
+      }),
+    ),
+  );
+}
+
+const EXAMPLE_HINT = "Recommended - Check your git status before committing!";
+
 export async function askShouldCreateExamplePage(
   customRoute?: string,
 ): Promise<boolean> {
   const route = chalk.cyan(customRoute ?? "/sentry-example-page");
 
   const createExamplePage = await traceStep("ask-create-example-page", () =>
-    abortIfCancelled(
-      clack.select({
-        message: `Do you want to create an example page ("${route}") to test your Sentry setup?`,
-        initialValue: true,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            hint: "Recommended - Check your git status before committing!",
-          },
-          { value: false, label: "No" },
-        ],
-      }),
-    ),
+    askFlagQuestion("example-page", {
+      enabledHint: `Creates ${route}. ${EXAMPLE_HINT}`,
+    }),
   );
 
   Sentry.setTag("create-example-page", createExamplePage);
@@ -1523,19 +1617,7 @@ export async function askShouldCreateExamplePage(
 
 export async function askShouldCreateExampleComponent(): Promise<boolean> {
   return await traceStep("ask-create-example-component", () =>
-    abortIfCancelled(
-      clack.select({
-        message: `Do you want to create an example component to test your Sentry setup?`,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            hint: "Recommended - Check your git status before committing!",
-          },
-          { value: false, label: "No" },
-        ],
-      }),
-    ),
+    askFlagQuestion("example-component", { enabledHint: EXAMPLE_HINT }),
   );
 }
 
@@ -1546,26 +1628,10 @@ export async function featureSelectionPrompt<F extends ReadonlyArray<Feature>>(
     const selectedFeatures: Record<string, boolean> = {};
 
     for (const feature of features) {
-      const selected = await abortIfCancelled(
-        clack.select({
-          message: feature.prompt,
-          initialValue: true,
-          options: [
-            {
-              value: true,
-              label: "Yes",
-              ...(feature.enabledHint ? { hint: feature.enabledHint } : {}),
-            },
-            {
-              value: false,
-              label: "No",
-              ...(feature.disabledHint ? { hint: feature.disabledHint } : {}),
-            },
-          ],
-        }),
+      selectedFeatures[feature.id] = await askFlagQuestion(
+        feature.flag,
+        feature,
       );
-
-      selectedFeatures[feature.id] = selected;
     }
 
     return selectedFeatures;

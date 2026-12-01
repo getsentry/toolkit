@@ -3,13 +3,15 @@ import CodeSnippet from "../../ui/code-snippet";
 import { Button } from "../../ui/button";
 import { KeyIcon } from "../../ui/key-icon";
 import { KeyWord } from "../../ui/key-word";
-import { getCursorDeepLink } from "../../../../client/utils";
+import { getGrokBuildDeepLink } from "../../../../client/utils";
 
-interface CursorInstructionsProps {
+interface GrokBuildInstructionsProps {
   transport: "cloud" | "cli";
 }
 
-export function CursorInstructions({ transport }: CursorInstructionsProps) {
+export function GrokBuildInstructions({
+  transport,
+}: GrokBuildInstructionsProps) {
   if (transport === "cloud") {
     const endpoint = new URL("/mcp", window.location.href).href;
     const sentryMCPConfig = {
@@ -21,11 +23,11 @@ export function CursorInstructions({ transport }: CursorInstructionsProps) {
           variant="secondary"
           size="sm"
           onClick={() => {
-            window.location.href = getCursorDeepLink(endpoint);
+            window.location.href = getGrokBuildDeepLink(endpoint);
           }}
           className="mt-2 mb-2 bg-violet-300 text-black hover:bg-violet-400 hover:text-black"
         >
-          Install in Cursor
+          Install in Grok Build
         </Button>
         <ol>
           <li>
@@ -34,7 +36,7 @@ export function CursorInstructions({ transport }: CursorInstructionsProps) {
               <KeyIcon>⌘</KeyIcon> + <KeyWord>Shift</KeyWord> +{" "}
               <KeyIcon>J</KeyIcon>
             </strong>{" "}
-            to open Cursor Settings.
+            to open Grok Build Settings.
           </li>
           <li>
             Select <strong>Skills and Integrations</strong>.
@@ -57,8 +59,12 @@ export function CursorInstructions({ transport }: CursorInstructionsProps) {
             />
           </li>
           <li>
-            Optional: To use the service with <code>cursor-agent</code>:
-            <CodeSnippet noMargin snippet={`cursor-agent mcp login sentry`} />
+            Optional: To use the server in the Grok Build TUI (<code>grok</code>
+            ), add it there:
+            <CodeSnippet
+              noMargin
+              snippet={`grok mcp add --transport http sentry ${endpoint}`}
+            />
           </li>
         </ol>
       </>
@@ -73,7 +79,7 @@ export function CursorInstructions({ transport }: CursorInstructionsProps) {
             <KeyIcon>⌘</KeyIcon> + <KeyWord>Shift</KeyWord> +{" "}
             <KeyIcon>J</KeyIcon>
           </strong>{" "}
-          to open Cursor Settings.
+          to open Grok Build Settings.
         </li>
         <li>
           Select <strong>Skills and Integrations</strong>.

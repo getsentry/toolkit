@@ -17,7 +17,7 @@ import {
   hasSentryContent,
   preserveTrailingNewline,
 } from "../../utils/ast-utils.js";
-import { findFile } from "../../../dsn/fs-utils.js";
+import { findFile } from "../../../fs-utils.js";
 import {
   abortIfCancelled,
   addDotEnvSentryBuildPluginFile,
@@ -62,7 +62,7 @@ export default defineConfig({
 
 export const configureVitePlugin: SourceMapUploadToolConfigurationFunction =
   async (options) => {
-    const importPath = await ensureBundlerPlugin("vite");
+    const importPath = await ensureBundlerPlugin("vite", options.forceInstall);
 
     const viteConfigPath =
       (await findFile(path.resolve(process.cwd(), "vite.config"))) ??

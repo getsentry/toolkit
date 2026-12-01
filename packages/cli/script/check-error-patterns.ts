@@ -23,8 +23,8 @@
  *   1 - Anti-patterns detected
  */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { glob } from "tinyglobby";
 import { logger } from "../src/lib/logger.js";
 
 export type Violation = { file: string; line: number; message: string };
@@ -280,7 +280,7 @@ export async function scanFiles(files: string[]): Promise<Violation[]> {
 }
 
 async function main(): Promise<void> {
-  const files = await glob("src/**/*.ts");
+  const files = globSync("src/**/*.ts");
   const violations = await scanFiles(files);
 
   if (violations.length > 0) {

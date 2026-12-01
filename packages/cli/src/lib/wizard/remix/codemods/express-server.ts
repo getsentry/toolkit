@@ -6,7 +6,7 @@
 import { loadFile } from "magicast";
 import { statSync } from "node:fs";
 
-import { findFile } from "../../../dsn/fs-utils.js";
+import { findFile } from "../../../fs-utils.js";
 
 // Try to find the Express server implementation that contains `createRequestHandler` from `@remix-run/express`
 export async function findCustomExpressServerImplementation() {

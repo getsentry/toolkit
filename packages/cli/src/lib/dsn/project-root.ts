@@ -15,7 +15,7 @@
 
 import { opendir, readFile, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import pLimit from "p-limit";
 import picomatch from "picomatch";
 import { anyTrue } from "../promises.js";
@@ -30,7 +30,7 @@ import {
 import { withFsSpan, withTracingSpan } from "../telemetry.js";
 import { walkUpFrom } from "../walk-up.js";
 import { ENV_FILES, extractDsnFromEnvContent } from "./env-file.js";
-import { handleFileError, isRegularFile } from "./fs-utils.js";
+import { handleFileError, isRegularFile } from "../fs-utils.js";
 import { createDetectedDsn } from "./parser.js";
 import type { DetectedDsn } from "./types.js";
 
@@ -537,12 +537,22 @@ function createRepoRootResult(
 }
 
 /**
- * Finalize accumulated sentryclirc config: apply global fallbacks and cache.
+ * Finalize accumulated sentryclirc config and cache it.
+ *
+ * Project-root detection stops early, but `.sentryclirc` lookup walks to the
+ * filesystem root (as `loadSentryCliRc` does), so finish the walk above
+ * `stoppedAt` before applying global fallbacks.
  */
 async function finalizeSentryCliRc(
   cwd: string,
   config: SentryCliRcConfig,
+  stoppedAt: string,
 ): Promise<void> {
+  for await (const dir of walkUpFrom(dirname(stoppedAt))) {
+    if (await applySentryCliRcDir(config, dir)) {
+      break;
+    }
+  }
   await applyGlobalFallbacks(config);
   setSentryCliRcCache(cwd, config);
 }
@@ -556,8 +566,9 @@ async function finalizeSentryCliRc(
  * so that a later `loadSentryCliRc` call for the same `cwd` is a cache hit
  * instead of a second walk.
  *
- * Stops at the `stopBoundary` (home dir) after processing it, or when the
- * generator reaches the filesystem root.
+ * Stops project-root detection at a DSN `.env`, a VCS/CI marker, the
+ * `stopBoundary` (home dir) after processing it, or the filesystem root.
+ * {@link finalizeSentryCliRc} then finishes the `.sentryclirc` walk.
  */
 async function walkUpDirectories(
   resolvedStart: string,
@@ -568,7 +579,9 @@ async function walkUpDirectories(
   let buildSystemAt: string | null = null;
   const rcConfig = createSentryCliRcConfig();
 
+  let lastDir = resolvedStart;
   for await (const currentDir of walkUpFrom(resolvedStart)) {
+    lastDir = currentDir;
     levelsTraversed += 1;
 
     // Check project-root markers AND .sentryclirc in parallel
@@ -582,13 +595,13 @@ async function walkUpDirectories(
     // Don't use a .env in the home directory as a project root indicator,
     // as users may have global configs that shouldn't define project boundaries
     if (dsnResult && currentDir !== stopBoundary) {
-      await finalizeSentryCliRc(resolvedStart, rcConfig);
+      await finalizeSentryCliRc(resolvedStart, rcConfig, currentDir);
       return createDsnFoundResult(currentDir, dsnResult, levelsTraversed);
     }
 
     // 2. Check for VCS/CI markers - definitive root, stop walking
     if (repoRootResult.found) {
-      await finalizeSentryCliRc(resolvedStart, rcConfig);
+      await finalizeSentryCliRc(resolvedStart, rcConfig, currentDir);
       return createRepoRootResult(
         currentDir,
         repoRootResult.type,
@@ -614,7 +627,7 @@ async function walkUpDirectories(
   }
 
   // Populate sentryclirc cache from accumulated data
-  await finalizeSentryCliRc(resolvedStart, rcConfig);
+  await finalizeSentryCliRc(resolvedStart, rcConfig, lastDir);
 
   // Determine project root from candidates (priority order)
   const selected = selectProjectRoot(

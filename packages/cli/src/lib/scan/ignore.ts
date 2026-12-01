@@ -44,8 +44,8 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import ignore, { type Ignore } from "ignore";
-import { handleFileError } from "../dsn/fs-utils.js";
 import { ValidationError } from "../errors.js";
+import { handleFileError } from "../fs-utils.js";
 import type { IgnoreMatcher } from "./types.js";
 
 /**

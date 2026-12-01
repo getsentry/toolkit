@@ -5,13 +5,13 @@
 
 import { mkdirSync, promises } from "node:fs";
 import path from "node:path";
-import { spawn } from "node:child_process";
 import { Sentry } from "../../telemetry.js";
 import chalk from "chalk";
 import { clack } from "./prompts.js";
 import { abortIfCancelled, showCopyPasteInstructions } from "./index.js";
 import { WizardExitError } from "../../../errors.js";
 import { debug } from "../debug.js";
+import { spawnUserCommand } from "../../../windows-spawn.js";
 
 const SENTRY_MCP_BASE_URL = "https://mcp.sentry.dev/mcp";
 
@@ -284,6 +284,7 @@ async function copyToClipboard(text: string): Promise<boolean> {
   try {
     const platform = process.platform;
     let command: string;
+    let args: string[] = [];
 
     if (platform === "darwin") {
       command = "pbcopy";
@@ -291,12 +292,16 @@ async function copyToClipboard(text: string): Promise<boolean> {
       command = "clip";
     } else {
       // Linux
-      command = "xclip -selection clipboard";
+      command = "xclip";
+      args = ["-selection", "clipboard"];
     }
 
-    const proc = spawn(command, [], { shell: true });
-    proc.stdin.write(text);
-    proc.stdin.end();
+    const proc = spawnUserCommand(command, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
+    });
+    proc.stdin?.write(text);
+    proc.stdin?.end();
 
     return await new Promise((resolve) => {
       proc.on("close", (code) => {

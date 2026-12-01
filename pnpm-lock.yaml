@@ -214,8 +214,8 @@ catalogs:
       specifier: ^1.2.3
       version: 1.2.3
     '@sentry/api':
-      specifier: 3.6.0
-      version: 3.6.0
+      specifier: 3.14.1
+      version: 3.14.1
     '@sentry/cloudflare':
       specifier: 11.12.0
       version: 11.12.0
@@ -229,8 +229,8 @@ catalogs:
       specifier: 11.12.0
       version: 11.12.0
     '@sentry/roach':
-      specifier: 0.3.0
-      version: 0.3.0
+      specifier: 0.4.0
+      version: 0.4.0
     '@sentry/search-syntax':
       specifier: ^1.0.0
       version: 1.0.0
@@ -402,7 +402,7 @@ pnpmfileChecksum: sha256-Ov3KZHuKeE0QxRj4zRZgvSDmIYPKMRpTDJcVa6X3RPs=
 
 patchedDependencies:
   '@cloudflare/workers-oauth-provider@0.10.3': b344570966186aa3fd016da543e99aabf3abd9a7b1cb6ba1ad038239e4305efa
-  '@stricli/core@1.2.8': b64a03ef83403fddd06a0ea58fcd2259d1a0b24bded9b0d1a62c86d307b04e62
+  '@stricli/core@1.2.8': e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1
 
 importers:
 
@@ -624,7 +624,7 @@ importers:
         version: 0.4.6(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       nuqs:
         specifier: ^2.10.1
-        version: 2.10.2(react-router-dom@7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react-router@7.18.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
+        version: 2.10.2(react-router-dom@7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react-router@7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
       react:
         specifier: ^19.2.8
         version: 19.2.8
@@ -635,8 +635,8 @@ importers:
         specifier: ^7.90.0
         version: 7.90.0(@types/react@19.3.0)(react@19.2.8)
       react-router:
-        specifier: ^7.18.3
-        version: 7.18.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+        specifier: ^7.18.5
+        version: 7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       tailwind-merge:
         specifier: ^3.6.0
         version: 3.7.0
@@ -703,7 +703,7 @@ importers:
         version: 2.1.7(hono@4.13.18)
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.6.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.14.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.12.0
@@ -736,7 +736,7 @@ importers:
         version: 1.3.0
       '@stricli/core':
         specifier: 1.2.8
-        version: 1.2.8(patch_hash=b64a03ef83403fddd06a0ea58fcd2259d1a0b24bded9b0d1a62c86d307b04e62)
+        version: 1.2.8(patch_hash=e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1)
       '@types/http-cache-semantics':
         specifier: ^4.2.0
         version: 4.2.0
@@ -842,9 +842,6 @@ importers:
       string-width:
         specifier: ^8.2.1
         version: 8.2.2
-      tinyglobby:
-        specifier: ^0.2.17
-        version: 0.2.17
       typescript:
         specifier: 'catalog:'
         version: 7.0.2
@@ -1080,7 +1077,7 @@ importers:
         version: 2.4.0
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.6.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.14.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.12.0
@@ -1190,7 +1187,7 @@ importers:
     devDependencies:
       '@sentry/roach':
         specifier: 'catalog:'
-        version: 0.3.0(vitest@5.0.5)
+        version: 0.4.0(vitest@5.0.5)
 
   packages/mcp-server-mocks:
     dependencies:
@@ -1267,7 +1264,7 @@ importers:
     dependencies:
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.6.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.14.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/http':
         specifier: workspace:*
         version: link:../http
@@ -4483,8 +4480,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@sentry/api@3.6.0':
-    resolution: {integrity: sha512-Lu3LzIR+lJCB9HMG96A+rYHXkqj8pDnMLJeoOxJ9AaOH+BnER7jgA9xAqsslFREGdUQM3lt/6bc1IDOvesJi/w==}
+  '@sentry/api@3.14.1':
+    resolution: {integrity: sha512-CIE6603WOq3Yqh/UUeIinrDGNW2lxTUs9nrhH9X/dWz4NuB7cJSFyTK2jygtsEG2H6PRIEXgE6sJevNGG52KJg==}
     engines: {node: '>=22'}
     peerDependencies:
       valibot: '*'
@@ -4580,8 +4577,8 @@ packages:
     resolution: {integrity: sha512-SF1064TKmOvIQTKo8WelVB34IZWtYtrflInsydPeB9jMTpy2iE3LqKRizDJr3YivjMUPDgIGn67b+0kaxiwQ4g==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
 
-  '@sentry/roach@0.3.0':
-    resolution: {integrity: sha512-vgYiE3t/Cd5Ruff0KdCNktRNFYoXJTj10RUlcgqqhuMYTBbGlY+e/pU48M02WuueoQWx6zRZMm76jQRJQwp7KA==}
+  '@sentry/roach@0.4.0':
+    resolution: {integrity: sha512-v+xUR9H6BMvchCLsOX7zBilxeT0KJgFrLw9NMTd4KhxHA5Q9D4UxjzJaqR9QKXQth0UUReKn/OVDOzXAxqc0Rg==}
     engines: {node: '>=24'}
     peerDependencies:
       vitest: '>=3'
@@ -5915,8 +5912,8 @@ packages:
     resolution: {integrity: sha512-BoZaseYGXOo5j5HUwTaegIog3JJbuH4BbrY9A1ArLjXpy+RWb3mV28F/9Gv1dDA7E2L8kngWva4NWisnLTyfgQ==}
     engines: {node: '>=20'}
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crossws@0.3.5:
@@ -6377,8 +6374,8 @@ packages:
   github-slugger@2.0.0:
     resolution: {integrity: sha512-IaOQ9puYtjrkq7Y0Ygl9KDZnrf/aiUJYUpVf89y8kyaxbRG7Y1SrX/jaumrv81vc61+kiMempujsM3Yw7w5qcw==}
 
-  glob@14.0.4:
-    resolution: {integrity: sha512-mMiwNKoJZ4HAIRVJxotO6LsNRReA30gQwP9E2/p94tfLv+jygCNpKDjhhSL6OLY6LE371EZm5EAf7RpYuUqlsw==}
+  glob@14.0.7:
+    resolution: {integrity: sha512-ob8P0VbyEjcLG2ycNYmzYhZj65kkcN5b7tt5moGhTq3rkXtuU8MB+i0GIzPtLnSHVF2DkK4M+nQRojDvsOGVJw==}
     engines: {node: 18 || 20 || >=22}
 
   gopd@1.2.0:
@@ -7653,16 +7650,6 @@ packages:
     peerDependencies:
       react: '>=18'
       react-dom: '>=18'
-
-  react-router@7.18.4:
-    resolution: {integrity: sha512-PUPQcMhMGRAslLcvtlPz/kmzBEWPhLdgLFrL7pLNepBL6dX0lWj4WD2cUYVgYCuT3jxvghYFg81cDTj44DhetQ==}
-    engines: {node: '>=20.0.0'}
-    peerDependencies:
-      react: '>=18'
-      react-dom: '>=18'
-    peerDependenciesMeta:
-      react-dom:
-        optional: true
 
   react-router@7.18.5:
     resolution: {integrity: sha512-dTgvcXDOrLPrlLHrcZAqWveiK1hMSqN+rGAJzegP8HtmNkfRxOoshGWBNX3ZJ0cZjOHkRdlUJtaIhZMLLyGyPw==}
@@ -10589,7 +10576,7 @@ snapshots:
   '@modelcontextprotocol/client@2.4.0':
     dependencies:
       '@modelcontextprotocol/core': 2.4.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       jose: 6.2.12
@@ -10618,7 +10605,7 @@ snapshots:
       ajv-formats: 3.0.1
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.1
       express: 5.3.0(supports-color@10.1.0)
@@ -11591,7 +11578,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.62.4':
     optional: true
 
-  '@sentry/api@3.6.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)':
+  '@sentry/api@3.14.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       p-limit: 7.3.3
       typescript: '@typescript/typescript6@6.0.2'
@@ -11632,7 +11619,7 @@ snapshots:
     dependencies:
       '@sentry/core': 11.12.0
       dotenv: 17.4.2
-      glob: 14.0.4
+      glob: 14.0.7
       magic-string: 1.4.5
       oxc-parser: 0.152.0
       sentry: 0.49.0
@@ -11715,7 +11702,7 @@ snapshots:
       '@sentry/browser-utils': 11.12.0
       '@sentry/core': 11.12.0
 
-  '@sentry/roach@0.3.0(vitest@5.0.5)':
+  '@sentry/roach@0.4.0(vitest@5.0.5)':
     optionalDependencies:
       vitest: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.20.3)(@vitest/coverage-v8@5.0.5)(jsdom@28.1.0(supports-color@10.1.0))(msw@2.15.0(@types/node@22.20.3)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
 
@@ -11876,7 +11863,7 @@ snapshots:
     dependencies:
       '@stricli/core': 1.3.0
 
-  '@stricli/core@1.2.8(patch_hash=b64a03ef83403fddd06a0ea58fcd2259d1a0b24bded9b0d1a62c86d307b04e62)': {}
+  '@stricli/core@1.2.8(patch_hash=e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1)': {}
 
   '@stricli/core@1.3.0': {}
 
@@ -12931,7 +12918,7 @@ snapshots:
 
   cron-schedule@6.0.0: {}
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -13052,7 +13039,7 @@ snapshots:
 
   dotenv-cli@8.0.0:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       dotenv: 16.6.1
       dotenv-expand: 10.0.0
       minimist: 1.2.8
@@ -13428,7 +13415,7 @@ snapshots:
   fossilize@0.10.1:
     dependencies:
       '@stricli/auto-complete': 1.3.0
-      '@stricli/core': 1.2.8(patch_hash=b64a03ef83403fddd06a0ea58fcd2259d1a0b24bded9b0d1a62c86d307b04e62)
+      '@stricli/core': 1.2.8(patch_hash=e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1)
       binpunch: 1.0.0
       esbuild: 0.25.12
       macho-unsign: 2.0.6
@@ -13482,7 +13469,7 @@ snapshots:
 
   github-slugger@2.0.0: {}
 
-  glob@14.0.4:
+  glob@14.0.7:
     dependencies:
       minimatch: 11.0.5
       minipass: 7.1.3
@@ -14729,12 +14716,12 @@ snapshots:
     dependencies:
       boolbase: 1.0.0
 
-  nuqs@2.10.2(react-router-dom@7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react-router@7.18.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8):
+  nuqs@2.10.2(react-router-dom@7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react-router@7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8):
     dependencies:
       '@standard-schema/spec': 1.1.0
       react: 19.2.8
     optionalDependencies:
-      react-router: 7.18.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
+      react-router: 7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       react-router-dom: 7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
 
   object-assign@4.1.1: {}
@@ -15130,17 +15117,9 @@ snapshots:
       react-dom: 19.2.8(react@19.2.8)
       react-router: 7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
 
-  react-router@7.18.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
-    dependencies:
-      cookie: 1.0.2
-      react: 19.2.8
-      set-cookie-parser: 2.7.2
-    optionalDependencies:
-      react-dom: 19.2.8(react@19.2.8)
-
   react-router@7.18.5(react-dom@19.2.8(react@19.2.8))(react@19.2.8):
     dependencies:
-      cookie: 1.0.2
+      cookie: 1.1.1
       react: 19.2.8
       set-cookie-parser: 2.7.2
     optionalDependencies:
