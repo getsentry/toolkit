@@ -31,7 +31,7 @@ function zodFieldMapToJsonSchema(
   fieldMap: Record<string, ZodTypeAny>,
 ): unknown {
   if (Object.keys(fieldMap).length === 0) return {};
-  const obj = z.object(fieldMap);
+  const obj = z.strictObject(fieldMap);
   const { $schema: _, ...jsonSchema } = z.toJSONSchema(obj, {
     io: "input",
     target: "draft-7",
