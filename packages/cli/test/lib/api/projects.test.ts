@@ -13,7 +13,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   createProjectWithDsn,
   listProjects,
+  listProjectsAllPages,
 } from "../../../src/lib/api/projects.js";
+import { listMonitors } from "../../../src/lib/api/monitors.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import {
   getCachedProjectByDsnKey,
@@ -331,5 +333,162 @@ describe("listProjects cache seeding", () => {
     } finally {
       restore();
     }
+  });
+});
+
+describe("pagination region discovery fallback (issue #2111)", () => {
+  test("listProjects does not repeat failed 403 region discovery across pages", async () => {
+    const requestedUrls: string[] = [];
+    const page1Project: SentryProject = {
+      ...SAMPLE_PROJECT,
+      id: "101",
+      slug: "proj-1",
+      name: "Project 1",
+    };
+    const page2Project: SentryProject = {
+      ...SAMPLE_PROJECT,
+      id: "102",
+      slug: "proj-2",
+      name: "Project 2",
+    };
+
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const req = new Request(input, init);
+      requestedUrls.push(req.url);
+      const url = new URL(req.url);
+
+      if (url.pathname === "/api/0/organizations/example-org/") {
+        return new Response(JSON.stringify({ detail: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+
+      if (url.pathname === "/api/0/organizations/example-org/projects/") {
+        const cursor = url.searchParams.get("cursor");
+        if (!cursor) {
+          return new Response(JSON.stringify([page1Project]), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              Link: '<https://sentry.io/api/0/organizations/example-org/projects/?cursor=0:100:0>; rel="next"; results="true"; cursor="0:100:0"',
+            },
+          });
+        }
+        if (cursor === "0:100:0") {
+          return new Response(JSON.stringify([page2Project]), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              Link: '<https://sentry.io/api/0/organizations/example-org/projects/?cursor=0:200:0>; rel="next"; results="false"; cursor="0:200:0"',
+            },
+          });
+        }
+      }
+
+      throw new Error(`Unexpected fetch: ${req.method} ${req.url}`);
+    });
+
+    const projects = await listProjects("example-org");
+    expect(projects.map((p) => p.slug)).toEqual(["proj-1", "proj-2"]);
+    expect(requestedUrls).toEqual([
+      "https://sentry.io/api/0/organizations/example-org/",
+      "https://sentry.io/api/0/organizations/example-org/projects/?per_page=100",
+      "https://sentry.io/api/0/organizations/example-org/projects/?cursor=0%3A100%3A0&per_page=100",
+    ]);
+
+    // A later independent operation retries discovery instead of caching failure forever.
+    requestedUrls.length = 0;
+    const second = await listProjects("example-org");
+    expect(second.map((p) => p.slug)).toEqual(["proj-1", "proj-2"]);
+    expect(requestedUrls).toHaveLength(3);
+    expect(requestedUrls[0]).toBe(
+      "https://sentry.io/api/0/organizations/example-org/",
+    );
+  });
+
+  test("listMonitors and listProjectsAllPages do not repeat failed region discovery across pages", async () => {
+    const monitorRequests: string[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const req = new Request(input, init);
+      monitorRequests.push(req.url);
+      const url = new URL(req.url);
+
+      if (url.pathname === "/api/0/organizations/monitors-org/") {
+        return new Response(JSON.stringify({ detail: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.pathname === "/api/0/organizations/monitors-org/monitors/") {
+        const cursor = url.searchParams.get("cursor");
+        if (!cursor) {
+          return new Response(JSON.stringify([{ slug: "mon-1" }]), {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              Link: '<https://sentry.io/api/0/organizations/monitors-org/monitors/?cursor=m:1:0>; rel="next"; results="true"; cursor="m:1:0"',
+            },
+          });
+        }
+        return new Response(JSON.stringify([{ slug: "mon-2" }]), {
+          status: 200,
+          headers: {
+            "Content-Type": "application/json",
+            Link: '<https://sentry.io/api/0/organizations/monitors-org/monitors/?cursor=m:2:0>; rel="next"; results="false"; cursor="m:2:0"',
+          },
+        });
+      }
+      if (url.pathname === "/api/0/organizations/paginate-org/") {
+        return new Response(JSON.stringify({ detail: "Forbidden" }), {
+          status: 403,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      if (url.pathname === "/api/0/organizations/paginate-org/projects/") {
+        const cursor = url.searchParams.get("cursor");
+        if (!cursor) {
+          return new Response(
+            JSON.stringify([{ ...SAMPLE_PROJECT, slug: "p1" }]),
+            {
+              status: 200,
+              headers: {
+                "Content-Type": "application/json",
+                Link: '<https://sentry.io/api/0/organizations/paginate-org/projects/?cursor=p:1:0>; rel="next"; results="true"; cursor="p:1:0"',
+              },
+            },
+          );
+        }
+        return new Response(
+          JSON.stringify([{ ...SAMPLE_PROJECT, slug: "p2" }]),
+          {
+            status: 200,
+            headers: {
+              "Content-Type": "application/json",
+              Link: '<https://sentry.io/api/0/organizations/paginate-org/projects/?cursor=p:2:0>; rel="next"; results="false"; cursor="p:2:0"',
+            },
+          },
+        );
+      }
+
+      throw new Error(`Unexpected fetch: ${req.method} ${req.url}`);
+    });
+
+    const monitors = await listMonitors("monitors-org");
+    expect(monitors.map((m) => m.slug)).toEqual(["mon-1", "mon-2"]);
+    expect(monitorRequests).toEqual([
+      "https://sentry.io/api/0/organizations/monitors-org/",
+      "https://sentry.io/api/0/organizations/monitors-org/monitors/?per_page=100",
+      "https://sentry.io/api/0/organizations/monitors-org/monitors/?cursor=m%3A1%3A0&per_page=100",
+    ]);
+
+    monitorRequests.length = 0;
+    const paged = await listProjectsAllPages("paginate-org", { limit: 150 });
+    expect(paged.data.map((p) => p.slug)).toEqual(["p1", "p2"]);
+    expect(monitorRequests).toEqual([
+      "https://sentry.io/api/0/organizations/paginate-org/",
+      "https://sentry.io/api/0/organizations/paginate-org/projects/?per_page=75",
+      "https://sentry.io/api/0/organizations/paginate-org/projects/?cursor=p%3A1%3A0&per_page=75",
+    ]);
   });
 });

@@ -6,6 +6,7 @@ import type {
 import { listTraceItemAttributes } from "../api-client.js";
 import { ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
+import { withRegionResolutionScope } from "../region.js";
 import { safeParseJson } from "../db/json.js";
 import { MAX_PAGINATION_PAGES } from "./infrastructure.js";
 
@@ -85,71 +86,73 @@ export async function fetchAttributeTypePage(
   limit: number,
   rawCursor: string | undefined,
 ): Promise<AttributeTypePage> {
-  const start = decodeBookmark(rawCursor);
-  let seen = new Set(start.seen);
-  const data: TraceItemAttributeDefinition[] = [];
-  const positions: (string | undefined)[] = [];
-  const pageKeys = new Map<string, Set<string>>();
-  let cursor = start.cursor ?? undefined;
+  return await withRegionResolutionScope(async () => {
+    const start = decodeBookmark(rawCursor);
+    let seen = new Set(start.seen);
+    const data: TraceItemAttributeDefinition[] = [];
+    const positions: (string | undefined)[] = [];
+    const pageKeys = new Map<string, Set<string>>();
+    let cursor = start.cursor ?? undefined;
 
-  // Attribute pages overlap and include rows outside the server's offset
-  // coordinate system, so paginate()'s row-count bookmarks do not apply.
-  // oxlint-disable-next-line sentry-cli/no-manual-pagination -- requires key bookmarks and cross-page deduplication
-  for (let pageIndex = 0; pageIndex < MAX_PAGINATION_PAGES; pageIndex++) {
-    const page = await listTraceItemAttributes(org, {
-      ...options,
-      attributeTypes: [type],
-      perPage: limit,
-      cursor,
-    });
-    const keysOnPage = new Set(page.data.map((row) => row.key));
-    pageKeys.set(pageId(cursor), keysOnPage);
-    for (const [index, attribute] of page.data.entries()) {
-      if (seen.has(attribute.key)) {
-        continue;
+    // Attribute pages overlap and include rows outside the server's offset
+    // coordinate system, so paginate()'s row-count bookmarks do not apply.
+    // oxlint-disable-next-line sentry-cli/no-manual-pagination -- requires key bookmarks and cross-page deduplication
+    for (let pageIndex = 0; pageIndex < MAX_PAGINATION_PAGES; pageIndex++) {
+      const page = await listTraceItemAttributes(org, {
+        ...options,
+        attributeTypes: [type],
+        perPage: limit,
+        cursor,
+      });
+      const keysOnPage = new Set(page.data.map((row) => row.key));
+      pageKeys.set(pageId(cursor), keysOnPage);
+      for (const [index, attribute] of page.data.entries()) {
+        if (seen.has(attribute.key)) {
+          continue;
+        }
+        seen.add(attribute.key);
+        data.push(attribute);
+        positions.push(cursor);
+        if (data.length === limit) {
+          const pending = page.data
+            .slice(index + 1)
+            .some((row) => !seen.has(row.key));
+          const next = pending ? cursor : page.nextCursor;
+          return {
+            type,
+            data,
+            start,
+            positions,
+            pageKeys,
+            nextCursor:
+              pending || next
+                ? encodeBookmark(
+                    next,
+                    [...seen].filter((key) => keysOnPage.has(key)),
+                  )
+                : undefined,
+          };
+        }
       }
-      seen.add(attribute.key);
-      data.push(attribute);
-      positions.push(cursor);
-      if (data.length === limit) {
-        const pending = page.data
-          .slice(index + 1)
-          .some((row) => !seen.has(row.key));
-        const next = pending ? cursor : page.nextCursor;
-        return {
-          type,
-          data,
-          start,
-          positions,
-          pageKeys,
-          nextCursor:
-            pending || next
-              ? encodeBookmark(
-                  next,
-                  [...seen].filter((key) => keysOnPage.has(key)),
-                )
-              : undefined,
-        };
+      if (!page.nextCursor) {
+        return { type, data, start, positions, pageKeys };
       }
+      // Moving on to the next raw page: only this page's keys can reappear.
+      cursor = page.nextCursor;
+      seen = new Set(keysOnPage);
     }
-    if (!page.nextCursor) {
-      return { type, data, start, positions, pageKeys };
-    }
-    // Moving on to the next raw page: only this page's keys can reappear.
-    cursor = page.nextCursor;
-    seen = new Set(keysOnPage);
-  }
-  logger.warn(
-    `Attribute pagination reached ${MAX_PAGINATION_PAGES} pages. Use the returned cursor to continue.`,
-  );
-  return {
-    type,
-    data,
-    start,
-    positions,
-    pageKeys,
-    nextCursor: encodeBookmark(cursor, seen),
-  };
+    logger.warn(
+      `Attribute pagination reached ${MAX_PAGINATION_PAGES} pages. Use the returned cursor to continue.`,
+    );
+    return {
+      type,
+      data,
+      start,
+      positions,
+      pageKeys,
+      nextCursor: encodeBookmark(cursor, seen),
+    };
+  });
 }
 
 /** Resume after the prefix actually selected from one type's candidate rows. */

@@ -5,6 +5,7 @@
  * using cached data when available or fetching from the API when needed.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getOrganization } from "@sentry/api";
 import { resolveCachedRegion } from "@sentry/toolkit-core/region-cache";
 import {
@@ -41,6 +42,25 @@ import { rethrow } from "./rethrow.js";
  */
 type RegionResolution = { cacheable: boolean; url: string };
 const regionCache = new Map<string, Promise<RegionResolution>>();
+const scopedRegionCache = new AsyncLocalStorage<
+  Map<string, Promise<RegionResolution>>
+>();
+
+/**
+ * Retain org-region resolution results (including non-cacheable fallbacks)
+ * for the duration of a single logical operation such as multi-page pagination.
+ *
+ * Cacheable results are still persisted in the process-wide cache and SQLite.
+ * Non-cacheable fallbacks stay scoped to this operation (keyed by credential
+ * identity, base URL, and organization slug) so later independent operations
+ * can retry discovery. Authentication errors still reject and are never cached.
+ */
+export function withRegionResolutionScope<T>(fn: () => Promise<T>): Promise<T> {
+  if (scopedRegionCache.getStore()) {
+    return fn();
+  }
+  return scopedRegionCache.run(new Map(), fn);
+}
 
 /**
  * Resolve the region URL for an organization.
@@ -68,12 +88,18 @@ export function resolveOrgRegion(orgSlug: string): Promise<string> {
   }
   const baseUrl = getApiBaseUrl(credential);
   const key = `${credential.identity}\0${baseUrl}\0${orgSlug}`;
-  return resolveCachedRegion(
-    regionCache,
-    key,
-    () => resolveOrgRegionUncached(orgSlug, credential, baseUrl),
-    (resolution) => resolution.cacheable,
-  ).then((resolution) => resolution.url);
+  const lookup = () =>
+    resolveCachedRegion(
+      regionCache,
+      key,
+      () => resolveOrgRegionUncached(orgSlug, credential, baseUrl),
+      (resolution) => resolution.cacheable,
+    );
+  const scopedCache = scopedRegionCache.getStore();
+  const resolutionPromise = scopedCache
+    ? resolveCachedRegion(scopedCache, key, lookup)
+    : lookup();
+  return resolutionPromise.then((resolution) => resolution.url);
 }
 
 /** Sentry org slugs are never entirely numeric, so digits are an org id. */

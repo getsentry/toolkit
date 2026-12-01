@@ -50,7 +50,7 @@ import {
   TimeoutError,
 } from "../errors.js";
 import { logger } from "../logger.js";
-import { resolveOrgRegion } from "../region.js";
+import { resolveOrgRegion, withRegionResolutionScope } from "../region.js";
 import {
   getApiBaseUrl,
   getDefaultSdkConfig,
@@ -846,36 +846,38 @@ export async function autoPaginate<T>(
   limit: number,
   initialCursor?: string,
 ): Promise<PaginatedResponse<T[]>> {
-  // Fast path: single-page fetch when limit fits in one API page
-  if (limit <= API_MAX_PER_PAGE) {
-    return await fetchPage(initialCursor);
-  }
-
-  // Multi-page: accumulate rows across pages up to the requested limit
-  const allRows: T[] = [];
-  let cursor: string | undefined = initialCursor;
-
-  for (let page = 0; page < MAX_PAGINATION_PAGES; page += 1) {
-    const result = await fetchPage(cursor);
-    allRows.push(...result.data);
-
-    if (allRows.length >= limit || !result.nextCursor) {
-      // Overshot — trim and drop nextCursor (cursor would skip items)
-      if (allRows.length > limit) {
-        return { data: allRows.slice(0, limit) };
-      }
-      return paginatedResponse(allRows, result.nextCursor);
+  return await withRegionResolutionScope(async () => {
+    // Fast path: single-page fetch when limit fits in one API page
+    if (limit <= API_MAX_PER_PAGE) {
+      return await fetchPage(initialCursor);
     }
 
-    cursor = result.nextCursor;
-  }
+    // Multi-page: accumulate rows across pages up to the requested limit
+    const allRows: T[] = [];
+    let cursor: string | undefined = initialCursor;
 
-  // Safety limit reached — warn and return what we have, no nextCursor
-  logger.warn(
-    `Pagination limit reached (${MAX_PAGINATION_PAGES} pages, ${allRows.length} items). ` +
-      "Results may be incomplete.",
-  );
-  return { data: allRows.slice(0, limit) };
+    for (let page = 0; page < MAX_PAGINATION_PAGES; page += 1) {
+      const result = await fetchPage(cursor);
+      allRows.push(...result.data);
+
+      if (allRows.length >= limit || !result.nextCursor) {
+        // Overshot — trim and drop nextCursor (cursor would skip items)
+        if (allRows.length > limit) {
+          return { data: allRows.slice(0, limit) };
+        }
+        return paginatedResponse(allRows, result.nextCursor);
+      }
+
+      cursor = result.nextCursor;
+    }
+
+    // Safety limit reached — warn and return what we have, no nextCursor
+    logger.warn(
+      `Pagination limit reached (${MAX_PAGINATION_PAGES} pages, ${allRows.length} items). ` +
+        "Results may be incomplete.",
+    );
+    return { data: allRows.slice(0, limit) };
+  });
 }
 
 /**
@@ -903,22 +905,24 @@ export async function paginate<T>(
   ) => Promise<PaginatedResponse<T[]>>,
   defaultLimit = 10,
 ): Promise<PaginatedResponse<T[]>> {
-  const { data, nextCursor, stoppedAtPageCap } = await paginateFrom(
-    omitUndefined({
-      limit: options.limit ?? defaultLimit,
-      cursor: options.cursor,
-      maxPages: MAX_PAGINATION_PAGES,
-      warn: (message: string) => logger.warn(message),
-    }),
-    fetchPage,
-  );
-  if (stoppedAtPageCap) {
-    logger.warn(
-      `Pagination limit reached (${MAX_PAGINATION_PAGES} pages, ${data.length} items). ` +
-        "Use the returned cursor to continue.",
+  return await withRegionResolutionScope(async () => {
+    const { data, nextCursor, stoppedAtPageCap } = await paginateFrom(
+      omitUndefined({
+        limit: options.limit ?? defaultLimit,
+        cursor: options.cursor,
+        maxPages: MAX_PAGINATION_PAGES,
+        warn: (message: string) => logger.warn(message),
+      }),
+      fetchPage,
     );
-  }
-  return paginatedResponse(data, nextCursor);
+    if (stoppedAtPageCap) {
+      logger.warn(
+        `Pagination limit reached (${MAX_PAGINATION_PAGES} pages, ${data.length} items). ` +
+          "Use the returned cursor to continue.",
+      );
+    }
+    return paginatedResponse(data, nextCursor);
+  });
 }
 
 /** Error message for each way {@link fetchAllPages} can fail. */
@@ -952,18 +956,20 @@ export async function fetchAllPages<T>(
   schema: GenericSchema<unknown, T[]>,
   context: string,
 ): Promise<T[]> {
-  const result = await fetchEveryPage(
-    fetchPage,
-    (data) => {
-      const parsed = safeParse(schema, data);
-      return parsed.success ? parsed.output : undefined;
-    },
-    MAX_PAGINATION_PAGES,
-  );
-  if (!result.ok) {
-    throw new ApiError(FETCH_ALL_PAGES_ERRORS[result.reason](context), 0);
-  }
-  return result.items;
+  return await withRegionResolutionScope(async () => {
+    const result = await fetchEveryPage(
+      fetchPage,
+      (data) => {
+        const parsed = safeParse(schema, data);
+        return parsed.success ? parsed.output : undefined;
+      },
+      MAX_PAGINATION_PAGES,
+    );
+    if (!result.ok) {
+      throw new ApiError(FETCH_ALL_PAGES_ERRORS[result.reason](context), 0);
+    }
+    return result.items;
+  });
 }
 
 /**

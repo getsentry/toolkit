@@ -25,7 +25,7 @@ import {
 
 import { ApiError } from "../errors.js";
 import { logger } from "../logger.js";
-import { resolveOrgRegion } from "../region.js";
+import { resolveOrgRegion, withRegionResolutionScope } from "../region.js";
 
 import {
   API_MAX_PER_PAGE,
@@ -339,32 +339,35 @@ export async function getReplayRecordingSegments(
   replayId: string,
   options: GetReplayRecordingSegmentsOptions = {},
 ): Promise<ListProjectReplayRecordingSegmentsResponse> {
-  const expectedSegments = options.expectedSegments ?? Number.POSITIVE_INFINITY;
-  const segments: ListProjectReplayRecordingSegmentsResponse = [];
-  let cursor: string | undefined;
+  return await withRegionResolutionScope(async () => {
+    const expectedSegments =
+      options.expectedSegments ?? Number.POSITIVE_INFINITY;
+    const segments: ListProjectReplayRecordingSegmentsResponse = [];
+    let cursor: string | undefined;
 
-  for (let page = 0; page < MAX_PAGINATION_PAGES; page += 1) {
-    const { data, nextCursor } = await fetchReplayRecordingSegmentsPage({
-      orgSlug,
-      projectSlugOrId,
-      replayId,
-      cursor,
-    });
+    for (let page = 0; page < MAX_PAGINATION_PAGES; page += 1) {
+      const { data, nextCursor } = await fetchReplayRecordingSegmentsPage({
+        orgSlug,
+        projectSlugOrId,
+        replayId,
+        cursor,
+      });
 
-    segments.push(...data);
+      segments.push(...data);
 
-    if (segments.length >= expectedSegments || !nextCursor) {
-      return segments;
+      if (segments.length >= expectedSegments || !nextCursor) {
+        return segments;
+      }
+
+      cursor = nextCursor;
     }
 
-    cursor = nextCursor;
-  }
-
-  log.warn(
-    `Pagination limit reached (${MAX_PAGINATION_PAGES} pages, ${segments.length} segments). ` +
-      "The recording may be incomplete.",
-  );
-  return segments;
+    log.warn(
+      `Pagination limit reached (${MAX_PAGINATION_PAGES} pages, ${segments.length} segments). ` +
+        "The recording may be incomplete.",
+    );
+    return segments;
+  });
 }
 
 /**

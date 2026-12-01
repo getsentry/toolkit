@@ -8,9 +8,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { setAuthToken } from "../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../src/lib/db/regions.js";
+import { AuthError } from "../../src/lib/errors.js";
 import {
   isMultiRegionEnabled,
   resolveOrgRegion,
+  withRegionResolutionScope,
 } from "../../src/lib/region.js";
 import { getSentryBaseUrl } from "../../src/lib/sentry-urls.js";
 import { useTestConfigDir } from "../helpers.js";
@@ -390,6 +392,129 @@ describe("resolveOrgRegion", () => {
 
       // Only one fetch should have been made (in-flight dedup)
       expect(fetchCount).toBe(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("retains failed discovery within a region resolution scope and retries after the scope ends", async () => {
+    let discoveryCalls = 0;
+    let shouldSucceed = false;
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      if (req.url.endsWith("/api/0/organizations/scoped-fallback-org/")) {
+        discoveryCalls += 1;
+        if (!shouldSucceed) {
+          return new Response(JSON.stringify({ detail: "Forbidden" }), {
+            status: 403,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            id: "901",
+            slug: "scoped-fallback-org",
+            name: "Scoped Fallback Org",
+            links: {
+              organizationUrl:
+                "https://de.sentry.io/organizations/scoped-fallback-org/",
+              regionUrl: "https://de.sentry.io",
+            },
+          }),
+          {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          },
+        );
+      }
+      return new Response(JSON.stringify({ detail: "Not found" }), {
+        status: 404,
+      });
+    };
+
+    try {
+      await withRegionResolutionScope(async () => {
+        expect(await resolveOrgRegion("scoped-fallback-org")).toBe(
+          "https://sentry.io",
+        );
+        expect(await resolveOrgRegion("scoped-fallback-org")).toBe(
+          "https://sentry.io",
+        );
+      });
+      expect(discoveryCalls).toBe(1);
+
+      // An independent subsequent operation retries discovery.
+      shouldSucceed = true;
+      expect(await resolveOrgRegion("scoped-fallback-org")).toBe(
+        "https://de.sentry.io",
+      );
+      expect(discoveryCalls).toBe(2);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("isolates scoped fallback decisions by org, credentials, and deployment and never caches AuthError", async () => {
+    const requestedUrls: string[] = [];
+    let throwAuthError = true;
+
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      requestedUrls.push(req.url);
+      if (req.url.includes("/organizations/auth-fail-org/") && throwAuthError) {
+        throw new AuthError("expired");
+      }
+      return new Response(JSON.stringify({ detail: "Forbidden" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      });
+    };
+
+    try {
+      await withRegionResolutionScope(async () => {
+        // Distinct orgs do not share fallback decisions.
+        expect(await resolveOrgRegion("iso-org-a")).toBe("https://sentry.io");
+        expect(await resolveOrgRegion("iso-org-b")).toBe("https://sentry.io");
+        expect(await resolveOrgRegion("iso-org-a")).toBe("https://sentry.io");
+
+        // Changing credentials isolates the scoped cache entry.
+        setAuthToken("other-token");
+        expect(await resolveOrgRegion("iso-org-a")).toBe("https://sentry.io");
+
+        // Changing deployment host isolates the scoped cache entry.
+        process.env["SENTRY_URL"] = "https://sentry.internal.example";
+        setAuthToken("other-token", undefined, undefined, {
+          host: "https://sentry.internal.example",
+        });
+        expect(await resolveOrgRegion("iso-org-a")).toBe(
+          "https://sentry.internal.example",
+        );
+
+        // AuthError still rejects and is evicted even inside the scope.
+        delete process.env["SENTRY_URL"];
+        setAuthToken("expired-token", undefined, undefined, {
+          host: "https://sentry.io",
+        });
+        await expect(resolveOrgRegion("auth-fail-org")).rejects.toThrow(
+          AuthError,
+        );
+        throwAuthError = false;
+        expect(await resolveOrgRegion("auth-fail-org")).toBe(
+          "https://sentry.io",
+        );
+      });
+
+      expect(requestedUrls).toEqual([
+        "https://sentry.io/api/0/organizations/iso-org-a/",
+        "https://sentry.io/api/0/organizations/iso-org-b/",
+        "https://sentry.io/api/0/organizations/iso-org-a/",
+        "https://sentry.internal.example/api/0/organizations/iso-org-a/",
+        "https://sentry.io/api/0/organizations/auth-fail-org/",
+        "https://sentry.io/api/0/organizations/auth-fail-org/",
+      ]);
     } finally {
       globalThis.fetch = originalFetch;
     }
