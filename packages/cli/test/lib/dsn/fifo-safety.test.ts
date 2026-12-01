@@ -21,7 +21,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { isRegularFile } from "../../../src/lib/dsn/fs-utils.js";
+import { isRegularFile } from "../../../src/lib/fs-utils.js";
 import type { DetectedDsn } from "../../../src/lib/dsn/types.js";
 import { useTestConfigDir } from "../../helpers.js";
 

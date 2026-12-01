@@ -157,7 +157,7 @@ function isNarrowAbsenceError(error: unknown): boolean {
  * to see that clearly, not have it silently suppressed and surface
  * downstream as a confusing "no auth token" error.
  *
- * Note: this does not use `handleFileError` from `dsn/fs-utils.ts`,
+ * Note: this does not use `handleFileError` from `fs-utils.ts`,
  * which treats EPERM and EISDIR as ignorable. That broader policy is
  * correct for opportunistic DSN scans; not for this committed config
  * load.

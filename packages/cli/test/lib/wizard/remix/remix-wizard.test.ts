@@ -26,7 +26,7 @@ vi.mock("../../../../src/lib/wizard/telemetry.js", () => ({
   },
 }));
 
-vi.mock("../../../../src/lib/dsn/fs-utils.js", () => ({
+vi.mock("../../../../src/lib/fs-utils.js", () => ({
   findFile: findFileMock,
 }));
 

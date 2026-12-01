@@ -81,7 +81,7 @@ Node — do not reintroduce `Bun.*` globals, `bun:test`, or `bun` CLI commands.)
 |------|----------|
 | Read file | `await readFile(path, "utf-8")` (`node:fs/promises`) |
 | Write file | `await writeFile(path, content)` (`node:fs/promises`) |
-| Check file exists | `existsSync(path)` (`node:fs`); for the first of several candidate files, `findFile` in `src/lib/dsn/fs-utils.ts` |
+| Check file exists | `existsSync(path)` (`node:fs`); for the first of several candidate files, `findFile` in `src/lib/fs-utils.ts` |
 | Spawn process | `spawn()` / `execFile()` (`node:child_process`) |
 | Shell commands | `execSync()` (`node:child_process`) |
 | Find executable | `which` helper in `src/lib/which.ts` |
@@ -1054,7 +1054,7 @@ await setAuthToken(token, expiresIn);
 
 ### Reuse Existing Helpers
 
-Before writing a helper function, or a new `src/lib/*.ts` utility file, search for one that already does the job. Helpers live where they were first needed, not where their name suggests: the generic file finder `findFile` is in `src/lib/dsn/`, and the wizards import it from there. So search by what the function does, across all of `src/lib/`, not only the folder you're working in:
+Before writing a helper function, or a new `src/lib/*.ts` utility file, search for one that already does the job. Helpers often live where they were first needed, not where their name suggests, so search by what the function does, across all of `src/lib/`, not only the folder you're working in:
 
 ```bash
 # Exported functions whose name says what you need (find, read, parse, format, ...)
@@ -1067,8 +1067,8 @@ Don't copy a pattern from a neighboring file without this check. The wizards wer
 
 | If you need... | Check first... |
 |----------------|---------------|
-| The first existing file among candidates (`next.config` + `.js`/`.mjs`/`.ts`, `App` + `.tsx`) | `src/lib/dsn/fs-utils.ts` (`findFile(basePath, extensions)`), which also skips directories, FIFOs, and other non-regular files |
-| Whether a path is a regular file safe to read | `src/lib/dsn/fs-utils.ts` (`isRegularFile`) |
+| The first existing file among candidates (`next.config` + `.js`/`.mjs`/`.ts`, `App` + `.tsx`) | `src/lib/fs-utils.ts` (`findFile(basePath, extensions)`), which also skips directories, FIFOs, and other non-regular files |
+| Whether a path is a regular file safe to read | `src/lib/fs-utils.ts` (`isRegularFile`) |
 | Recursive search by file name or extension (wizards) | `src/lib/wizard/utils/files.ts` (`findFilesWithName`, `findFilesWithExtension`) |
 | Walking a project tree for source files | the scanner in `src/lib/scan/` |
 | A project's `package.json`, installed packages, package manager (wizards) | `src/lib/wizard/utils/package-json.ts`, `src/lib/wizard/utils/package-manager.ts` |
