@@ -13,11 +13,8 @@ import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import type { SentryContext } from "../../context.js";
 import type { ArtifactFile } from "../../lib/api/sourcemaps.js";
-import {
-  resolveUploadWait,
-  uploadSourcemaps,
-} from "../../lib/api/sourcemaps.js";
-import { buildCommand, numberParser } from "../../lib/command.js";
+import { uploadSourcemaps } from "../../lib/api/sourcemaps.js";
+import { buildCommand } from "../../lib/command.js";
 import {
   parseFilePath,
   parseRelease,
@@ -28,6 +25,7 @@ import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+import { parseWaitSeconds, waitLimitMs } from "../../lib/upload-wait.js";
 import { injectDebugId } from "../../lib/sourcemap/debug-id.js";
 import { sentry } from "../../lib/app-identity.js";
 
@@ -45,8 +43,7 @@ type GradleFlags = {
   bundle: string;
   release?: string;
   dist?: string[];
-  wait?: boolean;
-  "wait-for"?: number;
+  wait?: number | string;
 };
 
 /** Structured result for the gradle upload. */
@@ -133,8 +130,9 @@ export const gradleCommand = buildCommand({
       "convention.\n\n" +
       "Without `--release`, files are matched by debug ID. With `--release`, " +
       "they are also uploaded for each `--dist`.\n\n" +
-      "Use `--wait`/`--wait-for` to block until the server finishes processing " +
-      "the upload. Indexed/file RAM bundles (a pre-Hermes format) are not " +
+      "Use `--wait` to block until the server finishes processing the " +
+      "upload, and `--wait=<seconds>` to change the five-minute limit " +
+      "(`--wait=0` waits with no limit). Indexed/file RAM bundles (a pre-Hermes format) are not " +
       "supported; use a plain or Hermes bundle.",
     examples: [
       {
@@ -177,15 +175,14 @@ export const gradleCommand = buildCommand({
         optional: true,
       },
       wait: {
-        kind: "boolean",
-        brief: "Wait for the server to fully process the uploaded files",
-        optional: true,
-      },
-      "wait-for": {
         kind: "parsed",
-        parse: numberParser,
-        brief: "Wait for processing, but at most this many seconds",
+        parse: parseWaitSeconds,
+        brief:
+          "Wait for the server to fully process the uploaded files, up to " +
+          "the given seconds (default: 300, 0 = no limit)",
+        placeholder: "seconds",
         optional: true,
+        inlineOnly: true,
       },
     },
   },
@@ -209,7 +206,8 @@ export const gradleCommand = buildCommand({
     const { debugId } = await injectDebugId(bundlePath, sourcemapPath);
     const files = buildArtifacts(bundlePath, sourcemapPath, debugId);
 
-    const { wait, maxWaitMs } = resolveUploadWait(flags);
+    const wait = flags.wait !== undefined;
+    const maxWaitMs = waitLimitMs(flags.wait);
     const dists = flags.dist ?? [];
     let uploads = 0;
     if (flags.release && dists.length > 0) {
