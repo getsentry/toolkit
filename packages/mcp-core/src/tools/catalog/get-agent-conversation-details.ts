@@ -106,7 +106,12 @@ const genAiAttributesSchema = z.object({
   toolName: z.string().optional(),
   toolCallArguments: z.string().optional(),
   toolInput: z.string().optional(),
-  truncatedFields: z.array(z.string()).optional(),
+  truncatedFields: z
+    .array(z.string())
+    .optional()
+    .describe(
+      "GenAI payload fields truncated at 4,000 characters; re-call get_agent_conversation_details with spanId to read them in full.",
+    ),
 });
 
 const toolCallGenAiAttributesSchema = genAiAttributesSchema.omit({
@@ -235,13 +240,20 @@ function durationMs(span: AIConversationSpan): number {
 }
 
 const MAX_RAW_GEN_AI_ATTRIBUTE_LENGTH = 4000;
+const MAX_LOOKUP_WINDOW_DAYS = 30;
+const MAX_LOOKUP_WINDOW_MS = MAX_LOOKUP_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
 function truncateAttribute(
   field: string,
   value: string | undefined,
   truncatedFields: string[],
+  truncate: boolean,
 ): string | undefined {
-  if (value === undefined || value.length <= MAX_RAW_GEN_AI_ATTRIBUTE_LENGTH) {
+  if (
+    !truncate ||
+    value === undefined ||
+    value.length <= MAX_RAW_GEN_AI_ATTRIBUTE_LENGTH
+  ) {
     return value;
   }
 
@@ -396,6 +408,7 @@ function extractAssistantContent(span: AIConversationSpan): string | null {
 /** Projects documented GenAI fields into the MCP contract and marks truncated raw payloads. */
 function buildGenAIAttributes(
   span: AIConversationSpan,
+  truncate = true,
 ): GenAIAttributes | undefined {
   const truncatedFields: string[] = [];
 
@@ -410,47 +423,56 @@ function buildGenAIAttributes(
       "systemInstructions",
       span["gen_ai.system_instructions"],
       truncatedFields,
+      truncate,
     ),
     inputMessages: truncateAttribute(
       "inputMessages",
       span["gen_ai.input.messages"],
       truncatedFields,
+      truncate,
     ),
     outputMessages: truncateAttribute(
       "outputMessages",
       span["gen_ai.output.messages"],
       truncatedFields,
+      truncate,
     ),
     requestMessages: truncateAttribute(
       "requestMessages",
       span["gen_ai.request.messages"],
       truncatedFields,
+      truncate,
     ),
     responseText: truncateAttribute(
       "responseText",
       span["gen_ai.response.text"],
       truncatedFields,
+      truncate,
     ),
     responseObject: truncateAttribute(
       "responseObject",
       span["gen_ai.response.object"],
       truncatedFields,
+      truncate,
     ),
     toolDefinitions: truncateAttribute(
       "toolDefinitions",
       span["gen_ai.tool.definitions"],
       truncatedFields,
+      truncate,
     ),
     toolName: span["gen_ai.tool.name"],
     toolCallArguments: truncateAttribute(
       "toolCallArguments",
       span["gen_ai.tool.call.arguments"],
       truncatedFields,
+      truncate,
     ),
     toolInput: truncateAttribute(
       "toolInput",
       span["gen_ai.tool.input"],
       truncatedFields,
+      truncate,
     ),
     truncatedFields:
       truncatedFields.length > 0 ? truncatedFields.sort() : undefined,
@@ -459,7 +481,10 @@ function buildGenAIAttributes(
 }
 
 /** Builds the MCP-facing span summary with IDs for raw span follow-up. */
-function buildSpanSummary(span: AIConversationSpan): SpanSummary {
+function buildSpanSummary(
+  span: AIConversationSpan,
+  truncateGenAi = true,
+): SpanSummary {
   return omitUndefined({
     spanId: span.span_id,
     traceId: span.trace,
@@ -474,7 +499,7 @@ function buildSpanSummary(span: AIConversationSpan): SpanSummary {
     spanStatus: span["span.status"],
     transaction: span.transaction,
     isTransaction: span.is_transaction,
-    genAi: buildGenAIAttributes(span),
+    genAi: buildGenAIAttributes(span, truncateGenAi),
   });
 }
 
@@ -497,12 +522,15 @@ function buildToolCallGenAIAttributes(
     : undefined;
 }
 
-function buildToolCall(span: AIConversationSpan): ToolCall | null {
+function buildToolCall(
+  span: AIConversationSpan,
+  truncateGenAi = true,
+): ToolCall | null {
   const name = span["gen_ai.tool.name"];
   if (!name) {
     return null;
   }
-  const genAi = buildGenAIAttributes(span);
+  const genAi = buildGenAIAttributes(span, truncateGenAi);
 
   return omitUndefined({
     type: "tool_call" as const,
@@ -518,9 +546,12 @@ function buildToolCall(span: AIConversationSpan): ToolCall | null {
   });
 }
 
-function buildMessageEvents(span: AIConversationSpan): ConversationMessage[] {
+function buildMessageEvents(
+  span: AIConversationSpan,
+  truncateGenAi = true,
+): ConversationMessage[] {
   const spanDurationMs = durationMs(span);
-  const genAi = buildGenAIAttributes(span);
+  const genAi = buildGenAIAttributes(span, truncateGenAi);
   const metadata = omitUndefined({
     agentName: span["gen_ai.agent.name"],
     model: span["gen_ai.response.model"] ?? span["gen_ai.request.model"],
@@ -578,20 +609,23 @@ function buildMessageEvents(span: AIConversationSpan): ConversationMessage[] {
   return events;
 }
 
-function extractTimeline(spans: AIConversationSpan[]): TimelineEvent[] {
+function extractTimeline(
+  spans: AIConversationSpan[],
+  truncateGenAi = true,
+): TimelineEvent[] {
   const events: TimelineEvent[] = [];
 
   for (const span of spans) {
     const operationType = getOperationType(span);
     if (operationType === "tool") {
-      const toolCall = buildToolCall(span);
+      const toolCall = buildToolCall(span, truncateGenAi);
       if (toolCall) {
         events.push(toolCall);
       }
       continue;
     }
     if (operationType === "ai_client") {
-      events.push(...buildMessageEvents(span));
+      events.push(...buildMessageEvents(span, truncateGenAi));
     }
   }
 
@@ -619,15 +653,18 @@ function buildConversationArtifact(
   title: string | null,
   spans: AIConversationSpan[],
   lookupWindow: LookupWindow,
+  truncateGenAi = true,
 ): AIConversationDetailsOutput {
-  const timeline = extractTimeline(spans);
-  const spanSummaries = spans.map(buildSpanSummary).sort((a, b) => {
-    const timestampDiff = a.timestamp - b.timestamp;
-    if (timestampDiff !== 0) {
-      return timestampDiff;
-    }
-    return a.spanId.localeCompare(b.spanId);
-  });
+  const timeline = extractTimeline(spans, truncateGenAi);
+  const spanSummaries = spans
+    .map((span) => buildSpanSummary(span, truncateGenAi))
+    .sort((a, b) => {
+      const timestampDiff = a.timestamp - b.timestamp;
+      if (timestampDiff !== 0) {
+        return timestampDiff;
+      }
+      return a.spanId.localeCompare(b.spanId);
+    });
   const traceIds = [...new Set(spans.map((span) => span.trace))].sort();
   const projects = [...new Set(spans.map((span) => span.project))].sort();
   const startTimestamp =
@@ -671,7 +708,7 @@ export default defineTool({
   requiredScopes: ["event:read", "project:read"],
 
   description:
-    "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+    "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Lookups are limited to the last 30 days. Pass spanId to read a single span's GenAI attributes (such as inputMessages) in full without the 4,000-character truncation. To find conversations, use search_agent_conversations.",
 
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
@@ -690,12 +727,24 @@ export default defineTool({
       .string()
       .trim()
       .optional()
-      .describe("Start of the lookup window; requires end."),
+      .describe(
+        "Start of the lookup window (ISO 8601 timestamp within the last 30 days; requires end). Sentry limits agent conversation lookups to the last 30 days.",
+      ),
     end: z
       .string()
       .trim()
       .optional()
-      .describe("End of the lookup window; requires start."),
+      .describe(
+        "End of the lookup window (ISO 8601 timestamp within the last 30 days; requires start).",
+      ),
+    spanId: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        "Span ID from a prior call to return only that span with its full untruncated GenAI attributes (such as inputMessages, outputMessages, and toolDefinitions) instead of truncating at 4,000 characters.",
+      ),
     regionUrl: ParamRegionUrl.optional(),
   },
 
@@ -714,6 +763,24 @@ export default defineTool({
 
     if ((params.start && !params.end) || (!params.start && params.end)) {
       throw new UserInputError("`start` and `end` must be provided together.");
+    }
+
+    if (params.start && params.end) {
+      const startMs = Date.parse(params.start);
+      const endMs = Date.parse(params.end);
+      if (Number.isNaN(startMs) || Number.isNaN(endMs)) {
+        throw new UserInputError(
+          "`start` and `end` must be valid ISO 8601 timestamps within the last 30 days.",
+        );
+      }
+      if (endMs < startMs) {
+        throw new UserInputError("`end` must be on or after `start`.");
+      }
+      if (endMs - startMs > MAX_LOOKUP_WINDOW_MS) {
+        throw new UserInputError(
+          `Agent conversation lookups are limited to a maximum window of ${MAX_LOOKUP_WINDOW_DAYS} days (within the last ${MAX_LOOKUP_WINDOW_DAYS} days). Narrow \`start\` and \`end\` to 30 days or fewer.`,
+        );
+      }
     }
 
     const apiService = apiServiceFromContext(context, {
@@ -742,15 +809,32 @@ export default defineTool({
       undefined,
     );
 
+    let spans = conversation.spans;
+    const truncateGenAi = !params.spanId;
+    if (params.spanId) {
+      const matchedSpan = conversation.spans.find(
+        (span) => span.span_id === params.spanId,
+      );
+      if (!matchedSpan) {
+        throw new UserInputError(
+          conversation.spans.length === 0
+            ? `Span ${params.spanId} was not found because conversation ${params.conversationId} returned no spans in the lookup window.`
+            : `Span ${params.spanId} was not found in conversation ${params.conversationId} (${conversation.spans.length} span(s) returned).`,
+        );
+      }
+      spans = [matchedSpan];
+    }
+
     const artifact = buildConversationArtifact(
       apiService,
       params.organizationSlug,
       params.conversationId,
       conversation.title,
-      conversation.spans,
+      spans,
       params.start && params.end
         ? { start: params.start, end: params.end }
         : { statsPeriod: "30d" },
+      truncateGenAi,
     );
     return structuredResult(artifact);
   },

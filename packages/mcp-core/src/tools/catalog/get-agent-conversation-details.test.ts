@@ -870,4 +870,121 @@ describe("get_agent_conversation_details", () => {
       ]),
     );
   });
+
+  it("returns full untruncated GenAI payloads when spanId is provided", async () => {
+    const longInputMessages = JSON.stringify([
+      { role: "user", content: `earlier message ${"a".repeat(4500)}` },
+      { role: "user", content: "latest follow-up" },
+    ]);
+    const longToolArgs = JSON.stringify({ payload: "b".repeat(4500) });
+    mockConversationEndpoint("test-org", "conv-long", [
+      {
+        ...conversationSpans[0],
+        "gen_ai.conversation.id": "conv-long",
+        span_id: "long-ai-span",
+        "gen_ai.input.messages": longInputMessages,
+      },
+      {
+        ...conversationSpans[1],
+        "gen_ai.conversation.id": "conv-long",
+        span_id: "long-tool-span",
+        "gen_ai.tool.call.arguments": longToolArgs,
+      },
+    ]);
+
+    // Default call still truncates payloads at 4,000 characters and reports truncatedFields.
+    const defaultResult = await getAIConversationDetails.handler(
+      {
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      },
+      baseContext,
+    );
+    const defaultContent =
+      getStructuredContent<ConversationDetailsForTest>(defaultResult);
+    expect(defaultContent.spanSummaries[0]?.genAi?.["truncatedFields"]).toEqual(
+      ["inputMessages"],
+    );
+    const truncatedInput =
+      defaultContent.spanSummaries[0]?.genAi?.["inputMessages"];
+    expect(typeof truncatedInput).toBe("string");
+    expect((truncatedInput as string).length).toBeLessThan(
+      longInputMessages.length,
+    );
+
+    // Passing spanId returns only that span with full untruncated GenAI attributes.
+    const fullAiResult = await getAIConversationDetails.handler(
+      {
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+        spanId: "long-ai-span",
+      },
+      baseContext,
+    );
+    assertStructuredOnlyResult(fullAiResult);
+    const fullAiContent =
+      getStructuredContent<ConversationDetailsForTest>(fullAiResult);
+    expect(fullAiContent["spanCount"]).toBe(1);
+    expect(fullAiContent.spanSummaries).toHaveLength(1);
+    expect(fullAiContent.spanSummaries[0]?.spanId).toBe("long-ai-span");
+    expect(fullAiContent.spanSummaries[0]?.genAi?.["inputMessages"]).toBe(
+      longInputMessages,
+    );
+    expect(fullAiContent.spanSummaries[0]?.genAi).not.toHaveProperty(
+      "truncatedFields",
+    );
+
+    const fullToolResult = await getAIConversationDetails.handler(
+      {
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+        spanId: "long-tool-span",
+      },
+      baseContext,
+    );
+    const fullToolContent =
+      getStructuredContent<ConversationDetailsForTest>(fullToolResult);
+    expect(fullToolContent["spanCount"]).toBe(1);
+    expect(fullToolContent.spanSummaries[0]?.genAi?.["toolCallArguments"]).toBe(
+      longToolArgs,
+    );
+    expect(fullToolContent.timeline[0]).toMatchObject({
+      type: "tool_call",
+      spanId: "long-tool-span",
+      arguments: longToolArgs,
+    });
+  });
+
+  it("throws UserInputError when spanId does not exist in the conversation", async () => {
+    mockConversationEndpoint("test-org", "conv-123");
+
+    await expect(
+      getAIConversationDetails.handler(
+        {
+          organizationSlug: "test-org",
+          conversationId: "conv-123",
+          spanId: "missing-span-id",
+        },
+        baseContext,
+      ),
+    ).rejects.toThrow(
+      "Span missing-span-id was not found in conversation conv-123 (3 span(s) returned).",
+    );
+  });
+
+  it("rejects start/end lookup windows exceeding 30 days before calling Sentry", async () => {
+    await expect(
+      getAIConversationDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          conversationId: "conv-123",
+          start: "2026-08-20T00:00:00Z",
+          end: "2026-11-27T14:08:39Z",
+        },
+        baseContext,
+      ),
+    ).rejects.toThrow(
+      "Agent conversation lookups are limited to a maximum window of 30 days",
+    );
+  });
 });
