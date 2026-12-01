@@ -10,8 +10,6 @@ import {
   getAutofixArtifactSummaries,
   getSeerPaymentRequiredMessage,
   getSeerSetupRequiredMessage,
-  SEER_NO_QUOTA_MESSAGE,
-  SEER_START_OUT_OF_CREDITS_MESSAGE,
 } from "./seer";
 import type { AutofixRunState } from "../../api-client/index";
 
@@ -164,7 +162,7 @@ describe("seer-utils", () => {
           autoReloadUrl,
         ),
       ).toBe(
-        `${SEER_START_OUT_OF_CREDITS_MESSAGE}\n\n**Configure auto-reload**: ${autoReloadUrl}`,
+        `Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: ${autoReloadUrl}`,
       );
     });
 
@@ -174,7 +172,9 @@ describe("seer-utils", () => {
           { detail: "x", code: "constructor" },
           autoReloadUrl,
         ),
-      ).toBe(SEER_NO_QUOTA_MESSAGE);
+      ).toBe(
+        "Your organization does not have enough Seer quota to start an Autofix run.",
+      );
     });
   });
 
