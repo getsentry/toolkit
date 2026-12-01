@@ -36,7 +36,7 @@ import {
   detectFromEnvFiles,
   extractDsnFromEnvContent,
 } from "./env-file.js";
-import { isRegularFile } from "./fs-utils.js";
+import { isRegularFile } from "../fs-utils.js";
 import { createDetectedDsn, createDsnFingerprint, parseDsn } from "./parser.js";
 import { findProjectRoot, shouldSkipDownwardScan } from "./project-root.js";
 import type {

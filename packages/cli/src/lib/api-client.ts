@@ -50,6 +50,8 @@ export {
   listDashboardRevisionsPaginated,
   listDashboardsPaginated,
   queryAllWidgets,
+  type DashboardDroppedData,
+  queryDashboardDroppedData,
   restoreDashboardRevision,
   updateDashboard,
 } from "./api/dashboards.js";

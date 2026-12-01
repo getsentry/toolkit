@@ -19,15 +19,11 @@ import {
 } from "../utils/clack/index.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { clack } from "../utils/clack/prompts.js";
+import { findFilesWithName } from "../utils/files.js";
 import { fixLineEndings } from "../utils/line-endings.js";
 import { fetchSdkVersion } from "../utils/release-registry.js";
 import type { WizardOptions } from "../utils/types.js";
-import {
-  addProperties,
-  findFile,
-  patchMain,
-  patchPubspec,
-} from "./code-tools.js";
+import { addProperties, patchMain, patchPubspec } from "./code-tools.js";
 import { initSnippetColored, pubspecSnippetColored } from "./templates.js";
 
 /** Docs on how the Sentry Dart plugin reads its auth token. */
@@ -151,7 +147,7 @@ Set the ${chalk.cyan(
     )} file with the SDK init and a test error snippet.`,
   );
 
-  const mainFile = findFile(`${projectDir}/lib`, "main.dart");
+  const [mainFile] = findFilesWithName(`${projectDir}/lib`, "main.dart");
   const dsn = selectedProject.keys[0].dsn.public;
   const mainPatched = await traceStep("Patch main.dart", () =>
     patchMain(mainFile, dsn),

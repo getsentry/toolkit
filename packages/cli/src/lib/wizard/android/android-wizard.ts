@@ -5,7 +5,6 @@
  * Ported from sentry-wizard's `src/android`.
  */
 
-import { readdirSync } from "node:fs";
 import path from "node:path";
 import chalk from "chalk";
 import { Sentry, traceStep, withTelemetry } from "../telemetry.js";
@@ -13,8 +12,8 @@ import { abortIfSpotlightNotSupported } from "../utils/abort-if-sportlight-not-s
 import {
   type CliSetupConfig,
   abort,
-  abortIfCancelled,
   addSentryCliConfig,
+  askFlagQuestion,
   confirmContinueIfNoOrDirtyGitRepo,
   getOrAskForProjectData,
   printWelcome,
@@ -22,6 +21,7 @@ import {
 } from "../utils/clack/index.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { clack } from "../utils/clack/prompts.js";
+import { findFilesWithExtension } from "../utils/files.js";
 import { fixLineEndings } from "../utils/line-endings.js";
 import type { WizardOptions } from "../utils/types.js";
 import { findActivitySourceFile, patchMainActivity } from "./code-tools.js";
@@ -58,10 +58,10 @@ async function runAndroidWizardWithTelemetry(
   });
 
   const projectDir = process.cwd();
-  const buildGradleFiles = findFilesWithExtensions(projectDir, [
+  const buildGradleFiles = findFilesWithExtension(projectDir, [
     ".gradle",
-    "gradle.kts",
-  ]);
+    ".gradle.kts",
+  ]).map((file) => path.relative(projectDir, file));
 
   if (buildGradleFiles.length === 0) {
     clack.log.error(
@@ -83,12 +83,9 @@ async function runAndroidWizardWithTelemetry(
   const { selectedProject, selfHosted, sentryUrl, authToken } = projectData;
 
   // Ask if user wants to enable Sentry Logs
-  const enableLogs = await abortIfCancelled(
-    clack.confirm({
-      message:
-        "Do you want to enable Logs? (See https://docs.sentry.io/platforms/android/logs/)",
-    }),
-  );
+  const enableLogs = await askFlagQuestion("logs", {
+    enabledHint: "See https://docs.sentry.io/platforms/android/logs/",
+  });
   Sentry.setTag("enable-logs", enableLogs);
 
   if (enableLogs) {
@@ -212,23 +209,4 @@ ${issuesPageLink}`,
 Check out the SDK documentation for further configuration:
 https://docs.sentry.io/platforms/android/
   `);
-}
-
-//find files with the given extension
-function findFilesWithExtensions(
-  dir: string,
-  extensions: string[],
-  filesWithExtensions: string[] = [],
-): string[] {
-  const cwd = process.cwd();
-  const files = readdirSync(dir, { withFileTypes: true });
-  for (const file of files) {
-    if (file.isDirectory()) {
-      const childDir = path.join(dir, file.name);
-      findFilesWithExtensions(childDir, extensions, filesWithExtensions);
-    } else if (extensions.some((ext) => file.name.endsWith(ext))) {
-      filesWithExtensions.push(path.relative(cwd, path.join(dir, file.name)));
-    }
-  }
-  return filesWithExtensions;
 }

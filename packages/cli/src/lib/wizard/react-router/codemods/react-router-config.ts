@@ -1,6 +1,6 @@
 /**
- * Edits `react-router.config.(js|ts)`: turns on SSR and adds the
- * `sentryOnBuildEnd` hook that uploads source maps after a build.
+ * Edits `react-router.config.(js|ts)`: adds the `sentryOnBuildEnd` hook that
+ * uploads source maps after a build. Leaves the `ssr` setting as it is.
  */
 
 import type { namedTypes as t } from "ast-types";
@@ -49,10 +49,8 @@ function createIdentifierProperty(name: string): t.Property {
 
 export function addSentryBuildEndToReactRouterConfig(program: t.Program): {
   success: boolean;
-  ssrWasChanged: boolean;
 } {
   const b = recast.types.builders;
-  let ssrWasChanged = false;
 
   const defaultExport = program.body.find(
     (node): node is t.ExportDefaultDeclaration =>
@@ -60,59 +58,19 @@ export function addSentryBuildEndToReactRouterConfig(program: t.Program): {
   );
 
   if (!defaultExport) {
-    return { success: false, ssrWasChanged: false };
+    return { success: false };
   }
 
   const configObj = extractConfigObject(defaultExport.declaration);
 
   if (!configObj) {
-    return { success: false, ssrWasChanged: false };
+    return { success: false };
   }
 
   if (findConfigProperty(configObj, "buildEnd")) {
     throw new Error(
       "A buildEnd hook already exists in your React Router config.",
     );
-  }
-
-  const ssrProp = findConfigProperty(configObj, "ssr");
-
-  if (!ssrProp) {
-    const ssrProperty = b.objectProperty(
-      b.identifier("ssr"),
-      b.booleanLiteral(true),
-    );
-    ssrProperty.comments = [
-      b.commentLine(
-        " SSR is required for Sentry sourcemap uploads to work correctly",
-        true,
-        false,
-      ),
-    ];
-    configObj.properties.unshift(ssrProperty);
-    ssrWasChanged = true;
-  } else if (
-    ssrProp.type === "ObjectProperty" &&
-    (ssrProp.value.type === "BooleanLiteral" ||
-      ssrProp.value.type === "Literal")
-  ) {
-    const wasExplicitlyFalse = ssrProp.value.value === false;
-
-    if (wasExplicitlyFalse) {
-      ssrWasChanged = true;
-    }
-
-    ssrProp.value = b.booleanLiteral(true);
-
-    if (wasExplicitlyFalse) {
-      ssrProp.comments = [
-        b.commentLine(
-          " Changed to true - SSR is required for Sentry sourcemap uploads",
-          true,
-          false,
-        ),
-      ];
-    }
   }
 
   const paramNames = ["viteConfig", "reactRouterConfig", "buildManifest"];
@@ -135,7 +93,7 @@ export function addSentryBuildEndToReactRouterConfig(program: t.Program): {
     b.objectProperty(b.identifier("buildEnd"), buildEndFunction),
   );
 
-  return { success: true, ssrWasChanged };
+  return { success: true };
 }
 
 export function hasReactRouterSentryContent(program: t.Program): boolean {
@@ -175,7 +133,7 @@ export async function instrumentReactRouterConfig(
   vitePluginImportPath: string = getSentryReactRouterVitePluginImportPath(
     undefined,
   ),
-): Promise<{ ssrWasChanged: boolean }> {
+): Promise<void> {
   const configFilename = getReactRouterConfigFilename(isTS);
   const configPath = path.join(process.cwd(), configFilename);
 
@@ -201,7 +159,7 @@ export default {
 };
 `;
     await promises.writeFile(configPath, defaultConfig);
-    return { ssrWasChanged: false };
+    return;
   }
 
   const configContent = await promises.readFile(configPath, "utf-8");
@@ -211,7 +169,7 @@ export default {
 
   if (hasReactRouterSentryContent(mod.$ast as t.Program)) {
     clack.log.info(`${filename} already contains sentryOnBuildEnd.`);
-    return { ssrWasChanged: false };
+    return;
   }
 
   mod.imports.$add({
@@ -220,7 +178,7 @@ export default {
     local: "sentryOnBuildEnd",
   });
 
-  const { success, ssrWasChanged } = addSentryBuildEndToReactRouterConfig(
+  const { success } = addSentryBuildEndToReactRouterConfig(
     mod.$ast as t.Program,
   );
 
@@ -233,8 +191,6 @@ export default {
     generateCode(mod.$ast).code,
   );
   await promises.writeFile(configPath, code);
-
-  return { ssrWasChanged };
 }
 
 /**

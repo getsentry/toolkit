@@ -136,8 +136,12 @@ Sentry.init({
   // Enable Logs
   enableLogs: false,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration()],
 
@@ -366,8 +370,12 @@ Sentry.init({
   // Enable Logs
   enableLogs: false,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
 
@@ -428,8 +436,12 @@ Sentry.init({
   // Enable Logs
   enableLogs: true,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
 
@@ -523,6 +535,33 @@ export default App;`;
     it("does not add sdk import and sentry init in the empty file", () => {
       const input = "";
       expect(addSentryInitWithSdkImport(input, { dsn: "dsn" })).toBe(input);
+    });
+  });
+
+  describe("tracing", () => {
+    const app = `import React from 'react';\n`;
+
+    it("adds tracesSampleRate with a note to lower it in production", () => {
+      const output = addSentryInitWithSdkImport(app, {
+        dsn: "dsn",
+        enableTracing: true,
+      });
+
+      expect(output).toContain(`  sendDefaultPii: true,
+
+  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
+  tracesSampleRate: 1.0,
+
+  // Enable Logs`);
+    });
+
+    it("leaves tracesSampleRate out when tracing is off", () => {
+      const output = addSentryInitWithSdkImport(app, { dsn: "dsn" });
+
+      expect(output).not.toContain("tracesSampleRate");
+      expect(output).toContain(`  sendDefaultPii: true,
+
+  // Enable Logs`);
     });
   });
 

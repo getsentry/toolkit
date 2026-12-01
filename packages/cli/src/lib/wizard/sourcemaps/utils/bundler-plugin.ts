@@ -51,8 +51,12 @@ const SDKS_WITH_BUNDLER_PLUGINS: SdkWithBundlerPlugins[] = [
  * If an installed SDK ships the plugin, the SDK is updated to v11 and the
  * plugin is imported from the SDK. Otherwise, or if the user declines the
  * SDK update, `@sentry/bundler-plugins` is installed as a dev dependency.
+ * @param forceInstall is passed to the package manager for both installs.
  */
-export async function ensureBundlerPlugin(bundler: Bundler): Promise<string> {
+export async function ensureBundlerPlugin(
+  bundler: Bundler,
+  forceInstall?: boolean,
+): Promise<string> {
   const packageJson = await getPackageDotJson();
 
   const sdk = SDKS_WITH_BUNDLER_PLUGINS.find(
@@ -68,6 +72,7 @@ export async function ensureBundlerPlugin(bundler: Bundler): Promise<string> {
       packageName: `${sdk.name}@^11`,
       packageNameDisplayLabel: sdk.name,
       alreadyInstalled: true,
+      forceInstall,
     });
 
     // The user may have declined the update, so re-read package.json to
@@ -88,6 +93,7 @@ export async function ensureBundlerPlugin(bundler: Bundler): Promise<string> {
     packageNameDisplayLabel: BUNDLER_PLUGINS_PACKAGE,
     alreadyInstalled: hasPackageInstalled(BUNDLER_PLUGINS_PACKAGE, packageJson),
     devDependency: true,
+    forceInstall,
   });
 
   Sentry.setTag("bundler-plugin-source", "bundler-plugins");

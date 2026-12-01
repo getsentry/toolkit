@@ -5,6 +5,23 @@ export function isPlainObject(
 }
 
 /**
+ * `values[key]` when `key` is one of the record's own keys, else `undefined`.
+ *
+ * Use it to look up a key that comes from outside the code, such as a tag
+ * key, span op, or error body field, in a plain-object table. A plain
+ * `values[key]` also reads `Object.prototype`, so `constructor` or
+ * `toString` would return a function.
+ */
+export function lookupKnownKey<K extends string, V>(
+  values: Readonly<Record<K, V>>,
+  key: unknown,
+): V | undefined {
+  return typeof key === "string" && Object.hasOwn(values, key)
+    ? values[key as K]
+    : undefined;
+}
+
+/**
  * `T` with every property that may hold `undefined` made optional instead,
  * so the result fits types that model "unset" as an absent key
  * (`exactOptionalPropertyTypes`).

@@ -521,7 +521,7 @@ async function validateAndFetchUser(
   previousAccountId: string | undefined,
 ): Promise<boolean> {
   try {
-    const { checkTokenAccess } = await import("./api-client.js");
+    const { checkTokenAccess } = await import("./api/organizations.js");
     await checkTokenAccess();
     result.tokenValid = true;
   } catch (error) {
@@ -547,7 +547,7 @@ async function validateAndFetchUser(
 
   // Fetch and cache user info (best-effort)
   try {
-    const { getCurrentUser } = await import("./api-client.js");
+    const { getCurrentUser } = await import("./api/users.js");
     const user = await getCurrentUser();
     try {
       setUserInfo({

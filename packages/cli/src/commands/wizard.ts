@@ -32,6 +32,13 @@ import {
   runWizard,
   type WizardIntegration,
 } from "../lib/wizard/run.js";
+import {
+  answerFlagBrief,
+  setWizardAnswers,
+  WIZARD_ANSWER_FLAG_NAMES,
+  type WizardAnswerFlag,
+  type WizardAnswers,
+} from "../lib/wizard/utils/answers.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
 const USAGE = "[<org>/<project>] [<integration>]";
@@ -41,7 +48,38 @@ type WizardFlags = {
   readonly force: boolean;
   readonly "app-target"?: string;
   readonly "hosted-test-target"?: string;
-};
+} & Readonly<WizardAnswers>;
+
+/**
+ * One optional boolean flag per `WIZARD_ANSWER_FLAGS` entry. Unset asks
+ * the question; `--<flag>` answers yes and `--no-<flag>` answers no.
+ */
+const answerFlags = Object.fromEntries(
+  WIZARD_ANSWER_FLAG_NAMES.map((name) => [
+    name,
+    {
+      kind: "boolean",
+      brief: answerFlagBrief(name),
+      optional: true,
+    } as const,
+  ]),
+) as Record<
+  WizardAnswerFlag,
+  {
+    readonly kind: "boolean";
+    readonly brief: string;
+    readonly optional: true;
+  }
+>;
+
+/** The questions `flags` answer, leaving out the flags that are unset. */
+function answersFromFlags(flags: WizardFlags): WizardAnswers {
+  return Object.fromEntries(
+    WIZARD_ANSWER_FLAG_NAMES.flatMap((name) =>
+      flags[name] === undefined ? [] : [[name, flags[name]]],
+    ),
+  );
+}
 
 /** Parsed `sentry wizard` arguments. */
 export type WizardInput = {
@@ -224,12 +262,14 @@ export const wizardCommand = buildCommand({
         brief:
           "Hosted XCTest target that renders the snapshots, instead of picking one (appleSnapshots only)",
       },
+      ...answerFlags,
     },
     aliases: { f: "force" },
   },
   // oxlint-disable-next-line require-yield -- The wizard prints its own interactive output; the command yields none.
   async *func(this: SentryContext, flags: WizardFlags, args: WizardArguments) {
     const { target, integration } = await args.resolved;
+    setWizardAnswers(answersFromFlags(flags));
     try {
       await runWizard({
         integration,
