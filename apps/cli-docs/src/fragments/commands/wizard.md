@@ -17,6 +17,11 @@ takes an optional `<org>/<project>` first, then an optional integration:
   like an integration, write `my-org/nextjs`.
 - `-f`/`--force` changes a project with uncommitted changes without asking,
   and installs the SDK even when the package manager's checks fail.
+- `--tracing`, `--replay`, `--logs`, `--profiling`, and `--example` answer
+  yes to that question instead of asking it, in every wizard that asks it, and
+  their `--no-` forms, such as `--no-replay`, answer no. `--example` covers
+  both the example page and the example component. The wizard still asks the
+  questions no flag answers.
 - For `appleSnapshots`, `--app-target` and `--hosted-test-target` name the
   Xcode app target and hosted XCTest target to use instead of picking them.
   Without a terminal, the wizard uses the only target or stops with the list,

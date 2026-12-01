@@ -1,12 +1,16 @@
 import {
   abort,
   askForToolConfigPath,
+  askShouldCreateExampleComponent,
+  askShouldCreateExamplePage,
   confirmContinueIfNoOrDirtyGitRepo,
   createNewConfigFile,
+  featureSelectionPrompt,
   getPackageManager,
   installPackage,
   printSdkV11MigrationGuideIfOutdated,
 } from "../../../../../src/lib/wizard/utils/clack/index.js";
+import { setWizardAnswers } from "../../../../../src/lib/wizard/utils/answers.js";
 import { WizardExitError } from "../../../../../src/lib/errors.js";
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -716,4 +720,56 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
       expect(exitSpy).not.toHaveBeenCalled();
     });
   });
+});
+
+describe("questions a flag answers", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    setWizardAnswers({});
+  });
+
+  const features = [
+    { id: "performance", flag: "tracing", prompt: "Tracing?" },
+    { id: "replay", flag: "replay", prompt: "Session Replay?" },
+  ] as const;
+
+  it("featureSelectionPrompt asks only the features whose flag is unset", async () => {
+    setWizardAnswers({ replay: false });
+    mockUserResponse(clackMock.select, true);
+
+    const selected = await featureSelectionPrompt(features);
+
+    expect(selected).toEqual({ performance: true, replay: false });
+    expect(clackMock.select).toHaveBeenCalledTimes(1);
+    expect(clackMock.select).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "Tracing?" }),
+    );
+    expect(clackMock.log.info).toHaveBeenCalledWith(
+      "Session Replay: no (--no-replay)",
+    );
+  });
+
+  it("featureSelectionPrompt asks every feature without flags", async () => {
+    mockUserResponse(clackMock.select, false);
+    mockUserResponse(clackMock.select, true);
+
+    const selected = await featureSelectionPrompt(features);
+
+    expect(selected).toEqual({ performance: false, replay: true });
+    expect(clackMock.select).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])(
+    "--example answers both example questions (%s)",
+    async (answer) => {
+      setWizardAnswers({ example: answer });
+
+      expect(await askShouldCreateExamplePage()).toBe(answer);
+      expect(await askShouldCreateExampleComponent()).toBe(answer);
+      expect(clackMock.select).not.toHaveBeenCalled();
+    },
+  );
 });

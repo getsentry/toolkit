@@ -163,6 +163,7 @@ The wizard will continue, but you may need to upgrade React Router before moving
   const featureSelection = await featureSelectionPrompt([
     {
       id: "performance",
+      flag: "tracing",
       prompt: `Do you want to enable ${chalk.bold(
         "Tracing",
       )} to track the performance of your application?`,
@@ -170,6 +171,7 @@ The wizard will continue, but you may need to upgrade React Router before moving
     },
     {
       id: "replay",
+      flag: "replay",
       prompt: `Do you want to enable ${chalk.bold(
         "Session Replay",
       )} to get a video-like reproduction of errors during a user session?`,
@@ -177,6 +179,7 @@ The wizard will continue, but you may need to upgrade React Router before moving
     },
     {
       id: "profiling",
+      flag: "profiling",
       prompt: `Do you want to enable ${chalk.bold(
         "Profiling",
       )} to track application performance in detail?`,
@@ -190,6 +193,7 @@ The wizard will continue, but you may need to upgrade React Router before moving
     const instrumentationAPISelection = await featureSelectionPrompt([
       {
         id: "instrumentationAPI",
+        flag: "instrumentation-api",
         prompt: `Do you want to use the ${chalk.bold(
           "Instrumentation API",
         )} for automatic tracing of loaders, actions, and middleware?`,

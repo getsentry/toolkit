@@ -98,6 +98,7 @@ async function runAppleWizardWithTelementry(
   const selectedFeatures = await featureSelectionPrompt([
     {
       id: "logs",
+      flag: "logs",
       prompt: `Do you want to enable ${chalk.bold(
         "Logs",
       )} to send your application logs to Sentry?`,

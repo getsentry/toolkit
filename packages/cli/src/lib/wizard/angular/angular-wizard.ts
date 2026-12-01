@@ -209,6 +209,7 @@ Apologies for the inconvenience!`,
   const selectedFeatures = await featureSelectionPrompt([
     {
       id: "performance",
+      flag: "tracing",
       prompt: `Do you want to enable ${chalk.bold(
         "Tracing",
       )} to track the performance of your application?`,
@@ -216,6 +217,7 @@ Apologies for the inconvenience!`,
     },
     {
       id: "replay",
+      flag: "replay",
       prompt: `Do you want to enable ${chalk.bold(
         "Session Replay",
       )} to get a video-like reproduction of errors during a user session?`,

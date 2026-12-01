@@ -47,8 +47,14 @@ a terminal, with as little setup as the current project allows.
   dashboard, or organization named `help` is still found. Only when the
   normal command cannot succeed, or finds nothing named `help`, does the CLI
   show that command's help, with a tip to use `--help`.
+- A `sentry wizard` question that turns something on has a flag named after
+  it, the same in every wizard: `--replay` answers yes, `--no-replay` answers
+  no, and an unset flag leaves the question to the prompt.
 
 ## Gaps
+
+- Most `sentry wizard` questions have no flag yet, such as the package
+  manager, the Next.js tunnel route, CI setup, and MCP setup.
 
 - `sentry dashboard view --refresh` keeps redrawing through a flag instead of
   its own command.

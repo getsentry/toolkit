@@ -19,6 +19,7 @@ import {
   printWelcome,
   propertiesCliSetupConfig,
 } from "../utils/clack/index.js";
+import { answerOrAsk } from "../utils/answers.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { clack } from "../utils/clack/prompts.js";
 import { findFilesWithExtension } from "../utils/files.js";
@@ -83,11 +84,13 @@ async function runAndroidWizardWithTelemetry(
   const { selectedProject, selfHosted, sentryUrl, authToken } = projectData;
 
   // Ask if user wants to enable Sentry Logs
-  const enableLogs = await abortIfCancelled(
-    clack.confirm({
-      message:
-        "Do you want to enable Logs? (See https://docs.sentry.io/platforms/android/logs/)",
-    }),
+  const enableLogs = await answerOrAsk("logs", () =>
+    abortIfCancelled(
+      clack.confirm({
+        message:
+          "Do you want to enable Logs? (See https://docs.sentry.io/platforms/android/logs/)",
+      }),
+    ),
   );
   Sentry.setTag("enable-logs", enableLogs);
 

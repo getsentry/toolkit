@@ -42,6 +42,7 @@ import {
 } from "../package-manager.js";
 import { fulfillsVersionRange } from "../semver.js";
 import type { Feature } from "../types.js";
+import { answerOrAsk } from "../answers.js";
 import { clack } from "./prompts.js";
 
 export { getOrAskForProjectData } from "../project-data.js";
@@ -1522,19 +1523,21 @@ export async function askShouldCreateExamplePage(
   const route = chalk.cyan(customRoute ?? "/sentry-example-page");
 
   const createExamplePage = await traceStep("ask-create-example-page", () =>
-    abortIfCancelled(
-      clack.select({
-        message: `Do you want to create an example page ("${route}") to test your Sentry setup?`,
-        initialValue: true,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            hint: "Recommended - Check your git status before committing!",
-          },
-          { value: false, label: "No" },
-        ],
-      }),
+    answerOrAsk("example", () =>
+      abortIfCancelled(
+        clack.select({
+          message: `Do you want to create an example page ("${route}") to test your Sentry setup?`,
+          initialValue: true,
+          options: [
+            {
+              value: true,
+              label: "Yes",
+              hint: "Recommended - Check your git status before committing!",
+            },
+            { value: false, label: "No" },
+          ],
+        }),
+      ),
     ),
   );
 
@@ -1544,18 +1547,20 @@ export async function askShouldCreateExamplePage(
 
 export async function askShouldCreateExampleComponent(): Promise<boolean> {
   return await traceStep("ask-create-example-component", () =>
-    abortIfCancelled(
-      clack.select({
-        message: `Do you want to create an example component to test your Sentry setup?`,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            hint: "Recommended - Check your git status before committing!",
-          },
-          { value: false, label: "No" },
-        ],
-      }),
+    answerOrAsk("example", () =>
+      abortIfCancelled(
+        clack.select({
+          message: `Do you want to create an example component to test your Sentry setup?`,
+          options: [
+            {
+              value: true,
+              label: "Yes",
+              hint: "Recommended - Check your git status before committing!",
+            },
+            { value: false, label: "No" },
+          ],
+        }),
+      ),
     ),
   );
 }
@@ -1567,23 +1572,25 @@ export async function featureSelectionPrompt<F extends ReadonlyArray<Feature>>(
     const selectedFeatures: Record<string, boolean> = {};
 
     for (const feature of features) {
-      const selected = await abortIfCancelled(
-        clack.select({
-          message: feature.prompt,
-          initialValue: true,
-          options: [
-            {
-              value: true,
-              label: "Yes",
-              ...(feature.enabledHint ? { hint: feature.enabledHint } : {}),
-            },
-            {
-              value: false,
-              label: "No",
-              ...(feature.disabledHint ? { hint: feature.disabledHint } : {}),
-            },
-          ],
-        }),
+      const selected = await answerOrAsk(feature.flag, () =>
+        abortIfCancelled(
+          clack.select({
+            message: feature.prompt,
+            initialValue: true,
+            options: [
+              {
+                value: true,
+                label: "Yes",
+                ...(feature.enabledHint ? { hint: feature.enabledHint } : {}),
+              },
+              {
+                value: false,
+                label: "No",
+                ...(feature.disabledHint ? { hint: feature.disabledHint } : {}),
+              },
+            ],
+          }),
+        ),
       );
 
       selectedFeatures[feature.id] = selected;
