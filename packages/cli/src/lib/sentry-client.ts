@@ -25,7 +25,10 @@ import { sentryRetry } from "@sentry/toolkit-core/sentry-retry";
 import { sentry } from "./app-identity.js";
 import { formatAuthHeader } from "./auth-header.js";
 import { seedCompletions } from "./api/completion-seed.js";
-import { maybeWarnEnvTokenIgnored } from "./auth-hint.js";
+import {
+  maybeWarnClaimlessCiToken,
+  maybeWarnEnvTokenIgnored,
+} from "./auth-hint.js";
 import {
   DEFAULT_SENTRY_URL,
   getConfiguredSentryUrl,
@@ -391,6 +394,7 @@ function createCliTransport({
             "Authentication state was not available after refresh",
           );
         }
+        maybeWarnClaimlessCiToken(current);
         return current;
       },
       prepare: prepareCredential,
