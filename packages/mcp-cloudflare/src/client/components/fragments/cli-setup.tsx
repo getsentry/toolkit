@@ -4,11 +4,12 @@ import CodeSnippet from "../ui/code-snippet";
 import { Prose } from "../ui/prose";
 import InstallTabs, { Tab } from "./install-tabs";
 import { AmpInstructions } from "./instructions/amp";
+import { AntigravityInstructions } from "./instructions/antigravity";
 import { ClaudeCodeInstructions } from "./instructions/claude-code";
 import { CodexCLIInstructions } from "./instructions/codex-cli";
-import { CursorInstructions } from "./instructions/cursor";
 import { FxInstructions } from "./instructions/fx";
 import { GeminiInstructions } from "./instructions/gemini";
+import { GrokBuildInstructions } from "./instructions/grok-build";
 import { OpenCodeInstructions } from "./instructions/opencode";
 import { PiInstructions } from "./instructions/pi";
 import { VSCodeInstructions } from "./instructions/vscode";
@@ -127,12 +128,16 @@ export function CliSetupTabs({ selectedIde, onIdeChange }: CliSetupTabsProps) {
         <CodexCLIInstructions transport="cli" />
       </Tab>
 
-      <Tab id="cursor" title="Cursor">
-        <CursorInstructions transport="cli" />
+      <Tab id="grok-build" title="Grok Build">
+        <GrokBuildInstructions transport="cli" />
       </Tab>
 
       <Tab id="amp" title="Amp">
         <AmpInstructions transport="cli" />
+      </Tab>
+
+      <Tab id="antigravity" title="Antigravity">
+        <AntigravityInstructions transport="cli" />
       </Tab>
 
       <Tab id="fx" title="fx">

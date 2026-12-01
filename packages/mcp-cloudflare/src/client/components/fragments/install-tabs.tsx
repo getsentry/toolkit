@@ -6,7 +6,6 @@ import { cn } from "@/client/lib/utils";
 import { AmpIcon } from "../ui/icons/amp";
 import { ClaudeIcon } from "../ui/icons/claude";
 import { CodexIcon } from "../ui/icons/codex";
-import { CursorIcon } from "../ui/icons/cursor";
 import { FxIcon } from "../ui/icons/fx";
 import { GeminiIcon } from "../ui/icons/gemini";
 import { OpenCodeIcon } from "../ui/icons/opencode";
@@ -306,7 +305,6 @@ const iconsByID: Record<string, React.ReactNode> = {
   amp: <AmpIcon />,
   "claude-code": <ClaudeIcon />,
   "codex-cli": <CodexIcon />,
-  cursor: <CursorIcon />,
   fx: <FxIcon />,
   gemini: <GeminiIcon />,
   opencode: <OpenCodeIcon />,
