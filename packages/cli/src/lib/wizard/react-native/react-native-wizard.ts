@@ -143,6 +143,10 @@ export async function runReactNativeWizardWithTelemetry(
     telemetryEnabled,
   });
 
+  if (options.spotlight) {
+    return await abortIfSpotlightNotSupported("React Native");
+  }
+
   await confirmContinueIfNoOrDirtyGitRepo({
     ignoreGitChanges: options.ignoreGitChanges,
     cwd: undefined,
