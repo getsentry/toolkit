@@ -53,6 +53,8 @@ jobs:
             os: ubuntu-latest
           - target: linux-x64-musl
             os: ubuntu-latest
+            # See WHEEL_TARGETS in packages/cli/script/lib/python-wheel.ts.
+            skip-wheel: true
           - target: windows-arm64
             os: ubuntu-latest
           - target: windows-x64
@@ -149,6 +151,27 @@ jobs:
         with:
           name: sentry-${{ matrix.target }}-gz
           path: packages/cli/dist-bin/*.gz
+      # PyPI `sentry-cli` (the v3 package name) ships one wheel per binary but musl.
+      - name: Build PyPI wheel
+        if: ${{ !matrix.skip-wheel }}
+        working-directory: packages/cli
+        env:
+          TARGET: ${{ matrix.target }}
+        run: pnpm run ts script/build-wheel.ts "$TARGET"
+      - name: Smoke test PyPI wheel
+        if: matrix.target == 'linux-x64'
+        env:
+          SENTRY_AUTH_TOKEN: ""
+          SENTRY_TOKEN: ""
+          SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
+        run: pipx run --spec packages/cli/dist-wheel/sentry_cli-*.whl sentry --help
+      - name: Upload PyPI wheel artifact
+        if: ${{ !matrix.skip-wheel }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pypi-wheel-${{ matrix.target }}
+          path: packages/cli/dist-wheel/*.whl
+          if-no-files-found: error
 
   # The build job smoke-tests only binaries its runner can run. This job runs
   # the cross-compiled musl and Windows arm64 binaries on their own platform.
@@ -317,6 +340,17 @@ jobs:
         with:
           name: npm-package
           path: packages/cli/*.tgz
+      # The same package under the v3 name, @sentry/cli. Packed after the
+      # upload above so npm-package holds only the sentry tarball.
+      - name: Pack @sentry/cli
+        working-directory: packages/cli
+        run: pnpm run ts script/pack-npm-alias.ts
+      - name: Upload @sentry/cli npm artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-package-sentry-cli
+          path: packages/cli/sentry-cli-*.tgz
+          if-no-files-found: error
       # Every CLI release also publishes @sentry/mcp-server at the same version.
       - name: Bundle mcp-server
         run: pnpm --filter @sentry/mcp-server run bundle
