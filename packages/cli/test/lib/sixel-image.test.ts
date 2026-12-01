@@ -173,6 +173,48 @@ describe("readImageDimensions", () => {
       readImageDimensions(new Uint8Array([0x89, 0x50]), "png"),
     ).toBeUndefined();
   });
+
+  test("returns undefined for non-PNG bytes labeled as PNG", () => {
+    const notPng = new Uint8Array(32).fill(0x41);
+    expect(readImageDimensions(notPng, "png")).toBeUndefined();
+  });
+
+  test("returns undefined for non-JPEG bytes or SOF patterns after Start of Scan", () => {
+    const missingSoi = new Uint8Array([
+      0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0x05, 0x00, 0x03, 0x03,
+      0x01, 0x22, 0x00,
+    ]);
+    expect(readImageDimensions(missingSoi, "jpeg")).toBeUndefined();
+
+    const afterSos = new Uint8Array([
+      0xff,
+      0xd8, // SOI
+      0xff,
+      0xda, // SOS
+      0x00,
+      0x08,
+      0x01,
+      0x01,
+      0x00,
+      0x00,
+      0x3f,
+      0x00,
+      0xff,
+      0xc0,
+      0x00,
+      0x11,
+      0x08,
+      0x00,
+      0x05,
+      0x00,
+      0x03,
+      0x03,
+      0x01,
+      0x22,
+      0x00,
+    ]);
+    expect(readImageDimensions(afterSos, "jpeg")).toBeUndefined();
+  });
 });
 
 describe("downscale", () => {
@@ -195,9 +237,34 @@ describe("downscale", () => {
     expect(out.height).toBe(400);
     expect(out.width).toBe(4);
   });
+
+  test("returns an empty image for non-positive or NaN caps", () => {
+    const img = solidImage(10, 5, [1, 2, 3, 255]);
+    for (const [maxW, maxH] of [
+      [0, 10],
+      [-5, 10],
+      [Number.NaN, 10],
+      [10, 0],
+      [10, Number.NaN],
+    ] as const) {
+      const out = downscale(img, maxW, maxH);
+      expect(out.width).toBe(0);
+      expect(out.height).toBe(0);
+      expect(out.data.length).toBe(0);
+    }
+    expect(encodeImageToSixel(img, 0)).toBeUndefined();
+    expect(encodeImageToSixel(img, Number.NaN)).toBeUndefined();
+  });
 });
 
 describe("buildPalette", () => {
+  test("returns empty palette for non-positive or NaN size", () => {
+    const img = solidImage(4, 4, [128, 64, 32, 255]);
+    expect(buildPalette(img, 0)).toEqual([]);
+    expect(buildPalette(img, -4)).toEqual([]);
+    expect(buildPalette(img, Number.NaN)).toEqual([]);
+  });
+
   test("skips fully transparent pixels", () => {
     const img = solidImage(4, 4, [255, 0, 0, 0]);
     expect(buildPalette(img, 16)).toEqual([]);

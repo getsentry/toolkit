@@ -102,6 +102,9 @@ function isSofJpegMarker(marker: number): boolean {
 function readJpegDimensions(
   body: Uint8Array,
 ): { width: number; height: number } | undefined {
+  if (body.length < 2 || body[0] !== 0xff || body[1] !== 0xd8) {
+    return;
+  }
   // Must read up to offset+8 (the 2-byte width) for a SOF, so require
   // offset+8 to be in bounds (offset+9 <= body.length).
   let offset = 2; // skip the leading SOI (FF D8)
@@ -116,6 +119,14 @@ function readJpegDimensions(
     if (marker === 0xff) {
       offset += 1; // fill byte; re-examine from the next 0xFF
       continue;
+    }
+    if (marker === 0x00) {
+      offset += 2; // byte-stuffed 0xFF literal, not a marker
+      continue;
+    }
+    if (marker === 0xd9 || marker === 0xda) {
+      // EOI or Start of Scan: no frame header can appear after scan data begins.
+      return;
     }
     if (isStandaloneJpegMarker(marker)) {
       offset += 2;
@@ -156,7 +167,21 @@ export function readImageDimensions(
   format: SupportedImageFormat,
 ): { width: number; height: number } | undefined {
   if (format === "png") {
-    if (body.length < 24) {
+    if (
+      body.length < 24 ||
+      body[0] !== 0x89 ||
+      body[1] !== 0x50 ||
+      body[2] !== 0x4e ||
+      body[3] !== 0x47 ||
+      body[4] !== 0x0d ||
+      body[5] !== 0x0a ||
+      body[6] !== 0x1a ||
+      body[7] !== 0x0a ||
+      body[12] !== 0x49 ||
+      body[13] !== 0x48 ||
+      body[14] !== 0x44 ||
+      body[15] !== 0x52
+    ) {
       return;
     }
     const view = new DataView(body.buffer, body.byteOffset, body.byteLength);
@@ -273,6 +298,18 @@ export function downscale(
   maxWidth: number,
   maxHeight: number,
 ): DecodedImage {
+  if (
+    !Number.isFinite(img.width) ||
+    !Number.isFinite(img.height) ||
+    img.width <= 0 ||
+    img.height <= 0 ||
+    Number.isNaN(maxWidth) ||
+    maxWidth <= 0 ||
+    Number.isNaN(maxHeight) ||
+    maxHeight <= 0
+  ) {
+    return { width: 0, height: 0, data: new Uint8Array(0) };
+  }
   if (img.width <= maxWidth && img.height <= maxHeight) {
     return img;
   }
@@ -416,6 +453,9 @@ export function buildPalette(
   img: DecodedImage,
   size: number,
 ): [number, number, number][] {
+  if (Number.isNaN(size) || size <= 0) {
+    return [];
+  }
   const colors = collectOpaqueColors(img);
   if (colors.length === 0) {
     return [];
