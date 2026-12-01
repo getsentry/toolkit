@@ -4,11 +4,11 @@ import CodeSnippet from "../ui/code-snippet";
 import { Prose } from "../ui/prose";
 import InstallTabs, { Tab } from "./install-tabs";
 import { AmpInstructions } from "./instructions/amp";
+import { AntigravityInstructions } from "./instructions/antigravity";
 import { ClaudeCodeInstructions } from "./instructions/claude-code";
 import { CodexCLIInstructions } from "./instructions/codex-cli";
-import { CursorInstructions } from "./instructions/cursor";
 import { FxInstructions } from "./instructions/fx";
-import { GeminiInstructions } from "./instructions/gemini";
+import { GrokBuildInstructions } from "./instructions/grok-build";
 import { OpenCodeInstructions } from "./instructions/opencode";
 import { PiInstructions } from "./instructions/pi";
 import { VSCodeInstructions } from "./instructions/vscode";
@@ -118,7 +118,7 @@ interface CliSetupTabsProps {
 export function CliSetupTabs({ selectedIde, onIdeChange }: CliSetupTabsProps) {
   return (
     <InstallTabs selectedTab={selectedIde} onTabChange={onIdeChange}>
-      {/* Keep the primary IDEs first, then alphabetize within each group. */}
+      {/* Most used clients first; the long tail alphabetized. */}
       <Tab id="claude-code" title="Claude Code">
         <ClaudeCodeInstructions transport="cli" />
       </Tab>
@@ -127,8 +127,28 @@ export function CliSetupTabs({ selectedIde, onIdeChange }: CliSetupTabsProps) {
         <CodexCLIInstructions transport="cli" />
       </Tab>
 
-      <Tab id="cursor" title="Cursor">
-        <CursorInstructions transport="cli" />
+      <Tab id="grok-build" title="Grok Build">
+        <GrokBuildInstructions transport="cli" />
+      </Tab>
+
+      <Tab id="opencode" title="OpenCode">
+        <OpenCodeInstructions transport="cli" />
+      </Tab>
+
+      <Tab id="antigravity" title="Antigravity">
+        <AntigravityInstructions transport="cli" />
+      </Tab>
+
+      <Tab id="zed" title="Zed">
+        <ZedInstructions transport="cli" />
+      </Tab>
+
+      <Tab id="vscode" title="VSCode">
+        <VSCodeInstructions transport="cli" />
+      </Tab>
+
+      <Tab id="pi" title="Pi">
+        <PiInstructions transport="cli" />
       </Tab>
 
       <Tab id="amp" title="Amp">
@@ -139,28 +159,8 @@ export function CliSetupTabs({ selectedIde, onIdeChange }: CliSetupTabsProps) {
         <FxInstructions transport="cli" />
       </Tab>
 
-      <Tab id="gemini" title="Gemini CLI">
-        <GeminiInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="opencode" title="OpenCode">
-        <OpenCodeInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="pi" title="Pi">
-        <PiInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="vscode" title="VSCode">
-        <VSCodeInstructions transport="cli" />
-      </Tab>
-
       <Tab id="warp" title="Warp">
         <WarpInstructions transport="cli" />
-      </Tab>
-
-      <Tab id="zed" title="Zed">
-        <ZedInstructions transport="cli" />
       </Tab>
     </InstallTabs>
   );
