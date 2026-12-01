@@ -6,7 +6,7 @@ const MCP_CLIENT_NAMES = new Map([
   ["claude-code", "Claude"],
   ["codex", "Codex"],
   ["copilot", "GitHub Copilot"],
-  ["cursor", "Cursor"],
+  ["cursor", "Grok Build"],
   ["opencode", "OpenCode"],
 ]);
 
