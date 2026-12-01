@@ -62,4 +62,27 @@ describe("anyTrue concurrency", () => {
     // Should resolve well under 500ms since we found true immediately
     expect(elapsed).toBeLessThan(100);
   });
+
+  test("treats synchronous throws in predicates as false and keeps checking remaining items", async () => {
+    const visited: number[] = [];
+
+    const result = await anyTrue([1, 2, 3], (n) => {
+      visited.push(n);
+      if (n === 1) {
+        throw new Error("synchronous failure");
+      }
+      return Promise.resolve(n === 3);
+    });
+
+    expect(result).toBe(true);
+    expect(visited).toEqual([1, 2, 3]);
+  });
+
+  test("resolves to false when every predicate throws synchronously", async () => {
+    const result = await anyTrue([1, 2], () => {
+      throw new Error("synchronous failure");
+    });
+
+    expect(result).toBe(false);
+  });
 });

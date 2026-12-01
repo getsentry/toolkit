@@ -56,9 +56,9 @@ export function anyTrue<T>(
     };
 
     for (const item of items) {
-      predicate(item)
-        .then(onComplete)
-        .catch(() => onComplete(false));
+      Promise.resolve()
+        .then(() => predicate(item))
+        .then(onComplete, () => onComplete(false));
     }
   });
 }
