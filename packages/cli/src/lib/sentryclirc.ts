@@ -24,7 +24,11 @@ import { normalizeUrl } from "./constants.js";
 import { hasStoredAccountForHost } from "./db/auth.js";
 import { CONFIG_DIR_ENV_VAR, getConfigDir } from "./db/index.js";
 import { getEnv, invocationState } from "./env.js";
-import { scopeRcTokenToClaim } from "./env-token-host.js";
+import {
+  captureEnvTokenHost,
+  getBootConfiguredSentryUrl,
+  scopeRcTokenToClaim,
+} from "./env-token-host.js";
 import { HostScopeError } from "./errors.js";
 import { parseIni } from "./ini.js";
 import { logger } from "./logger.js";
@@ -359,6 +363,14 @@ const rcInjectedTokenSource = invocationState<{ path: string | undefined }>(
   () => ({ path: undefined }),
 );
 
+/**
+ * Whether {@link applySentryCliRcEnvShim} actually applied a `.sentryclirc`
+ * `[defaults] url` to `SENTRY_URL` in this invocation.
+ */
+const rcInjectedUrl = invocationState<{ applied: boolean }>(() => ({
+  applied: false,
+}));
+
 /** Read the pinned rc-injected token source. See {@link rcInjectedTokenSource}. */
 export function getRcInjectedTokenSource(): string | undefined {
   return rcInjectedTokenSource().path;
@@ -379,6 +391,9 @@ export function getRcInjectedTokenSource(): string | undefined {
  * Call this once, early in the CLI boot process (before any auth or API calls).
  */
 export async function applySentryCliRcEnvShim(cwd: string): Promise<void> {
+  // Snapshot pre-shim env host before writing SENTRY_URL/SENTRY_AUTH_TOKEN
+  // (idempotent when preloadProjectContext already captured it at boot).
+  captureEnvTokenHost();
   const config = await loadSentryCliRc(cwd);
   const env = getEnv();
 
@@ -405,6 +420,7 @@ export async function applySentryCliRcEnvShim(cwd: string): Promise<void> {
       `Setting SENTRY_URL from ${CONFIG_FILENAME} (${config.sources.url})`,
     );
     env["SENTRY_URL"] = normalizedRcUrl;
+    rcInjectedUrl().applied = true;
   }
 }
 
@@ -414,8 +430,10 @@ export async function applySentryCliRcEnvShim(cwd: string): Promise<void> {
  * command — commands that establish or tear down trust (`auth login`,
  * `auth logout`) opt out via `skipRcUrlCheck: true`.
  *
- * No-op when: no rc URL was loaded, the rc URL is SaaS, the rc URL
- * matches the active token's host, or a usable stored account is on it.
+ * No-op when: no rc URL was loaded, the rc URL is SaaS, an explicit boot
+ * `SENTRY_URL`/`SENTRY_HOST` (or SDK `url` option) overrides it and the
+ * `.sentryclirc` file did not supply the active token, the rc URL matches
+ * the active token's host, or a usable stored account is on it.
  *
  * @throws {HostScopeError} On non-SaaS URL that doesn't match the token
  */
@@ -424,6 +442,18 @@ export async function assertRcUrlTrusted(cwd: string): Promise<void> {
   const normalizedRcUrl = config.url ? normalizeUrl(config.url) : undefined;
   // No rc URL or SaaS rc URL → always trusted (no credential leak risk).
   if (!normalizedRcUrl || isSaaSTrustOrigin(normalizedRcUrl)) {
+    return;
+  }
+  // Explicit boot SENTRY_URL/SENTRY_HOST (including createSentrySDK({ url }))
+  // overrides `.sentryclirc` [defaults] url — applySentryCliRcEnvShim never
+  // applies it, so no requests go to that host. Keep the check when the rc
+  // file supplied the active token so an rc token is never sent to a server
+  // named only by the environment.
+  if (
+    !rcInjectedUrl().applied &&
+    !getRcInjectedTokenSource() &&
+    getBootConfiguredSentryUrl()
+  ) {
     return;
   }
   // Non-SaaS rc URL: must match active token's host, or a usable stored
@@ -466,4 +496,5 @@ export function clearSentryCliRcCache(): void {
   // Reset global paths — tests change SENTRY_CONFIG_DIR between runs
   globalPaths = null;
   rcInjectedTokenSource().path = undefined;
+  rcInjectedUrl().applied = false;
 }
