@@ -166,8 +166,10 @@ export async function uploadDartSymbolMap(
   // Step 6: Poll assemble endpoint until done
   const deadline = Date.now() + ASSEMBLE_MAX_WAIT_MS;
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
 
+    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     const pollResult = await assembleDebugFiles(org, project, assembleBody);
 
     const { allDone: done } = checkAssembleResponse(

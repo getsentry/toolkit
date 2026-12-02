@@ -1144,6 +1144,7 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
   let staleCount = 0;
 
   for (const section of sections) {
+    // oxlint-disable-next-line no-await-in-loop -- several sections live in one file, so each read-modify-write must finish before the next
     const original = await readFile(section.filePath, "utf-8");
     const generated = section.generate();
     const updated = replaceMarkerSection(
@@ -1158,6 +1159,7 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
         logger.error(`STALE: ${section.filePath} [${section.sectionName}]`);
         staleCount += 1;
       } else {
+        // oxlint-disable-next-line no-await-in-loop -- several sections live in one file, so each read-modify-write must finish before the next
         await writeFile(section.filePath, updated);
         logger.info(`Updated: ${section.filePath} [${section.sectionName}]`);
       }

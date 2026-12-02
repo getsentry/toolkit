@@ -230,10 +230,12 @@ export default defineTool({
       }
 
       // Wait before next poll
+      // oxlint-disable-next-line no-await-in-loop -- polls Seer until the run finishes
       await sleep(SEER_POLLING_INTERVAL, context.signal);
 
       // Refresh state with error handling
       try {
+        // oxlint-disable-next-line no-await-in-loop -- polls Seer until the run finishes
         autofixState = await retryWithBackoff(
           () =>
             apiService.getAutofixState({

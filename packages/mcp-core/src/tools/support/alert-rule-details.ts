@@ -217,51 +217,53 @@ export async function getAlertRuleDetails(
         projectSlugOrId: scopedProjectSlug,
       })
     : undefined;
-  const sources: AlertRuleDetails["sources"] = [];
-  for (const id of rule.detectorIds ?? []) {
-    try {
-      const detector = await api.getDetector({
-        organizationSlug,
-        detectorId: id,
-      });
-      if (
-        project &&
-        detector.projectId !== null &&
-        String(detector.projectId) !== String(project.id)
-      ) {
-        sources.push({ id: String(id), status: "outside_project_constraint" });
-        continue;
-      }
-      sources.push({
-        id: String(detector.id),
-        status: "available",
-        name: detector.name,
-        type: detector.type,
-        projectId:
-          detector.projectId === null ? null : String(detector.projectId),
-        enabled: detector.enabled,
-        config: toDetectorConfig(detector.type, detector.config),
-        conditionGroup: detector.conditionGroup
-          ? conditionGroupSchema.parse(detector.conditionGroup)
-          : null,
-        dataSources: (detector.dataSources ?? []).map(sourceDetails),
-      });
-    } catch (error) {
-      if (
-        !(
-          error instanceof ApiNotFoundError ||
-          error instanceof ApiPermissionError
-        )
-      ) {
-        throw error;
-      }
-      sources.push({
-        id: String(id),
-        status: "unavailable",
-        reason: "Not found or not accessible.",
-      });
-    }
-  }
+  const sources: AlertRuleDetails["sources"] = await Promise.all(
+    (rule.detectorIds ?? []).map(
+      async (id): Promise<AlertRuleDetails["sources"][number]> => {
+        try {
+          const detector = await api.getDetector({
+            organizationSlug,
+            detectorId: id,
+          });
+          if (
+            project &&
+            detector.projectId !== null &&
+            String(detector.projectId) !== String(project.id)
+          ) {
+            return { id: String(id), status: "outside_project_constraint" };
+          }
+          return {
+            id: String(detector.id),
+            status: "available",
+            name: detector.name,
+            type: detector.type,
+            projectId:
+              detector.projectId === null ? null : String(detector.projectId),
+            enabled: detector.enabled,
+            config: toDetectorConfig(detector.type, detector.config),
+            conditionGroup: detector.conditionGroup
+              ? conditionGroupSchema.parse(detector.conditionGroup)
+              : null,
+            dataSources: (detector.dataSources ?? []).map(sourceDetails),
+          };
+        } catch (error) {
+          if (
+            !(
+              error instanceof ApiNotFoundError ||
+              error instanceof ApiPermissionError
+            )
+          ) {
+            throw error;
+          }
+          return {
+            id: String(id),
+            status: "unavailable",
+            reason: "Not found or not accessible.",
+          };
+        }
+      },
+    ),
+  );
   const projectIds = project
     ? scope.projectIds.filter((id) => id === String(project.id))
     : scope.projectIds;

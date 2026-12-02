@@ -11,8 +11,10 @@ import ignore from "ignore";
 import picomatch from "picomatch";
 import { NODE_MODULES_DIRNAME } from "../constants.js";
 import { ValidationError } from "../errors.js";
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { isLikelyBinary } from "../scan/binary.js";
+import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 import { walkFiles } from "../scan/index.js";
 import {
   hasDebugIdRegistration,
@@ -173,32 +175,39 @@ export async function injectDirectory(
     options.include,
   );
 
+  if (options.dryRun) {
+    return await mapBounded(
+      filePairs,
+      async ({ jsPath, map }): Promise<InjectResult> => {
+        // Match the real run's ID precedence and runtime registration check.
+        const jsBytes = await readFile(jsPath);
+        const js = jsBytes.toString("utf-8");
+        const binary = isLikelyBinary(jsBytes);
+        const existing = await readPairDebugId(js, map);
+        // An ID the bundle only registers at runtime is reused; the file still
+        // changes, since the comment and the map ID are written.
+        const registered =
+          existing || binary ? undefined : readRegisteredDebugId(js);
+        return {
+          jsPath,
+          map,
+          mapPath: map.kind === "external" ? map.mapPath : undefined,
+          injected: !(
+            existing &&
+            (binary || hasDebugIdRegistration(js, existing))
+          ),
+          debugId: existing ?? registered ?? "(pending)",
+        };
+      },
+      CONCURRENCY_LIMIT,
+    );
+  }
+
   const results: InjectResult[] = [];
   for (const { jsPath, map } of filePairs) {
     const mapPath = map.kind === "external" ? map.mapPath : undefined;
-    if (options.dryRun) {
-      // Match the real run's ID precedence and runtime registration check.
-      const jsBytes = await readFile(jsPath);
-      const js = jsBytes.toString("utf-8");
-      const binary = isLikelyBinary(jsBytes);
-      const existing = await readPairDebugId(js, map);
-      // An ID the bundle only registers at runtime is reused; the file still
-      // changes, since the comment and the map ID are written.
-      const registered =
-        existing || binary ? undefined : readRegisteredDebugId(js);
-      results.push({
-        jsPath,
-        map,
-        mapPath,
-        injected: !(
-          existing &&
-          (binary || hasDebugIdRegistration(js, existing))
-        ),
-        debugId: existing ?? registered ?? "(pending)",
-      });
-      continue;
-    }
     if (map.kind === "external") {
+      // oxlint-disable-next-line no-await-in-loop -- two bundles can reference one map file, so writes run one pair at a time
       const r = await injectDebugId(jsPath, map.mapPath);
       results.push({
         jsPath,
@@ -208,6 +217,7 @@ export async function injectDirectory(
         debugId: r.debugId,
       });
     } else {
+      // oxlint-disable-next-line no-await-in-loop -- two bundles can reference one map file, so writes run one pair at a time
       const r = await injectInlineDebugId(jsPath, map.decoded);
       results.push({
         jsPath,
@@ -236,24 +246,26 @@ export async function injectDirectory(
 export async function readExistingDebugIds(
   pairs: FilePair[],
 ): Promise<InjectResult[]> {
-  const results: InjectResult[] = [];
-  for (const { jsPath, map } of pairs) {
-    const jsBytes = await readFile(jsPath);
-    const js = jsBytes.toString("utf-8");
-    const existing = await readPairDebugId(js, map);
-    const registered =
-      existing || isLikelyBinary(jsBytes)
-        ? undefined
-        : readRegisteredDebugId(js);
-    results.push({
-      jsPath,
-      map,
-      mapPath: map.kind === "external" ? map.mapPath : undefined,
-      injected: false,
-      debugId: existing ?? registered ?? "",
-    });
-  }
-  return results;
+  return await mapBounded(
+    pairs,
+    async ({ jsPath, map }): Promise<InjectResult> => {
+      const jsBytes = await readFile(jsPath);
+      const js = jsBytes.toString("utf-8");
+      const existing = await readPairDebugId(js, map);
+      const registered =
+        existing || isLikelyBinary(jsBytes)
+          ? undefined
+          : readRegisteredDebugId(js);
+      return {
+        jsPath,
+        map,
+        mapPath: map.kind === "external" ? map.mapPath : undefined,
+        injected: false,
+        debugId: existing ?? registered ?? "",
+      };
+    },
+    CONCURRENCY_LIMIT,
+  );
 }
 
 /**
@@ -386,6 +398,7 @@ async function readDirectiveTail(filePath: string): Promise<Buffer> {
       const readSize = Math.min(DIRECTIVE_CHUNK_BYTES, end);
       const offset = end - readSize;
       const buf = Buffer.alloc(readSize);
+      // oxlint-disable-next-line no-await-in-loop -- reads the file backwards into one reused buffer
       await fh.read(buf, 0, readSize, offset);
       chunks.unshift(buf);
       collected += readSize;

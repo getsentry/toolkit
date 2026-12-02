@@ -19,6 +19,7 @@
  */
 
 import { ApiError, ValidationError } from "../errors.js";
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { resolveOrgRegion } from "../region.js";
 import {
@@ -37,6 +38,7 @@ import {
   type UploadEncoding,
   uploadChunkPayloads,
 } from "./chunk-upload.js";
+import { ORG_FANOUT_CONCURRENCY } from "./infrastructure.js";
 
 const log = logger.withTag("api.debug-files");
 
@@ -359,9 +361,14 @@ async function postAssemble(
   project: string,
   bodies: readonly Record<string, AssembleFileEntry>[],
 ): Promise<DifAssembleResponse> {
+  const responses = await mapBounded(
+    bodies,
+    (body) => assembleDebugFiles(org, project, body),
+    ORG_FANOUT_CONCURRENCY,
+  );
   const merged: DifAssembleResponse = {};
-  for (const body of bodies) {
-    Object.assign(merged, await assembleDebugFiles(org, project, body));
+  for (const response of responses) {
+    Object.assign(merged, response);
   }
   return merged;
 }
@@ -584,11 +591,14 @@ export async function uploadDebugFiles(
       break;
     }
 
+    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
+    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     response = await postAssemble(org, project, bodies);
     evaluation = evaluateAssembly(response, chunked, wait);
     reportProcessing();
     // Re-sends report progress too, so a long retry does not look hung.
+    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     await uploadMissing({
       chunked,
       missingChecksums: evaluation.missingChecksums,
