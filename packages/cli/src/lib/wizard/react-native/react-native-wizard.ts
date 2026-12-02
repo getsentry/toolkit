@@ -506,7 +506,7 @@ async function patchXcodeFiles(
   Sentry.setTag("xcode-project-status", "patched");
 }
 
-async function patchAndroidFiles(config: RNCliSetupConfigContent) {
+export async function patchAndroidFiles(config: RNCliSetupConfigContent) {
   await addSentryCliConfig(config, {
     ...propertiesCliSetupConfig,
     name: "source maps and iOS debug files",
@@ -557,13 +557,28 @@ async function patchAndroidFiles(config: RNCliSetupConfigContent) {
     return;
   }
 
+  const writeResult = traceStep("write-app-build-gradle", () =>
+    writeAppBuildGradle(appBuildGradlePath, patchedAppBuildGradle),
+  );
+  if (writeResult === "failed") {
+    Sentry.setTag(
+      "app-build-gradle-status",
+      "failed-to-write-rn-sentry-gradle-plugin",
+    );
+    clack.log.warn(
+      `Could not add Sentry RN Gradle Plugin to ${chalk.cyan(
+        "app/build.gradle",
+      )}.`,
+    );
+    return;
+  }
+  if (writeResult === "unchanged") {
+    return;
+  }
+
   Sentry.setTag("app-build-gradle-status", "added-rn-sentry-gradle-plugin");
   clack.log.success(
     `Added Sentry RN Gradle Plugin to ${chalk.bold("app/build.gradle")}.`,
-  );
-
-  traceStep("write-app-build-gradle", () =>
-    writeAppBuildGradle(appBuildGradlePath, patchedAppBuildGradle),
   );
   clack.log.success(
     chalk.green(`Android ${chalk.cyan("app/build.gradle")} saved.`),
