@@ -539,17 +539,16 @@ export async function renderApprovalDialog(
   const scopeHtml = scope
     ? `
         <section class="scope" role="note" aria-label="Session scope">
-          <h2 class="label">Session scope</h2>
-          <p>${
+          <p class="scope-chip">Limited to <strong>${sanitizeHtml(scope.organizationSlug)}</strong>${
             scope.projectSlug
-              ? `This session will be limited to the <strong class="token">${sanitizeHtml(scope.projectSlug)}</strong> project in the <strong class="token">${sanitizeHtml(scope.organizationSlug)}</strong> organization.`
-              : `This session will be limited to the <strong class="token">${sanitizeHtml(scope.organizationSlug)}</strong> organization.`
-          }</p>
-          <p class="muted">The permissions below apply only within this scope.${
-            scope.projectSlug
-              ? " Distributed traces and their spans are looked up across the organization, so they can include spans from other projects you can access."
+              ? ` / <strong>${sanitizeHtml(scope.projectSlug)}</strong>`
               : ""
-          }</p>
+          }</p>${
+            scope.projectSlug
+              ? `
+          <p class="scope-note">Traces are looked up across <strong>${sanitizeHtml(scope.organizationSlug)}</strong>, so they can include spans from other projects you can access.</p>`
+              : ""
+          }
         </section>`
     : "";
 
@@ -660,12 +659,11 @@ export async function renderApprovalDialog(
         font-weight: 500;
         line-height: 1.35;
         text-align: center;
+        text-wrap: balance;
       }
 
       h1 a { font-weight: 600; text-decoration: none; }
       h1 a:hover { text-decoration: underline; }
-
-      .muted { color: var(--text-subtle); }
 
       .label {
         margin: 0 0 0.375rem;
@@ -678,15 +676,30 @@ export async function renderApprovalDialog(
       }
 
       .scope {
-        margin-bottom: 1.5rem;
-        padding: 0.875rem 1rem;
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        background: rgba(255, 255, 255, 0.03);
+        margin: -0.75rem 0 1.5rem;
+        text-align: center;
       }
 
-      .scope p + p { margin-top: 0.375rem; font-size: 0.875rem; }
-      .token { color: var(--accent); font-weight: 600; }
+      .scope-chip {
+        display: inline-block;
+        padding: 0.25rem 0.75rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: rgba(255, 255, 255, 0.05);
+        color: var(--text-muted);
+        font-size: 0.875rem;
+      }
+
+      .scope-chip strong { color: var(--text); font-weight: 500; }
+
+      .scope-note {
+        margin-top: 0.5rem;
+        color: var(--text-subtle);
+        font-size: 0.8125rem;
+        text-wrap: balance;
+      }
+
+      .scope-note strong { font-weight: 500; }
 
       fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 
@@ -719,13 +732,34 @@ export async function renderApprovalDialog(
         cursor: pointer;
       }
 
+      /* Drawn by hand: native dark-mode checkboxes render unchecked as a filled gray box. */
       .skill input {
         flex-shrink: 0;
-        width: 1rem;
-        height: 1rem;
+        display: grid;
+        place-items: center;
+        width: 1.125rem;
+        height: 1.125rem;
         margin: 0;
-        accent-color: var(--accent);
+        border: 1.5px solid var(--text-subtle);
+        border-radius: 0.25rem;
+        background: transparent;
+        appearance: none;
         cursor: pointer;
+      }
+
+      .skill input:checked {
+        border-color: var(--accent);
+        background: var(--accent);
+      }
+
+      .skill input:checked::after {
+        content: "";
+        width: 0.3rem;
+        height: 0.6rem;
+        margin-top: -0.125rem;
+        border: solid #000;
+        border-width: 0 2px 2px 0;
+        transform: rotate(45deg);
       }
 
       .skill-name { font-weight: 500; }
@@ -769,18 +803,19 @@ export async function renderApprovalDialog(
       .button-primary:hover { background: var(--accent-hover); }
 
       .button-secondary {
-        background: rgba(30, 41, 59, 0.5);
-        border-color: rgba(71, 85, 105, 0.5);
+        background: rgba(255, 255, 255, 0.05);
+        border-color: rgba(255, 255, 255, 0.15);
         color: var(--text);
       }
 
-      .button-secondary:hover { background: rgba(51, 65, 85, 0.5); }
+      .button-secondary:hover { background: rgba(255, 255, 255, 0.1); }
 
       .redirect {
         margin-top: 1.25rem;
         color: var(--text-muted);
         font-size: 0.875rem;
         text-align: center;
+        text-wrap: balance;
       }
 
       .redirect strong { color: var(--warning); font-weight: 500; }
@@ -788,7 +823,7 @@ export async function renderApprovalDialog(
       .uri {
         display: block;
         margin-top: 0.375rem;
-        color: var(--text-subtle);
+        color: var(--text-muted);
         font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
         font-size: 0.8125rem;
         word-break: break-all;
@@ -801,6 +836,7 @@ export async function renderApprovalDialog(
         color: var(--text-subtle);
         font-size: 0.8125rem;
         text-align: center;
+        text-wrap: balance;
       }
 
       @media (max-width: 480px) {
@@ -823,7 +859,7 @@ export async function renderApprovalDialog(
         <input type="hidden" name="state" value="${encodedState}">
 
         <fieldset>
-          <legend class="label">Allow it to</legend>
+          <legend class="label">Permissions</legend>
           <div class="skills">${skillsHtml}
           </div>
         </fieldset>

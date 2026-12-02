@@ -217,13 +217,9 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain("Session scope");
-      expect(html).toContain("This session will be limited to the");
-      expect(html).toContain(">sentry</strong> organization");
-      expect(html).toContain(
-        "The permissions below apply only within this scope.",
-      );
-      expect(html).not.toContain("Distributed traces");
+      expect(html).toContain('aria-label="Session scope"');
+      expect(html).toContain("Limited to <strong>sentry</strong></p>");
+      expect(html).not.toContain("Traces are looked up");
     });
 
     it("should render project scope summary when provided", async () => {
@@ -243,10 +239,11 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain(">javascript</strong> project");
-      expect(html).toContain(">sentry</strong> organization");
       expect(html).toContain(
-        "Distributed traces and their spans are looked up across the organization, so they can include spans from other projects you can access.",
+        "Limited to <strong>sentry</strong> / <strong>javascript</strong>",
+      );
+      expect(html).toContain(
+        "Traces are looked up across <strong>sentry</strong>, so they can include spans from other projects you can access.",
       );
     });
   });
