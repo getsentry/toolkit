@@ -108,6 +108,21 @@ describe("approval-dialog", () => {
       expectSkillChecked(html, "project-management");
     });
 
+    it("does not show per-skill tool counts", async () => {
+      const response = await renderApprovalDialog(
+        new Request("https://example.com/oauth/authorize"),
+        {
+          client: mockClient,
+          server: { name: "Test Server" },
+          state: { oauthReqInfo: { clientId: "test-client" } },
+          cookieSecret: TEST_SECRET,
+        },
+      );
+      const html = await response.text();
+
+      expect(html).not.toMatch(/\d+ tools?\b/);
+    });
+
     it("uses remembered skill defaults when provided", async () => {
       const response = await renderApprovalDialog(
         new Request("https://example.com/oauth/authorize"),
@@ -202,13 +217,8 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain("Session scope");
-      expect(html).toContain("This session will be limited to the");
-      expect(html).toContain(">sentry</strong> organization");
-      expect(html).toContain(
-        "The permissions below apply only within this scope.",
-      );
-      expect(html).not.toContain("Distributed traces");
+      expect(html).toContain('aria-label="Session scope"');
+      expect(html).toContain("Scoped to <strong>sentry</strong></p>");
     });
 
     it("should render project scope summary when provided", async () => {
@@ -228,10 +238,8 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain(">javascript</strong> project");
-      expect(html).toContain(">sentry</strong> organization");
       expect(html).toContain(
-        "Distributed traces and their spans are looked up across the organization, so they can include spans from other projects you can access.",
+        "Scoped to <strong>sentry</strong> / <strong>javascript</strong>",
       );
     });
   });
