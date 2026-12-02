@@ -43,17 +43,21 @@ export async function readBoundedBody(
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
   let received = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) {
-      break;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      received += value.byteLength;
+      if (received > MAX_MCP_REQUEST_BODY_BYTES) {
+        await reader.cancel();
+        return undefined;
+      }
+      chunks.push(value);
     }
-    received += value.byteLength;
-    if (received > MAX_MCP_REQUEST_BODY_BYTES) {
-      await reader.cancel();
-      return undefined;
-    }
-    chunks.push(value);
+  } finally {
+    reader.releaseLock();
   }
 
   const body = new Uint8Array(received);
