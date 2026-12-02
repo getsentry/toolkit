@@ -17,7 +17,6 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
-import pLimit from "p-limit";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
 import {
@@ -39,6 +38,7 @@ import { scanFiles } from "../../lib/dif/scan.js";
 import { ContextError, ValidationError } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { formatPrepareResult } from "../../lib/formatters/wasm-prepare.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import { logger } from "../../lib/logger.js";
 import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../lib/mutate-command.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
@@ -266,14 +266,17 @@ async function collectCompanionDifs(
   results: PrepareResult[],
   includeSources: boolean,
 ): Promise<DebugFileUpload[]> {
-  const limit = pLimit(CONCURRENCY_LIMIT);
-  const companions = await Promise.all(
+  const companions = await mapBounded(
     results.flatMap((result) => {
       const path = uploadPath(result);
-      return path
-        ? [limit(async () => ({ result, path, content: await readFile(path) }))]
-        : [];
+      return path ? [{ result, path }] : [];
     }),
+    async ({ result, path }) => ({
+      result,
+      path,
+      content: await readFile(path),
+    }),
+    CONCURRENCY_LIMIT,
   );
   const difs: DebugFileUpload[] = [];
   for (const { result, path, content } of companions) {
@@ -308,15 +311,14 @@ async function collectCompanionDifs(
  *   with the WebAssembly magic bytes.
  */
 async function assertWasmPaths(paths: string[]): Promise<void> {
-  const limit = pLimit(CONCURRENCY_LIMIT);
-  const rejected = await Promise.all(
-    paths.map((path) =>
-      limit(async () => {
-        // A path that does not exist is left to the scan, which names it.
-        const info = await stat(path).catch(() => null);
-        return info?.isFile() && !(await hasWasmHeader(path)) ? path : null;
-      }),
-    ),
+  const rejected = await mapBounded(
+    paths,
+    async (path) => {
+      // A path that does not exist is left to the scan, which names it.
+      const info = await stat(path).catch(() => null);
+      return info?.isFile() && !(await hasWasmHeader(path)) ? path : null;
+    },
+    CONCURRENCY_LIMIT,
   );
   const path = rejected.find((entry) => entry !== null);
   if (path) {
@@ -561,7 +563,7 @@ export const wasmUploadCommand = buildCommand({
     const results: PrepareResult[] = [];
     for (const path of modules) {
       results.push(
-        // oxlint-disable-next-line no-await-in-loop -- modules are prepared one at a time: preparing rewrites files in place and claims shared companions in order
+        // oxlint-disable-next-line no-await-in-loop -- a split holds the whole module in memory several times over (module, stripped copy, companion), so preparing one module at a time keeps peak memory to one module
         await prepareWasmFile(path, {
           dryRun,
           outDir: flags["out-dir"],
