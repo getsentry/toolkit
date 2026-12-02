@@ -43,7 +43,11 @@ import {
   resolveReleaseAndDist,
 } from "../../lib/react-native/xcode-env.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { WAIT_FLAG, waitLimitMs } from "../../lib/upload-flags.js";
+import {
+  NO_WAIT_FLAG,
+  resolveUploadWait,
+  WAIT_FLAG,
+} from "../../lib/upload-flags.js";
 import { sentry } from "../../lib/app-identity.js";
 
 const log = logger.withTag("react-native.xcode");
@@ -64,6 +68,7 @@ type XcodeFlags = {
   "build-script"?: string;
   dist?: string[];
   wait?: number | string;
+  "no-wait"?: boolean;
   "no-auto-release"?: boolean;
   "allow-xcode-infoplist-preprocessing"?: boolean;
 };
@@ -352,8 +357,7 @@ async function uploadPair(
     dists = [dist];
   }
 
-  const wait = flags.wait !== undefined;
-  const maxWaitMs = waitLimitMs(flags.wait);
+  const { wait, maxWaitMs } = resolveUploadWait(flags, ctx.env);
   let uploads = 0;
   if (dists.length > 0) {
     for (const d of dists) {
@@ -434,9 +438,12 @@ export const xcodeCommand = buildCommand({
       "the script simply runs.\n\n" +
       "Release/distribution come from `SENTRY_RELEASE`/`SENTRY_DIST` or the " +
       "app Info.plist (unless `--no-auto-release`); outside an Xcode build the " +
-      "release is discovered via `xcodebuild`. Use `--wait` to block until " +
-      "the server finishes processing the upload, and `--wait=<seconds>` to " +
-      "change the five-minute limit (`--wait=0` waits with no limit).",
+      "release is discovered via `xcodebuild`.\n\n" +
+      "In CI, the command waits up to five minutes for Sentry to finish " +
+      "processing the upload and exits with an error if processing fails. " +
+      "Elsewhere it exits once Sentry accepts the upload. Pass `--wait` or " +
+      "`--no-wait` to override, and `--wait=<seconds>` to change the limit " +
+      "(`--wait=0` waits with no limit).",
     examples: [
       {
         description:
@@ -481,6 +488,7 @@ export const xcodeCommand = buildCommand({
         optional: true,
       },
       wait: WAIT_FLAG,
+      "no-wait": NO_WAIT_FLAG,
       "no-auto-release": {
         kind: "boolean",
         brief: "Don't read the release from Xcode project files",
