@@ -510,6 +510,7 @@ describe("listCommand.func", () => {
     const collected: string[] = [];
     for (let index = 0; index < 5; index++) {
       const page = JSON.parse(
+        // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last page stored
         await run(
           {
             json: true,
@@ -560,6 +561,7 @@ describe("listCommand.func", () => {
     const cursorLengths: number[] = [];
     for (let index = 0; index < 30; index++) {
       const page = JSON.parse(
+        // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last page stored
         await run(
           {
             json: true,

@@ -67,12 +67,14 @@ describe.skipIf(!provider)("skill eval", () => {
 
     const results: CaseResult[] = [];
     for (const testCase of testCases) {
+      // oxlint-disable-next-line no-await-in-loop -- one model call at a time keeps the eval under provider rate limits
       const plan = await generatePlan(
         client,
         model,
         skillContent,
         testCase.prompt,
       );
+      // oxlint-disable-next-line no-await-in-loop -- one model call at a time keeps the eval under provider rate limits
       const result = await judgePlan(client, testCase, plan);
       results.push(result);
     }

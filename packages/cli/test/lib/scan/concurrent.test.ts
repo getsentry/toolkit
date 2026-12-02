@@ -202,6 +202,7 @@ describe("mapFilesConcurrentStream — streaming variant", () => {
  */
 async function* slowRange(n: number): AsyncGenerator<number> {
   for (let i = 0; i < n; i += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- yields one item per tick, so the signal fires mid-stream
     await new Promise((r) => setTimeout(r, 1));
     yield i;
   }

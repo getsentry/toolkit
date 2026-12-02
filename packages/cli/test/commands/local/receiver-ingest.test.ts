@@ -614,6 +614,7 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
   ])("keeps both %s", async (_, bodies: string[]) => {
     const fixture = receiver(scoped);
     for (const body of bodies) {
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
       expect((await post(fixture, body)).status).toBe(200);
     }
     expect(
@@ -632,7 +633,9 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
       [{ type: "event", event_id: eventId }, { message: "item header id" }],
     ]) {
       const body = lines({ sdk }, itemHeader, payload);
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
       await post(fixture, body);
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
       await post(fixture, body, dsnPath(fixture));
       expect(fixture.buffer.read({ all: true })).toHaveLength(1);
       fixture.buffer.clear();
@@ -655,6 +658,7 @@ test("keeps an event again once its first copy is evicted", async () => {
     seen.push(JSON.parse(item.getData().toString().split("\n")[2]!).message),
   );
   for (const id of ["a", "a", "b", "c", "a"]) {
+    // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
     await ingestReceiverEnvelope(retention.buffer, {
       body: Buffer.from(
         `{"event_id":"${id.repeat(32)}"}\n{"type":"event"}\n{"message":"${id}"}`,

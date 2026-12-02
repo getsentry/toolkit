@@ -1234,25 +1234,27 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
 
   test("--strip-prefix + --strip-common-prefix: explicit prefixes first, then the common prefix", async () => {
     await mkdir(join(dir, "build", "assets", "js"), { recursive: true });
-    for (const name of ["main", "vendor"]) {
-      await writeFile(
-        join(dir, "build", "assets", "js", `${name}.js`),
-        "console.log(1)\n",
-      );
-      await writeFile(
-        join(dir, "build", "assets", "js", `${name}.js.map`),
-        JSON.stringify({
-          version: 3,
-          sources: [
-            "../src/a.ts",
-            "/home/ci/app/src/b.ts",
-            "/home/ci/app/c.ts",
-          ],
-          names: [],
-          mappings: "AAAA",
-        }),
-      );
-    }
+    await Promise.all(
+      ["main", "vendor"].map(async (name) => {
+        await writeFile(
+          join(dir, "build", "assets", "js", `${name}.js`),
+          "console.log(1)\n",
+        );
+        await writeFile(
+          join(dir, "build", "assets", "js", `${name}.js.map`),
+          JSON.stringify({
+            version: 3,
+            sources: [
+              "../src/a.ts",
+              "/home/ci/app/src/b.ts",
+              "/home/ci/app/c.ts",
+            ],
+            names: [],
+            mappings: "AAAA",
+          }),
+        );
+      }),
+    );
 
     const uploadSpy = vi
       .spyOn(sourcemapsApi, "uploadSourcemaps")

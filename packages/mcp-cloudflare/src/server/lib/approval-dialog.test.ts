@@ -447,6 +447,7 @@ describe("approval-dialog", () => {
           redirectUri: "https://example.com/callback",
           scope: ["read"],
         };
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const encodedState = await signState(
           {
             req: { oauthReqInfo },
@@ -459,6 +460,7 @@ describe("approval-dialog", () => {
         formData.append("state", encodedState);
         formData.append("skill", "triage");
 
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const result = await parseRedirectApproval(
           new Request("https://example.com/oauth/authorize", {
             method: "POST",
@@ -520,6 +522,7 @@ describe("approval-dialog", () => {
         "client-0",
         "client-10",
       ]) {
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const encodedState = await signState(
           {
             req: {
@@ -538,6 +541,7 @@ describe("approval-dialog", () => {
         formData.append("state", encodedState);
         formData.append("skill", "triage");
 
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const result = await parseRedirectApproval(
           new Request("https://example.com/oauth/authorize", {
             method: "POST",

@@ -159,6 +159,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
 
   try {
     for (const testCase of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- each run's prompt state is read from the shared promptStates
       await run(app, testCase.args, ctx as TestContext);
       expect(promptStates.at(-1)).toBe(testCase.expected);
     }
