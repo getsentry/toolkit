@@ -24,7 +24,7 @@ import {
   parseRelease,
   parseText,
 } from "../../lib/completion-target.js";
-import { ContextError } from "../../lib/errors.js";
+import { ContextError, ValidationError } from "../../lib/errors.js";
 import { mapBounded } from "../../lib/fan-out.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -46,6 +46,13 @@ import {
   type SourcesStrip,
   stripSourcemapSources,
 } from "../../lib/sourcemap/strip-sources.js";
+import {
+  addWasmDiscoveryCounts,
+  discoverWasmPairs,
+  syncWasmPairs,
+  type WasmPair,
+  type WasmSyncResult,
+} from "../../lib/sourcemap/wasm.js";
 import {
   IGNORE_FILE_FLAG,
   NO_WAIT_FLAG,
@@ -160,12 +167,44 @@ type ArtifactContext = {
   noRewrite: boolean;
 };
 
-/** Compute a JS file's URL-space relative path (post-strip, forward slashes). */
-function jsRelativePath(jsPath: string, ctx: ArtifactContext): string {
+/** Compute a file's URL-space relative path (post-strip, forward slashes). */
+function urlRelativePath(path: string, ctx: ArtifactContext): string {
   return stripPath(
-    relative(ctx.resolvedDir, jsPath).replaceAll("\\", "/"),
+    relative(ctx.resolvedDir, path).replaceAll("\\", "/"),
     ctx.pathStrip,
   );
+}
+
+/**
+ * Build the artifact pair for a wasm module and its sourcemap.
+ *
+ * Structurally the same as the external-map JS case — the module takes the
+ * `minified_source` slot — but the debug ID comes off the module's `build_id`
+ * rather than from hashing content, and the module is uploaded as the bytes on
+ * disk with no injected snippet.
+ */
+function buildWasmArtifactPair(
+  result: WasmSyncResult,
+  ctx: ArtifactContext,
+): ArtifactFile[] {
+  const wasmRelative = urlRelativePath(result.wasmPath, ctx);
+  const mapRelative = urlRelativePath(result.mapPath, ctx);
+  const debugIdField = result.debugId ? { debugId: result.debugId } : {};
+  return [
+    {
+      path: result.wasmPath,
+      ...debugIdField,
+      type: "minified_source",
+      url: `${ctx.urlPrefix}${wasmRelative}`,
+      sourcemapFilename: posixRelative(posixDirname(wasmRelative), mapRelative),
+    },
+    {
+      path: result.mapPath,
+      ...debugIdField,
+      type: "source_map",
+      url: `${ctx.urlPrefix}${mapRelative}`,
+    },
+  ];
 }
 
 /**
@@ -177,7 +216,7 @@ function buildArtifactPair(
   ctx: ArtifactContext,
 ): ArtifactFile[] {
   const { jsPath, map, debugId } = result;
-  const jsRelative = jsRelativePath(jsPath, ctx);
+  const jsRelative = urlRelativePath(jsPath, ctx);
   const debugIdField = debugId ? { debugId } : {};
 
   if (map.kind === "inline") {
@@ -272,6 +311,8 @@ export const uploadCommand = buildCommand({
       "Upload JavaScript sourcemaps and source files to Sentry using " +
       "debug-ID-based matching.\n\n" +
       "Automatically injects missing debug IDs and runtime registration snippets, preserving existing IDs.\n" +
+      "WebAssembly pairs (app.wasm + app.wasm.map) upload alongside, keyed by " +
+      "the module's build_id.\n" +
       "Org/project are auto-detected from DSN, env vars, or config defaults.\n\n" +
       "Exits with an error if zero JS + sourcemap pairs are discovered " +
       "(typical cause: bundler not emitting .map files). Pass " +
@@ -463,13 +504,41 @@ export const uploadCommand = buildCommand({
           ignoreMatcher,
           target.include,
         );
-
-    if (pairs.length === 0) {
-      if (!flags["allow-empty"]) {
-        const diag = await diagnoseEmptyDiscovery(target.dir, {
-          extensions,
+    const wasmPairs = missing
+      ? []
+      : await discoverWasmPairs(target.dir, {
+          ignoreMatcher,
           include: target.include,
         });
+
+    // Read-only pass, so pairs that can't be used (a `.wasm` that isn't a
+    // module, a broken map) count as nothing to upload before any credential
+    // check or write. Each skipped pair is warned about here, once.
+    const usableWasmPairs: WasmPair[] = (
+      await syncWasmPairs(wasmPairs, { dryRun: true })
+    )
+      .filter((result) => !result.skipped)
+      .map(({ wasmPath, mapPath }) => ({ wasmPath, mapPath }));
+
+    if (pairs.length === 0 && usableWasmPairs.length === 0) {
+      if (!flags["allow-empty"]) {
+        if (wasmPairs.length > 0) {
+          throw new ValidationError(
+            `Found ${wasmPairs.length} wasm sourcemap pair(s) in '${dir}' ` +
+              "but none can be uploaded; see the warnings above. Pass " +
+              "--allow-empty to suppress.",
+            "directory",
+          );
+        }
+        const diag = await addWasmDiscoveryCounts(
+          target.dir,
+          await diagnoseEmptyDiscovery(target.dir, {
+            extensions,
+            ignoreMatcher,
+            include: target.include,
+          }),
+          { ignoreMatcher, include: target.include },
+        );
         throw buildEmptyDiscoveryError(dir, diag);
       }
       // --allow-empty: nothing to upload, so don't require Sentry
@@ -505,6 +574,14 @@ export const uploadCommand = buildCommand({
           include: target.include,
         });
 
+    // `--no-rewrite` runs the wasm sync read-only: nothing is stamped and no
+    // map is rewritten, but a `build_id` already on disk still identifies the
+    // pair, so it rides along on the manifest entries.
+    // Skipped pairs were already warned about and are left out of the upload.
+    const wasmResults = (
+      await syncWasmPairs(usableWasmPairs, { dryRun: flags["no-rewrite"] })
+    ).filter((result) => !result.skipped);
+
     const urlPrefix = flags["url-prefix"] ?? "~/";
 
     // Build artifact file list with paths relative to the upload directory
@@ -518,28 +595,35 @@ export const uploadCommand = buildCommand({
     const pathStrip: PathStrip = { prefixes, common: "" };
     if (flags["strip-common-prefix"]) {
       // The common prefix of the paths left after the explicit prefixes.
-      // Only the JS path participates for inline maps (no standalone .map file).
-      const allRelative = results.flatMap((r) =>
-        [r.jsPath, r.mapPath]
-          .filter((path): path is string => path !== undefined)
-          .map((path) =>
-            stripPath(
-              relative(resolvedDir, path).replaceAll("\\", "/"),
-              pathStrip,
-            ),
+      // Only the JS path participates for inline maps (no standalone .map
+      // file). Wasm pairs contribute both paths, so a wasm-only upload strips
+      // its own common directory just as a JS one does.
+      const allPaths = [
+        ...results.flatMap((r) =>
+          [r.jsPath, r.mapPath].filter(
+            (path): path is string => path !== undefined,
           ),
+        ),
+        ...wasmResults.flatMap((w) => [w.wasmPath, w.mapPath]),
+      ];
+      const allRelative = allPaths.map((path) =>
+        stripPath(relative(resolvedDir, path).replaceAll("\\", "/"), pathStrip),
       );
       pathStrip.common = computeCommonPrefix(allRelative);
     }
 
-    const artifactFiles: ArtifactFile[] = results.flatMap((result) =>
-      buildArtifactPair(result, {
-        resolvedDir,
-        urlPrefix,
-        pathStrip,
-        noRewrite: flags["no-rewrite"] ?? false,
-      }),
-    );
+    const artifactCtx: ArtifactContext = {
+      resolvedDir,
+      urlPrefix,
+      pathStrip,
+      noRewrite: flags["no-rewrite"] ?? false,
+    };
+    const artifactFiles: ArtifactFile[] = [
+      ...results.flatMap((result) => buildArtifactPair(result, artifactCtx)),
+      ...wasmResults.flatMap((result) =>
+        buildWasmArtifactPair(result, artifactCtx),
+      ),
+    ];
 
     // As in sentry-cli, the strip flags also rewrite each map's `sources`.
     // Only the uploaded copy changes, so this applies with --no-rewrite too.
