@@ -7,6 +7,7 @@ import addTeamToProject from "../catalog/add-team-to-project";
 import catalogTools from "../catalog";
 import createProject from "../catalog/create-project";
 import removeTeamFromProject from "../catalog/remove-team-from-project";
+import searchErrors from "../catalog/search-errors";
 import updateProject from "../catalog/update-project";
 import { EXPOSE_ALL_TOOLS } from "../exposure";
 import {
@@ -201,5 +202,44 @@ describe("catalog availability", () => {
         teamSlug: "my-team",
       });
     }
+  });
+
+  it("rejects unknown arguments instead of silently dropping them", () => {
+    const context = getServerContext({
+      grantedSkills: new Set<Skill>(["inspect"]),
+    });
+
+    expect(() =>
+      prepareToolParams({
+        tool: searchErrors,
+        params: {
+          organizationSlug: "example-org",
+          projectSlugOrId: "php-app",
+          query: "level:error",
+        },
+        context,
+      }),
+    ).toThrow(/projectSlugOrId/);
+  });
+
+  it("still rejects unknown arguments on constrained sessions", () => {
+    const context = getServerContext({
+      grantedSkills: new Set<Skill>(["inspect"]),
+      constraints: {
+        organizationSlug: "my-org",
+        projectSlug: "my-project",
+      },
+    });
+
+    expect(() =>
+      prepareToolParams({
+        tool: searchErrors,
+        params: {
+          projectSlugOrId: "other-project",
+          query: "level:error",
+        },
+        context,
+      }),
+    ).toThrow(/projectSlugOrId/);
   });
 });

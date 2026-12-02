@@ -38,7 +38,8 @@
           "description": "The comment text, posted as is."
         }
       },
-      "required": ["text"]
+      "required": ["text"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -114,7 +115,8 @@
           "description": "The team slug."
         }
       },
-      "required": ["organizationSlug", "projectSlug", "teamSlug"]
+      "required": ["organizationSlug", "projectSlug", "teamSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -185,7 +187,8 @@
           "type": "string",
           "description": "Extra guidance for the analysis."
         }
-      }
+      },
+      "additionalProperties": false
     },
     "requiredScopes": [],
     "skills": ["seer"],
@@ -365,7 +368,8 @@
           }
         }
       },
-      "required": ["organizationSlug", "name", "actionFilters"]
+      "required": ["organizationSlug", "name", "actionFilters"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -576,7 +580,8 @@
           "description": "Key name, such as `Production`."
         }
       },
-      "required": ["organizationSlug", "projectSlug", "name"]
+      "required": ["organizationSlug", "projectSlug", "name"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -818,7 +823,8 @@
         "query",
         "config",
         "conditionGroup"
-      ]
+      ],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1122,7 +1128,8 @@
           "description": "Alert workflow IDs to connect, from find_alert_rules with `issue`."
         }
       },
-      "required": ["organizationSlug", "projectSlug", "name", "schedule"]
+      "required": ["organizationSlug", "projectSlug", "name", "schedule"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1276,7 +1283,8 @@
           "type": ["string", "null"]
         }
       },
-      "required": ["organizationSlug", "teamSlug", "name"]
+      "required": ["organizationSlug", "teamSlug", "name"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1432,7 +1440,8 @@
           "description": "The name of the team to create."
         }
       },
-      "required": ["organizationSlug", "name"]
+      "required": ["organizationSlug", "name"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1578,7 +1587,8 @@
         "name",
         "url",
         "intervalSeconds"
-      ]
+      ],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1698,7 +1708,8 @@
           "description": "Alert workflow ID from get_alert_rule with `issue`. Metric Monitor and legacy metric alert IDs are not workflow IDs."
         }
       },
-      "required": ["organizationSlug", "ruleId"]
+      "required": ["organizationSlug", "ruleId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1751,7 +1762,8 @@
           "description": "Metric Monitor ID from find_metric_monitors, not a legacy metric alert ID."
         }
       },
-      "required": ["organizationSlug", "monitorId"]
+      "required": ["organizationSlug", "monitorId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1814,7 +1826,8 @@
         "projectSlug",
         "monitorSlug",
         "environment"
-      ]
+      ],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1873,7 +1886,8 @@
           "description": "Uptime monitor ID from find_uptime_monitors."
         }
       },
-      "required": ["organizationSlug", "projectSlug", "uptimeMonitorId"]
+      "required": ["organizationSlug", "projectSlug", "uptimeMonitorId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -1973,7 +1987,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -2223,7 +2238,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -2436,7 +2452,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -2573,7 +2590,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "projectSlug"]
+      "required": ["organizationSlug", "projectSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -2652,7 +2670,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -2793,7 +2812,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -2975,7 +2995,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3074,7 +3095,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "projectSlug"]
+      "required": ["organizationSlug", "projectSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3183,7 +3205,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3280,7 +3303,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3559,7 +3583,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3777,7 +3802,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3866,7 +3892,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -3972,7 +3999,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "conversationId"]
+      "required": ["organizationSlug", "conversationId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -4428,7 +4456,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "conversationId"]
+      "required": ["organizationSlug", "conversationId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -4968,7 +4997,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "section"]
+      "required": ["organizationSlug", "section"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -5257,7 +5287,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "ruleIdOrName"]
+      "required": ["organizationSlug", "ruleIdOrName"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -6011,7 +6042,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "dashboardIdOrTitle"]
+      "required": ["organizationSlug", "dashboardIdOrTitle"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -6308,7 +6340,8 @@
           "description": "Docs page path from search_docs, or a full docs.sentry.io page URL."
         }
       },
-      "required": ["path"]
+      "required": ["path"],
+      "additionalProperties": false
     },
     "requiredScopes": [],
     "skills": ["inspect", "docs"],
@@ -6364,7 +6397,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "projectSlug", "eventId"]
+      "required": ["organizationSlug", "projectSlug", "eventId"],
+      "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
     "skills": ["inspect"],
@@ -6431,7 +6465,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "issueId"]
+      "required": ["organizationSlug", "issueId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -6777,7 +6812,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -7366,7 +7402,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -7475,7 +7512,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -8791,7 +8829,8 @@
           "type": "boolean"
         }
       },
-      "required": ["tagKey"]
+      "required": ["tagKey"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -8897,7 +8936,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -9051,7 +9091,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "appId"]
+      "required": ["organizationSlug", "appId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -9214,7 +9255,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "monitorId"]
+      "required": ["organizationSlug", "monitorId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -9504,7 +9546,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "monitorSlug"]
+      "required": ["organizationSlug", "monitorSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -9778,7 +9821,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -10106,7 +10150,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -10471,7 +10516,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "releaseVersion"]
+      "required": ["organizationSlug", "releaseVersion"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -10799,7 +10845,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -11261,7 +11308,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "requiredScopes": ["event:read", "project:read"],
     "skills": ["inspect", "triage", "seer"],
@@ -11305,7 +11353,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "snapshotId"]
+      "required": ["organizationSlug", "snapshotId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -11771,7 +11820,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "snapshotId", "imageIdentifier"]
+      "required": ["organizationSlug", "snapshotId", "imageIdentifier"],
+      "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
     "skills": ["inspect"],
@@ -11815,7 +11865,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "traceId", "spanId"]
+      "required": ["organizationSlug", "traceId", "spanId"],
+      "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
     "skills": ["inspect"],
@@ -11859,7 +11910,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "traceId"]
+      "required": ["organizationSlug", "traceId"],
+      "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
     "skills": ["inspect"],
@@ -11926,7 +11978,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "projectSlug", "uptimeMonitorId"]
+      "required": ["organizationSlug", "projectSlug", "uptimeMonitorId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -12130,7 +12183,8 @@
           }
         }
       },
-      "required": ["externalIssueUrl"]
+      "required": ["externalIssueUrl"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -12391,7 +12445,8 @@
           "description": "Progress update for one onboarding stage."
         }
       },
-      "required": ["organizationSlug", "runToken", "update"]
+      "required": ["organizationSlug", "runToken", "update"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -12440,7 +12495,8 @@
           "description": "The team slug."
         }
       },
-      "required": ["organizationSlug", "projectSlug", "teamSlug"]
+      "required": ["organizationSlug", "projectSlug", "teamSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -12535,7 +12591,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -12837,7 +12894,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "dataset", "yAxis"]
+      "required": ["organizationSlug", "dataset", "yAxis"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -13103,7 +13161,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -13331,7 +13390,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -13540,7 +13600,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "dataset"]
+      "required": ["organizationSlug", "dataset"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -13857,7 +13918,8 @@
           "description": "Limit results to a platform (`python`) or platform/guide (`javascript/nextjs`)."
         }
       },
-      "required": ["query"]
+      "required": ["query"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -14007,7 +14069,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -14362,7 +14425,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "requiredScopes": ["event:read"],
     "skills": ["inspect", "triage", "seer"],
@@ -14461,7 +14525,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -14749,7 +14814,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -15009,7 +15075,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -15345,7 +15412,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -15678,7 +15746,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -16017,7 +16086,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -16324,7 +16394,8 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -16613,7 +16684,8 @@
           "maxLength": 100
         }
       },
-      "required": ["task", "kind", "impact", "description"]
+      "required": ["task", "kind", "impact", "description"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -16678,7 +16750,8 @@
           "minLength": 1
         }
       },
-      "required": ["externalIssueUrl"]
+      "required": ["externalIssueUrl"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -16942,7 +17015,8 @@
           }
         }
       },
-      "required": ["organizationSlug", "ruleIdOrName"]
+      "required": ["organizationSlug", "ruleIdOrName"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -17199,7 +17273,8 @@
           "description": "Loader Script: enable logs and metrics. Requires SDK 10.0.0 or later."
         }
       },
-      "required": ["organizationSlug", "projectSlug", "keyId"]
+      "required": ["organizationSlug", "projectSlug", "keyId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -17412,7 +17487,8 @@
           "minLength": 1,
           "description": "Posted as a comment on the issue's activity."
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -17844,7 +17920,8 @@
           }
         }
       },
-      "required": ["organizationSlug", "monitorId"]
+      "required": ["organizationSlug", "monitorId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -18081,7 +18158,8 @@
           ]
         }
       },
-      "required": ["organizationSlug", "projectSlug"]
+      "required": ["organizationSlug", "projectSlug"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -18237,7 +18315,8 @@
           "maximum": 9007199254740991
         }
       },
-      "required": ["organizationSlug", "projectSlug", "uptimeMonitorId"]
+      "required": ["organizationSlug", "projectSlug", "uptimeMonitorId"],
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",
@@ -18328,7 +18407,8 @@
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
-      }
+      },
+      "additionalProperties": false
     },
     "outputSchema": {
       "type": "object",

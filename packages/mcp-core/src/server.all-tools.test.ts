@@ -196,6 +196,45 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     },
   );
 
+  // Rejecting unknown keys prevents mistyped filters (e.g. `projectSlugOrId`
+  // passed to `search_errors` which expects `projectSlug`) from being silently
+  // stripped into an unscoped query (#2231).
+  it.each([false, true])(
+    "lists input schemas with additionalProperties: false (experimentalMode=%s)",
+    async (experimentalMode) => {
+      const listed = await withClient(
+        getContext(),
+        async (client) => (await client.listTools()).tools,
+        experimentalMode,
+      );
+
+      expect(listed.length).toBeGreaterThan(0);
+      const openInputs = listed
+        .filter((tool) => tool.inputSchema["additionalProperties"] !== false)
+        .map((tool) => tool.name);
+      expect(openInputs).toEqual([]);
+    },
+  );
+
+  it("rejects unknown arguments like projectSlugOrId on search_errors", async () => {
+    const result = await withClient(getContext(), (client) =>
+      client.callTool({
+        name: "search_errors",
+        arguments: {
+          organizationSlug: "sentry-mcp-evals",
+          projectSlugOrId: "cloudflare-mcp",
+          query: "level:error",
+        },
+      }),
+    );
+
+    expect(result.isError).toBe(true);
+    const text = (result.content as Array<{ type: string; text?: string }>)
+      .map((item) => item.text ?? "")
+      .join("\n");
+    expect(text).toContain("projectSlugOrId");
+  });
+
   it("lists the replacements of deprecated tools instead of the tools", async () => {
     const toolNames = await listToolNames(getContext());
     const deprecatedTools = Object.values(tools).filter(

@@ -65,6 +65,7 @@ describe("findIncompatibleJsonSchemaUnions", () => {
 
     expect(findIncompatibleJsonSchemaUnions(schema)).toEqual([]);
     expect(schema).toMatchObject({
+      additionalProperties: false,
       properties: {
         environment: {
           anyOf: [
@@ -77,6 +78,13 @@ describe("findIncompatibleJsonSchemaUnions", () => {
           ],
         },
       },
+    });
+  });
+
+  it("marks empty and non-empty input object schemas with additionalProperties: false", () => {
+    expect(zodFieldMapToJsonSchema({})).toMatchObject({
+      type: "object",
+      additionalProperties: false,
     });
   });
 });

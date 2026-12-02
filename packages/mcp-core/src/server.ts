@@ -34,6 +34,7 @@ import {
   setTags,
 } from "@sentry/core";
 import { wrapMcpServerWithSentry } from "@sentry/core/server";
+import { z } from "zod";
 import { isApiAuthenticationErrorDeep } from "./api-client";
 import { withCallSignal } from "./internal/tool-helpers/call-signal";
 import { openOutputSchema } from "./internal/tool-helpers/output-schema";
@@ -352,12 +353,14 @@ export function buildServer({
     logIssue(error, transportLogOptions);
   };
   for (const { name, config, handler } of registrations) {
+    const { outputSchema, ...restConfig } = config;
     server.registerTool(
       name,
       {
-        ...config,
-        outputSchema:
-          config.outputSchema && openOutputSchema(config.outputSchema),
+        ...restConfig,
+        ...(outputSchema
+          ? { outputSchema: openOutputSchema(outputSchema) }
+          : {}),
       },
       handler,
     );
@@ -430,7 +433,9 @@ function configureServer({
     const toolRegistration = {
       title: tool.title,
       description: resolvedDescription,
-      inputSchema: filteredInputSchema,
+      // Strict input validation rejects unknown keys (e.g. `projectSlugOrId` on
+      // tools that expect `projectSlug`) instead of silently dropping them (#2231).
+      inputSchema: z.strictObject(filteredInputSchema),
       outputSchema: tool.outputSchema,
       annotations: tool.annotations,
       ...(tool._meta && { _meta: tool._meta }),

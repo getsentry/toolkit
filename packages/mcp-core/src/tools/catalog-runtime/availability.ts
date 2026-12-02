@@ -290,9 +290,20 @@ export function prepareToolParams({
   params: Record<string, unknown>;
   context: ServerContext;
 }): Record<string, unknown> {
+  const constraintKeysToFilter = new Set(
+    getConstraintKeysToFilter(context.constraints, tool.inputSchema),
+  );
   const filteredInputSchema = getFilteredInputSchema(tool, context);
-  const schema = z.object(filteredInputSchema);
-  const parsed = schema.safeParse(params);
+  const paramsWithoutConstrained =
+    constraintKeysToFilter.size > 0
+      ? Object.fromEntries(
+          Object.entries(params).filter(
+            ([key]) => !constraintKeysToFilter.has(key),
+          ),
+        )
+      : params;
+  const schema = z.strictObject(filteredInputSchema);
+  const parsed = schema.safeParse(paramsWithoutConstrained);
 
   if (!parsed.success) {
     throw new UserInputError(
