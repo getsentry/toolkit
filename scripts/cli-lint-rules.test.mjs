@@ -136,6 +136,11 @@ tester.run("use-shared-upload-flags", plugin.rules["use-shared-upload-flags"], {
     },
     {
       filename: commands,
+      code: 'const flags = { "no-wait": { kind: "boolean", brief: "No wait" } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
       code: 'const flags = { "ignore-file": { kind: "parsed", parse: parseFilePath } };',
       errors: 1,
     },

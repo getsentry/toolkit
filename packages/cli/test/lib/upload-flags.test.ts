@@ -1,6 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { ValidationError } from "../../src/lib/errors.js";
-import { parseWaitSeconds, waitLimitMs } from "../../src/lib/upload-flags.js";
+import {
+  parseWaitSeconds,
+  resolveUploadWait,
+  waitLimitMs,
+} from "../../src/lib/upload-flags.js";
 
 describe("parseWaitSeconds", () => {
   test.each<[string, number]>([
@@ -29,5 +33,36 @@ describe("waitLimitMs", () => {
     ["0", Number.POSITIVE_INFINITY],
   ])("waitLimitMs(%o) is %d", (input, expected) => {
     expect(waitLimitMs(input)).toBe(expected);
+  });
+});
+
+describe("resolveUploadWait", () => {
+  test.each<
+    [
+      string,
+      NodeJS.ProcessEnv,
+      { wait?: number; "no-wait"?: boolean },
+      boolean,
+      number,
+    ]
+  >([
+    ["outside CI", {}, {}, false, 300_000],
+    ["in CI", { CI: "true" }, {}, true, 300_000],
+    [
+      "in CI with --no-wait",
+      { CI: "true" },
+      { "no-wait": true },
+      false,
+      300_000,
+    ],
+    ["outside CI with --wait=600", {}, { wait: 600 }, true, 600_000],
+  ])("%s", (_name, env, flags, wait, maxWaitMs) => {
+    expect(resolveUploadWait(flags, env)).toEqual({ wait, maxWaitMs });
+  });
+
+  test("rejects --wait with --no-wait", () => {
+    expect(() => resolveUploadWait({ wait: 300, "no-wait": true }, {})).toThrow(
+      ValidationError,
+    );
   });
 });

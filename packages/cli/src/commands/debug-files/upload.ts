@@ -74,7 +74,11 @@ import {
 } from "../../lib/resolve-target.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseSntrysClaim } from "../../lib/token-claims.js";
-import { WAIT_FLAG, waitLimitMs } from "../../lib/upload-flags.js";
+import {
+  NO_WAIT_FLAG,
+  resolveUploadWait,
+  WAIT_FLAG,
+} from "../../lib/upload-flags.js";
 import { isAllDigits } from "../../lib/utils.js";
 
 const log = logger.withTag("debug-files.upload");
@@ -157,6 +161,7 @@ type UploadFlags = {
   "no-zips"?: boolean;
   "no-upload"?: boolean;
   wait?: number | string;
+  "no-wait"?: boolean;
   json?: boolean;
 };
 
@@ -565,10 +570,11 @@ export const uploadCommand = buildCommand({
       "  --no-zips        Do not scan inside .zip archives\n\n" +
       ".zip archives are scanned in place by default; nested archives are not " +
       "recursed.\n\n" +
-      "Pass --wait to wait up to five minutes for Sentry to process the " +
-      "upload and exit with an error if processing fails, and " +
-      "--wait=<seconds> to change the limit (--wait=0 waits with no limit). " +
-      "The value must be attached with =.\n\n" +
+      "In CI, the command waits up to five minutes for Sentry to finish " +
+      "processing the upload and exits with an error if processing fails. " +
+      "Elsewhere it exits once Sentry accepts the upload. Pass --wait or " +
+      "--no-wait to override, and --wait=<seconds> to change the limit " +
+      "(--wait=0 waits with no limit). The value must be attached with =.\n\n" +
       "Managed PE assemblies (.NET) that embed a Portable PDB have it extracted " +
       "and uploaded automatically as a separate <name>.pdb debug file.\n\n" +
       "With --il2cpp-mapping, Unity IL2CPP C++->C# line mappings are computed " +
@@ -712,6 +718,7 @@ export const uploadCommand = buildCommand({
         default: false,
       },
       wait: WAIT_FLAG,
+      "no-wait": NO_WAIT_FLAG,
     },
     aliases: {
       t: "type",
@@ -722,8 +729,7 @@ export const uploadCommand = buildCommand({
     if (scanTargets.length === 0) {
       throw new ContextError("Debug file path(s)", usageHint(), []);
     }
-    const wait = flags.wait !== undefined;
-    const maxWaitMs = waitLimitMs(flags.wait);
+    const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
     const requireAll = Boolean(flags["require-all"]);
     const setExitCode = (c: number) => {
       this.process.exitCode = c;
