@@ -51,24 +51,42 @@ export const sentryImport = `import io.sentry.Sentry;\n`;
 export const sentryImportKt = `import io.sentry.Sentry\n`;
 
 export const testErrorSnippet = `
-    // waiting for view to draw to better represent a captured error with a screenshot
-    findViewById(android.R.id.content).getViewTreeObserver().addOnGlobalLayoutListener(() -> {
-      try {
-        throw new Exception("This app uses Sentry! :)");
-      } catch (Exception e) {
-        Sentry.captureException(e);
-      }
-    });
+    // Sends a test error once, in debuggable builds, after the first layout so its screenshot shows your UI.
+    // Remove these lines after confirming that your Sentry integration is working.
+    if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        final android.view.View contentView = findViewById(android.R.id.content);
+        contentView.getViewTreeObserver().addOnGlobalLayoutListener(
+                new android.view.ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override
+                    public void onGlobalLayout() {
+                        contentView.getViewTreeObserver().removeOnGlobalLayoutListener(this);
+                        try {
+                            throw new Exception("This app uses Sentry! :)");
+                        } catch (Exception e) {
+                            Sentry.captureException(e);
+                        }
+                    }
+                });
+    }
 `;
 
 export const testErrorSnippetKt = `
-    // waiting for view to draw to better represent a captured error with a screenshot
-    findViewById<android.view.View>(android.R.id.content).viewTreeObserver.addOnGlobalLayoutListener {
-      try {
-        throw Exception("This app uses Sentry! :)")
-      } catch (e: Exception) {
-        Sentry.captureException(e)
-      }
+    // Sends a test error once, in debuggable builds, after the first layout so its screenshot shows your UI.
+    // Remove these lines after confirming that your Sentry integration is working.
+    if ((applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        val contentView = findViewById<android.view.View>(android.R.id.content)
+        contentView.viewTreeObserver.addOnGlobalLayoutListener(
+            object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
+                override fun onGlobalLayout() {
+                    contentView.viewTreeObserver.removeOnGlobalLayoutListener(this)
+                    try {
+                        throw Exception("This app uses Sentry! :)")
+                    } catch (e: Exception) {
+                        Sentry.captureException(e)
+                    }
+                }
+            },
+        )
     }
 `;
 
