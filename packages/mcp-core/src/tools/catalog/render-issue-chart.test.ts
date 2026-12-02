@@ -161,6 +161,9 @@ describe("render_issue_chart", () => {
     expect(requests[0]?.getAll("yAxis")).toEqual(["count()"]);
     expect(requests[0]?.getAll("groupBy")).toEqual(["release", "count()"]);
     expect(chart.groupBy).toBe("release");
+    expect(chart.title).toBe(
+      "CLOUDFLARE-MCP-41 by release: Error: Tool list_organizations is already registered",
+    );
     expect(chart.yAxis).toBe("count()");
     expect(chart.peak).toBeNull();
     expect(chart.series).toHaveLength(5);

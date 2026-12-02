@@ -195,7 +195,10 @@ export default defineTool({
 
     return structuredResult({
       tool: "render_issue_chart",
-      title: `${issue.shortId}: ${issue.title}`,
+      // As render_sentry_chart's grouped heading does, name the split.
+      title: params.groupBy
+        ? `${issue.shortId} by ${params.groupBy}: ${issue.title}`
+        : `${issue.shortId}: ${issue.title}`,
       dataset,
       query,
       yAxis: params.groupBy ? EVENTS : `${EVENTS}, ${USERS}`,
