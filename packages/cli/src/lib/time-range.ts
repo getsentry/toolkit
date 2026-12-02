@@ -60,6 +60,12 @@ const EXAMPLE_END = "2024-02-01";
 /** Brief text for --period flag help, shared across commands */
 export const PERIOD_BRIEF = `Time range: "7d", "${EXAMPLE_START}..${EXAMPLE_END}", ">=${EXAMPLE_START}"`;
 
+/** Decimal integer digits for relative duration prefixes (matches `@sentry/toolkit-core/stats-period`). */
+const DECIMAL_DIGITS_RE = /^\d+$/;
+
+/** Strict calendar date prefix (`YYYY-MM-DD`) used to reject JS Date month rollovers like `2024-02-30`. */
+const ISO_DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
 /**
  * Try to parse a relative period string (e.g., "7d") into its numeric value and unit.
  * Returns null if the string isn't a valid relative period.
@@ -75,8 +81,11 @@ export function parseRelativeParts(
     return null;
   }
   const numStr = value.slice(0, -1);
+  if (!DECIMAL_DIGITS_RE.test(numStr)) {
+    return null;
+  }
   const num = Number(numStr);
-  if (!Number.isInteger(num) || num < 0 || numStr.length === 0) {
+  if (!Number.isSafeInteger(num)) {
     return null;
   }
   return { value: num, unit };
@@ -155,8 +164,25 @@ export function parseDate(raw: string, position: DatePosition): string {
  * to avoid UTC/local mismatches in extreme timezones.
  */
 function normalizeDateOnly(dateStr: string, position: DatePosition): string {
-  // Validate the date is parseable
-  validateDate(`${dateStr}T12:00:00`);
+  // Validate the date is parseable and reject impossible calendar dates
+  // (e.g. 2024-02-30, 2024-04-31) that JS Date silently rolls into the next month.
+  const parsedMidday = validateDate(`${dateStr}T12:00:00`);
+  const dateMatch = ISO_DATE_ONLY_RE.exec(dateStr);
+  if (dateMatch) {
+    const year = Number(dateMatch[1]);
+    const month = Number(dateMatch[2]);
+    const day = Number(dateMatch[3]);
+    if (
+      parsedMidday.getFullYear() !== year ||
+      parsedMidday.getMonth() + 1 !== month ||
+      parsedMidday.getDate() !== day
+    ) {
+      throw new ValidationError(
+        `Invalid date: '${dateStr}'. Expected ISO-8601 format (e.g., ${EXAMPLE_START} or ${EXAMPLE_START}T12:00:00).`,
+        "period",
+      );
+    }
+  }
 
   if (position === "start") {
     return new Date(`${dateStr}T00:00:00`).toISOString();
