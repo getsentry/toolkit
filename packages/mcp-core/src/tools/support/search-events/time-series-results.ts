@@ -29,7 +29,7 @@ export function validateTimeSeriesResponse(
     if (
       !series ||
       series.yAxis !== axis.yAxis ||
-      series.meta.isOther === true ||
+      series.meta["isOther"] === true ||
       (Array.isArray(series.groupBy) && series.groupBy.length > 0)
     ) {
       throw new UserInputError(UNSUPPORTED_SERIES_SHAPE);
