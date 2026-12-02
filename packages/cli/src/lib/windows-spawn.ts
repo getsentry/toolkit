@@ -59,14 +59,14 @@ const PERCENT_GUARD = "%cd:~,";
  * The key Node passes to the child for an environment variable on Windows.
  *
  * Windows names are case-insensitive, and a copy of `process.env` can hold
- * both `Path` and `PATH`. Node keeps only the key that sorts first, so this
- * returns the same one.
+ * both `Path` and `PATH`. Node omits `undefined` entries and keeps only the
+ * remaining key that sorts first, so this returns the same one.
  */
 export function windowsEnvKey(env: SpawnEnv, name: string): string | undefined {
   const upper = name.toUpperCase();
   return Object.keys(env)
     .sort()
-    .find((key) => key.toUpperCase() === upper);
+    .find((key) => key.toUpperCase() === upper && env[key] !== undefined);
 }
 
 /** Read an environment variable the way the Windows child will see it. */
@@ -99,9 +99,16 @@ function resolveWindowsCommand(
   cwd: string,
   env: SpawnEnv,
 ): string | undefined {
-  const extensions = (getEnv(env, "PATHEXT") ?? DEFAULT_PATHEXT)
+  if (!command) {
+    return;
+  }
+  const configuredExtensions = (getEnv(env, "PATHEXT") ?? "")
     .split(";")
     .filter(Boolean);
+  const extensions =
+    configuredExtensions.length > 0
+      ? configuredExtensions
+      : DEFAULT_PATHEXT.split(";");
   const hasExtension = extensions.some(
     (ext) => ext.toUpperCase() === extname(command).toUpperCase(),
   );
@@ -203,7 +210,7 @@ export function resolveSpawnTarget(
     ...args.map(quoteBatchArgument),
   ].join(" ");
   return {
-    command: getEnv(options.env, "ComSpec") ?? "cmd.exe",
+    command: getEnv(options.env, "ComSpec") || "cmd.exe",
     args: ["/d", "/e:ON", "/v:OFF", "/s", "/c", `"${commandLine}"`],
     windowsVerbatimArguments: true,
   };
