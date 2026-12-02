@@ -60,6 +60,9 @@ it("still initializes valid clients", async () => {
     clientInfo: { name: "test-client", version: "1.0.0" },
   });
 
-  expect(response).toMatchObject({ id: 1, result: { protocolVersion: "2025-06-18" } });
+  expect(response).toMatchObject({
+    id: 1,
+    result: { protocolVersion: "2025-06-18" },
+  });
   expect(response).not.toHaveProperty("error");
 });
