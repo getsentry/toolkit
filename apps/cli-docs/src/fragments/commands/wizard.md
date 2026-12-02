@@ -85,3 +85,5 @@ The Android wizard writes the auth token to `sentry.properties` and adds the
 file to `.gitignore`. The Sentry Android Gradle plugin uploads during Release
 builds, so those builds fail on machines without the file: set
 `SENTRY_AUTH_TOKEN` in CI, or create a `sentry.properties` on each machine.
+On self-hosted Sentry, the file also holds the server URL, so set `SENTRY_URL`
+in CI too.

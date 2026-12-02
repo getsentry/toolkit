@@ -244,6 +244,45 @@ describe("runAndroidWizard", () => {
       );
     });
 
+    it("tells a self-hosted project to set SENTRY_URL in CI too", async () => {
+      vi.mocked(getOrAskForProjectData).mockResolvedValue(
+        projectData(true, "https://sentry.example.com/"),
+      );
+
+      await runAndroidWizard(OPTIONS);
+
+      const output = stdout();
+      expect(output).toContain("holds your auth token and server URL");
+      expect(output).toContain(
+        "Also set SENTRY_URL to https://sentry.example.com/.",
+      );
+      expect(output).toMatch(
+        /Successfully installed the Sentry Android SDK![\s\S]*Release builds on other machines and in CI need SENTRY_AUTH_TOKEN and SENTRY_URL, since sentry\.properties is gitignored\./,
+      );
+    });
+
+    it("tells a self-hosted project with the placeholder token to set SENTRY_URL in CI too", async () => {
+      vi.mocked(getOrAskForProjectData).mockResolvedValue(
+        projectData(true, "https://sentry.example.com/", DUMMY_AUTH_TOKEN),
+      );
+
+      await runAndroidWizard(OPTIONS);
+
+      const output = stdout();
+      expect(output).toContain(
+        "in CI, set SENTRY_AUTH_TOKEN and SENTRY_URL to https://sentry.example.com/,",
+      );
+      expect(output).toMatch(
+        /Successfully installed the Sentry Android SDK![\s\S]*set SENTRY_AUTH_TOKEN and SENTRY_URL for Release builds on other machines and in CI\./,
+      );
+    });
+
+    it("does not mention SENTRY_URL for sentry.io", async () => {
+      await runAndroidWizard(OPTIONS);
+
+      expect(stdout()).not.toContain("SENTRY_URL");
+    });
+
     it("ends by asking to replace the placeholder token", async () => {
       vi.mocked(getOrAskForProjectData).mockResolvedValue(
         projectData(false, "https://sentry.io/", DUMMY_AUTH_TOKEN),

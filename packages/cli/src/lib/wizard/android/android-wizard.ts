@@ -35,6 +35,8 @@ import { addManifestSnippet, getMainActivity } from "./manifest.js";
 
 /** Env var that gives the Gradle plugin an auth token where `sentry.properties` has none. */
 const AUTH_TOKEN_ENV_VAR = "SENTRY_AUTH_TOKEN";
+/** Env var that gives the Gradle plugin a self-hosted server URL where `sentry.properties` has none. */
+const URL_ENV_VAR = "SENTRY_URL";
 
 const proguardMappingCliSetupConfig: CliSetupConfig = {
   ...propertiesCliSetupConfig,
@@ -187,19 +189,22 @@ async function runAndroidWizardWithTelemetry(
     )} to ${chalk.cyan("sentry.properties")}.`,
   );
 
+  const propertiesUrl = selfHosted ? sentryUrl : undefined;
   await addSentryCliConfig(
-    { authToken, url: selfHosted ? sentryUrl : undefined },
+    { authToken, url: propertiesUrl },
     proguardMappingCliSetupConfig,
   );
 
-  // The Gradle plugin's Release upload tasks fail without a token, and the
-  // file that holds it stays on this machine.
+  // The Gradle plugin's Release upload tasks fail without a token (and, on
+  // self-hosted, the server URL), and the file that holds them stays on this
+  // machine.
   const placeholderToken = authToken === DUMMY_AUTH_TOKEN;
   Sentry.setTag("auth-token-placeholder", placeholderToken);
   clack.log.warn(
     authTokenWarning(
       placeholderToken,
       buildAuthTokenSettingsUrl(selectedProject.organization.slug, sentryUrl),
+      propertiesUrl,
     ),
   );
 
@@ -222,8 +227,8 @@ ${chalk.greenBright("Successfully installed the Sentry Android SDK!")}
 
 ${chalk.yellow(
   placeholderToken
-    ? `Replace the placeholder auth token in ${SENTRY_PROPERTIES_FILE} before building Release, and set ${AUTH_TOKEN_ENV_VAR} for Release builds on other machines and in CI.`
-    : `Release builds on other machines and in CI need ${AUTH_TOKEN_ENV_VAR}, since ${SENTRY_PROPERTIES_FILE} is gitignored.`,
+    ? `Replace the placeholder auth token in ${SENTRY_PROPERTIES_FILE} before building Release, and set ${ciEnvVars(propertiesUrl)} for Release builds on other machines and in CI.`
+    : `Release builds on other machines and in CI need ${ciEnvVars(propertiesUrl)}, since ${SENTRY_PROPERTIES_FILE} is gitignored.`,
 )}
 
 ${chalk.cyan(
@@ -237,21 +242,37 @@ https://docs.sentry.io/platforms/android/
 }
 
 /**
+ * Env vars that Release builds need where `sentry.properties` is missing:
+ * the auth token, plus the server URL when the file holds one (self-hosted).
+ */
+function ciEnvVars(serverUrl: string | undefined): string {
+  return serverUrl
+    ? `${AUTH_TOKEN_ENV_VAR} and ${URL_ENV_VAR}`
+    : AUTH_TOKEN_ENV_VAR;
+}
+
+/**
  * Warning that Release builds fail at the Sentry upload tasks wherever
  * `sentry.properties` has no real auth token: on every other machine, since
  * the file is gitignored, and on this one too when it holds the placeholder.
+ *
+ * @param serverUrl - Self-hosted server URL written to the file, if any
  */
 function authTokenWarning(
   placeholderToken: boolean,
   settingsUrl: string,
+  serverUrl: string | undefined,
 ): string {
   const file = chalk.cyan(SENTRY_PROPERTIES_FILE);
   const envVar = chalk.cyan(AUTH_TOKEN_ENV_VAR);
   const url = chalk.cyan(settingsUrl);
+  const setUrl = serverUrl
+    ? `${chalk.cyan(URL_ENV_VAR)} to ${chalk.cyan(serverUrl)}`
+    : undefined;
   if (placeholderToken) {
     return `${file} holds a placeholder auth token (${chalk.cyan(
       `"${DUMMY_AUTH_TOKEN}"`,
-    )}), so Release builds on this machine fail at the Sentry upload too. Replace it with a token from:\n${url}\n${file} is also gitignored, so Release builds on other machines fail the same way until they have a token: in CI, set ${envVar}, and teammates can create their own ${file}.`;
+    )}), so Release builds on this machine fail at the Sentry upload too. Replace it with a token from:\n${url}\n${file} is also gitignored, so Release builds on other machines fail the same way until they have a token: in CI, set ${envVar}${setUrl ? ` and ${setUrl}` : ""}, and teammates can create their own ${file}.`;
   }
-  return `${file} holds your auth token and is gitignored, so other machines, such as a teammate's clone or CI, don't have it. Release builds there fail at the Sentry upload until a token is available: in CI, set ${envVar} to a token from:\n${url}\nTeammates can create their own ${file}.`;
+  return `${file} holds your auth token${serverUrl ? " and server URL" : ""} and is gitignored, so other machines, such as a teammate's clone or CI, don't have ${serverUrl ? "them" : "it"}. Release builds there fail at the Sentry upload until a token is available: in CI, set ${envVar} to a token from:\n${url}\n${setUrl ? `Also set ${setUrl}.\n` : ""}Teammates can create their own ${file}.`;
 }
