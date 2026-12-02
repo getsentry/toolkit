@@ -23,7 +23,19 @@ const TRAILING_ANSI_RE = /(?:\x1b\[[0-9;]*m)+$/;
  * correct 5 (the widest line). This helper splits and takes the max.
  */
 function cellVisualWidth(text: string): number {
-  return Math.max(...text.split("\n").map((line) => stringWidth(line)));
+  let max = 0;
+  for (const line of text.split("\n")) {
+    const width = stringWidth(line);
+    if (width > max) {
+      max = width;
+    }
+  }
+  return max;
+}
+
+/** Normalize cell padding to a non-negative integer so `String.prototype.repeat` never throws. */
+function normalizePadding(padding: number): number {
+  return Number.isFinite(padding) ? Math.max(0, Math.floor(padding)) : 0;
 }
 
 import wrapAnsi from "wrap-ansi";
@@ -109,6 +121,8 @@ export function renderTextTable(
     rowSeparator = false,
   } = options;
 
+  const safePadding = normalizePadding(cellPadding);
+
   // Auto-detect empty headers when not explicitly set by the caller.
   // Extracted from destructuring because `??` preserves explicit `false`.
   const hideHeaders =
@@ -122,7 +136,7 @@ export function renderTextTable(
 
   // Measure intrinsic column widths from all content
   const intrinsicWidths = measureIntrinsicWidths(headers, rows, colCount, {
-    cellPadding,
+    cellPadding: safePadding,
     minWidths,
   });
 
@@ -131,7 +145,7 @@ export function renderTextTable(
   const borderOverhead = 2 + (colCount - 1);
   const maxContentWidth = Math.max(colCount, maxWidth - borderOverhead);
   const columnWidths = fitColumns(intrinsicWidths, maxContentWidth, {
-    cellPadding,
+    cellPadding: safePadding,
     fitter: columnFitter,
     minWidths,
     shrinkable,
@@ -141,11 +155,11 @@ export function renderTextTable(
   const allRows: string[][][] = [];
 
   // Header row
-  allRows.push(wrapRow(headers, columnWidths, cellPadding, false));
+  allRows.push(wrapRow(headers, columnWidths, safePadding, false));
 
   // Data rows
   for (const row of rows) {
-    allRows.push(wrapRow(row, columnWidths, cellPadding, truncate));
+    allRows.push(wrapRow(row, columnWidths, safePadding, truncate));
   }
 
   // Render the grid
@@ -154,7 +168,7 @@ export function renderTextTable(
     columnWidths,
     alignments,
     border,
-    cellPadding,
+    cellPadding: safePadding,
     headerSeparator,
     hideHeaders,
     rowSeparator,
@@ -177,8 +191,8 @@ function measureIntrinsicWidths(
   const widths: number[] = [];
 
   for (let c = 0; c < colCount; c++) {
-    // Start with header width
-    let maxW = stringWidth(headers[c] ?? "") + pad;
+    // Start with header width — use cellVisualWidth for multi-line headers
+    let maxW = cellVisualWidth(headers[c] ?? "") + pad;
 
     // Check all data rows — use cellVisualWidth for multi-line cells
     for (const row of rows) {
@@ -443,11 +457,17 @@ function allocateShrink(params: ShrinkParams): number[] {
  * text color instead of rendering in the default foreground.
  */
 function truncateLine(line: string, maxWidth: number): string {
+  if (maxWidth <= 1) {
+    return "\u2026";
+  }
   const shorter = wrapAnsi(line, Math.max(1, maxWidth - 2), {
     hard: true,
     trim: false,
   });
   const first = shorter.split("\n")[0] ?? "";
+  if (stringWidth(first) + 1 > maxWidth) {
+    return "\u2026";
+  }
   const ansiTail = TRAILING_ANSI_RE.exec(first);
   if (ansiTail) {
     return `${first.slice(0, ansiTail.index)}\u2026${ansiTail[0]}`;
@@ -733,24 +753,31 @@ export class StreamingTable {
       hintRows = [],
     } = options;
 
+    const safePadding = normalizePadding(cellPadding);
+
     this.headers = headers;
     this.border = BorderChars[borderStyle];
-    this.cellPadding = cellPadding;
+    this.cellPadding = safePadding;
     this.alignments = alignments;
     this.truncate = truncate;
 
     const colCount = headers.length;
+    if (colCount === 0) {
+      this.columnWidths = [];
+      return;
+    }
+
     const intrinsicWidths = measureIntrinsicWidths(
       headers,
       hintRows,
       colCount,
-      { cellPadding, minWidths },
+      { cellPadding: safePadding, minWidths },
     );
 
     const borderOverhead = 2 + (colCount - 1);
     const maxContentWidth = Math.max(colCount, maxWidth - borderOverhead);
     this.columnWidths = fitColumns(intrinsicWidths, maxContentWidth, {
-      cellPadding,
+      cellPadding: safePadding,
       fitter: "balanced",
       minWidths,
       shrinkable,
@@ -772,6 +799,9 @@ export class StreamingTable {
    */
   header(): string {
     const { border, columnWidths, cellPadding, alignments, headers } = this;
+    if (columnWidths.length === 0) {
+      return "";
+    }
     const hz = border.horizontal;
     const lines: string[] = [];
 
@@ -821,6 +851,9 @@ export class StreamingTable {
    */
   row(cells: string[]): string {
     const { border, columnWidths, cellPadding, alignments, truncate } = this;
+    if (columnWidths.length === 0) {
+      return "";
+    }
     const wrappedCells = wrapRow(cells, columnWidths, cellPadding, truncate);
     const rowHeight = Math.max(1, ...wrappedCells.map((c) => c.length));
     const lines: string[] = [];
@@ -848,6 +881,9 @@ export class StreamingTable {
    */
   footer(): string {
     const { border, columnWidths } = this;
+    if (columnWidths.length === 0) {
+      return "";
+    }
     return `${horizontalLine(columnWidths, {
       left: border.bottomLeft,
       junction: border.bottomT,
