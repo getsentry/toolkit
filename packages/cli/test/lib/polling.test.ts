@@ -154,6 +154,15 @@ describe("withProgress", () => {
 
     expect(stdoutWrite).not.toHaveBeenCalled();
   });
+
+  test("clears the pending spinner animation timer on completion", async () => {
+    vi.useFakeTimers();
+    enableInteractiveOutput();
+
+    await withProgress({ message: "Working…" }, async () => "done");
+
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe("parsePollInterval", () => {
@@ -171,6 +180,23 @@ describe("parsePollInterval", () => {
     expect(() =>
       parsePollInterval("9", { flag: "--refresh", min: 10 }),
     ).toThrow("--refresh must be a whole number of seconds, at least 10");
+  });
+
+  test("rejects non-decimal numeric literals and unsafe integers", () => {
+    for (const value of [
+      "0x10",
+      "0b10",
+      "0o10",
+      "1e2",
+      "+5",
+      "5.0",
+      " 5 ",
+      "99999999999999999999",
+    ]) {
+      expect(() => parsePollInterval(value, { flag: "--interval" })).toThrow(
+        "--interval must be a whole number of seconds, at least 1",
+      );
+    }
   });
 });
 
