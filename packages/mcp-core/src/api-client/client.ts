@@ -115,6 +115,7 @@ import {
   getReleaseUrl as getReleaseUrlUtil,
   getReplaysSearchUrl as getReplaysSearchUrlUtil,
   getReplayUrl as getReplayUrlUtil,
+  getSeerAutoReloadUrl as getSeerAutoReloadUrlUtil,
   getTraceMetricsExploreUrl,
   getTraceUrl as getTraceUrlUtil,
   getUptimeMonitorUrl as getUptimeMonitorUrlUtil,
@@ -866,6 +867,10 @@ export class SentryApiService {
    */
   getTraceUrl(organizationSlug: string, traceId: string): string {
     return getTraceUrlUtil(this.host, organizationSlug, traceId, this.protocol);
+  }
+
+  getSeerAutoReloadUrl(organizationSlug: string): string {
+    return getSeerAutoReloadUrlUtil(this.host, organizationSlug, this.protocol);
   }
 
   getInvestigationUrl(
@@ -5117,12 +5122,14 @@ export class SentryApiService {
         queryParams.set("cursor", cursor);
       }
 
+      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
       const response = await this.request(
         apiPath`/organizations/${organizationSlug}/agents/conversations/${conversationId}/` +
           `?${queryParams.toString()}`,
         undefined,
         opts,
       );
+      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
       const body = await readJsonResponse(response);
       const details = AIConversationDetailsResponseSchema.parse(body);
       // Pages repeat the same conversation-scoped title.

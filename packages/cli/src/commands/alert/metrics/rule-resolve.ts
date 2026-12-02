@@ -2,7 +2,10 @@
  * Shared metric alert rule reference parsing and resolution (view / delete / edit).
  */
 
-import { MAX_PAGINATION_PAGES } from "../../../lib/api/infrastructure.js";
+import {
+  MAX_PAGINATION_PAGES,
+  ORG_FANOUT_CONCURRENCY,
+} from "../../../lib/api/infrastructure.js";
 import {
   API_MAX_PER_PAGE,
   getMetricAlertRule,
@@ -13,6 +16,7 @@ import {
 import { type LazyCommand, sentry } from "../../../lib/app-identity.js";
 import { ORG_TARGET } from "../../../lib/completion-target.js";
 import { ResolutionError, ValidationError } from "../../../lib/errors.js";
+import { mapBounded } from "../../../lib/fan-out.js";
 import { fuzzyMatch } from "../../../lib/fuzzy.js";
 import { logger } from "../../../lib/logger.js";
 import { countChar, isAllDigits } from "../../../lib/utils.js";
@@ -88,6 +92,7 @@ export async function listAllMetricRulesForOrg(
   const all: MetricAlertRule[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listMetricAlertsPaginated(orgSlug, {
       perPage: API_MAX_PER_PAGE,
       cursor,
@@ -111,18 +116,21 @@ export async function resolveMetricAlertRule(
   usageHint: string,
 ): Promise<MetricRuleResolution> {
   if (isAllDigits(ref)) {
-    const hits: MetricRuleResolution[] = [];
-    for (const orgSlug of orgSlugs) {
-      try {
-        const rule = await getMetricAlertRule(orgSlug, ref);
-        hits.push({ orgSlug, rule });
-      } catch (e) {
-        if (isNotFoundApiError(e)) {
-          continue;
+    const lookups = await mapBounded(
+      orgSlugs,
+      async (orgSlug): Promise<MetricRuleResolution | null> => {
+        try {
+          return { orgSlug, rule: await getMetricAlertRule(orgSlug, ref) };
+        } catch (e) {
+          if (isNotFoundApiError(e)) {
+            return null;
+          }
+          throw e;
         }
-        throw e;
-      }
-    }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    const hits = lookups.filter((hit) => hit !== null);
 
     if (hits.length === 1) {
       return hits[0] as MetricRuleResolution;
@@ -143,8 +151,15 @@ export async function resolveMetricAlertRule(
   const hits: MetricRuleResolution[] = [];
   const allNames: string[] = [];
 
-  for (const orgSlug of orgSlugs) {
-    const rules = await listAllMetricRulesForOrg(orgSlug);
+  const orgRules = await mapBounded(
+    orgSlugs,
+    async (orgSlug) => ({
+      orgSlug,
+      rules: await listAllMetricRulesForOrg(orgSlug),
+    }),
+    ORG_FANOUT_CONCURRENCY,
+  );
+  for (const { orgSlug, rules } of orgRules) {
     for (const r of rules) {
       if (r.name) {
         allNames.push(r.name);

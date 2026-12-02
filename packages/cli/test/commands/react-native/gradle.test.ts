@@ -123,23 +123,32 @@ describe("react-native gradle", () => {
     }
   });
 
-  test("threads --wait / --wait-for into the upload", async () => {
+  test("threads --wait[=seconds] into the upload", async () => {
     const func = await loadCommand(gradleCommand);
 
     await func.call(createContext().context, { bundle, sourcemap });
-    expect(at(uploadSpy.mock.calls, 0)[0]).toMatchObject({ wait: false });
-
-    await func.call(createContext().context, { bundle, sourcemap, wait: true });
-    expect(at(uploadSpy.mock.calls, 1)[0]).toMatchObject({ wait: true });
-
-    await func.call(createContext().context, {
-      bundle,
-      sourcemap,
-      "wait-for": 30,
+    expect(at(uploadSpy.mock.calls, 0)[0]).toMatchObject({
+      wait: false,
+      maxWaitMs: 300_000,
     });
+
+    // Bare `--wait` parses to the default 300 seconds.
+    await func.call(createContext().context, { bundle, sourcemap, wait: 300 });
+    expect(at(uploadSpy.mock.calls, 1)[0]).toMatchObject({
+      wait: true,
+      maxWaitMs: 300_000,
+    });
+
+    await func.call(createContext().context, { bundle, sourcemap, wait: 30 });
     expect(at(uploadSpy.mock.calls, 2)[0]).toMatchObject({
       wait: true,
       maxWaitMs: 30_000,
+    });
+
+    await func.call(createContext().context, { bundle, sourcemap, wait: 0 });
+    expect(at(uploadSpy.mock.calls, 3)[0]).toMatchObject({
+      wait: true,
+      maxWaitMs: Number.POSITIVE_INFINITY,
     });
   });
 

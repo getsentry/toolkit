@@ -11,10 +11,7 @@ import { runInNewContext } from "node:vm";
 import { buildApplication, run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { injectCommand } from "../../../src/commands/sourcemap/inject.js";
-import {
-  parseWaitSeconds,
-  uploadCommand,
-} from "../../../src/commands/sourcemap/upload.js";
+import { uploadCommand } from "../../../src/commands/sourcemap/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as sourcemapsApi from "../../../src/lib/api/sourcemaps.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
@@ -65,7 +62,7 @@ type UploadFuncArgs = {
   "url-prefix"?: string;
   ext?: string;
   ignore?: string;
-  "ignore-file"?: string;
+  "ignore-file"?: string[];
   "strip-prefix"?: string[];
   "strip-common-prefix"?: boolean;
   "no-rewrite"?: boolean;
@@ -618,21 +615,6 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
-  test.each<[string, number]>([
-    ["", 300],
-    ["600", 600],
-    ["0", 0],
-  ])("parseWaitSeconds(%o) is %d", (input, expected) => {
-    expect(parseWaitSeconds(input)).toBe(expected);
-  });
-
-  test.each(["./dist", "-1", "1.5", "ten"])(
-    "parseWaitSeconds rejects %o",
-    (input) => {
-      expect(() => parseWaitSeconds(input)).toThrow(ValidationError);
-    },
-  );
-
   test("inline sourcemap: uploads decoded map as a source_map with content", async () => {
     const jsPath = join(dir, "inline.js");
     const map = { version: 3, sources: ["a.ts"], names: [], mappings: "AAAA" };
@@ -1017,7 +999,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       .mockResolvedValue(undefined);
     try {
       const ctx = makeContext();
-      await func.call(ctx, { "ignore-file": ignoreFilePath }, dir);
+      await func.call(ctx, { "ignore-file": [ignoreFilePath] }, dir);
       expect(uploadSpy).toHaveBeenCalledTimes(1);
       const callArgs = uploadSpy.mock.calls[0]?.[0];
       expect(callArgs?.files).toHaveLength(2);
@@ -1137,7 +1119,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     );
     const ctx = makeContext();
     try {
-      await func.call(ctx, { "ignore-file": join(dir, "nonexistent") }, dir);
+      await func.call(ctx, { "ignore-file": [join(dir, "nonexistent")] }, dir);
       expect.unreachable("should have thrown");
     } catch (err) {
       expect(err).toBeInstanceOf(ValidationError);

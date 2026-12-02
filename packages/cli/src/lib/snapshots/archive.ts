@@ -118,6 +118,7 @@ export async function extractZipStream(
     let current = await iterator.next();
     while (!current.done) {
       const chunk = current.value;
+      // oxlint-disable-next-line no-await-in-loop -- drives the iterator one step at a time
       current = await iterator.next();
       unzip.push(chunk, current.done === true);
       pushedAny = true;

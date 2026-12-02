@@ -576,6 +576,7 @@ export async function prepareDifs(
     // means the path was a `.zip` and is fully handled. `null` means "not a
     // zip" — fall through to normal file handling.
     if (scanZips) {
+      // oxlint-disable-next-line no-await-in-loop -- zip inputs are inflated in memory; one path at a time keeps one archive in memory
       const zipPrepared = await prepareZipDifs(
         path,
         filters,
@@ -595,6 +596,7 @@ export async function prepareDifs(
       }
     }
 
+    // oxlint-disable-next-line no-await-in-loop -- zip inputs are inflated in memory; one path at a time keeps one archive in memory
     const { difs, oversized } = await prepareFileDif(
       path,
       filters,

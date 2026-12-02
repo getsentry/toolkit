@@ -25,7 +25,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import pLimit from "p-limit";
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { isPathInside, resolveLocalReference } from "../path-utils.js";
 import { replaceFile } from "../replace-file.js";
@@ -472,6 +472,7 @@ async function inspectWasmFile(path: string): Promise<WasmInspection> {
     let offset = WASM_HEADER_LENGTH;
     while (offset < size) {
       const frame = readSectionFrame(
+        // oxlint-disable-next-line no-await-in-loop -- each section frame starts where the previous one ends
         await readAt(file, offset, SECTION_PROBE_LENGTH),
       );
       const payloadOffset = offset + frame.headerLength;
@@ -481,6 +482,7 @@ async function inspectWasmFile(path: string): Promise<WasmInspection> {
       }
       const section: WasmSection = { id: frame.id, payload: new Uint8Array(0) };
       if (frame.name !== undefined && SURVEYED_PAYLOADS.has(frame.name)) {
+        // oxlint-disable-next-line no-await-in-loop -- each section frame starts where the previous one ends
         section.payload = await readAt(
           file,
           payloadOffset,
@@ -542,9 +544,14 @@ export async function findReferencedCompanions(
 async function countCompanionReferences(
   paths: string[],
 ): Promise<Map<string, number>> {
+  const urls = await mapBounded(
+    paths,
+    (path) => readExternalDebugInfoFromFile(path),
+    CONCURRENCY_LIMIT,
+  );
   const counts = new Map<string, number>();
-  for (const path of paths) {
-    const url = await readExternalDebugInfoFromFile(path);
+  for (const [index, path] of paths.entries()) {
+    const url = urls[index];
     const companion = url && resolveLocalReference(path, url);
     if (companion && resolve(companion) !== resolve(path)) {
       const key = resolve(companion);
@@ -609,6 +616,7 @@ export async function findCustomCompanions(
       return [absolute.replace(WASM_EXTENSION, ".wasm"), absolute] as const;
     }),
   );
+  const pairs: { absolute: string; sibling: string }[] = [];
   for (const path of paths) {
     const absolute = resolve(path);
     if (companions.has(absolute) || !isCompanionLikePath(path)) {
@@ -619,10 +627,23 @@ export async function findCustomCompanions(
     );
     if (sibling === undefined) {
       ambiguous.add(absolute);
-      continue;
+    } else {
+      pairs.push({ absolute, sibling });
     }
-    const id = await readBuildIdHex(absolute);
-    if (id !== null && id === (await readBuildIdHex(sibling))) {
+  }
+  const matches = await mapBounded(
+    pairs,
+    async ({ absolute, sibling }) => {
+      const [id, siblingId] = await Promise.all([
+        readBuildIdHex(absolute),
+        readBuildIdHex(sibling),
+      ]);
+      return id !== null && id === siblingId;
+    },
+    CONCURRENCY_LIMIT,
+  );
+  for (const [index, { absolute }] of pairs.entries()) {
+    if (matches[index]) {
       companions.add(absolute);
     }
   }
@@ -647,14 +668,13 @@ export async function findCompanionCollisions(
   paths: string[],
   outDir?: string,
 ): Promise<Map<string, string>> {
-  const limit = pLimit(CONCURRENCY_LIMIT);
-  const targets = await Promise.all(
-    paths.map((path) =>
-      limit(async () => ({
-        path,
-        target: await plannedCompanionPath(path, outDir),
-      })),
-    ),
+  const targets = await mapBounded(
+    paths,
+    async (path) => ({
+      path,
+      target: await plannedCompanionPath(path, outDir),
+    }),
+    CONCURRENCY_LIMIT,
   );
   const owners = new Map<string, string>();
   const claims = new Map<string, string>();

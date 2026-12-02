@@ -214,6 +214,7 @@ export async function createConfigFiles(
   const configVariants = ["server", "client"] as const;
 
   for (const configVariant of configVariants) {
+    // oxlint-disable-next-line no-await-in-loop -- each config step can prompt the user, so the steps run in turn
     await traceStep(`create-sentry-${configVariant}-config`, async () => {
       const jsConfig = `sentry.${configVariant}.config.js`;
       const tsConfig = `sentry.${configVariant}.config.ts`;

@@ -266,6 +266,7 @@ export async function syncWasmPairs(
 ): Promise<WasmSyncResult[]> {
   const results: WasmSyncResult[] = [];
   for (const pair of pairs) {
+    // oxlint-disable-next-line no-await-in-loop -- each pair is two small file operations, and a wasm build emits a handful of modules
     results.push(await syncWasmSourcemap(pair, options));
   }
   return results;

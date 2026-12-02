@@ -47,8 +47,8 @@ const AUTHOR_SUFFIX_RE = /\s+by\s+@\S+\s+in\s+\[?#\d+\]?(?:\([^)]*\))?\s*$/;
 /** Matches nightly version format: X.Y.Z-dev.<unix-seconds> */
 const NIGHTLY_VERSION_RE = /^[\d.]+(?:-\w+)?-dev\.(\d+)$/;
 
-/** Matches conventional commit format: type(scope): description */
-const CONVENTIONAL_COMMIT_RE = /^(\w+)(?:\([^)]*\))?:\s*(.+)$/;
+/** Matches conventional commit format: type(scope)!: description */
+const CONVENTIONAL_COMMIT_RE = /^(\w+)(?:\([^)]*\))?!?:\s*(.+)$/;
 
 /** Strips leading `v` prefix from version tags */
 const VERSION_PREFIX_RE = /^v/;
@@ -146,8 +146,10 @@ export function extractSections(body: string): ChangeSection[] {
   let currentTokens: Token[] = [];
 
   for (const token of tokens) {
-    // Only split on ### (depth 3) headers — the top-level sections
-    if (token.type === "heading" && (token as Tokens.Heading).depth === 3) {
+    // Split on ### (depth 3) section headers, and close any open section on
+    // higher-level (# / ##) headings so trailing sections like "## Checksums"
+    // or "## Full Changelog" are not absorbed into the previous category.
+    if (token.type === "heading" && (token as Tokens.Heading).depth <= 3) {
       // Flush previous section if it was a kept category
       if (currentCategory && currentTokens.length > 0) {
         sections.push({
@@ -156,9 +158,13 @@ export function extractSections(body: string): ChangeSection[] {
         });
       }
 
-      // Check if this heading matches a kept category
-      const normalized = normalizeHeading((token as Tokens.Heading).text);
-      currentCategory = HEADING_TO_CATEGORY.get(normalized) ?? null;
+      if ((token as Tokens.Heading).depth === 3) {
+        // Check if this heading matches a kept category
+        const normalized = normalizeHeading((token as Tokens.Heading).text);
+        currentCategory = HEADING_TO_CATEGORY.get(normalized) ?? null;
+      } else {
+        currentCategory = null;
+      }
       currentTokens = [];
       continue;
     }
