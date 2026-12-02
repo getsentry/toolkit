@@ -9,10 +9,12 @@ import {
   findProjectByDsn,
   listOrganizations,
   listProjects,
+  ORG_FANOUT_CONCURRENCY,
   resolveOrgDisplayName,
 } from "../api-client.js";
 import { sentry } from "../app-identity.js";
 import { getCachedDsn, updateCachedResolution } from "../db/dsn-cache.js";
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { getDsnSourceDescription } from "./detector.js";
 import type {
@@ -160,35 +162,35 @@ type AccessibleProject = {
  * @returns Array of org/project pairs
  */
 export async function getAccessibleProjects(): Promise<AccessibleProject[]> {
-  const results: AccessibleProject[] = [];
-
   try {
     const orgs = await listOrganizations();
 
-    for (const org of orgs) {
-      try {
-        const projects = await listProjects(org.slug);
-
-        for (const project of projects) {
-          results.push({
+    const orgProjects = await mapBounded(
+      orgs,
+      async (org): Promise<AccessibleProject[]> => {
+        try {
+          const projects = await listProjects(org.slug);
+          return projects.map((project) => ({
             org: org.slug,
             project: project.slug,
             orgName: resolveOrgDisplayName(org.slug, org.name),
             projectName: project.name,
-          });
+          }));
+        } catch (error) {
+          // Skip orgs we can't access
+          log.debug(
+            `Failed to list projects for organization ${org.slug}:`,
+            error,
+          );
+          return [];
         }
-      } catch (error) {
-        // Skip orgs we can't access
-        log.debug(
-          `Failed to list projects for organization ${org.slug}:`,
-          error,
-        );
-      }
-    }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    return orgProjects.flat();
   } catch (error) {
     // Not authenticated or API error
     log.debug("Failed to list accessible organizations:", error);
+    return [];
   }
-
-  return results;
 }

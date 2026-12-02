@@ -54,7 +54,11 @@ export async function addExpoEnvLocal(
   clack.log.info(`Updating existing ${chalk.cyan(EXPO_ENV_LOCAL_FILE)}.`);
 
   try {
-    await fs.promises.appendFile(EXPO_ENV_LOCAL_FILE, newContent);
+    const existing = await fs.promises.readFile(EXPO_ENV_LOCAL_FILE, "utf-8");
+    await fs.promises.writeFile(
+      EXPO_ENV_LOCAL_FILE,
+      setAuthToken(existing, options.authToken, newContent),
+    );
     Sentry.setTag("expo-env-local", "updated");
     clack.log.success(`Updated ${chalk.cyan(EXPO_ENV_LOCAL_FILE)}.`);
     return true;
@@ -64,4 +68,25 @@ export async function addExpoEnvLocal(
     reportCliError(new Error(`Unable to update ${EXPO_ENV_LOCAL_FILE}.`));
     return false;
   }
+}
+
+const AUTH_TOKEN_LINE = /^SENTRY_AUTH_TOKEN=.*$/m;
+
+/**
+ * Replace an existing `SENTRY_AUTH_TOKEN=` line, or append `newContent` on
+ * its own line.
+ */
+function setAuthToken(
+  existing: string,
+  authToken: string,
+  newContent: string,
+): string {
+  if (AUTH_TOKEN_LINE.test(existing)) {
+    return existing.replace(
+      AUTH_TOKEN_LINE,
+      () => `SENTRY_AUTH_TOKEN=${authToken}`,
+    );
+  }
+  const separator = existing === "" || existing.endsWith("\n") ? "" : "\n";
+  return `${existing}${separator}${newContent}`;
 }

@@ -95,10 +95,12 @@ export async function readReceiverBody(
   let size = 0;
   try {
     for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- reads the request body in order, one chunk at a time
       const { done, value } = await reader.read();
       if (done) return Buffer.concat(chunks, size);
       size += value.byteLength;
       if (size > maxBytes) {
+        // oxlint-disable-next-line no-await-in-loop -- reads the request body in order, one chunk at a time
         await reader
           .cancel()
           .catch(() => logger.debug("Local request body was already closed."));
