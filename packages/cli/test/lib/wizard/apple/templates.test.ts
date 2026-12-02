@@ -184,8 +184,8 @@ fi
             // options.attachScreenshot = true // This adds a screenshot to the error events
             // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
             
-            // Enable experimental logging features
-            options.experimental.enableLogs = true
+            // Enable logs to be sent to Sentry
+            options.enableLogs = true
         }
         // Remove the next line after confirming that your Sentry integration is working.
         SentrySDK.capture(message: "This app uses Sentry! :)")
@@ -216,7 +216,7 @@ fi
         // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
         options.configureProfiling = ^(SentryProfileOptions *profiling) {
             profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
-            profiling.lifecycle = SentryProfilingLifecycleTrace;
+            profiling.lifecycle = SentryProfileLifecycleTrace;
         };
         #endif
 
@@ -251,7 +251,7 @@ fi
         // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
         options.configureProfiling = ^(SentryProfileOptions *profiling) {
             profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
-            profiling.lifecycle = SentryProfilingLifecycleTrace;
+            profiling.lifecycle = SentryProfileLifecycleTrace;
         };
         #endif
 
@@ -259,8 +259,8 @@ fi
         //options.attachScreenshot = YES; //This will add a screenshot to the error events
         //options.attachViewHierarchy = YES; //This will add the view hierarchy to the error events
         
-        // Enable experimental logging features
-        options.experimental.enableLogs = YES;
+        // Enable logs to be sent to Sentry
+        options.enableLogs = YES;
     }];
     //Remove the next line after confirming that your Sentry integration is working.
     [SentrySDK captureMessage:@"This app uses Sentry!"];
@@ -311,6 +311,23 @@ fi
         });
       }
     }
+  });
+
+  // sentry-cocoa 9.x has no `options.experimental.enableLogs` and no
+  // `SentryProfilingLifecycle*` identifiers; the app fails to compile with them.
+  describe.each([
+    { language: "Swift", getSnippet: getSwiftSnippet },
+    { language: "Objective-C", getSnippet: getObjcSnippet },
+  ])("$language snippet APIs", ({ getSnippet }) => {
+    it.each([true, false])(
+      "uses only sentry-cocoa 9.x APIs (enableLogs: %s)",
+      (enableLogs) => {
+        const snippet = getSnippet("test-dsn", enableLogs);
+
+        expect(snippet).not.toContain("options.experimental.");
+        expect(snippet).not.toContain("SentryProfilingLifecycle");
+      },
+    );
   });
 
   describe("getFastlaneSnippet", () => {

@@ -32,7 +32,9 @@ flags answer, such as `<org>/<project>`, the integration, or `--app-target`.
 When it reaches a question that nothing answered and its input has ended
 (`/dev/null` or a closed pipe, as in CI or a coding agent's shell), it stops
 there with exit code 1 instead of finishing as if it had succeeded. Changes
-it made before that question stay.
+it made before that question stay. Every wizard ends by asking whether to add
+a project-scoped MCP server configuration, after all its changes are made, so
+pass `--no-mcp` to let such a run finish with exit code 0.
 
 It logs in with your `sentry auth login` account, or starts a login when you
 have none, on the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or

@@ -13,7 +13,9 @@ starts by installing it:
 > Set up Sentry for me. Fetch https://cli.sentry.dev/get-started-with-sentry.md and follow it.
 
 When the output is piped, as it is for agents, the command prints the guide's
-Markdown source. In a terminal it renders the guide.
+Markdown source. In a terminal, it prints the guide only when it detects an
+agent; otherwise it prints a short notice. An agent that the CLI does not
+detect can set `AI_AGENT=1` to get the guide.
 
 ## What the guide covers
 

@@ -82,8 +82,8 @@ export function getSwiftSnippet(dsn: string, enableLogs: boolean): string {
   if (enableLogs) {
     snippet += `
             
-            // Enable experimental logging features
-            options.experimental.enableLogs = true`;
+            // Enable logs to be sent to Sentry
+            options.enableLogs = true`;
   }
 
   snippet += `
@@ -110,7 +110,7 @@ export function getObjcSnippet(dsn: string, enableLogs: boolean): string {
         // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
         options.configureProfiling = ^(SentryProfileOptions *profiling) {
             profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
-            profiling.lifecycle = SentryProfilingLifecycleTrace;
+            profiling.lifecycle = SentryProfileLifecycleTrace;
         };
         #endif
 
@@ -121,8 +121,8 @@ export function getObjcSnippet(dsn: string, enableLogs: boolean): string {
   if (enableLogs) {
     snippet += `
         
-        // Enable experimental logging features
-        options.experimental.enableLogs = YES;`;
+        // Enable logs to be sent to Sentry
+        options.enableLogs = YES;`;
   }
 
   snippet += `

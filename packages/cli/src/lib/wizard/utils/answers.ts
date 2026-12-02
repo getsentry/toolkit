@@ -71,6 +71,11 @@ export const WIZARD_ANSWER_FLAGS = {
       "Do you want to create an example component to test your Sentry setup?",
     only: "angular, nuxt",
   },
+  mcp: {
+    label: "MCP server configuration",
+    question:
+      "Do you want to add a project-scoped MCP server configuration for the Sentry MCP?",
+  },
 } as const satisfies Record<string, WizardAnswerFlagSpec>;
 
 /** The name of a flag that answers a wizard question. */
