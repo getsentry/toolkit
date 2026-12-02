@@ -142,7 +142,6 @@ const REPO_CACHE_TTL_MS = 60 * 60 * 1000;
 
 /** Check if we've cached that this org has no repo integration */
 function hasNoRepoIntegration(orgSlug: string): boolean {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const db = getDatabase();
     const key = `repos_configured.${orgSlug}`;
@@ -152,17 +151,17 @@ function hasNoRepoIntegration(orgSlug: string): boolean {
     const checkedAt = m.get(checkedKey);
     if (value === "false" && checkedAt) {
       const age = Date.now() - Number(checkedAt);
-      return age < REPO_CACHE_TTL_MS;
+      return age >= 0 && age < REPO_CACHE_TTL_MS;
     }
-  } catch {
+  } catch (error) {
     // DB errors shouldn't block the command
+    log.debug("Failed to read repo integration cache", { orgSlug, error });
   }
   return false;
 }
 
 /** Cache that this org has no repo integration */
 function cacheNoRepoIntegration(orgSlug: string): void {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const db = getDatabase();
     const key = `repos_configured.${orgSlug}`;
@@ -170,20 +169,21 @@ function cacheNoRepoIntegration(orgSlug: string): void {
       [key]: "false",
       [`${key}.checked_at`]: String(Date.now()),
     });
-  } catch {
+  } catch (error) {
     // Non-fatal
+    log.debug("Failed to write repo integration cache", { orgSlug, error });
   }
 }
 
 /** Clear the negative cache (e.g., when auto succeeds) */
 function clearRepoIntegrationCache(orgSlug: string): void {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const db = getDatabase();
     const key = `repos_configured.${orgSlug}`;
     clearMetadata(db, [key, `${key}.checked_at`]);
-  } catch {
+  } catch (error) {
     // Non-fatal
+    log.debug("Failed to clear repo integration cache", { orgSlug, error });
   }
 }
 
