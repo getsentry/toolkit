@@ -187,7 +187,22 @@ function parsePatchKey(key: string): { name: string; version?: string } {
   return { name: key };
 }
 
-for (const [key, patchPath] of Object.entries(patches)) {
+/** Read an installed package file, or `undefined` when it can't be resolved or read. */
+function readInstalledFile(file: string): Promise<string | undefined> {
+  const path = resolvePackageFile(file);
+  return path
+    ? readFile(path, "utf-8").catch(() => undefined)
+    : Promise.resolve(undefined);
+}
+
+const patchEntries = Object.entries(patches);
+const installedPackageJsons = await Promise.all(
+  patchEntries.map(([key]) =>
+    readInstalledFile(`${parsePatchKey(key).name}/package.json`),
+  ),
+);
+
+for (const [index, [key, patchPath]] of patchEntries.entries()) {
   const { name } = parsePatchKey(key);
   // Extract version from patch path: "patches/@stricli%2Fcore@1.2.5.patch" → "1.2.5"
   // Handles pre-release versions like "1.2.3-beta.1" by matching everything after @M.N.P until .patch
@@ -201,14 +216,12 @@ for (const [key, patchPath] of Object.entries(patches)) {
   const patchVersion = versionMatch[1];
 
   // Resolve installed version
-  const pkgJsonPath = resolvePackageFile(`${name}/package.json`);
+  const pkgJson = installedPackageJsons[index];
   try {
-    if (!pkgJsonPath) {
+    if (pkgJson === undefined) {
       throw new Error("unresolved");
     }
-    const installed: { version: string } = JSON.parse(
-      await readFile(pkgJsonPath, "utf-8"),
-    );
+    const installed: { version: string } = JSON.parse(pkgJson);
     if (installed.version !== patchVersion) {
       warnings.push(
         `  ${name}: patch targets ${patchVersion}, installed ${installed.version} — regenerate with: pnpm patch ${name}`,
@@ -337,13 +350,16 @@ const CONTENT_ASSERTIONS: ReadonlyArray<{
   },
 ];
 
-for (const assertion of CONTENT_ASSERTIONS) {
-  const assertionPath = resolvePackageFile(assertion.file);
+const assertionContents = await Promise.all(
+  CONTENT_ASSERTIONS.map((assertion) => readInstalledFile(assertion.file)),
+);
+
+for (const [index, assertion] of CONTENT_ASSERTIONS.entries()) {
+  const contents = assertionContents[index];
   try {
-    if (!assertionPath) {
+    if (contents === undefined) {
       throw new Error("unresolved");
     }
-    const contents = await readFile(assertionPath, "utf-8");
     if (assertion.staleMarker && contents.includes(assertion.staleMarker)) {
       errors.push(
         `  ${assertion.description} — patch not applied to ${assertion.file} (regenerate the patch for the current dependency version)`,

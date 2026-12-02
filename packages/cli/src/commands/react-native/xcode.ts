@@ -22,11 +22,8 @@ import { basename, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { SentryContext } from "../../context.js";
 import type { ArtifactFile } from "../../lib/api/sourcemaps.js";
-import {
-  resolveUploadWait,
-  uploadSourcemaps,
-} from "../../lib/api/sourcemaps.js";
-import { buildCommand, numberParser } from "../../lib/command.js";
+import { uploadSourcemaps } from "../../lib/api/sourcemaps.js";
+import { buildCommand } from "../../lib/command.js";
 import {
   parseFilePath,
   parseText,
@@ -46,6 +43,7 @@ import {
   resolveReleaseAndDist,
 } from "../../lib/react-native/xcode-env.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+import { WAIT_FLAG, waitLimitMs } from "../../lib/upload-flags.js";
 import { sentry } from "../../lib/app-identity.js";
 
 const log = logger.withTag("react-native.xcode");
@@ -65,8 +63,7 @@ type XcodeFlags = {
   "fetch-from"?: string;
   "build-script"?: string;
   dist?: string[];
-  wait?: boolean;
-  "wait-for"?: number;
+  wait?: number | string;
   "no-auto-release"?: boolean;
   "allow-xcode-infoplist-preprocessing"?: boolean;
 };
@@ -151,6 +148,7 @@ async function waitUntilAvailable(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- polls the URL until it answers or the deadline passes
       const res = await fetch(url, { method: "GET" });
       if (res.status < 500) {
         return true;
@@ -158,6 +156,7 @@ async function waitUntilAvailable(
     } catch (err) {
       log.debug("Packager not up yet", err);
     }
+    // oxlint-disable-next-line no-await-in-loop -- polls the URL until it answers or the deadline passes
     await sleep(500);
   }
   return false;
@@ -355,10 +354,12 @@ async function uploadPair(
     dists = [dist];
   }
 
-  const { wait, maxWaitMs } = resolveUploadWait(flags);
+  const wait = flags.wait !== undefined;
+  const maxWaitMs = waitLimitMs(flags.wait);
   let uploads = 0;
   if (dists.length > 0) {
     for (const d of dists) {
+      // oxlint-disable-next-line no-await-in-loop -- each upload already sends its chunks in parallel; one dist at a time keeps that cap
       await uploadSourcemaps({
         org,
         project,
@@ -436,8 +437,9 @@ export const xcodeCommand = buildCommand({
       "the script simply runs.\n\n" +
       "Release/distribution come from `SENTRY_RELEASE`/`SENTRY_DIST` or the " +
       "app Info.plist (unless `--no-auto-release`); outside an Xcode build the " +
-      "release is discovered via `xcodebuild`. Use `--wait`/`--wait-for` to " +
-      "block until the server finishes processing the upload.",
+      "release is discovered via `xcodebuild`. Use `--wait` to block until " +
+      "the server finishes processing the upload, and `--wait=<seconds>` to " +
+      "change the five-minute limit (`--wait=0` waits with no limit).",
     examples: [
       {
         description:
@@ -481,17 +483,7 @@ export const xcodeCommand = buildCommand({
         brief: "Distribution(s) to publish (repeatable)",
         optional: true,
       },
-      wait: {
-        kind: "boolean",
-        brief: "Wait for the server to fully process the uploaded files",
-        optional: true,
-      },
-      "wait-for": {
-        kind: "parsed",
-        parse: numberParser,
-        brief: "Wait for processing, but at most this many seconds",
-        optional: true,
-      },
+      wait: WAIT_FLAG,
       "no-auto-release": {
         kind: "boolean",
         brief: "Don't read the release from Xcode project files",

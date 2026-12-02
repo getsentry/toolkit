@@ -416,6 +416,7 @@ async function detectLegacyInstallationMethod(): Promise<InstallationMethod> {
   const packageManagers: PackageManager[] = ["npm", "pnpm", "bun", "yarn"];
 
   for (const pm of packageManagers) {
+    // oxlint-disable-next-line no-await-in-loop -- checks package managers in popularity order and stops at the first match
     if (await isInstalledWith(pm)) {
       return pm;
     }
@@ -497,6 +498,7 @@ export async function fetchLatestFromGitHubWithSource(
   const visitedPages = new Set([firstPage]);
   const versions: string[] = [];
   for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     const data = await parseUpgradeJson(
       response,
       signal,
@@ -521,6 +523,7 @@ export async function fetchLatestFromGitHubWithSource(
       );
     }
     visitedPages.add(nextPage);
+    // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     response = await fetchWithUpgradeError(
       nextPage,
       { headers: getGitHubHeaders(), ...(signal && { signal }) },
@@ -1173,6 +1176,7 @@ async function waitForBinaryVisible(path: string): Promise<number> {
     log.debug(
       `Downloaded binary not yet visible at ${path}, retrying in ${delay}ms (attempt ${attempt}/${VERIFY_MAX_ATTEMPTS})`,
     );
+    // oxlint-disable-next-line no-await-in-loop -- retries one attempt at a time, with a backoff between attempts
     await setTimeout(delay);
   }
   throw new UpgradeError(

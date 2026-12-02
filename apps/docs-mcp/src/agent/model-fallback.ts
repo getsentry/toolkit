@@ -187,6 +187,7 @@ function createFallbackModel(
     for (const [index, model] of models.entries()) {
       for (;;) {
         try {
+          // oxlint-disable-next-line no-await-in-loop -- tries one model at a time and falls back only after it fails
           return { model, result: await call(model) };
         } catch (error) {
           lastError = error;
@@ -202,6 +203,7 @@ function createFallbackModel(
             break;
           }
           retryCount++;
+          // oxlint-disable-next-line no-await-in-loop -- backs off before retrying the same model
           await wait(delay, signal);
         }
       }
