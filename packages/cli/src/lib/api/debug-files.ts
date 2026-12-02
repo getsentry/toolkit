@@ -23,7 +23,6 @@ import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { resolveOrgRegion } from "../region.js";
 import {
-  ASSEMBLE_MAX_WAIT_MS,
   ASSEMBLE_POLL_INTERVAL_MS,
   type AssembleResponse,
   assembleDebugFiles,
@@ -616,6 +615,3 @@ export async function uploadDebugFiles(
     ...buildOversizeResults(dropped, effectiveMaxFileSize),
   ];
 }
-
-/** Default maximum wait for server-side DIF processing (`--wait`). */
-export const DEBUG_FILES_MAX_WAIT_MS = ASSEMBLE_MAX_WAIT_MS;

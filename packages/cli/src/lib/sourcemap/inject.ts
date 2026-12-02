@@ -7,7 +7,7 @@
 
 import { open, readFile, stat } from "node:fs/promises";
 import { dirname, relative, resolve as resolvePath } from "node:path";
-import type ignore from "ignore";
+import ignore from "ignore";
 import picomatch from "picomatch";
 import { NODE_MODULES_DIRNAME } from "../constants.js";
 import { ValidationError } from "../errors.js";
@@ -16,7 +16,7 @@ import { logger } from "../logger.js";
 import { isPathInside, isRemoteUrl } from "../path-utils.js";
 import { isLikelyBinary } from "../scan/binary.js";
 import { CONCURRENCY_LIMIT } from "../scan/constants.js";
-import { buildIgnoreMatcher, walkFiles } from "../scan/index.js";
+import { walkFiles } from "../scan/index.js";
 import {
   hasDebugIdRegistration,
   injectDebugId,
@@ -662,6 +662,54 @@ async function findCompanionMap(
  *   exact bundles users care about most.
  */
 const SOURCEMAP_SKIP_DIRS: readonly string[] = [NODE_MODULES_DIRNAME];
+
+/**
+ * Build an `ignore` matcher from user-provided patterns and/or
+ * ignore-file paths. Returns `undefined` when no patterns are active.
+ *
+ * @throws {ValidationError} If an ignore file does not exist.
+ */
+export async function buildIgnoreMatcher(
+  patterns?: readonly string[],
+  ignoreFilePaths?: string | readonly string[],
+): Promise<ReturnType<typeof ignore> | undefined> {
+  const hasPatterns = patterns !== undefined && patterns.length > 0;
+  const files =
+    typeof ignoreFilePaths === "string"
+      ? [ignoreFilePaths]
+      : (ignoreFilePaths ?? []);
+  if (!hasPatterns && files.length === 0) {
+    return;
+  }
+  const ig = ignore();
+  if (hasPatterns) {
+    ig.add([...patterns]);
+  }
+  for (const content of await Promise.all(files.map(readIgnoreFile))) {
+    ig.add(content);
+  }
+  return ig;
+}
+
+/**
+ * Read one `--ignore-file`.
+ *
+ * @throws {ValidationError} If the file does not exist.
+ */
+async function readIgnoreFile(ignoreFilePath: string): Promise<string> {
+  try {
+    return await readFile(ignoreFilePath, "utf-8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      throw new ValidationError(
+        `Ignore file '${ignoreFilePath}' does not exist.`,
+        "ignore-file",
+      );
+    }
+    throw err;
+  }
+}
 
 /**
  * Read-only discovery pass — returns the list of JS + sourcemap pairs

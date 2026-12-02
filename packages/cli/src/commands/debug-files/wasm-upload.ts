@@ -28,7 +28,7 @@ import {
   type DebugFileUpload,
   uploadDebugFiles,
 } from "../../lib/api/debug-files.js";
-import { buildCommand, numberParser } from "../../lib/command.js";
+import { buildCommand } from "../../lib/command.js";
 import {
   parseDirectoryPath,
   parseFilePath,
@@ -43,10 +43,15 @@ import { logger } from "../../lib/logger.js";
 import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../lib/mutate-command.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
 import {
-  buildIgnoreMatcher,
   CONCURRENCY_LIMIT,
   VCS_AND_DEPENDENCY_DIRS,
 } from "../../lib/scan/index.js";
+import { buildIgnoreMatcher } from "../../lib/sourcemap/inject.js";
+import {
+  IGNORE_FILE_FLAG,
+  WAIT_FLAG,
+  waitLimitMs,
+} from "../../lib/upload-flags.js";
 import { debugIdFromBuildId, uuidToBytes } from "../../lib/wasm/build-id.js";
 import {
   findCompanionCollisions,
@@ -61,7 +66,6 @@ import {
   uploadPath,
 } from "../../lib/wasm/prepare.js";
 import { readSourceFile } from "./read-file.js";
-import { resolveWaitMode, type WaitFlags } from "./wait.js";
 
 const log = logger.withTag("debug-files.wasm-upload");
 
@@ -104,7 +108,7 @@ async function resolveUploadTarget(cwd: string): Promise<UploadTarget> {
 }
 
 /** Flags accepted by the wasm-upload command. */
-type PrepareFlags = WaitFlags & {
+type PrepareFlags = {
   "dry-run"?: boolean;
   "no-upload"?: boolean;
   "require-dwarf"?: boolean;
@@ -114,6 +118,7 @@ type PrepareFlags = WaitFlags & {
   "include-sources"?: boolean;
   ignore?: string[];
   "ignore-file"?: string[];
+  wait?: number | string;
 };
 
 /**
@@ -474,25 +479,8 @@ export const wasmUploadCommand = buildCommand({
         optional: true,
         variadic: true,
       },
-      "ignore-file": {
-        kind: "parsed",
-        parse: parseFilePath,
-        brief: "Skip files and folders listed in this ignore file (repeatable)",
-        optional: true,
-        variadic: true,
-      },
-      wait: {
-        kind: "boolean",
-        brief: "Wait for server-side processing and report any errors",
-        optional: true,
-        default: false,
-      },
-      "wait-for": {
-        kind: "parsed",
-        parse: numberParser,
-        brief: "Wait up to this many seconds for server-side processing",
-        optional: true,
-      },
+      "ignore-file": IGNORE_FILE_FLAG,
+      wait: WAIT_FLAG,
     },
     aliases: { ...DRY_RUN_ALIASES, o: "out-dir" },
   },
@@ -500,7 +488,8 @@ export const wasmUploadCommand = buildCommand({
     if (paths.length === 0) {
       throw new ContextError("WebAssembly path(s)", usageHint(), []);
     }
-    const { wait, maxWaitMs } = resolveWaitMode(flags);
+    const wait = flags.wait !== undefined;
+    const maxWaitMs = waitLimitMs(flags.wait);
     const buildId = resolveBuildId(flags["build-id"]);
     const dryRun = Boolean(flags["dry-run"]);
     const setExitCode = (code: number) => {

@@ -15,7 +15,6 @@ import {
 import type { SentryContext } from "../../context.js";
 import {
   type ArtifactFile,
-  DEFAULT_UPLOAD_MAX_WAIT_MS,
   uploadSourcemaps,
 } from "../../lib/api/sourcemaps.js";
 import { isCi } from "../../lib/ci.js";
@@ -23,7 +22,6 @@ import { buildCommand } from "../../lib/command.js";
 import {
   choiceListParser,
   parseDirectoryPath,
-  parseFilePath,
   parseRelease,
   parseText,
 } from "../../lib/completion-target.js";
@@ -33,10 +31,10 @@ import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
 import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
-import { buildIgnoreMatcher } from "../../lib/scan/index.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
+  buildIgnoreMatcher,
   DEFAULT_EXTENSIONS,
   diagnoseEmptyDiscovery,
   discoverFilePairs,
@@ -49,6 +47,11 @@ import {
   type SourcesStrip,
   stripSourcemapSources,
 } from "../../lib/sourcemap/strip-sources.js";
+import {
+  IGNORE_FILE_FLAG,
+  WAIT_FLAG,
+  waitLimitMs,
+} from "../../lib/upload-flags.js";
 import { sentry } from "../../lib/app-identity.js";
 
 /** Result type for the upload command. */
@@ -95,25 +98,6 @@ async function isMissingPath(path: string): Promise<boolean> {
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT";
   }
-}
-
-/**
- * Parse `--wait[=seconds]` into a wait limit in seconds.
- *
- * Bare `--wait` parses `""` and keeps the default limit. `0` means no limit.
- */
-export function parseWaitSeconds(input: string): number {
-  if (input === "") {
-    return DEFAULT_UPLOAD_MAX_WAIT_MS / 1000;
-  }
-  const seconds = Number(input);
-  if (!Number.isInteger(seconds) || seconds < 0) {
-    throw new ValidationError(
-      `--wait takes a whole number of seconds (got "${input}"). Use --wait=0 to wait with no limit.`,
-      "wait",
-    );
-  }
-  return seconds;
 }
 
 /**
@@ -389,12 +373,7 @@ export const uploadCommand = buildCommand({
         brief: "Comma-separated glob patterns to exclude (gitignore-style)",
         optional: true,
       },
-      "ignore-file": {
-        kind: "parsed",
-        parse: parseFilePath,
-        brief: "Path to a file with gitignore-style patterns to exclude",
-        optional: true,
-      },
+      "ignore-file": IGNORE_FILE_FLAG,
       "strip-prefix": {
         kind: "parsed",
         parse: parseText,
@@ -428,14 +407,10 @@ export const uploadCommand = buildCommand({
         default: false,
       },
       wait: {
-        kind: "parsed",
-        parse: parseWaitSeconds,
+        ...WAIT_FLAG,
         brief:
           "Wait for the server to fully process the uploaded files, up to " +
           "the given seconds (default: 300, 0 = no limit; on in CI)",
-        placeholder: "seconds",
-        optional: true,
-        inlineOnly: true,
       },
       "no-wait": {
         kind: "boolean",
@@ -453,7 +428,7 @@ export const uploadCommand = buildCommand({
       "url-prefix"?: string;
       ext?: string;
       ignore?: string;
-      "ignore-file"?: string;
+      "ignore-file"?: string[];
       "strip-prefix"?: string[];
       "strip-common-prefix"?: boolean;
       "no-rewrite"?: boolean;
@@ -473,16 +448,7 @@ export const uploadCommand = buildCommand({
     const wait = flags["no-wait"]
       ? false
       : flags.wait !== undefined || isCi(this.env);
-    // SDK callers may supply the public string form without Stricli parsing.
-    const waitSeconds =
-      typeof flags.wait === "string"
-        ? parseWaitSeconds(flags.wait)
-        : flags.wait;
-    let maxWaitMs = DEFAULT_UPLOAD_MAX_WAIT_MS;
-    if (waitSeconds !== undefined) {
-      maxWaitMs =
-        waitSeconds === 0 ? Number.POSITIVE_INFINITY : waitSeconds * 1000;
-    }
+    const maxWaitMs = waitLimitMs(flags.wait);
 
     // Validate the directory and discover pairs read-only first so we
     // don't write debug IDs when the upload won't proceed (empty dir,

@@ -19,7 +19,7 @@
 import { readFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ApiError, ValidationError } from "../errors.js";
+import { ApiError } from "../errors.js";
 import { resolveOrgRegion } from "../region.js";
 import { ZipWriter } from "../sourcemap/zip.js";
 import {
@@ -107,30 +107,6 @@ export type UploadOptions = {
 
 /** Default cap on server-side processing wait (5 minutes), matching the legacy CLI. */
 export const DEFAULT_UPLOAD_MAX_WAIT_MS = 300_000;
-
-/**
- * Translate `--wait`/`--wait-for` flags into {@link UploadOptions} wait config.
- *
- * `--wait` blocks until fully processed; `--wait-for <secs>` does the same but
- * caps the poll. Either flag enables waiting.
- */
-export function resolveUploadWait(flags: {
-  wait?: boolean;
-  "wait-for"?: number;
-}): { wait: boolean; maxWaitMs: number } {
-  const waitFor = flags["wait-for"];
-  if (waitFor !== undefined && (!Number.isFinite(waitFor) || waitFor <= 0)) {
-    throw new ValidationError(
-      "--wait-for must be a positive number of seconds.",
-      "wait-for",
-    );
-  }
-  return {
-    wait: flags.wait === true || waitFor !== undefined,
-    maxWaitMs:
-      waitFor !== undefined ? waitFor * 1000 : DEFAULT_UPLOAD_MAX_WAIT_MS,
-  };
-}
 
 // ── Helpers ─────────────────────────────────────────────────────────
 
