@@ -124,6 +124,7 @@ import {
 } from "../utils/url-utils";
 import { getUserAgent } from "../version";
 import { fetchEveryPage } from "./pagination";
+import { isLegacySpeedscopeProfile } from "./types";
 import {
   AgenticOnboardingRunSchema,
   AIConversationDetailsResponseSchema,
@@ -187,6 +188,7 @@ import {
   SentryAppComponentListSchema,
   SentryAppExternalRequestOptionsSchema,
   SentryAppInstallationListSchema,
+  serializedList,
   SpansSearchResponseSchema,
   SourceMapDebugSchema,
   StacktraceLinkSchema,
@@ -2034,9 +2036,9 @@ export class SentryApiService {
       opts,
     );
     return {
-      detectors: z
-        .array(DetectorSchema)
-        .parse(await readJsonResponse(response)),
+      detectors: serializedList(DetectorSchema).parse(
+        await readJsonResponse(response),
+      ),
       nextCursor: nextPageCursor(response),
     };
   }
@@ -5327,7 +5329,7 @@ export class SentryApiService {
       end: string;
     },
     opts?: RequestOptions,
-  ): Promise<ProfileChunk> {
+  ): Promise<ProfileChunk | LegacySpeedscopeProfile> {
     const response = await getProfileChunks(
       this.target(opts?.host),
       params,
@@ -5342,6 +5344,7 @@ export class SentryApiService {
         response,
       );
     }
+    if (isLegacySpeedscopeProfile(chunk)) return chunk;
 
     return {
       ...chunk,

@@ -94,7 +94,8 @@ function finiteNumber(value: unknown): number | null {
 function contextLinesWithin(frame: Frame, from: number, to: number) {
   const lines = (frame.context ?? [])
     .filter(([contextLineNo]) => contextLineNo >= from && contextLineNo <= to)
-    .map(([, line]) => line);
+    // Relay keeps a null for a source line it could not read.
+    .map(([, line]) => line ?? "");
   return lines.length > 0 ? lines : undefined;
 }
 
@@ -145,7 +146,7 @@ export function mapStructuredFrame(
     const contextLine = frame.context?.find(
       ([contextLineNo]) => contextLineNo === lineNo,
     )?.[1];
-    if (contextLine !== undefined) mapped.contextLine = contextLine;
+    if (contextLine != null) mapped.contextLine = contextLine;
   }
   if (!detail) {
     return mapped;

@@ -16,10 +16,12 @@ import {
   DashboardSchema,
   EventAttachmentListSchema,
   EventSchema,
+  EventsTimeSeriesResponseSchema,
   FlamegraphSchema,
   IssueSchema,
   IssueActivitySchema,
   IssueTagValuesSchema,
+  OrganizationListSchema,
   ProfileChunkResponseSchema,
   ProfileChunkSampleSchema,
   ProfileChunkSchema,
@@ -27,8 +29,11 @@ import {
   ReleaseDetailsSchema,
   ReleaseSchema,
   ReplayDetailsSchema,
+  RepositoryListSchema,
+  StacktraceSchema,
   TagSchema,
   TraceMetaSchema,
+  TraceSchema,
   TransactionProfileSampleSchema,
   TransactionProfileSchema,
 } from "./schema";
@@ -584,6 +589,16 @@ describe("ReplayDetailsSchema", () => {
       subdivision: null,
     });
   });
+  it("normalizes null info_ids and warning_ids from the EAP replay query", () => {
+    const replay = ReplayDetailsSchema.parse({
+      id: "7aa244144fa44d26813dbe157af9de13",
+      info_ids: null,
+      warning_ids: null,
+    });
+
+    expect(replay.info_ids).toEqual([]);
+    expect(replay.warning_ids).toEqual([]);
+  });
 });
 
 describe("ClientKeySchema", () => {
@@ -651,6 +666,16 @@ describe("ReleaseDetailsSchema", () => {
     });
 
     expect(release.commitCount).toBeNull();
+  });
+
+  it("accepts a null deployCount", () => {
+    const release = ReleaseDetailsSchema.parse({
+      id: "1",
+      version: "247",
+      deployCount: null,
+    });
+
+    expect(release.deployCount).toBeNull();
   });
 });
 
@@ -1058,9 +1083,9 @@ describe("profile fixtures", () => {
     );
 
     expect(response.chunks).toHaveLength(1);
-    expect(response.chunks[0]?.chunk_id).toBe(
-      profileChunkFixture.chunk.chunk_id,
-    );
+    expect(response.chunks[0]).toMatchObject({
+      chunk_id: profileChunkFixture.chunk.chunk_id,
+    });
   });
 
   it("still parses the legacy plural profile chunk response wrapper", () => {
@@ -1069,9 +1094,9 @@ describe("profile fixtures", () => {
     });
 
     expect(response.chunks).toHaveLength(1);
-    expect(response.chunks[0]?.chunk_id).toBe(
-      profileChunkFixture.chunk.chunk_id,
-    );
+    expect(response.chunks[0]).toMatchObject({
+      chunk_id: profileChunkFixture.chunk.chunk_id,
+    });
   });
 });
 
@@ -1244,5 +1269,117 @@ describe("EventAttachmentListSchema", () => {
     ]);
     expect(attachment?.mimetype).toBe("image/png");
     expect(attachment?.headers).toEqual({ "Content-Type": null });
+  });
+});
+
+describe("serialized lists", () => {
+  it("drops null items that Sentry emits when an item fails to serialize", () => {
+    const organizations = OrganizationListSchema.parse([
+      null,
+      { id: "1", slug: "acme", name: "Acme" },
+    ]);
+
+    expect(organizations).toEqual([{ id: "1", slug: "acme", name: "Acme" }]);
+  });
+
+  it("accepts the numeric externalSlug of GitLab repositories", () => {
+    const [repo] = RepositoryListSchema.parse([
+      {
+        id: "1",
+        name: "acme/backend",
+        provider: { id: "integrations:gitlab", name: "GitLab" },
+        status: "active",
+        externalSlug: 123,
+        externalId: "gitlab.example.com:123",
+      },
+    ]);
+
+    expect(repo?.externalSlug).toBe(123);
+  });
+});
+
+describe("EventsTimeSeriesResponseSchema", () => {
+  it("accepts a null groupBy and boolean group values", () => {
+    const response = EventsTimeSeriesResponseSchema.parse({
+      timeSeries: [
+        {
+          yAxis: "count()",
+          values: [],
+          groupBy: null,
+          meta: { interval: 3600000 },
+        },
+        {
+          yAxis: "count()",
+          values: [],
+          groupBy: [{ key: "is_transaction", value: true }],
+          meta: { interval: 3600000 },
+        },
+      ],
+    });
+
+    expect(response.timeSeries[0]?.groupBy).toBeNull();
+    expect(response.timeSeries[1]?.groupBy?.[0]?.value).toBe(true);
+  });
+});
+
+describe("StacktraceSchema", () => {
+  it("accepts context lines and inApp values that are null", () => {
+    const stacktrace = StacktraceSchema.parse({
+      frames: [
+        {
+          filename: "app.py",
+          lineNo: 2,
+          inApp: null,
+          context: [
+            [1, null],
+            [2, "raise ValueError()"],
+          ],
+        },
+      ],
+    });
+
+    expect(stacktrace.frames[0]?.context?.[0]).toEqual([1, null]);
+  });
+});
+
+describe("TraceSchema", () => {
+  it("accepts a top-level trace error with a null culprit", () => {
+    const trace = TraceSchema.parse([
+      {
+        id: "abc",
+        issue_id: 1,
+        project_id: 1,
+        project_slug: "backend",
+        title: "ValueError",
+        culprit: null,
+        type: "error",
+        timestamp: 1700000000,
+      },
+    ]);
+
+    expect(trace).toHaveLength(1);
+  });
+});
+
+describe("ProfileChunkResponseSchema", () => {
+  it("parses Android continuous profile chunks returned as speedscope", () => {
+    const response = ProfileChunkResponseSchema.parse({
+      chunk: {
+        activeProfileIndex: 0,
+        androidClock: "Global",
+        chunkID: "chunk-1",
+        metadata: { environment: "production" },
+        platform: "android",
+        profiles: [],
+        projectID: 1,
+        shared: { frames: [] },
+      },
+    });
+
+    expect(response.chunks[0]).toMatchObject({
+      chunkID: "chunk-1",
+      format: "speedscope",
+      platform: "android",
+    });
   });
 });

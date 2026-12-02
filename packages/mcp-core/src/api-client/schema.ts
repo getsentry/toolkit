@@ -33,6 +33,23 @@ import type {
 } from "@sentry/toolkit-core/resource-identity";
 import { z } from "zod";
 
+/**
+ * List schema for endpoints that serialize each item with Sentry's
+ * `serialize()` helper. When one item's serializer raises,
+ * `Serializer._serialize` logs the exception and returns `None` for that item
+ * (`src/sentry/api/serializers/base.py`), so the list can contain `null`
+ * entries. Drop them instead of failing the whole response.
+ */
+export function serializedList<T extends z.ZodType>(item: T) {
+  return z
+    .array(item.nullable())
+    .transform((items) =>
+      items.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      ),
+    );
+}
+
 export const UserSchema = z
   .object({
     id: z.union([z.string(), z.number()]),
@@ -74,7 +91,7 @@ export const OrganizationSchema = z
   })
   .passthrough() satisfies z.ZodType<SentryNamedResource>;
 
-export const OrganizationListSchema = z.array(OrganizationSchema);
+export const OrganizationListSchema = serializedList(OrganizationSchema);
 
 export const TeamSchema = z
   .object({
@@ -84,7 +101,7 @@ export const TeamSchema = z
   })
   .passthrough() satisfies z.ZodType<SentryNamedResource>;
 
-export const TeamListSchema = z.array(TeamSchema);
+export const TeamListSchema = serializedList(TeamSchema);
 
 // GET /projects/{org}/{project}/members/ — active org members on any team
 // assigned to the project, plus pending invites (`user: null`). Unpaginated.
@@ -99,7 +116,7 @@ export const ProjectMemberSchema = z.object({
     .nullable(),
 });
 
-export const ProjectMemberListSchema = z.array(ProjectMemberSchema);
+export const ProjectMemberListSchema = serializedList(ProjectMemberSchema);
 
 export const ProjectSchema = z
   .object({
@@ -114,7 +131,7 @@ export const ProjectSchema = z
   })
   .passthrough() satisfies z.ZodType<SentryNamedResource>;
 
-export const ProjectListSchema = z.array(ProjectSchema);
+export const ProjectListSchema = serializedList(ProjectSchema);
 
 export const RepositorySchema = z
   .object({
@@ -127,13 +144,15 @@ export const RepositorySchema = z
       })
       .passthrough(),
     status: z.string(),
-    externalSlug: z.string().nullish(),
+    // GitLab repos return the numeric GitLab project id
+    // (`integrations/gitlab/repository.py` `repository_external_slug`).
+    externalSlug: z.union([z.string(), z.number()]).nullish(),
     externalId: z.string().nullish(),
     integrationId: z.union([z.string(), z.number()]).nullable().optional(),
   })
   .passthrough();
 
-export const RepositoryListSchema = z.array(RepositorySchema);
+export const RepositoryListSchema = serializedList(RepositorySchema);
 
 export const ProjectRepositoryMappingSchema = z
   .object({
@@ -243,7 +262,7 @@ export const DashboardListItemSchema = z
   })
   .passthrough();
 
-export const DashboardListSchema = z.array(DashboardListItemSchema);
+export const DashboardListSchema = serializedList(DashboardListItemSchema);
 
 export const DashboardSchema = z
   .object({
@@ -300,7 +319,7 @@ export const IssueAlertRuleSchema = z
   })
   .passthrough();
 
-export const IssueAlertRuleListSchema = z.array(IssueAlertRuleSchema);
+export const IssueAlertRuleListSchema = serializedList(IssueAlertRuleSchema);
 
 export const AlertRuleProjectScopeSchema = z.object({
   projectIds: z.array(z.string()),
@@ -440,7 +459,7 @@ export const ReplayDetailsSchema = z
     finished_at: z.string().nullable().optional(),
     has_viewed: z.boolean().nullable().optional(),
     id: z.string(),
-    info_ids: z.array(z.string()).optional().default([]),
+    info_ids: z.preprocess((value) => value ?? [], z.array(z.string())),
     is_archived: z.boolean().nullable().optional(),
     os: z
       .object({
@@ -475,7 +494,7 @@ export const ReplayDetailsSchema = z
       })
       .nullish()
       .default({}),
-    warning_ids: z.array(z.string()).optional().default([]),
+    warning_ids: z.preprocess((value) => value ?? [], z.array(z.string())),
   })
   .passthrough();
 
@@ -527,7 +546,7 @@ export const ClientKeySchema = z
   })
   .passthrough();
 
-export const ClientKeyListSchema = z.array(ClientKeySchema);
+export const ClientKeyListSchema = serializedList(ClientKeySchema);
 
 const ReleaseProjectSchema = z
   .object({
@@ -584,7 +603,7 @@ export const ReleaseSchema = z.object({
   projects: z.array(ReleaseProjectSchema),
 });
 
-export const ReleaseListSchema = z.array(ReleaseSchema);
+export const ReleaseListSchema = serializedList(ReleaseSchema);
 
 const ApiResourceIdSchema = z.union([z.string(), z.number()]);
 
@@ -640,7 +659,7 @@ export const MonitorSchema = z
   })
   .passthrough();
 
-export const MonitorListSchema = z.array(MonitorSchema);
+export const MonitorListSchema = serializedList(MonitorSchema);
 
 export const MonitorCheckInSchema = z
   .object({
@@ -662,7 +681,7 @@ export const MonitorCheckInSchema = z
   })
   .passthrough();
 
-export const MonitorCheckInListSchema = z.array(MonitorCheckInSchema);
+export const MonitorCheckInListSchema = serializedList(MonitorCheckInSchema);
 
 export const MonitorStatSchema = z
   .object({
@@ -708,7 +727,7 @@ export const UptimeMonitorSchema = z
   })
   .passthrough();
 
-export const UptimeMonitorListSchema = z.array(UptimeMonitorSchema);
+export const UptimeMonitorListSchema = serializedList(UptimeMonitorSchema);
 
 export const UptimeCheckSchema = z
   .object({
@@ -736,7 +755,7 @@ export const ReleaseDetailsSchema = ReleaseSchema.extend({
   authors: z.array(ApiActorSchema).optional(),
   commitCount: z.number().nullish(),
   currentProjectMeta: z.record(z.string(), z.unknown()).optional(),
-  deployCount: z.number().optional(),
+  deployCount: z.number().nullish(),
   lastDeploy: ReleaseSchema.shape.lastDeploy.optional(),
   newGroups: z.number().optional(),
   owner: ApiActorSchema.nullable().optional(),
@@ -761,7 +780,7 @@ export const DeploySchema = z
   })
   .passthrough();
 
-export const DeployListSchema = z.array(DeploySchema);
+export const DeployListSchema = serializedList(DeploySchema);
 
 export const CommitSchema = z
   .object({
@@ -782,7 +801,7 @@ export const CommitSchema = z
   })
   .passthrough();
 
-export const CommitListSchema = z.array(CommitSchema);
+export const CommitListSchema = serializedList(CommitSchema);
 
 export const CommitterSchema = z
   .object({
@@ -816,7 +835,7 @@ export const IssueCommentSchema = IssueActivitySchema.extend({
   type: z.string().nullable().optional(),
 });
 
-export const IssueCommentListSchema = z.array(IssueCommentSchema);
+export const IssueCommentListSchema = serializedList(IssueCommentSchema);
 
 /**
  * Organization tag lists are backed by `TagKeySerializerResponse`, which only
@@ -840,7 +859,7 @@ export const TagSchema = z
     totalValues: tag.totalValues ?? tag.uniqueValues ?? 0,
   }));
 
-export const TagListSchema = z.array(TagSchema);
+export const TagListSchema = serializedList(TagSchema);
 
 // Schema for assignedTo field - can be a user object, team object, string, or null
 export const AssignedToSchema = z.union([
@@ -910,7 +929,7 @@ export const IssueSchema = z
     Object.assign(issue, { shortId: issue.shortId ?? String(issue.id) }),
   ) satisfies z.ZodType<SentryIssueIdentity>;
 
-export const IssueListSchema = z.array(IssueSchema);
+export const IssueListSchema = serializedList(IssueSchema);
 
 /** Issue statuses the Sentry API returns (`GroupStatusStr`). */
 export const ISSUE_STATUSES = [
@@ -1012,8 +1031,8 @@ export const FrameInterface = z
     platform: z.string().nullable(),
     sourceLink: z.string().nullable(),
     // lineno, source code
-    context: z.array(z.tuple([z.number(), z.string()])),
-    inApp: z.boolean().optional(),
+    context: z.array(z.tuple([z.number(), z.string().nullable()])),
+    inApp: z.boolean().nullable().optional(),
     vars: z.record(z.string(), z.unknown()).nullable().optional(),
   })
   .partial();
@@ -1312,7 +1331,7 @@ export const TransactionEventSchema = BaseEventSchema.omit({
       detectionTime: z.number().optional(),
       level: z.string().optional(),
       culprit: z.string().nullable(),
-      priority: z.number().optional(),
+      priority: z.number().nullable().optional(),
       assignee: z.string().nullable().optional(),
     })
     .nullish(), // Allow both null and undefined
@@ -1347,7 +1366,7 @@ export const OccurrenceSchema = z
     detectionTime: z.number().optional(),
     level: z.string().optional(),
     culprit: z.string().optional(),
-    priority: z.number().optional(),
+    priority: z.number().nullable().optional(),
     assignee: z.string().nullable().optional(),
   })
   .passthrough();
@@ -1635,7 +1654,7 @@ export const EventAttachmentSchema = z.object({
   headers: z.record(z.string(), z.string().nullable()).optional(),
 });
 
-export const EventAttachmentListSchema = z.array(EventAttachmentSchema);
+export const EventAttachmentListSchema = serializedList(EventAttachmentSchema);
 
 // GET /organizations/{org}/environments/ — visible environments (the endpoint
 // excludes the empty-name "No Environment" and hidden environments by default).
@@ -1644,7 +1663,7 @@ export const OrganizationEnvironmentSchema = z.object({
   name: z.string(),
 });
 
-export const OrganizationEnvironmentListSchema = z.array(
+export const OrganizationEnvironmentListSchema = serializedList(
   OrganizationEnvironmentSchema,
 );
 
@@ -1701,7 +1720,7 @@ export const IssueTagValuesSchema = z
  * - `src/sentry/issues/endpoints/group_tags.py` (`GroupTagsEndpoint`)
  * - `src/sentry/tagstore/types.py` (`TagKeySerializerResponse`)
  */
-export const IssueTagKeyListSchema = z.array(
+export const IssueTagKeyListSchema = serializedList(
   z.object({
     key: z.string(),
     totalValues: z.number().nullish(),
@@ -1745,9 +1764,9 @@ export const UserReportSchema = z.object({
   }),
 });
 
-export const UserReportListSchema = z.array(UserReportSchema);
+export const UserReportListSchema = serializedList(UserReportSchema);
 
-export const ExternalIssueListSchema = z.array(ExternalIssueSchema);
+export const ExternalIssueListSchema = serializedList(ExternalIssueSchema);
 
 export const IntegrationProviderSchema = z
   .object({
@@ -1779,7 +1798,9 @@ export const IssueIntegrationSchema = z
   })
   .passthrough();
 
-export const IssueIntegrationListSchema = z.array(IssueIntegrationSchema);
+export const IssueIntegrationListSchema = serializedList(
+  IssueIntegrationSchema,
+);
 
 export const NativeExternalIssueSchema = z
   .object({
@@ -1805,7 +1826,7 @@ export const SentryAppInstallationSchema = z
   })
   .passthrough();
 
-export const SentryAppInstallationListSchema = z.array(
+export const SentryAppInstallationListSchema = serializedList(
   SentryAppInstallationSchema,
 );
 
@@ -1815,7 +1836,9 @@ export const SentryAppComponentSchema = z.object({
   schema: z.record(z.string(), z.unknown()),
   error: z.unknown().optional(),
 });
-export const SentryAppComponentListSchema = z.array(SentryAppComponentSchema);
+export const SentryAppComponentListSchema = serializedList(
+  SentryAppComponentSchema,
+);
 
 export const SentryAppExternalRequestOptionsSchema = z.object({
   choices: z.array(
@@ -1928,7 +1951,7 @@ export const TraceIssueSchema = z
     project_id: z.union([z.string(), z.number()]).optional(),
     project_slug: z.string().optional(),
     title: z.string().optional(),
-    culprit: z.string().optional(),
+    culprit: z.string().nullable().optional(),
     type: z.string().optional(),
     timestamp: z.union([z.string(), z.number()]).optional(),
   })
@@ -2343,33 +2366,6 @@ export const ProfileChunkSchema = z
   })
   .passthrough();
 
-/**
- * Schema for profile chunks API response wrapper.
- *
- * Sentry returns a singular `chunk` wrapper for single chunk requests. The
- * frontend also backfills profiler_id from the query because profiling-service
- * chunks may omit it. The legacy plural `chunks` wrapper remains accepted for
- * older fixtures and mocks.
- */
-export const ProfileChunkResponseSchema = z.union([
-  z
-    .object({
-      chunk: ProfileChunkSchema.nullable(),
-    })
-    .passthrough()
-    .transform((response) => ({
-      chunks: response.chunk ? [response.chunk] : [],
-    })),
-  z
-    .object({
-      chunks: z.array(ProfileChunkSchema),
-    })
-    .passthrough()
-    .transform((response) => ({
-      chunks: response.chunks,
-    })),
-]);
-
 const ProfileReleaseSchema = z
   .union([
     z.string(),
@@ -2395,6 +2391,7 @@ export const LegacySpeedscopeProfileSchema = z
   .object({
     platform: z.string(),
     profileID: z.string().optional(),
+    chunkID: z.string().optional(),
     transactionName: z.string().nullable().optional(),
     durationNS: z
       .union([z.string(), z.number()])
@@ -2519,18 +2516,15 @@ export const TransactionProfileSchema = z
   .passthrough();
 
 /**
- * Schema for a transaction profile details response.
- *
- * Validates speedscope bodies against `LegacySpeedscopeProfileSchema` and every
- * other body against the strict `TransactionProfileSchema`, so a malformed
- * sample-format profile still reports the sample-format issues.
+ * Validates a profiling-service body as speedscope output when it has
+ * `profiles` instead of a sample-format `profile`, and against `sampleSchema`
+ * otherwise, so a malformed sample-format body still reports its own issues.
  */
-export const TransactionProfileResponseSchema = z
-  .unknown()
-  .transform((body, ctx) => {
+function sampleOrSpeedscope<T extends z.ZodType>(sampleSchema: T) {
+  return z.unknown().transform((body, ctx) => {
     const result = isSpeedscopeProfilePayload(body)
       ? LegacySpeedscopeProfileSchema.safeParse(body)
-      : TransactionProfileSchema.safeParse(body);
+      : sampleSchema.safeParse(body);
     if (!result.success) {
       for (const issue of result.error.issues) {
         ctx.addIssue({
@@ -2543,6 +2537,46 @@ export const TransactionProfileResponseSchema = z
     }
     return result.data;
   });
+}
+
+/**
+ * Schema for profile chunks API response wrapper.
+ *
+ * Sentry returns a singular `chunk` wrapper for single chunk requests. The
+ * frontend also backfills profiler_id from the query because profiling-service
+ * chunks may omit it. Android chunks come back as speedscope output
+ * (vroom `cmd/vroom/chunk.go`, `SpeedscopeFromAndroidChunks`). The legacy
+ * plural `chunks` wrapper remains accepted for older fixtures and mocks.
+ */
+export const ProfileChunkResponseSchema = z.union([
+  z
+    .object({
+      chunk: sampleOrSpeedscope(ProfileChunkSchema).nullable(),
+    })
+    .passthrough()
+    .transform((response) => ({
+      chunks: response.chunk ? [response.chunk] : [],
+    })),
+  z
+    .object({
+      chunks: z.array(ProfileChunkSchema),
+    })
+    .passthrough()
+    .transform((response) => ({
+      chunks: response.chunks,
+    })),
+]);
+
+/**
+ * Schema for a transaction profile details response.
+ *
+ * Validates speedscope bodies against `LegacySpeedscopeProfileSchema` and every
+ * other body against the strict `TransactionProfileSchema`, so a malformed
+ * sample-format profile still reports the sample-format issues.
+ */
+export const TransactionProfileResponseSchema = sampleOrSpeedscope(
+  TransactionProfileSchema,
+);
 
 export const AgenticOnboardingStageSchema = z.enum([
   "connect_mcp",
@@ -2728,14 +2762,19 @@ export const EventsTimeSeriesResponseSchema = z
         .object({
           yAxis: z.string(),
           values: z.array(EventsTimeSeriesValueSchema),
+          // Null when a top-events row doesn't match its group key
+          // (`snuba/discover.py`, `snuba/errors.py` `key-mismatch`).
           groupBy: z
             .array(
               z.object({
                 key: z.string(),
-                value: z.union([z.string(), z.number()]).nullable(),
+                // Boolean attributes keep their raw bool value.
+                value: z
+                  .union([z.string(), z.number(), z.boolean()])
+                  .nullable(),
               }),
             )
-            .optional(),
+            .nullish(),
           meta: z
             .object({
               // Bucket width in milliseconds

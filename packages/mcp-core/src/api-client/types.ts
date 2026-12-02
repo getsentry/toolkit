@@ -339,9 +339,9 @@ export type LegacySpeedscopeProfile = z.infer<
 >;
 
 export function isLegacySpeedscopeProfile(
-  profile: TransactionProfile | LegacySpeedscopeProfile,
+  profile: TransactionProfile | ProfileChunk | LegacySpeedscopeProfile,
 ): profile is LegacySpeedscopeProfile {
-  return profile.format === "speedscope";
+  return "format" in profile && profile.format === "speedscope";
 }
 export type TransactionProfileSample = z.infer<
   typeof TransactionProfileSampleSchema
