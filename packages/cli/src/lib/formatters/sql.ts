@@ -11,9 +11,11 @@
 
 import type { Token } from "@sentry/sqlish";
 import { SQLishParser, string as sqlishFormat } from "@sentry/sqlish";
+import { logger } from "../logger.js";
 import { cyan, magenta, muted } from "./colors.js";
 import { isPlainOutput } from "./plain-detect.js";
 
+const log = logger.withTag("sql-formatter");
 const parser = new SQLishParser();
 
 /**
@@ -46,17 +48,19 @@ export function isDbSpanOp(op?: string | null): boolean {
  * - `Whitespace` → as-is
  */
 function colorizeToken(token: Token): string {
+  const content: unknown = token.content;
+
   // Nested content: recurse
-  if (Array.isArray(token.content)) {
-    return token.content.map(colorizeToken).join("");
+  if (Array.isArray(content)) {
+    return (content as Token[]).map(colorizeToken).join("");
   }
 
   // Token content is another token (shouldn't happen per spec but handle gracefully)
-  if (typeof token.content === "object") {
-    return colorizeToken(token.content);
+  if (typeof content === "object" && content !== null) {
+    return colorizeToken(content as Token);
   }
 
-  const text = typeof token.content === "string" ? token.content : "";
+  const text = typeof content === "string" ? content : "";
 
   switch (token.type) {
     case "Keyword":
@@ -88,11 +92,11 @@ export function colorizeSql(sql: string): string {
     return sql;
   }
 
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const tokens = parser.parse(sql);
     return tokens.map(colorizeToken).join("");
-  } catch {
+  } catch (err) {
+    log.debug("Failed to colorize SQL", { err });
     // If parsing fails, return the original string uncolored
     return sql;
   }
@@ -125,7 +129,6 @@ export function formatSqlBlock(sql: string): string {
     return `\n─── Query ───\n\n${sql}\n`;
   }
 
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const tokens = parser.parse(sql);
     // Use sqlish's string formatter for structural formatting (newlines at keywords)
@@ -134,7 +137,8 @@ export function formatSqlBlock(sql: string): string {
     const coloredTokens = parser.parse(structured);
     const colored = coloredTokens.map(colorizeToken).join("");
     return `\n${muted("─── Query ───")}\n\n${colored}\n`;
-  } catch {
+  } catch (err) {
+    log.debug("Failed to format SQL block", { err });
     // Fallback: show unformatted but with header
     return `\n${muted("─── Query ───")}\n\n${sql}\n`;
   }
