@@ -46,23 +46,27 @@ export function createAsyncChannel<T>(
   options?: AsyncChannelOptions,
 ): AsyncChannel<T> {
   const buffer: T[] = [];
-  let pending:
-    | {
-        resolve: (result: IteratorResult<T>) => void;
-        reject: (err: Error) => void;
-      }
-    | undefined;
+  const waiters: Array<{
+    resolve: (result: IteratorResult<T>) => void;
+    reject: (err: Error) => void;
+  }> = [];
   let closed = false;
+  let returned = false;
   let errorValue: Error | undefined;
+
+  function resolveWaitersDone(): void {
+    while (waiters.length > 0) {
+      waiters.shift()?.resolve({ value: undefined as T, done: true });
+    }
+  }
 
   function push(value: T): void {
     if (closed || errorValue) {
       return;
     }
-    if (pending) {
-      const p = pending;
-      pending = undefined;
-      p.resolve({ value, done: false });
+    const waiter = waiters.shift();
+    if (waiter) {
+      waiter.resolve({ value, done: false });
     } else {
       buffer.push(value);
     }
@@ -73,23 +77,20 @@ export function createAsyncChannel<T>(
       return;
     }
     closed = true;
-    if (pending) {
-      const p = pending;
-      pending = undefined;
-      p.resolve({ value: undefined as T, done: true });
-    }
+    resolveWaitersDone();
   }
 
   function error(err: Error): void {
     if (closed || errorValue) {
       return;
     }
-    errorValue = err;
     closed = true;
-    if (pending) {
-      const p = pending;
-      pending = undefined;
-      p.reject(err);
+    const waiter = waiters.shift();
+    if (waiter) {
+      waiter.reject(err);
+      resolveWaitersDone();
+    } else {
+      errorValue = err;
     }
   }
 
@@ -99,13 +100,15 @@ export function createAsyncChannel<T>(
       return Promise.resolve({ value, done: false });
     }
     if (errorValue) {
-      return Promise.reject(errorValue);
+      const err = errorValue;
+      errorValue = undefined;
+      return Promise.reject(err);
     }
     if (closed) {
       return Promise.resolve({ value: undefined as T, done: true });
     }
     return new Promise<IteratorResult<T>>((resolve, reject) => {
-      pending = { resolve, reject };
+      waiters.push({ resolve, reject });
     });
   }
 
@@ -114,12 +117,12 @@ export function createAsyncChannel<T>(
     return(): Promise<IteratorResult<T>> {
       closed = true;
       buffer.length = 0;
-      if (pending) {
-        const p = pending;
-        pending = undefined;
-        p.resolve({ value: undefined as T, done: true });
+      errorValue = undefined;
+      resolveWaitersDone();
+      if (!returned) {
+        returned = true;
+        options?.onReturn?.();
       }
-      options?.onReturn?.();
       return Promise.resolve({ value: undefined as T, done: true });
     },
   };
