@@ -38,6 +38,7 @@ describe("sentry wizard --help", () => {
            [--instrumentation-api/--no-instrumentation-api]  Answer yes to "Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?" instead of asking; --no-instrumentation-api answers no (reactRouter only)
            [--example-page/--no-example-page]                Answer yes to "Do you want to create an example page to test your Sentry setup?" instead of asking; --no-example-page answers no
            [--example-component/--no-example-component]      Answer yes to "Do you want to create an example component to test your Sentry setup?" instead of asking; --no-example-component answers no (angular, nuxt only)
+           [--mcp/--no-mcp]                                  Answer yes to "Do you want to add a project-scoped MCP server configuration for the Sentry MCP?" instead of asking; --no-mcp answers no
         -h  --help                                           Print help information and exit
             --                                               All subsequent inputs should be interpreted as arguments
 
