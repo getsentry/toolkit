@@ -391,6 +391,7 @@ async function hasWranglerConfig(
   for (const filename of WRANGLER_CONFIG_FILES) {
     // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
+      // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
       await access(join(cwd, filename));
       return true;
     } catch {

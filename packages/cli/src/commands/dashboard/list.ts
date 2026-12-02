@@ -300,6 +300,7 @@ async function fetchDashboards(
   // always uses one page size and resumes mid-page via afterId bookmarks.
   // oxlint-disable-next-line sentry-cli/no-manual-pagination
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listDashboardsPaginated(orgSlug, {
       perPage: opts.perPage,
       cursor: serverCursor,

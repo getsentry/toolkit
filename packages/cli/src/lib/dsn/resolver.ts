@@ -9,10 +9,12 @@ import {
   findProjectByDsn,
   listOrganizations,
   listProjects,
+  ORG_FANOUT_CONCURRENCY,
   resolveOrgDisplayName,
 } from "../api-client.js";
 import { sentry } from "../app-identity.js";
 import { getCachedDsn, updateCachedResolution } from "../db/dsn-cache.js";
+import { mapBounded } from "../fan-out.js";
 import { getDsnSourceDescription } from "./detector.js";
 import type {
   DetectedDsn,
@@ -157,32 +159,32 @@ type AccessibleProject = {
  * @returns Array of org/project pairs
  */
 export async function getAccessibleProjects(): Promise<AccessibleProject[]> {
-  const results: AccessibleProject[] = [];
-
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const orgs = await listOrganizations();
 
-    for (const org of orgs) {
-      // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-      try {
-        const projects = await listProjects(org.slug);
-
-        for (const project of projects) {
-          results.push({
+    const orgProjects = await mapBounded(
+      orgs,
+      async (org): Promise<AccessibleProject[]> => {
+        // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+        try {
+          const projects = await listProjects(org.slug);
+          return projects.map((project) => ({
             org: org.slug,
             project: project.slug,
             orgName: org.name,
             projectName: project.name,
-          });
+          }));
+        } catch {
+          // Skip orgs we can't access
+          return [];
         }
-      } catch {
-        // Skip orgs we can't access
-      }
-    }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    return orgProjects.flat();
   } catch {
     // Not authenticated or API error
+    return [];
   }
-
-  return results;
 }

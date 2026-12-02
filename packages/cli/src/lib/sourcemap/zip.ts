@@ -283,10 +283,12 @@ export class ZipWriter {
 
     fill();
     for (let result = inFlight.shift(); result; result = inFlight.shift()) {
+      // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order while later reads run ahead
       const settled = await result;
       if (!settled.ok) {
         throw settled.error;
       }
+      // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order while later reads run ahead
       await this.writeEntry(settled.entry);
       bytesInFlight -= settled.entry.uncompressedSize;
       fill();
