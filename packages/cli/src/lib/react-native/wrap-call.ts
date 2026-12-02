@@ -28,14 +28,18 @@ export type SourceMapReport = {
   hermes_sourcemap_path?: string | undefined;
 };
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Whether this process is a Node Single Executable Application. */
 export function isSea(): boolean {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const req = createRequire(import.meta.url);
     const sea = req("node:sea") as { isSea?: () => boolean };
     return sea.isSea?.() === true;
-  } catch {
+  } catch (err) {
+    log.debug("Could not probe node:sea runtime:", err);
     return false;
   }
 }
@@ -54,10 +58,17 @@ function loadReport(path: string): SourceMapReport {
   if (!existsSync(path)) {
     return {};
   }
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return JSON.parse(readFileSync(path, "utf-8")) as SourceMapReport;
-  } catch {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
+    if (!isPlainObject(parsed)) {
+      log.debug(
+        `Ignoring malformed sourcemap report in ${path}: expected JSON object`,
+      );
+      return {};
+    }
+    return parsed;
+  } catch (err) {
+    log.debug(`Could not read sourcemap report ${path}:`, err);
     return {};
   }
 }
@@ -116,23 +127,26 @@ function copyDebugId(report: SourceMapReport): void {
     log.debug("Missing packager/Hermes sourcemap path; skipping debug id copy");
     return;
   }
-  let pkg: Record<string, unknown>;
-  let hermes: Record<string, unknown>;
+  let pkg: unknown;
+  let hermes: unknown;
   try {
-    pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as Record<string, unknown>;
-    hermes = JSON.parse(readFileSync(hermesPath, "utf-8")) as Record<
-      string,
-      unknown
-    >;
+    pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
+    hermes = JSON.parse(readFileSync(hermesPath, "utf-8"));
   } catch (err) {
     log.debug("Could not read sourcemaps for debug id copy", err);
+    return;
+  }
+  if (!(isPlainObject(pkg) && isPlainObject(hermes))) {
+    log.debug(
+      "Skipping debug id copy: sourcemap JSON payload is not an object",
+    );
     return;
   }
   if ("debugId" in hermes || "debug_id" in hermes) {
     return;
   }
   const debugId = pkg["debugId"] ?? pkg["debug_id"];
-  if (debugId === undefined) {
+  if (typeof debugId !== "string" || debugId.length === 0) {
     return;
   }
   hermes["debugId"] = debugId;
@@ -207,7 +221,7 @@ export function wrapCall(env: NodeJS.ProcessEnv = process.env): number {
   // A signal-killed child has `status === null`; treat that as a failure.
   const status = rv.status ?? (rv.signal !== null || rv.error ? 1 : 0);
 
-  if (!noDebugId && shouldCopyDebugId) {
+  if (status === 0 && !noDebugId && shouldCopyDebugId) {
     copyDebugId(report);
   }
 

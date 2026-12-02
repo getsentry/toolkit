@@ -145,4 +145,71 @@ describe("wrapCall", () => {
       JSON.parse(readFileSync(hermesMap, "utf-8")).debugId,
     ).toBeUndefined();
   });
+
+  test("recovers from a non-object JSON report file (null or array)", () => {
+    for (const raw of ["null", "[]", '"corrupt"']) {
+      writeFileSync(reportPath, raw);
+      setArgs(["cli.js", "bundle", "--bundle-output", "/build/app.jsbundle"]);
+      const status = wrapCall({
+        SENTRY_RN_SOURCEMAP_REPORT: reportPath,
+        SENTRY_RN_REAL_NODE_BINARY: "node",
+      });
+      expect(status).toBe(0);
+      expect(readReport().packager_bundle_path).toBe("/build/app.jsbundle");
+    }
+  });
+
+  test("skips debug id copy when compose fails, sourcemaps are non-objects, or debugId is empty", () => {
+    const pkgMap = join(dir, "packager.map");
+    const hermesMap = join(dir, "hermes.map");
+    writeFileSync(
+      reportPath,
+      JSON.stringify({ packager_sourcemap_path: pkgMap }),
+    );
+    setArgs(["/tools/compose-source-maps.js", "-o", hermesMap]);
+
+    // 1. compose-source-maps fails (non-zero exit status)
+    writeFileSync(pkgMap, JSON.stringify({ version: 3, debugId: "abc-123" }));
+    writeFileSync(hermesMap, JSON.stringify({ version: 3 }));
+    spawnMock.mockReturnValueOnce({
+      status: 1,
+      signal: null,
+      stdout: "",
+      stderr: "",
+      pid: 1,
+      output: [],
+    });
+    expect(
+      wrapCall({
+        SENTRY_RN_SOURCEMAP_REPORT: reportPath,
+        SENTRY_RN_REAL_NODE_BINARY: "node",
+      }),
+    ).toBe(1);
+    expect(
+      JSON.parse(readFileSync(hermesMap, "utf-8")).debugId,
+    ).toBeUndefined();
+
+    // 2. Hermes sourcemap is JSON null (must not throw TypeError on `in`)
+    writeFileSync(hermesMap, "null");
+    expect(
+      wrapCall({
+        SENTRY_RN_SOURCEMAP_REPORT: reportPath,
+        SENTRY_RN_REAL_NODE_BINARY: "node",
+      }),
+    ).toBe(0);
+    expect(readFileSync(hermesMap, "utf-8")).toBe("null");
+
+    // 3. Packager sourcemap has empty string debugId (must not write empty debugId)
+    writeFileSync(pkgMap, JSON.stringify({ version: 3, debugId: "" }));
+    writeFileSync(hermesMap, JSON.stringify({ version: 3 }));
+    expect(
+      wrapCall({
+        SENTRY_RN_SOURCEMAP_REPORT: reportPath,
+        SENTRY_RN_REAL_NODE_BINARY: "node",
+      }),
+    ).toBe(0);
+    expect(
+      JSON.parse(readFileSync(hermesMap, "utf-8")).debugId,
+    ).toBeUndefined();
+  });
 });
