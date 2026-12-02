@@ -173,7 +173,7 @@ export async function detectBuildFormatFromFile(
     const size = (await src.stat()).size;
     let position = 0;
     while (position < size) {
-      // oxlint-disable-next-line no-await-in-loop -- reads the file into one reused buffer, one chunk at a time
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const read = await src.read(buf, 0, buf.length, position);
       if (read.bytesRead === 0) {
         break;

@@ -928,7 +928,7 @@ export function buildCommand<
           let result = await generator.next();
           while (!result.done) {
             handleYieldedValue(stdout, result.value, cleanFlags, renderer);
-            // oxlint-disable-next-line no-await-in-loop -- drives the generator one step at a time
+            // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
             result = await generator.next();
           }
           return result.value as CommandReturn | undefined;

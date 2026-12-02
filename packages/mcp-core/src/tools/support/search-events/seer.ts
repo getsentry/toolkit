@@ -304,7 +304,7 @@ async function runSearchAgent({
 
     const deadline = Date.now() + SEER_SEARCH_AGENT_TIMEOUT;
     while (Date.now() < deadline) {
-      // oxlint-disable-next-line no-await-in-loop -- polls the search agent until it finishes or times out
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const { session } = await apiService.getSearchAgentState({
         organizationSlug,
         runId: run.sentry_run_id,
@@ -326,7 +326,7 @@ async function runSearchAgent({
         return null;
       }
 
-      // oxlint-disable-next-line no-await-in-loop -- polls the search agent until it finishes or times out
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await sleep(SEER_SEARCH_AGENT_POLLING_INTERVAL, apiService.signal);
     }
 

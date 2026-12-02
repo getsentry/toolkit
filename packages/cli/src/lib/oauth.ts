@@ -464,10 +464,10 @@ export async function performDeviceFlow(
 
   // Step 2: Poll for token
   while (Date.now() < timeoutAt) {
-    // oxlint-disable-next-line no-await-in-loop -- polls the device-code endpoint at the interval the server sets
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(pollInterval * 1000);
 
-    // oxlint-disable-next-line no-await-in-loop -- polls the device-code endpoint at the interval the server sets
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const result = await attemptPoll(device_code, pollInterval);
 
     switch (result.status) {

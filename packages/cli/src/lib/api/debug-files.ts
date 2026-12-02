@@ -590,14 +590,14 @@ export async function uploadDebugFiles(
       break;
     }
 
-    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
-    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     response = await postAssemble(org, project, bodies);
     evaluation = evaluateAssembly(response, chunked, wait);
     reportProcessing();
     // Re-sends report progress too, so a long retry does not look hung.
-    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await uploadMissing({
       chunked,
       missingChecksums: evaluation.missingChecksums,

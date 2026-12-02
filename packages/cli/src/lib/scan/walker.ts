@@ -298,7 +298,7 @@ async function* walkFilesImpl(opts: WalkOptions): AsyncGenerator<WalkEntry> {
  */
 async function* walkSerial(ctx: WalkContext): AsyncGenerator<WalkEntry> {
   const { cfg, matcher, stack } = ctx;
-  // oxlint-disable no-await-in-loop -- the serial walker visits one directory and one entry at a time; walkParallel is the concurrent path
+  // oxlint-disable no-await-in-loop -- sequential by design (poll/retry/stream/cursor); use walkParallel for the concurrent path
   while (stack.length > 0) {
     checkAborted(cfg.signal);
     const frame = stack.pop() as DirFrame;

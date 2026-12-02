@@ -309,7 +309,7 @@ export const viewCommand = buildCommand({
 
       try {
         while (!controller.signal.aborted) {
-          // oxlint-disable-next-line no-await-in-loop -- refreshes the dashboard on an interval until aborted
+          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
           const [widgetData, droppedData] = await Promise.all([
             queryAllWidgets(regionUrl, orgSlug, dashboard, {
               ...widgetTimeOpts,
@@ -334,7 +334,7 @@ export const viewCommand = buildCommand({
 
           yield new CommandOutput(viewData);
 
-          // oxlint-disable-next-line no-await-in-loop -- refreshes the dashboard on an interval until aborted
+          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
           await abortableSleep(interval * 1000, controller.signal);
         }
       } finally {
