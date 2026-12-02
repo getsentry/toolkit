@@ -72,6 +72,10 @@ export const searchIssueEventsOutputSchema = z.object({
       }),
     )
     .describe("Newest first; the issue events endpoint has no sort."),
+  hasMore: z.boolean(),
+  nextCursor: nullableString.describe(
+    "Pass as cursor with the same inputs for the next page.",
+  ),
   suggestedActions: z.array(suggestedToolActionSchema),
 });
 
@@ -83,6 +87,7 @@ type IssueEvent = SearchIssueEventsStructuredContent["events"][number];
 
 export interface BuildIssueEventResultsParams {
   events: Record<string, unknown>[];
+  nextCursor?: string | null | undefined;
   organizationSlug: string;
   issueId: string;
   issueUrl: string;
@@ -218,6 +223,8 @@ export function buildIssueEventResults(
       ...(events.length === 0 ? [EMPTY_NOTE] : []),
     ],
     events,
+    hasMore: Boolean(params.nextCursor),
+    nextCursor: params.nextCursor ?? null,
     suggestedActions: action ? [action] : [],
   });
 }
