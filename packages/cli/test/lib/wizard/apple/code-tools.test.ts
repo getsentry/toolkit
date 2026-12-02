@@ -116,7 +116,7 @@ const validAppDelegateObjCWithSentry = `@import Sentry;
         // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
         options.configureProfiling = ^(SentryProfileOptions *profiling) {
             profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
-            profiling.lifecycle = SentryProfilingLifecycleTrace;
+            profiling.lifecycle = SentryProfileLifecycleTrace;
         };
 
         //Uncomment the following lines to add more data to your events
@@ -1188,7 +1188,7 @@ describe("code-tools", () => {
         // -- Assert --
         expect(result).toBeTruthy();
         const fileContent = fs.readFileSync(filePath, "utf8");
-        expect(fileContent).toContain("options.experimental.enableLogs = true");
+        expect(fileContent).toContain("options.enableLogs = true");
       });
 
       it("should add logs option to Objective-C file", () => {
@@ -1206,7 +1206,7 @@ describe("code-tools", () => {
         // -- Assert --
         expect(result).toBeTruthy();
         const fileContent = fs.readFileSync(filePath, "utf8");
-        expect(fileContent).toContain("options.experimental.enableLogs = YES;");
+        expect(fileContent).toContain("options.enableLogs = YES;");
       });
     });
 
@@ -1226,9 +1226,7 @@ describe("code-tools", () => {
         // -- Assert --
         expect(result).toBeTruthy();
         const fileContent = fs.readFileSync(filePath, "utf8");
-        expect(fileContent).not.toContain(
-          "options.experimental.enableLogs = true",
-        );
+        expect(fileContent).not.toContain("options.enableLogs = true");
       });
 
       it("should not add logs option to Objective-C file", () => {
@@ -1246,9 +1244,7 @@ describe("code-tools", () => {
         // -- Assert --
         expect(result).toBeTruthy();
         const fileContent = fs.readFileSync(filePath, "utf8");
-        expect(fileContent).not.toContain(
-          "options.experimental.enableLogs = YES;",
-        );
+        expect(fileContent).not.toContain("options.enableLogs = YES;");
       });
     });
   });
