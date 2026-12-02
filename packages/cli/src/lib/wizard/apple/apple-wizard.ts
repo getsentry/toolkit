@@ -4,6 +4,10 @@
  * snippet, and an optional Fastlane upload step to an Xcode project.
  */
 
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { major } from "semver";
+
 import { clack } from "../utils/clack/prompts.js";
 
 import { withTelemetry } from "../telemetry.js";
@@ -26,6 +30,11 @@ import {
   selectXcodeTarget,
 } from "./lookup-xcode-project.js";
 import { type AppleWizardOptions } from "./options.js";
+import {
+  SENTRY_COCOA_REPOSITORY_URL,
+  sentrySwiftPackageSpec,
+} from "./sentry-swift-package.js";
+import { type XcodeProject } from "./xcode-manager.js";
 import { abortIfSpotlightNotSupported } from "../utils/abort-if-sportlight-not-supported.js";
 
 export async function runAppleWizard(
@@ -87,11 +96,15 @@ async function runAppleWizardWithTelementry(
   Sentry.setTag("package-manager", "SPM");
 
   // Step - Configure Xcode Project
-  configureXcodeProject({
+  const { linked: sentryPackageLinked } = configureXcodeProject({
     xcProject,
     project: selectedProject,
     target,
   });
+  Sentry.setTag("spm-package-linked", sentryPackageLinked);
+  if (!sentryPackageLinked) {
+    warnSentryPackageNotLinked(xcProject, target);
+  }
 
   // Step - Feature Selection
   const selectedFeatures = await featureSelectionPrompt([
@@ -123,7 +136,55 @@ async function runAppleWizardWithTelementry(
     selectedProject.slug,
   );
 
+  if (!sentryPackageLinked) {
+    clack.log.warn(
+      `Sentry setup is incomplete: your project won't build until you add the Sentry package to the ${target} target, as described above. Then run your project to send your first event to Sentry.`,
+    );
+    return;
+  }
+
   clack.log.success(
     "Sentry was successfully added to your project! Run your project to send your first event to Sentry. Go to Sentry.io to see whether everything is working fine.",
+  );
+}
+
+/**
+ * Warn that the Sentry package isn't linked to `target`, and say how to add
+ * it by hand: in `project.yml` for an XcodeGen project, which regenerates the
+ * `.xcodeproj`, otherwise in Xcode.
+ */
+function warnSentryPackageNotLinked(
+  xcProject: XcodeProject,
+  target: string,
+): void {
+  const intro = `The wizard couldn't add the Sentry package to the ${target} target.`;
+  const { minimumVersion } = sentrySwiftPackageSpec.requirement;
+  if (existsSync(path.join(xcProject.baseDir, "project.yml"))) {
+    clack.log.warn(
+      [
+        intro,
+        "XcodeGen regenerates the .xcodeproj from project.yml, so add the package there:",
+        "",
+        "packages:",
+        "  Sentry:",
+        `    url: ${SENTRY_COCOA_REPOSITORY_URL}`,
+        `    majorVersion: ${minimumVersion}`,
+        "targets:",
+        `  ${target}:`,
+        "    dependencies:",
+        "      - package: Sentry",
+        "        product: Sentry",
+        "",
+        "Then run xcodegen again.",
+      ].join("\n"),
+    );
+    return;
+  }
+
+  clack.log.warn(
+    [
+      intro,
+      `In Xcode, choose File > Add Package Dependencies…, enter ${SENTRY_COCOA_REPOSITORY_URL}, pick version ${major(minimumVersion)}.x, and add the Sentry product to the ${target} target.`,
+    ].join("\n"),
   );
 }

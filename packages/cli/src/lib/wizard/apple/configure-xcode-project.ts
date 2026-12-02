@@ -11,6 +11,9 @@ import {
 } from "./sentry-swift-package.js";
 import { XcodeProject } from "./xcode-manager.js";
 
+/**
+ * @returns `linked`: whether the Sentry package product is linked to `target`.
+ */
 export function configureXcodeProject({
   xcProject,
   project,
@@ -19,9 +22,9 @@ export function configureXcodeProject({
   xcProject: XcodeProject;
   project: SentryProjectData;
   target: string;
-}) {
-  traceStep("Update Xcode project", () => {
-    xcProject.updateXcodeProject(
+}): { linked: boolean } {
+  return traceStep("Update Xcode project", () => {
+    return xcProject.updateXcodeProject(
       project,
       target,
       {

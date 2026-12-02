@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import path from "node:path";
 import process from "node:process";
+import { log } from "@clack/prompts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   PBXNativeTarget,
@@ -95,6 +96,10 @@ const singleTargetProjectPath = path.join(
 const multiTargetProjectPath = path.join(
   appleProjectsPath,
   "spm-swiftui-multi-targets/Project.xcodeproj/project.pbxproj",
+);
+const noFrameworksBuildPhaseProjectPath = path.join(
+  appleProjectsPath,
+  "xcodegen-no-frameworks-build-phase/Project.xcodeproj/project.pbxproj",
 );
 const projectData: SentryProjectData = {
   id: "1234567890",
@@ -968,13 +973,14 @@ describe("XcodeManager", () => {
           ];
 
           // -- Act --
-          xcodeProject.updateXcodeProject(
+          const result = xcodeProject.updateXcodeProject(
             projectData,
             "Project",
             sentrySwiftPackageProductLinkOptions,
           );
 
           // -- Assert --
+          expect(result).toEqual({ linked: true });
           expect(frameworksBuildPhase.files).toEqual([
             {
               value: "123",
@@ -1078,13 +1084,14 @@ describe("XcodeManager", () => {
 
         it("should add the SPM reference to the target", () => {
           // -- Act --
-          xcodeProject.updateXcodeProject(
+          const result = xcodeProject.updateXcodeProject(
             projectData,
             "Project",
             sentrySwiftPackageProductLinkOptions,
           );
 
           // -- Assert --
+          expect(result).toEqual({ linked: true });
           // Get the target
           const target = xcodeProject.objects.PBXNativeTarget?.[
             "D4E604CC2D50CEEC00CAB00F"
@@ -1215,6 +1222,34 @@ describe("XcodeManager", () => {
               comment: "Sentry",
             }),
           ]);
+        });
+
+        it("should report the package as not linked when the target has no Frameworks build phase", () => {
+          // -- Arrange --
+          // XcodeGen adds a Frameworks build phase only to targets with
+          // linked dependencies.
+          fs.copyFileSync(noFrameworksBuildPhaseProjectPath, tempProjectPath);
+          const noFrameworksProject = new XcodeProject(tempProjectPath);
+
+          // -- Act --
+          const result = noFrameworksProject.updateXcodeProject(
+            projectData,
+            "Project",
+            sentrySwiftPackageProductLinkOptions,
+          );
+
+          // -- Assert --
+          expect(result).toEqual({ linked: false });
+          expect(log.step).not.toHaveBeenCalledWith(
+            sentrySwiftPackageProductLinkOptions.successMessage,
+          );
+          expect(
+            getTargetByName(noFrameworksProject, "Project")
+              .packageProductDependencies,
+          ).toEqual([]);
+          expect(
+            noFrameworksProject.objects.XCRemoteSwiftPackageReference,
+          ).toBeUndefined();
         });
       });
     });
