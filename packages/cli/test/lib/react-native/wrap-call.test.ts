@@ -145,4 +145,42 @@ describe("wrapCall", () => {
       JSON.parse(readFileSync(hermesMap, "utf-8")).debugId,
     ).toBeUndefined();
   });
+
+  test.each(["null", "[]", '"corrupt"'])(
+    "recovers cleanly when existing report file contains non-object JSON (%s)",
+    (rawReport) => {
+      writeFileSync(reportPath, rawReport);
+      setArgs(["cli.js", "bundle", "--bundle-output", "/build/app.jsbundle"]);
+      const status = wrapCall({
+        SENTRY_RN_SOURCEMAP_REPORT: reportPath,
+        SENTRY_RN_REAL_NODE_BINARY: "node",
+      });
+
+      expect(status).toBe(0);
+      const report = readReport();
+      expect(report.packager_bundle_path).toBe("/build/app.jsbundle");
+      expect(report.packager_sourcemap_path).toContain("app.jsbundle.map");
+    },
+  );
+
+  test("skips debug id copy without throwing when sourcemap JSON is not an object", () => {
+    const pkgMap = join(dir, "packager.map");
+    const hermesMap = join(dir, "hermes.map");
+    writeFileSync(pkgMap, JSON.stringify({ version: 3, debugId: "abc-123" }));
+    writeFileSync(hermesMap, "null");
+    writeFileSync(
+      reportPath,
+      JSON.stringify({ packager_sourcemap_path: pkgMap }),
+    );
+
+    setArgs(["/tools/compose-source-maps.js", "-o", hermesMap]);
+    const status = wrapCall({
+      SENTRY_RN_SOURCEMAP_REPORT: reportPath,
+      SENTRY_RN_REAL_NODE_BINARY: "node",
+    });
+
+    expect(status).toBe(0);
+    expect(readFileSync(hermesMap, "utf-8")).toBe("null");
+    expect(readReport().hermes_sourcemap_path).toBe(hermesMap);
+  });
 });
