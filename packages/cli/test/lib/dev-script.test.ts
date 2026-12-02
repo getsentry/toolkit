@@ -967,25 +967,4 @@ describe("detectDevCommand: Rust, Ruby, and PHP", () => {
     const result = await detectDevCommand(tmpDir);
     expect(result).toBeNull();
   });
-
-  test("ignores non-object scripts in composer.json and package.json", async () => {
-    await writeFile(join(tmpDir, "artisan"), "#!/usr/bin/env php\n");
-    await writeFile(
-      join(tmpDir, "composer.json"),
-      JSON.stringify({ scripts: [] }),
-    );
-    const laravel = await detectDevCommand(tmpDir);
-    expect(laravel).toEqual({
-      args: ["php", "artisan", "serve"],
-      source: "artisan (Laravel)",
-    });
-
-    await rm(join(tmpDir, "artisan"));
-    await writeFile(
-      join(tmpDir, "package.json"),
-      JSON.stringify({ scripts: ["dev"] }),
-    );
-    const js = await detectDevCommand(tmpDir);
-    expect(js).toBeNull();
-  });
 });

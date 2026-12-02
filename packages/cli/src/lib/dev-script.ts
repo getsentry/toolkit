@@ -1,9 +1,10 @@
 /** Auto-detect the project's development server command from filesystem markers. */
 
-import { existsSync, statSync } from "node:fs";
-import { readFile, stat } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
+import { isRegularFile } from "./fs-utils.js";
 import { logger } from "./logger.js";
 import { whichSync } from "./which.js";
 
@@ -111,20 +112,13 @@ async function tryPackageJson(
     if (raw === null) {
       return null;
     }
-    const pkg: unknown = JSON.parse(raw);
-    const scripts =
-      typeof pkg === "object" && pkg !== null && "scripts" in pkg
-        ? pkg.scripts
-        : null;
-    if (!scripts || typeof scripts !== "object" || Array.isArray(scripts)) {
+    const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
+    const scripts = pkg.scripts;
+    if (!scripts || typeof scripts !== "object") {
       return null;
     }
-    const scriptMap = scripts as Record<string, unknown>;
     for (const name of SCRIPT_PRIORITY) {
-      if (!Object.hasOwn(scriptMap, name)) {
-        continue;
-      }
-      const value = scriptMap[name];
+      const value = scripts[name];
       if (typeof value === "string" && value.trim().length > 0) {
         const args = parseScriptArgs(value, platform);
         return {
@@ -637,7 +631,7 @@ function pyprojectDependencies(contents: string): string[] {
  * the server, queue, logs, and Vite together, or else `php artisan serve`.
  */
 async function tryLaravel(cwd: string): Promise<DetectedCommand | null> {
-  if (!isFile(join(cwd, "artisan"))) {
+  if (!(await isRegularFile(join(cwd, "artisan"), "detectDevCommand"))) {
     return null;
   }
   const composer = await readFile(join(cwd, "composer.json"), "utf-8").catch(
@@ -660,12 +654,7 @@ function hasComposerDevScript(source: string): boolean {
       typeof parsed === "object" && parsed !== null && "scripts" in parsed
         ? parsed.scripts
         : null;
-    return (
-      typeof scripts === "object" &&
-      scripts !== null &&
-      !Array.isArray(scripts) &&
-      Object.hasOwn(scripts, "dev")
-    );
+    return typeof scripts === "object" && scripts !== null && "dev" in scripts;
   } catch (error) {
     logger.debug(
       "Failed to parse composer.json for dev script detection",
@@ -687,7 +676,10 @@ async function tryRails(
   platform: NodeJS.Platform,
 ): Promise<DetectedCommand | null> {
   if (
-    !(existsSync(join(cwd, "Gemfile")) && isFile(join(cwd, "bin", "rails")))
+    !(
+      existsSync(join(cwd, "Gemfile")) &&
+      (await isRegularFile(join(cwd, "bin", "rails"), "detectDevCommand"))
+    )
   ) {
     return null;
   }
@@ -779,57 +771,19 @@ const CARGO_PACKAGE_RE = /^\s*\[package\]/m;
 /** Matches a Cargo.toml `default-run` key or `[[bin]]` target. */
 const CARGO_BINARY_RE = /^\s*(?:default-run\s*=|\[\[bin\]\])/m;
 
-function isMissingPathError(error: unknown): boolean {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? (error as NodeJS.ErrnoException).code
-      : undefined;
-  return code === "ENOENT" || code === "ENOTDIR";
-}
-
-/** Whether `path` exists and is a regular file. */
-function isFile(path: string): boolean {
-  try {
-    return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
-  } catch (error) {
-    if (!isMissingPathError(error)) {
-      logger.debug(`Failed to stat ${path} for dev script detection`, error);
-    }
-    return false;
-  }
-}
-
 /** Check for go.mod and return `go run .` */
 async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
-  try {
-    const stats = await stat(join(cwd, "go.mod"));
-    if (!stats.isFile()) {
-      return null;
-    }
-    return { args: ["go", "run", "."], source: "go.mod", dsnOnly: true };
-  } catch (error) {
-    if (!isMissingPathError(error)) {
-      logger.debug("Failed to inspect go.mod for dev script detection", error);
-    }
+  if (!(await isRegularFile(join(cwd, "go.mod"), "detectDevCommand"))) {
     return null;
   }
+  return { args: ["go", "run", "."], source: "go.mod", dsnOnly: true };
 }
 
 /** Check for docker-compose.yml or compose.yml. */
 async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
   for (const filename of ["docker-compose.yml", "compose.yml"]) {
-    try {
-      const stats = await stat(join(cwd, filename));
-      if (stats.isFile()) {
-        return { args: ["docker", "compose", "up"], source: filename };
-      }
-    } catch (error) {
-      if (!isMissingPathError(error)) {
-        logger.debug(
-          `Failed to inspect ${filename} for dev script detection`,
-          error,
-        );
-      }
+    if (await isRegularFile(join(cwd, filename), "detectDevCommand")) {
+      return { args: ["docker", "compose", "up"], source: filename };
     }
   }
   return null;
