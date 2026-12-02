@@ -63,6 +63,18 @@ export function renderChartWithLabels(
   options: ChartPresentationOptions,
 ): DecodedImage | undefined {
   const { cellWidth, cellHeight, gutterColumns } = options;
+  if (
+    !Number.isFinite(options.width) ||
+    !Number.isFinite(options.height) ||
+    !Number.isFinite(cellWidth) ||
+    !Number.isFinite(cellHeight) ||
+    !Number.isFinite(gutterColumns) ||
+    cellWidth <= 0 ||
+    cellHeight <= 0 ||
+    gutterColumns < 0
+  ) {
+    return;
+  }
   const width = Math.floor(options.width);
   const height = Math.floor(options.height);
   const contentRows = Math.max(1, Math.floor(height / cellHeight));
@@ -208,7 +220,13 @@ function drawLegend(
       break;
     }
     const availableColumns = maxColumns - column - 2;
+    if (availableColumns <= 0) {
+      break;
+    }
     const { text: label } = formatLegendLabel(series.label, availableColumns);
+    if (label.length === 0) {
+      break;
+    }
     const requiredColumns = Math.min(maxColumns, label.length + 2);
     if (column + requiredColumns > maxColumns) {
       break;
@@ -262,7 +280,10 @@ export function formatLegendLabel(
     text = "equation";
     abbreviated = true;
   }
-  const fitted = truncateLegendLabel(text, Math.min(18, availableColumns));
+  const maxColumns = Number.isFinite(availableColumns)
+    ? Math.min(18, Math.max(0, Math.floor(availableColumns)))
+    : 0;
+  const fitted = truncateLegendLabel(text, maxColumns);
   return { text: fitted, abbreviated: abbreviated || fitted !== text };
 }
 
