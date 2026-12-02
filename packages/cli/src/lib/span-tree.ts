@@ -25,14 +25,15 @@ function truncateSpanTree(
   maxDepth: number,
   currentDepth = 1,
 ): TraceSpan[] {
-  if (currentDepth > maxDepth) {
+  const limit = Number.isFinite(maxDepth) ? Math.floor(maxDepth) : 0;
+  if (limit <= 0 || currentDepth > limit) {
     return [];
   }
 
   return spans.map((span) => ({
     ...span,
     children: span.children
-      ? truncateSpanTree(span.children, maxDepth, currentDepth + 1)
+      ? truncateSpanTree(span.children, limit, currentDepth + 1)
       : undefined,
   }));
 }
