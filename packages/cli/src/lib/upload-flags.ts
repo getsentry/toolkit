@@ -2,11 +2,12 @@
  * Flags shared by the upload commands (`sourcemap`, `debug-files upload`,
  * `react-native gradle`/`xcode`), so they define and parse them the same way.
  *
- * `sentry-cli/use-shared-upload-flags` rejects an inline `wait` or
+ * `sentry-cli/use-shared-upload-flags` rejects an inline `wait`, `no-wait` or
  * `ignore-file` flag in a command; a command may override only `brief`.
  */
 
 import { DEFAULT_UPLOAD_MAX_WAIT_MS } from "./api/sourcemaps.js";
+import { isCi } from "./ci.js";
 import { parseFilePath } from "./completion-target.js";
 import { ValidationError } from "./errors.js";
 
@@ -43,16 +44,43 @@ export function waitLimitMs(wait: number | string | undefined): number {
   return seconds === 0 ? Number.POSITIVE_INFINITY : seconds * 1000;
 }
 
+/**
+ * Resolve `--wait`/`--no-wait` into whether to wait and for how long.
+ *
+ * CI must fail when Sentry rejects the upload, so it waits there by default.
+ */
+export function resolveUploadWait(
+  flags: { wait?: number | string; "no-wait"?: boolean },
+  env: NodeJS.ProcessEnv,
+): { wait: boolean; maxWaitMs: number } {
+  if (flags.wait !== undefined && flags["no-wait"]) {
+    throw new ValidationError(
+      "--wait and --no-wait cannot be used together.",
+      "wait",
+    );
+  }
+  const wait = flags["no-wait"] ? false : flags.wait !== undefined || isCi(env);
+  return { wait, maxWaitMs: waitLimitMs(flags.wait) };
+}
+
 /** `--wait[=seconds]`: wait for Sentry to process the upload. */
 export const WAIT_FLAG = {
   kind: "parsed" as const,
   parse: parseWaitSeconds,
   brief:
     "Wait for the server to fully process the uploaded files, up to the " +
-    "given seconds (default: 300, 0 = no limit)",
+    "given seconds (default: 300, 0 = no limit; on in CI)",
   placeholder: "seconds",
   optional: true as const,
   inlineOnly: true,
+};
+
+/** `--no-wait`: skip the CI-default wait. */
+export const NO_WAIT_FLAG = {
+  kind: "boolean" as const,
+  brief: "Exit once Sentry accepts the upload, even in CI",
+  optional: true as const,
+  default: false,
 };
 
 /** `--ignore-file <path>` (repeatable): gitignore-style exclude patterns. */

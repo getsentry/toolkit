@@ -17,7 +17,6 @@ import {
   type ArtifactFile,
   uploadSourcemaps,
 } from "../../lib/api/sourcemaps.js";
-import { isCi } from "../../lib/ci.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceListParser,
@@ -25,7 +24,7 @@ import {
   parseRelease,
   parseText,
 } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
+import { ContextError } from "../../lib/errors.js";
 import { mapBounded } from "../../lib/fan-out.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -49,8 +48,9 @@ import {
 } from "../../lib/sourcemap/strip-sources.js";
 import {
   IGNORE_FILE_FLAG,
+  NO_WAIT_FLAG,
+  resolveUploadWait,
   WAIT_FLAG,
-  waitLimitMs,
 } from "../../lib/upload-flags.js";
 import { sentry } from "../../lib/app-identity.js";
 
@@ -406,18 +406,8 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: false,
       },
-      wait: {
-        ...WAIT_FLAG,
-        brief:
-          "Wait for the server to fully process the uploaded files, up to " +
-          "the given seconds (default: 300, 0 = no limit; on in CI)",
-      },
-      "no-wait": {
-        kind: "boolean",
-        brief: "Exit once Sentry accepts the upload, even in CI",
-        optional: true,
-        default: false,
-      },
+      wait: WAIT_FLAG,
+      "no-wait": NO_WAIT_FLAG,
     },
   },
   async *func(
@@ -438,17 +428,7 @@ export const uploadCommand = buildCommand({
     },
     dir: string,
   ) {
-    if (flags.wait !== undefined && flags["no-wait"]) {
-      throw new ValidationError(
-        "--wait and --no-wait cannot be used together.",
-        "wait",
-      );
-    }
-    // CI must fail when Sentry rejects the bundle, so wait there by default.
-    const wait = flags["no-wait"]
-      ? false
-      : flags.wait !== undefined || isCi(this.env);
-    const maxWaitMs = waitLimitMs(flags.wait);
+    const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
 
     // Validate the directory and discover pairs read-only first so we
     // don't write debug IDs when the upload won't proceed (empty dir,

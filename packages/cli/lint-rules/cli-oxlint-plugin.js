@@ -546,6 +546,7 @@ const LOCALE_DATE_METHODS = [
  */
 const SHARED_UPLOAD_FLAGS = new Map([
   ["wait", "WAIT_FLAG"],
+  ["no-wait", "NO_WAIT_FLAG"],
   ["ignore-file", "IGNORE_FILE_FLAG"],
 ]);
 
@@ -1135,7 +1136,8 @@ const rules = {
         : {},
   ),
   "use-shared-upload-flags": rule(
-    "Define --wait and --ignore-file with WAIT_FLAG and IGNORE_FILE_FLAG " +
+    "Define --wait, --no-wait and --ignore-file with WAIT_FLAG, NO_WAIT_FLAG " +
+      "and IGNORE_FILE_FLAG " +
       "from src/lib/upload-flags.ts so the upload commands cannot diverge. " +
       "Spread the constant and override only `brief` when a command needs " +
       "its own help text.",
