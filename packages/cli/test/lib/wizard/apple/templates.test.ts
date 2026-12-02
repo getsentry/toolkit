@@ -149,8 +149,10 @@ fi
             // options.attachScreenshot = true // This adds a screenshot to the error events
             // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
         }
-        // Remove the next line after confirming that your Sentry integration is working.
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
         SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
 `,
       );
     });
@@ -187,8 +189,10 @@ fi
             // Enable logs to be sent to Sentry
             options.enableLogs = true
         }
-        // Remove the next line after confirming that your Sentry integration is working.
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
         SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
 `,
       );
     });
@@ -224,8 +228,10 @@ fi
         //options.attachScreenshot = YES; //This will add a screenshot to the error events
         //options.attachViewHierarchy = YES; //This will add the view hierarchy to the error events
     }];
-    //Remove the next line after confirming that your Sentry integration is working.
+    #if DEBUG
+    // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
     [SentrySDK captureMessage:@"This app uses Sentry!"];
+    #endif
 `,
       );
     });
@@ -262,8 +268,10 @@ fi
         // Enable logs to be sent to Sentry
         options.enableLogs = YES;
     }];
-    //Remove the next line after confirming that your Sentry integration is working.
+    #if DEBUG
+    // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
     [SentrySDK captureMessage:@"This app uses Sentry!"];
+    #endif
 `,
       );
     });
@@ -326,6 +334,42 @@ fi
 
         expect(snippet).not.toContain("options.experimental.");
         expect(snippet).not.toContain("SentryProfilingLifecycle");
+      },
+    );
+  });
+
+  // Release builds of the shipped app must not send the test event on every launch.
+  describe.each([
+    { language: "Swift", getSnippet: getSwiftSnippet },
+    { language: "Objective-C", getSnippet: getObjcSnippet },
+  ])("$language test event", ({ getSnippet }) => {
+    it.each([true, false])(
+      "is sent only in Debug builds (enableLogs: %s)",
+      (enableLogs) => {
+        const lines = getSnippet("test-dsn", enableLogs).split("\n");
+        const captureLine = lines.findIndex((line) =>
+          line.includes("This app uses Sentry!"),
+        );
+        const ifLine = lines.findLastIndex(
+          (line, index) => index < captureLine && line.trim() === "#if DEBUG",
+        );
+        const endifLine = lines.findIndex(
+          (line, index) => index > captureLine && line.trim() === "#endif",
+        );
+
+        expect(captureLine).toBeGreaterThan(-1);
+        expect(ifLine).toBeGreaterThan(-1);
+        expect(endifLine).toBeGreaterThan(-1);
+        expect(
+          lines
+            .slice(ifLine + 1, endifLine)
+            .some((line) => line.trim().startsWith("#")),
+        ).toBe(false);
+
+        const indent = (line: string | undefined) =>
+          /^ */.exec(line ?? "")?.[0];
+        expect(indent(lines[ifLine])).toBe(indent(lines[captureLine]));
+        expect(indent(lines[endifLine])).toBe(indent(lines[captureLine]));
       },
     );
   });
