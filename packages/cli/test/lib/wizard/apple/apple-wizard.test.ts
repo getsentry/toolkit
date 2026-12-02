@@ -183,7 +183,9 @@ describe("runAppleWizard", () => {
       expect(output).not.toContain(PROFILING_SKIPPED);
       expect(mainAppSource()).toContain("options.tracesSampleRate = 1.0");
       expect(mainAppSource()).not.toContain("configureProfiling");
-      expect(mainAppSource()).not.toContain("#if");
+      expect(mainAppSource()).not.toContain(
+        "#if !(os(watchOS) || os(tvOS) || os(visionOS))",
+      );
       expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
       expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
     });

@@ -313,8 +313,10 @@ fi
             // options.attachScreenshot = true // This adds a screenshot to the error events
             // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
         }
-        // Remove the next line after confirming that your Sentry integration is working.
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
         SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
 `,
       );
     });
@@ -336,8 +338,10 @@ fi
             // options.attachScreenshot = true // This adds a screenshot to the error events
             // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
         }
-        // Remove the next line after confirming that your Sentry integration is working.
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
         SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
 `,
       );
     });
@@ -363,8 +367,10 @@ fi
         //options.attachScreenshot = YES; //This will add a screenshot to the error events
         //options.attachViewHierarchy = YES; //This will add the view hierarchy to the error events
     }];
-    //Remove the next line after confirming that your Sentry integration is working.
+    #if DEBUG
+    // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
     [SentrySDK captureMessage:@"This app uses Sentry!"];
+    #endif
 `,
       );
     });
@@ -386,8 +392,10 @@ fi
         //options.attachScreenshot = YES; //This will add a screenshot to the error events
         //options.attachViewHierarchy = YES; //This will add the view hierarchy to the error events
     }];
-    //Remove the next line after confirming that your Sentry integration is working.
+    #if DEBUG
+    // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
     [SentrySDK captureMessage:@"This app uses Sentry!"];
+    #endif
 `,
       );
     });
@@ -397,12 +405,15 @@ fi
         language: "Swift",
         getSnippet: getSwiftSnippet,
         tracesLine: "options.tracesSampleRate = 1.0",
+        profilingIfLine: "#if !(os(watchOS) || os(tvOS) || os(visionOS))",
         logsLine: "options.enableLogs = true",
       },
       {
         language: "Objective-C",
         getSnippet: getObjcSnippet,
         tracesLine: "options.tracesSampleRate = @1.0;",
+        profilingIfLine:
+          "#if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)",
         logsLine: "options.enableLogs = YES;",
       },
     ];
@@ -412,7 +423,13 @@ fi
       { enableTracing: false, enableProfiling: false },
     ];
 
-    for (const { language, getSnippet, tracesLine, logsLine } of languages) {
+    for (const {
+      language,
+      getSnippet,
+      tracesLine,
+      profilingIfLine,
+      logsLine,
+    } of languages) {
       for (const { enableTracing, enableProfiling } of answers) {
         for (const enableLogs of [false, true]) {
           it(`${language}: tracing ${enableTracing}, profiling ${enableProfiling}, logs ${enableLogs}`, () => {
@@ -425,8 +442,11 @@ fi
             expect(snippet.includes("configureProfiling")).toBe(
               enableProfiling,
             );
-            expect(snippet.includes("#if")).toBe(enableProfiling);
-            expect(snippet.includes("#endif")).toBe(enableProfiling);
+            expect(snippet.includes(profilingIfLine)).toBe(enableProfiling);
+            // The test event is always inside `#if DEBUG`; profiling adds its own `#if`.
+            expect(snippet.split("#endif").length - 1).toBe(
+              enableProfiling ? 2 : 1,
+            );
             expect(snippet.includes(logsLine)).toBe(enableLogs);
             // No blank-line runs where a block is left out.
             expect(snippet).not.toMatch(/\n\s*\n\s*\n/);
@@ -505,7 +525,7 @@ fi
     it.each([true, false])(
       "is sent only in Debug builds (enableLogs: %s)",
       (enableLogs) => {
-        const lines = getSnippet("test-dsn", enableLogs).split("\n");
+        const lines = getSnippet(snippetOptions({ enableLogs })).split("\n");
         const captureLine = lines.findIndex((line) =>
           line.includes("This app uses Sentry!"),
         );
