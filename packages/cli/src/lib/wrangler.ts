@@ -15,7 +15,7 @@
  * option set to the binding, with a DSN set, so the CLI prints that hint.
  */
 
-import { access, readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sentry } from "./app-identity.js";
 import { logger } from "./logger.js";
@@ -356,6 +356,14 @@ function packageScriptInvocation(
   return;
 }
 
+function isMissingPathError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as NodeJS.ErrnoException).code
+      : undefined;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 /** Read a package script without failing command startup on malformed files. */
 async function readPackageScript(
   cwd: string,
@@ -363,8 +371,20 @@ async function readPackageScript(
 ): Promise<string | undefined> {
   try {
     const raw = await readFile(join(cwd, "package.json"), "utf8");
-    const pkg = JSON.parse(raw) as { scripts?: Record<string, unknown> };
-    const value = pkg.scripts?.[name];
+    const pkg: unknown = JSON.parse(raw);
+    const scripts =
+      typeof pkg === "object" && pkg !== null && "scripts" in pkg
+        ? pkg.scripts
+        : undefined;
+    if (
+      typeof scripts !== "object" ||
+      scripts === null ||
+      Array.isArray(scripts) ||
+      !Object.hasOwn(scripts, name)
+    ) {
+      return;
+    }
+    const value = (scripts as Record<string, unknown>)[name];
     return typeof value === "string" ? value : undefined;
   } catch (error) {
     logger.debug("Could not inspect package script for Wrangler", error);
@@ -379,22 +399,31 @@ async function hasWranglerConfig(
 ): Promise<boolean> {
   if (
     args.some(
-      (arg, index) => arg === "--config" && typeof args[index + 1] === "string",
+      (arg, index) =>
+        arg === "--config" &&
+        typeof args[index + 1] === "string" &&
+        (args[index + 1] ?? "").trim().length > 0,
     ) ||
     args.some(
-      (arg) => arg.startsWith("--config=") || WRANGLER_CONFIG_RE.test(arg),
+      (arg) =>
+        (arg.startsWith("--config=") &&
+          arg.slice("--config=".length).trim().length > 0) ||
+        WRANGLER_CONFIG_RE.test(arg),
     )
   ) {
     return true;
   }
 
   for (const filename of WRANGLER_CONFIG_FILES) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
-      await access(join(cwd, filename));
-      return true;
-    } catch {
-      // Try the next supported Wrangler filename.
+      const stats = await stat(join(cwd, filename));
+      if (stats.isFile()) {
+        return true;
+      }
+    } catch (error) {
+      if (!isMissingPathError(error)) {
+        logger.debug(`Could not inspect ${filename} for Wrangler`, error);
+      }
     }
   }
   return false;

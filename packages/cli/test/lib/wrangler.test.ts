@@ -6,7 +6,7 @@
  * Worker even though the child process starts successfully.
  */
 
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { injectWranglerSpotlightBinding } from "../../src/lib/wrangler.js";
@@ -400,6 +400,54 @@ describe("injectWranglerSpotlightBinding", () => {
 
   test("does not change wrangler outside a Workers project", async () => {
     const args = ["wrangler", "dev"];
+
+    const result = await injectWranglerSpotlightBinding(
+      args,
+      SPOTLIGHT_URL,
+      tmpDir,
+    );
+
+    expect(result).toEqual({ args, injected: false });
+  });
+
+  test("ignores directories matching Wrangler config filenames", async () => {
+    await mkdir(join(tmpDir, "wrangler.json"));
+    await mkdir(join(tmpDir, "wrangler.jsonc"));
+    await mkdir(join(tmpDir, "wrangler.toml"));
+    const args = ["wrangler", "dev"];
+
+    const result = await injectWranglerSpotlightBinding(
+      args,
+      SPOTLIGHT_URL,
+      tmpDir,
+    );
+
+    expect(result).toEqual({ args, injected: false });
+  });
+
+  test("ignores empty --config values when no config file exists", async () => {
+    const emptyEquals = ["wrangler", "dev", "--config="];
+    const emptySeparate = ["wrangler", "dev", "--config", ""];
+
+    expect(
+      await injectWranglerSpotlightBinding(emptyEquals, SPOTLIGHT_URL, tmpDir),
+    ).toEqual({ args: emptyEquals, injected: false });
+    expect(
+      await injectWranglerSpotlightBinding(
+        emptySeparate,
+        SPOTLIGHT_URL,
+        tmpDir,
+      ),
+    ).toEqual({ args: emptySeparate, injected: false });
+  });
+
+  test("ignores non-object package.json scripts arrays", async () => {
+    await addWranglerConfig();
+    await writeFile(
+      join(tmpDir, "package.json"),
+      JSON.stringify({ scripts: ["wrangler dev"] }),
+    );
+    const args = ["npm", "run", "0"];
 
     const result = await injectWranglerSpotlightBinding(
       args,
