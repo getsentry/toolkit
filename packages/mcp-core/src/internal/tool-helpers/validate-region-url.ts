@@ -60,7 +60,8 @@ export function validateRegionUrl(regionUrl: string, baseHost: string): string {
     !isSaaSTrustOrigin(regionUrl)
   ) {
     throw new UserInputError(
-      `Invalid regionUrl. The domain '${regionHost}' is not allowed. Allowed domains are: ${[...SENTRY_ALLOWED_REGION_DOMAINS].join(", ")}`,
+      `Invalid regionUrl. The domain '${regionHost}' is not allowed. Allowed domains are: ${[...SENTRY_ALLOWED_REGION_DOMAINS].join(", ")}. ` +
+        "Pass the `regionUrl` that `find_organizations` returns, not the organization's `webUrl`, or omit `regionUrl`.",
     );
   }
 
