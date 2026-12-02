@@ -28,6 +28,8 @@ import { findActivitySourceFile, patchMainActivity } from "./code-tools.js";
 import { addGradlePlugin, getNamespace, selectAppFile } from "./gradle.js";
 import { addManifestSnippet, getMainActivity } from "./manifest.js";
 
+const GRADLE_PLUGIN_DOCS = "https://docs.sentry.io/platforms/android/#install";
+
 const proguardMappingCliSetupConfig: CliSetupConfig = {
   ...propertiesCliSetupConfig,
   name: "proguard mappings",
@@ -119,19 +121,23 @@ async function runAndroidWizardWithTelemetry(
       "build.gradle",
     )} file.`,
   );
-  const pluginAdded = await traceStep("Add Gradle Plugin", () =>
+  const gradlePlugin = await traceStep("Add Gradle Plugin", () =>
     addGradlePlugin(
       appFile,
       selectedProject.organization.slug,
       selectedProject.slug,
     ),
   );
-  Sentry.setTag("gradle-plugin-added", pluginAdded);
-  if (!pluginAdded) {
+  Sentry.setTag("gradle-plugin-added", gradlePlugin.pluginAdded);
+  Sentry.setTag("gradle-check", gradlePlugin.gradleCheck);
+  if (!gradlePlugin.pluginAdded) {
     clack.log.error(
-      `The Gradle sync failed after adding the ${chalk.bold("Sentry Gradle plugin")} to ${chalk.cyan(appFile)}. Fix the build, or set up the plugin by hand.\nPlease follow the instructions at https://docs.sentry.io/platforms/android/#install`,
+      `Could not add the ${chalk.bold("Sentry Gradle plugin")} to ${chalk.cyan(appFile)}, because the file can't be written. Set up the plugin by hand.\nPlease follow the instructions at ${GRADLE_PLUGIN_DOCS}`,
     );
     return await abort();
+  }
+  if (gradlePlugin.gradleCheck === "failed") {
+    warnGradleCheckFailed(appFile, gradlePlugin.gradleOutput);
   }
 
   // ======== STEP 2. Configure Sentry SDK via AndroidManifest ============
@@ -218,8 +224,15 @@ async function runAndroidWizardWithTelemetry(
     ? `${sentryUrl}organizations/${selectedProject.organization.slug}/issues/?project=${selectedProject.id}`
     : `https://${selectedProject.organization.slug}.sentry.io/issues/?project=${selectedProject.id}`;
 
+  const headline =
+    gradlePlugin.gradleCheck === "failed"
+      ? chalk.yellow(
+          "Sentry Android SDK setup finished, but the Gradle build verification failed.\nBuild the project in Android Studio to confirm the setup works.",
+        )
+      : chalk.greenBright("Successfully installed the Sentry Android SDK!");
+
   clack.outro(`
-${chalk.greenBright("Successfully installed the Sentry Android SDK!")}
+${headline}
 
 ${chalk.cyan(
   `You can validate your setup by launching your application and checking Sentry issues page afterwards
@@ -229,4 +242,23 @@ ${issuesPageLink}`,
 Check out the SDK documentation for further configuration:
 https://docs.sentry.io/platforms/android/
   `);
+}
+
+/**
+ * Warn that `./gradlew` failed after the plugin was added. The build often
+ * fails for reasons outside the plugin, so name those and show Gradle's own
+ * error instead of blaming Sentry.
+ */
+function warnGradleCheckFailed(appFile: string, gradleOutput: string): void {
+  clack.log.warn(
+    `The Gradle build failed after adding the ${chalk.bold("Sentry Gradle plugin")} to ${chalk.cyan(appFile)}. This may be your build environment rather than the Sentry plugin. Common causes:
+  - The JDK in your shell (${chalk.cyan("JAVA_HOME")} or ${chalk.cyan("java")} on your PATH) differs from the one Android Studio uses. Android Gradle plugin 9 needs JDK 17 or later.
+  - There's no network connection to download the plugin and its dependencies.
+  - The project already failed to build before the wizard ran.
+The wizard continues with the rest of the setup. Gradle's output ended with:
+
+${chalk.dim(gradleOutput)}
+
+If the error points at the Sentry plugin, set it up by hand: ${GRADLE_PLUGIN_DOCS}`,
+  );
 }

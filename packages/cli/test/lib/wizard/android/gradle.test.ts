@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -288,9 +289,9 @@ android {
 `;
       const file = writeGradle("build.gradle.kts", original);
 
-      await expect(addGradlePlugin(file, "my-org", "my-app")).resolves.toBe(
-        true,
-      );
+      await expect(
+        addGradlePlugin(file, "my-org", "my-app"),
+      ).resolves.toStrictEqual({ pluginAdded: true, gradleCheck: "passed" });
 
       const insertAt = original.indexOf("}");
       expect(readFileSync(file, "utf8")).toBe(
@@ -365,25 +366,73 @@ sentry {
 `;
       const file = writeGradle("build.gradle", original);
 
-      await expect(addGradlePlugin(file, "my-org", "my-app")).resolves.toBe(
-        true,
-      );
+      await expect(
+        addGradlePlugin(file, "my-org", "my-app"),
+      ).resolves.toStrictEqual({ pluginAdded: true, gradleCheck: "skipped" });
 
       expect(readFileSync(file, "utf8")).toBe(original);
       expect(execute).not.toHaveBeenCalled();
     });
 
-    it("fails when ./gradlew fails, keeping the edit", async () => {
-      vi.mocked(execute).mockRejectedValue(new Error("build failed"));
+    it("reports a failed ./gradlew with the end of its stderr, keeping the edit", async () => {
+      const stderr = [
+        "FAILURE: Build failed with an exception.",
+        "",
+        "* What went wrong:",
+        ...Array.from({ length: 30 }, (_, i) => `line ${i}`),
+        "> Android Gradle plugin requires Java 17 to run. You are currently using Java 11.",
+      ].join("\n");
+      vi.mocked(execute).mockRejectedValue(
+        Object.assign(new Error(`Command failed: ./gradlew\n${stderr}`), {
+          stdout: "",
+          stderr: `${stderr}\n`,
+        }),
+      );
       const file = writeGradle(
         "build.gradle",
         `plugins {\n    id 'com.android.application'\n}\n`,
       );
 
-      await expect(addGradlePlugin(file, "my-org", "my-app")).resolves.toBe(
-        false,
-      );
+      const result = await addGradlePlugin(file, "my-org", "my-app");
+
+      expect(result).toStrictEqual({
+        pluginAdded: true,
+        gradleCheck: "failed",
+        gradleOutput: stderr.split("\n").slice(-20).join("\n"),
+      });
       expect(readFileSync(file, "utf8")).toContain("io.sentry.android.gradle");
+    });
+
+    it("falls back to the error message when ./gradlew wrote no stderr", async () => {
+      vi.mocked(execute).mockRejectedValue(
+        Object.assign(new Error("Command failed: ./gradlew"), {
+          stdout: "",
+          stderr: "",
+        }),
+      );
+      const file = writeGradle(
+        "build.gradle",
+        `plugins {\n    id 'com.android.application'\n}\n`,
+      );
+
+      await expect(
+        addGradlePlugin(file, "my-org", "my-app"),
+      ).resolves.toMatchObject({
+        gradleCheck: "failed",
+        gradleOutput: "Command failed: ./gradlew",
+      });
+    });
+
+    it("does not add the plugin or run ./gradlew when build.gradle can't be written", async () => {
+      const original = `plugins {\n    id 'com.android.application'\n}\n`;
+      const file = writeGradle("build.gradle", original);
+      chmodSync(file, 0o444);
+
+      await expect(
+        addGradlePlugin(file, "my-org", "my-app"),
+      ).resolves.toStrictEqual({ pluginAdded: false, gradleCheck: "skipped" });
+      expect(readFileSync(file, "utf8")).toBe(original);
+      expect(execute).not.toHaveBeenCalled();
     });
   });
 });
