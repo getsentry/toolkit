@@ -5,8 +5,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAppleWizard } from "../../../../src/lib/wizard/apple/apple-wizard.js";
 import { getRunScriptTemplate } from "../../../../src/lib/wizard/apple/templates.js";
 import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
-import { setWizardAnswers } from "../../../../src/lib/wizard/utils/answers.js";
+import {
+  answerFlagQuestion,
+  setWizardAnswers,
+} from "../../../../src/lib/wizard/utils/answers.js";
 import { getOrAskForProjectData } from "../../../../src/lib/wizard/utils/clack/index.js";
+import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import type { WizardProjectData } from "../../../../src/lib/wizard/utils/project-data.js";
 
 vi.mock("../../../../src/lib/wizard/utils/clack/index.js", async () => ({
@@ -112,7 +116,7 @@ describe("runAppleWizard", () => {
     setTag = vi.spyOn(Sentry, "setTag");
     vi.mocked(getOrAskForProjectData).mockResolvedValue(PROJECT_DATA);
     projectDir = mkdtempSync(path.join(tmpdir(), "apple-wizard-test-"));
-    setWizardAnswers({ logs: false });
+    setWizardAnswers({ logs: false, tracing: true, profiling: true });
   });
 
   afterEach(() => {
@@ -195,5 +199,95 @@ describe("runAppleWizard", () => {
     expect(output).not.toContain("postBuildScripts:");
     expect(setTag).toHaveBeenCalledWith("spm-package-linked", true);
     expect(mainAppSource()).toContain("import Sentry");
+  });
+
+  describe("tracing and profiling questions", () => {
+    const PROFILING_SKIPPED =
+      "Profiling: no (it only runs during traces, so it needs Tracing)";
+
+    beforeEach(() => {
+      copyFixture("spm-swiftui-single-target");
+    });
+
+    /** Answer the asked questions with `answers`, keyed by flag; return the flags asked, in order. */
+    function answerQuestions(
+      answers: Partial<Record<"tracing" | "logs" | "profiling", boolean>>,
+    ): string[] {
+      const asked: string[] = [];
+      vi.spyOn(clack, "select").mockImplementation(({ message }) => {
+        const flag = (["tracing", "logs", "profiling"] as const).find(
+          (candidate) => message === answerFlagQuestion(candidate),
+        );
+        if (!flag) {
+          throw new Error(`Unexpected question: ${message}`);
+        }
+        asked.push(flag);
+        return Promise.resolve(answers[flag] ?? true);
+      });
+      return asked;
+    }
+
+    it.each([
+      { flags: "--no-tracing", answers: { logs: false, tracing: false } },
+      {
+        flags: "--no-tracing --profiling",
+        answers: { logs: false, tracing: false, profiling: true },
+      },
+    ])("$flags skips the Profiling question", async ({ answers }) => {
+      setWizardAnswers(answers);
+      const asked = answerQuestions({});
+
+      const output = await runWizard();
+
+      expect(asked).toEqual([]);
+      expect(output).toContain(PROFILING_SKIPPED);
+      expect(mainAppSource()).not.toContain("tracesSampleRate");
+      expect(mainAppSource()).not.toContain("configureProfiling");
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", false);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
+    });
+
+    it("--tracing --no-profiling writes tracing without profiling", async () => {
+      setWizardAnswers({ logs: false, tracing: true, profiling: false });
+
+      const output = await runWizard();
+
+      expect(output).not.toContain(PROFILING_SKIPPED);
+      expect(mainAppSource()).toContain("options.tracesSampleRate = 1.0");
+      expect(mainAppSource()).not.toContain("configureProfiling");
+      expect(mainAppSource()).not.toContain(
+        "#if !(os(watchOS) || os(tvOS) || os(visionOS))",
+      );
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
+    });
+
+    it("asks Profiling after Tracing is yes when no flags are given", async () => {
+      setWizardAnswers({});
+      const asked = answerQuestions({});
+
+      await runWizard();
+
+      expect(asked).toEqual(["tracing", "logs", "profiling"]);
+      // Yes to everything gives today's setup.
+      expect(mainAppSource()).toContain("options.tracesSampleRate = 1.0");
+      expect(mainAppSource()).toContain("options.configureProfiling");
+      expect(mainAppSource()).toContain("options.enableLogs = true");
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", true);
+      expect(setTag).toHaveBeenCalledWith("enable-logs", true);
+    });
+
+    it("doesn't ask Profiling when Tracing is answered no", async () => {
+      setWizardAnswers({});
+      const asked = answerQuestions({ tracing: false });
+
+      const output = await runWizard();
+
+      expect(asked).toEqual(["tracing", "logs"]);
+      expect(output).toContain(PROFILING_SKIPPED);
+      expect(mainAppSource()).not.toContain("tracesSampleRate");
+      expect(mainAppSource()).not.toContain("configureProfiling");
+    });
   });
 });

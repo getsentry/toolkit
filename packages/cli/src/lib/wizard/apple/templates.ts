@@ -59,18 +59,39 @@ export const scriptInputFile =
 /** `scriptInputFile` quoted, as the build phase stores it in the `.pbxproj`. */
 export const scriptInputPath = `"${scriptInputFile}"`;
 
-export function getSwiftSnippet(dsn: string, enableLogs: boolean): string {
+/** What the SDK init snippet sets up, as the wizard's questions answered. */
+export type SnippetOptions = {
+  dsn: string;
+  enableLogs: boolean;
+  enableTracing: boolean;
+  /** Profiling with the trace lifecycle runs only during traces, so it needs tracing. */
+  enableProfiling: boolean;
+};
+
+export function getSwiftSnippet({
+  dsn,
+  enableLogs,
+  enableTracing,
+  enableProfiling,
+}: SnippetOptions): string {
   let snippet = `        SentrySDK.start { options in
             options.dsn = "${dsn}"
 
             // Adds IP for users.
             // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
             options.sendDefaultPii = true
+`;
 
+  if (enableTracing) {
+    snippet += `
             // Set tracesSampleRate to 1.0 to capture 100% of transactions for performance monitoring.
             // We recommend adjusting this value in production.
             options.tracesSampleRate = 1.0
+`;
+  }
 
+  if (enableProfiling) {
+    snippet += `
             #if !(os(watchOS) || os(tvOS) || os(visionOS))
             // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
             options.configureProfiling = {
@@ -78,7 +99,10 @@ export function getSwiftSnippet(dsn: string, enableLogs: boolean): string {
                 $0.lifecycle = .trace
             }
             #endif
+`;
+  }
 
+  snippet += `
             // Uncomment the following lines to add more data to your events
             // options.attachScreenshot = true // This adds a screenshot to the error events
             // options.attachViewHierarchy = true // This adds the view hierarchy to the error events`;
@@ -100,18 +124,30 @@ export function getSwiftSnippet(dsn: string, enableLogs: boolean): string {
   return snippet;
 }
 
-export function getObjcSnippet(dsn: string, enableLogs: boolean): string {
+export function getObjcSnippet({
+  dsn,
+  enableLogs,
+  enableTracing,
+  enableProfiling,
+}: SnippetOptions): string {
   let snippet = `    [SentrySDK startWithConfigureOptions:^(SentryOptions * options) {
         options.dsn = @"${dsn}";
 
         // Adds IP for users.
         // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
         options.sendDefaultPii = YES;
+`;
 
+  if (enableTracing) {
+    snippet += `
         // Set tracesSampleRate to 1.0 to capture 100% of transactions for performance monitoring.
         // We recommend adjusting this value in production.
         options.tracesSampleRate = @1.0;
+`;
+  }
 
+  if (enableProfiling) {
+    snippet += `
         #if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)
         // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
         options.configureProfiling = ^(SentryProfileOptions *profiling) {
@@ -119,7 +155,10 @@ export function getObjcSnippet(dsn: string, enableLogs: boolean): string {
             profiling.lifecycle = SentryProfileLifecycleTrace;
         };
         #endif
+`;
+  }
 
+  snippet += `
         //Uncomment the following lines to add more data to your events
         //options.attachScreenshot = YES; //This will add a screenshot to the error events
         //options.attachViewHierarchy = YES; //This will add the view hierarchy to the error events`;
