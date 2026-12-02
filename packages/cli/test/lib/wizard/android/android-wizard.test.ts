@@ -16,7 +16,12 @@ import {
   addSentryCliConfig,
   getOrAskForProjectData,
 } from "../../../../src/lib/wizard/utils/clack/index.js";
-import { setWizardAnswers } from "../../../../src/lib/wizard/utils/answers.js";
+import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
+import {
+  answerFlagQuestion,
+  setWizardAnswers,
+} from "../../../../src/lib/wizard/utils/answers.js";
+import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import {
   DUMMY_AUTH_TOKEN,
   type WizardProjectData,
@@ -92,7 +97,7 @@ describe("runAndroidWizard", () => {
     );
     projectDir = mkdtempSync(path.join(tmpdir(), "android-wizard-test-"));
     process.chdir(projectDir);
-    setWizardAnswers({ logs: false });
+    setWizardAnswers({ logs: false, tracing: true, profiling: true });
   });
 
   afterEach(() => {
@@ -117,7 +122,27 @@ describe("runAndroidWizard", () => {
     );
   }
 
-  function stdout(): string {
+  /** An app with a main activity, so the wizard runs to the end. */
+  function writeAppWithActivity(): void {
+    writeApp(MAIN_ACTIVITY_MANIFEST);
+    const activityDir = path.join(
+      projectDir,
+      "app",
+      "src",
+      "main",
+      "java",
+      "com",
+      "example",
+    );
+    mkdirSync(activityDir, { recursive: true });
+    writeFileSync(
+      path.join(activityDir, "MainActivity.kt"),
+      `package com.example\n\nclass MainActivity : Activity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}\n`,
+    );
+  }
+
+  /** What the run wrote to stdout. */
+  function output(): string {
     return vi
       .mocked(process.stdout.write)
       .mock.calls.map(([chunk]) => String(chunk))
@@ -131,7 +156,7 @@ describe("runAndroidWizard", () => {
     expect(error).toBeInstanceOf(WizardExitError);
     expect((error as WizardExitError).exitCode).not.toBe(0);
     expect(reportCliError).not.toHaveBeenCalled();
-    expect(stdout()).toContain(message);
+    expect(output()).toContain(message);
   }
 
   it("exits non-zero without a Gradle project", async () => {
@@ -163,21 +188,7 @@ describe("runAndroidWizard", () => {
       vi.mocked(addSentryCliConfig).mockImplementation(
         actual.addSentryCliConfig,
       );
-      writeApp(MAIN_ACTIVITY_MANIFEST);
-      const activityDir = path.join(
-        projectDir,
-        "app",
-        "src",
-        "main",
-        "java",
-        "com",
-        "example",
-      );
-      mkdirSync(activityDir, { recursive: true });
-      writeFileSync(
-        path.join(activityDir, "MainActivity.kt"),
-        `package com.example\n\nclass MainActivity : Activity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}\n`,
-      );
+      writeAppWithActivity();
     });
 
     function readProperties(): string {
@@ -207,15 +218,13 @@ describe("runAndroidWizard", () => {
     it("warns that other machines need SENTRY_AUTH_TOKEN for Release builds", async () => {
       await runAndroidWizard(OPTIONS);
 
-      const output = stdout();
-      expect(output).toContain(
+      const text = output();
+      expect(text).toContain(
         "sentry.properties holds your auth token and is gitignored",
       );
-      expect(output).toContain("set SENTRY_AUTH_TOKEN to a token from:");
-      expect(output).toContain(
-        "https://my-org.sentry.io/settings/auth-tokens/",
-      );
-      expect(output).not.toContain("Release builds on this machine fail");
+      expect(text).toContain("set SENTRY_AUTH_TOKEN to a token from:");
+      expect(text).toContain("https://my-org.sentry.io/settings/auth-tokens/");
+      expect(text).not.toContain("Release builds on this machine fail");
     });
 
     it("warns that this machine's Release build fails with the placeholder token", async () => {
@@ -226,20 +235,20 @@ describe("runAndroidWizard", () => {
       await runAndroidWizard(OPTIONS);
 
       expect(readProperties()).toContain(`auth.token=${DUMMY_AUTH_TOKEN}`);
-      const output = stdout();
-      expect(output).toContain(
+      const text = output();
+      expect(text).toContain(
         "so Release builds on this machine fail at the Sentry upload too",
       );
-      expect(output).toContain(
+      expect(text).toContain(
         "https://sentry.example.com/settings/my-org/auth-tokens/",
       );
-      expect(output).toContain("set SENTRY_AUTH_TOKEN");
+      expect(text).toContain("set SENTRY_AUTH_TOKEN");
     });
 
     it("ends with a line about the token for Release builds elsewhere", async () => {
       await runAndroidWizard(OPTIONS);
 
-      expect(stdout()).toMatch(
+      expect(output()).toMatch(
         /Successfully installed the Sentry Android SDK![\s\S]*Release builds on other machines and in CI need SENTRY_AUTH_TOKEN, since sentry\.properties is gitignored\./,
       );
     });
@@ -251,12 +260,12 @@ describe("runAndroidWizard", () => {
 
       await runAndroidWizard(OPTIONS);
 
-      const output = stdout();
-      expect(output).toContain("holds your auth token and server URL");
-      expect(output).toContain(
+      const text = output();
+      expect(text).toContain("holds your auth token and server URL");
+      expect(text).toContain(
         "Also set SENTRY_URL to https://sentry.example.com/.",
       );
-      expect(output).toMatch(
+      expect(text).toMatch(
         /Successfully installed the Sentry Android SDK![\s\S]*Release builds on other machines and in CI need SENTRY_AUTH_TOKEN and SENTRY_URL, since sentry\.properties is gitignored\./,
       );
     });
@@ -268,11 +277,11 @@ describe("runAndroidWizard", () => {
 
       await runAndroidWizard(OPTIONS);
 
-      const output = stdout();
-      expect(output).toContain(
+      const text = output();
+      expect(text).toContain(
         "in CI, set SENTRY_AUTH_TOKEN and SENTRY_URL to https://sentry.example.com/,",
       );
-      expect(output).toMatch(
+      expect(text).toMatch(
         /Successfully installed the Sentry Android SDK![\s\S]*set SENTRY_AUTH_TOKEN and SENTRY_URL for Release builds on other machines and in CI\./,
       );
     });
@@ -280,7 +289,7 @@ describe("runAndroidWizard", () => {
     it("does not mention SENTRY_URL for sentry.io", async () => {
       await runAndroidWizard(OPTIONS);
 
-      expect(stdout()).not.toContain("SENTRY_URL");
+      expect(output()).not.toContain("SENTRY_URL");
     });
 
     it("ends by asking to replace the placeholder token", async () => {
@@ -290,9 +299,117 @@ describe("runAndroidWizard", () => {
 
       await runAndroidWizard(OPTIONS);
 
-      expect(stdout()).toMatch(
+      expect(output()).toMatch(
         /Successfully installed the Sentry Android SDK![\s\S]*Replace the placeholder auth token in sentry\.properties before building Release/,
       );
+    });
+  });
+
+  describe("tracing and profiling questions", () => {
+    const PROFILING_SKIPPED =
+      "Profiling: no (it only runs during traces, so it needs Tracing)";
+    let setTag: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      setTag = vi.spyOn(Sentry, "setTag");
+      writeAppWithActivity();
+    });
+
+    function readManifest(): string {
+      return readFileSync(
+        path.join(projectDir, "app", "src", "main", "AndroidManifest.xml"),
+        "utf8",
+      );
+    }
+
+    /** Answer the asked questions with `answers`, keyed by flag; return the flags asked, in order. */
+    function answerQuestions(
+      answers: Partial<Record<"tracing" | "logs" | "profiling", boolean>>,
+    ): string[] {
+      const asked: string[] = [];
+      vi.spyOn(clack, "select").mockImplementation(({ message }) => {
+        const flag = (["tracing", "logs", "profiling"] as const).find(
+          (candidate) => message === answerFlagQuestion(candidate),
+        );
+        if (!flag) {
+          throw new Error(`Unexpected question: ${message}`);
+        }
+        asked.push(flag);
+        return Promise.resolve(answers[flag] ?? true);
+      });
+      return asked;
+    }
+
+    it.each([
+      { flags: "--no-tracing", answers: { logs: false, tracing: false } },
+      {
+        flags: "--no-tracing --profiling",
+        answers: { logs: false, tracing: false, profiling: true },
+      },
+    ])("$flags skips the Profiling question", async ({ answers }) => {
+      setWizardAnswers(answers);
+      const asked = answerQuestions({});
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual([]);
+      expect(output()).toContain(PROFILING_SKIPPED);
+      expect(readManifest()).toContain("io.sentry.dsn");
+      expect(readManifest()).not.toContain("io.sentry.traces.");
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", false);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
+    });
+
+    it("--tracing --no-profiling writes tracing without profiling", async () => {
+      setWizardAnswers({ logs: false, tracing: true, profiling: false });
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(output()).not.toContain(PROFILING_SKIPPED);
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.traces.sample-rate" android:value="1.0" />',
+      );
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.traces.user-interaction.enable" android:value="true" />',
+      );
+      expect(readManifest()).not.toContain("io.sentry.traces.profiling");
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
+    });
+
+    it("asks Tracing, Logs, then Profiling when no flags are given", async () => {
+      setWizardAnswers({});
+      const asked = answerQuestions({});
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual(["tracing", "logs", "profiling"]);
+      // Yes to everything gives today's setup plus profiling.
+      expect(readManifest()).toContain("io.sentry.traces.sample-rate");
+      expect(readManifest()).toContain(
+        "io.sentry.traces.user-interaction.enable",
+      );
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.traces.profiling.session-sample-rate" android:value="1.0" />',
+      );
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.traces.profiling.lifecycle" android:value="trace" />',
+      );
+      expect(readManifest()).toContain("io.sentry.logs.enabled");
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", true);
+      expect(setTag).toHaveBeenCalledWith("enable-logs", true);
+    });
+
+    it("doesn't ask Profiling when Tracing is answered no", async () => {
+      setWizardAnswers({});
+      const asked = answerQuestions({ tracing: false });
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual(["tracing", "logs"]);
+      expect(output()).toContain(PROFILING_SKIPPED);
+      expect(readManifest()).not.toContain("io.sentry.traces.");
     });
   });
 });

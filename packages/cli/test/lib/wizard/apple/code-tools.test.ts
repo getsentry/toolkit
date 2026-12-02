@@ -276,6 +276,13 @@ const prepareAppDelegateFile = (
 };
 
 const dsn = "https://example.com/sentry-dsn";
+/** Today's default answers: tracing and profiling on, logs off. */
+const defaultSnippetOptions = {
+  dsn,
+  enableLogs: false,
+  enableTracing: true,
+  enableProfiling: true,
+};
 
 // Mock Setup
 
@@ -907,8 +914,7 @@ describe("code-tools", () => {
         // -- Act --
         const result = addCodeSnippetToProject(
           ["AppDelegate.swift"],
-          "https://example.com/sentry-dsn",
-          false,
+          defaultSnippetOptions,
         );
 
         // -- Assert --
@@ -943,7 +949,10 @@ describe("code-tools", () => {
 
           it("should add the code snippet", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -953,7 +962,10 @@ describe("code-tools", () => {
 
           it("should set tag 'code-language'", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -962,7 +974,10 @@ describe("code-tools", () => {
 
           it("should set tag 'ui-engine'", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -981,7 +996,10 @@ describe("code-tools", () => {
             );
 
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -1006,7 +1024,10 @@ describe("code-tools", () => {
 
             it("should add the code snippet", () => {
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1018,7 +1039,10 @@ describe("code-tools", () => {
 
             it("should set tag 'code-language'", () => {
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1031,7 +1055,10 @@ describe("code-tools", () => {
 
             it("should set tag 'ui-engine'", () => {
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1050,7 +1077,10 @@ describe("code-tools", () => {
               );
 
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1072,7 +1102,10 @@ describe("code-tools", () => {
               );
 
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1105,7 +1138,10 @@ describe("code-tools", () => {
             );
 
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeFalsy();
@@ -1125,7 +1161,10 @@ describe("code-tools", () => {
             );
 
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -1149,7 +1188,10 @@ describe("code-tools", () => {
 
           it("should not add the code snippet", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -1159,7 +1201,10 @@ describe("code-tools", () => {
 
           it("should log info", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -1179,7 +1224,10 @@ describe("code-tools", () => {
           );
 
           // -- Act --
-          const result = addCodeSnippetToProject([filePath], dsn, false);
+          const result = addCodeSnippetToProject(
+            [filePath],
+            defaultSnippetOptions,
+          );
 
           // -- Assert --
           expect(result).toBeTruthy();
@@ -1199,7 +1247,10 @@ describe("code-tools", () => {
         );
 
         // -- Act --
-        const result = addCodeSnippetToProject([filePath], dsn, true);
+        const result = addCodeSnippetToProject([filePath], {
+          ...defaultSnippetOptions,
+          enableLogs: true,
+        });
 
         // -- Assert --
         expect(result).toBeTruthy();
@@ -1217,7 +1268,10 @@ describe("code-tools", () => {
         );
 
         // -- Act --
-        const result = addCodeSnippetToProject([filePath], dsn, true);
+        const result = addCodeSnippetToProject([filePath], {
+          ...defaultSnippetOptions,
+          enableLogs: true,
+        });
 
         // -- Assert --
         expect(result).toBeTruthy();
@@ -1237,7 +1291,10 @@ describe("code-tools", () => {
         );
 
         // -- Act --
-        const result = addCodeSnippetToProject([filePath], dsn, false);
+        const result = addCodeSnippetToProject(
+          [filePath],
+          defaultSnippetOptions,
+        );
 
         // -- Assert --
         expect(result).toBeTruthy();
@@ -1255,7 +1312,10 @@ describe("code-tools", () => {
         );
 
         // -- Act --
-        const result = addCodeSnippetToProject([filePath], dsn, false);
+        const result = addCodeSnippetToProject(
+          [filePath],
+          defaultSnippetOptions,
+        );
 
         // -- Assert --
         expect(result).toBeTruthy();

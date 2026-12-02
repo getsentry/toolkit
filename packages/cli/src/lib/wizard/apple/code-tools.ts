@@ -12,7 +12,11 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
-import { getObjcSnippet, getSwiftSnippet } from "./templates.js";
+import {
+  getObjcSnippet,
+  getSwiftSnippet,
+  type SnippetOptions,
+} from "./templates.js";
 import { clack } from "../utils/clack/prompts.js";
 import { debug } from "../utils/debug.js";
 
@@ -82,8 +86,7 @@ function findAppDidFinishLaunchingWithOptions(files: string[]): string | null {
 
 export function addCodeSnippetToProject(
   files: string[],
-  dsn: string,
-  enableLogs: boolean,
+  snippetOptions: SnippetOptions,
 ): boolean {
   const appDelegate = findAppDidFinishLaunchingWithOptions(files);
   if (!appDelegate) {
@@ -96,8 +99,8 @@ export function addCodeSnippetToProject(
   const importStatement = isSwift ? "import Sentry\n" : "@import Sentry;\n";
   const checkForSentryInit = isSwift ? "SentrySDK.start" : "[SentrySDK start";
   let codeSnippet = isSwift
-    ? getSwiftSnippet(dsn, enableLogs)
-    : getObjcSnippet(dsn, enableLogs);
+    ? getSwiftSnippet(snippetOptions)
+    : getObjcSnippet(snippetOptions);
 
   Sentry.setTag("code-language", isSwift ? "swift" : "objc");
   Sentry.setTag(
