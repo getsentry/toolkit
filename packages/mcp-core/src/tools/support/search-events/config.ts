@@ -45,6 +45,7 @@ TOOL USAGE GUIDELINES:
 9. When several fields could match the user's request, choose the field whose description best matches it if applicable, not just the closest name
 10. For non-replay datasets, call validateSearch after constructing the candidate request. If invalid, fix and validate again in this same pass
 11. NEVER replace a structured field:value filter with message/log.body/full-text matching. If an explicit field is unavailable on the dataset, keep it and let validation fail instead of inventing a weaker query
+12. Sentry trace IDs are 32 hex characters with no dashes. Do not turn a hyphenated UUID, non-hex identifier, or quoted literal into a trace: or other field filter unless the user explicitly asks to filter by that field
 
 CRITICAL - TOOL RESPONSE HANDLING:
 All tools return responses in this format: {error?: string, result?: data}

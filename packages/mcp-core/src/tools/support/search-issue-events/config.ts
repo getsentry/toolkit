@@ -136,9 +136,9 @@ CORRECT QUERY EXAMPLES:
        "explanation": "Filtering to events affecting specific user"
      }
 
-4. "events with trace ID abc123"
+4. "events with trace ID a4d1a9c3b8e24f1092a3b4c5d6e7f809"
    → {
-       "query": "trace:abc123",
+       "query": "trace:a4d1a9c3b8e24f1092a3b4c5d6e7f809",
        "fields": ["id", "timestamp", "title", "trace", "url", "transaction"],
        "sort": "-timestamp",
        "timeRange": {"statsPeriod": "14d"},
@@ -160,7 +160,8 @@ COMMON ERRORS TO AVOID:
 - Using aggregate functions like count() or avg()
 - Using non-existent field names (verify with issueEventFields tool)
 - Forgetting to include sort field in fields array
-- Using SQL syntax instead of Sentry query syntax`;
+- Using SQL syntax instead of Sentry query syntax
+- Turning a hyphenated UUID, non-hex identifier, or quoted literal into a trace: filter (Sentry trace IDs are 32 hex characters with no dashes; search other IDs as literal text)`;
 
 // Common tag fields available for issue events
 export const ISSUE_EVENT_TAGS = {

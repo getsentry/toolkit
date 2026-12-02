@@ -225,6 +225,32 @@ export function looksLikeSentrySearchSyntax(
   return false;
 }
 
+const QUOTED_LITERAL_PATTERN = /^"(?:[^"\\]|\\.)+"$/;
+const HYPHENATED_UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// Single-token opaque identifier (e.g. `prj_123abc`, `tn75x9k2m4p8q1w3e5r7t9y2u4i6o8p0`):
+// no whitespace, colons, or dots; at least 8 characters; contains both ASCII letters
+// and digits (excludes plain words, relative durations like `24h`, and field filters).
+const OPAQUE_IDENTIFIER_PATTERN = /^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9_-]{8,}$/;
+
+/**
+ * Whether `query` is a single literal value (a quoted phrase, hyphenated UUID,
+ * or bare opaque alphanumeric ID) that should run verbatim as text search
+ * instead of being rewritten into a field filter (such as `trace:` or
+ * `project.id:`) by Seer or an embedded translator (#2379).
+ */
+export function isBareLiteralSearchQuery(query?: string): boolean {
+  const trimmed = query?.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return (
+    QUOTED_LITERAL_PATTERN.test(trimmed) ||
+    HYPHENATED_UUID_PATTERN.test(trimmed) ||
+    OPAQUE_IDENTIFIER_PATTERN.test(trimmed)
+  );
+}
+
 /**
  * Note for an untranslated query that ran as literal text and matched nothing.
  *

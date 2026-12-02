@@ -7,6 +7,7 @@ import {
   getStructuredContent,
 } from "../../test-utils/structured-content.js";
 import type { SearchEventsStructuredContent } from "../support/search-events/structured";
+import { translateWithSeer } from "../support/search-events/seer";
 import searchLogs, { searchLogsOutputSchema } from "./search-logs";
 
 vi.mock("../../internal/agents/provider-factory", async (importOriginal) => ({
@@ -208,5 +209,26 @@ describe("search_logs structured output", () => {
       "No results found. Try being more specific or using different terms in your search.",
     ]);
     expect(structuredContent.suggestedActions).toEqual([]);
+  });
+
+  it("keeps a bare hyphenated UUID literal instead of sending it to Seer", async () => {
+    const uuid = "550e8400-e29b-41d4-a716-446655440000";
+    vi.mocked(translateWithSeer).mockClear();
+    let seenQuery: string | null = null;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          seenQuery = new URL(request.url).searchParams.get("query");
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+
+    const structuredContent = await runSearch({ query: uuid });
+
+    expect(translateWithSeer).not.toHaveBeenCalled();
+    expect(seenQuery).toBe(uuid);
+    expect(structuredContent.executedSearch.query).toBe(uuid);
   });
 });
