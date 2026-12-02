@@ -398,7 +398,7 @@ async function readDirectiveTail(filePath: string): Promise<Buffer> {
       const readSize = Math.min(DIRECTIVE_CHUNK_BYTES, end);
       const offset = end - readSize;
       const buf = Buffer.alloc(readSize);
-      // oxlint-disable-next-line no-await-in-loop -- reads the file backwards into one reused buffer
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await fh.read(buf, 0, readSize, offset);
       chunks.unshift(buf);
       collected += readSize;

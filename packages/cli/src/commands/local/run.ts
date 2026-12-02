@@ -1163,7 +1163,7 @@ async function waitForAppExit(pid: number, ms: number): Promise<boolean> {
     if (Date.now() >= deadline) {
       return false;
     }
-    // oxlint-disable-next-line no-await-in-loop -- waits for the app process to exit
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, GROUP_POLL_MS));
   }
   return true;

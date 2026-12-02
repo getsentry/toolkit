@@ -440,7 +440,7 @@ class ProcessRunner {
       if (this.#child.exitCode !== null) {
         break;
       }
-      // oxlint-disable-next-line no-await-in-loop -- polls the child's output until it appears
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await new Promise((resolveSleep) => setTimeout(resolveSleep, 100));
     }
     log.error(`Did not print "${output}":\n${this.#output}`);

@@ -697,7 +697,7 @@ async function readFirstSSEEvent(streamPath: string): Promise<string> {
     const decoder = new TextDecoder();
     let text = "";
     while (!text.includes("event: ")) {
-      // oxlint-disable-next-line no-await-in-loop -- reads the stream chunk by chunk
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const { done, value } = await reader.read();
       if (done) {
         throw new Error(`SSE stream closed before an event arrived: ${text}`);
@@ -1703,7 +1703,7 @@ describe("oversized envelopes", () => {
       const decoder = new TextDecoder();
       let text = "";
       while (!text.includes("\n\n")) {
-        // oxlint-disable-next-line no-await-in-loop -- reads the stream chunk by chunk
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const { value, done } = await reader.read();
         if (done) break;
         text += decoder.decode(value, { stream: true });

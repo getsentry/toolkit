@@ -497,9 +497,9 @@ export async function waitForLocalDaemonShutdown(
   const directory = getConfigDir();
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
-    // oxlint-disable-next-line no-await-in-loop -- polls the daemon state until the deadline
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const current = await readLocalDaemonState(directory);
-    // oxlint-disable-next-line no-await-in-loop -- polls the daemon state until the deadline
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const owner = await readOwnerPid(
       join(directory, "local-control-plane.owner"),
     );
@@ -507,7 +507,7 @@ export async function waitForLocalDaemonShutdown(
       current?.pid === state.pid && current.token === state.token;
     if ((!ownsState && owner !== state.pid) || !isProcessRunning(state.pid))
       return;
-    // oxlint-disable-next-line no-await-in-loop -- waits between checks of the daemon state until the deadline
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(125);
   }
   throw new Error(
@@ -521,14 +521,14 @@ async function waitForLocalDaemon(
   startupError?: () => Error | undefined,
 ): Promise<LocalDaemonState | undefined> {
   while (Date.now() < deadline) {
-    // oxlint-disable-next-line no-await-in-loop -- waits between checks of the daemon state until the deadline
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(125);
-    // oxlint-disable-next-line no-await-in-loop -- polls the daemon state until the deadline
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const state = await discoverLocalDaemon(true);
     if (state) return state;
     const error = startupError?.();
     if (error) {
-      // oxlint-disable-next-line no-await-in-loop -- polls the daemon state until the deadline
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const owner = await readOwnerPid(
         join(getConfigDir(), "local-control-plane.owner"),
       );

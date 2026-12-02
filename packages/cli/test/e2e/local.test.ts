@@ -243,7 +243,7 @@ describe("Local daemon E2E", () => {
     try {
       let text = "";
       while (!text.includes("\n\n")) {
-        // oxlint-disable-next-line no-await-in-loop -- reads the stream chunk by chunk
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const chunk = await bootstrapReader.read();
         if (chunk.done) throw new Error("Bootstrap stream closed");
         text += new TextDecoder().decode(chunk.value);
@@ -305,7 +305,7 @@ describe("Local daemon E2E", () => {
       try {
         let text = "";
         while (!text.includes(expected)) {
-          // oxlint-disable-next-line no-await-in-loop -- reads the stream chunk by chunk
+          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
           const chunk = await reader.read();
           if (chunk.done) throw new Error("Stream closed");
           text += new TextDecoder().decode(chunk.value);
@@ -597,7 +597,7 @@ describe("Local daemon E2E", () => {
     expect(reader).toBeDefined();
     let replay = "";
     while (!replay.includes("web event")) {
-      // oxlint-disable-next-line no-await-in-loop -- reads the stream chunk by chunk
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const chunk = await reader!.read();
       if (chunk.done) throw new Error("Stream ended before retained event");
       replay += new TextDecoder().decode(chunk.value);
@@ -655,7 +655,7 @@ describe("Local daemon E2E", () => {
     let text = "";
     async function until(marker: string) {
       while (!text.includes(marker)) {
-        // oxlint-disable-next-line no-await-in-loop -- reads the stream chunk by chunk
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const chunk = await reader.read();
         if (chunk.done) throw new Error("Stream closed");
         text += new TextDecoder().decode(chunk.value);

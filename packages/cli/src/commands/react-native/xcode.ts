@@ -148,7 +148,7 @@ async function waitUntilAvailable(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      // oxlint-disable-next-line no-await-in-loop -- polls the URL until it answers or the deadline passes
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const res = await fetch(url, { method: "GET" });
       if (res.status < 500) {
         return true;
@@ -156,7 +156,7 @@ async function waitUntilAvailable(
     } catch (err) {
       log.debug("Packager not up yet", err);
     }
-    // oxlint-disable-next-line no-await-in-loop -- polls the URL until it answers or the deadline passes
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(500);
   }
   return false;

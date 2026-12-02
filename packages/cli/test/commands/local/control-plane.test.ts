@@ -1078,7 +1078,7 @@ describe("Local control plane", () => {
     let streamed = "";
     try {
       while ((streamed.match(/dsn-header/g) ?? []).length < 2)
-        // oxlint-disable-next-line no-await-in-loop -- reads the stream chunk by chunk
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         streamed += new TextDecoder().decode((await reader.read()).value);
     } finally {
       controller.abort();

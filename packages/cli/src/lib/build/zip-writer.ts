@@ -218,12 +218,12 @@ export class DeterministicZipWriter {
       // Pass 2: copy the stored bytes.
       let position = 0;
       while (position < size) {
-        // oxlint-disable-next-line no-await-in-loop -- reads the source into one reused buffer, one chunk at a time
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const { bytesRead } = await src.read(buf, 0, buf.length, position);
         if (bytesRead === 0) {
           break;
         }
-        // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         await this.fh.write(buf, 0, bytesRead);
         position += bytesRead;
       }
