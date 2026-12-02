@@ -1,0 +1,31 @@
+name: Outside PR limit
+
+# Enforces the open pull request limit in CONTRIBUTING.md: an outside
+# contributor with 10 older non-draft pull requests open gets the new one
+# closed. scripts/outside-pr-limit.mjs has the rules. It checks out the base
+# branch and never runs pull request code. Closing fork pull requests needs
+# the write token that only pull_request_target gets.
+on: # zizmor: ignore[dangerous-triggers]
+  pull_request_target:
+    types: [opened, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  limit:
+    if: ${{ !github.event.pull_request.draft && github.event.pull_request.user.type != 'Bot' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        with:
+          script: |
+            const { enforceOutsidePrLimit } = await import(`${process.env.GITHUB_WORKSPACE}/scripts/outside-pr-limit.mjs`);
+            await enforceOutsidePrLimit({ github, context, core });
