@@ -6,8 +6,12 @@
  */
 
 import chalk from "chalk";
+import stringWidth from "string-width";
 import { describe, expect, test } from "vitest";
-import { renderTextTable } from "../../../src/lib/formatters/text-table.js";
+import {
+  renderTextTable,
+  StreamingTable,
+} from "../../../src/lib/formatters/text-table.js";
 
 // Force chalk colors even in test (non-TTY) environment
 chalk.level = 3;
@@ -443,5 +447,52 @@ describe("shrinkable option", () => {
     expect(out).toContain("keep-me");
     const fixedLines = out.split("\n").filter((l) => l.includes("keep-me"));
     expect(fixedLines.length).toBe(1);
+  });
+});
+
+describe("edge-case width and padding guards", () => {
+  test("narrow truncation (width 1 and wide CJK at width 2) keeps borders aligned", () => {
+    const narrowAscii = renderTextTable(["A"], [["abcdef"]], {
+      cellPadding: 0,
+      maxWidth: 3, // 2 borders + 1 content column
+      truncate: true,
+    });
+    const asciiLines = narrowAscii.trimEnd().split("\n");
+    const asciiWidths = asciiLines.map((line) => stringWidth(line));
+    expect(new Set(asciiWidths).size).toBe(1);
+    expect(asciiLines.some((line) => line.includes("\u2026"))).toBe(true);
+
+    const narrowCjk = renderTextTable(["A"], [["世界世界"]], {
+      cellPadding: 0,
+      maxWidth: 4, // 2 borders + 2 content columns
+      truncate: true,
+    });
+    const cjkLines = narrowCjk.trimEnd().split("\n");
+    const cjkWidths = cjkLines.map((line) => stringWidth(line));
+    expect(new Set(cjkWidths).size).toBe(1);
+    expect(cjkLines.some((line) => line.includes("\u2026"))).toBe(true);
+  });
+
+  test("measures multi-line headers by widest line instead of combined length", () => {
+    const multiLine = renderTextTable(["Line1\nLine2"], [["x"]], {
+      maxWidth: 40,
+    });
+    const singleLine = renderTextTable(["Line1"], [["x"]], { maxWidth: 40 });
+    expect(multiLine.split("\n")[0]).toBe(singleLine.split("\n")[0]);
+  });
+
+  test("normalizes negative, fractional, and NaN cellPadding without throwing", () => {
+    for (const cellPadding of [-2, 1.8, Number.NaN]) {
+      const out = renderTextTable(["A"], [["x"]], { cellPadding });
+      expect(out).toContain("A");
+      expect(out).toContain("x");
+    }
+  });
+
+  test("StreamingTable with empty headers returns empty strings", () => {
+    const table = new StreamingTable([]);
+    expect(table.header()).toBe("");
+    expect(table.row([])).toBe("");
+    expect(table.footer()).toBe("");
   });
 });
