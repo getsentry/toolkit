@@ -25,8 +25,8 @@ const {
   mockFindProjectByDsn: vi.fn<typeof findProjectByDsn>(() =>
     Promise.resolve(null),
   ),
-  mockResolveOrgDisplayName: vi.fn<typeof resolveOrgDisplayName>(
-    (slug, name) => name ?? slug,
+  mockResolveOrgDisplayName: vi.fn<typeof resolveOrgDisplayName>((slug, name) =>
+    name ? name : slug,
   ),
 }));
 
@@ -38,6 +38,7 @@ vi.mock("../../../src/lib/api-client.js", () => ({
 }));
 
 // Now import the resolver after mocking
+import { getCachedDsn, setCachedDsn } from "../../../src/lib/db/dsn-cache.js";
 import {
   getAccessibleProjects,
   resolveProject,
@@ -267,6 +268,103 @@ describe("resolveProject", () => {
     expect(result.orgSlug).toBe("number-org");
     expect(result.projectSlug).toBe("number-project");
   });
+
+  test("does not overwrite cached resolution of a different DSN in the same directory", async () => {
+    const cwd = "/test/monorepo";
+    const cachedDsnRaw = "https://keyA@o10.ingest.sentry.io/100";
+
+    setCachedDsn(cwd, {
+      dsn: cachedDsnRaw,
+      projectId: "100",
+      orgId: "10",
+      source: "env_file",
+      sourcePath: ".env",
+      resolved: {
+        orgSlug: "org-a",
+        orgName: "Org A",
+        projectSlug: "proj-a",
+        projectName: "Project A",
+      },
+    });
+
+    // Resolve a different DSN with orgId (e.g. SENTRY_DSN override or secondary package DSN)
+    const otherDsnWithOrg: DetectedDsn = {
+      raw: "https://keyB@o20.ingest.sentry.io/200",
+      protocol: "https",
+      publicKey: "keyB",
+      host: "o20.ingest.sentry.io",
+      projectId: "200",
+      orgId: "20",
+      source: "env",
+    };
+
+    mockListOrganizations.mockResolvedValue([
+      { id: "20", slug: "org-b", name: "Org B" },
+    ]);
+    mockListProjects.mockResolvedValue([
+      { id: "200", slug: "proj-b", name: "Project B" },
+    ]);
+
+    const resolvedB = await resolveProject(cwd, otherDsnWithOrg);
+    expect(resolvedB.orgSlug).toBe("org-b");
+    expect(resolvedB.projectSlug).toBe("proj-b");
+
+    // Resolve another different DSN without orgId
+    const otherDsnNoOrg: DetectedDsn = {
+      raw: "https://keyC@sentry.example.com/300",
+      protocol: "https",
+      publicKey: "keyC",
+      host: "sentry.example.com",
+      projectId: "300",
+      source: "env",
+    };
+
+    mockFindProjectByDsn.mockResolvedValue({
+      id: "300",
+      slug: "proj-c",
+      name: "Project C",
+      organization: {
+        id: "30",
+        slug: "org-c",
+        name: "Org C",
+      },
+    });
+
+    const resolvedC = await resolveProject(cwd, otherDsnNoOrg);
+    expect(resolvedC.orgSlug).toBe("org-c");
+    expect(resolvedC.projectSlug).toBe("proj-c");
+
+    // The cached entry for cachedDsnRaw must retain Org A / Project A
+    expect(getCachedDsn(cwd)?.resolved).toEqual({
+      orgSlug: "org-a",
+      orgName: "Org A",
+      projectSlug: "proj-a",
+      projectName: "Project A",
+    });
+  });
+
+  test("falls back via resolveOrgDisplayName when org name is empty for orgId DSN", async () => {
+    const dsn: DetectedDsn = {
+      raw: "https://abc123@o123.ingest.sentry.io/456",
+      protocol: "https",
+      publicKey: "abc123",
+      host: "o123.ingest.sentry.io",
+      projectId: "456",
+      orgId: "123",
+      source: "env",
+    };
+
+    mockListOrganizations.mockResolvedValue([
+      { id: "123", slug: "my-org", name: "" },
+    ]);
+    mockListProjects.mockResolvedValue([
+      { id: "456", slug: "frontend", name: "Frontend App" },
+    ]);
+
+    const result = await resolveProject("/test/path", dsn);
+    expect(result.orgName).toBe("my-org");
+    expect(mockResolveOrgDisplayName).toHaveBeenCalledWith("my-org", "");
+  });
 });
 
 describe("getAccessibleProjects", () => {
@@ -368,5 +466,25 @@ describe("getAccessibleProjects", () => {
     const projects = await getAccessibleProjects();
 
     expect(projects).toEqual([]);
+  });
+
+  test("falls back via resolveOrgDisplayName when an organization has an empty name", async () => {
+    mockListOrganizations.mockResolvedValue([
+      { id: "1", slug: "nameless-org", name: "" },
+    ]);
+    mockListProjects.mockResolvedValue([
+      { id: "10", slug: "web", name: "Web" },
+    ]);
+
+    const projects = await getAccessibleProjects();
+
+    expect(projects).toEqual([
+      {
+        org: "nameless-org",
+        project: "web",
+        orgName: "nameless-org",
+        projectName: "Web",
+      },
+    ]);
   });
 });
