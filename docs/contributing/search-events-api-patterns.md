@@ -370,6 +370,93 @@ All API endpoints support time range filtering using either relative or absolute
 - Tags API: `/organizations/{org}/tags/`
 - Trace Items Attributes API: `/organizations/{org}/trace-items/attributes/`
 
+## Explicit Time Series
+
+`search_traces`, `search_logs`, and `search_metrics` accept `timeSeries` with an
+ordered `axes` array. Each axis has an aggregate `yAxis` and an optional ordered
+`transformations` array. Duplicate aggregates keep their own ordered
+transformations.
+
+```typescript
+search_traces({
+  organizationSlug: "my-org",
+  query: "span.op:db",
+  period: "24h",
+  timeSeries: {
+    axes: [
+      { yAxis: "count()" },
+      {
+        yAxis: "count()",
+        transformations: ["fill(zero)", "smooth(sma,3)"],
+      },
+    ],
+    interval: "1h",
+  },
+});
+```
+
+Supported operations are `fill(zero)`, `fill(locf)`, `fill(linear)`,
+`smooth(sma,window)`, `smooth(ema,window[,factor])`, and
+`smooth(asap[,maxWindow])`. Windows are positive integers. The optional EMA
+factor is greater than zero and at most one. Each axis accepts at most one fill
+and one smoothing operation, in either order. Smoothing operates on aggregate
+buckets. It does not compute rolling percentiles over underlying events.
+
+### Translation and Precedence
+
+- An explicit configuration with a structured or empty query runs without an
+  AI provider or table fields. `fields` and `sort` are incompatible with
+  explicit time series.
+- A natural-language query can still use translation, but explicit axes,
+  transformations, interval, and period take precedence and survive provider
+  fallback. Omitting `timeSeries` keeps the existing search behavior.
+- Translation responses normalize null transformations to omission. Explicit
+  inputs require an array when `transformations` is supplied.
+- Seer-inferred time series include only charts with the selected non-null
+  interval. Unbucketed aggregate charts are excluded.
+- Legacy untransformed time series do not apply Seer cross-event filters and
+  begin with a warning, even when `includeExplanation` is false. Structured
+  dataset tools put that warning first in `notes[]`. Explicit or transformed
+  time series reject these filters.
+
+### Request and Results
+
+The `events-timeseries` request repeats `yAxis` in axis order and repeats
+`transformations[index]` in operation order.
+
+Explicit results use the dataset tool's structured result envelope with
+equivalent generated JSON text. Ordered axes are in `series[]`, alongside
+`requestedInterval`. `timeSeries` remains the single-axis inferred chart field.
+Each returned axis includes its executed interval, units, nullable bucket
+values, comparisons, and transformation flags. Null is a gap rather than zero.
+Transformed axes omit totals and label their maximum as `derivedMaximum`.
+
+Errors and profiles keep their existing single-axis inferred charts.
+
+Grouped output, cross-event filters on transformed searches, and mismatched
+returned axes produce actionable errors. Sentry deployments that ignore
+transformations do not return the required bucket flags and produce an error.
+Empty transformed results also cannot confirm execution. Retry with a range
+containing data, or explicitly remove the operations to request raw data.
+
+### Explore Links
+
+Explore links preserve each axis and its transformations through repeated
+`aggregateField` entries for traces and logs, or `metric` query state for
+metrics. The interval is a global URL parameter. Metrics require a unique
+metric identity in a qualified aggregate such as `sum(value,tokens,counter,-)`
+or exact `metric.name` and `metric.type` filters. Ambiguous metric identities
+produce an error instead of an incomplete link.
+
+When Sentry chooses the interval automatically, links keep the returned
+interval so reopening a transformed chart uses the same bucket width. Explore
+rejects intervals outside its supported range for the selected period. MCP
+returns an actionable error when Explore would replace the applied interval.
+
+Implementation: `packages/mcp-core/src/utils/time-series.ts`,
+`packages/mcp-core/src/tools/support/search-events/time-series-results.ts`, and
+`packages/mcp-core/src/utils/url-utils.ts`.
+
 ## Attribute Lookup Endpoints
 
 ### Overview
