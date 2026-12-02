@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -10,6 +11,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAndroidWizard } from "../../../../src/lib/wizard/android/android-wizard.js";
 import { reportCliError } from "../../../../src/lib/error-reporting.js";
+import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
 import { WizardExitError } from "../../../../src/lib/errors.js";
 import { execute } from "../../../../src/lib/wizard/utils/bash.js";
 import {
@@ -113,6 +115,32 @@ describe("runAndroidWizard", () => {
     );
   }
 
+  function writeActivity(): string {
+    const activityDir = path.join(
+      projectDir,
+      "app",
+      "src",
+      "main",
+      "java",
+      "com",
+      "example",
+    );
+    mkdirSync(activityDir, { recursive: true });
+    const activityFile = path.join(activityDir, "MainActivity.kt");
+    writeFileSync(
+      activityFile,
+      `package com.example\n\nclass MainActivity : Activity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}\n`,
+    );
+    return activityFile;
+  }
+
+  function output(): string {
+    return vi
+      .mocked(process.stdout.write)
+      .mock.calls.map(([chunk]) => String(chunk))
+      .join("");
+  }
+
   async function expectNonZeroExit(message: string): Promise<void> {
     const error = await runAndroidWizard(OPTIONS).catch(
       (thrown: unknown) => thrown,
@@ -120,22 +148,76 @@ describe("runAndroidWizard", () => {
     expect(error).toBeInstanceOf(WizardExitError);
     expect((error as WizardExitError).exitCode).not.toBe(0);
     expect(reportCliError).not.toHaveBeenCalled();
-    const output = vi
-      .mocked(process.stdout.write)
-      .mock.calls.map(([chunk]) => String(chunk))
-      .join("");
-    expect(output).toContain(message);
+    expect(output()).toContain(message);
   }
 
   it("exits non-zero without a Gradle project", async () => {
     await expectNonZeroExit("No Gradle project found.");
   });
 
-  it("exits non-zero when the Gradle sync fails", async () => {
-    writeApp(MAIN_ACTIVITY_MANIFEST);
-    vi.mocked(execute).mockRejectedValue(new Error("build failed"));
+  describe("Gradle plugin", () => {
+    const manifestFile = () =>
+      path.join(projectDir, "app", "src", "main", "AndroidManifest.xml");
+    let activityFile: string;
+    let setTag: ReturnType<typeof vi.spyOn>;
 
-    await expectNonZeroExit("The Gradle sync failed");
+    beforeEach(() => {
+      writeApp(MAIN_ACTIVITY_MANIFEST);
+      activityFile = writeActivity();
+      setTag = vi.spyOn(Sentry, "setTag");
+    });
+
+    it("finishes the setup and blames the build environment when ./gradlew fails", async () => {
+      const stderr =
+        "FAILURE: Build failed with an exception.\n\n* What went wrong:\nAndroid Gradle plugin requires Java 17 to run. You are currently using Java 11.";
+      vi.mocked(execute).mockRejectedValue(
+        Object.assign(new Error(`Command failed: ./gradlew\n${stderr}`), {
+          stdout: "",
+          stderr,
+        }),
+      );
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(readFileSync(manifestFile(), "utf8")).toContain("io.sentry.dsn");
+      expect(readFileSync(activityFile, "utf8")).toContain(
+        "Sentry.captureException",
+      );
+      expect(reportCliError).not.toHaveBeenCalled();
+      expect(output()).toContain("The Gradle build failed after adding");
+      expect(output()).toContain("rather than the Sentry plugin");
+      expect(output()).toContain("You are currently using Java 11.");
+      expect(output()).toContain(
+        "https://docs.sentry.io/platforms/android/#install",
+      );
+      expect(output()).toContain("the Gradle build verification failed");
+      expect(output()).not.toContain("Successfully installed");
+      expect(setTag).toHaveBeenCalledWith("gradle-plugin-added", true);
+      expect(setTag).toHaveBeenCalledWith("gradle-check", "failed");
+    });
+
+    it("exits non-zero with the plugin message when build.gradle can't be written", async () => {
+      chmodSync(path.join(projectDir, "app", "build.gradle"), 0o444);
+
+      await expectNonZeroExit("Could not add the");
+
+      expect(output()).not.toContain("Gradle build failed");
+      expect(execute).not.toHaveBeenCalled();
+      expect(readFileSync(manifestFile(), "utf8")).toBe(MAIN_ACTIVITY_MANIFEST);
+      expect(setTag).toHaveBeenCalledWith("gradle-plugin-added", false);
+      expect(setTag).toHaveBeenCalledWith("gradle-check", "skipped");
+    });
+
+    it("reports success when ./gradlew passes", async () => {
+      await runAndroidWizard(OPTIONS);
+
+      expect(readFileSync(manifestFile(), "utf8")).toContain("io.sentry.dsn");
+      expect(output()).toContain("Successfully installed");
+      expect(output()).not.toContain("Gradle build failed");
+      expect(output()).not.toContain("verification failed");
+      expect(setTag).toHaveBeenCalledWith("gradle-plugin-added", true);
+      expect(setTag).toHaveBeenCalledWith("gradle-check", "passed");
+    });
   });
 
   it("exits non-zero without a main activity", async () => {
@@ -157,20 +239,7 @@ describe("runAndroidWizard", () => {
         actual.addSentryCliConfig,
       );
       writeApp(MAIN_ACTIVITY_MANIFEST);
-      const activityDir = path.join(
-        projectDir,
-        "app",
-        "src",
-        "main",
-        "java",
-        "com",
-        "example",
-      );
-      mkdirSync(activityDir, { recursive: true });
-      writeFileSync(
-        path.join(activityDir, "MainActivity.kt"),
-        `package com.example\n\nclass MainActivity : Activity() {\n    override fun onCreate(savedInstanceState: Bundle?) {\n        super.onCreate(savedInstanceState)\n    }\n}\n`,
-      );
+      writeActivity();
     });
 
     function readProperties(): string {

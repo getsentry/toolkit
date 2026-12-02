@@ -18,7 +18,8 @@ import {
   sourceContext,
   sourceContextKts,
 } from "./templates.js";
-import { execute } from "../utils/bash.js";
+import { isPermissionError } from "../../fs-utils.js";
+import { type ExecuteError, execute } from "../utils/bash.js";
 import { debug } from "../utils/debug.js";
 import { Sentry } from "../telemetry.js";
 import { clack } from "../utils/clack/prompts.js";
@@ -88,6 +89,16 @@ export async function selectAppFile(
 }
 
 /**
+ * What {@link addGradlePlugin} did. `gradleCheck` is how the `./gradlew` run
+ * that verifies the edited build went: `skipped` when the wizard did not run
+ * it, because the plugin was already there or could not be added.
+ */
+export type GradlePluginResult =
+  | { pluginAdded: false; gradleCheck: "skipped" }
+  | { pluginAdded: true; gradleCheck: "passed" | "skipped" }
+  | { pluginAdded: true; gradleCheck: "failed"; gradleOutput: string };
+
+/**
  * Patches a build.gradle(.kts) file that contains `com.android.application` plugin.
  * There are multiple cases we have to handle here:
  *   - An existing `plugins {}` block:
@@ -115,13 +126,13 @@ export async function selectAppFile(
  * In the end we run `./gradlew` to verify the config is build-able and not broken.
  *
  * @param appFile the selected Gradle application project
- * @returns true if successfully added Sentry Gradle config, false otherwise
+ * @returns whether the plugin is in `appFile`, and how the Gradle check went
  */
 export async function addGradlePlugin(
   appFile: string,
   orgSlug: string,
   projectSlug: string,
-): Promise<boolean> {
+): Promise<GradlePluginResult> {
   const gradleScript = readFileSync(appFile, "utf8");
 
   if (/\(?["']io\.sentry\.android\.gradle["']\)?/.test(gradleScript)) {
@@ -134,7 +145,7 @@ export async function addGradlePlugin(
       ),
     );
     maybeAddSourceContextConfig(appFile, gradleScript, orgSlug, projectSlug);
-    return true;
+    return { pluginAdded: true, gradleCheck: "skipped" };
   }
 
   const pluginVersion = await fetchSdkVersion(
@@ -178,7 +189,16 @@ export async function addGradlePlugin(
         gradleScript.slice(insertIndex);
     }
   }
-  writeFileSync(appFile, newGradleScript, "utf8");
+  try {
+    writeFileSync(appFile, newGradleScript, "utf8");
+  } catch (error) {
+    // A read-only build script is the user's environment, not a CLI bug.
+    if (!isPermissionError(error)) {
+      throw error;
+    }
+    debug(error);
+    return { pluginAdded: false, gradleCheck: "skipped" };
+  }
 
   maybeAddSourceContextConfig(appFile, newGradleScript, orgSlug, projectSlug);
 
@@ -198,14 +218,34 @@ export async function addGradlePlugin(
       ),
     );
   } catch (error) {
-    // A failed sync is a problem with the user's build: the caller stops
-    // the wizard with a message instead of reporting it.
+    // The build fails for reasons outside the plugin (the shell's JDK, no
+    // network, an already broken project), so the caller warns and goes on
+    // instead of reporting it.
     debug(error);
     buildSpinner.stop(`${gradlew} failed.`);
-    return false;
+    return {
+      pluginAdded: true,
+      gradleCheck: "failed",
+      gradleOutput: gradleErrorOutput(error),
+    };
   }
 
-  return true;
+  return { pluginAdded: true, gradleCheck: "passed" };
+}
+
+/** How many lines of Gradle's error output the wizard shows. */
+const GRADLE_OUTPUT_LINES = 20;
+
+/**
+ * The last lines of a failed Gradle run's error output, where Gradle prints
+ * "FAILURE: Build failed with an exception" and what went wrong. Falls back
+ * to the error message when the run wrote nothing to stderr, such as when
+ * the shell could not start `./gradlew`.
+ */
+function gradleErrorOutput(error: unknown): string {
+  const { stderr, message } = error as Partial<ExecuteError>;
+  const output = stderr?.trim() || message?.trim() || String(error);
+  return output.split(/\r?\n/).slice(-GRADLE_OUTPUT_LINES).join("\n");
 }
 
 /**
