@@ -80,3 +80,8 @@ on self-hosted Sentry, URL to the `[defaults]` section of the project's
 `.sentryclirc`, next to the auth token, and adds the file to `.gitignore`. In
 CI, set `SENTRY_AUTH_TOKEN`. On self-hosted Sentry, also set `SENTRY_ORG`,
 `SENTRY_PROJECT` and `SENTRY_URL`.
+
+The Android wizard writes the auth token to `sentry.properties` and adds the
+file to `.gitignore`. The Sentry Android Gradle plugin uploads during Release
+builds, so those builds fail on machines without the file: set
+`SENTRY_AUTH_TOKEN` in CI, or create a `sentry.properties` on each machine.

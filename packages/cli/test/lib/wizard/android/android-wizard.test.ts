@@ -17,7 +17,10 @@ import {
   getOrAskForProjectData,
 } from "../../../../src/lib/wizard/utils/clack/index.js";
 import { setWizardAnswers } from "../../../../src/lib/wizard/utils/answers.js";
-import type { WizardProjectData } from "../../../../src/lib/wizard/utils/project-data.js";
+import {
+  DUMMY_AUTH_TOKEN,
+  type WizardProjectData,
+} from "../../../../src/lib/wizard/utils/project-data.js";
 import type { WizardOptions } from "../../../../src/lib/wizard/utils/types.js";
 
 vi.mock("../../../../src/lib/error-reporting.js", () => ({
@@ -50,12 +53,13 @@ const OPTIONS: WizardOptions = { telemetryEnabled: false };
 function projectData(
   selfHosted: boolean,
   sentryUrl: string,
+  authToken = "sntrys_token",
 ): WizardProjectData {
   return {
     spotlight: false,
     selfHosted,
     sentryUrl,
-    authToken: "sntrys_token",
+    authToken,
     selectedProject: {
       id: "1",
       slug: "my-app",
@@ -113,6 +117,13 @@ describe("runAndroidWizard", () => {
     );
   }
 
+  function stdout(): string {
+    return vi
+      .mocked(process.stdout.write)
+      .mock.calls.map(([chunk]) => String(chunk))
+      .join("");
+  }
+
   async function expectNonZeroExit(message: string): Promise<void> {
     const error = await runAndroidWizard(OPTIONS).catch(
       (thrown: unknown) => thrown,
@@ -120,11 +131,7 @@ describe("runAndroidWizard", () => {
     expect(error).toBeInstanceOf(WizardExitError);
     expect((error as WizardExitError).exitCode).not.toBe(0);
     expect(reportCliError).not.toHaveBeenCalled();
-    const output = vi
-      .mocked(process.stdout.write)
-      .mock.calls.map(([chunk]) => String(chunk))
-      .join("");
-    expect(output).toContain(message);
+    expect(stdout()).toContain(message);
   }
 
   it("exits non-zero without a Gradle project", async () => {
@@ -195,6 +202,58 @@ describe("runAndroidWizard", () => {
 
       expect(readProperties()).toContain("auth.token=sntrys_token");
       expect(readProperties()).not.toContain("defaults.url");
+    });
+
+    it("warns that other machines need SENTRY_AUTH_TOKEN for Release builds", async () => {
+      await runAndroidWizard(OPTIONS);
+
+      const output = stdout();
+      expect(output).toContain(
+        "sentry.properties holds your auth token and is gitignored",
+      );
+      expect(output).toContain("set SENTRY_AUTH_TOKEN to a token from:");
+      expect(output).toContain(
+        "https://my-org.sentry.io/settings/auth-tokens/",
+      );
+      expect(output).not.toContain("Release builds on this machine fail");
+    });
+
+    it("warns that this machine's Release build fails with the placeholder token", async () => {
+      vi.mocked(getOrAskForProjectData).mockResolvedValue(
+        projectData(true, "https://sentry.example.com/", DUMMY_AUTH_TOKEN),
+      );
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(readProperties()).toContain(`auth.token=${DUMMY_AUTH_TOKEN}`);
+      const output = stdout();
+      expect(output).toContain(
+        "so Release builds on this machine fail at the Sentry upload too",
+      );
+      expect(output).toContain(
+        "https://sentry.example.com/settings/my-org/auth-tokens/",
+      );
+      expect(output).toContain("set SENTRY_AUTH_TOKEN");
+    });
+
+    it("ends with a line about the token for Release builds elsewhere", async () => {
+      await runAndroidWizard(OPTIONS);
+
+      expect(stdout()).toMatch(
+        /Successfully installed the Sentry Android SDK![\s\S]*Release builds on other machines and in CI need SENTRY_AUTH_TOKEN, since sentry\.properties is gitignored\./,
+      );
+    });
+
+    it("ends by asking to replace the placeholder token", async () => {
+      vi.mocked(getOrAskForProjectData).mockResolvedValue(
+        projectData(false, "https://sentry.io/", DUMMY_AUTH_TOKEN),
+      );
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(stdout()).toMatch(
+        /Successfully installed the Sentry Android SDK![\s\S]*Replace the placeholder auth token in sentry\.properties before building Release/,
+      );
     });
   });
 });

@@ -18,15 +18,23 @@ import {
   getOrAskForProjectData,
   printWelcome,
   propertiesCliSetupConfig,
+  SENTRY_PROPERTIES_FILE,
 } from "../utils/clack/index.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { clack } from "../utils/clack/prompts.js";
 import { findFilesWithExtension } from "../utils/files.js";
 import { fixLineEndings } from "../utils/line-endings.js";
+import {
+  buildAuthTokenSettingsUrl,
+  DUMMY_AUTH_TOKEN,
+} from "../utils/project-data.js";
 import type { WizardOptions } from "../utils/types.js";
 import { findActivitySourceFile, patchMainActivity } from "./code-tools.js";
 import { addGradlePlugin, getNamespace, selectAppFile } from "./gradle.js";
 import { addManifestSnippet, getMainActivity } from "./manifest.js";
+
+/** Env var that gives the Gradle plugin an auth token where `sentry.properties` has none. */
+const AUTH_TOKEN_ENV_VAR = "SENTRY_AUTH_TOKEN";
 
 const proguardMappingCliSetupConfig: CliSetupConfig = {
   ...propertiesCliSetupConfig,
@@ -184,6 +192,17 @@ async function runAndroidWizardWithTelemetry(
     proguardMappingCliSetupConfig,
   );
 
+  // The Gradle plugin's Release upload tasks fail without a token, and the
+  // file that holds it stays on this machine.
+  const placeholderToken = authToken === DUMMY_AUTH_TOKEN;
+  Sentry.setTag("auth-token-placeholder", placeholderToken);
+  clack.log.warn(
+    authTokenWarning(
+      placeholderToken,
+      buildAuthTokenSettingsUrl(selectedProject.organization.slug, sentryUrl),
+    ),
+  );
+
   // Offer optional project-scoped MCP config for Sentry with org and project scope
   await offerProjectScopedMcpConfig(
     selectedProject.organization.slug,
@@ -201,6 +220,12 @@ async function runAndroidWizardWithTelemetry(
   clack.outro(`
 ${chalk.greenBright("Successfully installed the Sentry Android SDK!")}
 
+${chalk.yellow(
+  placeholderToken
+    ? `Replace the placeholder auth token in ${SENTRY_PROPERTIES_FILE} before building Release, and set ${AUTH_TOKEN_ENV_VAR} for Release builds on other machines and in CI.`
+    : `Release builds on other machines and in CI need ${AUTH_TOKEN_ENV_VAR}, since ${SENTRY_PROPERTIES_FILE} is gitignored.`,
+)}
+
 ${chalk.cyan(
   `You can validate your setup by launching your application and checking Sentry issues page afterwards
 ${issuesPageLink}`,
@@ -209,4 +234,24 @@ ${issuesPageLink}`,
 Check out the SDK documentation for further configuration:
 https://docs.sentry.io/platforms/android/
   `);
+}
+
+/**
+ * Warning that Release builds fail at the Sentry upload tasks wherever
+ * `sentry.properties` has no real auth token: on every other machine, since
+ * the file is gitignored, and on this one too when it holds the placeholder.
+ */
+function authTokenWarning(
+  placeholderToken: boolean,
+  settingsUrl: string,
+): string {
+  const file = chalk.cyan(SENTRY_PROPERTIES_FILE);
+  const envVar = chalk.cyan(AUTH_TOKEN_ENV_VAR);
+  const url = chalk.cyan(settingsUrl);
+  if (placeholderToken) {
+    return `${file} holds a placeholder auth token (${chalk.cyan(
+      `"${DUMMY_AUTH_TOKEN}"`,
+    )}), so Release builds on this machine fail at the Sentry upload too. Replace it with a token from:\n${url}\n${file} is also gitignored, so Release builds on other machines fail the same way until they have a token: in CI, set ${envVar}, and teammates can create their own ${file}.`;
+  }
+  return `${file} holds your auth token and is gitignored, so other machines, such as a teammate's clone or CI, don't have it. Release builds there fail at the Sentry upload until a token is available: in CI, set ${envVar} to a token from:\n${url}\nTeammates can create their own ${file}.`;
 }
