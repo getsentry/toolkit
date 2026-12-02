@@ -107,20 +107,49 @@ async function runAppleWizardWithTelementry(
   }
 
   // Step - Feature Selection
-  const selectedFeatures = await featureSelectionPrompt([
-    {
-      id: "logs",
-      flag: "logs",
-      enabledHint: "optional",
-    },
-  ]);
+  const { tracing: enableTracing, logs: enableLogs } =
+    await featureSelectionPrompt([
+      {
+        id: "tracing",
+        flag: "tracing",
+        enabledHint: "recommended",
+      },
+      {
+        id: "logs",
+        flag: "logs",
+        enabledHint: "optional",
+      },
+    ] as const);
+
+  // The snippet's profiling uses the trace lifecycle, which profiles only
+  // while a trace runs, so profiling does nothing without tracing.
+  let enableProfiling = false;
+  if (enableTracing) {
+    const profilingSelection = await featureSelectionPrompt([
+      {
+        id: "profiling",
+        flag: "profiling",
+        enabledHint: "recommended",
+      },
+    ] as const);
+    enableProfiling = profilingSelection.profiling;
+  } else {
+    clack.log.info(
+      "Profiling: no (it only runs during traces, so it needs Tracing)",
+    );
+  }
+  Sentry.setTag("enable-tracing", enableTracing);
+  Sentry.setTag("enable-profiling", enableProfiling);
+  Sentry.setTag("enable-logs", enableLogs);
 
   // Step - Add Code Snippet
   injectCodeSnippet({
     project: xcProject,
     target,
     dsn: selectedProject.keys[0].dsn.public,
-    enableLogs: selectedFeatures["logs"] ?? false,
+    enableLogs,
+    enableTracing,
+    enableProfiling,
   });
 
   // Step - Fastlane Configuration
