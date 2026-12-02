@@ -112,8 +112,10 @@ export function getSwiftSnippet({
 
   snippet += `
         }
-        // Remove the next line after confirming that your Sentry integration is working.
-        SentrySDK.capture(message: "This app uses Sentry! :)")\n`;
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
+        SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif\n`;
 
   return snippet;
 }
@@ -166,8 +168,10 @@ export function getObjcSnippet({
 
   snippet += `
     }];
-    //Remove the next line after confirming that your Sentry integration is working.
-    [SentrySDK captureMessage:@"This app uses Sentry!"];\n`;
+    #if DEBUG
+    // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
+    [SentrySDK captureMessage:@"This app uses Sentry!"];
+    #endif\n`;
 
   return snippet;
 }
