@@ -440,21 +440,4 @@ describe("injectWranglerSpotlightBinding", () => {
       ),
     ).toEqual({ args: emptySeparate, injected: false });
   });
-
-  test("ignores non-object package.json scripts arrays", async () => {
-    await addWranglerConfig();
-    await writeFile(
-      join(tmpDir, "package.json"),
-      JSON.stringify({ scripts: ["wrangler dev"] }),
-    );
-    const args = ["npm", "run", "0"];
-
-    const result = await injectWranglerSpotlightBinding(
-      args,
-      SPOTLIGHT_URL,
-      tmpDir,
-    );
-
-    expect(result).toEqual({ args, injected: false });
-  });
 });

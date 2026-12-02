@@ -356,14 +356,6 @@ function packageScriptInvocation(
   return;
 }
 
-function isMissingPathError(error: unknown): boolean {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? (error as NodeJS.ErrnoException).code
-      : undefined;
-  return code === "ENOENT" || code === "ENOTDIR";
-}
-
 /** Read a package script without failing command startup on malformed files. */
 async function readPackageScript(
   cwd: string,
@@ -371,20 +363,8 @@ async function readPackageScript(
 ): Promise<string | undefined> {
   try {
     const raw = await readFile(join(cwd, "package.json"), "utf8");
-    const pkg: unknown = JSON.parse(raw);
-    const scripts =
-      typeof pkg === "object" && pkg !== null && "scripts" in pkg
-        ? pkg.scripts
-        : undefined;
-    if (
-      typeof scripts !== "object" ||
-      scripts === null ||
-      Array.isArray(scripts) ||
-      !Object.hasOwn(scripts, name)
-    ) {
-      return;
-    }
-    const value = (scripts as Record<string, unknown>)[name];
+    const pkg = JSON.parse(raw) as { scripts?: Record<string, unknown> };
+    const value = pkg.scripts?.[name];
     return typeof value === "string" ? value : undefined;
   } catch (error) {
     logger.debug("Could not inspect package script for Wrangler", error);
@@ -399,10 +379,7 @@ async function hasWranglerConfig(
 ): Promise<boolean> {
   if (
     args.some(
-      (arg, index) =>
-        arg === "--config" &&
-        typeof args[index + 1] === "string" &&
-        (args[index + 1] ?? "").trim().length > 0,
+      (arg, index) => arg === "--config" && Boolean(args[index + 1]?.trim()),
     ) ||
     args.some(
       (arg) =>
@@ -416,12 +393,11 @@ async function hasWranglerConfig(
 
   for (const filename of WRANGLER_CONFIG_FILES) {
     try {
-      const stats = await stat(join(cwd, filename));
-      if (stats.isFile()) {
+      if ((await stat(join(cwd, filename))).isFile()) {
         return true;
       }
     } catch (error) {
-      if (!isMissingPathError(error)) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
         logger.debug(`Could not inspect ${filename} for Wrangler`, error);
       }
     }
