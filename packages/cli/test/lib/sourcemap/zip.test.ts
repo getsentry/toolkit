@@ -289,6 +289,65 @@ describe("ZipWriter.addEntries", () => {
     // EOCD total entries (offset 10 from its start, 22 bytes from the end).
     expect(data.readUInt16LE(data.length - 22 + 10)).toBe(0);
   });
+
+  test("settles synchronous throws from source.read() without unhandled rejections", async () => {
+    const zipPath = join(tmpDir, "sync-throw.zip");
+    const zip = await ZipWriter.create(zipPath);
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown) => {
+      unhandled.push(reason);
+    };
+    process.on("unhandledRejection", onUnhandled);
+    try {
+      await expect(
+        zip.addEntries(
+          [
+            {
+              name: "first.js",
+              read: () => Promise.reject(new Error("async first failure")),
+            },
+            {
+              name: "second.js",
+              read: () => {
+                throw new Error("sync second failure");
+              },
+            },
+          ],
+          { concurrency: 4 },
+        ),
+      ).rejects.toThrow("async first failure");
+      await new Promise((r) => setTimeout(r, 10));
+      expect(unhandled).toHaveLength(0);
+    } finally {
+      process.off("unhandledRejection", onUnhandled);
+      await zip.close();
+    }
+  });
+
+  test.each([0, Number.NaN, Number.POSITIVE_INFINITY])(
+    "normalizes non-positive or non-finite concurrency (%s)",
+    async (concurrency) => {
+      const entries = sources(4);
+      const zipPath = join(tmpDir, `concurrency-${String(concurrency)}.zip`);
+      const zip = await ZipWriter.create(zipPath);
+      await zip.addEntries(
+        entries.map((e) => ({
+          name: e.name,
+          read: async () => e.data,
+        })),
+        { concurrency },
+      );
+      await zip.finalize();
+      // Calling close() after finalize() is a safe no-op.
+      await zip.close();
+      await zip.close();
+
+      const proc = spawnSync("unzip", ["-t", zipPath], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      expect(proc.status).toBe(0);
+    },
+  );
 });
 
 describe("ZipWriter binary format", () => {
