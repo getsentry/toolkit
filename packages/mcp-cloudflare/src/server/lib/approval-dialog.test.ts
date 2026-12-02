@@ -108,6 +108,21 @@ describe("approval-dialog", () => {
       expectSkillChecked(html, "project-management");
     });
 
+    it("does not show per-skill tool counts", async () => {
+      const response = await renderApprovalDialog(
+        new Request("https://example.com/oauth/authorize"),
+        {
+          client: mockClient,
+          server: { name: "Test Server" },
+          state: { oauthReqInfo: { clientId: "test-client" } },
+          cookieSecret: TEST_SECRET,
+        },
+      );
+      const html = await response.text();
+
+      expect(html).not.toMatch(/\d+ tools?\b/);
+    });
+
     it("uses remembered skill defaults when provided", async () => {
       const response = await renderApprovalDialog(
         new Request("https://example.com/oauth/authorize"),
