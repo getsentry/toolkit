@@ -1,7 +1,7 @@
 /** Auto-detect the project's development server command from filesystem markers. */
 
 import { existsSync, statSync } from "node:fs";
-import { access, readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { sentry } from "./app-identity.js";
 import { logger } from "./logger.js";
@@ -111,13 +111,20 @@ async function tryPackageJson(
     if (raw === null) {
       return null;
     }
-    const pkg = JSON.parse(raw) as { scripts?: Record<string, string> };
-    const scripts = pkg.scripts;
-    if (!scripts || typeof scripts !== "object") {
+    const pkg: unknown = JSON.parse(raw);
+    const scripts =
+      typeof pkg === "object" && pkg !== null && "scripts" in pkg
+        ? pkg.scripts
+        : null;
+    if (!scripts || typeof scripts !== "object" || Array.isArray(scripts)) {
       return null;
     }
+    const scriptMap = scripts as Record<string, unknown>;
     for (const name of SCRIPT_PRIORITY) {
-      const value = scripts[name];
+      if (!Object.hasOwn(scriptMap, name)) {
+        continue;
+      }
+      const value = scriptMap[name];
       if (typeof value === "string" && value.trim().length > 0) {
         const args = parseScriptArgs(value, platform);
         return {
@@ -653,7 +660,12 @@ function hasComposerDevScript(source: string): boolean {
       typeof parsed === "object" && parsed !== null && "scripts" in parsed
         ? parsed.scripts
         : null;
-    return typeof scripts === "object" && scripts !== null && "dev" in scripts;
+    return (
+      typeof scripts === "object" &&
+      scripts !== null &&
+      !Array.isArray(scripts) &&
+      Object.hasOwn(scripts, "dev")
+    );
   } catch (error) {
     logger.debug(
       "Failed to parse composer.json for dev script detection",
@@ -767,18 +779,38 @@ const CARGO_PACKAGE_RE = /^\s*\[package\]/m;
 /** Matches a Cargo.toml `default-run` key or `[[bin]]` target. */
 const CARGO_BINARY_RE = /^\s*(?:default-run\s*=|\[\[bin\]\])/m;
 
+function isMissingPathError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as NodeJS.ErrnoException).code
+      : undefined;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
+
 /** Whether `path` exists and is a regular file. */
 function isFile(path: string): boolean {
-  return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  try {
+    return statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+  } catch (error) {
+    if (!isMissingPathError(error)) {
+      logger.debug(`Failed to stat ${path} for dev script detection`, error);
+    }
+    return false;
+  }
 }
 
 /** Check for go.mod and return `go run .` */
 async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    await access(join(cwd, "go.mod"));
+    const stats = await stat(join(cwd, "go.mod"));
+    if (!stats.isFile()) {
+      return null;
+    }
     return { args: ["go", "run", "."], source: "go.mod", dsnOnly: true };
-  } catch {
+  } catch (error) {
+    if (!isMissingPathError(error)) {
+      logger.debug("Failed to inspect go.mod for dev script detection", error);
+    }
     return null;
   }
 }
@@ -786,12 +818,18 @@ async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
 /** Check for docker-compose.yml or compose.yml. */
 async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
   for (const filename of ["docker-compose.yml", "compose.yml"]) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
-      await access(join(cwd, filename));
-      return { args: ["docker", "compose", "up"], source: filename };
-    } catch {
-      // File doesn't exist — try next
+      const stats = await stat(join(cwd, filename));
+      if (stats.isFile()) {
+        return { args: ["docker", "compose", "up"], source: filename };
+      }
+    } catch (error) {
+      if (!isMissingPathError(error)) {
+        logger.debug(
+          `Failed to inspect ${filename} for dev script detection`,
+          error,
+        );
+      }
     }
   }
   return null;
