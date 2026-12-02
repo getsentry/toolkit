@@ -79,8 +79,8 @@ const XCODEGEN_YAML_LINES = [
  * indented past the key.
  */
 function expectXcodeGenYaml(output: string): void {
-  // clack prefixes each line of a log message with a gutter.
-  const lines = output.split("\n").map((line) => line.replace(/^.*?│  /, ""));
+  // Printed outside clack's gutter, so the lines can be pasted as is.
+  const lines = output.split("\n");
   let index = 0;
   for (const expected of XCODEGEN_YAML_LINES) {
     const found = lines.indexOf(expected, index);

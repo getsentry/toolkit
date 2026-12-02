@@ -180,15 +180,16 @@ function warnXcodeGenDropsChanges({
     .split("\n")
     .map((line) => (line ? `          ${line}` : line));
   clack.log.warn(
+    linked
+      ? `XcodeGen regenerates the .xcodeproj from project.yml, so the next \`xcodegen generate\` drops the wizard's changes to the ${target} target unless you add them to project.yml:`
+      : [
+          `The wizard couldn't add the Sentry package to the ${target} target.`,
+          "XcodeGen regenerates the .xcodeproj from project.yml, so add the package there, along with the wizard's other changes, which the next `xcodegen generate` drops otherwise:",
+        ].join("\n"),
+  );
+  // Printed outside clack's gutter, so it can be pasted into project.yml as is.
+  clack.rawOutput(
     [
-      ...(linked
-        ? [
-            `XcodeGen regenerates the .xcodeproj from project.yml, so the next \`xcodegen generate\` drops the wizard's changes to the ${target} target unless you add them to project.yml:`,
-          ]
-        : [
-            `The wizard couldn't add the Sentry package to the ${target} target.`,
-            "XcodeGen regenerates the .xcodeproj from project.yml, so add the package there, along with the wizard's other changes, which the next `xcodegen generate` drops otherwise:",
-          ]),
       "",
       "packages:",
       "  Sentry:",
@@ -210,9 +211,9 @@ function warnXcodeGenDropsChanges({
       "        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym",
       '        ENABLE_USER_SCRIPT_SANDBOXING: "NO"',
       "",
-      "Then run `xcodegen generate`.",
     ].join("\n"),
   );
+  clack.log.warn("Then run `xcodegen generate`.");
 }
 
 /**
