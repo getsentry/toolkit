@@ -663,37 +663,51 @@ async function findCompanionMap(
 const SOURCEMAP_SKIP_DIRS: readonly string[] = [NODE_MODULES_DIRNAME];
 
 /**
- * Build an `ignore` matcher from user-provided patterns and/or an
- * ignore-file path. Returns `undefined` when no patterns are active.
+ * Build an `ignore` matcher from user-provided patterns and/or
+ * ignore-file paths. Returns `undefined` when no patterns are active.
+ *
+ * @throws {ValidationError} If an ignore file does not exist.
  */
 export async function buildIgnoreMatcher(
-  patterns?: string[],
-  ignoreFilePath?: string,
+  patterns?: readonly string[],
+  ignoreFilePaths?: string | readonly string[],
 ): Promise<ReturnType<typeof ignore> | undefined> {
-  const hasPatterns = patterns && patterns.length > 0;
-  if (!(hasPatterns || ignoreFilePath)) {
+  const hasPatterns = patterns !== undefined && patterns.length > 0;
+  const files =
+    typeof ignoreFilePaths === "string"
+      ? [ignoreFilePaths]
+      : (ignoreFilePaths ?? []);
+  if (!hasPatterns && files.length === 0) {
     return;
   }
   const ig = ignore();
   if (hasPatterns) {
-    ig.add(patterns);
+    ig.add([...patterns]);
   }
-  if (ignoreFilePath) {
-    try {
-      const content = await readFile(ignoreFilePath, "utf-8");
-      ig.add(content);
-    } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === "ENOENT") {
-        throw new ValidationError(
-          `Ignore file '${ignoreFilePath}' does not exist.`,
-          "ignore-file",
-        );
-      }
-      throw err;
-    }
+  for (const content of await Promise.all(files.map(readIgnoreFile))) {
+    ig.add(content);
   }
   return ig;
+}
+
+/**
+ * Read one `--ignore-file`.
+ *
+ * @throws {ValidationError} If the file does not exist.
+ */
+async function readIgnoreFile(ignoreFilePath: string): Promise<string> {
+  try {
+    return await readFile(ignoreFilePath, "utf-8");
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT") {
+      throw new ValidationError(
+        `Ignore file '${ignoreFilePath}' does not exist.`,
+        "ignore-file",
+      );
+    }
+    throw err;
+  }
 }
 
 /**
