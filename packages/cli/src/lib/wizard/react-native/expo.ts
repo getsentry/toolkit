@@ -195,13 +195,6 @@ export function addWithSentryToAppConfigJson(
   }
 
   if (
-    appConfigContent.includes(SENTRY_EXPO_PLUGIN_NAME) ||
-    appConfigContent.includes(DEPRECATED_SENTRY_EXPO_PLUGIN_NAME)
-  ) {
-    return alreadyConfigured();
-  }
-
-  if (
     parsedAppConfig.expo !== undefined &&
     !isPlainObject(parsedAppConfig.expo)
   ) {
@@ -218,11 +211,24 @@ export function addWithSentryToAppConfigJson(
   const plugins = parsedAppConfig.expo.plugins ?? [];
   parsedAppConfig.expo.plugins = plugins;
 
-  const configuredPackagePlugin = plugins.some(
-    (plugin) =>
-      Array.isArray(plugin) && plugin[0] === SENTRY_PACKAGE_PLUGIN_NAME,
-  );
-  if (configuredPackagePlugin) {
+  const pluginName = (plugin: unknown) =>
+    Array.isArray(plugin) ? plugin[0] : plugin;
+  const configured = plugins.some((plugin) => {
+    const name = pluginName(plugin);
+    if (
+      name === SENTRY_EXPO_PLUGIN_NAME ||
+      name === DEPRECATED_SENTRY_EXPO_PLUGIN_NAME
+    ) {
+      return true;
+    }
+    // The package's root plugin counts only once it has options.
+    return (
+      name === SENTRY_PACKAGE_PLUGIN_NAME &&
+      Array.isArray(plugin) &&
+      isPlainObject(plugin[1])
+    );
+  });
+  if (configured) {
     return alreadyConfigured();
   }
 
@@ -236,7 +242,9 @@ export function addWithSentryToAppConfigJson(
   ];
   // `npx expo install` added the plugin without its options: configure it
   // in place instead of listing the Sentry plugin twice.
-  const unconfiguredIndex = plugins.indexOf(SENTRY_PACKAGE_PLUGIN_NAME);
+  const unconfiguredIndex = plugins.findIndex(
+    (plugin) => pluginName(plugin) === SENTRY_PACKAGE_PLUGIN_NAME,
+  );
   if (unconfiguredIndex >= 0) {
     plugins[unconfiguredIndex] = sentryPlugin;
   } else {

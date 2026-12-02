@@ -58,6 +58,55 @@ describe("expo", () => {
       ).toStrictEqual({ status: "already-configured" });
     });
 
+    test("adds the plugin when another value only mentions its name", () => {
+      const result = addWithSentryToAppConfigJson(
+        `{ "expo": { "name": "sentry-expo-demo", "plugins": [] } }`,
+        MOCK_CONFIG,
+      );
+      expect(result.status).toBe("patched");
+      expect(
+        JSON.parse(result.status === "patched" ? result.content : "{}"),
+      ).toStrictEqual({
+        expo: {
+          name: "sentry-expo-demo",
+          plugins: [
+            [
+              "@sentry/react-native/expo",
+              {
+                url: "https://sentry.mock/",
+                organization: "sentry-mock",
+                project: "project-mock",
+              },
+            ],
+          ],
+        },
+      });
+    });
+
+    test("configures an @sentry/react-native array entry without options", () => {
+      const result = addWithSentryToAppConfigJson(
+        `{ "expo": { "plugins": [["@sentry/react-native"]] } }`,
+        MOCK_CONFIG,
+      );
+      expect(result.status).toBe("patched");
+      expect(
+        JSON.parse(result.status === "patched" ? result.content : "{}"),
+      ).toStrictEqual({
+        expo: {
+          plugins: [
+            [
+              "@sentry/react-native/expo",
+              {
+                url: "https://sentry.mock/",
+                organization: "sentry-mock",
+                project: "project-mock",
+              },
+            ],
+          ],
+        },
+      });
+    });
+
     test("reports an error when app.json does not parse", () => {
       expect(
         addWithSentryToAppConfigJson(`{ "expo": `, MOCK_CONFIG),
