@@ -1017,10 +1017,10 @@ interface TimeSeriesSummary extends Omit<SeriesSummary, "points"> {
   ingestion: IngestionMeta | undefined;
 }
 
-// Fits the common ranges whole: 90 days of daily buckets, 7 days of hourly
-// buckets, and Sentry's default 4h interval over 30 days. Each bucket costs
-// about 90 characters of JSON.
-const MAX_TIME_SERIES_ROWS = 200;
+// Fits the common periods whole at Sentry's default interval, as the Sentry
+// UI shows them: 24h of 5m buckets is 288, 14d of 1h is 336, 30d of 4h is
+// 180, and 90d of 1d is 91. Each bucket costs about 90 characters of JSON.
+const MAX_TIME_SERIES_ROWS = 360;
 
 /**
  * Summarize one series: a metric bucketed over time.

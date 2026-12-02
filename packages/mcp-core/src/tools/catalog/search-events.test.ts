@@ -850,10 +850,10 @@ describe("search_events", () => {
       warnings: [] as const,
     } as any);
 
-    // 210 daily buckets: the first is outside retention, but only the latest
-    // 200 rows are rendered, so no † row is visible.
+    // 370 daily buckets: the first is outside retention, but only the latest
+    // 360 rows are rendered, so no † row is visible.
     const day = 86400000;
-    const values = Array.from({ length: 210 }, (_, i) => ({
+    const values = Array.from({ length: 370 }, (_, i) => ({
       timestamp: 1752364800000 + i * day,
       value: i + 1,
       incomplete: i === 0,
@@ -878,7 +878,7 @@ describe("search_events", () => {
         query: "errors per day",
         fields: null,
         sort: null,
-        period: "209d",
+        period: "369d",
         limit: 10,
         includeExplanation: false,
       },
@@ -892,7 +892,7 @@ describe("search_events", () => {
       },
     );
 
-    expect(result).toContain("## Buckets (most recent 200 of 210)");
+    expect(result).toContain("## Buckets (most recent 360 of 370)");
     expect(result).not.toContain("†");
     expect(result).not.toContain("so far");
   });

@@ -517,18 +517,18 @@ describe("search_errors structured output", () => {
   });
 
   it("notes when a long time series is cut to the most recent buckets", async () => {
-    mockDailySeries(210);
+    mockDailySeries(370);
 
     const structuredContent = await runSearch({
       query: "errors per day",
-      period: "209d",
+      period: "369d",
     });
 
-    expect(structuredContent.timeSeries?.bucketCount).toBe(210);
-    expect(structuredContent.timeSeries?.buckets).toHaveLength(200);
+    expect(structuredContent.timeSeries?.bucketCount).toBe(370);
+    expect(structuredContent.timeSeries?.buckets).toHaveLength(360);
     expect(structuredContent.timeSeries?.buckets[0]?.value).toBe(10);
     expect(structuredContent.notes).toEqual([
-      '**Note:** Only the most recent 200 of 210 buckets are returned; the total and peak cover the whole range. To get the older buckets, call `render_sentry_chart`, which returns every bucket, or ask for a coarser interval in the query, such as "per day".',
+      '**Note:** Only the most recent 360 of 370 buckets are returned; the total and peak cover the whole range. To get the older buckets, call `render_sentry_chart`, which returns every bucket, or ask for a coarser interval in the query, such as "per day".',
     ]);
   });
 });
