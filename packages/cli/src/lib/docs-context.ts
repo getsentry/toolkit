@@ -1,16 +1,9 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { handleFileError, isRegularFile } from "./fs-utils.js";
 import { logger } from "./logger.js";
 
 const log = logger.withTag("docs-context");
-
-function isMissingPathError(error: unknown): boolean {
-  const code =
-    typeof error === "object" && error !== null && "code" in error
-      ? (error as NodeJS.ErrnoException).code
-      : undefined;
-  return code === "ENOENT" || code === "ENOTDIR";
-}
 
 export type DocsProjectContext = {
   frameworks: string[];
@@ -115,27 +108,38 @@ export async function detectDocsContextFromReader(
   const languages = new Set<string>();
   let sentryConfigured = false;
 
-  for (const manifest of DOCS_CONTEXT_MANIFESTS) {
-    try {
-      const contents = await reader.readManifest(manifest);
-      if (contents === undefined) {
-        continue;
-      }
-      addLanguageSignal(manifest, languages);
-      addFrameworkSignals(contents, frameworks);
-      sentryConfigured ||= containsSentrySdk(contents);
-    } catch (error) {
-      log.debug(`Failed to read docs context manifest ${manifest}`, error);
-    }
-  }
+  const [manifests, configs] = await Promise.all([
+    Promise.all(
+      DOCS_CONTEXT_MANIFESTS.map(async (manifest) => {
+        try {
+          return { manifest, contents: await reader.readManifest(manifest) };
+        } catch (error) {
+          log.debug(`Failed to read docs context manifest ${manifest}`, error);
+          return { manifest, contents: undefined };
+        }
+      }),
+    ),
+    Promise.all(
+      DOCS_CONTEXT_CONFIGS.map(async (config) => {
+        try {
+          return await reader.hasConfig(config);
+        } catch (error) {
+          log.debug(`Failed to inspect docs context config ${config}`, error);
+          return false;
+        }
+      }),
+    ),
+  ]);
 
-  for (const config of DOCS_CONTEXT_CONFIGS) {
-    try {
-      sentryConfigured ||= await reader.hasConfig(config);
-    } catch (error) {
-      log.debug(`Failed to inspect docs context config ${config}`, error);
+  for (const { manifest, contents } of manifests) {
+    if (contents === undefined) {
+      continue;
     }
+    addLanguageSignal(manifest, languages);
+    addFrameworkSignals(contents, frameworks);
+    sentryConfigured ||= containsSentrySdk(contents);
   }
+  sentryConfigured ||= configs.includes(true);
 
   return {
     frameworks: [...frameworks].sort(),
@@ -148,25 +152,16 @@ export async function detectDocsContextFromReader(
 export function detectDocsContext(cwd: string): Promise<DocsProjectContext> {
   return detectDocsContextFromReader({
     async readManifest(name) {
+      const path = join(cwd, name);
       try {
-        return await readFile(join(cwd, name), "utf8");
+        return await readFile(path, "utf8");
       } catch (error) {
-        if (!isMissingPathError(error)) {
-          log.debug(`Failed to read docs context manifest ${name}`, error);
-        }
+        handleFileError(error, { operation: "detectDocsContext", path });
         return;
       }
     },
-    async hasConfig(name) {
-      try {
-        const stats = await stat(join(cwd, name));
-        return stats.isFile();
-      } catch (error) {
-        if (!isMissingPathError(error)) {
-          log.debug(`Failed to inspect docs context config ${name}`, error);
-        }
-        return false;
-      }
+    hasConfig(name) {
+      return isRegularFile(join(cwd, name), "detectDocsContext");
     },
   });
 }

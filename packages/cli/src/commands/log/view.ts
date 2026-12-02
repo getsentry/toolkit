@@ -319,6 +319,7 @@ async function handleWebOpen(orgSlug: string, logIds: string[]): Promise<void> {
     }
   }
   for (const id of logIds) {
+    // oxlint-disable-next-line no-await-in-loop -- opens browser tabs one at a time, in order
     await openInBrowser(buildLogsUrl(orgSlug, id), "log");
   }
 }

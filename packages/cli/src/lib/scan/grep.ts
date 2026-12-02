@@ -508,6 +508,7 @@ async function* grepViaWorkers(
         notifyPending = false;
         continue;
       }
+      // oxlint-disable-next-line no-await-in-loop -- the coordinator waits for the next wake-up before it drains the queue again
       await new Promise<void>((resolve) => {
         if (notifyPending) {
           notifyPending = false;

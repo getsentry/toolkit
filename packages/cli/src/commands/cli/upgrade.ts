@@ -670,6 +670,7 @@ async function spawnWithRetry(
         env,
         windowsVerbatimArguments: target.windowsVerbatimArguments,
       });
+      // oxlint-disable-next-line no-await-in-loop -- retries the spawn one attempt at a time, with a backoff between attempts
       return await new Promise<number>((resolve, reject) => {
         proc.on("close", (code, signal) => {
           // SIGKILL on macOS typically means AMFI killed the binary due to
@@ -713,6 +714,7 @@ async function spawnWithRetry(
       log.warn(
         `Binary is locked (antivirus scan?), retrying in ${delay}ms... (attempt ${attempt}/${SPAWN_MAX_ATTEMPTS})`,
       );
+      // oxlint-disable-next-line no-await-in-loop -- retries the spawn one attempt at a time, with a backoff between attempts
       await setTimeout(delay);
     }
   }

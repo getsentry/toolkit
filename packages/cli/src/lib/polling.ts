@@ -92,6 +92,7 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
 
   try {
     while (Date.now() - startTime < timeoutMs) {
+      // oxlint-disable-next-line no-await-in-loop -- polls until the state is done or the timeout passes
       const state = await fetchState();
 
       if (state) {
@@ -105,6 +106,7 @@ export async function poll<T>(options: PollOptions<T>): Promise<T> {
         }
       }
 
+      // oxlint-disable-next-line no-await-in-loop -- polls until the state is done or the timeout passes
       await sleepMs(pollIntervalMs);
     }
 

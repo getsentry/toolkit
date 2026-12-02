@@ -309,10 +309,12 @@ export async function scanPaths(paths: string[]): Promise<string[]> {
   };
 
   for (const path of paths) {
+    // oxlint-disable-next-line no-await-in-loop -- walks the paths in argument order so the deduplicated file list keeps it
     const info = await statExplicitPath(path);
     if (info.isFile()) {
       add(path);
     } else if (info.isDirectory()) {
+      // oxlint-disable-next-line no-await-in-loop -- walks the paths in argument order so the deduplicated file list keeps it
       for await (const entry of walkDebugFileDir(path)) {
         add(entry.absolutePath);
       }
@@ -506,6 +508,7 @@ export async function prepareDifs(
     // means the path was a `.zip` and is fully handled. `null` means "not a
     // zip" — fall through to normal file handling.
     if (scanZips) {
+      // oxlint-disable-next-line no-await-in-loop -- zip inputs are inflated in memory; one path at a time keeps one archive in memory
       const zipPrepared = await prepareZipDifs(
         path,
         filters,
@@ -525,6 +528,7 @@ export async function prepareDifs(
       }
     }
 
+    // oxlint-disable-next-line no-await-in-loop -- zip inputs are inflated in memory; one path at a time keeps one archive in memory
     const { difs, oversized } = await prepareFileDif(
       path,
       filters,

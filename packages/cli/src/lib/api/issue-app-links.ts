@@ -514,6 +514,7 @@ async function resolveFields(
       );
     }
     pending.splice(index, 1);
+    // oxlint-disable-next-line no-await-in-loop -- a field resolves only after the fields it depends on
     values[field.name] = await resolveFieldValue({
       field,
       targetField,

@@ -28,6 +28,8 @@ arguments after the flags.
   them under the `~/<filename>` convention. Without `--release` the files are
   matched by debug ID; with `--release` they are also uploaded for each
   `--dist`.
-- `--wait`/`--wait-for` block until the server finishes processing the upload.
+- `--wait` blocks until the server finishes processing the upload, for up to
+  five minutes; `--wait=<seconds>` changes the limit and `--wait=0` waits with
+  no limit.
 - Indexed/file RAM bundles (a pre-Hermes format that React Native has since
   deprecated) are not supported — use a plain or Hermes bundle.
