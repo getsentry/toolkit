@@ -287,6 +287,7 @@ describe("sentry wizard", () => {
     flow.mockImplementation(async () => {
       for (const flag of WIZARD_ANSWER_FLAG_NAMES) {
         const ask = vi.fn(async () => true);
+        // oxlint-disable-next-line no-await-in-loop -- the flow asks one flag at a time, like the real wizard
         const answer = await answerOrAsk(flag, ask);
         seen[flag] = ask.mock.calls.length > 0 ? "asked" : answer;
       }
@@ -325,6 +326,7 @@ describe("sentry wizard", () => {
       "instrumentation-api": "asked",
       "example-page": false,
       "example-component": "asked",
+      mcp: "asked",
     });
   });
 

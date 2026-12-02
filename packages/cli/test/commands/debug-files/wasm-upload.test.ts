@@ -414,10 +414,12 @@ describe("directory scans", () => {
       join(root, ".git", "objects.wasm"),
       join(elsewhere, "linked.wasm"),
     ];
-    for (const path of untouched) {
-      await mkdir(join(path, ".."), { recursive: true });
-      await writeFile(path, dwarfModule());
-    }
+    await Promise.all(
+      untouched.map(async (path) => {
+        await mkdir(join(path, ".."), { recursive: true });
+        await writeFile(path, dwarfModule());
+      }),
+    );
     await symlink(join(elsewhere, "linked.wasm"), join(root, "linked.wasm"));
     await symlink(elsewhere, join(root, "linked-dir"));
     await writeFile(join(root, "app.wasm"), dwarfModule());
@@ -436,8 +438,9 @@ describe("directory scans", () => {
     };
     await func.call(context, { "no-upload": true }, root);
 
-    for (const path of untouched) {
-      expect(new Uint8Array(await readFile(path))).toEqual(dwarfModule());
+    const after = await Promise.all(untouched.map((path) => readFile(path)));
+    for (const content of after) {
+      expect(new Uint8Array(content)).toEqual(dwarfModule());
     }
     expect(await readdir(elsewhere)).toEqual(["linked.wasm"]);
     const companions = (await readdir(root)).filter((name) =>
@@ -508,9 +511,11 @@ describe("review follow-ups", () => {
 
   test("reads every --ignore-file", async () => {
     const dir = await mkdtemp(join(tmpdir(), "wasm-upload-ignore-files-"));
-    for (const name of ["a.wasm", "b.wasm", "c.wasm"]) {
-      await writeFile(join(dir, name), dwarfModule());
-    }
+    await Promise.all(
+      ["a.wasm", "b.wasm", "c.wasm"].map((name) =>
+        writeFile(join(dir, name), dwarfModule()),
+      ),
+    );
     const lists = await mkdtemp(join(tmpdir(), "wasm-upload-ignore-lists-"));
     await writeFile(join(lists, "one"), "a.wasm\n");
     await writeFile(join(lists, "two"), "b.wasm\n");
@@ -536,13 +541,15 @@ describe("review follow-ups", () => {
         customSection(".debug_info", fromHex("0102")),
       ]),
     );
-    for (const [index, sub] of ["a", "b"].entries()) {
-      await mkdir(join(root, sub));
-      await writeFile(
-        join(root, sub, "app.wasm"),
-        modules[index] as Uint8Array,
-      );
-    }
+    await Promise.all(
+      ["a", "b"].map(async (sub, index) => {
+        await mkdir(join(root, sub));
+        await writeFile(
+          join(root, sub, "app.wasm"),
+          modules[index] as Uint8Array,
+        );
+      }),
+    );
     const outDir = join(root, "symbols");
 
     await run({ "out-dir": outDir }, join(root, "a"), join(root, "b"));

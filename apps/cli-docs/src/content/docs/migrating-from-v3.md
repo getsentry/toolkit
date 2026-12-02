@@ -200,7 +200,8 @@ of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
 `debug-files upload`, `react-native gradle` and `react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
 with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
-with `=`, because `--wait 600` reads `600` as a positional argument.
+with `=`, because `--wait 600` reads `600` as a positional argument. Like
+`sourcemap upload`, they now wait by default in CI; pass `--no-wait` to skip it.
 
 `sentry-cli send-envelope` also has no direct v4 equivalent. To send an existing
 envelope file, use `sentry event send ./envelope-file --raw` and update any v3

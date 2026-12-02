@@ -15,6 +15,11 @@ import * as path from "node:path";
 import * as childProcess from "node:child_process";
 import { WizardExitError } from "../../../../../src/lib/errors.js";
 import { offerProjectScopedMcpConfig } from "../../../../../src/lib/wizard/utils/clack/mcp-config.js";
+import {
+  answerFlagQuestion,
+  setWizardAnswers,
+} from "../../../../../src/lib/wizard/utils/answers.js";
+import { Sentry } from "../../../../../src/lib/wizard/telemetry.js";
 
 /** The error `fs.promises.readFile` rejects with for a missing file. */
 function fileNotFound(): NodeJS.ErrnoException {
@@ -85,6 +90,7 @@ describe("mcp-config", () => {
   });
 
   afterEach(() => {
+    setWizardAnswers({});
     vi.restoreAllMocks();
   });
 
@@ -101,9 +107,7 @@ describe("mcp-config", () => {
 
       expect(clack.select).toHaveBeenCalledWith(
         expect.objectContaining({
-          message: expect.stringContaining(
-            "Optionally add a project-scoped MCP server configuration",
-          ) as string,
+          message: answerFlagQuestion("mcp"),
           options: expect.arrayContaining([
             expect.objectContaining({ value: "yes" }),
             expect.objectContaining({ value: "no" }),
@@ -1075,6 +1079,82 @@ describe("mcp-config", () => {
           filename: path.join(".vscode", "mcp.json"),
         }),
       );
+    });
+  });
+
+  describe("--mcp and --no-mcp", () => {
+    it("--no-mcp skips the MCP setup without a prompt", async () => {
+      const { clack } = await getMocks();
+      const setTag = vi.spyOn(Sentry, "setTag");
+      setWizardAnswers({ mcp: false });
+
+      await offerProjectScopedMcpConfig();
+
+      expect(clack.select).not.toHaveBeenCalled();
+      expect(clack.multiselect).not.toHaveBeenCalled();
+      expect(clack.log.info).toHaveBeenCalledWith(
+        "MCP server configuration: no (--no-mcp)",
+      );
+      expect(setTag).toHaveBeenCalledWith("mcp-choice", "no");
+      expect(setTag).toHaveBeenCalledWith("mcp-configured", false);
+    });
+
+    it("--mcp skips the first question and asks for the editors", async () => {
+      const { clack } = await getMocks();
+      const setTag = vi.spyOn(Sentry, "setTag");
+      setWizardAnswers({ mcp: true });
+      vi.mocked(clack.multiselect).mockResolvedValueOnce([]);
+
+      await offerProjectScopedMcpConfig();
+
+      expect(clack.select).not.toHaveBeenCalled();
+      expect(clack.multiselect).toHaveBeenCalledWith(
+        expect.objectContaining({
+          message: "Which editor(s) do you want to configure?",
+        }),
+      );
+      expect(clack.log.info).toHaveBeenCalledWith(
+        "MCP server configuration: yes (--mcp)",
+      );
+      expect(setTag).toHaveBeenCalledWith("mcp-choice", "yes");
+      expect(setTag).toHaveBeenCalledWith("mcp-configured", true);
+    });
+
+    it("asks the three-choice question when neither flag is set", async () => {
+      const { clack } = await getMocks();
+      const setTag = vi.spyOn(Sentry, "setTag");
+      vi.mocked(clack.select)
+        .mockResolvedValueOnce("explain")
+        .mockResolvedValueOnce(false);
+
+      await offerProjectScopedMcpConfig();
+
+      expect(clack.select).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({
+          message: answerFlagQuestion("mcp"),
+          options: [
+            expect.objectContaining({ label: "Yes", value: "yes" }),
+            expect.objectContaining({ label: "No", value: "no" }),
+            expect.objectContaining({
+              label: "What is MCP?",
+              value: "explain",
+            }),
+          ],
+        }),
+      );
+      expect(clack.select).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          message: "Would you like to configure MCP for your IDE now?",
+        }),
+      );
+      expect(setTag).toHaveBeenCalledWith("mcp-choice", "explain");
+      expect(setTag).toHaveBeenCalledWith(
+        "mcp-configured-after-explain",
+        false,
+      );
+      expect(setTag).toHaveBeenCalledWith("mcp-configured", false);
     });
   });
 });

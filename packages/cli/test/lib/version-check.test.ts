@@ -550,6 +550,7 @@ describe("maybeCheckForUpdateInBackground", () => {
       const start = now;
       const end = now + 7 * INTERVAL_MS;
       for (; now < end; now += step) {
+        // oxlint-disable-next-line no-await-in-loop -- each run advances the shared clock
         await runCommand();
       }
 

@@ -30,9 +30,11 @@ describe("sourcemap resolve --ignore-file", () => {
   });
 
   test("applies the patterns of every --ignore-file", async () => {
-    for (const name of ["keep.js", "a.js", "b.js"]) {
-      await writeFile(join(dir, name), "console.log(1);\n");
-    }
+    await Promise.all(
+      ["keep.js", "a.js", "b.js"].map((name) =>
+        writeFile(join(dir, name), "console.log(1);\n"),
+      ),
+    );
     const ignoreA = join(dir, "a.ignore");
     const ignoreB = join(dir, "b.ignore");
     await writeFile(ignoreA, "a.js\n");

@@ -25,7 +25,11 @@ import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { WAIT_FLAG, waitLimitMs } from "../../lib/upload-flags.js";
+import {
+  NO_WAIT_FLAG,
+  resolveUploadWait,
+  WAIT_FLAG,
+} from "../../lib/upload-flags.js";
 import { injectDebugId } from "../../lib/sourcemap/debug-id.js";
 import { sentry } from "../../lib/app-identity.js";
 
@@ -44,6 +48,7 @@ type GradleFlags = {
   release?: string;
   dist?: string[];
   wait?: number | string;
+  "no-wait"?: boolean;
 };
 
 /** Structured result for the gradle upload. */
@@ -130,9 +135,12 @@ export const gradleCommand = buildCommand({
       "convention.\n\n" +
       "Without `--release`, files are matched by debug ID. With `--release`, " +
       "they are also uploaded for each `--dist`.\n\n" +
-      "Use `--wait` to block until the server finishes processing the " +
-      "upload, and `--wait=<seconds>` to change the five-minute limit " +
-      "(`--wait=0` waits with no limit). Indexed/file RAM bundles (a pre-Hermes format) are not " +
+      "In CI, the command waits up to five minutes for Sentry to finish " +
+      "processing the upload and exits with an error if processing fails. " +
+      "Elsewhere it exits once Sentry accepts the upload. Pass `--wait` or " +
+      "`--no-wait` to override, and `--wait=<seconds>` to change the limit " +
+      "(`--wait=0` waits with no limit).\n\n" +
+      "Indexed/file RAM bundles (a pre-Hermes format) are not " +
       "supported; use a plain or Hermes bundle.",
     examples: [
       {
@@ -175,6 +183,7 @@ export const gradleCommand = buildCommand({
         optional: true,
       },
       wait: WAIT_FLAG,
+      "no-wait": NO_WAIT_FLAG,
     },
   },
   async *func(this: SentryContext, flags: GradleFlags) {
@@ -197,8 +206,7 @@ export const gradleCommand = buildCommand({
     const { debugId } = await injectDebugId(bundlePath, sourcemapPath);
     const files = buildArtifacts(bundlePath, sourcemapPath, debugId);
 
-    const wait = flags.wait !== undefined;
-    const maxWaitMs = waitLimitMs(flags.wait);
+    const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
     const dists = flags.dist ?? [];
     let uploads = 0;
     if (flags.release && dists.length > 0) {

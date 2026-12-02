@@ -202,6 +202,7 @@
     "dotenv": "catalog:",
     "fast-png": "^8.0.0",
     "jpeg-js": "^0.4.4",
+    "p-limit": "^7.3.0",
     "zod": "catalog:"
   }
 }

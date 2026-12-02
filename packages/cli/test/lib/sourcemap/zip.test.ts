@@ -237,6 +237,7 @@ describe("ZipWriter.addEntries", () => {
       const seqPath = join(tmpDir, `seq-${concurrency}.zip`);
       const seq = await ZipWriter.create(seqPath);
       for (const e of entries) {
+        // oxlint-disable-next-line no-await-in-loop -- entries go into the archive in order
         await seq.addEntry(e.name, e.data);
       }
       await seq.finalize();
@@ -353,6 +354,7 @@ describe("ZipWriter binary format", () => {
     const entryCount = 0xff_ff + 1;
     const zip = await ZipWriter.create(zipPath, { compression: "stored" });
     for (let i = 0; i < entryCount; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- entries go into the archive in order
       await zip.addEntry(`f${i}.js`, Buffer.alloc(0));
     }
     await zip.finalize();

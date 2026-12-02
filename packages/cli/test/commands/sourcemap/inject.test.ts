@@ -90,16 +90,18 @@ describe("sourcemap inject --ignore-file", () => {
   });
 
   test("applies the patterns of every --ignore-file", async () => {
-    for (const name of ["keep", "a", "b"]) {
-      await writeFile(
-        join(dir, `${name}.js`),
-        `console.log(1);\n//# sourceMappingURL=${name}.js.map\n`,
-      );
-      await writeFile(
-        join(dir, `${name}.js.map`),
-        `{"version":3,"file":"${name}.js","sources":["${name}.ts"],"names":[],"mappings":"AAAA"}\n`,
-      );
-    }
+    await Promise.all(
+      ["keep", "a", "b"].flatMap((name) => [
+        writeFile(
+          join(dir, `${name}.js`),
+          `console.log(1);\n//# sourceMappingURL=${name}.js.map\n`,
+        ),
+        writeFile(
+          join(dir, `${name}.js.map`),
+          `{"version":3,"file":"${name}.js","sources":["${name}.ts"],"names":[],"mappings":"AAAA"}\n`,
+        ),
+      ]),
+    );
     const ignoreA = join(dir, "a.ignore");
     const ignoreB = join(dir, "b.ignore");
     await writeFile(ignoreA, "a.js\n");

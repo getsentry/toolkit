@@ -362,7 +362,8 @@ export function installFetchMock(
       const status = route.status ?? 200;
       const responseBody =
         typeof route.response === "function"
-          ? await route.response(url, init)
+          ? // oxlint-disable-next-line no-await-in-loop -- the first matching route answers
+            await route.response(url, init)
           : route.response;
 
       const headers: Record<string, string> = {
