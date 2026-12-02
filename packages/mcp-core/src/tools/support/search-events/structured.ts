@@ -386,6 +386,7 @@ export function buildSearchEventsOutputSchema<
 }
 
 export function buildTimeSeriesSearchOutputSchema<
+  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the inferred return type depends on TDataset
   TDataset extends "spans" | "logs" | "metrics",
 >(dataset: TDataset) {
   return buildSearchEventsOutputSchema(dataset).extend(

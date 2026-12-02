@@ -1226,6 +1226,10 @@ async function executeSearchEvents(
   }
 
   if (timeSeries) {
+    const [firstAxis] = timeSeries.axes;
+    if (!firstAxis) {
+      throw new UserInputError("Use at least one timeSeries axis.");
+    }
     const hasTransformations = timeSeries.axes.some(
       (axis) => (axis.transformations?.length ?? 0) > 0,
     );
@@ -1236,7 +1240,7 @@ async function executeSearchEvents(
     }
     // Errors and profiles retain the legacy single-axis response contract.
     if (!isTraceItemDataset(dataset)) {
-      timeSeries = { ...timeSeries, axes: [timeSeries.axes[0]!] };
+      timeSeries = { ...timeSeries, axes: [firstAxis] };
     }
     const timeSeriesQuery = applyEnvironmentToEventsQuery(
       dataset,
@@ -1308,7 +1312,7 @@ async function executeSearchEvents(
       dataset,
       series,
       configuration: timeSeries,
-      yAxis: timeSeries.axes[0]!.yAxis,
+      yAxis: firstAxis.yAxis,
       interval: timeSeries.interval ?? null,
       inputQuery: params.query || timeSeriesQuery,
       includeExplanation: params.includeExplanation,
