@@ -5,8 +5,10 @@
  * Ported from sentry-wizard's `src/android`.
  */
 
+import { readFile } from "node:fs/promises";
 import path from "node:path";
 import chalk from "chalk";
+import { isRegularFile } from "../../fs-utils.js";
 import { Sentry, traceStep, withTelemetry } from "../telemetry.js";
 import { abortIfSpotlightNotSupported } from "../utils/abort-if-sportlight-not-supported.js";
 import {
@@ -218,7 +220,7 @@ async function runAndroidWizardWithTelemetry(
   // The Gradle plugin's Release upload tasks fail without a token (and, on
   // self-hosted, the server URL), and the file that holds them stays on this
   // machine.
-  const placeholderToken = authToken === DUMMY_AUTH_TOKEN;
+  const placeholderToken = await hasPlaceholderToken(authToken);
   Sentry.setTag("auth-token-placeholder", placeholderToken);
   clack.log.warn(
     authTokenWarning(
@@ -259,6 +261,22 @@ ${issuesPageLink}`,
 Check out the SDK documentation for further configuration:
 https://docs.sentry.io/platforms/android/
   `);
+}
+
+/**
+ * Whether `sentry.properties` ends up with the placeholder token. The file
+ * keeps a token it already had, so that one counts, not this run's
+ * `authToken`. When the file can't be read, `authToken` decides.
+ */
+async function hasPlaceholderToken(authToken: string): Promise<boolean> {
+  const file = path.join(process.cwd(), SENTRY_PROPERTIES_FILE);
+  if (!(await isRegularFile(file))) {
+    return authToken === DUMMY_AUTH_TOKEN;
+  }
+  const contents = await readFile(file, "utf8");
+  return contents
+    .split(/\r?\n/)
+    .includes(proguardMappingCliSetupConfig.tokenContent(DUMMY_AUTH_TOKEN));
 }
 
 /**

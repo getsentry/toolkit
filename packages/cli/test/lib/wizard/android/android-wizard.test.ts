@@ -286,6 +286,41 @@ describe("runAndroidWizard", () => {
       );
     });
 
+    it("warns about the placeholder an earlier run left in sentry.properties", async () => {
+      writeFileSync(
+        path.join(projectDir, "sentry.properties"),
+        `auth.token=${DUMMY_AUTH_TOKEN}\n`,
+      );
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(readProperties()).toContain(`auth.token=${DUMMY_AUTH_TOKEN}`);
+      expect(output()).toContain(
+        "so Release builds on this machine fail at the Sentry upload too",
+      );
+      expect(output()).toContain(
+        "Replace the placeholder auth token in sentry.properties before building Release",
+      );
+    });
+
+    it("does not warn about the placeholder when sentry.properties already has a real token", async () => {
+      writeFileSync(
+        path.join(projectDir, "sentry.properties"),
+        "auth.token=sntrys_existing\n",
+      );
+      vi.mocked(getOrAskForProjectData).mockResolvedValue(
+        projectData(false, "https://sentry.io/", DUMMY_AUTH_TOKEN),
+      );
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(readProperties()).toContain("auth.token=sntrys_existing");
+      expect(output()).toContain(
+        "sentry.properties holds your auth token and is gitignored",
+      );
+      expect(output()).not.toContain("Release builds on this machine fail");
+    });
+
     it("does not mention SENTRY_URL for sentry.io", async () => {
       await runAndroidWizard(OPTIONS);
 
