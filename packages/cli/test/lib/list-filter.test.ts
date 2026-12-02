@@ -84,6 +84,13 @@ describe("serverSearchText", () => {
     ["api-?-prod*", "-prod"],
     ["{web,api}-front*", "-front"],
     ["[ab]ackend", "ackend"],
+    // Nested braces and brackets must not leak alternation branches as literals.
+    ["{acme-{prod,dev},widgets}", undefined],
+    ["acme-{prod-{us,eu},dev}", "acme-"],
+    ["{a,{b,c}foo}", undefined],
+    ["[]a]ackend", "ackend"],
+    ["{[a}b],cd}tail", "tail"],
+    ["{unclosed,branch", undefined],
     // Too little literal text to narrow anything.
     ["*", undefined],
     ["a*", undefined],
@@ -157,6 +164,20 @@ describe("fetchByName", () => {
     fetchAll.mockClear();
     const items = await fetchByName({ filter: "acme-d*", namesOf, fetchAll });
     expect(slugs(items)).toEqual(["acme-dev"]);
+    expect(fetchAll).toHaveBeenCalledOnce();
+  });
+
+  test("falls back to fetchAll for nested-brace globs without a shared literal", async () => {
+    search.mockClear();
+    fetchAll.mockClear();
+    const items = await fetchByName({
+      filter: "{acme-{prod,dev},widgets}",
+      namesOf,
+      fetchAll,
+      search,
+    });
+    expect(slugs(items)).toEqual(["acme-prod", "acme-dev", "widgets"]);
+    expect(search).not.toHaveBeenCalled();
     expect(fetchAll).toHaveBeenCalledOnce();
   });
 });
