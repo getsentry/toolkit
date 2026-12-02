@@ -56,10 +56,11 @@ function mockEventsValidation() {
 
 async function runSearch(
   params: Partial<SearchErrorsParams> & { query: string },
+  context = getServerContext(),
 ) {
   const result = await searchErrors.handler(
     { ...baseParams, ...params },
-    getServerContext(),
+    context,
   );
   assertStructuredOnlyResult(result);
   const structuredContent =
@@ -161,9 +162,68 @@ describe("search_errors structured output", () => {
           },
         ],
         "timeSeries": null,
-        "url": "https://test-org.sentry.io/explore/discover/homepage/?dataset=errors&queryDataset=error-events&query=level%3Aerror&field=issue&field=title&field=project&field=timestamp&field=level&field=message&field=error.type&field=culprit&field=user.email&field=user.id&sort=-timestamp&statsPeriod=24h&yAxis=count%28%29",
+        "url": "https://test-org.sentry.io/explore/discover/homepage/?dataset=errors&queryDataset=error-events&query=level%3Aerror&project=-1&field=issue&field=title&field=project&field=timestamp&field=level&field=message&field=error.type&field=culprit&field=user.email&field=user.id&sort=-timestamp&statsPeriod=24h&yAxis=count%28%29",
       }
     `);
+  });
+
+  it("searches every accessible project when projectSlug is omitted", async () => {
+    // Without `project`, Sentry only searches the user's team projects and
+    // rejects the search when the user is on no team.
+    const projectParams: (string | null)[] = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/validate/",
+        ({ request }) => {
+          projectParams.push(new URL(request.url).searchParams.get("project"));
+          return HttpResponse.json({
+            valid: true,
+            projects: [],
+            dataset: [],
+            environment: [],
+            field: [],
+            query: { valid: true, error: null, fields: [] },
+            orderby: [],
+          });
+        },
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          projectParams.push(new URL(request.url).searchParams.get("project"));
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+
+    await runSearch({ query: "level:error" });
+
+    expect(projectParams).toEqual(["-1", "-1"]);
+  });
+
+  it("searches every accessible project when projectSlug is all", async () => {
+    // Other tools take lowercase `all` for every project, so agents pass it
+    // here too. Looking it up as a project slug returns a 404.
+    const projectParams: (string | null)[] = [];
+    mswServer.use(
+      http.get("https://sentry.io/api/0/projects/test-org/all/", () =>
+        HttpResponse.json(
+          { detail: "Project does not exist" },
+          { status: 404 },
+        ),
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          projectParams.push(new URL(request.url).searchParams.get("project"));
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+
+    await runSearch({ query: "level:error", projectSlug: "all" });
+
+    expect(projectParams).toEqual(["-1"]);
   });
 
   it("returns aggregate rows without a follow-up when no issue is grouped", async () => {
@@ -213,6 +273,41 @@ describe("search_errors structured output", () => {
       "No results found. Try being more specific or using different terms in your search.",
     ]);
     expect(structuredContent.suggestedActions).toEqual([]);
+  });
+
+  it("suggests feedback when a translated query stays empty", async () => {
+    vi.mocked(translateWithSeer).mockResolvedValue({
+      query: "level:fatal transaction:checkout",
+      fields: ["title", "timestamp"],
+      sort: "-timestamp",
+      timeParams: { statsPeriod: "24h" },
+      timeSeries: null,
+      crossEventQueries: undefined,
+      suggestedProjectIds: [],
+      explanation: "Fatal checkout errors",
+      runId: "run-1",
+      mode: "samples",
+      organizationFeatures: [],
+    } as unknown as Awaited<ReturnType<typeof translateWithSeer>>);
+    mswServer.use(
+      http.get("https://sentry.io/api/0/organizations/test-org/events/", () =>
+        HttpResponse.json({ data: [] }),
+      ),
+    );
+
+    const structuredContent = await runSearch(
+      { query: "fatal errors in checkout" },
+      getServerContext({
+        availableToolNames: new Set(["submit_feedback_to_sentry_team"]),
+      }),
+    );
+
+    expect(structuredContent.notes).toMatchInlineSnapshot(`
+      [
+        "If this stays empty after you broaden the query and you expected matching data, report it to the Sentry MCP team with \`submit_feedback_to_sentry_team\`.",
+        "No results found. Try being more specific or using different terms in your search.",
+      ]
+    `);
   });
 
   it("returns a time series with totals, peak, and bucket states", async () => {
@@ -310,7 +405,20 @@ describe("search_errors structured output", () => {
         "query": "errors per hour",
         "resultType": "timeSeries",
         "results": [],
-        "suggestedActions": [],
+        "suggestedActions": [
+          {
+            "arguments": {
+              "dataset": "errors",
+              "organizationSlug": "test-org",
+              "period": "24h",
+              "query": "level:error",
+              "yAxis": "count()",
+            },
+            "reason": "Chart every bucket of this series.",
+            "toolName": "render_sentry_chart",
+            "type": "tool_call",
+          },
+        ],
         "timeSeries": {
           "bucketCount": 4,
           "buckets": [
@@ -356,5 +464,58 @@ describe("search_errors structured output", () => {
         "url": "https://test-org.sentry.io/explore/discover/homepage/?dataset=errors&queryDataset=error-events&query=level%3Aerror&project=-1&field=count%28%29&sort=-count%28%29&statsPeriod=24h&mode=aggregate&yAxis=count%28%29",
       }
     `);
+  });
+
+  it("notes when a long time series is cut to the most recent buckets", async () => {
+    vi.mocked(translateWithSeer).mockResolvedValue({
+      query: "level:error",
+      fields: [],
+      sort: "-count()",
+      timeParams: { statsPeriod: "9d" },
+      timeSeries: { yAxis: "count()", interval: "5m" },
+      crossEventQueries: undefined,
+      suggestedProjectIds: [],
+      explanation: "",
+      runId: "run-1",
+      mode: "time_series",
+      organizationFeatures: [],
+    } as unknown as Awaited<ReturnType<typeof translateWithSeer>>);
+    const start = 1757545200000;
+    const fiveMinutes = 300_000;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events-timeseries/",
+        () =>
+          HttpResponse.json({
+            timeSeries: [
+              {
+                yAxis: "count()",
+                values: Array.from({ length: 60 }, (_, i) => ({
+                  timestamp: start + i * fiveMinutes,
+                  value: i,
+                  incomplete: false,
+                })),
+                meta: {
+                  interval: fiveMinutes,
+                  valueType: "integer",
+                  valueUnit: null,
+                },
+              },
+            ],
+          }),
+      ),
+    );
+
+    const structuredContent = await runSearch({
+      query: "errors per 5 minutes",
+      period: "9d",
+    });
+
+    expect(structuredContent.timeSeries?.bucketCount).toBe(60);
+    expect(structuredContent.timeSeries?.buckets).toHaveLength(48);
+    expect(structuredContent.timeSeries?.buckets[0]?.value).toBe(12);
+    expect(structuredContent.notes).toEqual([
+      "**Note:** Only the most recent 48 of 60 buckets are returned; older buckets in the time range are left out. Use a coarser interval to cover more of the range.",
+    ]);
   });
 });

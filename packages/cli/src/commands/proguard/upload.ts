@@ -15,11 +15,13 @@ import { uploadProguardMappings } from "../../lib/api/proguard.js";
 import { buildCommand } from "../../lib/command.js";
 import { parseFilePath, parseText } from "../../lib/completion-target.js";
 import { ContextError, ValidationError } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import { computeProguardUuid } from "../../lib/proguard.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import { sentry } from "../../lib/app-identity.js";
 
 const log = logger.withTag("proguard.upload");
@@ -92,8 +94,8 @@ function validateUuidFormat(uuid: string): void {
  * @returns File content as a Buffer
  * @throws {ValidationError} On ENOENT, EISDIR, or other read failures
  */
-async function readMappingFile(path: string): Promise<Buffer> {
-  let content: Buffer;
+async function readMappingFile(path: string): Promise<Buffer<ArrayBuffer>> {
+  let content: Buffer<ArrayBuffer>;
   try {
     content = await readFile(path);
   } catch (err) {
@@ -251,12 +253,15 @@ export const uploadCommand = buildCommand({
     }
 
     // 4. Read each file and compute UUID
-    const mappings: ProguardMapping[] = [];
-    for (const path of paths) {
-      const content = await readMappingFile(path);
-      const uuid = flags.uuid ?? computeProguardUuid(content);
-      mappings.push({ path, uuid, content });
-    }
+    const mappings = await mapBounded(
+      paths,
+      async (path): Promise<ProguardMapping> => {
+        const content = await readMappingFile(path);
+        const uuid = flags.uuid ?? computeProguardUuid(content);
+        return { path, uuid, content };
+      },
+      CONCURRENCY_LIMIT,
+    );
 
     // 5. Deduplicate mappings with identical content (same UUID = same content)
     const uniqueMappings = deduplicateMappings(mappings);

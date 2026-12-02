@@ -43,6 +43,8 @@ export const SENTRY_SCOPES = [
   "event:admin",
   "alerts:read",
   "alerts:write",
+  "user_preference:read",
+  "user_preference:write",
 ] as const;
 
 // Explicit alternation (not `<ns>:<action>` product) rejects nonexistent
@@ -124,7 +126,7 @@ function extractScopeCandidate(entry: unknown): string | undefined {
     entry &&
     typeof entry === "object" &&
     "scope" in entry &&
-    typeof (entry as { scope: unknown }).scope === "string"
+    typeof entry.scope === "string"
   ) {
     return (entry as { scope: string }).scope;
   }

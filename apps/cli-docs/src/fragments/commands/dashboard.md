@@ -15,10 +15,18 @@ Use `sentry dashboard revisions` to find a revision number before running
 
 ## Saved transformations
 
-Widget add, edit, and delete commands retain saved transformations on
-untouched widgets. Title, layout, and filter edits preserve transformation order
-and aggregate positions, including separate transformations for duplicate aggregates.
+Widget add, edit, and delete commands retain saved transformations on untouched
+widgets. Title, layout, and filter edits preserve transformation order and
+aggregate positions, including separate transformation lists for duplicate
+aggregates.
 Query flags edit the first query and retain the remaining queries.
+
+`dashboard view` and `dashboard widget edit` list each query's saved
+transformations by aggregate position, in the order Sentry applies them. JSON
+output keeps the saved `transformations` map, keyed by zero-based aggregate
+position. Explicitly saved empty transformation lists appear as `none`.
+Servers that omit transformation settings show an unavailable notice for each
+query. Widgets whose queries report no saved transformations show no extra output.
 
 `dashboard view` executes saved transformations for span, log, and trace-metric chart
 widgets. It prints exact values and provenance in full tables below the dashboard

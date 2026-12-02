@@ -75,7 +75,8 @@ async function buildFilePayload(
     try {
       const firstLine = new TextDecoder().decode(bytes).split("\n")[0] ?? "{}";
       const header = JSON.parse(firstLine) as Record<string, unknown>;
-      eventId = (header.event_id as string) ?? "";
+      const headerEventId = header["event_id"];
+      eventId = typeof headerEventId === "string" ? headerEventId : "";
     } catch (err) {
       log.debug("Could not extract event_id from envelope header", err);
     }
@@ -360,11 +361,13 @@ built entirely from the file contents.
 
     if (eventFiles.length > 0) {
       for (const file of eventFiles) {
+        // oxlint-disable-next-line no-await-in-loop -- sends each file and yields its result before the next one
         const { body, eventId } = await buildFilePayload(
           file,
           flags.raw ?? false,
           dsnComponents,
         );
+        // oxlint-disable-next-line no-await-in-loop -- sends each file and yields its result before the next one
         await sendEnvelopeRequest(dsn, body);
         yield new CommandOutput({ eventId, file });
       }

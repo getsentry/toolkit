@@ -9,13 +9,15 @@
 
 import { readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@stricli/core";
 import { zipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { app } from "../../../src/app.js";
 import type { SentryContext } from "../../../src/context.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as apiClient from "../../../src/lib/api-client.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as chunkUpload from "../../../src/lib/api/chunk-upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -26,7 +28,14 @@ import {
   WATCH_ARM64_DEBUG_ID,
   watchFatMachO,
 } from "../../fixtures/dif/macho.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { setAuthToken } from "../../../src/lib/db/auth.js";
+import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
+import { mintSntrysToken, useTestConfigDir } from "../../helpers.js";
+
+vi.mock("node:os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:os")>();
+  return { ...actual, homedir: vi.fn(actual.tmpdir) };
+});
 
 useTestConfigDir("debug-files-upload-");
 
@@ -40,14 +49,27 @@ const BREAKPAD_FIXTURE = [
 
 const KNOWN_DEBUG_ID = "0f13a5da-412a-fbf7-c866-2048f3294f3d";
 
+/** Numeric org/project IDs, as DSN auto-detection yields on a cold cache. */
+const NUMERIC_ORG_ID = "1234567";
+const NUMERIC_PROJECT_ID = "4500000000000042";
+
+/** Project details the slug lookup returns for the numeric IDs above. */
+const NUMERIC_TARGET_PROJECT = {
+  id: NUMERIC_PROJECT_ID,
+  slug: "my-project",
+  name: "My Project",
+  organization: { id: NUMERIC_ORG_ID, slug: "my-org", name: "My Org" },
+} as Awaited<ReturnType<typeof apiClient.getProject>>;
+
 let tempDir: string;
 let savedEnv: Record<string, string | undefined>;
 
 beforeEach(async () => {
   tempDir = await mkdtemp(join(tmpdir(), "df-upload-test-"));
+  vi.mocked(homedir).mockReturnValue(tempDir);
   savedEnv = {
-    SENTRY_ORG: process.env.SENTRY_ORG,
-    SENTRY_PROJECT: process.env.SENTRY_PROJECT,
+    SENTRY_ORG: process.env["SENTRY_ORG"],
+    SENTRY_PROJECT: process.env["SENTRY_PROJECT"],
   };
   // The real-upload path fetches chunk-upload options before scanning to gate
   // on the server's max file size. Stub it so tests need no network.
@@ -59,7 +81,7 @@ beforeEach(async () => {
     hashAlgorithm: "sha1",
     concurrency: 8,
     compression: ["gzip"],
-  } as Awaited<ReturnType<typeof chunkUpload.getChunkUploadOptions>>);
+  });
 });
 
 afterEach(async () => {
@@ -122,13 +144,15 @@ async function writeIl2cppFixture(): Promise<void> {
 }
 
 /** Run `debug-files upload` and capture stdout + exit code. */
-async function runUpload(
-  args: string[],
-): Promise<{ output: string; error: string; exitCode: number | undefined }> {
+async function runUpload(args: string[]): Promise<{
+  output: string;
+  error: string;
+  exitCode: NodeJS.Process["exitCode"];
+}> {
   let output = "";
   let error = "";
   const mockContext: SentryContext = {
-    process: { ...process, exitCode: undefined } as typeof process,
+    process: { ...process, exitCode: undefined },
     env: process.env,
     cwd: tempDir,
     homeDir: "/tmp",
@@ -139,6 +163,7 @@ async function runUpload(
           typeof data === "string" ? data : new TextDecoder().decode(data);
         return true;
       },
+      isTTY: true,
     },
     stderr: {
       write(data: string | Uint8Array) {
@@ -154,6 +179,27 @@ async function runUpload(
   return { output, error, exitCode: mockContext.process.exitCode };
 }
 
+/** Capture what the logger writes to `process.stderr` until mocks reset. */
+function captureProcessStderr(): () => string {
+  let captured = "";
+  vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+    captured += String(chunk);
+    return true;
+  });
+  return () => captured;
+}
+
+/** A successful upload result for the Breakpad fixture. */
+function uploadedResult(): debugFilesApi.DebugFileUploadResult {
+  return {
+    name: "example.sym",
+    debugId: KNOWN_DEBUG_ID,
+    checksum: "a".repeat(40),
+    state: "ok",
+    detail: null,
+  };
+}
+
 describe("sentry debug-files upload", () => {
   // ── Input validation ─────────────────────────────────────────────
 
@@ -162,12 +208,17 @@ describe("sentry debug-files upload", () => {
     expect(exitCode).not.toBe(0);
   });
 
-  test("--wait and --wait-for together exits non-zero", async () => {
+  test("--wait with a non-integer value exits non-zero", async () => {
+    const path = await writeBreakpad();
+    const { exitCode } = await runUpload([path, "--no-upload", "--wait=abc"]);
+    expect(exitCode).not.toBe(0);
+  });
+
+  test("v3's --wait-for is not accepted", async () => {
     const path = await writeBreakpad();
     const { exitCode } = await runUpload([
       path,
       "--no-upload",
-      "--wait",
       "--wait-for",
       "30",
     ]);
@@ -228,8 +279,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("--no-upload needs no credentials", async () => {
-    delete process.env.SENTRY_ORG;
-    delete process.env.SENTRY_PROJECT;
+    delete process.env["SENTRY_ORG"];
+    delete process.env["SENTRY_PROJECT"];
     await writeBreakpad();
     const { exitCode } = await runUpload([tempDir, "--no-upload"]);
     expect(exitCode).toBe(0);
@@ -330,8 +381,8 @@ describe("sentry debug-files upload", () => {
   // ── Upload orchestration ─────────────────────────────────────────
 
   test("uploads scanned files via uploadDebugFiles", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
 
     const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
@@ -358,9 +409,166 @@ describe("sentry debug-files upload", () => {
     expect(exitCode).toBe(0);
   });
 
+  test("numeric org/project IDs are shown as slugs in the summary", async () => {
+    process.env["SENTRY_ORG"] = NUMERIC_ORG_ID;
+    process.env["SENTRY_PROJECT"] = NUMERIC_PROJECT_ID;
+    await writeBreakpad();
+
+    const getProject = vi
+      .spyOn(apiClient, "getProject")
+      .mockResolvedValue(NUMERIC_TARGET_PROJECT);
+    const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
+      {
+        name: "example.sym",
+        debugId: KNOWN_DEBUG_ID,
+        checksum: "a".repeat(40),
+        state: "ok",
+        detail: null,
+      },
+    ]);
+
+    const { output, exitCode } = await runUpload([tempDir]);
+    expect(getProject).toHaveBeenCalledWith(NUMERIC_ORG_ID, NUMERIC_PROJECT_ID);
+    expect(spy.mock.calls[0]?.[0]?.org).toBe("my-org");
+    expect(spy.mock.calls[0]?.[0]?.project).toBe("my-project");
+    expect(output).toContain("my-org");
+    expect(output).toContain("my-project");
+    expect(output).not.toContain(NUMERIC_PROJECT_ID);
+    expect(output).toContain("Uploaded 1 debug file(s) to my-org/my-project");
+    expect(exitCode).toBe(0);
+  });
+
+  test("--json reports slugs for numeric org/project IDs", async () => {
+    process.env["SENTRY_ORG"] = NUMERIC_ORG_ID;
+    process.env["SENTRY_PROJECT"] = NUMERIC_PROJECT_ID;
+    await writeBreakpad();
+
+    vi.spyOn(apiClient, "getProject").mockResolvedValue(NUMERIC_TARGET_PROJECT);
+    vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
+      {
+        name: "example.sym",
+        debugId: KNOWN_DEBUG_ID,
+        checksum: "a".repeat(40),
+        state: "ok",
+        detail: null,
+      },
+    ]);
+
+    const { output, exitCode } = await runUpload([tempDir, "--json"]);
+    const parsed = JSON.parse(output);
+    expect(parsed.org).toBe("my-org");
+    expect(parsed.project).toBe("my-project");
+    expect(exitCode).toBe(0);
+  });
+
+  test("keeps numeric IDs and still uploads when slug lookup fails", async () => {
+    process.env["SENTRY_ORG"] = NUMERIC_ORG_ID;
+    process.env["SENTRY_PROJECT"] = NUMERIC_PROJECT_ID;
+    await writeBreakpad();
+
+    // CI org auth tokens (org:ci) cannot read project details.
+    vi.spyOn(apiClient, "getProject").mockRejectedValue(
+      new Error("Failed to get project: 403 Forbidden"),
+    );
+    const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
+      {
+        name: "example.sym",
+        debugId: KNOWN_DEBUG_ID,
+        checksum: "a".repeat(40),
+        state: "ok",
+        detail: null,
+      },
+    ]);
+
+    const { output, exitCode } = await runUpload([tempDir]);
+    expect(spy.mock.calls[0]?.[0]?.org).toBe(NUMERIC_ORG_ID);
+    expect(spy.mock.calls[0]?.[0]?.project).toBe(NUMERIC_PROJECT_ID);
+    expect(output).toContain(
+      `Uploaded 1 debug file(s) to ${NUMERIC_ORG_ID}/${NUMERIC_PROJECT_ID}`,
+    );
+    expect(exitCode).toBe(0);
+  });
+
+  test("falls back to the org auth token's org slug when slug lookup fails", async () => {
+    process.env["SENTRY_ORG"] = NUMERIC_ORG_ID;
+    process.env["SENTRY_PROJECT"] = NUMERIC_PROJECT_ID;
+    setAuthToken(
+      mintSntrysToken({
+        iat: 1_700_000_000,
+        url: DEFAULT_SENTRY_URL,
+        org: "my-org",
+      }),
+    );
+    await writeBreakpad();
+
+    // org:ci tokens cannot read project details.
+    vi.spyOn(apiClient, "getProject").mockRejectedValue(
+      new Error("Failed to get project: 403 Forbidden"),
+    );
+    const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
+      {
+        name: "example.sym",
+        debugId: KNOWN_DEBUG_ID,
+        checksum: "a".repeat(40),
+        state: "ok",
+        detail: null,
+      },
+    ]);
+
+    const { output, exitCode } = await runUpload([tempDir]);
+    expect(spy.mock.calls[0]?.[0]?.org).toBe("my-org");
+    expect(spy.mock.calls[0]?.[0]?.project).toBe(NUMERIC_PROJECT_ID);
+    expect(output).toContain(
+      `Uploaded 1 debug file(s) to my-org/${NUMERIC_PROJECT_ID}`,
+    );
+    expect(exitCode).toBe(0);
+  });
+
+  test("logs progress to stderr and keeps it out of stdout", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    await writeBreakpad();
+    const stderr = captureProcessStderr();
+    const spy = vi
+      .spyOn(debugFilesApi, "uploadDebugFiles")
+      .mockImplementation(async ({ onProgress }) => {
+        onProgress?.({ phase: "uploading", files: 1, totalBytes: 2048 });
+        onProgress?.({ phase: "uploaded", files: 1 });
+        return [uploadedResult()];
+      });
+
+    const { output, exitCode } = await runUpload([tempDir]);
+
+    expect(spy.mock.calls[0]?.[0].onProgress).toBeTypeOf("function");
+    expect(stderr()).toContain("Found 1 debug information file");
+    expect(stderr()).toContain(
+      "Uploading 1 debug information file (2.0 KB)...",
+    );
+    expect(stderr()).toContain("Uploaded 1 debug information file");
+    expect(output).not.toContain("Found 1 debug information file");
+    expect(output).not.toContain("Uploading");
+    expect(exitCode).toBe(0);
+  });
+
+  test("--json logs no progress and keeps stdout parseable", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    await writeBreakpad();
+    const stderr = captureProcessStderr();
+    const spy = vi
+      .spyOn(debugFilesApi, "uploadDebugFiles")
+      .mockResolvedValue([uploadedResult()]);
+
+    const { output } = await runUpload([tempDir, "--json"]);
+
+    expect(spy.mock.calls[0]?.[0].onProgress).toBeUndefined();
+    expect(stderr()).not.toContain("debug information file");
+    expect(JSON.parse(output).filesUploaded).toBe(1);
+  });
+
   test("server maxFileSize gating all files exits non-zero with a clear error", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
     // Advertise a 10-byte cap; the fixture is well over that, so it is skipped
     // during the scan and never reaches uploadDebugFiles. Because a real DIF
@@ -375,7 +583,7 @@ describe("sentry debug-files upload", () => {
       hashAlgorithm: "sha1",
       concurrency: 8,
       compression: ["gzip"],
-    } as Awaited<ReturnType<typeof chunkUpload.getChunkUploadOptions>>);
+    });
     const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles");
 
     const { exitCode } = await runUpload([tempDir]);
@@ -384,8 +592,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("a partial size-drop still uploads the rest but exits non-zero", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     // One in-cap file and one valid-header file well over the cap.
     await writeBreakpad("small.sym");
     const bigBody = `${[
@@ -408,7 +616,7 @@ describe("sentry debug-files upload", () => {
       hashAlgorithm: "sha1",
       concurrency: 8,
       compression: ["gzip"],
-    } as Awaited<ReturnType<typeof chunkUpload.getChunkUploadOptions>>);
+    });
 
     const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
       {
@@ -430,8 +638,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("wait mode surfaces processing errors with a non-zero exit", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
 
     vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
@@ -448,9 +656,30 @@ describe("sentry debug-files upload", () => {
     expect(exitCode).toBe(1);
   });
 
+  test.each([
+    { args: [], wait: false, maxWaitMs: 300_000 },
+    { args: ["--wait"], wait: true, maxWaitMs: 300_000 },
+    { args: ["--wait=600"], wait: true, maxWaitMs: 600_000 },
+    { args: ["--wait=0"], wait: true, maxWaitMs: Number.POSITIVE_INFINITY },
+  ])(
+    "$args waits: $wait, limit $maxWaitMs ms",
+    async ({ args, wait, maxWaitMs }) => {
+      process.env["SENTRY_ORG"] = "test-org";
+      process.env["SENTRY_PROJECT"] = "test-project";
+      await writeBreakpad();
+      const spy = vi
+        .spyOn(debugFilesApi, "uploadDebugFiles")
+        .mockResolvedValue([uploadedResult()]);
+
+      const { exitCode } = await runUpload([...args, tempDir]);
+      expect(exitCode).toBe(0);
+      expect(spy.mock.calls[0]?.[0]).toMatchObject({ wait, maxWaitMs });
+    },
+  );
+
   test("a not_found result exits non-zero (chunk delivery incomplete)", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
 
     vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
@@ -468,8 +697,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("filesUploaded excludes failed/dropped results", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
 
     vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
@@ -497,8 +726,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("--require-all note is preserved alongside an upload failure", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
 
     vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
@@ -527,8 +756,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("--require-all on a real upload fails when an --id is missing", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
 
     const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
@@ -555,8 +784,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("--require-all is honored when the queue is empty (real upload)", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
     const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles");
 
@@ -575,8 +804,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("--id without --require-all does not fail on a real upload", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeBreakpad();
 
     vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
@@ -598,8 +827,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("reports nothing to upload when no debug files are found", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeFile(join(tempDir, "notes.txt"), "not a debug file");
 
     const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles");
@@ -698,8 +927,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("passes the extracted PPDB through to uploadDebugFiles", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeDifFixture("embedded-ppdb.dll", "App.dll");
     const spy = vi
       .spyOn(debugFilesApi, "uploadDebugFiles")
@@ -717,8 +946,8 @@ describe("sentry debug-files upload", () => {
   // ── Fat Mach-O ───────────────────────────────────────────────────
 
   test("uploads each slice of a fat Mach-O dSYM as its own DIF", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeFile(join(tempDir, "FooWatch"), watchFatMachO());
     const spy = vi
       .spyOn(debugFilesApi, "uploadDebugFiles")
@@ -739,8 +968,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("--id uploads only the matching slice of a fat Mach-O", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeFile(join(tempDir, "FooWatch"), watchFatMachO());
     const spy = vi
       .spyOn(debugFilesApi, "uploadDebugFiles")
@@ -777,8 +1006,8 @@ describe("sentry debug-files upload", () => {
   });
 
   test("--il2cpp-mapping threads the mapping DIF through to uploadDebugFiles", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     await writeIl2cppFixture();
     const spy = vi
       .spyOn(debugFilesApi, "uploadDebugFiles")

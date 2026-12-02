@@ -2,18 +2,22 @@
  * Release Create Command Tests
  */
 
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type MockInstance,
+} from "vitest";
 import { createCommand } from "../../../src/commands/release/create.js";
 
 vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../src/lib/api-client.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -22,18 +26,16 @@ import * as apiClient from "../../../src/lib/api-client.js";
 vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
   const actual =
     await importOriginal<typeof import("../../../src/lib/resolve-target.js")>();
-  return Object.fromEntries(
-    Object.entries(actual).map(([k, v]) => [
-      k,
-      typeof v === "function" ? vi.fn(v) : v,
-    ]),
-  );
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
 });
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import type { SentryRelease } from "../../../src/types/index.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { ContextError } from "../../../src/lib/errors.js";
+import { useTestConfigDir, loadCommand, at } from "../../helpers.js";
+import type { Writer } from "../../../src/types/index.js";
 
 useTestConfigDir("release-create-");
 
@@ -64,8 +66,8 @@ const sampleRelease: SentryRelease = {
 };
 
 function createMockContext(cwd = "/tmp") {
-  const stdoutWrite = vi.fn(() => true);
-  const stderrWrite = vi.fn(() => true);
+  const stdoutWrite = vi.fn<Writer["write"]>(() => true);
+  const stderrWrite = vi.fn<Writer["write"]>(() => true);
   return {
     context: {
       stdout: { write: stdoutWrite },
@@ -78,33 +80,99 @@ function createMockContext(cwd = "/tmp") {
 }
 
 describe("release create", () => {
-  let createReleaseSpy: ReturnType<typeof spyOn>;
-  let resolveOrgSpy: ReturnType<typeof spyOn>;
+  let createReleaseSpy: MockInstance<(typeof apiClient)["createRelease"]>;
+  let resolveOrgSpy: MockInstance<(typeof resolveTarget)["resolveOrg"]>;
+  let resolveOrgAndProjectSpy: MockInstance<
+    (typeof resolveTarget)["resolveOrgAndProject"]
+  >;
 
   beforeEach(() => {
     createReleaseSpy = vi.spyOn(apiClient, "createRelease");
     resolveOrgSpy = vi.spyOn(resolveTarget, "resolveOrg");
+    resolveOrgAndProjectSpy = vi.spyOn(resolveTarget, "resolveOrgAndProject");
+    // Project detection runs for real and stops at SENTRY_PROJECT.
+    vi.stubEnv("SENTRY_PROJECT", "my-org/my-project");
   });
 
   afterEach(() => {
     createReleaseSpy.mockRestore();
     resolveOrgSpy.mockRestore();
+    resolveOrgAndProjectSpy.mockRestore();
+    vi.unstubAllEnvs();
   });
 
-  test("creates a release with version", async () => {
+  test("creates a release in the detected project without --project", async () => {
     resolveOrgSpy.mockResolvedValue({ org: "my-org" });
     createReleaseSpy.mockResolvedValue(sampleRelease);
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await createCommand.loader();
+    const func = await loadCommand(createCommand);
     await func.call(context, { finalize: false, json: true }, "my-org/1.0.0");
 
     expect(createReleaseSpy).toHaveBeenCalledWith("my-org", {
       version: "1.0.0",
+      projects: ["my-project"],
     });
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
     const parsed = JSON.parse(output);
     expect(parsed.version).toBe("1.0.0");
+  });
+
+  test("--project wins over the detected project", async () => {
+    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+    createReleaseSpy.mockResolvedValue(sampleRelease);
+
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    await func.call(
+      context,
+      { finalize: false, project: "proj-a,proj-b", json: true },
+      "1.0.0",
+    );
+
+    expect(createReleaseSpy).toHaveBeenCalledWith("my-org", {
+      version: "1.0.0",
+      projects: ["proj-a", "proj-b"],
+    });
+    expect(resolveOrgAndProjectSpy).not.toHaveBeenCalled();
+  });
+
+  test("fails before the request when the detected project is in another org", async () => {
+    vi.stubEnv("SENTRY_PROJECT", "other-org/web");
+    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    const error = await func
+      .call(context, { finalize: false, json: true }, "my-org/1.0.0")
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ContextError);
+    const { message } = error as ContextError;
+    expect(message).toContain("sentry release create my-org/1.0.0 --project");
+    expect(message).toContain("SENTRY_PROJECT=my-org/<project>");
+    expect(message).toContain(
+      "The detected project 'other-org/web' (from SENTRY_PROJECT env var) is not in organization 'my-org'.",
+    );
+    expect(createReleaseSpy).not.toHaveBeenCalled();
+  });
+
+  test("fails before the request when no project is detected", async () => {
+    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+    resolveOrgAndProjectSpy.mockResolvedValue(null);
+
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    const error = await func
+      .call(context, { finalize: false, json: true }, "1.0.0")
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ContextError);
+    const { message } = error as ContextError;
+    expect(message).toContain("Project is required.");
+    expect(message).toContain("--project <project>");
+    expect(message).toContain("SENTRY_PROJECT");
+    expect(createReleaseSpy).not.toHaveBeenCalled();
   });
 
   test("passes --project flag", async () => {
@@ -112,7 +180,7 @@ describe("release create", () => {
     createReleaseSpy.mockResolvedValue(sampleRelease);
 
     const { context } = createMockContext();
-    const func = await createCommand.loader();
+    const func = await loadCommand(createCommand);
     await func.call(
       context,
       { finalize: false, project: "my-project", json: true },
@@ -133,10 +201,10 @@ describe("release create", () => {
     });
 
     const { context } = createMockContext();
-    const func = await createCommand.loader();
+    const func = await loadCommand(createCommand);
     await func.call(context, { finalize: true, json: true }, "1.0.0");
 
-    const call = createReleaseSpy.mock.calls[0];
+    const call = at(createReleaseSpy.mock.calls, 0);
     const body = call[1];
     expect(body.dateReleased).toBeDefined();
     expect(typeof body.dateReleased).toBe("string");
@@ -147,7 +215,7 @@ describe("release create", () => {
     createReleaseSpy.mockResolvedValue(sampleRelease);
 
     const { context } = createMockContext();
-    const func = await createCommand.loader();
+    const func = await loadCommand(createCommand);
     await func.call(
       context,
       { finalize: false, ref: "main", json: true },
@@ -156,6 +224,7 @@ describe("release create", () => {
 
     expect(createReleaseSpy).toHaveBeenCalledWith("my-org", {
       version: "1.0.0",
+      projects: ["my-project"],
       ref: "main",
     });
   });
@@ -164,7 +233,7 @@ describe("release create", () => {
     resolveOrgSpy.mockResolvedValue({ org: "my-org" });
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await createCommand.loader();
+    const func = await loadCommand(createCommand);
     await func.call(
       context,
       {
@@ -190,11 +259,27 @@ describe("release create", () => {
     expect(parsed).not.toHaveProperty("finalize");
   });
 
+  test("--dry-run previews the detected project", async () => {
+    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(createCommand);
+    await func.call(
+      context,
+      { finalize: false, "dry-run": true, json: false },
+      "1.0.0",
+    );
+
+    expect(createReleaseSpy).not.toHaveBeenCalled();
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain("in projects: my-project");
+  });
+
   test("--dry-run --fields filters the preview like a created release", async () => {
     resolveOrgSpy.mockResolvedValue({ org: "my-org" });
 
     const { context, stdoutWrite } = createMockContext();
-    const func = await createCommand.loader();
+    const func = await loadCommand(createCommand);
     await func.call(
       context,
       {
@@ -216,7 +301,7 @@ describe("release create", () => {
 
   test("throws when no version provided", async () => {
     const { context } = createMockContext();
-    const func = await createCommand.loader();
+    const func = await loadCommand(createCommand);
 
     await expect(
       func.call(context, { finalize: false, json: false }),

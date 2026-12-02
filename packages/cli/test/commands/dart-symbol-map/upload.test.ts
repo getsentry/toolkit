@@ -29,16 +29,18 @@ afterEach(async () => {
 /**
  * Run the dart-symbol-map upload command and capture stdout/stderr.
  */
-async function runUpload(
-  args: string[],
-): Promise<{ output: string; exitCode: number | undefined; error?: string }> {
+async function runUpload(args: string[]): Promise<{
+  output: string;
+  exitCode: NodeJS.Process["exitCode"];
+  error?: string;
+}> {
   let output = "";
   let error = "";
   const mockContext: SentryContext = {
     process: {
       ...process,
       exitCode: undefined,
-    } as typeof process,
+    },
     env: process.env,
     cwd: process.cwd(),
     homeDir: "/tmp",

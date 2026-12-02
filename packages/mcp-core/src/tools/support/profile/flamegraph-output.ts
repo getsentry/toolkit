@@ -135,6 +135,7 @@ export const getProfileOutputSchema = z.object({
   comparison: comparisonSchema
     .nullable()
     .describe("Baseline comparison. Null unless both periods have data."),
+  guidance: z.string().optional(),
 });
 
 type FlamegraphAnalysis = z.infer<typeof analysisSchema>;
@@ -169,7 +170,7 @@ export function buildFlamegraphAnalysis(
   flamegraph: Flamegraph,
   options: { focusOnUserCode: boolean; maxHotPaths: number },
 ): FlamegraphAnalysis {
-  const mainProfile = flamegraph.profiles[0];
+  const mainProfile = flamegraph.profiles.at(0);
   const sampleCount = sumOf(mainProfile?.sample_counts);
 
   // Split the main profile's sampled time by the leaf frame of each sample
@@ -177,15 +178,15 @@ export function buildFlamegraphAnalysis(
   // both overlap across nested frames, so they cannot be summed.
   const totalNs = sumOf(mainProfile?.sample_durations_ns);
   let userCodeNs = 0;
-  mainProfile?.samples.forEach((stack, index) => {
+  for (const [index, stack] of (mainProfile?.samples ?? []).entries()) {
     const leafIndex = stack.at(-1);
     if (
       leafIndex !== undefined &&
       flamegraph.shared.frames[leafIndex]?.is_application
     ) {
-      userCodeNs += mainProfile.sample_durations_ns[index] ?? 0;
+      userCodeNs += mainProfile?.sample_durations_ns[index] ?? 0;
     }
-  });
+  }
 
   const outputFrames: FlamegraphAnalysis["frames"] = [];
   const outputIndexBySource = new Map<number, number>();
@@ -224,7 +225,7 @@ export function buildFlamegraphAnalysis(
   const hotPaths = analyzeHotPathsFromFlamegraph(flamegraph, options).flatMap(
     (path) => {
       // callStack is leaf-to-root; output stacks read root-to-leaf.
-      const leaf = path.callStack[0];
+      const leaf = path.callStack.at(0);
       if (!leaf) {
         return [];
       }

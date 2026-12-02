@@ -23,6 +23,7 @@ import { sentry } from "../../lib/app-identity.js";
 import {
   compareVersions,
   determineInstallDir,
+  getPackageManagerUninstallCommand,
   isDowngrade,
   isNightlyVersion,
   LEGACY_INSTALL_SUBDIR,
@@ -79,6 +80,10 @@ import {
   versionExists,
 } from "../../lib/upgrade.js";
 import { whichSync } from "../../lib/which.js";
+import {
+  resolveSpawnTarget,
+  type SpawnTarget,
+} from "../../lib/windows-spawn.js";
 
 const log = logger.withTag("cli.upgrade");
 
@@ -115,11 +120,11 @@ type DatabasePlan = {
   /** Hand the database to a CLI that can't adapt a newer one (#1611). */
   handOff: boolean;
   /** Undo: put back the target version's own database. */
-  restore?: DatabaseBackup;
+  restore?: DatabaseBackup | undefined;
   /** Set once `restore` succeeded; the hand-off is then unnecessary. */
   restored?: boolean;
   /** This version's database, saved before the new binary's setup. */
-  backup?: DatabaseBackup;
+  backup?: DatabaseBackup | undefined;
   /** Notes about the database for the command result. */
   warnings: string[];
 };
@@ -344,9 +349,9 @@ async function resolveTargetWithFallback(opts: {
       kind: "target";
       target: string;
       offline: OfflineMode;
-      source?: UpgradeSource;
+      source?: UpgradeSource | undefined;
     }
-  | { kind: "done"; result: UpgradeResult; source?: UpgradeSource }
+  | { kind: "done"; result: UpgradeResult; source?: UpgradeSource | undefined }
 > {
   const { resolveOpts, versionArg, offline, method, persistChannelFn } = opts;
 
@@ -463,8 +468,12 @@ type ResolveTargetOptions = {
  *   (check-only mode, or already up to date)
  */
 type ResolveResult =
-  | { kind: "target"; target: string; source?: UpgradeSource }
-  | { kind: "done"; result: UpgradeResult; source?: UpgradeSource };
+  | { kind: "target"; target: string; source?: UpgradeSource | undefined }
+  | {
+      kind: "done";
+      result: UpgradeResult;
+      source?: UpgradeSource | undefined;
+    };
 
 async function resolvePinnedVersion(
   lookupMethod: InstallationMethod,
@@ -651,15 +660,17 @@ export function isEnoentSpawnError(error: unknown): boolean {
  */
 async function spawnWithRetry(
   binaryPath: string,
-  args: string[],
+  target: SpawnTarget,
   env: NodeJS.ProcessEnv | undefined,
 ): Promise<number> {
   for (let attempt = 1; attempt <= SPAWN_MAX_ATTEMPTS; attempt++) {
     try {
-      const proc = spawn(binaryPath, args, {
+      const proc = spawn(target.command, target.args, {
         stdio: "inherit",
         env,
+        windowsVerbatimArguments: target.windowsVerbatimArguments,
       });
+      // oxlint-disable-next-line no-await-in-loop -- retries the spawn one attempt at a time, with a backoff between attempts
       return await new Promise<number>((resolve, reject) => {
         proc.on("close", (code, signal) => {
           // SIGKILL on macOS typically means AMFI killed the binary due to
@@ -703,6 +714,7 @@ async function spawnWithRetry(
       log.warn(
         `Binary is locked (antivirus scan?), retrying in ${delay}ms... (attempt ${attempt}/${SPAWN_MAX_ATTEMPTS})`,
       );
+      // oxlint-disable-next-line no-await-in-loop -- retries the spawn one attempt at a time, with a backoff between attempts
       await setTimeout(delay);
     }
   }
@@ -777,10 +789,20 @@ async function runSetupOnNewBinary(opts: SetupOptions): Promise<void> {
     ? { ...process.env, SENTRY_INSTALL_DIR: installDir }
     : undefined;
 
+  // A package manager's CLI on PATH is a `.cmd` shim on Windows, which
+  // `spawn()` cannot run directly. The curl download is a real executable
+  // (`sentry.exe.download`), so it is spawned as is.
+  const target = install
+    ? { command: binaryPath, args }
+    : resolveSpawnTarget(binaryPath, args, {
+        cwd: process.cwd(),
+        env: env ?? process.env,
+      });
+
   await prepareDatabaseForNewBinary(database, install);
   let exitCode: number | undefined;
   try {
-    exitCode = await spawnWithRetry(binaryPath, args, env);
+    exitCode = await spawnWithRetry(binaryPath, target, env);
   } finally {
     // With --install the new binary installs itself during setup, so a
     // failed setup leaves this version installed. Package managers install
@@ -851,12 +873,12 @@ async function executeStandardUpgrade(opts: {
   versionArg: string | undefined;
   target: string;
   execPath: string;
-  entryPath?: string;
-  pathEnv?: string;
+  entryPath?: string | undefined;
+  pathEnv?: string | undefined;
   offline?: OfflineMode;
-  json?: boolean;
+  json?: boolean | undefined;
   noAgentSkills: boolean;
-  source?: UpgradeSource;
+  source?: UpgradeSource | undefined;
   database: DatabasePlan;
 }): Promise<void> {
   const {
@@ -964,8 +986,8 @@ async function migrateToStandaloneForNightly(opts: {
   target: string;
   versionArg: string | undefined;
   noAgentSkills: boolean;
-  json?: boolean;
-  source?: UpgradeSource;
+  json?: boolean | undefined;
+  source?: UpgradeSource | undefined;
   channel: ReleaseChannel;
   database: DatabasePlan;
 }): Promise<string[]> {
@@ -1031,18 +1053,11 @@ async function migrateToStandaloneForNightly(opts: {
   // Build warnings about the potentially shadowing old installation.
   // Note: install info is already recorded by the child `setup --install`
   // process, so no redundant setInstallInfo call is needed here.
-  const uninstallHints: Record<string, string> = {
-    npm: "npm uninstall -g sentry",
-    pnpm: "pnpm remove -g sentry",
-    bun: "bun remove -g sentry",
-    yarn: "yarn global remove sentry",
-    brew: "brew uninstall getsentry/tools/sentry",
-  };
   const warnings: string[] = [];
   warnings.push(
     `Your ${method}-installed sentry may still appear earlier in PATH.`,
   );
-  const hint = uninstallHints[method];
+  const hint = getPackageManagerUninstallCommand(method);
   if (hint) {
     warnings.push(`Consider removing it: ${hint}`);
   }
@@ -1100,7 +1115,7 @@ function startChangelogFetch(options: {
   currentVersion: string;
   targetVersion: string;
   offline: OfflineMode;
-  source?: UpgradeSource;
+  source?: UpgradeSource | undefined;
 }): Promise<ChangelogSummary | undefined> {
   const { channel, currentVersion, targetVersion, offline, source } = options;
   if (offline || currentVersion === targetVersion) {
@@ -1113,7 +1128,7 @@ function startChangelogFetch(options: {
     source,
   })
     .then((result) => result ?? undefined)
-    .catch(() => undefined as undefined);
+    .catch(() => undefined);
 }
 
 /**
@@ -1132,7 +1147,10 @@ async function buildCheckResultWithChangelog(opts: {
   if (opts.offline) {
     result.offline = true;
   }
-  result.changelog = await opts.changelogPromise;
+  const changelog = await opts.changelogPromise;
+  if (changelog) {
+    result.changelog = changelog;
+  }
   return result;
 }
 
@@ -1284,13 +1302,16 @@ export const upgradeCommand = buildCommand({
         result.action === "checked" &&
         result.currentVersion !== result.targetVersion
       ) {
-        result.changelog = await startChangelogFetch({
+        const changelog = await startChangelogFetch({
           channel: getArtifactChannel(result.targetVersion),
           currentVersion: CLI_VERSION,
           targetVersion: result.targetVersion,
           offline: false,
           source: resolved.source,
         });
+        if (changelog) {
+          result.changelog = changelog;
+        }
       }
       return yield new CommandOutput(result);
     }
@@ -1331,7 +1352,7 @@ export const upgradeCommand = buildCommand({
         channel,
         method,
         forced: false,
-        offline: offline ? true : undefined,
+        ...(offline && { offline: true }),
       } satisfies UpgradeResult);
     }
     const downgrade = isDowngrade(CLI_VERSION, target);
@@ -1360,14 +1381,16 @@ export const upgradeCommand = buildCommand({
         database,
       });
     } else {
+      // Library mode's process stand-in has no argv.
+      const argv = this.process.argv as readonly string[] | undefined;
       await executeStandardUpgrade({
         method,
         channel,
         versionArg,
         target,
         execPath: this.process.execPath,
-        entryPath: this.process.argv?.[1],
-        pathEnv: this.process.env.PATH,
+        entryPath: argv?.[1],
+        pathEnv: this.process.env["PATH"],
         offline,
         json: flags.json,
         noAgentSkills: flags["no-agent-skills"],
@@ -1385,10 +1408,10 @@ export const upgradeCommand = buildCommand({
       channel,
       method,
       forced: flags.force,
-      offline: offline ? true : undefined,
-      warnings: allWarnings.length > 0 ? allWarnings : undefined,
-      restoredDatabase: database.restored ? target : undefined,
-      changelog,
+      ...(offline && { offline: true }),
+      ...(allWarnings.length > 0 && { warnings: allWarnings }),
+      ...(database.restored && { restoredDatabase: target }),
+      ...(changelog && { changelog }),
     } satisfies UpgradeResult);
     return;
   },

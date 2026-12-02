@@ -110,10 +110,11 @@ const MIN_NODE_MAJOR = 22;
 export function canLoadChunks(
   versions: NodeJS.ProcessVersions = process.versions,
 ): boolean {
+  const vmConstants = constants as Partial<typeof constants> | undefined;
   return (
-    versions.bun === undefined &&
+    versions["bun"] === undefined &&
     Number.parseInt(versions.node, 10) >= MIN_NODE_MAJOR &&
-    constants?.USE_MAIN_CONTEXT_DEFAULT_LOADER !== undefined
+    vmConstants?.USE_MAIN_CONTEXT_DEFAULT_LOADER !== undefined
   );
 }
 
@@ -124,7 +125,7 @@ function suppressLoaderWarning(): void {
     return;
   }
   loaderWarningSuppressed = true;
-  const originalEmit = process.emit.bind(process) as typeof process.emit;
+  const originalEmit = process.emit.bind(process);
   process.emit = ((event: string, ...args: unknown[]) => {
     const [warning] = args;
     if (
@@ -146,7 +147,7 @@ function suppressLoaderWarning(): void {
  * command.
  */
 export function reportCodeCacheError(message: string, error: unknown): void {
-  const level = process.env.SENTRY_LOG_LEVEL;
+  const level = process.env["SENTRY_LOG_LEVEL"];
   if (level === "debug" || level === "trace") {
     process.stderr.write(`[code-cache] ${message}: ${String(error)}\n`);
   }

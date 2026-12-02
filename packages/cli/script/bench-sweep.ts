@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Concurrency sweep for `src/lib/scan/` hot paths.
  *
@@ -75,7 +74,7 @@ function parseArgs(argv: readonly string[]): SweepArgs {
   const kneeThresholdPct = 0.03; // 3%
 
   for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i] as string;
+    const arg = argv[i];
     const next = argv[i + 1];
     switch (arg) {
       case "--size": {
@@ -134,7 +133,6 @@ function parseArgs(argv: readonly string[]): SweepArgs {
       case "--help": {
         printHelp();
         process.exit(0);
-        break;
       }
       default:
         throw new Error(`Unknown flag: ${arg}`);
@@ -234,7 +232,8 @@ async function runSweep(args: SweepArgs): Promise<SweepResult[]> {
   const results: SweepResult[] = [];
 
   // Silence CLI telemetry — we don't want Sentry events from bench runs.
-  process.env.SENTRY_CLI_NO_TELEMETRY = "1";
+  // Silence CLI telemetry — we don't want Sentry events from bench runs.
+  process.env["SENTRY_CLI_NO_TELEMETRY"] = "1";
 
   for (const fx of fixtures) {
     if (!existsSync(fx.rootDir)) {
@@ -246,6 +245,7 @@ async function runSweep(args: SweepArgs): Promise<SweepResult[]> {
     if (!args.json) {
       logger.log(`\n${fx.label}  (${fx.rootDir})`);
     }
+    // oxlint-disable-next-line no-await-in-loop -- benchmarks run one fixture at a time so runs do not skew each other's timings
     await withBenchDb(async () => {
       await sweepFixture(fx, ops, args, results);
     });
@@ -263,10 +263,12 @@ async function sweepFixture(
 ): Promise<void> {
   for (const op of ops) {
     for (const concurrency of args.values) {
+      const setup = op.setup;
+      // oxlint-disable-next-line no-await-in-loop -- benchmarks run one sample at a time so runs do not skew each other's timings
       const samples = await measure(() => op.run(fx.rootDir, concurrency), {
         runs: args.runs,
         warmup: args.warmup,
-        beforeEach: op.setup ? () => op.setup?.(fx.rootDir) : undefined,
+        ...(setup && { beforeEach: () => setup(fx.rootDir) }),
       });
       const stats = summarize(samples);
       results.push({

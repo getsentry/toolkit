@@ -54,7 +54,9 @@ export function formatDashboardTransformations(
               tableCell(
                 field === "timestamp"
                   ? new Date(bucket.timestamp).toISOString()
-                  : (JSON.stringify(bucket[field]) ?? ""),
+                  : bucket[field] === undefined
+                    ? ""
+                    : JSON.stringify(bucket[field]),
               ),
             shrinkable: false,
           })),

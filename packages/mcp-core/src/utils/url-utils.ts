@@ -18,35 +18,35 @@ export type ExploreMode = "aggregate" | "samples";
 export interface TraceMetricIdentifier {
   name: string;
   type: string;
-  unit?: string;
+  unit?: string | undefined;
 }
 
 export interface TraceMetricsExplorerUrlOptions {
   query: string;
-  projectId?: string;
-  statsPeriod?: string;
-  start?: string;
-  end?: string;
-  sort?: string;
-  aggregateFunctions?: string[];
-  groupByFields?: string[];
+  projectId?: string | undefined;
+  statsPeriod?: string | undefined;
+  start?: string | undefined;
+  end?: string | undefined;
+  sort?: string | undefined;
+  aggregateFunctions?: string[] | undefined;
+  groupByFields?: string[] | undefined;
   traceMetrics?: TraceMetricIdentifier[];
 }
 
 export interface ProfilesExplorerUrlOptions {
   query: string;
-  projectId?: string;
-  statsPeriod?: string;
-  start?: string;
-  end?: string;
-  sort?: string;
-  fields?: string[];
-  aggregateFunctions?: string[];
-  groupByFields?: string[];
+  projectId?: string | undefined;
+  statsPeriod?: string | undefined;
+  start?: string | undefined;
+  end?: string | undefined;
+  sort?: string | undefined;
+  fields?: string[] | undefined;
+  aggregateFunctions?: string[] | undefined;
+  groupByFields?: string[] | undefined;
 }
 
 export interface DashboardUrlOptions {
-  projectId?: string | number | null;
+  projectId?: string | number | null | undefined;
   statsPeriod?: string | null;
 }
 
@@ -99,20 +99,17 @@ function extractTraceMetricFromAggregate(
     return null;
   }
 
-  const args = match[1]
+  const args = (match[1] ?? "")
     .split(",")
     .map((arg) => arg.trim())
     .filter((arg) => arg.length > 0);
 
-  if (args.length < 4) {
+  const [, name, type, unit] = args;
+  if (name === undefined || type === undefined || unit === undefined) {
     return null;
   }
 
-  return normalizeTraceMetric({
-    name: args[1]!,
-    type: args[2]!,
-    unit: args[3],
-  });
+  return normalizeTraceMetric({ name, type, unit });
 }
 
 function extractTraceMetricFromQuery(
@@ -350,6 +347,23 @@ export function getIssueUrl(
 }
 
 /**
+ * Generates a link to the billing page with the Seer auto-reload modal open.
+ * @param host The Sentry host (may include regional subdomain for API access)
+ * @param organizationSlug Organization identifier
+ * @returns The complete billing URL
+ */
+export function getSeerAutoReloadUrl(
+  host: string,
+  organizationSlug: string,
+  protocol: SentryProtocol = "https",
+): string {
+  const base = isPublicSentryHost(host)
+    ? `${protocol}://${organizationSlug}.sentry.io/settings/billing/overview/`
+    : `${protocol}://${host}/settings/${organizationSlug}/billing/overview/`;
+  return `${base}#open-seer-auto-reload-modal`;
+}
+
+/**
  * Generates a Sentry dashboard URL.
  * @param host The Sentry host (may include regional subdomain for API access)
  * @param organizationSlug Organization identifier
@@ -517,9 +531,9 @@ export function getReplaysSearchUrl(
   host: string,
   organizationSlug: string,
   options: {
-    query?: string | null;
-    projectSlugOrId?: string;
-    environment?: string | string[] | null;
+    query?: string | null | undefined;
+    projectSlugOrId?: string | undefined;
+    environment?: string | string[] | null | undefined;
     sort?: string | null;
     statsPeriod?: string | null;
     start?: string | null;
@@ -587,6 +601,21 @@ export function getTraceUrl(
     host,
     organizationSlug,
     `/explore/traces/trace/${traceId}`,
+    protocol,
+  );
+}
+
+/** A Seer investigation's page in the Sentry UI. */
+export function getInvestigationUrl(
+  host: string,
+  organizationSlug: string,
+  investigationId: string,
+  protocol: SentryProtocol = "https",
+): string {
+  return getSentryWebBaseUrl(
+    host,
+    organizationSlug,
+    `/seer/investigations/${investigationId}/`,
     protocol,
   );
 }
@@ -670,12 +699,13 @@ export function extractConversationIdFromSearchQuery(
 
   const pattern = /gen_ai\.conversation\.id:(?:"([^"]+)"|([^\s)]+))/g;
   const matches = [...query.matchAll(pattern)];
-  if (matches.length !== 1) {
+  const [match] = matches;
+  if (matches.length !== 1 || !match) {
     return undefined;
   }
 
-  const conversationId = matches[0][1] ?? matches[0][2];
-  if (conversationId.startsWith("[")) {
+  const conversationId = match[1] ?? match[2];
+  if (conversationId === undefined || conversationId.startsWith("[")) {
     return undefined;
   }
 
@@ -689,12 +719,12 @@ export function getAIConversationsUrl(
   host: string,
   organizationSlug: string,
   options: {
-    query?: string;
-    project?: string[];
-    environment?: string | string[];
-    statsPeriod?: string;
-    start?: string;
-    end?: string;
+    query?: string | undefined;
+    project?: string[] | undefined;
+    environment?: string | string[] | undefined;
+    statsPeriod?: string | undefined;
+    start?: string | undefined;
+    end?: string | undefined;
   } = {},
   protocol: SentryProtocol = "https",
 ): string {

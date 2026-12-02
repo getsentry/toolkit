@@ -1,16 +1,23 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/server";
-import { type Span, setUser, startSpan } from "@sentry/core";
+import {
+  type Span,
+  captureException,
+  getClient,
+  setUser,
+  startSpan,
+} from "@sentry/core";
 import {
   createDefaultEvent,
   eventFixture,
   issueFixture,
   mswServer,
+  organizationFixture,
   projectFixture,
 } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { MAX_TOOL_INPUT_ELEMENTS } from "@sentry/toolkit-core/mcp-limits";
 import { ApiAuthenticationError } from "./api-client";
@@ -27,7 +34,7 @@ import {
 } from "./test-utils/structured-content";
 import type { GetIssueDetailsPayload } from "./tools/catalog/get-issue-details";
 import { createExecuteTool } from "./tools/special/execute-tool";
-import type { ToolConfig } from "./tools/types";
+import type { DescriptionContext, ToolConfig } from "./tools/types";
 import type { CredentialRouter, ServerContext } from "./types";
 import { LIB_VERSION } from "./version";
 
@@ -53,6 +60,7 @@ vi.mock("@sentry/core", () => ({
   captureException: vi.fn(),
   captureMessage: vi.fn(),
   getClient: vi.fn(),
+  metrics: { count: vi.fn() },
 }));
 
 vi.mock("@sentry/core/server", () => ({
@@ -147,15 +155,19 @@ const DEFAULT_DIRECT_TOOL_NAMES = [
 describe("buildServer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // No DSN by default, so submit_feedback_to_sentry_team stays hidden.
+    vi.mocked(getClient).mockReturnValue(undefined);
     startedSpans = [];
-    vi.mocked(startSpan).mockImplementation((<T>(
-      _options: Parameters<typeof startSpan>[0],
-      callback: (span: Span) => T,
-    ) => {
-      const span = createMockSpan();
-      startedSpans.push(span);
-      return callback(span as unknown as Span);
-    }) as typeof startSpan);
+    vi.mocked(startSpan).mockImplementation(
+      <T>(
+        _options: Parameters<typeof startSpan>[0],
+        callback: (span: Span) => T,
+      ) => {
+        const span = createMockSpan();
+        startedSpans.push(span);
+        return callback(span as unknown as Span);
+      },
+    );
   });
 
   const baseContext: ServerContext = {
@@ -227,6 +239,58 @@ describe("buildServer", () => {
 
       expect(seenTokens).toEqual(["expired-token", "fresh-token"]);
     });
+
+    const callRejectedTool = async (context: ServerContext) => {
+      const server = buildServer({
+        context,
+        tools: {
+          token_tool: createMockTool("token_tool", {
+            handler: async () => {
+              throw new ApiAuthenticationError("Unauthorized");
+            },
+          }),
+        },
+      });
+
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      const client = new Client({
+        name: "server-test-client",
+        version: "1.0.0",
+      });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      try {
+        const result = await client.callTool({
+          name: "token_tool",
+          arguments: {},
+        });
+        const [content] = result.content as Array<{ text: string }>;
+        return content?.text;
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    };
+
+    it("tells a client that sent its own token to replace it", async () => {
+      // Sentry-Bearer sessions have no grant to revoke and no refresh hook.
+      const text = await callRejectedTool(baseContext);
+
+      expect(text).toContain("**Access Token Rejected**");
+      expect(text).toContain("Replace the token");
+      expect(text).not.toContain("re-authorize");
+    });
+
+    it("asks an OAuth session to re-authorize", async () => {
+      const text = await callRejectedTool({
+        ...baseContext,
+        onUpstreamUnauthorized: () => {},
+      });
+
+      expect(text).toContain("**Authorization Expired**");
+      expect(text).toContain("Please re-authorize to continue.");
+    });
   });
 
   describe("credential routing", () => {
@@ -297,12 +361,12 @@ describe("buildServer", () => {
           "https://sentry.io/api/0/organizations/:org/",
           ({ params, request }) => {
             seen.push({
-              org: String(params.org),
+              org: String(params["org"]),
               authorization: request.headers.get("authorization"),
             });
             return HttpResponse.json({
               id: "1",
-              slug: params.org,
+              slug: params["org"],
               name: "Org",
             });
           },
@@ -313,7 +377,7 @@ describe("buildServer", () => {
         tools: {
           org_tool: orgTool(async (params, context) => {
             const org = await apiServiceFromContext(context).getOrganization(
-              String(params.organizationSlug),
+              String(params["organizationSlug"]),
             );
             return org.slug;
           }),
@@ -412,7 +476,7 @@ describe("buildServer", () => {
           return "ok";
         }),
       };
-      registry.execute_sentry_tool = createExecuteTool(() => registry);
+      registry["execute_sentry_tool"] = createExecuteTool(() => registry);
       const server = buildServer({
         context: { ...baseContext, credentialRouter: router },
         tools: registry,
@@ -434,6 +498,192 @@ describe("buildServer", () => {
     });
   });
 
+  describe("cancellation", () => {
+    const INTEGRATIONS_URL =
+      "https://sentry.io/api/0/organizations/org/issues/1/integrations/";
+    const NEXT_PAGE_LINK =
+      '<https://sentry.io/>; rel="previous"; results="false"; cursor="0:0:1", ' +
+      '<https://sentry.io/>; rel="next"; results="true"; cursor="0:100:0"';
+
+    async function withClient<T>(
+      server: ReturnType<typeof buildServer>,
+      fn: (client: Client) => Promise<T>,
+    ): Promise<T> {
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "server-test-client", version: "1" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      try {
+        return await fn(client);
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    }
+
+    /** A tool whose handler outcome the test can await. */
+    function trackedTool(
+      name: string,
+      run: (context: ServerContext) => Promise<unknown>,
+    ) {
+      let settle!: (outcome: PromiseSettledResult<unknown>) => void;
+      const settled = new Promise<PromiseSettledResult<unknown>>((resolve) => {
+        settle = resolve;
+      });
+      const tool = createMockTool(name, {
+        handler: async (_params, context) => {
+          try {
+            const value = await run(context);
+            settle({ status: "fulfilled", value });
+            return "done";
+          } catch (reason) {
+            settle({ status: "rejected", reason });
+            throw reason;
+          }
+        },
+      });
+      return { tool, settled };
+    }
+
+    it("aborts the in-flight request and fetches no further pages", async () => {
+      const controller = new AbortController();
+      let requests = 0;
+      let inFlightAborted = false;
+      mswServer.use(
+        http.get(INTEGRATIONS_URL, async ({ request }) => {
+          requests++;
+          if (requests > 1) {
+            // Cancel while the second page is in flight.
+            controller.abort("client cancelled");
+            await new Promise((resolve) => {
+              if (request.signal.aborted) resolve(undefined);
+              request.signal.addEventListener("abort", resolve);
+            });
+            inFlightAborted = true;
+          }
+          return HttpResponse.json([], {
+            headers: { Link: NEXT_PAGE_LINK },
+          });
+        }),
+      );
+      const { tool, settled } = trackedTool("paged_tool", (context) =>
+        apiServiceFromContext(context).listIssueIntegrations({
+          organizationSlug: "org",
+          issueId: "1",
+        }),
+      );
+      const server = buildServer({
+        context: baseContext,
+        tools: { paged_tool: tool },
+      });
+
+      await withClient(server, async (client) => {
+        await expect(
+          client.callTool({ name: "paged_tool", arguments: {} }, undefined, {
+            signal: controller.signal,
+          }),
+        ).rejects.toThrow();
+        // MCP cancellation reasons can be strings, not AbortErrors.
+        await expect(settled).resolves.toEqual({
+          status: "rejected",
+          reason: "client cancelled",
+        });
+      });
+
+      expect(inFlightAborted).toBe(true);
+      expect(requests).toBe(2);
+      expect(captureException).not.toHaveBeenCalled();
+    });
+
+    it("stops retrying a failed request once the call is cancelled", async () => {
+      const controller = new AbortController();
+      let requests = 0;
+      mswServer.use(
+        http.get("https://sentry.io/api/0/organizations/org/", () => {
+          requests++;
+          // A 503 GET is retried after a backoff; cancel during it.
+          controller.abort("client cancelled");
+          return new HttpResponse(null, { status: 503 });
+        }),
+      );
+      const { tool, settled } = trackedTool("retry_tool", (context) =>
+        apiServiceFromContext(context).getOrganization("org"),
+      );
+      const router: CredentialRouter = {
+        resolve: async () => ({ id: "default", accessToken: "routed-token" }),
+        list: async () => [],
+      };
+      const server = buildServer({
+        context: { ...baseContext, credentialRouter: router },
+        tools: { retry_tool: tool },
+      });
+
+      await withClient(server, async (client) => {
+        await expect(
+          client.callTool({ name: "retry_tool", arguments: {} }, undefined, {
+            signal: controller.signal,
+          }),
+        ).rejects.toThrow();
+        await expect(settled).resolves.toMatchObject({ status: "rejected" });
+      });
+
+      expect(requests).toBe(1);
+    });
+
+    it("keeps other calls on the session running", async () => {
+      const controller = new AbortController();
+      let release!: () => void;
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let requests = 0;
+      mswServer.use(
+        http.get("https://sentry.io/api/0/organizations/org/", async () => {
+          requests++;
+          if (requests === 2) {
+            controller.abort("client cancelled");
+            release();
+          }
+          await released;
+          return HttpResponse.json({ ...organizationFixture, slug: "org" });
+        }),
+      );
+      const fetchOrganization = (context: ServerContext) =>
+        apiServiceFromContext(context).getOrganization("org");
+      const cancelled = trackedTool("cancelled_tool", fetchOrganization);
+      const kept = trackedTool("kept_tool", fetchOrganization);
+      const server = buildServer({
+        context: baseContext,
+        tools: { cancelled_tool: cancelled.tool, kept_tool: kept.tool },
+      });
+
+      const keptResult = await withClient(server, async (client) => {
+        const [cancelledResult, keptResult] = await Promise.allSettled([
+          client.callTool(
+            { name: "cancelled_tool", arguments: {} },
+            undefined,
+            {
+              signal: controller.signal,
+            },
+          ),
+          client.callTool({ name: "kept_tool", arguments: {} }),
+        ]);
+        expect(cancelledResult.status).toBe("rejected");
+        await cancelled.settled;
+        return keptResult;
+      });
+
+      expect(keptResult).toMatchObject({
+        status: "fulfilled",
+        value: { content: [{ type: "text", text: "done" }] },
+      });
+      await expect(kept.settled).resolves.toMatchObject({
+        status: "fulfilled",
+      });
+    });
+  });
+
   describe("tool failure telemetry", () => {
     it("invokes the tool's onError hook when its handler throws", async () => {
       const onError = vi.fn();
@@ -452,7 +702,7 @@ describe("buildServer", () => {
       await callRegisteredTool(server, "boom_tool", {});
 
       expect(onError).toHaveBeenCalledTimes(1);
-      expect(onError.mock.calls[0][0]).toBeInstanceOf(UserInputError);
+      expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(UserInputError);
     });
 
     it("invokes onError when a tool fails via execute_sentry_tool", async () => {
@@ -465,7 +715,7 @@ describe("buildServer", () => {
           },
         }),
       };
-      registry.execute_sentry_tool = createExecuteTool(() => registry);
+      registry["execute_sentry_tool"] = createExecuteTool(() => registry);
       const server = buildServer({ context: baseContext, tools: registry });
 
       await callRegisteredTool(server, "execute_sentry_tool", {
@@ -474,7 +724,7 @@ describe("buildServer", () => {
       });
 
       expect(onError).toHaveBeenCalledTimes(1);
-      expect(onError.mock.calls[0][0]).toBeInstanceOf(UserInputError);
+      expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(UserInputError);
     });
   });
 
@@ -501,9 +751,9 @@ describe("buildServer", () => {
       }
     )._registeredTools;
 
-    expect(registeredTools.v2_tool).toBeDefined();
+    expect(registeredTools["v2_tool"]).toBeDefined();
     await expect(
-      registeredTools.v2_tool?.handler({ value: "ok" }),
+      registeredTools["v2_tool"]?.handler({ value: "ok" }),
     ).resolves.toMatchObject({
       content: [{ type: "text", text: "v2:ok" }],
     });
@@ -688,6 +938,75 @@ describe("buildServer", () => {
     });
   });
 
+  describe("listed output schemas", () => {
+    const createServer = () =>
+      buildServer({
+        context: baseContext,
+        tools: {
+          structured_tool: createMockTool("structured_tool", {
+            outputSchema: z.object({
+              status: z.string(),
+              details: z.object({ count: z.number() }),
+              totals: z.record(z.string(), z.number()),
+            }),
+            // `added` stands in for a field from a later deploy that a client's
+            // cached tools/list does not have yet.
+            handler: async () =>
+              structuredResult({
+                status: "ok",
+                details: { count: 2, added: true },
+                totals: { a: 1 },
+                added: "new",
+              }),
+          }),
+        },
+      });
+
+    it("leave objects open and keep record value schemas", async () => {
+      const [tool] = await listRegisteredTools(createServer());
+      expect(tool?.outputSchema).toEqual({
+        $schema: expect.any(String),
+        type: "object",
+        properties: {
+          status: { type: "string" },
+          details: {
+            type: "object",
+            properties: { count: { type: "number" } },
+            required: ["count"],
+          },
+          totals: {
+            type: "object",
+            propertyNames: { type: "string" },
+            additionalProperties: { type: "number" },
+          },
+        },
+        required: ["status", "details", "totals"],
+      });
+    });
+
+    it("let a client accept fields its listed schema lacks", async () => {
+      const server = createServer();
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "cached-list", version: "1.0.0" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      let result: Awaited<ReturnType<typeof client.callTool>>;
+      try {
+        // the client validates results only against a schema it has listed
+        await client.listTools();
+        result = await client.callTool({ name: "structured_tool" });
+      } finally {
+        await client.close();
+        await server.close();
+      }
+      expect(getStructuredContent(result)).toMatchObject({
+        added: "new",
+        details: { count: 2, added: true },
+      });
+    });
+  });
+
   describe("telemetry context", () => {
     it("generates compatibility text for structured-only tool output", async () => {
       const server = buildServer({
@@ -757,7 +1076,9 @@ describe("buildServer", () => {
         }
       )._registeredTools;
 
-      await registeredTools.example_tool?.handler({}, {});
+      const exampleTool = registeredTools["example_tool"];
+      assert(exampleTool, "example_tool was not registered");
+      await exampleTool.handler({}, {});
 
       expect(setUser).toHaveBeenCalledWith({
         id: "user-123",
@@ -1065,15 +1386,10 @@ describe("buildServer", () => {
 
   describe("dynamic descriptions", () => {
     it("resolves function descriptions with context", () => {
-      const dynamicDescription = vi.fn(
-        (ctx: {
-          experimentalMode: boolean;
-          availableToolNames?: ReadonlySet<string>;
-          directToolNames?: ReadonlySet<string>;
-        }) =>
-          ctx.experimentalMode
-            ? "Experimental description"
-            : "Normal description",
+      const dynamicDescription = vi.fn((ctx: DescriptionContext) =>
+        ctx.experimentalMode
+          ? "Experimental description"
+          : "Normal description",
       );
 
       buildServer({
@@ -1095,12 +1411,12 @@ describe("buildServer", () => {
         }),
       );
       expect(
-        dynamicDescription.mock.calls[0]![0].availableToolNames?.has(
+        dynamicDescription.mock.calls[0]?.[0].availableToolNames?.has(
           "dynamic_tool",
         ),
       ).toBe(true);
       expect(
-        dynamicDescription.mock.calls[0]![0].directToolNames?.has(
+        dynamicDescription.mock.calls[0]?.[0].directToolNames?.has(
           "dynamic_tool",
         ),
       ).toBe(true);
@@ -1321,7 +1637,7 @@ describe("buildServer", () => {
       expect(experimentalToolNames).toEqual(DEFAULT_DIRECT_TOOL_NAMES);
     });
 
-    it("advertises Sentry tool guidance for snapshot image tools", async () => {
+    it("advertises snapshot image resources", async () => {
       const server = buildServer({
         context: baseContext,
       });
@@ -1331,9 +1647,7 @@ describe("buildServer", () => {
         (tool) => tool.name === "get_sentry_resource",
       );
 
-      expect(getSentryResource?.description).toContain(
-        "Use the Sentry tool `get_snapshot_image` for full-resolution image bytes",
-      );
+      expect(getSentryResource?.description).toContain("snapshot images");
     });
 
     it("does not advertise monitor resources when inspect tools are unavailable", async () => {
@@ -1473,8 +1787,9 @@ describe("buildServer", () => {
           properties: {
             query: { type: "string" },
             results: { type: "array" },
+            notes: { type: "array" },
           },
-          required: ["query", "results"],
+          required: ["query", "results", "notes"],
         },
         annotations: {
           readOnlyHint: true,
@@ -1517,7 +1832,8 @@ describe("buildServer", () => {
           } & Record<string, unknown>
         >;
       }>(result);
-      const firstResult = payload.results[0];
+      const [firstResult] = payload.results;
+      assert(firstResult, "Expected at least one tool search result");
 
       expect(payload.query).toBe("replay");
       expect(getTextContent(result)).toBe(
@@ -1525,8 +1841,8 @@ describe("buildServer", () => {
       );
       expect(getTextContent(result)).not.toContain("# Tool Search Results");
       expect(getTextContent(result)).not.toContain("```json");
-      expect(firstResult?.name).toBe("get_replay_details");
-      expect(Object.keys(firstResult ?? {}).sort()).toEqual([
+      expect(firstResult.name).toBe("get_replay_details");
+      expect(Object.keys(firstResult).sort()).toEqual([
         "annotations",
         "description",
         "inputSchema",
@@ -1535,7 +1851,7 @@ describe("buildServer", () => {
       expect(firstResult).not.toHaveProperty("requiredSkills");
       expect(firstResult).not.toHaveProperty("requiredScopes");
       expect(firstResult).not.toHaveProperty("skills");
-      expect(firstResult?.inputSchema.properties).not.toHaveProperty(
+      expect(firstResult.inputSchema.properties).not.toHaveProperty(
         "organizationSlug",
       );
     });
@@ -1640,6 +1956,47 @@ describe("buildServer", () => {
       }>(result);
 
       expect(payload.results.map((tool) => tool.name)).toContain("whoami");
+    });
+
+    it("search_sentry_tools suggests feedback when no tool matches", async () => {
+      vi.mocked(getClient).mockReturnValue({
+        getDsn: () => ({ host: "o1.ingest.sentry.io" }),
+      } as unknown as ReturnType<typeof getClient>);
+      const server = buildServer({ context: baseContext });
+
+      const result = await callRegisteredTool(server, "search_sentry_tools", {
+        query: "zzzz qqqq",
+      });
+      const payload = getStructuredContent<{
+        results: unknown[];
+        notes: string[];
+      }>(result);
+
+      expect(payload.results).toEqual([]);
+      expect(payload.notes).toMatchInlineSnapshot(`
+        [
+          "No Sentry tool matched. Try other keywords first. If no Sentry tool can do this task, report it to the Sentry MCP team with \`submit_feedback_to_sentry_team\`.",
+        ]
+      `);
+
+      const matched = await callRegisteredTool(server, "search_sentry_tools", {
+        query: "server version",
+      });
+      expect(getStructuredContent<{ notes: string[] }>(matched).notes).toEqual(
+        [],
+      );
+    });
+
+    it("search_sentry_tools omits the feedback note without a Sentry DSN", async () => {
+      const server = buildServer({ context: baseContext });
+
+      const result = await callRegisteredTool(server, "search_sentry_tools", {
+        query: "zzzz qqqq",
+      });
+
+      expect(getStructuredContent<{ notes: string[] }>(result).notes).toEqual(
+        [],
+      );
     });
 
     it("discovers and executes Sentry MCP server information from the catalog", async () => {
@@ -1923,9 +2280,10 @@ describe("buildServer", () => {
           },
         });
 
-        expect(getTextContent(result)).toContain(
-          "# Issue CLOUDFLARE-MCP-41 in **sentry-mcp-evals**",
-        );
+        expect(
+          getStructuredContent<{ issue: { shortId: string } }>(result).issue
+            .shortId,
+        ).toBe("CLOUDFLARE-MCP-41");
       },
     );
 
@@ -1994,9 +2352,10 @@ describe("buildServer", () => {
         },
       });
 
-      expect(getTextContent(result)).toContain(
-        "# Issue CLOUDFLARE-MCP-41 in **sentry-mcp-evals**",
-      );
+      expect(
+        getStructuredContent<{ issue: { shortId: string } }>(result).issue
+          .shortId,
+      ).toBe("CLOUDFLARE-MCP-41");
     });
 
     it.each([
@@ -2009,7 +2368,7 @@ describe("buildServer", () => {
           http.post(
             "*/api/0/organizations/:org/issues/:issueId/notes/",
             ({ params }) => {
-              expect(params.org).toBe("sentry-mcp-evals");
+              expect(params["org"]).toBe("sentry-mcp-evals");
               return HttpResponse.json({
                 id: "activity-1",
                 commentId: "comment-1",
@@ -2128,9 +2487,10 @@ describe("buildServer", () => {
         },
       });
 
-      expect(getTextContent(result)).toContain(
-        "# Event Stacktrace in **sentry-mcp-evals**",
-      );
+      expect(result.structuredContent).toMatchObject({
+        organizationSlug: "sentry-mcp-evals",
+        issueId: "CLOUDFLARE-MCP-41",
+      });
     });
 
     it("execute_sentry_tool dispatches to catalog-only issue user reports", async () => {
@@ -2921,7 +3281,7 @@ describe("buildServer", () => {
         return `${parsed.organizationSlug}:${parsed.filter}:${parsed.nested.limit}`;
       });
       const registry: Record<string, ToolConfig> = {};
-      registry.fake_catalog_tool = createMockTool("fake_catalog_tool", {
+      registry["fake_catalog_tool"] = createMockTool("fake_catalog_tool", {
         inputSchema: {
           organizationSlug: z.string(),
           filter: z.string(),
@@ -2929,7 +3289,7 @@ describe("buildServer", () => {
         },
         handler,
       });
-      registry.execute_sentry_tool = createExecuteTool(() => registry);
+      registry["execute_sentry_tool"] = createExecuteTool(() => registry);
       const server = buildServer({
         context: {
           ...baseContext,
@@ -2978,12 +3338,12 @@ describe("buildServer", () => {
 
     it("marks the catalog tool span as errored when execute_sentry_tool validation fails", async () => {
       const registry: Record<string, ToolConfig> = {};
-      registry.fake_catalog_tool = createMockTool("fake_catalog_tool", {
+      registry["fake_catalog_tool"] = createMockTool("fake_catalog_tool", {
         inputSchema: {
           requiredValue: z.string(),
         },
       });
-      registry.execute_sentry_tool = createExecuteTool(() => registry);
+      registry["execute_sentry_tool"] = createExecuteTool(() => registry);
       const server = buildServer({
         context: baseContext,
         tools: registry,
@@ -3031,9 +3391,10 @@ describe("buildServer", () => {
         },
       });
 
-      expect(getTextContent(result)).toContain(
-        "# Issue CLOUDFLARE-MCP-41 in **sentry-mcp-evals**",
-      );
+      expect(
+        getStructuredContent<{ issue: { shortId: string } }>(result).issue
+          .shortId,
+      ).toBe("CLOUDFLARE-MCP-41");
     });
 
     it("exposes catalog-only tool safety annotations through search_sentry_tools", async () => {

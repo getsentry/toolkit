@@ -9,8 +9,8 @@
 import * as Sentry from "@sentry/node";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
+  checkTokenAccess,
   findProjectByDsn,
-  getUserRegions,
   listOrganizations,
   listOrganizationsPage,
 } from "../../src/lib/api-client.js";
@@ -21,7 +21,7 @@ import {
   setOrgRegion,
 } from "../../src/lib/db/regions.js";
 import { ApiError } from "../../src/lib/errors.js";
-import { useTestConfigDir } from "../helpers.js";
+import { useTestConfigDir, at } from "../helpers.js";
 
 useTestConfigDir("test-multiregion-");
 let originalFetch: typeof globalThis.fetch;
@@ -35,10 +35,10 @@ beforeEach(async () => {
   // Isolate from env-var auth tokens so isEnvTokenActive() returns false.
   // Without this, tests for 403 enrichment would flake when CI sets
   // SENTRY_AUTH_TOKEN (the error message changes based on token source).
-  savedAuthToken = process.env.SENTRY_AUTH_TOKEN;
-  savedSentryToken = process.env.SENTRY_TOKEN;
-  delete process.env.SENTRY_AUTH_TOKEN;
-  delete process.env.SENTRY_TOKEN;
+  savedAuthToken = process.env["SENTRY_AUTH_TOKEN"];
+  savedSentryToken = process.env["SENTRY_TOKEN"];
+  delete process.env["SENTRY_AUTH_TOKEN"];
+  delete process.env["SENTRY_TOKEN"];
 
   // Set up auth token (manual token, no refresh)
   setAuthToken("test-token");
@@ -53,10 +53,10 @@ afterEach(() => {
 
   // Restore env vars
   if (savedAuthToken !== undefined) {
-    process.env.SENTRY_AUTH_TOKEN = savedAuthToken;
+    process.env["SENTRY_AUTH_TOKEN"] = savedAuthToken;
   }
   if (savedSentryToken !== undefined) {
-    process.env.SENTRY_TOKEN = savedSentryToken;
+    process.env["SENTRY_TOKEN"] = savedSentryToken;
   }
 });
 
@@ -101,86 +101,67 @@ function createMultiRegionMockFetch(handlers: {
   };
 }
 
-describe("getUserRegions", () => {
-  test("returns regions from control silo", async () => {
+describe("checkTokenAccess", () => {
+  test("requests one page of orgs from the control silo", async () => {
+    const requestedUrls: string[] = [];
     globalThis.fetch = createMultiRegionMockFetch({
       controlSilo: (req) => {
-        if (req.url.includes("/users/me/regions/")) {
-          return new Response(
-            JSON.stringify({
-              regions: [
-                { name: "us", url: "https://us.sentry.io" },
-                { name: "de", url: "https://de.sentry.io" },
-              ],
-            }),
-            {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            },
-          );
-        }
-        return new Response(JSON.stringify({ detail: "Not found" }), {
-          status: 404,
-        });
+        requestedUrls.push(req.url);
+        return jsonResponse([]);
       },
     });
 
-    const regions = await getUserRegions();
+    await checkTokenAccess();
 
-    expect(regions).toHaveLength(2);
-    expect(regions[0]).toEqual({ name: "us", url: "https://us.sentry.io" });
-    expect(regions[1]).toEqual({ name: "de", url: "https://de.sentry.io" });
+    expect(requestedUrls).toHaveLength(1);
+    const url = new URL(requestedUrls[0] ?? "");
+    expect(url.origin).toBe("https://sentry.io");
+    expect(url.pathname).toBe("/api/0/organizations/");
+    expect(url.searchParams.get("per_page")).toBe("1");
   });
 
-  test("returns empty array when no regions", async () => {
+  test("throws a 403 for a token that can't list orgs", async () => {
     globalThis.fetch = createMultiRegionMockFetch({
-      controlSilo: (req) => {
-        if (req.url.includes("/users/me/regions/")) {
-          return new Response(
-            JSON.stringify({
-              regions: [],
-            }),
-            {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            },
-          );
-        }
-        return new Response(JSON.stringify({ detail: "Not found" }), {
-          status: 404,
-        });
-      },
+      controlSilo: () =>
+        jsonResponse(
+          { detail: "You do not have permission to perform this action." },
+          403,
+        ),
     });
 
-    const regions = await getUserRegions();
+    const error = await checkTokenAccess().catch((e: unknown) => e);
 
-    expect(regions).toHaveLength(0);
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(403);
   });
 
-  test("returns single region for self-hosted", async () => {
+  test("asks the self-hosted server the token belongs to", async () => {
+    const savedUrl = process.env["SENTRY_URL"];
+    process.env["SENTRY_URL"] = "http://localhost:9000";
+    setAuthToken("self-hosted-token", undefined, undefined, {
+      host: "http://localhost:9000",
+    });
+    const requestedUrls: string[] = [];
     globalThis.fetch = createMultiRegionMockFetch({
       controlSilo: (req) => {
-        if (req.url.includes("/users/me/regions/")) {
-          return new Response(
-            JSON.stringify({
-              regions: [{ name: "monolith", url: "https://sentry.io" }],
-            }),
-            {
-              status: 200,
-              headers: { "Content-Type": "application/json" },
-            },
-          );
-        }
-        return new Response(JSON.stringify({ detail: "Not found" }), {
-          status: 404,
-        });
+        requestedUrls.push(req.url);
+        return jsonResponse([{ id: "1", slug: "sentry", name: "Sentry" }]);
       },
     });
 
-    const regions = await getUserRegions();
+    try {
+      await checkTokenAccess();
+    } finally {
+      if (savedUrl === undefined) {
+        delete process.env["SENTRY_URL"];
+      } else {
+        process.env["SENTRY_URL"] = savedUrl;
+      }
+    }
 
-    expect(regions).toHaveLength(1);
-    expect(regions[0]).toEqual({ name: "monolith", url: "https://sentry.io" });
+    expect(requestedUrls.map((u) => new URL(u).origin)).toEqual([
+      "http://localhost:9000",
+    ]);
   });
 });
 
@@ -209,7 +190,7 @@ describe("listOrganizationsPage", () => {
     expect(capturedUrl).toContain("us.sentry.io");
     expect(capturedUrl).toContain("/api/0/organizations/");
     expect(orgs).toHaveLength(2);
-    expect(orgs[0].slug).toBe("us-org-1");
+    expect(at(orgs, 0).slug).toBe("us-org-1");
   });
 
   test("enriches 403 error with re-auth guidance for OAuth users", async () => {
@@ -601,31 +582,17 @@ describe("findProjectByDsn (multi-region)", () => {
     });
 
     const captureSpy = vi.spyOn(Sentry, "captureException");
-    const withScopeSpy = vi.spyOn(Sentry, "withScope");
-    withScopeSpy.mockImplementation((fn: (scope: unknown) => void) => {
-      fn({
-        setTag() {
-          /* noop */
-        },
-        setContext() {
-          /* noop */
-        },
-        setFingerprint() {
-          /* noop */
-        },
-      });
-    });
     try {
       const project = await findProjectByDsn(TEST_DSN, "abc123");
 
       expect(project?.slug).toBe("eu-project");
       expect(captureSpy).toHaveBeenCalledTimes(1);
       expect(captureSpy.mock.calls[0]?.[0]).toMatchObject({
-        message: "Network error",
+        status: 0,
+        cause: { message: "Network error" },
       });
     } finally {
       captureSpy.mockRestore();
-      withScopeSpy.mockRestore();
     }
   });
 
@@ -634,8 +601,8 @@ describe("findProjectByDsn (multi-region)", () => {
     let savedUrl: string | undefined;
 
     beforeEach(() => {
-      savedUrl = process.env.SENTRY_URL;
-      process.env.SENTRY_URL = "http://localhost:9000";
+      savedUrl = process.env["SENTRY_URL"];
+      process.env["SENTRY_URL"] = "http://localhost:9000";
       setAuthToken("self-hosted-token", undefined, undefined, {
         host: "http://localhost:9000",
       });
@@ -643,9 +610,9 @@ describe("findProjectByDsn (multi-region)", () => {
 
     afterEach(() => {
       if (savedUrl === undefined) {
-        delete process.env.SENTRY_URL;
+        delete process.env["SENTRY_URL"];
       } else {
-        process.env.SENTRY_URL = savedUrl;
+        process.env["SENTRY_URL"] = savedUrl;
       }
     });
 

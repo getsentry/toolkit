@@ -8,9 +8,9 @@ import { Markdown } from "./markdown";
 
 interface InteractiveMarkdownProps {
   children: string;
-  className?: string;
+  className?: string | undefined;
   hasSlashCommands?: boolean;
-  onSlashCommand?: (command: string) => void;
+  onSlashCommand?: ((command: string) => void) | undefined;
 }
 
 export function InteractiveMarkdown({
@@ -65,7 +65,7 @@ export function InteractiveMarkdown({
             }
             // Regular code rendering
             return (
-              <code ref={ref as any} {...props}>
+              <code ref={ref} {...props}>
                 {children}
               </code>
             );

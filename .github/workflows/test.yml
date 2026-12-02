@@ -2,7 +2,8 @@ name: Test
 
 on:
   push:
-    branches: [main]
+    # Release branches too, so Craft finds the checks on a release commit.
+    branches: [main, "release/**"]
   pull_request:
   merge_group:
 
@@ -29,7 +30,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_22 }}
@@ -57,7 +58,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_22 }}
@@ -71,7 +72,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_22 }}
@@ -79,8 +80,31 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run test:ci-projects
       - run: pnpm run docs:check
+      # Type-aware lint resolves workspace packages through their built types;
+      # without them, imports from these packages read as error-typed values.
+      - run: pnpm --filter '@sentry/mcp-core...' --filter @sentry/logger --if-present run build
       - run: pnpm run lint
       - run: pnpm run check:generated
+      # A merge queue run checks what two green pull requests can break
+      # together: builds, types and policies. scripts/ci-projects.mjs selects no
+      # projects on merge_group, so the matrix, npm-runtime and the macOS
+      # catalog skip, and `test` accepts that.
+      - name: Typecheck every workspace (merge queue)
+        if: github.event_name == 'merge_group'
+        run: pnpm run typecheck
+      - name: Build the CLI and docs (merge queue)
+        if: github.event_name == 'merge_group'
+        run: pnpm run build:cli
+      - name: Bundle the MCP server (merge queue)
+        if: github.event_name == 'merge_group'
+        run: pnpm --filter @sentry/mcp-server run bundle
+      - name: Check project policies (merge queue)
+        if: github.event_name == 'merge_group'
+        run: pnpm -r --if-present run ci:policy
+      # Puts untracked files in the index so the next step's diff reports them.
+      - name: Include untracked files in the generated files check (merge queue)
+        if: github.event_name == 'merge_group'
+        run: git add --intent-to-add --all
       - name: Check generated files
         run: git diff --exit-code
 
@@ -100,7 +124,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_22 }}
@@ -131,7 +155,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_22 }}
@@ -231,7 +255,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_22 }}

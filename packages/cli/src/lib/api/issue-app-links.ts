@@ -22,6 +22,7 @@ import {
   array,
   boolean,
   type InferOutput,
+  looseObject,
   nullish,
   number,
   object,
@@ -31,6 +32,7 @@ import {
   string,
   tuple,
   union,
+  unknown,
 } from "valibot";
 import { ApiError, ValidationError } from "../errors.js";
 import { resolveOrgRegion } from "../region.js";
@@ -42,6 +44,7 @@ import {
   unwrapPaginatedResult,
   unwrapResult,
 } from "./infrastructure.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 /** A stored Sentry App association; id identifies the link, not the remote ticket. */
 export type AppIssueLink = GroupExternalIssueResponse[number];
@@ -73,6 +76,21 @@ type Choice = InferOutput<typeof ChoiceSchema>;
 type Field = InferOutput<typeof FieldSchema>;
 type LinkForm = InferOutput<typeof LinkFormSchema>;
 
+/**
+ * Sentry App components, with each app's `schema` left unchecked.
+ *
+ * `@sentry/api` types `schema` as the UI element union Sentry checks apps
+ * against when they are saved. One installed app whose stored schema doesn't
+ * match it would fail the whole page and hide every other app's form, so only
+ * the selected app's link form is checked, against {@link LinkFormSchema}.
+ */
+const ComponentsSchema = array(
+  object({
+    ...vListOrganizationSentryAppComponentsResponse.item.entries,
+    schema: looseObject({ link: optional(unknown()) }),
+  }),
+);
+
 /** Inputs for a read-only preflight of the app's existing-issue link action. */
 export type ResolveAppIssueLinkOptions = {
   /** Organization containing the Sentry issue and app installation. */
@@ -84,9 +102,9 @@ export type ResolveAppIssueLinkOptions = {
   /** Installed app slug selected by the caller. */
   appSlug: string;
   /** Sentry project ID, forwarded to app searches that need project context. */
-  projectId?: string;
+  projectId?: string | undefined;
   /** Additional form values keyed by names from the installed link schema. */
-  fields?: Record<string, string>;
+  fields?: Record<string, string> | undefined;
 };
 
 /** Read-only preflight result. Pass to linkAppIssue to execute the app action. */
@@ -106,7 +124,7 @@ export type PreparedAppIssueLink = {
   /** Validated form fields, sent at the top level of the action request. */
   fields: Record<string, string | number>;
   /** Existing association to the same target, supplying the canonical URL guard. */
-  existing?: AppIssueLink;
+  existing?: AppIssueLink | undefined;
 };
 
 const LINEAR_ISSUE_PATH = /^\/([^/]+)\/issue\/([a-z][a-z0-9]*-\d+)(?:\/|$)/i;
@@ -201,7 +219,7 @@ export async function listAppIssueLinks(
       const result = await listOrganizationIssueExternalIssues({
         ...config,
         path: { organization_id_or_slug: orgSlug, issue_id: issueId },
-        query: { cursor },
+        query: omitUndefined({ cursor }),
       });
       return unwrapPaginatedResult(result, "Failed to list app issue links");
     },
@@ -254,7 +272,7 @@ async function resolveInstallation(
       const result = await listOrganizationSentryAppInstallations({
         ...config,
         path: { organization_id_or_slug: orgSlug },
-        query: { cursor },
+        query: omitUndefined({ cursor }),
       });
       return unwrapPaginatedResult(
         result,
@@ -292,11 +310,11 @@ async function getLinkForm(
       const result = await listOrganizationSentryAppComponents({
         ...config,
         path: { organization_id_or_slug: orgSlug },
-        query: { filter: "issue-link", cursor },
+        query: omitUndefined({ filter: "issue-link", cursor }),
       });
       return unwrapPaginatedResult(result, "Failed to list app components");
     },
-    vListOrganizationSentryAppComponentsResponse,
+    ComponentsSchema,
     "listing Sentry App components",
   );
   const matches = components.filter(
@@ -318,8 +336,13 @@ async function getLinkForm(
       JSON.stringify(component.error),
     );
   }
-  // App-defined form schemas are intentionally untyped in the API contract.
-  const form = safeParse(LinkFormSchema, component.schema.link);
+  // ComponentsSchema leaves each app's schema unchecked, so validate only
+  // this app's link form here.
+  const { schema } = component;
+  const form = safeParse(
+    LinkFormSchema,
+    schema["type"] === "issue-link" ? schema.link : undefined,
+  );
   if (!form.success) {
     throw new ValidationError(
       `App ${installation.app.slug} does not expose a supported issue-link form`,
@@ -339,9 +362,9 @@ async function getChoices({
 }: {
   installationUuid: string;
   field: Field;
-  query?: string;
+  query?: string | undefined;
   values: Record<string, string | number>;
-  projectId?: string;
+  projectId?: string | undefined;
 }): Promise<InferOutput<typeof ChoicesResponseSchema>> {
   if (!field.uri) {
     return { choices: field.choices ?? field.options ?? [] };
@@ -353,14 +376,14 @@ async function getChoices({
   const result = await getSentryAppInstallationExternalRequestOptions({
     ...getSdkClientConfig(getControlSiloUrl()),
     path: { uuid: installationUuid },
-    query: {
+    query: omitUndefined({
       uri: field.uri,
       query,
       projectId: projectId === undefined ? undefined : Number(projectId),
       dependentData: field.depends_on?.length
         ? JSON.stringify(dependentData)
         : undefined,
-    },
+    }),
   });
   const parsed = safeParse(
     ChoicesResponseSchema,
@@ -491,6 +514,7 @@ async function resolveFields(
       );
     }
     pending.splice(index, 1);
+    // oxlint-disable-next-line no-await-in-loop -- a field resolves only after the fields it depends on
     values[field.name] = await resolveFieldValue({
       field,
       targetField,

@@ -6,7 +6,34 @@ import {
   getHumanInterventionGuidance,
   isSeerSupportedIssue,
   getSeerUnsupportedIssueMessage,
+  getOutputForAutofixRun,
+  getAutofixArtifactSummaries,
+  getSeerPaymentRequiredMessage,
+  getSeerSetupRequiredMessage,
 } from "./seer";
+import type { AutofixRunState } from "../../api-client/index";
+
+type AutofixRun = NonNullable<AutofixRunState["autofix"]>;
+
+const singleRun = {
+  run_id: 1,
+  status: "completed",
+  blocks: [
+    {
+      artifacts: [
+        {
+          key: "root_cause",
+          data: {
+            headline: "Regex rejects ids",
+            cause: "The regex is too strict.",
+          },
+          reason: "",
+        },
+      ],
+    },
+  ],
+  repo_pr_states: {},
+} as unknown as AutofixRun;
 
 describe("seer-utils", () => {
   describe("isTerminalStatus", () => {
@@ -102,5 +129,72 @@ describe("seer-utils", () => {
       expect(message).toContain("search_metrics");
       expect(message).not.toContain("Starting new analysis");
     });
+  });
+
+  describe("single-run root cause", () => {
+    it("renders the headline and cause", () => {
+      const output = getOutputForAutofixRun(singleRun, {
+        includeProvenanceTags: false,
+      });
+      expect(output).toContain(
+        "## Root Cause Analysis\n\nRegex rejects ids\n\nThe regex is too strict.",
+      );
+    });
+
+    it("summarizes with the headline", () => {
+      expect(getAutofixArtifactSummaries(singleRun).rootCause).toBe(
+        "Regex rejects ids",
+      );
+    });
+  });
+
+  describe("getSeerPaymentRequiredMessage", () => {
+    const autoReloadUrl = "https://my-org.sentry.io/billing#modal";
+
+    it("links without a reason when the denial reason is unknown", () => {
+      expect(
+        getSeerPaymentRequiredMessage(
+          {
+            detail: "Out of credits",
+            code: "seer_out_of_credits",
+            denialReason: "constructor",
+          },
+          autoReloadUrl,
+        ),
+      ).toBe(
+        `Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: ${autoReloadUrl}`,
+      );
+    });
+
+    it("treats a 402 with an unknown code as out of quota", () => {
+      expect(
+        getSeerPaymentRequiredMessage(
+          { detail: "x", code: "constructor" },
+          autoReloadUrl,
+        ),
+      ).toBe(
+        "Your organization does not have enough Seer quota to start an Autofix run.",
+      );
+    });
+  });
+
+  describe("getSeerSetupRequiredMessage", () => {
+    it.each(["scm_integration_required", "repos_not_linked"])(
+      "explains a 409 with %s",
+      (code) => {
+        expect(
+          getSeerSetupRequiredMessage({ detail: "Set up Seer first.", code }),
+        ).toContain("Set up Seer first.");
+      },
+    );
+
+    it.each(["run_in_flight", "toString", undefined])(
+      "returns null for a 409 with code %s",
+      (code) => {
+        expect(
+          getSeerSetupRequiredMessage({ detail: "Conflict", code }),
+        ).toBeNull();
+      },
+    );
   });
 });

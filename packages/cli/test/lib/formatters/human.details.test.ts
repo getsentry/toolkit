@@ -21,7 +21,7 @@ import type {
   SentryOrganization,
   SentryProject,
 } from "../../../src/types/index.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { useTestConfigDir, without } from "../../helpers.js";
 
 // Isolated per-test config dir so `resolveOrgDisplayName`'s cached-org lookup
 // (via `getCachedOrganizations`) starts empty. Without this, an earlier test
@@ -133,7 +133,7 @@ describe("formatOrgDetails", () => {
   });
 
   test("handles missing dateCreated", () => {
-    const org = createMockOrg({ dateCreated: undefined });
+    const org = without(createMockOrg(), "dateCreated");
     // Should not throw
     const result = stripAnsi(formatOrgDetails(org));
     expect(result).not.toContain("Created");
@@ -234,7 +234,7 @@ describe("formatProjectDetails", () => {
   });
 
   test("handles missing firstEvent", () => {
-    const project = createMockProject({ firstEvent: undefined });
+    const project = without(createMockProject(), "firstEvent");
     const result = stripAnsi(formatProjectDetails(project));
     expect(result).toContain("No events yet");
   });
@@ -302,7 +302,12 @@ describe("formatIssueDetails", () => {
 
   test("includes project info when present", () => {
     const issue = createMockIssue({
-      project: { slug: "frontend", name: "Frontend App" },
+      project: {
+        id: "1",
+        slug: "frontend",
+        name: "Frontend App",
+        platform: null,
+      },
     });
 
     const result = stripAnsi(formatIssueDetails(issue));
@@ -312,8 +317,8 @@ describe("formatIssueDetails", () => {
 
   test("formats single release correctly", () => {
     const issue = createMockIssue({
-      firstRelease: { shortVersion: "1.0.0" },
-      lastRelease: { shortVersion: "1.0.0" },
+      firstRelease: { version: "1.0.0", shortVersion: "1.0.0" },
+      lastRelease: { version: "1.0.0", shortVersion: "1.0.0" },
     });
 
     const result = stripAnsi(formatIssueDetails(issue));
@@ -323,8 +328,8 @@ describe("formatIssueDetails", () => {
 
   test("formats release range when different", () => {
     const issue = createMockIssue({
-      firstRelease: { shortVersion: "1.0.0" },
-      lastRelease: { shortVersion: "2.0.0" },
+      firstRelease: { version: "1.0.0", shortVersion: "1.0.0" },
+      lastRelease: { version: "2.0.0", shortVersion: "2.0.0" },
     });
 
     const result = stripAnsi(formatIssueDetails(issue));
@@ -333,9 +338,20 @@ describe("formatIssueDetails", () => {
     expect(result).toContain("→");
   });
 
+  test("falls back to version for releases Sentry could not load", () => {
+    // Sentry returns only `version` when the release row no longer exists.
+    const issue = createMockIssue({
+      firstRelease: { version: "backend@1.0.0" },
+      lastRelease: { version: "backend@2.0.0" },
+    });
+
+    const result = stripAnsi(formatIssueDetails(issue));
+    expect(result).toContain("backend@1.0.0 → backend@2.0.0");
+  });
+
   test("includes assignee name", () => {
     const issue = createMockIssue({
-      assignedTo: { name: "John Doe" },
+      assignedTo: { type: "user", id: "1", name: "John Doe" },
     });
 
     const result = stripAnsi(formatIssueDetails(issue));
@@ -343,7 +359,7 @@ describe("formatIssueDetails", () => {
   });
 
   test("shows Unassigned when no assignee", () => {
-    const issue = createMockIssue({ assignedTo: undefined });
+    const issue = without(createMockIssue(), "assignedTo");
     const result = stripAnsi(formatIssueDetails(issue));
     expect(result).toContain("Unassigned");
   });
@@ -384,18 +400,19 @@ describe("formatIssueDetails", () => {
   });
 
   test("handles missing optional fields gracefully", () => {
-    const issue = createMockIssue({
-      platform: undefined,
-      type: undefined,
-      priority: undefined,
-      substatus: undefined,
-      isUnhandled: undefined,
-      project: undefined,
-      firstRelease: undefined,
-      lastRelease: undefined,
-      culprit: undefined,
-      metadata: undefined,
-    });
+    const issue = without(
+      createMockIssue(),
+      "platform",
+      "type",
+      "priority",
+      "substatus",
+      "isUnhandled",
+      "project",
+      "firstRelease",
+      "lastRelease",
+      "culprit",
+      "metadata",
+    );
 
     // Should not throw
     const result = stripAnsi(formatIssueDetails(issue));
@@ -420,7 +437,7 @@ describe("formatIssueDetails", () => {
   });
 
   test("omits fixability when seerFixabilityScore is undefined", () => {
-    const issue = createMockIssue({ seerFixabilityScore: undefined });
+    const issue = without(createMockIssue(), "seerFixabilityScore");
     const result = stripAnsi(formatIssueDetails(issue));
     expect(result).not.toContain("Fixability");
   });
@@ -749,6 +766,63 @@ describe("formatEventDetails", () => {
     expect(result).toContain("throw new Error");
   });
 
+  test("renders native frames with numbered context, variables, and registers", () => {
+    const result = stripAnsi(
+      formatEventDetails(
+        createMockEvent({
+          platform: "native",
+          entries: [
+            {
+              type: "exception",
+              data: {
+                values: [
+                  {
+                    type: "EXC_BAD_ACCESS",
+                    value: "KERN_INVALID_ADDRESS / 0x0",
+                    stacktrace: {
+                      registers: { pc: "0x0000000100003e2c" },
+                      frames: [
+                        {
+                          function: "start",
+                          package: "/usr/lib/dyld",
+                          instructionAddr: "0x18e0d6b98",
+                        },
+                        {
+                          function: "crash",
+                          filename: "variables_crash.c",
+                          package: "/app/build/variables_crash",
+                          instructionAddr: "0x100003e2c",
+                          lineNo: 43,
+                          inApp: true,
+                          context: [
+                            [42, "    Player *null_player = NULL;"],
+                            [43, "    null_player->id = 999;"],
+                          ],
+                          vars: { null_player: "0x0", state: { tick: 3 } },
+                        },
+                      ],
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+      ),
+    );
+    expect(result).toContain(
+      "at crash (variables_crash.c:43) [in-app] variables_crash 0x100003e2c",
+    );
+    expect(result).toContain("    42 |     Player *null_player = NULL;");
+    expect(result).toContain("  > 43 |     null_player->id = 999;");
+    expect(result).toMatch(/null_player\s+│ 0x0/);
+    expect(result).toMatch(/state\s+│ \{"tick":3\}/);
+    // No file: fall back to the binary name instead of `<unknown>:?:?`.
+    expect(result).toContain("at start (dyld) 0x18e0d6b98");
+    expect(result).not.toContain("?:?");
+    expect(result).toMatch(/pc\s+│ 0x0000000100003e2c/);
+  });
+
   test("includes breadcrumbs when present", () => {
     const result = stripAnsi(
       formatEventDetails(
@@ -862,7 +936,7 @@ describe("formatEventDetails", () => {
 
   test("handles minimal event", () => {
     const result = formatEventDetails(
-      createMockEvent({ dateReceived: undefined }),
+      without(createMockEvent(), "dateReceived"),
     );
     expect(typeof result).toBe("string");
     expect(result.length).toBeGreaterThan(0);

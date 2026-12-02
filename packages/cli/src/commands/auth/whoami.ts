@@ -2,7 +2,7 @@
  * sentry auth whoami
  *
  * Display the currently authenticated identity. For user-scoped tokens (OAuth,
- * PAT), this fetches the user from `/auth/`. For org auth tokens (`sntrys_`),
+ * PAT), this fetches the user from `/users/me/`. For org auth tokens (`sntrys_`),
  * it extracts the organization from the token's embedded claim.
  */
 
@@ -142,9 +142,9 @@ export const whoamiCommand = buildCommand({
  */
 export function formatOtherIdentitiesHint(user: {
   id: string;
-  name?: string | null;
-  email?: string | null;
-  username?: string | null;
+  name?: string | null | undefined;
+  email?: string | null | undefined;
+  username?: string | null | undefined;
 }): string | undefined {
   let others: AccountSummary[];
   try {

@@ -37,10 +37,10 @@ const BREAKPAD_ID = "0f13a5da-412a-fbf7-c866-2048f3294f3d";
 
 async function runFind(
   args: string[],
-): Promise<{ output: string; exitCode: number | undefined }> {
+): Promise<{ output: string; exitCode: NodeJS.Process["exitCode"] }> {
   let output = "";
   const mockContext: SentryContext = {
-    process: { ...process, exitCode: undefined } as typeof process,
+    process: { ...process, exitCode: undefined },
     env: process.env,
     cwd: process.cwd(),
     homeDir: "/tmp",

@@ -39,14 +39,20 @@
   entries run through the same filters; nested archives are not recursed) — pass
   `--no-zips` to skip them. `--derived-data` additionally scans Xcode's
   `~/Library/Developer/Xcode/DerivedData` folder (macOS only). `--no-upload`
-  previews the selection without credentials; `--wait`/`--wait-for` block on
-  server-side processing and exit non-zero if any file fails. `--require-all`
+  previews the selection without credentials; `--wait` blocks on server-side
+  processing for up to five minutes (`--wait=<seconds>` changes the limit,
+  `--wait=0` waits with no limit) and exits non-zero if any file fails. `--require-all`
   fails if a requested `--id` was not found. The server-advertised maximum file
   size and maximum processing wait are honored automatically (oversized files
   are skipped with a warning). BCSymbolMap resolution (the legacy
   `--symbol-maps` flag) is intentionally unsupported — it only applies to Apple
   Bitcode, which Apple has deprecated and the App Store no longer accepts. Use
   the legacy Rust `sentry-cli` if you still need it.
+- `upload` shows its progress while it runs. On a terminal, the chunk upload
+  draws an in-place byte bar and `--wait` an in-place count of processed files,
+  and a line on stderr records each finished step. Elsewhere, such as in CI,
+  stderr gets plain lines instead, with the bytes uploaded at each 10% step.
+  `--json` turns progress off, and `SENTRY_LOG_LEVEL=warn` hides the lines.
 - Managed .NET PE assemblies that embed a Portable PDB have it extracted and
   uploaded automatically as a separate `<name>.pdb` debug file (no flag needed).
 - `--il2cpp-mapping` computes Unity IL2CPP C++→C# line mappings from each file's

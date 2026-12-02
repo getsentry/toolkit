@@ -60,9 +60,15 @@ import { CONFIG_DIR_ENV_VAR } from "../../../src/lib/db/index.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
 import { withEnv } from "../../../src/lib/env.js";
 import { classifySilenced } from "../../../src/lib/error-reporting.js";
-import { ApiError, EXIT, isUserError } from "../../../src/lib/errors.js";
+import {
+  ApiError,
+  EXIT,
+  isUserError,
+  ResolutionError,
+  ValidationError,
+} from "../../../src/lib/errors.js";
 import type { SentryDeploy, SentryRelease } from "../../../src/types/index.js";
-import { mockFetch, useTestConfigDir } from "../../helpers.js";
+import { mockFetch, useTestConfigDir, at } from "../../helpers.js";
 
 useTestConfigDir("api-releases-");
 
@@ -129,7 +135,7 @@ afterEach(() => {
 describe("getRelease", () => {
   test("fetches a release by version", async () => {
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       expect(req.url).toContain("/releases/1.0.0/");
       return new Response(JSON.stringify(SAMPLE_RELEASE), {
         status: 200,
@@ -143,6 +149,22 @@ describe("getRelease", () => {
     expect(release.shortVersion).toBe("1.0.0");
     expect(release.id).toBe(1);
   });
+
+  test("rejects a 200 response missing version with ApiError", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await getRelease("test-org", "1.0.0").catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+  });
 });
 
 // =============================================================================
@@ -152,7 +174,7 @@ describe("getRelease", () => {
 describe("createRelease", () => {
   test("creates a release with version and projects", async () => {
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       expect(req.method).toBe("POST");
       const body = (await req.json()) as {
         version: string;
@@ -174,6 +196,158 @@ describe("createRelease", () => {
     expect(release.version).toBe("1.0.0");
     expect(release.projects).toHaveLength(1);
   });
+
+  test("retries a 502 and accepts the 208 for a release the first attempt created", async () => {
+    const statuses: number[] = [];
+    globalThis.fetch = mockFetch(async () => {
+      const status = statuses.length === 0 ? 502 : 208;
+      statuses.push(status);
+      return status === 502
+        ? new Response("<title>502</title>", { status })
+        : Response.json(SAMPLE_RELEASE, { status });
+    });
+
+    const release = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    });
+
+    expect(release.version).toBe("1.0.0");
+    expect(statuses).toEqual([502, 208]);
+  });
+
+  test("retries a 503", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      calls += 1;
+      return calls === 1
+        ? new Response("upstream connect error", { status: 503 })
+        : Response.json(SAMPLE_RELEASE, { status: 201 });
+    });
+
+    const release = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    });
+
+    expect(release.version).toBe("1.0.0");
+    expect(calls).toBe(2);
+  });
+
+  test("does not retry a 400", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      calls += 1;
+      return Response.json(
+        { projects: ["This field is required."] },
+        { status: 400 },
+      );
+    });
+
+    const error = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    }).catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(400);
+    expect(calls).toBe(1);
+  });
+
+  /** Answer the create request with a 400 and `body`. */
+  const reject400 = (body: unknown) => {
+    globalThis.fetch = mockFetch(
+      async () =>
+        new Response(JSON.stringify(body), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        }),
+    );
+  };
+
+  test("names the projects Sentry rejected (CLI-2G3)", async () => {
+    reject400({ projects: ["Invalid project ids or slugs"] });
+
+    const error = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web", "api"],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ResolutionError);
+    const { message } = error as ResolutionError;
+    expect(message).toContain(
+      "One of the projects 'web', 'api' was not found in organization 'test-org'.",
+    );
+    expect(message).toContain("sentry project list test-org/");
+    expect(classifySilenced(error)).toBe("user_input_error");
+  });
+
+  test("explains a release that exists for projects the token cannot access", async () => {
+    reject400({
+      projects: ["You do not have permission to one of the projects: web"],
+    });
+
+    const error = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["api"],
+    }).catch((e: unknown) => e);
+
+    expect(error).toMatchObject({
+      name: "ValidationError",
+      field: "release.projects",
+    });
+    expect((error as ValidationError).message).toContain(
+      "Release '1.0.0' already exists in organization 'test-org' for projects your auth token cannot access: web.",
+    );
+    expect(classifySilenced(error)).toBe("user_validation");
+  });
+
+  test("names a release version Sentry rejects", async () => {
+    reject400({ version: ["Release with name latest is not allowed"] });
+
+    const error = await createRelease("test-org", {
+      version: "latest",
+      projects: ["web"],
+    }).catch((e: unknown) => e);
+
+    expect(error).toMatchObject({
+      name: "ValidationError",
+      field: "release.version",
+    });
+    expect((error as ValidationError).message).toContain(
+      "Sentry does not allow the release version 'latest'.",
+    );
+    expect(classifySilenced(error)).toBe("user_validation");
+  });
+
+  test("keeps other 400s as ApiError so they are captured", async () => {
+    reject400({ projects: ["This field is required."] });
+
+    const error = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(classifySilenced(error)).toBeNull();
+  });
+
+  test.each([200, 208])(
+    "rejects a %i response missing version with ApiError",
+    async (status) => {
+      globalThis.fetch = mockFetch(async () => Response.json({}, { status }));
+
+      const error = await createRelease("test-org", {
+        version: "1.0.0",
+        projects: ["web"],
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(status);
+      expect((error as ApiError).message).toContain(
+        "/organizations/test-org/releases/",
+      );
+    },
+  );
 });
 
 // =============================================================================
@@ -184,7 +358,7 @@ describe("updateRelease", () => {
   test("updates a release with dateReleased", async () => {
     const updated = { ...SAMPLE_RELEASE, dateReleased: "2025-06-15T00:00:00Z" };
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       expect(req.method).toBe("PUT");
       expect(req.url).toContain("/releases/1.0.0/");
       const body = (await req.json()) as { dateReleased: string };
@@ -201,6 +375,72 @@ describe("updateRelease", () => {
 
     expect(release.dateReleased).toBe("2025-06-15T00:00:00Z");
   });
+
+  test("retries a 503 on a metadata update", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      calls += 1;
+      return calls === 1
+        ? new Response("busy", { status: 503 })
+        : Response.json(SAMPLE_RELEASE);
+    });
+
+    await updateRelease("test-org", "1.0.0", {
+      dateReleased: "2025-06-15T00:00:00Z",
+    });
+
+    expect(calls).toBe(2);
+  });
+
+  test("does not retry a 404", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      calls += 1;
+      return Response.json(
+        { detail: "The requested resource does not exist" },
+        { status: 404 },
+      );
+    });
+
+    const error = await updateRelease("test-org", "1.0.0", {
+      dateReleased: "2025-06-15T00:00:00Z",
+    }).catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(404);
+    expect(calls).toBe(1);
+  });
+
+  test("does not retry a 503 when setting commits", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      calls += 1;
+      return new Response("busy", { status: 503 });
+    });
+
+    const error = await setCommitsLocal("test-org", "1.0.0", [
+      { id: "abc123" },
+    ]).catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(503);
+    expect(calls).toBe(1);
+  });
+
+  test("rejects a 200 {} response with ApiError naming the release endpoint", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await setCommitsLocal("test-org", "1.0.0", [
+      { id: "abc123" },
+    ]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+    expect((error as ApiError).exitCode).toBe(EXIT.API);
+  });
 });
 
 // =============================================================================
@@ -210,7 +450,7 @@ describe("updateRelease", () => {
 describe("deleteRelease", () => {
   test("deletes a release", async () => {
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       expect(req.method).toBe("DELETE");
       expect(req.url).toContain("/releases/1.0.0/");
       return new Response(null, { status: 204 });
@@ -228,7 +468,7 @@ describe("deleteRelease", () => {
 describe("listReleaseDeploys", () => {
   test("returns deploys for a release", async () => {
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       expect(req.url).toContain("/releases/1.0.0/deploys/");
       return new Response(JSON.stringify([SAMPLE_DEPLOY]), {
         status: 200,
@@ -239,8 +479,8 @@ describe("listReleaseDeploys", () => {
     const deploys = await listReleaseDeploys("test-org", "1.0.0");
 
     expect(deploys).toHaveLength(1);
-    expect(deploys[0].environment).toBe("production");
-    expect(deploys[0].id).toBe("42");
+    expect(at(deploys, 0).environment).toBe("production");
+    expect(at(deploys, 0).id).toBe("42");
   });
 });
 
@@ -251,7 +491,7 @@ describe("listReleaseDeploys", () => {
 describe("createReleaseDeploy", () => {
   test("creates a deploy for a release", async () => {
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       expect(req.method).toBe("POST");
       expect(req.url).toContain("/releases/1.0.0/deploys/");
       const body = (await req.json()) as { environment: string };
@@ -268,6 +508,21 @@ describe("createReleaseDeploy", () => {
 
     expect(deploy.environment).toBe("production");
     expect(deploy.id).toBe("42");
+  });
+
+  test("does not retry a 503, since a resend would record a second deploy", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      calls += 1;
+      return new Response("busy", { status: 503 });
+    });
+
+    const error = await createReleaseDeploy("test-org", "1.0.0", {
+      environment: "production",
+    }).catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(503);
+    expect(calls).toBe(1);
   });
 });
 
@@ -297,7 +552,7 @@ describe("setCommitsAuto", () => {
     const requests: { method: string; url: string }[] = [];
 
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       requests.push({ method: req.method, url: req.url });
 
       // List org repositories (SDK uses /repos/ endpoint)
@@ -361,7 +616,7 @@ describe("setCommitsAuto", () => {
     let reposResolved = false;
 
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
 
       if (req.url.includes("/repos/")) {
         await reposGate;
@@ -451,7 +706,7 @@ describe("setCommitsAuto", () => {
     async ({ body, status }) => {
       const requests: { method: string; pathname: string }[] = [];
       globalThis.fetch = mockFetch(async (input, init) => {
-        const request = new Request(input!, init);
+        const request = new Request(input, init);
         requests.push({
           method: request.method,
           pathname: new URL(request.url).pathname,
@@ -495,7 +750,7 @@ describe("setCommitsAuto", () => {
     const repoQueries: (string | null)[] = [];
 
     globalThis.fetch = mockFetch(async (input, init) => {
-      const url = new URL(new Request(input!, init).url);
+      const url = new URL(new Request(input, init).url);
       if (!url.pathname.endsWith("/repos/")) {
         // Concurrent previous-release lookup
         return new Response(JSON.stringify({}), {
@@ -550,7 +805,7 @@ describe("setCommitsAuto", () => {
     let repoRequestCount = 0;
 
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
 
       if (req.url.includes("/repos/")) {
         repoRequestCount += 1;
@@ -668,7 +923,7 @@ describe("setCommitsAuto", () => {
     let sentRefs: unknown;
 
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       if (req.url.includes("/repos/")) {
         repoQueries.push(new URL(req.url).searchParams.get("query"));
         return new Response(JSON.stringify([SAMPLE_REPO]), {
@@ -732,7 +987,7 @@ describe("setCommitsAuto", () => {
       let sentRefs: unknown;
 
       globalThis.fetch = mockFetch(async (input, init) => {
-        const req = new Request(input!, init);
+        const req = new Request(input, init);
         if (req.url.includes("/repos/")) {
           const query = new URL(req.url).searchParams.get("query");
           repoQueries.push(query);
@@ -777,7 +1032,7 @@ describe("setCommitsAuto", () => {
       url: "https://github.com/getsentry/cli-legacy",
     };
     globalThis.fetch = mockFetch(async (input, init) => {
-      const url = new URL(new Request(input!, init).url);
+      const url = new URL(new Request(input, init).url);
       if (!url.pathname.endsWith("/repos/")) {
         return new Response(JSON.stringify({}), {
           status: 200,
@@ -827,7 +1082,7 @@ describe("setCommitsAuto", () => {
     let sentRefs: unknown;
 
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       if (req.url.includes("/repos/")) {
         const query = new URL(req.url).searchParams.get("query") ?? "";
         repoQueries.push(query);
@@ -886,7 +1141,7 @@ describe("setCommitsAuto", () => {
     let sentRefs: unknown;
 
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       if (req.url.includes("/repos/")) {
         const query = new URL(req.url).searchParams.get("query") ?? "";
         const repos = hits
@@ -949,7 +1204,7 @@ describe("setCommitsWithRefs", () => {
   test("keeps a slash in a release version within the org release endpoint", async () => {
     const requestPaths: string[] = [];
     globalThis.fetch = mockFetch(async (input, init) => {
-      const request = new Request(input!, init);
+      const request = new Request(input, init);
       requestPaths.push(new URL(request.url).pathname);
       return new Response(JSON.stringify(SAMPLE_RELEASE), {
         status: 200,
@@ -961,6 +1216,23 @@ describe("setCommitsWithRefs", () => {
     expect(requestPaths).toEqual([
       "/api/0/organizations/test-org/releases/release%2Ffeature/",
     ]);
+  });
+
+  test("rejects a 200 {} response with ApiError naming the release endpoint", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await setCommitsWithRefs("test-org", "1.0.0", []).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+    expect((error as ApiError).exitCode).toBe(EXIT.API);
   });
 });
 
@@ -1228,13 +1500,13 @@ describe("setCommitsLocal", () => {
   test("sends explicit commits to the API", async () => {
     const withCommits = { ...SAMPLE_RELEASE, commitCount: 2 };
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       expect(req.method).toBe("PUT");
       const body = (await req.json()) as {
         commits: Array<{ id: string; message: string }>;
       };
       expect(body.commits).toHaveLength(1);
-      expect(body.commits[0].id).toBe("abc123");
+      expect(at(body.commits, 0).id).toBe("abc123");
       return new Response(JSON.stringify(withCommits), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -1262,7 +1534,7 @@ describe("setCommitsLocal", () => {
 describe("listReleasesPaginated", () => {
   test("returns a page of releases with cursor", async () => {
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       expect(req.url).toContain("/releases/");
       return new Response(JSON.stringify([SAMPLE_RELEASE]), {
         status: 200,
@@ -1276,7 +1548,7 @@ describe("listReleasesPaginated", () => {
     const result = await listReleasesPaginated("test-org", { perPage: 25 });
 
     expect(result.data).toHaveLength(1);
-    expect(result.data[0].version).toBe("1.0.0");
+    expect(at(result.data, 0).version).toBe("1.0.0");
     expect(result.nextCursor).toBe("abc:0:0");
   });
 
@@ -1300,7 +1572,7 @@ describe("listReleasesPaginated", () => {
 
   test("passes query and sort options", async () => {
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input!, init);
+      const req = new Request(input, init);
       const url = new URL(req.url);
       expect(url.searchParams.get("query")).toBe("1.0");
       expect(url.searchParams.get("sort")).toBe("date");
@@ -1323,7 +1595,7 @@ describe("listReleasesPaginated", () => {
     async (sort) => {
       let flatten: string | null = null;
       globalThis.fetch = mockFetch(async (input, init) => {
-        const url = new URL(new Request(input!, init).url);
+        const url = new URL(new Request(input, init).url);
         flatten = url.searchParams.get("flatten");
         // Sentry rejects session sorts unless the results are flattened.
         if (flatten !== "1") {
@@ -1351,7 +1623,7 @@ describe("listReleasesPaginated", () => {
   test("does not flatten date-sorted results", async () => {
     let flatten: string | null = "unset";
     globalThis.fetch = mockFetch(async (input, init) => {
-      const url = new URL(new Request(input!, init).url);
+      const url = new URL(new Request(input, init).url);
       flatten = url.searchParams.get("flatten");
       return new Response(JSON.stringify([]), {
         status: 200,

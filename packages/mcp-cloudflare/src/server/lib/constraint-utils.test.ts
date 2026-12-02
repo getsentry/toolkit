@@ -1,10 +1,21 @@
-import { afterEach, describe, it, expect, vi } from "vitest";
+import { afterEach, assert, describe, it, expect, vi } from "vitest";
 import "urlpattern-polyfill";
 import {
   verifyConstraintsAccess,
   type CachedConstraints,
   type CacheOptions,
 } from "./constraint-utils";
+
+const { logIssue, logWarn } = vi.hoisted(() => ({
+  logIssue: vi.fn(),
+  logWarn: vi.fn(),
+}));
+
+vi.mock("@sentry/mcp-core/telem/logging", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/mcp-core/telem/logging")>()),
+  logIssue,
+  logWarn,
+}));
 
 /**
  * Create a mock KVNamespace for testing cache behavior.
@@ -45,7 +56,7 @@ function createMockKV(options?: {
     delete: vi.fn(),
     list: vi.fn(),
     getWithMetadata: vi.fn(),
-  } as unknown as KVNamespace;
+  };
 }
 
 /**
@@ -67,12 +78,23 @@ function mockProjectResponse(
   });
 }
 
+/** Returns the arguments of a mock's nth call (0-based), failing if absent. */
+function nthCall<Args extends unknown[]>(
+  fn: { mock: { calls: Args[] } },
+  index: number,
+): Args {
+  const call = fn.mock.calls[index];
+  assert(call, `expected mock call #${index + 1}`);
+  return call;
+}
+
 describe("verifyConstraintsAccess", () => {
   const token = "test-token";
   const host = "sentry.io";
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.clearAllMocks();
     vi.useRealTimers();
   });
 
@@ -98,7 +120,7 @@ describe("verifyConstraintsAccess", () => {
       { accessToken: undefined, label: "undefined" },
     ];
 
-    for (const { accessToken, label } of testCases) {
+    for (const { accessToken } of testCases) {
       const result = await verifyConstraintsAccess(
         { organizationSlug: "org", projectSlug: null },
         { accessToken, sentryHost: host },
@@ -188,6 +210,25 @@ describe("verifyConstraintsAccess", () => {
     });
   });
 
+  it("requests the organization without its projects and teams", async () => {
+    const requested: URL[] = [];
+    const originalFetch = globalThis.fetch;
+    vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+      requested.push(new URL(input instanceof Request ? input.url : input));
+      return originalFetch(input, init);
+    });
+
+    const result = await verifyConstraintsAccess(
+      { organizationSlug: "sentry-mcp-evals", projectSlug: null },
+      { accessToken: token, sentryHost: host },
+    );
+
+    expect(result.ok).toBe(true);
+    expect(requested.map((url) => `${url.pathname}${url.search}`)).toEqual([
+      "/api/0/organizations/sentry-mcp-evals/?detailed=0",
+    ]);
+  });
+
   it("fails when org does not exist", async () => {
     const result = await verifyConstraintsAccess(
       { organizationSlug: "nonexistent-org", projectSlug: null },
@@ -215,6 +256,71 @@ describe("verifyConstraintsAccess", () => {
         "Project 'nonexistent-project' not found in organization 'sentry-mcp-evals'",
       );
     }
+  });
+
+  describe("numeric project ID", () => {
+    const projectId = "4509062593708032";
+    const projectUrl = `https://us.sentry.io/api/0/projects/sentry-mcp-evals/${projectId}/`;
+
+    /** Answer the project lookup by ID with the project's slug. */
+    function mockProjectById() {
+      const originalFetch = globalThis.fetch;
+      return vi.spyOn(globalThis, "fetch").mockImplementation((input, init) => {
+        const url = input instanceof Request ? input.url : String(input);
+        if (url.startsWith(projectUrl)) {
+          return Promise.resolve(
+            Response.json({
+              id: projectId,
+              slug: "cloudflare-mcp",
+              name: "cloudflare-mcp",
+            }),
+          );
+        }
+        return originalFetch(input, init);
+      });
+    }
+
+    it("returns the project's slug, which tools compare with resources", async () => {
+      mockProjectById();
+
+      const result = await verifyConstraintsAccess(
+        { organizationSlug: "sentry-mcp-evals", projectSlug: projectId },
+        { accessToken: token, sentryHost: host },
+      );
+
+      expect(result).toMatchObject({
+        ok: true,
+        constraints: { projectSlug: "cloudflare-mcp" },
+      });
+    });
+
+    it("returns the slug from a cache entry written for the ID", async () => {
+      mockProjectById();
+      const cache: CacheOptions = {
+        kv: createMockKV(),
+        userId: "user-numeric",
+        waitUntil: vi.fn(),
+      };
+      const verify = () =>
+        verifyConstraintsAccess(
+          { organizationSlug: "sentry-mcp-evals", projectSlug: projectId },
+          { accessToken: token, sentryHost: host, cache },
+        );
+
+      await verify();
+      await nthCall(vi.mocked(cache.waitUntil), 0)[0];
+      const cached = await verify();
+
+      expect(cache.kv.get).toHaveBeenCalledWith(
+        `caps:v1:user-numeric:sentry.io:sentry-mcp-evals:project:${projectId}`,
+        "json",
+      );
+      expect(cache.waitUntil).toHaveBeenCalledOnce();
+      expect(cached).toMatchObject({
+        ok: true,
+        constraints: { projectSlug: "cloudflare-mcp" },
+      });
+    });
   });
 
   describe("project host", () => {
@@ -308,14 +414,14 @@ describe("verifyConstraintsAccess", () => {
           },
         },
       });
-      await vi.mocked(cache.waitUntil).mock.calls[0][0];
+      await nthCall(vi.mocked(cache.waitUntil), 0)[0];
 
       await vi.advanceTimersByTimeAsync(5000);
       expect(await slowRequest).toMatchObject({
         ok: true,
         constraints: { projectCapabilities: null },
       });
-      await vi.mocked(cache.waitUntil).mock.calls[1][0];
+      await nthCall(vi.mocked(cache.waitUntil), 1)[0];
 
       const apiFetch = vi.spyOn(globalThis, "fetch");
       expect(await verifyConstraintsAccess(constraints, options)).toEqual(
@@ -364,8 +470,18 @@ describe("verifyConstraintsAccess", () => {
           projectCapabilities: null,
         },
       });
+      // Upstream slowness is a handled fail-open: a warning log, not an issue.
+      expect(logIssue).not.toHaveBeenCalled();
+      expect(logWarn).toHaveBeenCalledWith("Project verification timed out", {
+        loggerScope: ["cloudflare", "constraint-utils"],
+        extra: {
+          ...constraints,
+          regionUrl: "https://us.sentry.io",
+          timeoutMs: 5000,
+        },
+      });
       expect(cache.waitUntil).toHaveBeenCalledOnce();
-      await vi.mocked(cache.waitUntil).mock.calls[0][0];
+      await nthCall(vi.mocked(cache.waitUntil), 0)[0];
       expect(kv.put).toHaveBeenCalledWith(
         expect.any(String),
         expect.any(String),
@@ -394,7 +510,7 @@ describe("verifyConstraintsAccess", () => {
         },
       );
       expect(apiFetch).toHaveBeenCalled();
-      await vi.mocked(cache.waitUntil).mock.calls[1][0];
+      await nthCall(vi.mocked(cache.waitUntil), 1)[0];
       expect(kv.put).toHaveBeenLastCalledWith(
         expect.any(String),
         expect.any(String),
@@ -512,7 +628,7 @@ describe("verifyConstraintsAccess", () => {
         });
       }
 
-      await vi.mocked(cache.waitUntil).mock.calls[0][0];
+      await nthCall(vi.mocked(cache.waitUntil), 0)[0];
 
       // Verify cache was written with correct key and TTL
       expect(mockKV.put).toHaveBeenCalledOnce();
@@ -523,7 +639,7 @@ describe("verifyConstraintsAccess", () => {
       );
 
       // Verify cached data structure
-      const cachedJson = vi.mocked(mockKV.put).mock.calls[0][1] as string;
+      const cachedJson = nthCall(vi.mocked(mockKV.put), 0)[1] as string;
       const parsed = JSON.parse(cachedJson);
       expect(parsed).toMatchObject({
         regionUrl: "https://us.sentry.io",
@@ -582,7 +698,7 @@ describe("verifyConstraintsAccess", () => {
       }
 
       await expect(
-        vi.mocked(cache.waitUntil).mock.calls[0][0],
+        nthCall(vi.mocked(cache.waitUntil), 0)[0],
       ).resolves.toBeUndefined();
 
       // Verify cache write was attempted
@@ -671,16 +787,14 @@ describe("verifyConstraintsAccess", () => {
 
       expect(result.ok).toBe(true);
       expect(mockKV.get).toHaveBeenCalledOnce();
-      await vi.mocked(cache.waitUntil).mock.calls[0][0];
+      await nthCall(vi.mocked(cache.waitUntil), 0)[0];
       expect(mockKV.put).toHaveBeenCalledOnce();
       expect(mockKV.put).toHaveBeenCalledWith(
         "caps:v1:user-org-cache-write:sentry.io:sentry-mcp-evals:org",
         expect.any(String),
         { expirationTtl: 900 },
       );
-      const parsed = JSON.parse(
-        vi.mocked(mockKV.put).mock.calls[0][1] as string,
-      );
+      const parsed = JSON.parse(nthCall(vi.mocked(mockKV.put), 0)[1] as string);
       expect(parsed).toMatchObject({
         regionUrl: "https://us.sentry.io",
         projectCapabilities: null,

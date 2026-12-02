@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Generate tool and skill definitions JSON for external consumption.
  *
@@ -9,6 +8,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import YAML from "yaml";
 import { type ZodTypeAny, z } from "zod";
+import type { ToolDescription } from "../src/tools/types.ts";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -30,7 +30,7 @@ function ensureDirExists(dir: string) {
 function zodFieldMapToJsonSchema(
   fieldMap: Record<string, ZodTypeAny>,
 ): unknown {
-  if (!fieldMap || Object.keys(fieldMap).length === 0) return {};
+  if (Object.keys(fieldMap).length === 0) return {};
   const obj = z.object(fieldMap);
   const { $schema: _, ...jsonSchema } = z.toJSONSchema(obj, {
     io: "input",
@@ -69,13 +69,7 @@ function isNonNull<T>(value: T | null): value is T {
 
 type DefinitionTool = {
   name: string;
-  description:
-    | string
-    | ((context: {
-        experimentalMode: boolean;
-        availableToolNames?: ReadonlySet<string>;
-        directToolNames?: ReadonlySet<string>;
-      }) => string);
+  description: ToolDescription;
   title: string;
   inputSchema: Record<string, ZodTypeAny>;
   outputSchema?: ZodTypeAny;
@@ -156,7 +150,7 @@ function generateToolDefinitions({
     if (!Array.isArray(t.requiredScopes)) {
       throw new Error(`Tool '${t.name}' is missing requiredScopes array`);
     }
-    const jsonSchema = zodFieldMapToJsonSchema(t.inputSchema || {});
+    const jsonSchema = zodFieldMapToJsonSchema(t.inputSchema);
     const surface: ToolSurface = isDirect ? "direct" : "catalog";
     return {
       name: t.name,
@@ -387,11 +381,11 @@ function syncAgentFrontmatter(agentPath: string, toolNames: string[]) {
   }
 
   // parts[0] is empty (before first ---), parts[1] is frontmatter, rest is body
-  const frontmatterStr = parts[1];
+  const [, frontmatterStr = ""] = parts;
   const body = parts.slice(2).join("---");
 
   const frontmatter = YAML.parse(frontmatterStr) as Record<string, unknown>;
-  frontmatter.allowedTools = toolNames;
+  frontmatter["allowedTools"] = toolNames;
 
   const updated = `---\n${YAML.stringify(frontmatter)}---${body}`;
   fs.writeFileSync(agentPath, updated);

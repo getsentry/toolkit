@@ -7,6 +7,7 @@
 import type {
   GetOrganizationIssueData,
   ListOrganizationIssuesData,
+  UpdateOrganizationIssueData,
 } from "@sentry/api";
 import {
   getOrganizationIssue,
@@ -16,6 +17,7 @@ import {
   updateOrganizationIssue,
   updateOrganizationIssues,
 } from "@sentry/api";
+import { API_BASE_PATH } from "@sentry/api/client";
 import pLimit from "p-limit";
 
 import type { SentryIssue } from "../../types/index.js";
@@ -29,9 +31,10 @@ import {
 } from "../custom-ca.js";
 import { applyCustomHeaders } from "../custom-headers.js";
 import { ApiError, ValidationError } from "../errors.js";
+import { getSdkConfig } from "../sentry-client.js";
+import { withTargetScope } from "../target-scope.js";
 
 import {
-  API_MAX_PER_PAGE,
   getOrgSdkConfig,
   ORG_FANOUT_CONCURRENCY,
   type PaginatedResponse,
@@ -39,6 +42,8 @@ import {
   unwrapPaginatedResult,
   unwrapResult,
 } from "./infrastructure.js";
+import { omitUndefined } from "../omit-undefined.js";
+import { rethrow } from "../rethrow.js";
 
 const TRAILING_SLASH_RE = /\/$/;
 
@@ -180,27 +185,27 @@ export async function listIssuesPaginated(
   orgSlug: string,
   projectSlug: string,
   options: {
-    query?: string;
-    cursor?: string;
-    perPage?: number;
-    sort?: IssueSort;
-    statsPeriod?: string;
+    query?: string | undefined;
+    cursor?: string | undefined;
+    perPage?: number | undefined;
+    sort?: IssueSort | undefined;
+    statsPeriod?: string | undefined;
     /**
      * Numeric project IDs sent as the repeated `project` query param. Selects
      * projects directly, bypassing the "actively selected" requirement that
      * `project:<slug>` search syntax is subject to. IDs only: self-hosted
      * releases before 26.6 reject slugs in this param.
      */
-    projects?: readonly number[];
+    projects?: readonly number[] | undefined;
     /** Controls the time resolution of inline stats data. "auto" adapts to statsPeriod. */
-    groupStatsPeriod?: "" | "14d" | "24h" | "auto";
+    groupStatsPeriod?: "" | "14d" | "24h" | "auto" | undefined;
     /** Fields to collapse (omit) from the response for performance.
      *  @see {@link buildIssueListCollapse} */
-    collapse?: IssueCollapseField[];
+    collapse?: IssueCollapseField[] | undefined;
     /** Absolute start datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-    start?: string;
+    start?: string | undefined;
     /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-    end?: string;
+    end?: string | undefined;
   } = {},
 ): Promise<PaginatedResponse<SentryIssue[]>> {
   // Prefer the API's repeated `project` parameter. A lone slug retains the
@@ -215,7 +220,7 @@ export async function listIssuesPaginated(
   const result = await listOrganizationIssues({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    query: {
+    query: omitUndefined({
       project: projects,
       // Convert empty string to undefined so the SDK omits the param entirely;
       // sending `query=` causes the Sentry API to behave differently than
@@ -229,7 +234,7 @@ export async function listIssuesPaginated(
       end: options.end,
       groupStatsPeriod: options.groupStatsPeriod,
       collapse: options.collapse,
-    },
+    }),
   });
 
   return unwrapPaginatedResult<SentryIssue[]>(result, "Failed to list issues");
@@ -242,7 +247,7 @@ export type IssuesPage = {
    * Cursor for the next page of results, if more exist beyond the returned
    * issues. `undefined` when exhausted or a safe page boundary is unavailable.
    */
-  nextCursor?: string;
+  nextCursor?: string | undefined;
 };
 
 /**
@@ -262,25 +267,25 @@ export async function listIssuesAllPages(
   orgSlug: string,
   projectSlug: string,
   options: {
-    query?: string;
+    query?: string | undefined;
     limit: number;
-    sort?: IssueSort;
-    statsPeriod?: string;
+    sort?: IssueSort | undefined;
+    statsPeriod?: string | undefined;
     /** Numeric project IDs to select in one organization-scoped request. */
-    projects?: readonly number[];
+    projects?: readonly number[] | undefined;
     /** Controls the time resolution of inline stats data. "auto" adapts to statsPeriod. */
-    groupStatsPeriod?: "" | "14d" | "24h" | "auto";
+    groupStatsPeriod?: "" | "14d" | "24h" | "auto" | undefined;
     /** Resume pagination from this cursor instead of starting from the beginning. */
-    startCursor?: string;
+    startCursor?: string | undefined;
     /** Called after each page is fetched. Useful for progress indicators. */
-    onPage?: (fetched: number, limit: number) => void;
+    onPage?: ((fetched: number, limit: number) => void) | undefined;
     /** Fields to collapse (omit) from the response for performance.
      *  @see {@link buildIssueListCollapse} */
-    collapse?: IssueCollapseField[];
+    collapse?: IssueCollapseField[] | undefined;
     /** Absolute start datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-    start?: string;
+    start?: string | undefined;
     /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
-    end?: string;
+    end?: string | undefined;
   },
 ): Promise<IssuesPage> {
   if (options.limit < 1) {
@@ -332,7 +337,7 @@ export async function getIssueInOrg(
   const result = await getOrganizationIssue({
     ...getOrgSdkConfig(),
     path: { organization_id_or_slug: orgSlug, issue_id: issueId },
-    query: collapse ? { collapse } : undefined,
+    ...(collapse && { query: { collapse } }),
   });
   return unwrapResult<SentryIssue>(result, "Failed to get issue");
 }
@@ -358,7 +363,7 @@ export async function findIssueInOrgs(
   options?: { collapse?: IssueCollapseField[] },
 ): Promise<{ org: string; issue: SentryIssue } | null> {
   const limit = pLimit(ORG_FANOUT_CONCURRENCY);
-  let found: { org: string; issue: SentryIssue } | null = null;
+  let found = null as { org: string; issue: SentryIssue } | null;
   let failure: unknown;
   await Promise.all(
     orgSlugs.map((org) =>
@@ -382,7 +387,7 @@ export async function findIssueInOrgs(
     ),
   );
   if (!found && failure) {
-    throw failure;
+    rethrow(failure);
   }
   return found;
 }
@@ -409,7 +414,7 @@ export async function getIssueByShortId(
     const result = await resolveOrganizationShortId({
       ...config,
       path: { organization_id_or_slug: orgSlug, issue_id: normalizedShortId },
-      query: options?.collapse ? { collapse: options.collapse } : undefined,
+      ...(options?.collapse && { query: { collapse: options.collapse } }),
     });
     data = unwrapResult<{ group?: SentryIssue }>(
       result,
@@ -470,6 +475,10 @@ export async function tryGetIssueByShortId(
   }
 }
 
+type IssueUpdateStatusDetails = NonNullable<
+  NonNullable<UpdateOrganizationIssueData["body"]>["statusDetails"]
+>;
+
 /**
  * Resolution-release tracking for {@link updateIssueStatus}. Maps to the
  * `statusDetails` shape expected by Sentry's bulk mutate endpoint:
@@ -482,11 +491,14 @@ export async function tryGetIssueByShortId(
  *   Sentry resolves when a release containing the commit is created. Both
  *   `commit` (SHA) and `repository` (Sentry-registered repo name) are
  *   required by the API's InCommitValidator.
+ *
+ * Narrowed from the `@sentry/api` issue update body so each variant is
+ * exclusive.
  */
 export type ResolveStatusDetails =
-  | { inRelease: string }
+  | Required<Pick<IssueUpdateStatusDetails, "inRelease">>
   | { inNextRelease: true }
-  | { inCommit: { commit: string; repository: string } };
+  | Required<Pick<IssueUpdateStatusDetails, "inCommit">>;
 
 /**
  * Sentinel string meaning "resolve in the next release (tied to HEAD)".
@@ -637,9 +649,9 @@ export async function updateIssueStatus(
   issueId: string,
   status: "resolved" | "unresolved" | "ignored",
   options: {
-    statusDetails?: ResolveStatusDetails | IgnoreStatusDetails;
+    statusDetails?: ResolveStatusDetails | IgnoreStatusDetails | undefined;
     /** Substatus for archive granularity. */
-    substatus?: IssueSubstatus;
+    substatus?: IssueSubstatus | undefined;
     orgSlug: string;
   },
 ): Promise<SentryIssue> {
@@ -729,7 +741,7 @@ export async function getSharedIssue(
 ): Promise<{ id: string }> {
   const path = `organizations/${encodeURIComponent(orgSlug)}/shared/issues/${encodeURIComponent(shareId)}/`;
   const normalizedBase = baseUrl.replace(TRAILING_SLASH_RE, "");
-  const url = `${normalizedBase}/api/0/${path}`;
+  const url = `${normalizedBase}${API_BASE_PATH}/${path}`;
   const headers = new Headers({ "Content-Type": "application/json" });
   // URL-scoped: headers only attach when `url`'s origin matches the trusted
   // host, so IAP tokens etc. can't leak to an attacker-controlled share URL.
@@ -739,19 +751,19 @@ export async function getSharedIssue(
   // The share URL's host may not be the logged-in one, so this goes out
   // without the authenticated transport and its bearer token.
   let response: Response | undefined;
-  const fetchUnauthenticated = async (
-    input: string | URL | Request,
-    init?: RequestInit,
-  ) => {
+  // It still applies the invocation's target scope (`limitToTarget`), whose
+  // own project lookups need the token, so they go through the
+  // authenticated transport, which refuses an untrusted host.
+  const fetchUnauthenticated = withTargetScope(async (input, init) => {
     response = await customFetch(input, init);
     return response;
-  };
+  }, getSdkConfig(normalizedBase).fetch);
 
   let result: Awaited<ReturnType<typeof getOrganizationSharedIssue>>;
   try {
     result = await getOrganizationSharedIssue({
       baseUrl: normalizedBase,
-      fetch: fetchUnauthenticated as unknown as typeof fetch,
+      fetch: fetchUnauthenticated,
       headers,
       parseAs: "json",
       path: { organization_id_or_slug: orgSlug, share_id: shareId },
@@ -805,7 +817,7 @@ export async function getSharedIssue(
   ) {
     throw new ApiError(
       "Share link response missing a valid issue ID",
-      result.response?.status ?? 0,
+      result.response.status,
       undefined,
       path,
     );

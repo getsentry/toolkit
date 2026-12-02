@@ -69,7 +69,7 @@ function mockAttributes(
   respond: (request: Captured, init?: RequestInit) => Promise<Response>,
 ): void {
   globalThis.fetch = mockFetch(async (input, init) => {
-    const request = new Request(input!, init);
+    const request = new Request(input, init);
     const url = new URL(request.url);
     const captured = {
       org: url.pathname.split("/")[4] ?? "",
@@ -236,6 +236,7 @@ describe("warmAttributeCompletions", () => {
           new Promise<Response>((_resolve, reject) => {
             init?.signal?.addEventListener("abort", () => {
               aborted.push(true);
+              // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- fetch rejects with the signal's abort reason, like the platform
               reject(init.signal?.reason);
             });
           }),

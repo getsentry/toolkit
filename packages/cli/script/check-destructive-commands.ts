@@ -1,18 +1,17 @@
-#!/usr/bin/env tsx
 /**
  * Verify commands that can issue DELETE retain destructive-command safeguards.
  * Uses the same source analysis as schema discovery, including private/dynamic
  * raw requests that cannot be linked to a public API operation.
  */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { glob } from "tinyglobby";
 import { getAllEndpoints } from "../src/lib/api-schema.js";
 import { analyzeSourceApiUsage } from "./lib/source-api-usage.js";
 import { logger } from "../src/lib/logger.js";
 
-const files = await glob("src/**/*.{ts,tsx}", {
-  ignore: ["src/generated/**", "**/*.test.ts"],
+const files = globSync("src/**/*.{ts,tsx}", {
+  exclude: ["src/generated/**", "**/*.test.ts"],
 });
 const sources = new Map(
   await Promise.all(

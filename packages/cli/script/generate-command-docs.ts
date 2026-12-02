@@ -14,7 +14,7 @@
  * source of truth for custom content.
  *
  * Usage:
- *   tsx script/generate.ts command-docs
+ *   pnpm ts script/generate.ts command-docs
  *
  * Output:
  *   docs/src/content/docs/commands/{route}.md  (one per visible route)
@@ -99,7 +99,12 @@ function formatFlagRow(
   if (alias) {
     syntax = `-${alias}, ${syntax}`;
   }
-  if ((flag.kind === "parsed" || flag.kind === "enum") && !flag.variadic) {
+  if (flag.inlineOnly) {
+    syntax += `[=<${flag.name}>]`;
+  } else if (
+    (flag.kind === "parsed" || flag.kind === "enum") &&
+    !flag.variadic
+  ) {
     syntax += ` <${flag.name}>`;
   } else if (flag.variadic) {
     syntax += ` <${flag.name}>...`;
@@ -182,7 +187,7 @@ function generateCommandSection(cmd: CommandInfo): string {
 function isStandaloneCommand(route: RouteInfo): boolean {
   return (
     route.commands.length === 1 &&
-    route.commands[0].path === `sentry ${route.name}`
+    route.commands[0]?.path === `sentry ${route.name}`
   );
 }
 
@@ -384,17 +389,20 @@ export async function emit(): Promise<void> {
   }
 
   // Generate command doc pages
-  for (const route of routeInfos) {
-    const filePath = `${DOCS_DIR}/${route.name}.md`;
-    const pageContent = generatePage(route);
-    const customContent = await readCustomContent(route.name);
-    const fullContent = customContent
-      ? pageContent + customContent
-      : `${pageContent}\n`;
+  const pagePaths = await Promise.all(
+    routeInfos.map(async (route) => {
+      const filePath = `${DOCS_DIR}/${route.name}.md`;
+      const pageContent = generatePage(route);
+      const customContent = await readCustomContent(route.name);
+      const fullContent = customContent
+        ? pageContent + customContent
+        : `${pageContent}\n`;
 
-    await writeFile(filePath, fullContent);
-    generatedFiles.push(filePath);
-  }
+      await writeFile(filePath, fullContent);
+      return filePath;
+    }),
+  );
+  generatedFiles.push(...pagePaths);
 
   // Update commands/index.md
   const indexCustomContent = await readCustomContent("index");

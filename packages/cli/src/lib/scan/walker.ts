@@ -43,7 +43,7 @@ import { type Dirent, readdirSync, statSync } from "node:fs";
 import { readdir, stat } from "node:fs/promises";
 import { availableParallelism } from "node:os";
 import path from "node:path";
-import { handleFileError } from "../dsn/fs-utils.js";
+import { handleFileError } from "../fs-utils.js";
 import { logger } from "../logger.js";
 import { classifyByExtension, readHeadAndSniff } from "./binary.js";
 import {
@@ -53,6 +53,7 @@ import {
 } from "./constants.js";
 import { IgnoreStack } from "./ignore.js";
 import type { IgnoreMatcher, WalkEntry, WalkOptions } from "./types.js";
+import { rethrow } from "../rethrow.js";
 
 const log = logger.withTag("scan-walk");
 
@@ -200,6 +201,7 @@ async function processDir(
     if (isCancelled()) {
       return;
     }
+    // oxlint-disable-next-line no-await-in-loop -- entries are cheap to process and cancellation is checked between them; directories are the unit of concurrency
     const result = await processEntry(entry, frame, ctx);
     if (result !== null) {
       push(result);
@@ -296,6 +298,7 @@ async function* walkFilesImpl(opts: WalkOptions): AsyncGenerator<WalkEntry> {
  */
 async function* walkSerial(ctx: WalkContext): AsyncGenerator<WalkEntry> {
   const { cfg, matcher, stack } = ctx;
+  // oxlint-disable no-await-in-loop -- the serial walker visits one directory and one entry at a time; walkParallel is the concurrent path
   while (stack.length > 0) {
     checkAborted(cfg.signal);
     const frame = stack.pop() as DirFrame;
@@ -324,6 +327,7 @@ async function* walkSerial(ctx: WalkContext): AsyncGenerator<WalkEntry> {
       }
     }
   }
+  // oxlint-enable no-await-in-loop
 }
 
 /**
@@ -427,7 +431,7 @@ async function* walkParallel(ctx: WalkContext): AsyncGenerator<WalkEntry> {
 
   // worker lifecycle (cancelled, abort, idle-wait, error path, wake coordination) is inherently branchy
   const runWorker = async (): Promise<void> => {
-    while (true) {
+    for (;;) {
       // Outer try catches:
       //   - AbortError from `checkAborted` (crucially including the
       //     first iteration when the signal was pre-fired);
@@ -458,11 +462,13 @@ async function* walkParallel(ctx: WalkContext): AsyncGenerator<WalkEntry> {
           if (activeWorkers === 0) {
             return;
           }
+          // oxlint-disable-next-line no-await-in-loop -- the coordinator waits for the next wake-up before it drains the queue again
           await workerAwake;
           continue;
         }
         activeWorkers += 1;
         try {
+          // oxlint-disable-next-line no-await-in-loop -- the coordinator waits for the next wake-up before it drains the queue again
           await processDir(frame, ctx, push, () => cancelled);
         } finally {
           activeWorkers -= 1;
@@ -507,7 +513,7 @@ async function* walkParallel(ctx: WalkContext): AsyncGenerator<WalkEntry> {
   });
 
   try {
-    while (true) {
+    for (;;) {
       if (pending.length > 0) {
         while (pending.length > 0) {
           yield pending.shift() as WalkEntry;
@@ -516,11 +522,12 @@ async function* walkParallel(ctx: WalkContext): AsyncGenerator<WalkEntry> {
         continue;
       }
       if (producerError !== null) {
-        throw producerError;
+        rethrow(producerError);
       }
       if (stack.length === 0 && activeWorkers === 0) {
         break;
       }
+      // oxlint-disable-next-line no-await-in-loop -- the coordinator waits for the next wake-up before it drains the queue again
       await consumerAwake;
       resetConsumerAwake();
     }

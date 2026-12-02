@@ -11,6 +11,7 @@ import {
   extractNoSolutionReason,
   extractRootCauses,
   extractSolution,
+  isSingleRun,
   isTerminalStatus,
   type RootCause,
   requireAutofixRunId,
@@ -248,6 +249,36 @@ describe("extractRootCauses", () => {
     expect(causes).toHaveLength(1);
     expect(causes[0]?.description).toBe("Null pointer in request handler");
     expect(causes[0]?.relevant_repos).toEqual(["org/backend"]);
+  });
+
+  test("extracts a single-run root cause with a headline and cause", () => {
+    const state = {
+      run_id: 102,
+      status: "COMPLETED",
+      feature_id: "autofix_single_run",
+      blocks: [
+        {
+          artifacts: [
+            {
+              key: "root_cause",
+              data: {
+                headline: "Regex rejects ids",
+                cause: "The regex is too strict.",
+                relevant_repos: ["org/api-server", "org/web"],
+              },
+              reason: "",
+            },
+          ],
+        },
+      ],
+    } as unknown as AutofixState;
+
+    const causes = extractRootCauses(state);
+    expect(causes).toHaveLength(1);
+    expect(causes[0]?.description).toBe("Regex rejects ids");
+    expect(causes[0]?.cause).toBe("The regex is too strict.");
+    expect(causes[0]?.relevant_repos).toEqual(["org/api-server", "org/web"]);
+    expect(isSingleRun(state)).toBe(true);
   });
 
   test("extracts root cause from agent artifact without relevant_repo", () => {

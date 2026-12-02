@@ -7,10 +7,11 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { readFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { beforeAll, describe, expect, test } from "vitest";
+import { hasWizardRunner, INTEGRATION_IDS } from "../../src/lib/wizard/run.js";
 import { BUNDLE_BIN_PATH, ensureBundleBuilt } from "./bundle-setup.js";
 
 function noop(): void {
@@ -21,7 +22,7 @@ function noop(): void {
 async function spawnCollect(
   cmd: string,
   args: string[],
-  opts?: { cwd?: string; env?: NodeJS.ProcessEnv },
+  opts?: { cwd?: string; env?: NodeJS.ProcessEnv; closeStdin?: boolean },
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const proc = spawn(cmd, args, {
     cwd: opts?.cwd,
@@ -29,6 +30,9 @@ async function spawnCollect(
     stdio: ["pipe", "pipe", "pipe"],
   });
   proc.on("error", noop);
+  if (opts?.closeStdin) {
+    proc.stdin.end();
+  }
 
   let stdout = "";
   let stderr = "";
@@ -46,7 +50,6 @@ async function spawnCollect(
 }
 
 const ROOT_DIR = join(import.meta.dirname, "../..");
-const INK_APP_PATH = join(ROOT_DIR, "dist/ink-app.js");
 
 describe("npm bundle", () => {
   beforeAll(async () => {
@@ -264,33 +267,39 @@ describe("npm bundle", () => {
     expect(readChunks.length).toBeLessThan(chunks.length / 2);
   }, 15_000);
 
-  test("Ink sidecar can be imported and exports mountSelectPrompt", async () => {
-    // The Ink sidecar (dist/ink-app.js) is a pre-bundled self-contained ESM
-    // module that ships with the npm package. Verify it exists, can be imported
-    // by Node, and exports mountSelectPrompt as a function. This catches sidecar
-    // bundling/resolution bugs — the exact class of bug where `with { type: "file" }`
-    // crashed in tsx dev mode.
-    //
-    // Run in a subprocess to avoid polluting the vitest process with
-    // React/Ink globals from the sidecar's bundled dependencies.
-    expect(existsSync(INK_APP_PATH)).toBe(true);
-
-    const { stdout, stderr, exitCode } = await spawnCollect("node", [
-      "--input-type=module",
-      "-e",
-      `import { mountSelectPrompt } from ${JSON.stringify(pathToFileURL(INK_APP_PATH).href)};\n` +
-        'if (typeof mountSelectPrompt !== "function") {\n' +
-        '  process.stderr.write("mountSelectPrompt is " + typeof mountSelectPrompt + ", expected function");\n' +
-        "  process.exit(1);\n" +
-        "}",
-    ]);
-
-    if (exitCode !== 0) {
-      const output = stdout + stderr;
-      throw new Error(
-        `Ink sidecar import failed (exit ${exitCode}): ${output}`,
-      );
-    }
-    expect(exitCode).toBe(0);
-  }, 15_000);
+  // Each wizard is a lazy chunk, and a dependency that esbuild leaves as a
+  // runtime require() only fails once that chunk loads. `xcode` → `simple-plist`
+  // left `require("bplist-creator")` unbundled, so `reactNative` and `ios`
+  // crashed on start while `--version` and unit tests (run from source) passed.
+  test.each(INTEGRATION_IDS.filter(hasWizardRunner))(
+    "wizard %s starts without missing modules",
+    async (integration) => {
+      // An empty directory, and no terminal: the wizard shows its intro,
+      // then stops at the first question. Spotlight skips the Sentry login.
+      const cwd = await mkdtemp(join(tmpdir(), "sentry-wizard-smoke-"));
+      try {
+        const { stdout, stderr } = await spawnCollect(
+          "node",
+          [BUNDLE_BIN_PATH, "wizard", integration],
+          {
+            cwd,
+            closeStdin: true,
+            env: {
+              ...process.env,
+              SENTRY_SPOTLIGHT: "1",
+              SENTRY_CLI_NO_TELEMETRY: "1",
+            },
+          },
+        );
+        const output = stdout + stderr;
+        expect(output).not.toContain("Cannot find module");
+        expect(output).not.toContain("MODULE_NOT_FOUND");
+        expect(output).not.toContain("ERR_UNKNOWN_BUILTIN_MODULE");
+        expect(output).toMatch(/Sentry .*Wizard/);
+      } finally {
+        await rm(cwd, { recursive: true, force: true });
+      }
+    },
+    15_000,
+  );
 });

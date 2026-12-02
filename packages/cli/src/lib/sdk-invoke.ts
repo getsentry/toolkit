@@ -18,21 +18,27 @@ import { homedir } from "node:os";
 import type { Span } from "@sentry/core";
 import type { Writer } from "../types/index.js";
 import { type AsyncChannel, createAsyncChannel } from "./async-channel.js";
-import { NO_PERSISTENCE_ENV_VAR, withInvocation } from "./env.js";
+import {
+  NO_PERSISTENCE_ENV_VAR,
+  SCOPE_ORG_ENV_VAR,
+  SCOPE_PROJECT_ENV_VAR,
+  withInvocation,
+} from "./env.js";
 import { stringifyUnknown } from "./errors.js";
 import { SentryError, type SentryOptions } from "./sdk-types.js";
+import generatedStreamingCommands from "../generated/streaming-commands.json" with { type: "json" };
+import {
+  isStreamingInvocation,
+  type StreamingCommands,
+} from "./streaming-commands.js";
 
-/** CLI flag names/aliases that trigger infinite streaming output. */
-const STREAMING_FLAG_NAMES = new Set(["--refresh", "--follow", "-f"]);
-
-/** Check if CLI args contain any streaming flag. */
-function hasStreamingFlag(args: string[]): boolean {
-  return args.some((arg) => STREAMING_FLAG_NAMES.has(arg));
-}
+/** Streaming commands, generated from the commands' `streams` markers. */
+const STREAMING_COMMANDS: StreamingCommands = generatedStreamingCommands;
 
 /**
  * Build an isolated env from options, starting from `options.env` or the
- * consumer's process.env. Sets auth token, host URL, default org/project,
+ * consumer's process.env. Sets auth token, host URL, org/project (as
+ * defaults and, unless `limitToTarget` is `false`, as the target scope),
  * output format, and the no-persistence flag.
  */
 function buildIsolatedEnv(
@@ -44,20 +50,26 @@ function buildIsolatedEnv(
     env[NO_PERSISTENCE_ENV_VAR] = "1";
   }
   if (options?.token) {
-    env.SENTRY_AUTH_TOKEN = options.token;
-    env.SENTRY_FORCE_ENV_TOKEN = "1";
+    env["SENTRY_AUTH_TOKEN"] = options.token;
+    env["SENTRY_FORCE_ENV_TOKEN"] = "1";
   }
   if (options?.url) {
-    env.SENTRY_HOST = options.url;
+    env["SENTRY_HOST"] = options.url;
   }
   if (options?.org) {
-    env.SENTRY_ORG = options.org;
+    env["SENTRY_ORG"] = options.org;
   }
   if (options?.project) {
-    env.SENTRY_PROJECT = options.project;
+    env["SENTRY_PROJECT"] = options.project;
+  }
+  if (options?.limitToTarget !== false && options?.org) {
+    env[SCOPE_ORG_ENV_VAR] = options.org;
+    if (options.project) {
+      env[SCOPE_PROJECT_ENV_VAR] = options.project;
+    }
   }
   if (jsonByDefault && !options?.text) {
-    env.SENTRY_OUTPUT_FORMAT = "json";
+    env["SENTRY_OUTPUT_FORMAT"] = "json";
   }
   return env;
 }
@@ -268,28 +280,28 @@ function concatChunksToBytes(chunks: Array<string | Uint8Array>): Uint8Array {
  * Parse captured output: prefer zero-copy object, then JSON, then raw string.
  * @internal Exported for testing
  */
-export function parseOutput<T>(
+export function parseOutput(
   capturedResult: unknown,
   stdoutChunks: Array<string | Uint8Array>,
-): T {
+): unknown {
   if (capturedResult !== undefined) {
-    return capturedResult as T;
+    return capturedResult;
   }
   // Binary output (e.g. `sentry api` attachment downloads) must be returned
   // byte-faithfully. If any chunk is a Uint8Array, joining as strings would
   // stringify it to comma-separated decimals — return raw bytes instead.
   if (stdoutChunks.some((c) => c instanceof Uint8Array)) {
-    return concatChunksToBytes(stdoutChunks) as T;
+    return concatChunksToBytes(stdoutChunks);
   }
   const stdoutStr = stdoutChunks.join("");
   if (!stdoutStr.trim()) {
-    return undefined as T;
+    return undefined;
   }
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return JSON.parse(stdoutStr) as T;
+    return JSON.parse(stdoutStr);
   } catch {
-    return stdoutStr.trim() as T;
+    return stdoutStr.trim();
   }
 }
 
@@ -303,7 +315,8 @@ type CaptureContext = {
       stdin: NodeJS.ReadStream & { fd: 0 };
       env: NodeJS.ProcessEnv;
       cwd: () => string;
-      exitCode: number;
+      /** Unset until something fails, as on Node's own `process`. */
+      exitCode: number | undefined;
     };
     stdout: Writer;
     stderr: Writer;
@@ -365,7 +378,9 @@ async function buildCaptureContext(
     stdin: process.stdin,
     env,
     cwd: () => cwd,
-    exitCode: 0,
+    // Unset, as on Node's `process`: Stricli's `run()` records a failure
+    // with `exitCode ??= code`, which a 0 here would swallow.
+    exitCode: undefined,
   };
 
   if (opts?.abortSignal) {
@@ -443,17 +458,15 @@ async function executeWithCapture<T>(
       await flushTelemetry();
 
       // Check exit code (Stricli sets it without throwing for some errors)
-      if (captureCtx.context.process.exitCode !== 0) {
-        throw buildSdkError(
-          captureCtx.stderrChunks,
-          captureCtx.context.process.exitCode,
-        );
+      const exitCode = captureCtx.context.process.exitCode ?? 0;
+      if (exitCode !== 0) {
+        throw buildSdkError(captureCtx.stderrChunks, exitCode);
       }
 
-      return parseOutput<T>(
+      return parseOutput(
         captureCtx.getCapturedResult(),
         captureCtx.stdoutChunks,
-      );
+      ) as T;
     });
   });
 }
@@ -512,13 +525,9 @@ function executeWithStream<T>(
         });
 
         // Check exit code — Stricli sets it without throwing for some errors
-        if (captureCtx.context.process.exitCode !== 0) {
-          channel.error(
-            buildSdkError(
-              captureCtx.stderrChunks,
-              captureCtx.context.process.exitCode,
-            ),
-          );
+        const exitCode = captureCtx.context.process.exitCode ?? 0;
+        if (exitCode !== 0) {
+          channel.error(buildSdkError(captureCtx.stderrChunks, exitCode));
         } else {
           // Drain any raw stdout the command wrote directly (via stdout.write)
           // instead of yielding via captureObject — e.g. a binary Uint8Array
@@ -526,7 +535,7 @@ function executeWithStream<T>(
           // dropped when the channel closes. No streaming-capable command emits
           // binary today, but this keeps the streaming path faithful to the
           // capture path (see parseOutput) if one ever does.
-          const trailing = parseOutput<T>(undefined, captureCtx.stdoutChunks);
+          const trailing = parseOutput(undefined, captureCtx.stdoutChunks) as T;
           if (trailing !== undefined) {
             channel.push(trailing);
           }
@@ -560,7 +569,7 @@ function executeWithStream<T>(
  * zero-copy capture, and error wrapping — used by the typed SDK methods.
  *
  * When `meta.streaming` is true, returns an AsyncIterable that yields
- * values as the command produces them (for `--follow`/`--refresh` commands).
+ * values as the command produces them (`log tail`, `dashboard view --refresh`).
  */
 export function buildInvoker(options?: SentryOptions) {
   return function invokeCommand<T>(
@@ -614,14 +623,14 @@ export function buildInvoker(options?: SentryOptions) {
  * typed SDK methods (or for passing raw CLI flags).
  *
  * Returns parsed JSON by default, or trimmed text for commands
- * without JSON support. When streaming flags are detected, returns
- * an AsyncIterable instead.
+ * without JSON support. Returns an AsyncIterable instead for a streaming
+ * command or flag (see `streaming-commands.ts`).
  */
 export function buildRunner(options?: SentryOptions) {
   return function run(
     ...args: string[]
   ): Promise<unknown> | AsyncIterable<unknown> {
-    if (hasStreamingFlag(args)) {
+    if (isStreamingInvocation(args, STREAMING_COMMANDS)) {
       return executeWithStream<unknown>(options, async (ctx, span) => {
         const { run: stricliRun } = await import("@stricli/core");
         const { loadSdkApp } = await import("../sdk-app.js");

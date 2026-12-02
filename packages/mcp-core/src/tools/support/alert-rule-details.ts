@@ -171,8 +171,8 @@ function toDetectorConfig(
 function sourceDetails(
   source: Record<string, unknown>,
 ): z.infer<typeof dataSourceSchema> {
-  const type = typeof source.type === "string" ? source.type : "unknown";
-  const query = source.queryObj;
+  const type = typeof source["type"] === "string" ? source["type"] : "unknown";
+  const query = source["queryObj"];
   const unavailable = {
     type,
     unavailableReason: "Source configuration is unavailable.",
@@ -220,6 +220,7 @@ export async function getAlertRuleDetails(
   const sources: AlertRuleDetails["sources"] = [];
   for (const id of rule.detectorIds ?? []) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- mcp-core has no fan-out cap; one lookup at a time keeps a rule with many sources from bursting the API
       const detector = await api.getDetector({
         organizationSlug,
         detectorId: id,

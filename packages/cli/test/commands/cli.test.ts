@@ -13,6 +13,8 @@ import { feedbackCommand } from "../../src/commands/cli/feedback.js";
 import type { UpgradeResult } from "../../src/commands/cli/upgrade.js";
 import { upgradeCommand } from "../../src/commands/cli/upgrade.js";
 import { extractInputUrl } from "../../src/lib/fetch-input.js";
+import { loadCommand } from "../helpers.js";
+import type { Writer } from "../../src/types/index.js";
 
 /**
  * Create a mock context with a process.stderr.write spy for capturing
@@ -31,10 +33,10 @@ function createMockContext(overrides: Partial<{ execPath: string }> = {}): {
 
   // Capture logger output (routed to process.stderr)
   const origWrite = process.stderr.write.bind(process.stderr);
-  process.stderr.write = ((chunk: string | Uint8Array) => {
+  process.stderr.write = (chunk: string | Uint8Array) => {
     stderrChunks.push(String(chunk));
     return true;
-  }) as typeof process.stderr.write;
+  };
 
   const context = {
     process: { execPath: overrides.execPath ?? "/test/path/sentry" },
@@ -66,10 +68,10 @@ function createMockContext(overrides: Partial<{ execPath: string }> = {}): {
 describe("feedbackCommand.func", () => {
   test("throws ValidationError for empty message", async () => {
     // Access func through loader
-    const func = await feedbackCommand.loader();
+    const func = await loadCommand(feedbackCommand);
     const mockContext = {
-      stdout: { write: vi.fn(() => true) },
-      stderr: { write: vi.fn(() => true) },
+      stdout: { write: vi.fn<Writer["write"]>(() => true) },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
     };
 
     await expect(func.call(mockContext, {}, "")).rejects.toThrow(
@@ -78,10 +80,10 @@ describe("feedbackCommand.func", () => {
   });
 
   test("throws ValidationError for whitespace-only message", async () => {
-    const func = await feedbackCommand.loader();
+    const func = await loadCommand(feedbackCommand);
     const mockContext = {
-      stdout: { write: vi.fn(() => true) },
-      stderr: { write: vi.fn(() => true) },
+      stdout: { write: vi.fn<Writer["write"]>(() => true) },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
     };
 
     await expect(func.call(mockContext, {}, "   ")).rejects.toThrow(
@@ -90,10 +92,10 @@ describe("feedbackCommand.func", () => {
   });
 
   test("throws ConfigError when Sentry is disabled", async () => {
-    const func = await feedbackCommand.loader();
+    const func = await loadCommand(feedbackCommand);
     const mockContext = {
-      stdout: { write: vi.fn(() => true) },
-      stderr: { write: vi.fn(() => true) },
+      stdout: { write: vi.fn<Writer["write"]>(() => true) },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
     };
 
     // Sentry is disabled in test environment (no DSN)
@@ -124,13 +126,13 @@ describe("upgradeCommand.func", () => {
   // indirectly through the upgrade.ts unit tests in lib/upgrade.test.ts.
 
   test("shows installation info with specified method", async () => {
-    globalThis.fetch = (async () =>
+    globalThis.fetch = async () =>
       new Response(JSON.stringify([{ tag_name: "cli@1.0.0" }]), {
         status: 200,
         headers: { "Content-Type": "application/json" },
-      })) as typeof fetch;
+      });
 
-    const func = await upgradeCommand.loader();
+    const func = await loadCommand(upgradeCommand);
     const { context, getStdout, restore } = createMockContext();
     restoreStderr = restore;
 
@@ -146,13 +148,13 @@ describe("upgradeCommand.func", () => {
 
   test("check mode shows update available", async () => {
     // Curl uses the Toolkit GitHub release list with product-prefixed tags.
-    globalThis.fetch = (async () =>
+    globalThis.fetch = async () =>
       new Response(JSON.stringify([{ tag_name: "cli@99.0.0" }]), {
         status: 200,
         headers: { "Content-Type": "application/json" },
-      })) as typeof fetch;
+      });
 
-    const func = await upgradeCommand.loader();
+    const func = await loadCommand(upgradeCommand);
     const { context, getStdout, restore } = createMockContext();
     restoreStderr = restore;
 
@@ -165,7 +167,7 @@ describe("upgradeCommand.func", () => {
   });
 
   test("check mode with version shows versioned command", async () => {
-    globalThis.fetch = (async (url) => {
+    globalThis.fetch = async (url) => {
       const response = extractInputUrl(url).includes(
         "/releases/tags/cli%402.0.0",
       )
@@ -175,9 +177,9 @@ describe("upgradeCommand.func", () => {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
-    }) as typeof fetch;
+    };
 
-    const func = await upgradeCommand.loader();
+    const func = await loadCommand(upgradeCommand);
     const { context, getStdout, restore } = createMockContext();
     restoreStderr = restore;
 
@@ -195,13 +197,13 @@ describe("upgradeCommand.func", () => {
   });
 
   test("check mode compares the current version with a stable target", async () => {
-    globalThis.fetch = (async () =>
+    globalThis.fetch = async () =>
       new Response(JSON.stringify([{ tag_name: "cli@1.0.0" }]), {
         status: 200,
         headers: { "Content-Type": "application/json" },
-      })) as typeof fetch;
+      });
 
-    const func = await upgradeCommand.loader();
+    const func = await loadCommand(upgradeCommand);
     const { context, getStdout, restore } = createMockContext();
     restoreStderr = restore;
 
@@ -215,12 +217,12 @@ describe("upgradeCommand.func", () => {
 
   test("throws UpgradeError when specified version does not exist", async () => {
     let callCount = 0;
-    globalThis.fetch = (async () => {
+    globalThis.fetch = async () => {
       callCount += 1;
       return new Response("Not Found", { status: 404 });
-    }) as typeof fetch;
+    };
 
-    const func = await upgradeCommand.loader();
+    const func = await loadCommand(upgradeCommand);
     const { context, restore } = createMockContext();
     restoreStderr = restore;
 
@@ -228,6 +230,7 @@ describe("upgradeCommand.func", () => {
     await expect(
       func.call(context, { check: false, method: "curl" }, "999.0.0"),
     ).rejects.toThrow("Version 999.0.0 not found");
+    // The release registry, then GitHub for releases the registry lacks.
     expect(callCount).toBe(2);
   });
 });
