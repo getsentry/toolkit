@@ -1,5 +1,16 @@
-import { access, readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
+import { logger } from "./logger.js";
+
+const log = logger.withTag("docs-context");
+
+function isMissingPathError(error: unknown): boolean {
+  const code =
+    typeof error === "object" && error !== null && "code" in error
+      ? (error as NodeJS.ErrnoException).code
+      : undefined;
+  return code === "ENOENT" || code === "ENOTDIR";
+}
 
 export type DocsProjectContext = {
   frameworks: string[];
@@ -105,7 +116,6 @@ export async function detectDocsContextFromReader(
   let sentryConfigured = false;
 
   for (const manifest of DOCS_CONTEXT_MANIFESTS) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
       const contents = await reader.readManifest(manifest);
       if (contents === undefined) {
@@ -114,17 +124,16 @@ export async function detectDocsContextFromReader(
       addLanguageSignal(manifest, languages);
       addFrameworkSignals(contents, frameworks);
       sentryConfigured ||= containsSentrySdk(contents);
-    } catch {
-      // Missing/unreadable metadata is optional and must not block lookup.
+    } catch (error) {
+      log.debug(`Failed to read docs context manifest ${manifest}`, error);
     }
   }
 
   for (const config of DOCS_CONTEXT_CONFIGS) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
       sentryConfigured ||= await reader.hasConfig(config);
-    } catch {
-      // Config presence is an optional signal only.
+    } catch (error) {
+      log.debug(`Failed to inspect docs context config ${config}`, error);
     }
   }
 
@@ -139,19 +148,23 @@ export async function detectDocsContextFromReader(
 export function detectDocsContext(cwd: string): Promise<DocsProjectContext> {
   return detectDocsContextFromReader({
     async readManifest(name) {
-      // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
       try {
         return await readFile(join(cwd, name), "utf8");
-      } catch {
+      } catch (error) {
+        if (!isMissingPathError(error)) {
+          log.debug(`Failed to read docs context manifest ${name}`, error);
+        }
         return;
       }
     },
     async hasConfig(name) {
-      // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
       try {
-        await access(join(cwd, name));
-        return true;
-      } catch {
+        const stats = await stat(join(cwd, name));
+        return stats.isFile();
+      } catch (error) {
+        if (!isMissingPathError(error)) {
+          log.debug(`Failed to inspect docs context config ${name}`, error);
+        }
         return false;
       }
     },
