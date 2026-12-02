@@ -69,4 +69,32 @@ describe("formatIssueTags", () => {
     expect(output).toContain("Total retained events: unknown");
     expect(output).toContain("No top values returned");
   });
+
+  test.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    "treats non-finite totalValues (%s) as unknown without fabricating shares or remainder",
+    (total) => {
+      const output = formatIssueTags({
+        ...distribution(30),
+        totalValues: total,
+      });
+      expect(output).toContain("Total retained events: unknown");
+      expect(output).toContain("—");
+      expect(output).not.toContain("%");
+      expect(output).not.toContain("NaN");
+      expect(output).not.toContain("Infinity");
+      expect(output).not.toContain("Other values");
+    },
+  );
+
+  test.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    "treats non-finite top-value counts (%s) as unknown without fabricating remainder",
+    (count) => {
+      const output = formatIssueTags(distribution(count));
+      expect(output).toContain("—");
+      expect(output).not.toContain("%");
+      expect(output).not.toContain("NaN");
+      expect(output).not.toContain("Infinity");
+      expect(output).not.toContain("Other values");
+    },
+  );
 });
