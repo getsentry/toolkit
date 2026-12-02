@@ -269,7 +269,10 @@ describe("expo", () => {
       expect(fs.readFileSync("app.json", "utf-8")).toBe(appJson);
       expect(showCopyPasteInstructions).toHaveBeenCalledTimes(1);
       const [args] = vi.mocked(showCopyPasteInstructions).mock.calls[0] ?? [];
-      expect(args).toMatchObject({ filename: "app.config.ts" });
+      expect(args).toMatchObject({
+        filename: "app.config.ts",
+        hint: expect.stringContaining("in your existing config"),
+      });
       const snippet =
         args && "codeSnippet" in args
           ? stripVTControlCharacters(args.codeSnippet)

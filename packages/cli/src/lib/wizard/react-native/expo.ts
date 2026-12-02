@@ -105,7 +105,7 @@ export async function patchExpoAppConfig(options: RNCliSetupConfigContent) {
         dynamicConfigPath,
         options,
       ),
-      hint,
+      hint: `Add the highlighted entry to \`plugins\` in your existing config and keep the rest of it. ${hint}`,
     });
   }
 
