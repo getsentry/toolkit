@@ -137,11 +137,13 @@ fi
             // We recommend adjusting this value in production.
             options.tracesSampleRate = 1.0
 
+            #if !(os(watchOS) || os(tvOS) || os(visionOS))
             // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
             options.configureProfiling = {
                 $0.sessionSampleRate = 1.0 // We recommend adjusting this value in production.
                 $0.lifecycle = .trace
             }
+            #endif
 
             // Uncomment the following lines to add more data to your events
             // options.attachScreenshot = true // This adds a screenshot to the error events
@@ -170,11 +172,13 @@ fi
             // We recommend adjusting this value in production.
             options.tracesSampleRate = 1.0
 
+            #if !(os(watchOS) || os(tvOS) || os(visionOS))
             // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
             options.configureProfiling = {
                 $0.sessionSampleRate = 1.0 // We recommend adjusting this value in production.
                 $0.lifecycle = .trace
             }
+            #endif
 
             // Uncomment the following lines to add more data to your events
             // options.attachScreenshot = true // This adds a screenshot to the error events
@@ -208,11 +212,13 @@ fi
         // We recommend adjusting this value in production.
         options.tracesSampleRate = @1.0;
 
+        #if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)
         // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
         options.configureProfiling = ^(SentryProfileOptions *profiling) {
             profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
             profiling.lifecycle = SentryProfilingLifecycleTrace;
         };
+        #endif
 
         //Uncomment the following lines to add more data to your events
         //options.attachScreenshot = YES; //This will add a screenshot to the error events
@@ -241,11 +247,13 @@ fi
         // We recommend adjusting this value in production.
         options.tracesSampleRate = @1.0;
 
+        #if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)
         // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
         options.configureProfiling = ^(SentryProfileOptions *profiling) {
             profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
             profiling.lifecycle = SentryProfilingLifecycleTrace;
         };
+        #endif
 
         //Uncomment the following lines to add more data to your events
         //options.attachScreenshot = YES; //This will add a screenshot to the error events
@@ -259,6 +267,50 @@ fi
 `,
       );
     });
+  });
+
+  // sentry-cocoa only defines `configureProfiling` outside watchOS, tvOS, and
+  // visionOS, so the snippet must compile it out there.
+  describe("profiling platform check", () => {
+    const variations = [
+      {
+        language: "Swift",
+        getSnippet: getSwiftSnippet,
+        ifLine: "#if !(os(watchOS) || os(tvOS) || os(visionOS))",
+      },
+      {
+        language: "Objective-C",
+        getSnippet: getObjcSnippet,
+        ifLine: "#if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)",
+      },
+    ];
+
+    for (const { language, getSnippet, ifLine } of variations) {
+      for (const enableLogs of [false, true]) {
+        it(`wraps the ${language} profiling block (enableLogs: ${enableLogs})`, () => {
+          // -- Arrange --
+          const snippet = getSnippet("test-dsn", enableLogs);
+
+          // -- Act --
+          const lines = snippet.split("\n").map((line) => line.trim());
+          const ifIndex = lines.indexOf(ifLine);
+          const endifIndex = lines.indexOf("#endif");
+          const profilingIndexes = lines.flatMap((line, index) =>
+            line.toLowerCase().includes("profiling") ? [index] : [],
+          );
+
+          // -- Assert --
+          expect(ifIndex).toBeGreaterThan(-1);
+          expect(endifIndex).toBeGreaterThan(ifIndex);
+          expect(lines[ifIndex + 1]).toMatch(/^\/\/ Configure profiling\./);
+          expect(profilingIndexes.length).toBeGreaterThan(0);
+          for (const index of profilingIndexes) {
+            expect(index).toBeGreaterThan(ifIndex);
+            expect(index).toBeLessThan(endifIndex);
+          }
+        });
+      }
+    }
   });
 
   describe("getFastlaneSnippet", () => {
