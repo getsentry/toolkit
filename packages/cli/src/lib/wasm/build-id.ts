@@ -11,6 +11,7 @@
  */
 
 import { UUID, uuidv4obj } from "uuidv7";
+import { HEX_ID_RE } from "../hex-id.js";
 import { BUILD_ID_SECTION, decodeBuildId, type WasmSection } from "./binary.js";
 
 /**
@@ -39,6 +40,20 @@ export function uuidToBytes(uuid: string): Uint8Array | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Render a hex build id as the dashed debug id Sentry indexes it under.
+ *
+ * Only the first 16 bytes are significant, mirroring how `symbolic` derives a
+ * WASM object's debug id from its `build_id`. A build id too short to form a
+ * UUID yields nothing, so callers omit the advisory id rather than send a
+ * malformed one.
+ */
+export function debugIdFromBuildId(buildId: string): string | undefined {
+  // The first 16 bytes are the leading 32 hex digits HEX_ID_RE matches.
+  const leading = buildId.slice(0, 32);
+  return HEX_ID_RE.test(leading) ? UUID.parse(leading).toString() : undefined;
 }
 
 /**
