@@ -408,12 +408,19 @@ export class XcodeProject {
     return { changed, linked: true };
   }
 
+  /**
+   * Adds the upload build phase to `target`, links `swiftPackageProduct` to
+   * it, and saves the project. `linked` is false when the product could not
+   * be linked, such as for a target without a Frameworks build phase; it is
+   * true when no product was requested.
+   */
   public updateXcodeProject(
     sentryProject: SentryProjectData,
     target: string,
     swiftPackageProduct?: SwiftPackageProductLinkOptions,
     uploadSource = true,
-  ): void {
+  ): { linked: boolean } {
+    let linked = true;
     this.addUploadSymbolsScript({
       sentryProject,
       targetName: target,
@@ -439,8 +446,10 @@ export class XcodeProject {
       if (result.changed && swiftPackageProduct.successMessage) {
         clack.log.step(swiftPackageProduct.successMessage);
       }
+      linked = result.linked;
     }
     this.write();
+    return { linked };
   }
 
   addUploadSymbolsScript({

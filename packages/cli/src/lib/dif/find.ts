@@ -318,6 +318,7 @@ export async function findDebugFiles(opts: FindOptions): Promise<FindResult> {
       continue;
     }
     seen.add(abs);
+    // oxlint-disable-next-line no-await-in-loop -- walks the paths in order and stops once every requested ID is found
     for await (const entry of walkPath(path)) {
       if (state.remaining.size === 0) {
         break;

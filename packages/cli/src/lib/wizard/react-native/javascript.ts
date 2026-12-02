@@ -9,6 +9,7 @@ import chalk from "chalk";
 import path from "node:path";
 import { cwd } from "node:process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { findFile } from "../../fs-utils.js";
 import { Sentry } from "../telemetry.js";
 
 import { traceStep } from "../telemetry.js";
@@ -16,7 +17,6 @@ import {
   makeCodeSnippet,
   showCopyPasteInstructions,
 } from "../utils/clack/index.js";
-import { getFirstMatchedPath } from "./glob.js";
 import { RN_SDK_PACKAGE } from "./react-native-wizard.js";
 import { preserveTrailingNewline } from "../utils/ast-utils.js";
 
@@ -35,13 +35,15 @@ export async function addSentryInit({
   enableSessionReplay = false,
   enableFeedbackWidget = false,
   enableLogs = false,
+  enableTracing = false,
 }: {
   dsn: string;
   enableSessionReplay?: boolean | undefined;
   enableFeedbackWidget?: boolean | undefined;
   enableLogs?: boolean | undefined;
+  enableTracing?: boolean | undefined;
 }) {
-  const jsPath = getMainAppFilePath();
+  const jsPath = await getMainAppFilePath();
   Sentry.setTag("app-js-file-status", jsPath ? "found" : "not-found");
   if (!jsPath) {
     clack.log.warn(
@@ -55,6 +57,7 @@ export async function addSentryInit({
         enableSessionReplay,
         enableFeedbackWidget,
         enableLogs,
+        enableTracing,
       ),
       hint: "This ensures the Sentry SDK is ready to capture errors.",
     });
@@ -71,7 +74,7 @@ export async function addSentryInit({
     clack.log.warn(
       `${chalk.cyan(
         jsRelativePath,
-      )} already includes Sentry. We wont't add it again.`,
+      )} already includes Sentry. We won't add it again.`,
     );
     return;
   }
@@ -81,6 +84,7 @@ export async function addSentryInit({
     enableSessionReplay,
     enableFeedbackWidget,
     enableLogs,
+    enableTracing,
   });
   if (newContent === js) {
     Sentry.setTag("app-js-file-status", "no-import-found");
@@ -94,23 +98,29 @@ export async function addSentryInit({
         enableSessionReplay,
         enableFeedbackWidget,
         enableLogs,
+        enableTracing,
       ),
       hint: "This ensures the Sentry SDK is ready to capture errors.",
     });
     return;
   }
 
-  traceStep("add-sentry-init", () => {
+  const written = traceStep("add-sentry-init", () => {
     try {
       writeFileSync(jsPath, newContent, "utf-8");
       clack.log.success(
         `Added ${chalk.cyan("Sentry.init")} to ${chalk.cyan(jsRelativePath)}.`,
       );
+      return true;
     } catch (error) {
       clack.log.error(`Error while writing ${jsPath}`);
       reportCliError(new Error("Error while writing app.js"));
+      return false;
     }
   });
+  if (!written) {
+    return;
+  }
 
   Sentry.setTag("app-js-file-status", "added-sentry-init");
   clack.log.success(
@@ -125,11 +135,13 @@ export function addSentryInitWithSdkImport(
     enableSessionReplay = false,
     enableFeedbackWidget = false,
     enableLogs = false,
+    enableTracing = false,
   }: {
     dsn: string;
     enableSessionReplay?: boolean | undefined;
     enableFeedbackWidget?: boolean | undefined;
     enableLogs?: boolean | undefined;
+    enableTracing?: boolean | undefined;
   },
 ): string {
   return js.replace(
@@ -142,6 +154,7 @@ ${getSentryInitPlainTextSnippet(
   enableSessionReplay,
   enableFeedbackWidget,
   enableLogs,
+  enableTracing,
 )}`,
   );
 }
@@ -158,6 +171,7 @@ export function getSentryInitColoredCodeSnippet(
   enableSessionReplay = false,
   enableFeedbackWidget = false,
   enableLogs = false,
+  enableTracing = false,
 ) {
   return makeCodeSnippet(true, (_unchanged, plus, _minus) => {
     return plus(
@@ -166,6 +180,7 @@ export function getSentryInitColoredCodeSnippet(
         enableSessionReplay,
         enableFeedbackWidget,
         enableLogs,
+        enableTracing,
       ),
     );
   });
@@ -176,6 +191,7 @@ export function getSentryInitPlainTextSnippet(
   enableSessionReplay = false,
   enableFeedbackWidget = false,
   enableLogs = false,
+  enableTracing = false,
 ) {
   return `import * as Sentry from '@sentry/react-native';
 
@@ -185,14 +201,25 @@ Sentry.init({
   // Adds more context data to events (IP address, cookies, user, etc.)
   // For more information, visit: https://docs.sentry.io/platforms/react-native/data-management/data-collected/
   sendDefaultPii: true,
-
+${
+  enableTracing
+    ? `
+  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
+  tracesSampleRate: 1.0,
+`
+    : ""
+}
   // Enable Logs
   enableLogs: ${enableLogs ? "true" : "false"},
 ${
   enableSessionReplay
     ? `
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: ${sessionReplaySampleRate},
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: ${sessionReplayOnErrorSampleRate},
 `
     : ""
@@ -220,15 +247,34 @@ export function getSentryIntegrationsPlainTextSnippet(
 `;
 }
 
-function getMainAppFilePath(): string | undefined {
-  const prefixGlob = "{.,./src,./app}";
-  const suffixGlob = "@(j|t|cj|mj)s?(x)";
-  const universalGlob = `@(App|_layout).${suffixGlob}`;
-  const jsFileGlob = `${prefixGlob}/+(${universalGlob})`;
-  const jsPath = traceStep("find-app-js-file", () =>
-    getFirstMatchedPath(jsFileGlob),
-  );
-  return jsPath;
+/** The root component's file: `App` (bare React Native) or `_layout` (Expo Router). */
+const APP_FILE_NAMES = ["App", "_layout"];
+const APP_FILE_EXTENSIONS = [".js", ".jsx", ".ts", ".tsx", ".cjs", ".mjs"];
+
+/**
+ * Where to look for {@link APP_FILE_NAMES}, in order: the first directory
+ * with a match wins. `src/app` is where the Expo SDK 58 template puts its
+ * layout.
+ */
+const APP_FILE_DIRS = [".", "src", "app", "src/app"];
+
+/**
+ * The app's root component file, relative to the working directory, or
+ * `undefined` when there is none.
+ */
+export function getMainAppFilePath(): Promise<string | undefined> {
+  return traceStep("find-app-js-file", async () => {
+    for (const dir of APP_FILE_DIRS) {
+      for (const name of APP_FILE_NAMES) {
+        // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
+        const match = await findFile(path.join(dir, name), APP_FILE_EXTENSIONS);
+        if (match) {
+          return match;
+        }
+      }
+    }
+    return undefined;
+  });
 }
 
 /**
@@ -241,7 +287,7 @@ export async function wrapRootComponent() {
       codeSnippet: getSentryWrapColoredCodeSnippet(),
     });
 
-  const jsPath = getMainAppFilePath();
+  const jsPath = await getMainAppFilePath();
   Sentry.setTag("app-js-file-status", jsPath ? "found" : "not-found");
   if (!jsPath) {
     clack.log.warn(
@@ -263,7 +309,7 @@ export async function wrapRootComponent() {
     clack.log.warn(
       `${chalk.cyan(
         jsRelativePath,
-      )} already includes Sentry.wrap. We wont't add it again.`,
+      )} already includes Sentry.wrap. We won't add it again.`,
     );
     return;
   }
@@ -276,19 +322,23 @@ export async function wrapRootComponent() {
     return;
   }
 
-  traceStep("add-sentry-wrap", () => {
+  const written = traceStep("add-sentry-wrap", () => {
     try {
       const code = preserveTrailingNewline(js, generateCode(mod.$ast).code);
       writeFileSync(jsPath, code, "utf-8");
       clack.log.success(
         `Added ${chalk.cyan("Sentry.wrap")} to ${chalk.cyan(jsRelativePath)}.`,
       );
+      return true;
     } catch (error) {
       clack.log.error(`Error while writing ${jsPath}`);
       reportCliError(new Error("Error while writing app.js"));
-      return;
+      return false;
     }
   });
+  if (!written) {
+    return;
+  }
 
   Sentry.setTag("app-js-file-status", "added-sentry-wrap");
   clack.log.success(

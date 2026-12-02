@@ -8,16 +8,13 @@ import path from "node:path";
 import {
   addCocoaPods,
   addModularHeaders,
+  needsModularHeaders,
   podInstall,
   usesCocoaPod,
 } from "../../../../src/lib/wizard/react-native/cocoapod.js";
 import { reportCliError } from "../../../../src/lib/error-reporting.js";
-// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as clack from "@clack/prompts";
+import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-vi.mock("@clack/prompts", async () => ({
-  ...(await vi.importActual<typeof clack>("@clack/prompts")),
-}));
 
 vi.mock("node:child_process", async (importOriginal) => ({
   ...(await importOriginal<typeof import("node:child_process")>()),
@@ -53,6 +50,27 @@ const clackSpinnerMock = {
   stop: vi.fn(),
   message: vi.fn(),
 };
+
+describe("needsModularHeaders", () => {
+  it.each([
+    ["0.74.7", true],
+    ["0.75.5", true],
+    ["^0.78.0", true],
+    [">=0.70.0", true],
+    ["0.79.0", false],
+    ["^0.81.6", false],
+    ["0.88.1", false],
+  ])("for react-native %s: %s", (range, expected) => {
+    expect(needsModularHeaders(range)).toBe(expected);
+  });
+
+  it.each([undefined, "latest", "workspace:*"])(
+    "adds it when the version is unknown (%s)",
+    (range) => {
+      expect(needsModularHeaders(range)).toBe(true);
+    },
+  );
+});
 
 describe("cocoapod", () => {
   beforeEach(() => {

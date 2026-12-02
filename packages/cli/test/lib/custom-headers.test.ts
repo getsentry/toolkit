@@ -103,16 +103,26 @@ describe("parseCustomHeaders", () => {
 
   // Error cases
 
-  test("throws ConfigError on segment without colon", () => {
-    expect(() => parseCustomHeaders("bad-header-no-colon")).toThrow(
-      /Expected 'Name: Value' format/,
-    );
+  test("throws ConfigError on segment without colon without echoing raw input", () => {
+    let caught: unknown;
+    try {
+      parseCustomHeaders("X-IAP-Token secret-proxy-jwt");
+    } catch (error) {
+      caught = error;
+    }
+    expect(String(caught)).toMatch(/Expected 'Name: Value' format/);
+    expect(String(caught)).not.toContain("secret-proxy-jwt");
   });
 
-  test("throws ConfigError on empty header name", () => {
-    expect(() => parseCustomHeaders(": value-only")).toThrow(
-      /empty header name/,
-    );
+  test("throws ConfigError on empty header name without echoing value", () => {
+    let caught: unknown;
+    try {
+      parseCustomHeaders(": secret-proxy-jwt");
+    } catch (error) {
+      caught = error;
+    }
+    expect(String(caught)).toMatch(/empty header name/);
+    expect(String(caught)).not.toContain("secret-proxy-jwt");
   });
 
   test("throws ConfigError on header name with spaces", () => {

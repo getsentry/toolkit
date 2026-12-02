@@ -35,6 +35,7 @@ vi.mock("../../../src/lib/api-client.js", () => ({
   listProjects: mockListProjects,
   findProjectByDsn: mockFindProjectByDsn,
   resolveOrgDisplayName: mockResolveOrgDisplayName,
+  ORG_FANOUT_CONCURRENCY: 5,
 }));
 
 // Now import the resolver after mocking

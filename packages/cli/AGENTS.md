@@ -81,7 +81,7 @@ Node — do not reintroduce `Bun.*` globals, `bun:test`, or `bun` CLI commands.)
 |------|----------|
 | Read file | `await readFile(path, "utf-8")` (`node:fs/promises`) |
 | Write file | `await writeFile(path, content)` (`node:fs/promises`) |
-| Check file exists | `existsSync(path)` (`node:fs`) |
+| Check file exists | `existsSync(path)` (`node:fs`); for the first of several candidate files, `findFile` in `src/lib/fs-utils.ts` |
 | Spawn process | `spawn()` / `execFile()` (`node:child_process`) |
 | Shell commands | `execSync()` (`node:child_process`) |
 | Find executable | `which` helper in `src/lib/which.ts` |
@@ -1052,18 +1052,34 @@ const isAuth = await isAuthenticated();
 await setAuthToken(token, expiresIn);
 ```
 
-### Adding New Utility Files
+### Reuse Existing Helpers
 
-Before creating a new `src/lib/*.ts` utility file, check whether existing shared modules already cover your use case:
+Before writing a helper function, or a new `src/lib/*.ts` utility file, search for one that already does the job. Helpers often live where they were first needed, not where their name suggests, so search by what the function does, across all of `src/lib/`, not only the folder you're working in:
+
+```bash
+# Exported functions whose name says what you need (find, read, parse, format, ...)
+grep -rnE "^export (async )?function \w*[Ff]ind\w*" src/lib
+# Who already does the same thing, e.g. tries several candidate paths
+grep -rn "existsSync\|isRegularFile" src/lib/wizard
+```
+
+Don't copy a pattern from a neighboring file without this check. The wizards were ported from `sentry-wizard` and may still carry one-off helpers, so the file next to yours is not proof that a shared helper doesn't exist. To search a tree, use the scanner's `walkFiles()`; scripts can use `globSync` from `node:fs`.
 
 | If you need... | Check first... |
 |----------------|---------------|
+| The first existing file among candidates (`next.config` + `.js`/`.mjs`/`.ts`, `App` + `.tsx`) | `src/lib/fs-utils.ts` (`findFile(basePath, extensions)`), which also skips directories, FIFOs, and other non-regular files |
+| Whether a path is a regular file safe to read | `src/lib/fs-utils.ts` (`isRegularFile`) |
+| Recursive search by file name or extension (wizards) | `src/lib/wizard/utils/files.ts` (`findFilesWithName`, `findFilesWithExtension`) |
+| Walking a project tree for source files | the scanner in `src/lib/scan/` |
+| A project's `package.json`, installed packages, package manager (wizards) | `src/lib/wizard/utils/package-json.ts`, `src/lib/wizard/utils/package-manager.ts` |
 | Duration formatting | `src/lib/formatters/time-utils.ts` (`formatDurationCompact`, `formatDurationVerbose`) |
 | Hex ID validation/normalization | `src/lib/hex-id.ts` (`validateHexId`, `tryNormalizeHexId`, `normalizeHexId`) |
 | Relative time display | `src/lib/formatters/time-utils.ts` (`formatRelativeTime`) |
 | Absolute date/time display | `src/lib/formatters/time-utils.ts` (`formatLocalDateTime` and `formatLocalTime` for epoch ms or ISO strings, `formatUtcTimestamp`, `formatAxisTimestamp` for chart axes). `sentry-cli/no-inline-date-format` rejects `new Date(x).toLocale*String()` elsewhere in `src/`. |
+| Upload `--wait[=seconds]` and `--ignore-file` flags | `src/lib/upload-flags.ts` (`WAIT_FLAG`, `IGNORE_FILE_FLAG`, `waitLimitMs`). `sentry-cli/use-shared-upload-flags` rejects an inline `wait` or `ignore-file` flag in `src/commands/`; spread the constant to override only `brief`. |
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
+| Independent async work over a list (instead of `await` in a loop) | `src/lib/fan-out.ts` (`mapBounded(items, fn, concurrency)`): pass `ORG_FANOUT_CONCURRENCY` for API calls, `CONCURRENCY_LIMIT` (`src/lib/scan/constants.ts`) for local files. Oxlint's `no-await-in-loop` is on for the whole repo except test files. A loop that must stay sequential (cursor pages, polling, retries, ordered writes, first match wins) gets `// oxlint-disable-next-line no-await-in-loop -- <reason>`. |
 | Error classes | `src/lib/errors.ts` (never create ad-hoc error types) |
 | Search query building | `src/lib/search-query.ts` (wraps `@sentry/toolkit-core/search-query`), `src/lib/arg-parsing.ts` |
 

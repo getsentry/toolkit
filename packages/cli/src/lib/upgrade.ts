@@ -34,6 +34,7 @@ import {
   getGitHubHeaders,
   getGitHubLatestReleaseUrl,
   getGitHubReleaseByTagUrl,
+  getNpmPackageName,
   getPlatformBinaryName,
   type InstallationMethod,
   isHomebrewInstall,
@@ -97,8 +98,10 @@ export type OfflineMode = false | "explicit" | "network-fallback";
 /** The git tag used for the rolling nightly GitHub release (stable fallback only). */
 export const NIGHTLY_TAG = "nightly";
 
-/** npm registry base URL */
-const NPM_REGISTRY_URL = "https://registry.npmjs.org/sentry";
+/** npm registry URL of the package the CLI runs from. */
+function getNpmRegistryUrl(): string {
+  return `https://registry.npmjs.org/${getNpmPackageName()}`;
+}
 
 /**
  * Sentry's release registry, which Craft updates on every stable release.
@@ -413,6 +416,7 @@ async function detectLegacyInstallationMethod(): Promise<InstallationMethod> {
   const packageManagers: PackageManager[] = ["npm", "pnpm", "bun", "yarn"];
 
   for (const pm of packageManagers) {
+    // oxlint-disable-next-line no-await-in-loop -- checks package managers in popularity order and stops at the first match
     if (await isInstalledWith(pm)) {
       return pm;
     }
@@ -494,6 +498,7 @@ export async function fetchLatestFromGitHubWithSource(
   const visitedPages = new Set([firstPage]);
   const versions: string[] = [];
   for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     const data = await parseUpgradeJson(
       response,
       signal,
@@ -518,6 +523,7 @@ export async function fetchLatestFromGitHubWithSource(
       );
     }
     visitedPages.add(nextPage);
+    // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     response = await fetchWithUpgradeError(
       nextPage,
       { headers: getGitHubHeaders(), ...(signal && { signal }) },
@@ -614,7 +620,7 @@ export async function fetchLatestStableWithSource(
  */
 export async function fetchLatestFromNpm(): Promise<string> {
   const response = await fetchWithUpgradeError(
-    `${NPM_REGISTRY_URL}/latest`,
+    `${getNpmRegistryUrl()}/latest`,
     { headers: { Accept: "application/json" } },
     "npm registry",
   );
@@ -851,7 +857,7 @@ export async function versionExists(
   validateStableVersion(version, "Requested package version");
 
   const response = await fetchWithUpgradeError(
-    `${NPM_REGISTRY_URL}/${version}`,
+    `${getNpmRegistryUrl()}/${version}`,
     { method: "HEAD" },
     "npm registry",
   );
@@ -1170,6 +1176,7 @@ async function waitForBinaryVisible(path: string): Promise<number> {
     log.debug(
       `Downloaded binary not yet visible at ${path}, retrying in ${delay}ms (attempt ${attempt}/${VERIFY_MAX_ATTEMPTS})`,
     );
+    // oxlint-disable-next-line no-await-in-loop -- retries one attempt at a time, with a backoff between attempts
     await setTimeout(delay);
   }
   throw new UpgradeError(
@@ -1383,7 +1390,8 @@ function executeUpgradeHomebrew(): Promise<void> {
 }
 
 /**
- * Execute upgrade via package manager global install.
+ * Execute upgrade via package manager global install of the package the CLI
+ * runs from (`sentry` or `@sentry/cli`).
  *
  * @param pm - Package manager to use
  * @param version - Target version to install
@@ -1394,10 +1402,9 @@ function executeUpgradePackageManager(
   version: string,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    const spec = `${getNpmPackageName()}@${version}`;
     const args =
-      pm === "yarn"
-        ? ["global", "add", `sentry@${version}`]
-        : ["install", "-g", `sentry@${version}`];
+      pm === "yarn" ? ["global", "add", spec] : ["install", "-g", spec];
 
     // npm/pnpm/yarn are .cmd batch files on Windows; spawnUserCommand runs
     // them through cmd.exe with each argument quoted.

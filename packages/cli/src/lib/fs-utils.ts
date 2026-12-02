@@ -1,12 +1,13 @@
 /**
- * File System Utilities for DSN Detection
+ * File System Utilities
  *
- * Shared utilities for handling file system errors during scanning.
+ * Shared helpers for finding files and handling file system errors, used by
+ * DSN detection, the scanner, and the wizards.
  */
 
 import { stat } from "node:fs/promises";
-import { reportCliError } from "../error-reporting.js";
-import { logger } from "../logger.js";
+import { reportCliError } from "./error-reporting.js";
+import { logger } from "./logger.js";
 
 const log = logger.withTag("fs");
 
@@ -129,6 +130,7 @@ export async function findFile(
 ): Promise<string | undefined> {
   for (const extension of extensions) {
     const candidate = `${basePath}${extension}`;
+    // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
     if (await isRegularFile(candidate, "findFile")) {
       return candidate;
     }

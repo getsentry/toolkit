@@ -8,10 +8,7 @@ import {
   appendFileSync,
   existsSync,
   readFileSync,
-  readdirSync,
-  statSync,
   writeFileSync,
-  type Stats,
 } from "node:fs";
 import path from "node:path";
 import { reportCliError } from "../../error-reporting.js";
@@ -27,35 +24,6 @@ import {
   sessionReplayOnErrorSampleRate,
 } from "./templates.js";
 import { featureSelectionPrompt } from "../utils/clack/index.js";
-
-/**
- * Recursively finds a file per name in subfolders.
- * @param dir - The directory to start searching.
- * @param name - The name of the file including path extension.
- * @returns The path to the main.dart file or null if not found.
- */
-export function findFile(dir: string, name: string): string | null {
-  if (!existsSync(dir)) {
-    return null;
-  }
-  const files: string[] = readdirSync(dir);
-
-  for (const file of files) {
-    const fullPath: string = path.join(dir, file);
-    const stats: Stats = statSync(fullPath);
-
-    if (stats.isDirectory()) {
-      const result: string | null = findFile(fullPath, name);
-      if (result) {
-        return result;
-      }
-    } else if (file === name) {
-      return fullPath;
-    }
-  }
-
-  return null;
-}
 
 export function patchPubspec(
   pubspecFile: string | null,
@@ -175,7 +143,7 @@ export function addProperties(pubspecFile: string | null, authToken: string) {
 }
 
 export async function patchMain(
-  mainFile: string | null,
+  mainFile: string | undefined,
   dsn: string,
 ): Promise<boolean> {
   // No main.dart is an expected project state: the caller shows the
@@ -198,16 +166,12 @@ export async function patchMain(
     const selectedFeatures = await featureSelectionPrompt([
       {
         id: "tracing",
-        prompt: `Do you want to enable ${chalk.bold(
-          "Tracing",
-        )} to track the performance of your application?`,
+        flag: "tracing",
         enabledHint: "recommended",
       },
       {
         id: "replay",
-        prompt: `Do you want to enable ${chalk.bold(
-          "Session Replay",
-        )} to record user interactions and debug issues?`,
+        flag: "replay",
         enabledHint: "recommended",
       },
     ] as const);

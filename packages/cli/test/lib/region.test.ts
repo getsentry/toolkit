@@ -5,9 +5,9 @@
  */
 
 import { setTimeout as sleep } from "node:timers/promises";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setAuthToken } from "../../src/lib/db/auth.js";
-import { setOrgRegion } from "../../src/lib/db/regions.js";
+import { getOrgRegion, setOrgRegion } from "../../src/lib/db/regions.js";
 import {
   isMultiRegionEnabled,
   resolveOrgRegion,
@@ -390,6 +390,50 @@ describe("resolveOrgRegion", () => {
 
       // Only one fetch should have been made (in-flight dedup)
       expect(fetchCount).toBe(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("keeps a failed discovery fallback for a minute, then retries", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let discoveries = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      if (req.url.includes("/organizations/forbidden-org/")) {
+        discoveries += 1;
+        return new Response(JSON.stringify({ detail: "Forbidden" }), {
+          status: 403,
+        });
+      }
+      return new Response(JSON.stringify({ detail: "Not found" }), {
+        status: 404,
+      });
+    };
+
+    try {
+      expect(await resolveOrgRegion("forbidden-org")).toBe("https://sentry.io");
+      expect(await resolveOrgRegion("forbidden-org")).toBe("https://sentry.io");
+      expect(discoveries).toBe(1);
+
+      vi.advanceTimersByTime(60_000);
+      expect(await resolveOrgRegion("forbidden-org")).toBe("https://sentry.io");
+      expect(discoveries).toBe(2);
+    } finally {
+      globalThis.fetch = originalFetch;
+      vi.useRealTimers();
+    }
+  });
+
+  test("never persists a failed discovery fallback", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: "Forbidden" }), { status: 403 });
+
+    try {
+      await resolveOrgRegion("unpersisted-org");
+      expect(getOrgRegion("unpersisted-org")).toBeUndefined();
     } finally {
       globalThis.fetch = originalFetch;
     }

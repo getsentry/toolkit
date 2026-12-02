@@ -208,12 +208,17 @@ describe("sentry debug-files upload", () => {
     expect(exitCode).not.toBe(0);
   });
 
-  test("--wait and --wait-for together exits non-zero", async () => {
+  test("--wait with a non-integer value exits non-zero", async () => {
+    const path = await writeBreakpad();
+    const { exitCode } = await runUpload([path, "--no-upload", "--wait=abc"]);
+    expect(exitCode).not.toBe(0);
+  });
+
+  test("v3's --wait-for is not accepted", async () => {
     const path = await writeBreakpad();
     const { exitCode } = await runUpload([
       path,
       "--no-upload",
-      "--wait",
       "--wait-for",
       "30",
     ]);
@@ -650,6 +655,27 @@ describe("sentry debug-files upload", () => {
     const { exitCode } = await runUpload([tempDir, "--wait"]);
     expect(exitCode).toBe(1);
   });
+
+  test.each([
+    { args: [], wait: false, maxWaitMs: 300_000 },
+    { args: ["--wait"], wait: true, maxWaitMs: 300_000 },
+    { args: ["--wait=600"], wait: true, maxWaitMs: 600_000 },
+    { args: ["--wait=0"], wait: true, maxWaitMs: Number.POSITIVE_INFINITY },
+  ])(
+    "$args waits: $wait, limit $maxWaitMs ms",
+    async ({ args, wait, maxWaitMs }) => {
+      process.env["SENTRY_ORG"] = "test-org";
+      process.env["SENTRY_PROJECT"] = "test-project";
+      await writeBreakpad();
+      const spy = vi
+        .spyOn(debugFilesApi, "uploadDebugFiles")
+        .mockResolvedValue([uploadedResult()]);
+
+      const { exitCode } = await runUpload([...args, tempDir]);
+      expect(exitCode).toBe(0);
+      expect(spy.mock.calls[0]?.[0]).toMatchObject({ wait, maxWaitMs });
+    },
+  );
 
   test("a not_found result exits non-zero (chunk delivery incomplete)", async () => {
     process.env["SENTRY_ORG"] = "test-org";

@@ -8,10 +8,16 @@ import { buildProjectIssuesUrl } from "../../sentry-web-urls.js";
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
 import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
 
 import { Sentry } from "../telemetry.js";
 import { platform } from "node:os";
-import { addModularHeaders, podInstall, usesCocoaPod } from "./cocoapod.js";
+import {
+  addModularHeaders,
+  needsModularHeaders,
+  podInstall,
+  usesCocoaPod,
+} from "./cocoapod.js";
 import { traceStep, withTelemetry } from "../telemetry.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import {
@@ -19,6 +25,7 @@ import {
   abort,
   abortIfCancelled,
   addSentryCliConfig,
+  askFlagQuestion,
   confirmContinueIfNoOrDirtyGitRepo,
   confirmContinueIfPackageVersionNotSupported,
   ensurePackageIsInstalled,
@@ -40,11 +47,6 @@ import {
 } from "./expo.js";
 import { addExpoEnvLocal } from "./expo-env-file.js";
 import { addSentryToExpoMetroConfig } from "./expo-metro.js";
-import {
-  APP_BUILD_GRADLE,
-  XCODE_PROJECT,
-  getFirstMatchedPath,
-} from "./glob.js";
 import {
   addRNSentryGradlePlugin,
   doesAppBuildGradleIncludeRNSentryGradlePlugin,
@@ -70,7 +72,44 @@ import {
 } from "./xcode.js";
 
 import xcode from "xcode";
+import { DEFAULT_SKIP_DIRS, walkFiles } from "../../scan/index.js";
 import { abortIfSpotlightNotSupported } from "../utils/abort-if-sportlight-not-supported.js";
+
+/**
+ * The first file under `dir` whose POSIX path relative to `dir` matches
+ * `pattern`, skipping dotfiles, `node_modules`, build output, and CocoaPods'
+ * `Pods`. Ignores `.gitignore`: Expo prebuild projects often ignore
+ * `android/` and `ios/`.
+ */
+async function findProjectFile(
+  dir: string,
+  pattern: RegExp,
+): Promise<string | undefined> {
+  for await (const entry of walkFiles({
+    cwd: path.resolve(dir),
+    alwaysSkipDirs: [...DEFAULT_SKIP_DIRS, "Pods"],
+    hidden: false,
+    respectGitignore: false,
+    maxFileSize: Number.POSITIVE_INFINITY,
+    classifyBinary: false,
+    concurrency: 1,
+  })) {
+    if (pattern.test(entry.relativePath)) {
+      return path.join(dir, entry.relativePath);
+    }
+  }
+  return undefined;
+}
+
+/** `ios/<name>.xcodeproj/project.pbxproj`, relative to the cwd. */
+export function findXcodeProject(): Promise<string | undefined> {
+  return findProjectFile("ios", /^[^/]+\.xcodeproj\/project\.pbxproj$/);
+}
+
+/** `app/build.gradle` in any folder, usually `android/`, relative to the cwd. */
+export function findAppBuildGradle(): Promise<string | undefined> {
+  return findProjectFile(".", /(^|\/)app\/build\.gradle$/);
+}
 
 export const RN_SDK_PACKAGE = "@sentry/react-native";
 export const RN_SDK_SUPPORTED_RANGE = ">=6.12.0";
@@ -108,6 +147,10 @@ export async function runReactNativeWizardWithTelemetry(
     wizardName: "Sentry React Native Wizard",
     telemetryEnabled,
   });
+
+  if (options.spotlight) {
+    return await abortIfSpotlightNotSupported("React Native");
+  }
 
   await confirmContinueIfNoOrDirtyGitRepo({
     ignoreGitChanges: options.ignoreGitChanges,
@@ -198,13 +241,22 @@ Or setup using ${chalk.cyan(
     url: sentryUrl,
   };
 
+  // Ask if user wants to enable Tracing
+  const enableTracing = await askFlagQuestion("tracing", {
+    enabledHint: "recommended",
+  });
+  Sentry.setTag("enable-tracing", enableTracing);
+
+  if (enableTracing) {
+    clack.log.info(
+      `Tracing will be enabled with tracesSampleRate: 1.0, which captures every trace. Lower it in production.`,
+    );
+  }
+
   // Ask if user wants to enable Logs
-  const enableLogs = await abortIfCancelled(
-    clack.confirm({
-      message:
-        "Do you want to enable Logs? Structured logs allow you to send, view and query logs and parameters sent from your applications (See https://docs.sentry.io/platforms/react-native/logs/)",
-    }),
-  );
+  const enableLogs = await askFlagQuestion("logs", {
+    enabledHint: "See https://docs.sentry.io/platforms/react-native/logs/",
+  });
   Sentry.setTag("enable-logs", enableLogs);
 
   if (enableLogs) {
@@ -214,12 +266,10 @@ Or setup using ${chalk.cyan(
   }
 
   // Ask if user wants to enable Session Replay
-  const enableSessionReplay = await abortIfCancelled(
-    clack.confirm({
-      message:
-        "Do you want to enable Session Replay to help debug issues? (See https://docs.sentry.io/platforms/react-native/session-replay/)",
-    }),
-  );
+  const enableSessionReplay = await askFlagQuestion("replay", {
+    enabledHint:
+      "See https://docs.sentry.io/platforms/react-native/session-replay/",
+  });
   Sentry.setTag("enable-session-replay", enableSessionReplay);
 
   if (enableSessionReplay) {
@@ -252,6 +302,7 @@ Or setup using ${chalk.cyan(
       enableSessionReplay,
       enableFeedbackWidget,
       enableLogs,
+      enableTracing,
     }),
   );
 
@@ -278,7 +329,9 @@ Or setup using ${chalk.cyan(
   } else {
     if (existsSync("ios")) {
       Sentry.setTag("patch-ios", true);
-      await traceStep("patch-xcode-files", () => patchXcodeFiles(cliConfig));
+      await traceStep("patch-xcode-files", () =>
+        patchXcodeFiles(cliConfig, rnVersion),
+      );
     }
 
     if (existsSync("android")) {
@@ -350,7 +403,10 @@ ${chalk.cyan(issuesStreamUrl)}`);
   );
 }
 
-async function patchXcodeFiles(config: RNCliSetupConfigContent) {
+async function patchXcodeFiles(
+  config: RNCliSetupConfigContent,
+  rnVersion: string | undefined,
+) {
   await addSentryCliConfig(config, {
     ...propertiesCliSetupConfig,
     name: "source maps and iOS debug files",
@@ -358,8 +414,8 @@ async function patchXcodeFiles(config: RNCliSetupConfigContent) {
     gitignore: false,
   });
 
-  const xcodeProjectPath = traceStep("find-xcode-project", () =>
-    getFirstMatchedPath(XCODE_PROJECT),
+  const xcodeProjectPath = await traceStep("find-xcode-project", () =>
+    findXcodeProject(),
   );
 
   // `react-native spm add --deintegrate` keeps a Podfile that `pod install`
@@ -378,10 +434,11 @@ async function patchXcodeFiles(config: RNCliSetupConfigContent) {
       )} and does not run ${chalk.cyan("pod install")}.`,
     );
   } else {
-    // The RNSentry pod is a Swift pod and requires `use_modular_headers!` in the
-    // Podfile to integrate as a static library. Patch it before `pod install` so
-    // the install succeeds now and any later manual `pod install` keeps working.
-    if (usesCocoaPod("ios")) {
+    // The RNSentry pod is a Swift pod. Below React Native 0.79 it needs
+    // `use_modular_headers!` in the Podfile to integrate as a static library.
+    // Patch it before `pod install` so the install succeeds now and any later
+    // manual `pod install` keeps working.
+    if (usesCocoaPod("ios") && needsModularHeaders(rnVersion)) {
       traceStep("add-modular-headers", () => addModularHeaders("ios"));
     }
 
@@ -396,7 +453,7 @@ async function patchXcodeFiles(config: RNCliSetupConfigContent) {
   );
   if (!xcodeProjectPath) {
     clack.log.warn(
-      `Could not find Xcode project file using ${chalk.cyan(XCODE_PROJECT)}.`,
+      `Could not find an Xcode project file in ${chalk.cyan("ios/")}.`,
     );
     return;
   }
@@ -449,7 +506,7 @@ async function patchXcodeFiles(config: RNCliSetupConfigContent) {
   Sentry.setTag("xcode-project-status", "patched");
 }
 
-async function patchAndroidFiles(config: RNCliSetupConfigContent) {
+export async function patchAndroidFiles(config: RNCliSetupConfigContent) {
   await addSentryCliConfig(config, {
     ...propertiesCliSetupConfig,
     name: "source maps and iOS debug files",
@@ -457,8 +514,8 @@ async function patchAndroidFiles(config: RNCliSetupConfigContent) {
     gitignore: false,
   });
 
-  const appBuildGradlePath = traceStep("find-app-build-gradle", () =>
-    getFirstMatchedPath(APP_BUILD_GRADLE),
+  const appBuildGradlePath = await traceStep("find-app-build-gradle", () =>
+    findAppBuildGradle(),
   );
   Sentry.setTag(
     "app-build-gradle-status",
@@ -466,9 +523,7 @@ async function patchAndroidFiles(config: RNCliSetupConfigContent) {
   );
   if (!appBuildGradlePath) {
     clack.log.warn(
-      `Could not find Android ${chalk.cyan(
-        "app/build.gradle",
-      )} file using ${chalk.cyan(APP_BUILD_GRADLE)}.`,
+      `Could not find Android ${chalk.cyan("app/build.gradle")} file.`,
     );
     return;
   }
@@ -502,13 +557,28 @@ async function patchAndroidFiles(config: RNCliSetupConfigContent) {
     return;
   }
 
+  const writeResult = traceStep("write-app-build-gradle", () =>
+    writeAppBuildGradle(appBuildGradlePath, patchedAppBuildGradle),
+  );
+  if (writeResult === "failed") {
+    Sentry.setTag(
+      "app-build-gradle-status",
+      "failed-to-write-rn-sentry-gradle-plugin",
+    );
+    clack.log.warn(
+      `Could not add Sentry RN Gradle Plugin to ${chalk.cyan(
+        "app/build.gradle",
+      )}.`,
+    );
+    return;
+  }
+  if (writeResult === "unchanged") {
+    return;
+  }
+
   Sentry.setTag("app-build-gradle-status", "added-rn-sentry-gradle-plugin");
   clack.log.success(
     `Added Sentry RN Gradle Plugin to ${chalk.bold("app/build.gradle")}.`,
-  );
-
-  traceStep("write-app-build-gradle", () =>
-    writeAppBuildGradle(appBuildGradlePath, patchedAppBuildGradle),
   );
   clack.log.success(
     chalk.green(`Android ${chalk.cyan("app/build.gradle")} saved.`),

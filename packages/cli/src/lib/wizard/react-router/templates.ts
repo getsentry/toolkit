@@ -318,7 +318,6 @@ export const getManualReactRouterConfigContent = (
 ${plus(`import { sentryOnBuildEnd } from '${vitePluginImportPath}';`)}
 
 export default {
-  ${plus("ssr: true,")}
   ${plus(`buildEnd: async ({ viteConfig, reactRouterConfig, buildManifest }) => {
     await sentryOnBuildEnd({ viteConfig, reactRouterConfig, buildManifest });
   },`)}
@@ -334,7 +333,6 @@ export default {
         )}
 
 export default {
-  ${plus("ssr: true,")}
   ${plus(`buildEnd: async ({ viteConfig, reactRouterConfig, buildManifest }) => {
     await sentryOnBuildEnd({ viteConfig, reactRouterConfig, buildManifest });
   },`)}

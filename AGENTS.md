@@ -6,7 +6,7 @@ Toolkit contains the Sentry CLI, the Sentry MCP server, and shared code. Product
 
 - **Type Safety**: Prefer strict types over `any` - they catch bugs and improve tooling. Use `unknown` for truly unknown types.
 - **Security**: Never log secrets. Validate external input. See docs/operations/security.md.
-- **Simplicity**: Follow existing patterns. Check neighboring files before inventing new approaches.
+- **Simplicity**: Follow existing patterns. Check neighboring files before inventing new approaches, then search the whole package for an existing helper before writing one (see [Reuse Existing Helpers](packages/cli/AGENTS.md#reuse-existing-helpers) for the CLI). Neighbors can mislead: code ported from another repo, such as the wizards, often carries its own copy of a helper the package already has.
 
 ## Constraints
 

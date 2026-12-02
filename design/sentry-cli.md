@@ -22,7 +22,10 @@ a terminal, with as little setup as the current project allows.
 - Targets: `<org>/<project>`, `<org>/`, a project name, or a Sentry URL.
 - `--json` on list and view commands, and `-w`/`--web` on view commands.
 - The npm package `sentry`, release binaries, and the docs at
-  <https://cli.sentry.dev/>.
+  <https://cli.sentry.dev/>. Releases also go out under the v3 names: npm
+  `@sentry/cli`, PyPI `sentry-cli`, and `downloads.sentry-cdn.com/sentry-cli/`.
+  Each installs the `sentry` command. The Homebrew formula
+  `getsentry/tools/sentry-cli` is renamed to `getsentry/tools/sentry`.
 
 ## Rules
 
@@ -30,6 +33,9 @@ a terminal, with as little setup as the current project allows.
 - A command that needs a login and has none exits non-zero with a message
   that says to run `sentry auth login`.
 - The CLI never prints a token in full.
+- The CLI sends a token only to the server it belongs to. Files in a
+  project, such as `.sentryclirc`, can pick the org and project, but never
+  move a token to another server.
 - Telemetry goes only to the Sentry CLI's own project, and
   `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns it off.
 - `-f` means `--fresh` in every command that can bypass the response cache,
@@ -47,8 +53,14 @@ a terminal, with as little setup as the current project allows.
   dashboard, or organization named `help` is still found. Only when the
   normal command cannot succeed, or finds nothing named `help`, does the CLI
   show that command's help, with a tip to use `--help`.
+- A `sentry wizard` question that turns something on has a flag named after
+  it, the same in every wizard: `--replay` answers yes, `--no-replay` answers
+  no, and an unset flag leaves the question to the prompt.
 
 ## Gaps
+
+- Most `sentry wizard` questions have no flag yet, such as the package
+  manager, the Next.js tunnel route, CI setup, and MCP setup.
 
 - `sentry dashboard view --refresh` keeps redrawing through a flag instead of
   its own command.
