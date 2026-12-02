@@ -393,6 +393,7 @@ async function hasWranglerConfig(
 
   for (const filename of WRANGLER_CONFIG_FILES) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
       if ((await stat(join(cwd, filename))).isFile()) {
         return true;
       }

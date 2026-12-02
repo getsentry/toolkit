@@ -258,6 +258,7 @@ if (treeSteps.length > 0) {
   await writeRouteTreeStubs();
   await import("../src/app.js");
   for (const step of treeSteps) {
+    // oxlint-disable-next-line no-await-in-loop -- steps emit in order because later steps read files that earlier ones write
     await (await step.load()).emit(options);
     if (process.exitCode) {
       break;

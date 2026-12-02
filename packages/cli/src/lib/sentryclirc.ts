@@ -247,6 +247,7 @@ export async function applyGlobalFallbacks(
     if (isComplete(result)) {
       break;
     }
+    // oxlint-disable-next-line no-await-in-loop -- later global files fill only the keys the earlier ones left unset, and the loop stops once the config is complete
     await tryApplyFile(result, globalPath, true);
   }
 }

@@ -84,12 +84,20 @@ async function readViews(): Promise<ViewStats[]> {
   try {
     const { resources } = await client.listResources();
     const views: ViewStats[] = [];
-    for (const { uri } of resources.filter((r) => r.uri.startsWith("ui://"))) {
-      const budget = UI_RESOURCES.find((r) => r.uri === uri)?.budgetBytes;
-      if (budget === undefined) {
-        throw new Error(`${uri} is not in UI_RESOURCES, so it has no budget`);
-      }
-      const { contents } = await client.readResource({ uri });
+    const budgeted = resources
+      .filter((r) => r.uri.startsWith("ui://"))
+      .map(({ uri }) => {
+        const budget = UI_RESOURCES.find((r) => r.uri === uri)?.budgetBytes;
+        if (budget === undefined) {
+          throw new Error(`${uri} is not in UI_RESOURCES, so it has no budget`);
+        }
+        return { uri, budget };
+      });
+    const reads = await Promise.all(
+      budgeted.map(({ uri }) => client.readResource({ uri })),
+    );
+    for (const [index, { budget }] of budgeted.entries()) {
+      const { contents } = reads[index] ?? { contents: [] };
       for (const content of contents) {
         const body =
           "text" in content

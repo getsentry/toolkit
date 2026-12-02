@@ -33,6 +33,8 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ENV_VAR_REGISTRY } from "../src/lib/env-registry.js";
 import { logger } from "../src/lib/logger.js";
+import { mapBounded } from "../src/lib/fan-out.js";
+import { CONCURRENCY_LIMIT } from "../src/lib/scan/constants.js";
 
 /**
  * Well-known env vars that don't start with `SENTRY_` but are still part of the
@@ -134,8 +136,11 @@ const files = globSync("src/**/*.ts", {
 // bracket reads indexed by a constant can be mapped back to a literal name.
 const constMap = new Map<string, string>();
 const fileContents = new Map<string, string>();
-for (const file of files) {
-  const content = await readFile(file, "utf-8");
+for (const { file, content } of await mapBounded(
+  files,
+  async (file) => ({ file, content: await readFile(file, "utf-8") }),
+  CONCURRENCY_LIMIT,
+)) {
   fileContents.set(file, content);
   for (const match of content.matchAll(ENV_CONST_RE)) {
     const [, name] = match;
@@ -192,8 +197,11 @@ const INSTALLERS: readonly { file: string; read: RegExp; assign?: RegExp }[] = [
 /** name -> first "file:line" where an installer reads it. */
 const installerReads = new Map<string, string>();
 
-for (const { file, read, assign } of INSTALLERS) {
-  const content = await readFile(file, "utf-8");
+const installerContents = await Promise.all(
+  INSTALLERS.map(({ file }) => readFile(file, "utf-8")),
+);
+for (const [index, { file, read, assign }] of INSTALLERS.entries()) {
+  const content = installerContents[index] ?? "";
   const assigned = new Set(
     assign ? [...content.matchAll(assign)].map((m) => m[1]) : [],
   );
@@ -252,12 +260,14 @@ for (const name of INTERNAL_ENV_VARS.keys()) {
 
 // Every file type under src/, generated files included, not just the env
 // reads above: a retired name in a string or a comment fails too.
-for (const entry of globSync("src/**/*", { withFileTypes: true })) {
-  if (!entry.isFile()) {
-    continue;
-  }
-  const file = join(entry.parentPath, entry.name);
-  const content = await readFile(file, "utf-8");
+const srcFiles = globSync("src/**/*", { withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => join(entry.parentPath, entry.name));
+for (const { file, content } of await mapBounded(
+  srcFiles,
+  async (file) => ({ file, content: await readFile(file, "utf-8") }),
+  CONCURRENCY_LIMIT,
+)) {
   for (const [prefix, reason] of RETIRED_ENV_PREFIXES) {
     const index = content.indexOf(prefix);
     if (index !== -1) {
