@@ -11,12 +11,9 @@ export function Heading({
 } & React.HTMLAttributes<HTMLHeadingElement>) {
   const Tag = as || "h2";
   return (
-    <Tag
-      className={cn("text-2xl font-bold mb-6 text-white", className)}
-      {...props}
-    >
+    <Tag className={cn("text-2xl font-bold mb-6", className)} {...props}>
       <div className="flex flex-row gap-2">{children}</div>
-      <div className="h-[2px] mt-1 bg-violet-300 w-full" />
+      <div className="h-[2px] mt-1 bg-primary w-full" />
     </Tag>
   );
 }

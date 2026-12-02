@@ -16,11 +16,11 @@ export function ToolInvocation({ tool }: ToolInvocationProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   return (
-    <div className="border border-slate-900 rounded overflow-hidden">
+    <div className="border border-border rounded overflow-hidden">
       <button
         type="button"
         onClick={() => setIsExpanded(!isExpanded)}
-        className="w-full p-3 text-left cursor-pointer hover:bg-slate-900/50 transition-colors"
+        className="w-full p-3 text-left cursor-pointer hover:bg-muted transition-colors"
       >
         <div className="flex items-center gap-2 text-violet-400">
           {isExpanded ? (
@@ -31,7 +31,7 @@ export function ToolInvocation({ tool }: ToolInvocationProps) {
           <Bolt className="h-3 w-3" />
           <span className="font-mono">{tool.toolName}</span>
           {tool.state === "result" && (
-            <span className="text-xs text-slate-500 ml-auto">
+            <span className="text-xs text-muted-foreground ml-auto">
               {`~${getTokenCount(tool.result?.content ?? []).toLocaleString()}
               tokens`}
             </span>
@@ -40,7 +40,7 @@ export function ToolInvocation({ tool }: ToolInvocationProps) {
       </button>
 
       {isExpanded && tool.state === "result" && tool.result && (
-        <div className="px-3 pb-3 border-t border-slate-600/30 text-slate-300">
+        <div className="px-3 pb-3 border-t border-border text-muted-foreground">
           <div className="mt-2">
             <ToolContent content={tool.result.content} />
           </div>
@@ -55,7 +55,7 @@ export function ToolContent({ content }: { content: ToolMessage[] }) {
     <div className="space-y-3">
       {content.map((message: ToolMessage, index: number) => (
         <div key={`message-${message.type}-${index}`} className="space-y-2">
-          <pre className="text-slate-400 text-sm whitespace-pre-wrap overflow-x-auto">
+          <pre className="text-muted-foreground text-sm whitespace-pre-wrap overflow-x-auto">
             {isTextMessage(message)
               ? message.text
               : JSON.stringify(message, null, 2)}

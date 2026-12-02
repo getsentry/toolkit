@@ -61,7 +61,7 @@ export default function Integration() {
     >
       <div className="flex flex-wrap justify-between items-center gap-3 px-4 sm:px-8 pt-4 sm:pt-8 pb-4">
         <h1 className="text-2xl md:text-2xl font-semibold">Installation</h1>
-        <div className="flex items-center text-xs bg-background-3 rounded-xl p-1 size-fit -translate-x-[1.5px] z-20 border-[0.5px] border-violet-300/50 gap-0.5">
+        <div className="flex items-center text-xs bg-secondary rounded-xl p-1 size-fit -translate-x-[1.5px] z-20 border-[0.5px] border-primary/50 gap-0.5">
           {TRANSPORTS.map(({ id, label, icon }) => (
             <Button
               key={id}
@@ -75,7 +75,7 @@ export default function Integration() {
               }}
               className={`${
                 transport === id && "shadow-sm"
-              } rounded-lg !pr-3 !pl-2 focus:!ring-violet-300 focus-visible:z-30 focus:ring-offset-1 focus:ring-offset-background-3`}
+              } rounded-lg !pr-3 !pl-2 focus-visible:z-30`}
             >
               {icon}
               {label}

@@ -75,6 +75,7 @@ catalog:
   "@sentry/node": 11.12.0
   "@sentry/react": 11.12.0
   "@sentry/roach": 0.4.0
+  "@sentry/scraps": ^0.8.0
   "@sentry/search-syntax": ^1.0.0
   "@sentry/vite-plugin": 11.12.0
   "@tailwindcss/typography": ^0.5.16
@@ -176,3 +177,4 @@ minimumReleaseAgeExclude:
   - "@tsrs/linux-x64-musl@7.1.0-beta.tsrs3"
   - "@tsrs/win32-arm64@7.1.0-beta.tsrs3"
   - "@tsrs/win32-x64@7.1.0-beta.tsrs3"
+  - "@sentry/scraps@0.8.0"

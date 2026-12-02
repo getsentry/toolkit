@@ -1,3 +1,4 @@
+import { Alert, AlertTitle } from "../ui/alert";
 import { Button } from "../ui/button";
 import { AlertCircle } from "lucide-react";
 
@@ -20,7 +21,7 @@ export function AuthForm({ authError, onOAuthLogin }: AuthFormProps) {
         </div>
 
         <div className="text-center space-y-2">
-          <h1 className="text-2xl font-bold text-white">Live MCP Demo</h1>
+          <h1 className="text-2xl font-bold">Live MCP Demo</h1>
           <p className="">
             Connect your Sentry account to test the Model Context Protocol with
             real data from your projects.
@@ -29,17 +30,13 @@ export function AuthForm({ authError, onOAuthLogin }: AuthFormProps) {
 
         <div className="space-y-4">
           {authError && (
-            <div className="p-3 bg-red-900/20 border border-red-500/30 rounded flex items-center gap-2">
-              <AlertCircle className="h-4 w-4 text-red-400" />
-              <div className="text-red-400 text-sm">{authError}</div>
-            </div>
+            <Alert variant="destructive">
+              <AlertCircle />
+              <AlertTitle>{authError}</AlertTitle>
+            </Alert>
           )}
 
-          <Button
-            onClick={onOAuthLogin}
-            variant="default"
-            className="w-full cursor-pointer rounded-xl"
-          >
+          <Button onClick={onOAuthLogin} className="w-full rounded-xl">
             Connect with Sentry
           </Button>
         </div>

@@ -43,26 +43,26 @@ export default function CodeSnippet({
   };
 
   return (
-    <div className={`relative text-white max-w-full ${!noMargin && "mb-6"}`}>
+    <div className={`relative max-w-full ${!noMargin && "mb-6"}`}>
       <div className="absolute top-2.5 right-2.5 flex items-center justify-end">
         <Button
           variant="ghost"
-          size="icon"
-          className="h-8 w-8 text-neutral-500 cursor-pointer duration-300 hover:bg-violet-300/25 rounded-md focus:!ring-violet-300/50 group/copy"
+          size="icon-sm"
+          className="text-muted-foreground"
           onClick={() => {
             void handleCopy();
           }}
         >
           {copied ? (
-            <Check className="h-4 w-4 text-green-500" />
+            <Check className="h-4 w-4 text-success" />
           ) : (
-            <Copy className="h-4 w-4 text-violet-300/50 group-focus/copy:text-violet-300" />
+            <Copy className="h-4 w-4" />
           )}
           <span className="sr-only">Copy Snippet</span>
         </Button>
       </div>
       <pre
-        className="p-4 border border-violet-300/25 pr-12 overflow-x-auto text-slate-200 text-sm bg-background rounded-xl"
+        className="p-4 border pr-12 overflow-x-auto text-sm bg-background rounded-xl"
         style={{ margin: 0 }}
       >
         {snippet}

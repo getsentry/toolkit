@@ -22,7 +22,7 @@ export function SlashCommandActions({
 }: SlashCommandActionsProps) {
   return (
     <div className="mt-4 space-y-3">
-      <h4 className="text-sm font-medium text-slate-300 mb-2">
+      <h4 className="text-sm font-medium text-muted-foreground mb-2">
         Try these commands:
       </h4>
       <div className="space-y-2">
@@ -32,11 +32,13 @@ export function SlashCommandActions({
               onClick={() => onCommandSelect(cmd.command)}
               size="sm"
               variant="outline"
-              className="flex items-center gap-2 text-xs bg-blue-900/50 border-blue-700/50 hover:bg-blue-800/50 hover:border-blue-600/50 text-blue-300 font-mono"
+              className="text-xs font-mono"
             >
               <Terminal className="h-3 w-3" />/{cmd.command}
             </Button>
-            <span className="text-xs text-slate-400">{cmd.description}</span>
+            <span className="text-xs text-muted-foreground">
+              {cmd.description}
+            </span>
           </div>
         ))}
       </div>

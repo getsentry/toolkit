@@ -6,14 +6,14 @@ export default function FixBugs() {
       <div className="absolute inset-0 pointer-events-none bg-grid [--size:1rem] [mask-image:linear-gradient(to_bottom,red,transparent,red)] group-hover:opacity-50 opacity-30 duration-300 -z-20" />
       <div className="relative min-h-64 [mask-image:linear-gradient(to_bottom,rgba(0,0,0,1)_60%,rgba(0,0,0,0)_100%)] mb-auto">
         {/* window 1 (browser) */}
-        <div className="border rounded-2xl border-white/10 overflow-hidden bg-background-2 absolute top-0 left-0 bottom-0 right-8 translate-y-8 group-hover:translate-y-0 duration-200 ease-[cubic-bezier(0.175,0.885,0.32,1.275)]">
+        <div className="border rounded-2xl border-white/10 overflow-hidden bg-muted absolute top-0 left-0 bottom-0 right-8 translate-y-8 group-hover:translate-y-0 duration-200 ease-[cubic-bezier(0.175,0.885,0.32,1.275)]">
           <div className="flex items-center pl-3.5 py-0.5 gap-1.5">
             <div className="size-2 flex-shrink-0 rounded-full border border-white/20 bg-pink-300/50" />
             <div className="size-2 flex-shrink-0 rounded-full border border-white/20 bg-amber-300/50" />
             <div className="mr-2 size-2 flex-shrink-0 rounded-full border border-white/20 bg-emerald-300/50" />
             <div className="rounded-l-lg -mr-1.5 border border-white/10 bg-white/5 pl-2 py-1 text-xs truncate">
               <span className="relative block overflow-hidden truncate">
-                <div className="absolute inset-0 size-full bg-select -translate-x-full group-hover:translate-x-0 group-hover:duration-500 ease-[steps(20)]" />
+                <div className="absolute inset-0 size-full bg-promotion -translate-x-full group-hover:translate-x-0 group-hover:duration-500 ease-[steps(20)]" />
                 <span className="z-10 relative">
                   https://sentry.sentry.io/issues/6811213890/?environment=cloudflare&project=4509062593708032&query=is%3Aunresolved&referrer=issue-stream&seerDrawer=true
                 </span>

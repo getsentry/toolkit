@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { Loader2, AlertCircle } from "lucide-react";
+import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { MessagePart } from ".";
 import { ToolActions } from "../ui/tool-actions";
@@ -78,7 +79,7 @@ export function ChatMessages({
       {messages.length === 0 && (
         <div className="flex flex-col items-center justify-center h-full">
           <div className="max-w-md w-full space-y-6">
-            <div className="text-slate-400 hidden [@media(min-height:500px)]:block">
+            <div className="text-muted-foreground hidden [@media(min-height:500px)]:block">
               <img
                 src="/flow-transparent.png"
                 alt="Flow"
@@ -88,7 +89,7 @@ export function ChatMessages({
               />
             </div>
 
-            <div className="text-center text-slate-400">
+            <div className="text-center text-muted-foreground">
               <h2 id="chat-panel-title" className="text-lg mb-2">
                 Chat with your stack traces. Argue with confidence. Lose
                 gracefully.
@@ -140,42 +141,34 @@ export function ChatMessages({
 
           {/* Show error or loading state */}
           {error && errorMessage ? (
-            <div className="mr-8 p-4 bg-red-900/10 border border-red-500/30 rounded">
-              <div className="flex items-start gap-3">
-                <AlertCircle className="h-5 w-5 text-red-400 mt-0.5" />
-                <div className="flex-1">
-                  <p className="text-red-300">{errorMessage}</p>
-                  {/* Simple action buttons */}
-                  <div className="mt-3 flex gap-2">
-                    {errorIsAuth ? (
-                      <Button
-                        onClick={() => {
-                          handleOAuthLogin();
-                        }}
-                        size="sm"
-                        variant="secondary"
-                        className="bg-red-900/20 hover:bg-red-900/30 text-red-300 border-red-500/30 cursor-pointer"
-                      >
-                        Reauthenticate
+            <Alert variant="destructive" className="mr-8 w-auto">
+              <AlertCircle />
+              <AlertDescription>
+                <p>{errorMessage}</p>
+                {/* Simple action buttons */}
+                <div className="mt-3 flex gap-2">
+                  {errorIsAuth ? (
+                    <Button
+                      onClick={() => {
+                        handleOAuthLogin();
+                      }}
+                      size="sm"
+                      variant="outline"
+                    >
+                      Reauthenticate
+                    </Button>
+                  ) : (
+                    onRetry && (
+                      <Button onClick={onRetry} size="sm" variant="outline">
+                        Try again
                       </Button>
-                    ) : (
-                      onRetry && (
-                        <Button
-                          onClick={onRetry}
-                          size="sm"
-                          variant="secondary"
-                          className="bg-red-900/20 hover:bg-red-900/30 text-red-300 border-red-500/30 cursor-pointer"
-                        >
-                          Try again
-                        </Button>
-                      )
-                    )}
-                  </div>
+                    )
+                  )}
                 </div>
-              </div>
-            </div>
+              </AlertDescription>
+            </Alert>
           ) : isChatLoading ? (
-            <div className="flex items-center space-x-2 text-slate-400 mr-8">
+            <div className="flex items-center space-x-2 text-muted-foreground mr-8">
               <Loader2 className="h-4 w-4 animate-spin" />
               <span>Assistant is thinking...</span>
             </div>

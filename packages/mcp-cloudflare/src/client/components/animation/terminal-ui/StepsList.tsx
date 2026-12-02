@@ -30,7 +30,7 @@ export default function StepsList({
                   ? "bg-lime-300 w-10 sm:w-12"
                   : idx === globalIndex
                     ? "bg-violet-300 w-10 sm:w-12"
-                    : "bg-background-3 w-10 sm:w-12"
+                    : "bg-secondary w-10 sm:w-12"
               }
               `}
             />
@@ -95,7 +95,7 @@ export default function StepsList({
       <button
         className={`absolute right-4 bottom-4 border ${
           globalIndex === 5 ? "group/replay" : "group/next"
-        } my-auto bg-background-2 border-white/10 size-12 z-20 rounded-full grid place-items-center text-left text-white/50 active:duration-75 cursor-pointer active:bg-white/40 hover:bg-background-3 active:scale-90 duration-300`}
+        } my-auto bg-muted border-white/10 size-12 z-20 rounded-full grid place-items-center text-left text-white/50 active:duration-75 cursor-pointer active:bg-white/40 hover:bg-secondary active:scale-90 duration-300`}
         tabIndex={0}
         type="button"
         onClick={() => {

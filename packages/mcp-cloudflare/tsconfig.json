@@ -1,5 +1,11 @@
 {
   "files": [],
+  // The shadcn CLI resolves components.json aliases from this file.
+  "compilerOptions": {
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
   "references": [
     { "path": "./tsconfig.client.json" },
     { "path": "./tsconfig.node.json" },

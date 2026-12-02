@@ -42,7 +42,7 @@ export function SlashCommandText({
       <button
         key={`command-${startIndex}`}
         onClick={() => onSlashCommand(command)}
-        className="inline-flex items-center gap-1 px-1 py-0.5 text-xs bg-blue-900/50 border border-blue-700/50 rounded text-blue-300 hover:bg-blue-800/50 hover:border-blue-600/50 transition-colors font-mono cursor-pointer"
+        className="inline-flex items-center gap-1 px-1 py-0.5 text-xs bg-secondary border rounded text-foreground hover:bg-muted transition-colors font-mono cursor-pointer"
         type="button"
       >
         {fullMatch}

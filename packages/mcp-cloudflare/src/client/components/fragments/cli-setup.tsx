@@ -58,7 +58,7 @@ export default function CliSetup() {
         organization it targets.
       </p>
 
-      <h4 className="text-base font-semibold text-slate-100">
+      <h4 className="text-base font-semibold text-foreground">
         Limit to an organization or project
       </h4>
       <p>Pass the target after the command:</p>
@@ -72,7 +72,7 @@ export default function CliSetup() {
         </li>
       </ul>
 
-      <h4 className="text-base font-semibold text-slate-100">
+      <h4 className="text-base font-semibold text-foreground">
         AI-powered search
       </h4>
       <p>
@@ -84,7 +84,7 @@ export default function CliSetup() {
         one, they still work with Sentry search syntax.
       </p>
 
-      <h4 className="text-base font-semibold text-slate-100">
+      <h4 className="text-base font-semibold text-foreground">
         Self-hosted Sentry
       </h4>
       <p>
@@ -97,7 +97,7 @@ export default function CliSetup() {
         .
       </p>
 
-      <p className="mt-4 text-sm text-slate-300">
+      <p className="mt-4 text-sm text-muted-foreground">
         Run <code>{CLI_MCP_SNIPPET} --help</code> for every flag and environment
         variable. To run the server without installing the CLI, use{" "}
         <code>npx @sentry/mcp-server</code> as described in the{" "}

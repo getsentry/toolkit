@@ -12,8 +12,8 @@ export function Sidebars({ isChatOpen, toggleChat }: SidebarProps) {
       <button
         className={`group hidden sm:grid fixed right-0 inset-y-0 h-full w-1/2 duration-300 cursor-pointer place-items-center z-40 border-l transition-colors ${
           isChatOpen
-            ? "bg-background-2 -translate-x-[1px] opacity-100 border-white/10 motion-safe:transition-all"
-            : "translate-x-[calc(var(--x)/2)] opacity-50 hover:bg-background-2 bg-clip-padding border-white/20 bg-[repeating-linear-gradient(-45deg,#fff2,#fff2_1px,#fff0_1.5px,#fff0_12px)]"
+            ? "bg-muted -translate-x-[1px] opacity-100 border-white/10 motion-safe:transition-all"
+            : "translate-x-[calc(var(--x)/2)] opacity-50 hover:bg-muted bg-clip-padding border-white/20 bg-[repeating-linear-gradient(-45deg,#fff2,#fff2_1px,#fff0_1.5px,#fff0_12px)]"
         }`}
         onClick={() => toggleChat(true)}
         onKeyDown={(e) => {

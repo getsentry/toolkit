@@ -14,8 +14,8 @@ export default function TemplateVars({
   if (vars.length === 0) return null;
 
   return (
-    <section className="rounded-md border border-slate-700/60 bg-black/30 p-3">
-      <div className="text-xs uppercase tracking-wide text-slate-300/80 mb-2">
+    <section className="rounded-md border border-border bg-muted p-3">
+      <div className="text-xs uppercase tracking-wide text-muted-foreground mb-2">
         {title}
       </div>
       <div className="flex flex-wrap gap-2">

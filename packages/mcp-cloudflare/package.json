@@ -61,6 +61,7 @@
     "@radix-ui/react-slot": "catalog:",
     "@sentry/cloudflare": "catalog:",
     "@sentry/react": "catalog:",
+    "@sentry/scraps": "catalog:",
     "agents": "catalog:",
     "ai": "catalog:",
     "asciinema-player": "^3.18.1",

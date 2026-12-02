@@ -36,15 +36,15 @@ export default function JsonSchemaParams({
   if (entries.length === 0) return null;
 
   return (
-    <section className="rounded-md border border-slate-700/60 bg-black/30 p-3">
-      <div className="text-xs uppercase tracking-wide text-slate-300/80 mb-1">
+    <section className="rounded-md border border-border bg-muted p-3">
+      <div className="text-xs uppercase tracking-wide text-muted-foreground mb-1">
         {title}
       </div>
       <dl className="space-y-0">
         {entries.map(([key, property]) => (
-          <div key={key} className="p-2 bg-black/20">
+          <div key={key} className="p-2 bg-muted">
             <dt className="text-sm font-medium text-violet-300">{key}</dt>
-            <dd className="text-sm text-slate-300 mt-0.5">
+            <dd className="text-sm text-muted-foreground mt-0.5">
               {readDescription(property)}
             </dd>
           </div>

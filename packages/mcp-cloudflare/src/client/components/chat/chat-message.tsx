@@ -34,7 +34,7 @@ const TextPart = memo(function TextPart({
               ? "bg-blue-900/50 border border-blue-700/50"
               : isPromptExecution
                 ? "bg-purple-900/50 border border-purple-700/50"
-                : "bg-slate-800"
+                : "bg-background"
           }`}
         >
           {isSlashCommand ? (

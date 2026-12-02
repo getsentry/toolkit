@@ -1,100 +1,73 @@
-@import url("https://fonts.googleapis.com/css2?family=Rubik:ital,wght@0,300..900;1,300..900&display=swap");
 @import "tailwindcss";
 @import "tw-animate-css";
+@import "@sentry/scraps/theme.css" layer(base);
 
 @custom-variant dark (&:is(.dark *));
 @plugin "@tailwindcss/typography";
 
+/*
+ * shadcn/ui tokens from the Sentry Scraps theme
+ * (`shadcn add getsentry/sentry/scraps`). Scraps switches its own variables
+ * on `data-color-scheme`, so light and dark share one set of mappings.
+ */
 :root {
-  --card: oklch(0.145 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.145 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.985 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.396 0.141 25.723);
-  --destructive-foreground: oklch(0.637 0.237 25.331);
-  --border: oklch(0.269 0 0);
-  --input: oklch(0.269 0 0);
-  --ring: oklch(0.439 0 0);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(0.269 0 0);
-  --sidebar-ring: oklch(0.439 0 0);
-
-  /* --gray600: #1d1127; */
-  /* --gray500: #2b1d38; */
-  --bg1: #160f24;
-  --bg2: #201633;
-  --bg3: #392f59;
-  /* --bg3: #362e5a; */
-  /* --bg4: #452750; */
-  /* --bgblue: #0056ff; */
-
-  /* --yellow100: #fde8b4; */
-  /* --yellow200: #ffd577; */
-  /* --yellow300: #ffc227; */
-  /* --yellow400: #ffa800; */
-  /* --yellow500: #ff8c00; */
-  /* --yellow600: #ff7000; */
-
-  /* --darkorange: #df5128; */
-  /* --lightorange: #f48350; */
-
-  --gr0: #f3b024;
-  --gr1: #f09b82;
-  --gr2: #bf5c7f;
-  --gr3: #8b5395;
-  /* --gr3: #8e528c; */
-
-  /* --ligtpink: #ffc3da; */
-  /* --darkpink: #fe5999; */
-  --selectpink: #e1567c;
-  /* --darkerpink: #e1567d; */
-  /* --brightpink: #f758b6; */
-
-  --pink100: #fdc9d7;
-  --pink200: #fa93ab;
-  --pink300: #f05781;
-
-  --foreground: #ededed;
-  /* --purple100: #d4d1ec; */
-  /* --purple200: #a396da; */
-  /* --purple300: #6c5fc7; */
-
-  /* --blue100: #d2dff7; */
-  /* --blue200: #92a8ea; */
-  /* --blue300: #3d74db; */
-
-  /* --red100: #fcc6c8; */
-  /* --red200: #fd918f; */
-  /* --red300: #f55459; */
+  --radius: var(--scraps-radius-lg);
+  --background: var(--scraps-background-primary);
+  --foreground: var(--scraps-content-primary);
+  --card: var(--scraps-background-primary);
+  --card-foreground: var(--scraps-content-primary);
+  --popover: var(--scraps-background-overlay);
+  --popover-foreground: var(--scraps-content-primary);
+  --primary: var(--scraps-interactive-chonky-embossed-accent-background);
+  --primary-foreground: var(
+    --scraps-interactive-chonky-embossed-accent-content
+  );
+  --secondary: var(--scraps-background-tertiary);
+  --secondary-foreground: var(--scraps-content-primary);
+  --muted: var(--scraps-background-secondary);
+  --muted-foreground: var(--scraps-content-secondary);
+  --accent: var(--scraps-background-tertiary);
+  --accent-foreground: var(--scraps-content-primary);
+  --destructive: var(--scraps-interactive-chonky-embossed-danger-background);
+  --destructive-foreground: var(
+    --scraps-interactive-chonky-embossed-danger-content
+  );
+  --border: var(--scraps-border-primary);
+  --input: var(--scraps-border-primary);
+  --ring: var(--scraps-focus-default);
+  --chart-1: var(--scraps-dataviz-categorical-series5-1);
+  --chart-2: var(--scraps-dataviz-categorical-series5-2);
+  --chart-3: var(--scraps-dataviz-categorical-series5-3);
+  --chart-4: var(--scraps-dataviz-categorical-series5-4);
+  --chart-5: var(--scraps-dataviz-categorical-series5-5);
+  --sidebar: var(--scraps-background-secondary);
+  --sidebar-foreground: var(--scraps-content-primary);
+  --sidebar-primary: var(
+    --scraps-interactive-chonky-embossed-accent-background
+  );
+  --sidebar-primary-foreground: var(
+    --scraps-interactive-chonky-embossed-accent-content
+  );
+  --sidebar-accent: var(--scraps-background-tertiary);
+  --sidebar-accent-foreground: var(--scraps-content-primary);
+  --sidebar-border: var(--scraps-border-primary);
+  --sidebar-ring: var(--scraps-focus-default);
+  --success: var(--scraps-interactive-chonky-embossed-success-background);
+  --success-foreground: var(
+    --scraps-interactive-chonky-embossed-success-content
+  );
+  --warning: var(--scraps-interactive-chonky-embossed-warning-background);
+  --warning-foreground: var(
+    --scraps-interactive-chonky-embossed-warning-content
+  );
+  --promotion: var(--scraps-interactive-chonky-embossed-promotion-background);
+  --promotion-foreground: var(
+    --scraps-interactive-chonky-embossed-promotion-content
+  );
 }
 
 @theme inline {
-  --color-pink100: var(--pink100);
-  --color-pink200: var(--pink200);
-  --color-pink300: var(--pink300);
-  --color-select: var(--selectpink);
-
-  --color-background: var(--bg1);
-  --color-background-2: var(--bg2);
-  --color-background-3: var(--bg3);
+  --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
@@ -109,6 +82,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -125,8 +99,23 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-promotion: var(--promotion);
+  --color-promotion-foreground: var(--promotion-foreground);
 
-  --font-sans: "Rubik", sans-serif;
+  --font-sans: var(--scraps-font-family-sans);
+  --font-mono: var(--scraps-font-family-mono);
+
+  --radius-2xs: var(--scraps-radius-2xs);
+  --radius-xs: var(--scraps-radius-xs);
+  --radius-sm: var(--scraps-radius-sm);
+  --radius-md: var(--scraps-radius-md);
+  --radius-lg: var(--scraps-radius-lg);
+  --radius-xl: var(--scraps-radius-xl);
+  --radius-2xl: var(--scraps-radius-2xl);
 
   --sidebar-width: calc((100% - var(--x)) / 2);
 }
@@ -167,13 +156,10 @@
     scroll-padding-top: 6rem;
   }
 
+  /* Scraps' reset sets a 14px body; this page is laid out for 16px. */
   body {
-    @apply bg-background text-foreground overflow-x-clip;
+    @apply bg-background text-foreground font-sans text-base overflow-x-clip;
     min-height: 100vh;
-    font-family:
-      "Rubik", -apple-system, "BlinkMacSystemFont", "Segoe UI", "Helvetica",
-      "Arial", sans-serif, "Apple Color Emoji", "Segoe UI Emoji",
-      "Segoe UI Symbol";
   }
 
   pre {
@@ -182,8 +168,8 @@
 }
 
 ::selection {
-  background-color: var(--selectpink);
-  color: white;
+  background-color: var(--promotion);
+  color: var(--promotion-foreground);
 }
 
 .hide-scrollbar {

@@ -20,12 +20,11 @@ export function GrokBuildInstructions({
     return (
       <>
         <Button
-          variant="secondary"
           size="sm"
           onClick={() => {
             window.location.href = getGrokBuildDeepLink(endpoint);
           }}
-          className="mt-2 mb-2 bg-violet-300 text-black hover:bg-violet-400 hover:text-black"
+          className="mt-2 mb-2"
         >
           Install in Grok Build
         </Button>
