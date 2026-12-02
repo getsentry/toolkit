@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runAppleWizard } from "../../../../src/lib/wizard/apple/apple-wizard.js";
+import { getRunScriptTemplate } from "../../../../src/lib/wizard/apple/templates.js";
 import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
 import { setWizardAnswers } from "../../../../src/lib/wizard/utils/answers.js";
 import { getOrAskForProjectData } from "../../../../src/lib/wizard/utils/clack/index.js";
@@ -43,6 +44,64 @@ const PROJECT_DATA: WizardProjectData = {
 const SUCCESS_MESSAGE = "Sentry was successfully added to your project!";
 const NOT_LINKED_WARNING =
   "The wizard couldn't add the Sentry package to the Project target.";
+const XCODEGEN_DROPS_CHANGES_WARNING =
+  "the next `xcodegen generate` drops the wizard's changes to the Project target unless you add them to project.yml:";
+
+/**
+ * The `project.yml` lines the wizard prints for the Project target, in order
+ * and with their indentation. The script lines between `script: |` and
+ * `settings:` are checked separately.
+ */
+const XCODEGEN_YAML_LINES = [
+  "packages:",
+  "  Sentry:",
+  "    url: https://github.com/getsentry/sentry-cocoa",
+  "    majorVersion: 9.0.0",
+  "targets:",
+  "  Project:",
+  "    dependencies:",
+  "      - package: Sentry",
+  "        product: Sentry",
+  "    postBuildScripts:",
+  "      - name: Upload Debug Symbols to Sentry",
+  "        inputFiles:",
+  "          - ${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${TARGET_NAME}",
+  "        script: |",
+  "    settings:",
+  "      base:",
+  "        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym",
+  '        ENABLE_USER_SCRIPT_SANDBOXING: "NO"',
+];
+
+/**
+ * Check the printed `project.yml` block: its lines, in order, and the upload
+ * script as a block scalar under `script: |`, with every non-empty line
+ * indented past the key.
+ */
+function expectXcodeGenYaml(output: string): void {
+  // clack prefixes each line of a log message with a gutter.
+  const lines = output.split("\n").map((line) => line.replace(/^.*?│  /, ""));
+  let index = 0;
+  for (const expected of XCODEGEN_YAML_LINES) {
+    const found = lines.indexOf(expected, index);
+    expect(found, `missing or out of order: ${expected}`).toBeGreaterThan(-1);
+    index = found + 1;
+  }
+
+  const scriptStart = lines.indexOf("        script: |") + 1;
+  const scriptEnd = lines.indexOf("    settings:", scriptStart);
+  const script = lines.slice(scriptStart, scriptEnd);
+  for (const line of script) {
+    expect(line === "" || line.startsWith("          ")).toBe(true);
+  }
+  const scriptText = `${script.map((line) => line.slice(10)).join("\n")}\n`;
+  expect(scriptText).toContain("export SENTRY_ORG=my-org");
+  expect(scriptText).toContain("export SENTRY_PROJECT=my-app");
+  // The same script the wizard writes to the build phase.
+  expect(scriptText).toBe(getRunScriptTemplate("my-org", "my-app", true));
+
+  expect(output).toContain("Then run `xcodegen generate`.");
+}
 
 describe("runAppleWizard", () => {
   let projectDir: string;
@@ -88,10 +147,7 @@ describe("runAppleWizard", () => {
       const output = await runWizard();
 
       expect(output).toContain(NOT_LINKED_WARNING);
-      expect(output).toContain("project.yml");
-      expect(output).toContain(
-        "url: https://github.com/getsentry/sentry-cocoa",
-      );
+      expectXcodeGenYaml(output);
       expect(output).toContain("Sentry setup is incomplete");
       expect(output).not.toContain(SUCCESS_MESSAGE);
       expect(setTag).toHaveBeenCalledWith("spm-package-linked", false);
@@ -109,9 +165,23 @@ describe("runAppleWizard", () => {
       expect(output).toContain("File > Add Package Dependencies…");
       expect(output).toContain("https://github.com/getsentry/sentry-cocoa");
       expect(output).not.toContain("project.yml");
+      expect(output).not.toContain("postBuildScripts:");
       expect(output).toContain("Sentry setup is incomplete");
       expect(output).not.toContain(SUCCESS_MESSAGE);
     });
+  });
+
+  it("warns that XcodeGen drops the changes when the package is linked", async () => {
+    copyFixture("xcodegen-frameworks-build-phase");
+
+    const output = await runWizard();
+
+    expect(output).toContain(XCODEGEN_DROPS_CHANGES_WARNING);
+    expectXcodeGenYaml(output);
+    expect(output).not.toContain(NOT_LINKED_WARNING);
+    expect(output).not.toContain("Sentry setup is incomplete");
+    expect(output).toContain(SUCCESS_MESSAGE);
+    expect(setTag).toHaveBeenCalledWith("spm-package-linked", true);
   });
 
   it("reports success when the package is linked", async () => {
@@ -121,6 +191,8 @@ describe("runAppleWizard", () => {
 
     expect(output).toContain(SUCCESS_MESSAGE);
     expect(output).not.toContain(NOT_LINKED_WARNING);
+    expect(output).not.toContain("project.yml");
+    expect(output).not.toContain("postBuildScripts:");
     expect(setTag).toHaveBeenCalledWith("spm-package-linked", true);
     expect(mainAppSource()).toContain("import Sentry");
   });

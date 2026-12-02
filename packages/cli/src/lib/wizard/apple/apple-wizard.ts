@@ -23,7 +23,10 @@ import { Sentry } from "../telemetry.js";
 import { checkInstalledCLI } from "./check-installed-cli.js";
 import { configureFastlane } from "./configure-fastlane.js";
 import { configureSentryCLI } from "./configure-sentry-cli.js";
-import { configureXcodeProject } from "./configure-xcode-project.js";
+import {
+  configureXcodeProject,
+  UPLOAD_SOURCE,
+} from "./configure-xcode-project.js";
 import { injectCodeSnippet } from "./inject-code-snippet.js";
 import {
   lookupXcodeProject,
@@ -34,7 +37,7 @@ import {
   SENTRY_COCOA_REPOSITORY_URL,
   sentrySwiftPackageSpec,
 } from "./sentry-swift-package.js";
-import { type XcodeProject } from "./xcode-manager.js";
+import { getRunScriptTemplate, scriptInputFile } from "./templates.js";
 import { abortIfSpotlightNotSupported } from "../utils/abort-if-sportlight-not-supported.js";
 
 export async function runAppleWizard(
@@ -102,8 +105,15 @@ async function runAppleWizardWithTelementry(
     target,
   });
   Sentry.setTag("spm-package-linked", sentryPackageLinked);
-  if (!sentryPackageLinked) {
-    warnSentryPackageNotLinked(xcProject, target);
+  if (existsSync(path.join(xcProject.baseDir, "project.yml"))) {
+    warnXcodeGenDropsChanges({
+      target,
+      linked: sentryPackageLinked,
+      orgSlug: selectedProject.organization.slug,
+      projectSlug: selectedProject.slug,
+    });
+  } else if (!sentryPackageLinked) {
+    warnSentryPackageNotLinked(target);
   }
 
   // Step - Feature Selection
@@ -149,41 +159,71 @@ async function runAppleWizardWithTelementry(
 }
 
 /**
- * Warn that the Sentry package isn't linked to `target`, and say how to add
- * it by hand: in `project.yml` for an XcodeGen project, which regenerates the
- * `.xcodeproj`, otherwise in Xcode.
+ * Warn that `xcodegen generate` regenerates the `.xcodeproj` from
+ * `project.yml` and drops the wizard's changes, and print the `project.yml`
+ * entries that keep them: the Sentry package, the upload build phase, and its
+ * build settings. `linked` is whether the wizard linked the package.
  */
-function warnSentryPackageNotLinked(
-  xcProject: XcodeProject,
-  target: string,
-): void {
-  const intro = `The wizard couldn't add the Sentry package to the ${target} target.`;
-  const { minimumVersion } = sentrySwiftPackageSpec.requirement;
-  if (existsSync(path.join(xcProject.baseDir, "project.yml"))) {
-    clack.log.warn(
-      [
-        intro,
-        "XcodeGen regenerates the .xcodeproj from project.yml, so add the package there:",
-        "",
-        "packages:",
-        "  Sentry:",
-        `    url: ${SENTRY_COCOA_REPOSITORY_URL}`,
-        `    majorVersion: ${minimumVersion}`,
-        "targets:",
-        `  ${target}:`,
-        "    dependencies:",
-        "      - package: Sentry",
-        "        product: Sentry",
-        "",
-        "Then run xcodegen again.",
-      ].join("\n"),
-    );
-    return;
-  }
-
+function warnXcodeGenDropsChanges({
+  target,
+  linked,
+  orgSlug,
+  projectSlug,
+}: {
+  target: string;
+  linked: boolean;
+  orgSlug: string;
+  projectSlug: string;
+}): void {
+  const script = getRunScriptTemplate(orgSlug, projectSlug, UPLOAD_SOURCE)
+    .trimEnd()
+    .split("\n")
+    .map((line) => (line ? `          ${line}` : line));
   clack.log.warn(
     [
-      intro,
+      ...(linked
+        ? [
+            `XcodeGen regenerates the .xcodeproj from project.yml, so the next \`xcodegen generate\` drops the wizard's changes to the ${target} target unless you add them to project.yml:`,
+          ]
+        : [
+            `The wizard couldn't add the Sentry package to the ${target} target.`,
+            "XcodeGen regenerates the .xcodeproj from project.yml, so add the package there, along with the wizard's other changes, which the next `xcodegen generate` drops otherwise:",
+          ]),
+      "",
+      "packages:",
+      "  Sentry:",
+      `    url: ${SENTRY_COCOA_REPOSITORY_URL}`,
+      `    majorVersion: ${sentrySwiftPackageSpec.requirement.minimumVersion}`,
+      "targets:",
+      `  ${target}:`,
+      "    dependencies:",
+      "      - package: Sentry",
+      "        product: Sentry",
+      "    postBuildScripts:",
+      "      - name: Upload Debug Symbols to Sentry",
+      "        inputFiles:",
+      `          - ${scriptInputFile}`,
+      "        script: |",
+      ...script,
+      "    settings:",
+      "      base:",
+      "        DEBUG_INFORMATION_FORMAT: dwarf-with-dsym",
+      '        ENABLE_USER_SCRIPT_SANDBOXING: "NO"',
+      "",
+      "Then run `xcodegen generate`.",
+    ].join("\n"),
+  );
+}
+
+/**
+ * Warn that the Sentry package isn't linked to `target`, and say how to add
+ * it in Xcode.
+ */
+function warnSentryPackageNotLinked(target: string): void {
+  const { minimumVersion } = sentrySwiftPackageSpec.requirement;
+  clack.log.warn(
+    [
+      `The wizard couldn't add the Sentry package to the ${target} target.`,
       `In Xcode, choose File > Add Package Dependencies…, enter ${SENTRY_COCOA_REPOSITORY_URL}, pick version ${major(minimumVersion)}.x, and add the Sentry product to the ${target} target.`,
     ].join("\n"),
   );

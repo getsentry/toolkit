@@ -52,8 +52,12 @@ export function isSentryUploadScript(shellScript: string): boolean {
   );
 }
 
-export const scriptInputPath =
-  '"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${TARGET_NAME}"';
+/** The debug-symbol file the upload build phase reads. */
+export const scriptInputFile =
+  "${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${TARGET_NAME}";
+
+/** `scriptInputFile` quoted, as the build phase stores it in the `.pbxproj`. */
+export const scriptInputPath = `"${scriptInputFile}"`;
 
 export function getSwiftSnippet(dsn: string, enableLogs: boolean): string {
   let snippet = `        SentrySDK.start { options in
