@@ -863,6 +863,234 @@ describe("analyze_issue_with_seer", () => {
     expect(result).toContain("search_metrics");
   });
 
+  it("starts a fresh analysis when force=true even if a completed run exists", async () => {
+    const completedRun = (runId: number, summary: string): JsonBodyType => ({
+      autofix: {
+        run_id: runId,
+        status: "completed",
+        updated_at: "2025-04-09T22:39:50.778146",
+        blocks: [
+          {
+            id: `block-${runId}`,
+            artifacts: [
+              {
+                key: "root_cause",
+                reason: "Root cause analysis completed",
+                data: {
+                  one_line_description: summary,
+                  five_whys: [],
+                  reproduction_steps: [],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const getResponses = [
+      completedRun(13, "Stale root cause"),
+      // Simulate a brief stale poll before Sentry returns the replacement run.
+      completedRun(13, "Stale root cause"),
+      completedRun(99, "Fresh root cause after fix"),
+    ];
+    let getIdx = 0;
+    let postedBody: unknown = null;
+    let postCallCount = 0;
+
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-FORCE/autofix/",
+        () => {
+          const payload =
+            getResponses[Math.min(getIdx, getResponses.length - 1)]!;
+          getIdx++;
+          return HttpResponse.json(payload);
+        },
+      ),
+      http.post(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-FORCE/autofix/",
+        async ({ request }) => {
+          postCallCount++;
+          postedBody = await request.json();
+          return HttpResponse.json({ run_id: 99 });
+        },
+      ),
+    );
+
+    const promise = analyzeIssueWithSeer.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        issueId: "CLOUDFLARE-MCP-FORCE",
+        instruction: "Focus on the new retry path",
+        force: true,
+      },
+      {
+        constraints: {},
+        accessToken: "access-token",
+        userId: "1",
+      },
+    );
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(postCallCount).toBe(1);
+    expect(postedBody).toEqual({
+      user_context: "Focus on the new retry path",
+    });
+    expect(result).toContain(
+      "Starting a new analysis to replace existing Run ID 13...",
+    );
+    expect(result).toContain("Analysis started with Run ID: 99");
+    expect(result).toContain('<seer_analysis run_id="99" step="root_cause">');
+    expect(result).toContain("Fresh root cause after fix");
+    expect(result).not.toContain("Stale root cause");
+  });
+
+  it("notes when instruction is ignored because an existing analysis was reused", async () => {
+    const result = await analyzeIssueWithSeer.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        issueId: "CLOUDFLARE-MCP-45",
+        instruction: "Check the recent commit",
+      },
+      {
+        constraints: {},
+        accessToken: "access-token",
+        userId: "1",
+      },
+    );
+
+    expect(result).toContain("Found existing analysis (Run ID: 13)");
+    expect(result).toContain("without applying `instruction`");
+    expect(result).toContain("`force: true`");
+  });
+
+  it("does not start a duplicate run when force=true and a run is already in progress", async () => {
+    let postCallCount = 0;
+    let getIdx = 0;
+    const states: JsonBodyType[] = [
+      {
+        autofix: {
+          run_id: 77,
+          status: "processing",
+          updated_at: "2025-04-09T22:39:50.778146",
+          blocks: [],
+        },
+      },
+      {
+        autofix: {
+          run_id: 77,
+          status: "completed",
+          updated_at: "2025-04-09T22:40:50.778146",
+          blocks: [],
+        },
+      },
+    ];
+
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-INFLIGHT/autofix/",
+        () => {
+          const payload = states[Math.min(getIdx, states.length - 1)]!;
+          getIdx++;
+          return HttpResponse.json(payload);
+        },
+      ),
+      http.post(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-INFLIGHT/autofix/",
+        () => {
+          postCallCount++;
+          return HttpResponse.json({ run_id: 78 });
+        },
+      ),
+    );
+
+    const promise = analyzeIssueWithSeer.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        issueId: "CLOUDFLARE-MCP-INFLIGHT",
+        force: true,
+      },
+      {
+        constraints: {},
+        accessToken: "access-token",
+        userId: "1",
+      },
+    );
+    await vi.runAllTimersAsync();
+    const result = await promise;
+
+    expect(postCallCount).toBe(0);
+    expect(result).toContain("Found existing analysis (Run ID: 77)");
+    expect(result).toContain("## Analysis Complete");
+  });
+
+  it("keeps the previous completed analysis when force=true gets a 402", async () => {
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-402/autofix/",
+        () =>
+          HttpResponse.json({
+            autofix: {
+              run_id: 42,
+              status: "completed",
+              updated_at: "2025-04-09T22:39:50.778146",
+              blocks: [
+                {
+                  id: "block-1",
+                  artifacts: [
+                    {
+                      key: "root_cause",
+                      reason: "Root cause analysis completed",
+                      data: {
+                        one_line_description: "Previous completed root cause.",
+                        five_whys: [],
+                        reproduction_steps: [],
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          }),
+      ),
+      http.post(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-402/autofix/",
+        () =>
+          HttpResponse.json(
+            {
+              detail:
+                "Your organization does not have enough credits to start an Autofix run.",
+              code: "seer_out_of_credits",
+            },
+            { status: 402 },
+          ),
+      ),
+    );
+
+    const result = await analyzeIssueWithSeer.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        issueId: "CLOUDFLARE-MCP-402",
+        force: true,
+      },
+      {
+        constraints: {},
+        accessToken: "access-token",
+        userId: "1",
+      },
+    );
+
+    expect(result).toContain("## Analysis Not Started");
+    expect(result).toContain("Previous analysis (Run ID: 42) results:");
+    expect(result).toContain("Previous completed root cause.");
+  });
+
   it("rejects issues outside the active project constraint", async () => {
     await expect(
       analyzeIssueWithSeer.handler(
