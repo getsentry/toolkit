@@ -59,14 +59,24 @@ export async function copyToClipboard(text: string): Promise<boolean> {
       stdio: ["pipe", "ignore", "ignore"],
     });
 
-    proc.stdin.write(text);
-    proc.stdin.end();
-
-    const exitCode = await new Promise<number>((resolve) => {
-      proc.on("close", (code) => resolve(code ?? 1));
-      proc.on("error", () => resolve(1));
+    const exitCode = new Promise<number>((resolve) => {
+      let settled = false;
+      const finish = (code: number) => {
+        if (settled) {
+          return;
+        }
+        settled = true;
+        resolve(code);
+      };
+      proc.once("close", (code) => finish(code ?? 1));
+      proc.once("error", () => finish(1));
+      // Absorb EPIPE / stream errors when the clipboard helper exits before reading stdin.
+      proc.stdin.on("error", () => finish(1));
     });
-    return exitCode === 0;
+
+    proc.stdin.end(text);
+
+    return (await exitCode) === 0;
   } catch {
     return false;
   }
@@ -123,6 +133,9 @@ export function setupCopyKeyListener(
   stdin.on("data", onData);
 
   return () => {
+    if (!active) {
+      return;
+    }
     active = false;
     stdin.off("data", onData);
     if (stdin.isTTY) {
