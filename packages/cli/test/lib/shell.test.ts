@@ -196,6 +196,39 @@ describe("shell utilities", () => {
         'export PATH="/home/user/.sentry/bin:$PATH"',
       );
     });
+
+    test("writes without leading blank lines to an existing empty config file", async () => {
+      const configFile = join(testDir, ".bashrc");
+      writeFileSync(configFile, "");
+
+      const result = await addToPath(
+        configFile,
+        "/home/user/.sentry/bin",
+        "bash",
+      );
+
+      expect(result.modified).toBe(true);
+      expect(await readFile(configFile, "utf-8")).toBe(
+        '# sentry\nexport PATH="/home/user/.sentry/bin:$PATH"\n',
+      );
+    });
+
+    test("returns manualCommand when an existing config path cannot be read", async () => {
+      const dirAsConfig = join(testDir, ".bashrc");
+      mkdirSync(dirAsConfig);
+
+      const result = await addToPath(
+        dirAsConfig,
+        "/home/user/.sentry/bin",
+        "bash",
+      );
+
+      expect(result.modified).toBe(false);
+      expect(result.configFile).toBeNull();
+      expect(result.manualCommand).toBe(
+        'export PATH="/home/user/.sentry/bin:$PATH"',
+      );
+    });
   });
 
   describe("addToFpath", () => {
@@ -377,7 +410,7 @@ describe("shell utilities", () => {
       expect(result).toBe(false);
     });
 
-    test("writes directory to GITHUB_PATH file", async () => {
+    test("writes directory to GITHUB_PATH file without a leading blank line", async () => {
       const pathFile = join(testDir, "github_path");
       writeFileSync(pathFile, "");
 
@@ -388,7 +421,35 @@ describe("shell utilities", () => {
 
       expect(result).toBe(true);
       const content = await readFile(pathFile, "utf-8");
-      expect(content).toContain("/usr/local/bin");
+      expect(content).toBe("/usr/local/bin\n");
+    });
+
+    test("adds directory even when GITHUB_PATH contains a longer prefix match", async () => {
+      const pathFile = join(testDir, "github_path");
+      writeFileSync(pathFile, "/usr/local/bin/extra\n");
+
+      const result = await addToGitHubPath("/usr/local/bin", {
+        GITHUB_ACTIONS: "true",
+        GITHUB_PATH: pathFile,
+      });
+
+      expect(result).toBe(true);
+      const content = await readFile(pathFile, "utf-8");
+      expect(content).toBe("/usr/local/bin/extra\n/usr/local/bin\n");
+    });
+
+    test("appends newline when existing GITHUB_PATH lacks a trailing newline", async () => {
+      const pathFile = join(testDir, "github_path");
+      writeFileSync(pathFile, "/opt/bin");
+
+      const result = await addToGitHubPath("/usr/local/bin", {
+        GITHUB_ACTIONS: "true",
+        GITHUB_PATH: pathFile,
+      });
+
+      expect(result).toBe(true);
+      const content = await readFile(pathFile, "utf-8");
+      expect(content).toBe("/opt/bin\n/usr/local/bin\n");
     });
 
     test("does not duplicate existing directory", async () => {
