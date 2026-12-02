@@ -373,9 +373,11 @@ function checkEnvForDsn(dir: string): Promise<DetectedDsn | null> {
         // Guard: skip non-regular files (FIFOs, sockets, etc.) that would block.
         // 1Password streams secrets via symlinked named pipes; Bun.file().text()
         // blocks indefinitely on these.
+        // oxlint-disable-next-line no-await-in-loop -- checks env files in priority order and stops at the first DSN
         if (!(await isRegularFile(filePath, "checkEnvForDsn.stat"))) {
           continue;
         }
+        // oxlint-disable-next-line no-await-in-loop -- checks env files in priority order and stops at the first DSN
         const content = await readFile(filePath, "utf-8");
         const dsn = extractDsnFromEnvContent(content);
         if (dsn) {

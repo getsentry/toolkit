@@ -782,6 +782,7 @@ async function tryGoMod(cwd: string): Promise<DetectedCommand | null> {
 /** Check for docker-compose.yml or compose.yml. */
 async function tryDockerCompose(cwd: string): Promise<DetectedCommand | null> {
   for (const filename of ["docker-compose.yml", "compose.yml"]) {
+    // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
     if (await isRegularFile(join(cwd, filename), "detectDevCommand")) {
       return { args: ["docker", "compose", "up"], source: filename };
     }

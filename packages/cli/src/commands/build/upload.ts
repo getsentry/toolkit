@@ -372,6 +372,7 @@ export const uploadCommand = buildCommand({
     const builds: BuildUploadEntry[] = [];
     for (const path of paths) {
       try {
+        // oxlint-disable-next-line no-await-in-loop -- each build upload already sends its chunks in parallel; one build at a time keeps that cap
         const artifactUrl = await uploadOne(
           this,
           path,

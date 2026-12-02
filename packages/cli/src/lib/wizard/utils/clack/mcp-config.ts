@@ -554,6 +554,7 @@ export async function offerProjectScopedMcpConfig(
   Sentry.setTag("mcp-editors-count", editors.length);
 
   // Configure each selected editor
+  // oxlint-disable no-await-in-loop -- configures one editor at a time; each step can prompt or print instructions
   for (const editor of editors) {
     // Track which editor is being configured
     Sentry.setTag("mcp-editor", editor);
@@ -655,4 +656,5 @@ export async function offerProjectScopedMcpConfig(
       }
     }
   }
+  // oxlint-enable no-await-in-loop
 }
