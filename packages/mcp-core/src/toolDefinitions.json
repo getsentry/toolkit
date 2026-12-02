@@ -10367,7 +10367,7 @@
               "type": "null"
             }
           ],
-          "description": "Null for legacy profiles, which have no sample-format data."
+          "description": "Null for legacy and Android continuous profiles, which have no sample-format data."
         },
         "suggestedActions": {
           "type": "array",
