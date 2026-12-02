@@ -5,7 +5,7 @@
  * Uses isolated temp directories per test to avoid interference.
  */
 
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import CachePolicy from "http-cache-semantics";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -15,6 +15,7 @@ import {
   clearResponseCache,
   disableResponseCache,
   getCachedResponse,
+  getLastCacheHitAge,
   invalidateCachedResponsesMatching,
   resetCacheState,
   storeCachedResponse,
@@ -746,5 +747,68 @@ describe("entry format", () => {
     expect(files).not.toContain(legacyPath.split("/").at(-1));
     const cached = await getCachedResponse(TEST_METHOD, TEST_URL, {});
     expect(await cached!.json()).toEqual(fresh);
+  });
+
+  test("clamps lastHitAgeMs to 0 when a cached entry has a future createdAt timestamp", async () => {
+    const key = await buildCacheKey(TEST_METHOD, TEST_URL);
+    const policy = new CachePolicy(
+      { url: TEST_URL, method: "GET", headers: {} },
+      { status: 200, headers: { "content-type": "application/json" } },
+      { shared: false },
+    );
+    const future = Date.now() + 60_000;
+    await mkdir(cacheDir(), { recursive: true });
+    await writeFile(
+      join(cacheDir(), `${key}.json`),
+      JSON.stringify({
+        policy: policy.toObject(),
+        body: TEST_BODY,
+        status: 200,
+        headers: {},
+        url: TEST_URL,
+        identity: undefined,
+        createdAt: future,
+        expiresAt: future + 60_000,
+      }),
+    );
+
+    const cached = await getCachedResponse(TEST_METHOD, TEST_URL, {});
+    expect(cached).toBeDefined();
+    expect(getLastCacheHitAge()).toBe(0);
+  });
+
+  test("treats unreadable cache entry as a miss even when deleting it fails", async () => {
+    const key = await buildCacheKey(TEST_METHOD, TEST_URL);
+    await mkdir(cacheDir(), { recursive: true });
+    const entryPath = join(cacheDir(), `${key}.json`);
+    // Valid JSON wrapper with invalid body encoding forces lookupResponse to throw.
+    await writeFile(
+      entryPath,
+      JSON.stringify({
+        policy: "corrupt-policy",
+        body: { encoding: "unknown", data: "!!!" },
+        status: 200,
+        headers: {},
+        url: TEST_URL,
+        createdAt: Date.now(),
+        expiresAt: Date.now() + 60_000,
+      }),
+    );
+
+    const canLockDir = process.platform !== "win32" && process.getuid?.() !== 0;
+    if (canLockDir) {
+      await chmod(cacheDir(), 0o555);
+      try {
+        expect(
+          await getCachedResponse(TEST_METHOD, TEST_URL, {}),
+        ).toBeUndefined();
+      } finally {
+        await chmod(cacheDir(), 0o755);
+      }
+    } else {
+      expect(
+        await getCachedResponse(TEST_METHOD, TEST_URL, {}),
+      ).toBeUndefined();
+    }
   });
 });
