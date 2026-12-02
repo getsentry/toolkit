@@ -15,6 +15,15 @@ describe("statsPeriodToSeconds", () => {
   it.each(["", "1hr", "hourly", "1.5h", "h"])("rejects %s", (period) => {
     expect(statsPeriodToSeconds(period)).toBeUndefined();
   });
+
+  it("rejects periods whose value or scaled seconds exceed MAX_SAFE_INTEGER", () => {
+    expect(statsPeriodToSeconds(`${"9".repeat(400)}s`)).toBeUndefined();
+    expect(statsPeriodToSeconds("9007199254740992s")).toBeUndefined();
+    expect(statsPeriodToSeconds("150119987579017w")).toBeUndefined();
+    expect(statsPeriodToSeconds(`${Number.MAX_SAFE_INTEGER}s`)).toBe(
+      Number.MAX_SAFE_INTEGER,
+    );
+  });
 });
 
 describe("statsIntervalToSeconds", () => {
@@ -29,5 +38,11 @@ describe("statsIntervalToSeconds", () => {
 
   it.each(["", "1hr", "1.5h", "h"])("rejects %s", (interval) => {
     expect(statsIntervalToSeconds(interval)).toBeUndefined();
+  });
+
+  it("rejects intervals that overflow safe integer seconds", () => {
+    expect(statsIntervalToSeconds("9".repeat(400))).toBeUndefined();
+    expect(statsIntervalToSeconds("9007199254740992")).toBeUndefined();
+    expect(statsIntervalToSeconds("150119987579017w")).toBeUndefined();
   });
 });
