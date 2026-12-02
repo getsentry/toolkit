@@ -10,8 +10,11 @@
 
 import { stat } from "node:fs/promises";
 import type { ProjectRootReason } from "../dsn/project-root.js";
+import { logger } from "../logger.js";
 import { getDatabase, maybeCleanupCaches, recordCacheHit } from "./index.js";
 import { runUpsert } from "./utils.js";
+
+const log = logger.withTag("project-root-cache");
 
 /** Cache TTL in milliseconds (24 hours) */
 const CACHE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -64,17 +67,22 @@ export async function getCachedProjectRoot(
 
   const now = Date.now();
 
-  // Check TTL expiration
-  if (now > row.ttl_expires_at) {
-    // Cache expired, delete it
+  // Check TTL expiration and backward clock skew (future-dated entries)
+  if (now < row.cached_at || now > row.ttl_expires_at) {
+    // Cache expired or clock skewed, delete it
     db.query("DELETE FROM project_root_cache WHERE cwd = ?").run(cwd);
     recordCacheHit("project-root", false);
     return;
   }
 
-  // Check if cwd directory mtime has changed
+  // Check if cwd is still a directory and its mtime has not changed
   try {
     const stats = await stat(cwd);
+    if (!stats.isDirectory()) {
+      db.query("DELETE FROM project_root_cache WHERE cwd = ?").run(cwd);
+      recordCacheHit("project-root", false);
+      return;
+    }
     const currentMtime = Math.floor(stats.mtimeMs);
 
     if (currentMtime !== row.cwd_mtime) {
@@ -83,8 +91,9 @@ export async function getCachedProjectRoot(
       recordCacheHit("project-root", false);
       return;
     }
-  } catch {
+  } catch (error) {
     // Directory doesn't exist or can't stat - invalidate cache
+    log.debug(`Invalidating project-root cache for ${cwd}:`, error);
     db.query("DELETE FROM project_root_cache WHERE cwd = ?").run(cwd);
     recordCacheHit("project-root", false);
     return;
@@ -112,12 +121,15 @@ export async function setCachedProjectRoot(
 
   // Get current mtime of the cwd directory
   let cwdMtime: number;
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const stats = await stat(cwd);
+    if (!stats.isDirectory()) {
+      return;
+    }
     cwdMtime = Math.floor(stats.mtimeMs);
-  } catch {
+  } catch (error) {
     // Can't stat directory - don't cache
+    log.debug(`Skipping project-root cache write for ${cwd}:`, error);
     return;
   }
 
