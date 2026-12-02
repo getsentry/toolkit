@@ -34,7 +34,9 @@ const DEFAULT_PERIOD = "24h";
 function seriesLabel(series: TimeSeries): string {
   if (!series.groupBy?.length) return series.yAxis;
   return series.groupBy
-    .map(({ value }) => (value === null || value === "" ? "(none)" : value))
+    .map(({ value }) =>
+      value === null || value === "" ? "(none)" : String(value),
+    )
     .join(", ");
 }
 

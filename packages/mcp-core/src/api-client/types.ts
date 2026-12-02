@@ -94,8 +94,6 @@ import type {
   IssueSchema,
   IssueTagKeyListSchema,
   IssueTagValuesSchema,
-  MetricAlertRuleListSchema,
-  MetricAlertRuleSchema,
   MonitorCheckInListSchema,
   MonitorCheckInSchema,
   MonitorListSchema,
@@ -211,7 +209,6 @@ export type AlertRuleUpdate = {
   detectorIds?: string[];
 };
 export type AlertRuleCreate = AlertRuleUpdate & { detectorIds: string[] };
-export type MetricAlertRule = z.infer<typeof MetricAlertRuleSchema>;
 export type ClientKey = z.infer<typeof ClientKeySchema>;
 export type Release = z.infer<typeof ReleaseSchema>;
 export type ReleaseDetails = z.infer<typeof ReleaseDetailsSchema>;
@@ -275,7 +272,6 @@ export type TeamList = z.infer<typeof TeamListSchema>;
 export type ProjectMemberList = z.infer<typeof ProjectMemberListSchema>;
 export type ProjectList = z.infer<typeof ProjectListSchema>;
 export type IssueAlertRuleList = z.infer<typeof IssueAlertRuleListSchema>;
-export type MetricAlertRuleList = z.infer<typeof MetricAlertRuleListSchema>;
 export type ReleaseList = z.infer<typeof ReleaseListSchema>;
 export type DeployList = z.infer<typeof DeployListSchema>;
 export type CommitList = z.infer<typeof CommitListSchema>;
@@ -339,9 +335,9 @@ export type LegacySpeedscopeProfile = z.infer<
 >;
 
 export function isLegacySpeedscopeProfile(
-  profile: TransactionProfile | LegacySpeedscopeProfile,
+  profile: TransactionProfile | ProfileChunk | LegacySpeedscopeProfile,
 ): profile is LegacySpeedscopeProfile {
-  return profile.format === "speedscope";
+  return "format" in profile && profile.format === "speedscope";
 }
 export type TransactionProfileSample = z.infer<
   typeof TransactionProfileSampleSchema
