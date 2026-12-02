@@ -71,7 +71,7 @@ async function runAndroidWizardWithTelemetry(
   }
 
   const appFile = await traceStep("Select App File", () =>
-    selectAppFile(buildGradleFiles),
+    selectAppFile(buildGradleFiles, projectDir),
   );
 
   const projectData = await getOrAskForProjectData(options, "android");

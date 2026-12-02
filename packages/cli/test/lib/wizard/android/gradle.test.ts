@@ -1,10 +1,17 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addGradlePlugin,
   getNamespace,
+  selectAppFile,
 } from "../../../../src/lib/wizard/android/gradle.js";
 import {
   pluginKts,
@@ -13,6 +20,7 @@ import {
   sourceContextKts,
 } from "../../../../src/lib/wizard/android/templates.js";
 import { execute } from "../../../../src/lib/wizard/utils/bash.js";
+import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 vi.mock("../../../../src/lib/error-reporting.js", () => ({
   reportCliError: vi.fn(),
@@ -43,6 +51,213 @@ describe("gradle", () => {
     writeFileSync(file, content);
     return file;
   }
+
+  describe("selectAppFile", () => {
+    const CATALOG = `[versions]
+agp = "9.0.0"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-library = { id = "com.android.library", version.ref = "agp" }
+`;
+
+    /** The root build script of a new Android Studio project. */
+    const ROOT_SCRIPT = `plugins {
+    alias(libs.plugins.android.application) apply false
+    alias(libs.plugins.android.library) apply false
+}
+`;
+
+    /** Writes the files of a project and returns its build scripts, relative to the root. */
+    function writeProject(files: Record<string, string>): string[] {
+      for (const [name, content] of Object.entries(files)) {
+        mkdirSync(path.dirname(path.join(tmpDir, name)), { recursive: true });
+        writeFileSync(path.join(tmpDir, name), content);
+      }
+      return Object.keys(files).filter((name) => name.includes(".gradle"));
+    }
+
+    function mockPrompts() {
+      return {
+        text: vi.spyOn(clack, "text").mockResolvedValue("custom/build.gradle"),
+        select: vi
+          .spyOn(clack, "select")
+          .mockImplementation(async (opts) => opts.options[1]?.value),
+      };
+    }
+
+    it.each([
+      [
+        "Kotlin",
+        "app/build.gradle.kts",
+        `plugins {\n    alias(libs.plugins.android.application)\n    alias(libs.plugins.kotlin.compose)\n}\n`,
+      ],
+      [
+        "Groovy",
+        "app/build.gradle",
+        `plugins {\n    alias libs.plugins.android.application\n}\n`,
+      ],
+    ])(
+      "finds a %s app module that applies the plugin by catalog alias",
+      async (_label, appScript, content) => {
+        const prompts = mockPrompts();
+        const files = writeProject({
+          "build.gradle.kts": ROOT_SCRIPT,
+          "settings.gradle.kts": `include(":app")\n`,
+          [appScript]: content,
+          "gradle/libs.versions.toml": CATALOG,
+        });
+
+        await expect(selectAppFile(files, tmpDir)).resolves.toBe(appScript);
+        expect(prompts.text).not.toHaveBeenCalled();
+        expect(prompts.select).not.toHaveBeenCalled();
+      },
+    );
+
+    it("resolves an older camelCase catalog key", async () => {
+      const prompts = mockPrompts();
+      const files = writeProject({
+        "app/build.gradle.kts": `plugins {\n    alias(libs.plugins.androidApplication)\n}\n`,
+        "gradle/libs.versions.toml": `[plugins]\nandroidApplication = { id = "com.android.application", version.ref = "agp" }\n`,
+      });
+
+      await expect(selectAppFile(files, tmpDir)).resolves.toBe(
+        "app/build.gradle.kts",
+      );
+      expect(prompts.text).not.toHaveBeenCalled();
+    });
+
+    it("resolves the table form of a catalog plugin", async () => {
+      const prompts = mockPrompts();
+      const files = writeProject({
+        "app/build.gradle.kts": `plugins {\n    alias(libs.plugins.android.application)\n}\n`,
+        "gradle/libs.versions.toml": `[plugins.android-application]\nid = "com.android.application"\nversion.ref = "agp"\n`,
+      });
+
+      await expect(selectAppFile(files, tmpDir)).resolves.toBe(
+        "app/build.gradle.kts",
+      );
+      expect(prompts.text).not.toHaveBeenCalled();
+    });
+
+    it("doesn't pick a library module that applies its plugin by alias", async () => {
+      const prompts = mockPrompts();
+      const files = writeProject({
+        "build.gradle.kts": ROOT_SCRIPT,
+        "app/build.gradle.kts": `plugins {\n    alias(libs.plugins.android.application)\n}\n`,
+        "lib/build.gradle.kts": `plugins {\n    alias(libs.plugins.android.library)\n}\n\nandroid {\n    defaultConfig {\n        minSdk = 24\n    }\n}\n`,
+        "gradle/libs.versions.toml": CATALOG,
+      });
+
+      await expect(selectAppFile(files, tmpDir)).resolves.toBe(
+        "app/build.gradle.kts",
+      );
+      expect(prompts.select).not.toHaveBeenCalled();
+    });
+
+    it("ignores a commented-out alias", async () => {
+      const prompts = mockPrompts();
+      const files = writeProject({
+        "lib/build.gradle.kts": `plugins {\n    // alias(libs.plugins.android.application)\n    alias(libs.plugins.android.library)\n}\n`,
+        "gradle/libs.versions.toml": CATALOG,
+      });
+
+      await expect(selectAppFile(files, tmpDir)).resolves.toBe(
+        "custom/build.gradle",
+      );
+      expect(prompts.text).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      [
+        "Kotlin",
+        "app/build.gradle.kts",
+        `plugins {\n    alias(libs.plugins.custom.app)\n}\n\nandroid {\n    defaultConfig {\n        applicationId = "com.example.app"\n        minSdk = 24\n    }\n}\n`,
+      ],
+      [
+        "Groovy",
+        "app/build.gradle",
+        `plugins {\n    id 'my.convention.app'\n}\n\nandroid {\n    defaultConfig {\n        applicationId "com.example.app"\n    }\n}\n`,
+      ],
+    ])(
+      "falls back to the applicationId of a %s module",
+      async (_label, appScript, content) => {
+        const prompts = mockPrompts();
+        const files = writeProject({
+          [appScript]: content,
+          "lib/build.gradle.kts": `plugins {\n    id("my.convention.library")\n}\n\nandroid {\n    defaultConfig {\n        testApplicationId = "com.example.lib.test"\n    }\n}\n`,
+        });
+
+        await expect(selectAppFile(files, tmpDir)).resolves.toBe(appScript);
+        expect(prompts.text).not.toHaveBeenCalled();
+        expect(prompts.select).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      [
+        "Kotlin",
+        "app/build.gradle.kts",
+        `plugins {\n    id("com.android.application")\n}\n`,
+      ],
+      [
+        "Groovy",
+        "app/build.gradle",
+        `plugins {\n    id 'com.android.application'\n}\n`,
+      ],
+      [
+        "apply plugin",
+        "app/build.gradle",
+        `apply plugin: 'com.android.application'\n`,
+      ],
+    ])(
+      "still finds a %s module that names the plugin literally",
+      async (_label, appScript, content) => {
+        const prompts = mockPrompts();
+        const files = writeProject({
+          "build.gradle": `plugins {\n    id 'com.android.application' version '8.5.0' apply false\n}\n`,
+          [appScript]: content,
+        });
+
+        await expect(selectAppFile(files, tmpDir)).resolves.toBe(appScript);
+        expect(prompts.text).not.toHaveBeenCalled();
+      },
+    );
+
+    it("asks which app module to use when there are two", async () => {
+      const prompts = mockPrompts();
+      const files = writeProject({
+        "build.gradle.kts": ROOT_SCRIPT,
+        "app/build.gradle.kts": `plugins {\n    alias(libs.plugins.android.application)\n}\n`,
+        "wear/build.gradle.kts": `plugins {\n    alias(libs.plugins.android.application)\n}\n`,
+        "gradle/libs.versions.toml": CATALOG,
+      });
+
+      await expect(selectAppFile(files, tmpDir)).resolves.toBe(
+        "wear/build.gradle.kts",
+      );
+      expect(prompts.select).toHaveBeenCalledOnce();
+      expect(
+        prompts.select.mock.calls[0]?.[0].options.map(
+          (option: { label?: string }) => option.label,
+        ),
+      ).toEqual(["app/build.gradle.kts", "wear/build.gradle.kts"]);
+    });
+
+    it("asks for the path when no module is an app", async () => {
+      const prompts = mockPrompts();
+      const files = writeProject({
+        "build.gradle.kts": ROOT_SCRIPT,
+        "lib/build.gradle.kts": `plugins {\n    alias(libs.plugins.android.library)\n}\n`,
+        "gradle/libs.versions.toml": CATALOG,
+      });
+
+      await expect(selectAppFile(files, tmpDir)).resolves.toBe(
+        "custom/build.gradle",
+      );
+      expect(prompts.text).toHaveBeenCalledOnce();
+    });
+  });
 
   describe("getNamespace", () => {
     it.each([
