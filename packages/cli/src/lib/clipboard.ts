@@ -53,21 +53,36 @@ export async function copyToClipboard(text: string): Promise<boolean> {
     return false;
   }
 
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const proc = spawn(command, args, {
       stdio: ["pipe", "ignore", "ignore"],
     });
 
-    proc.stdin.write(text);
-    proc.stdin.end();
-
-    const exitCode = await new Promise<number>((resolve) => {
-      proc.on("close", (code) => resolve(code ?? 1));
-      proc.on("error", () => resolve(1));
+    const exitPromise = new Promise<number>((resolve) => {
+      let settled = false;
+      const finish = (code: number) => {
+        if (!settled) {
+          settled = true;
+          resolve(code);
+        }
+      };
+      proc.once("close", (code) => finish(code ?? 1));
+      proc.once("error", (error) => {
+        log.debug(`Clipboard command "${command}" failed:`, error);
+        finish(1);
+      });
     });
-    return exitCode === 0;
-  } catch {
+
+    // Guard against EPIPE when the clipboard tool exits before reading stdin
+    // (e.g. xclip without DISPLAY or pbcopy in a headless session).
+    proc.stdin.on("error", (error) => {
+      log.debug(`Clipboard stdin write failed for "${command}":`, error);
+    });
+    proc.stdin.end(text);
+
+    return (await exitPromise) === 0;
+  } catch (error) {
+    log.debug(`Failed to spawn clipboard command "${command}":`, error);
     return false;
   }
 }
@@ -99,9 +114,13 @@ export function setupCopyKeyListener(
   let active = true;
 
   const copyText = async () => {
-    const copied = await copyToClipboard(getText());
-    if (copied && active) {
-      log.success("Copied!");
+    try {
+      const copied = await copyToClipboard(getText());
+      if (copied && active) {
+        log.success("Copied!");
+      }
+    } catch (error) {
+      log.debug("Failed to copy text on keypress:", error);
     }
   };
 
