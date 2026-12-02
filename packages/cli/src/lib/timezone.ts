@@ -32,17 +32,19 @@
  */
 
 import { execSync } from "node:child_process";
-import { readFileSync, readlinkSync } from "node:fs";
+import { readFileSync, readlinkSync, realpathSync } from "node:fs";
 
 /** IANA name the runtime reports when it has no real timezone data. */
 const UTC_FALLBACK = "UTC";
 
 /**
- * Marker path segment used by the tz database. A resolved `/etc/localtime`
- * symlink looks like `/usr/share/zoneinfo/America/Los_Angeles`; everything
- * after this segment is the IANA name.
+ * Marker path segments used by the tz database. A resolved `/etc/localtime`
+ * symlink looks like `/usr/share/zoneinfo/America/Los_Angeles` (or
+ * `/usr/share/zoneinfo.default/America/Los_Angeles` on older macOS);
+ * everything after this segment is the IANA name (optionally prefixed with
+ * `posix/` or `right/` on some Linux distributions).
  */
-const ZONEINFO_MARKER = "/zoneinfo/";
+const ZONEINFO_MARKERS = ["/zoneinfo/", "/zoneinfo.default/"] as const;
 
 /**
  * Read the timezone the JS runtime currently believes it is in.
@@ -65,17 +67,28 @@ export function runtimeTimezone(): string {
 /**
  * Extract an IANA zone name from a resolved `/etc/localtime` symlink target.
  *
+ * Strips optional `posix/` or `right/` tzdb subdirectory prefixes used on some
+ * Linux distributions (e.g. `/usr/share/zoneinfo/posix/America/New_York`).
+ *
  * @param linkTarget - The path `/etc/localtime` points at
  * @returns The IANA name (e.g. `"America/Los_Angeles"`) or `null` if the
  *   target does not contain a zoneinfo path.
  */
-function ianaFromZoneinfoPath(linkTarget: string): string | null {
-  const idx = linkTarget.indexOf(ZONEINFO_MARKER);
-  if (idx === -1) {
-    return null;
+export function ianaFromZoneinfoPath(linkTarget: string): string | null {
+  for (const marker of ZONEINFO_MARKERS) {
+    const idx = linkTarget.indexOf(marker);
+    if (idx === -1) {
+      continue;
+    }
+    const name = linkTarget
+      .slice(idx + marker.length)
+      .trim()
+      .replace(/^\/+/, "")
+      .replace(/^(?:posix|right)(?:\/+|$)/, "")
+      .replace(/^\/+|\/+$/g, "");
+    return name.length > 0 ? name : null;
   }
-  const name = linkTarget.slice(idx + ZONEINFO_MARKER.length).trim();
-  return name.length > 0 ? name : null;
+  return null;
 }
 
 /**
@@ -118,11 +131,16 @@ function detectUnixTimezone(): string | null {
   }
 
   // /etc/localtime is a symlink into the zoneinfo database on macOS and most
-  // Linux distros. Its target encodes the IANA name.
+  // Linux distros. Its target encodes the IANA name. Check the direct target
+  // first, then follow chained symlinks (e.g. NixOS) via realpathSync when the
+  // first hop does not contain a zoneinfo marker.
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const target = readlinkSync("/etc/localtime");
-    return ianaFromZoneinfoPath(target);
+    return (
+      ianaFromZoneinfoPath(target) ??
+      ianaFromZoneinfoPath(realpathSync("/etc/localtime"))
+    );
   } catch {
     return null;
   }
@@ -181,12 +199,17 @@ const WINDOWS_TO_IANA: Record<string, string> = {
  * @returns A fixed-offset zone name like `"Etc/GMT+8"`, or `null` for UTC.
  */
 export function fixedOffsetZone(offsetMinutes: number): string | null {
-  if (!Number.isFinite(offsetMinutes) || offsetMinutes === 0) {
+  if (
+    !Number.isFinite(offsetMinutes) ||
+    offsetMinutes === 0 ||
+    offsetMinutes % 60 !== 0
+  ) {
     return null;
   }
-  // Whole-hour offsets only; the Etc/GMT zones don't express minutes.
-  const hours = Math.trunc(offsetMinutes / 60);
-  if (hours === 0) {
+  // Whole-hour offsets only; the Etc/GMT zones don't express minutes and only
+  // exist from Etc/GMT-14 (UTC+14) through Etc/GMT+12 (UTC-12).
+  const hours = offsetMinutes / 60;
+  if (hours < -14 || hours > 12) {
     return null;
   }
   // getTimezoneOffset is positive west of UTC; Etc/GMT+N is also west of UTC,

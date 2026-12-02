@@ -11,25 +11,68 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   detectOsTimezone,
   fixedOffsetZone,
+  ianaFromZoneinfoPath,
   initTimezone,
   runtimeTimezone,
 } from "../../src/lib/timezone.js";
+
+describe("ianaFromZoneinfoPath", () => {
+  test("extracts standard IANA names from /zoneinfo/ and /zoneinfo.default/ paths", () => {
+    expect(
+      ianaFromZoneinfoPath("/var/db/timezone/zoneinfo/America/Los_Angeles"),
+    ).toBe("America/Los_Angeles");
+    expect(
+      ianaFromZoneinfoPath("/usr/share/zoneinfo.default/Europe/Berlin"),
+    ).toBe("Europe/Berlin");
+    expect(ianaFromZoneinfoPath("../usr/share/zoneinfo/Asia/Tokyo")).toBe(
+      "Asia/Tokyo",
+    );
+  });
+
+  test("strips posix/ and right/ tzdb subdirectory prefixes", () => {
+    expect(
+      ianaFromZoneinfoPath("/usr/share/zoneinfo/posix/America/New_York"),
+    ).toBe("America/New_York");
+    expect(ianaFromZoneinfoPath("/usr/share/zoneinfo/right/Europe/Paris")).toBe(
+      "Europe/Paris",
+    );
+  });
+
+  test("returns null for paths without a usable zone name", () => {
+    expect(ianaFromZoneinfoPath("/etc/localtime")).toBeNull();
+    expect(ianaFromZoneinfoPath("/usr/share/zoneinfo/")).toBeNull();
+    expect(ianaFromZoneinfoPath("/usr/share/zoneinfo/posix/")).toBeNull();
+  });
+});
 
 describe("fixedOffsetZone", () => {
   test("west of UTC (positive offset) → Etc/GMT+N", () => {
     // US/Pacific standard is +480 min behind UTC → UTC-8.
     expect(fixedOffsetZone(480)).toBe("Etc/GMT+8");
+    // Boundary: UTC-12 (+720 min) is the westernmost Etc/GMT zone.
+    expect(fixedOffsetZone(720)).toBe("Etc/GMT+12");
   });
 
   test("east of UTC (negative offset) → Etc/GMT-N", () => {
     // Berlin winter is -60 min → UTC+1.
     expect(fixedOffsetZone(-60)).toBe("Etc/GMT-1");
+    // Boundary: UTC+14 (-840 min) is the easternmost Etc/GMT zone.
+    expect(fixedOffsetZone(-840)).toBe("Etc/GMT-14");
   });
 
-  test("returns null for UTC / sub-hour / invalid offsets", () => {
+  test("returns null for UTC, fractional-hour, out-of-range, and invalid offsets", () => {
     expect(fixedOffsetZone(0)).toBeNull();
     expect(fixedOffsetZone(30)).toBeNull();
+    // Half-hour and quarter-hour zones (e.g. India UTC+5:30, Nepal UTC+5:45,
+    // Newfoundland UTC-3:30) cannot be represented without shifting the clock.
+    expect(fixedOffsetZone(-330)).toBeNull();
+    expect(fixedOffsetZone(-345)).toBeNull();
+    expect(fixedOffsetZone(210)).toBeNull();
+    // Outside valid IANA Etc/GMT-14..Etc/GMT+12 bounds.
+    expect(fixedOffsetZone(780)).toBeNull();
+    expect(fixedOffsetZone(-900)).toBeNull();
     expect(fixedOffsetZone(Number.NaN)).toBeNull();
+    expect(fixedOffsetZone(Number.POSITIVE_INFINITY)).toBeNull();
   });
 });
 
