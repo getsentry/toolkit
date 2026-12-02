@@ -11,7 +11,6 @@ import { buildCommand } from "../../lib/command.js";
 import {
   choiceListParser,
   parseDirectoryPath,
-  parseFilePath,
   parseText,
 } from "../../lib/completion-target.js";
 import {
@@ -20,6 +19,7 @@ import {
   renderMarkdown,
 } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { IGNORE_FILE_FLAG } from "../../lib/upload-flags.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
@@ -122,12 +122,7 @@ export const injectCommand = buildCommand({
         brief: "Comma-separated glob patterns to exclude (gitignore-style)",
         optional: true,
       },
-      "ignore-file": {
-        kind: "parsed",
-        parse: parseFilePath,
-        brief: "Path to a file with gitignore-style patterns to exclude",
-        optional: true,
-      },
+      "ignore-file": IGNORE_FILE_FLAG,
       "dry-run": {
         kind: "boolean",
         brief: "Show what would be modified without writing",
@@ -149,7 +144,7 @@ export const injectCommand = buildCommand({
     flags: {
       ext?: string;
       ignore?: string;
-      "ignore-file"?: string;
+      "ignore-file"?: string[];
       "dry-run"?: boolean;
       "allow-empty"?: boolean;
     },

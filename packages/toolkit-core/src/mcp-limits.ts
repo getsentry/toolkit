@@ -44,12 +44,14 @@ export async function readBoundedBody(
   const chunks: Uint8Array[] = [];
   let received = 0;
   for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- reads the request body stream chunk by chunk
     const { done, value } = await reader.read();
     if (done) {
       break;
     }
     received += value.byteLength;
     if (received > MAX_MCP_REQUEST_BODY_BYTES) {
+      // oxlint-disable-next-line no-await-in-loop -- stops reading once the body is over the limit
       await reader.cancel();
       return undefined;
     }

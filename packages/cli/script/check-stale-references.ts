@@ -24,6 +24,8 @@ import { readFile } from "node:fs/promises";
 import { blankCodeBlocks } from "./markdown.js";
 import { DOCS_CONTENT } from "./paths.js";
 import { logger } from "../src/lib/logger.js";
+import { mapBounded } from "../src/lib/fan-out.js";
+import { CONCURRENCY_LIMIT } from "../src/lib/scan/constants.js";
 
 const pkg = JSON.parse(await readFile("package.json", "utf-8"));
 const currentPM: string = (pkg.packageManager ?? "").split("@")[0];
@@ -112,12 +114,18 @@ type Finding = {
 
 const findings: Finding[] = [];
 
-for (const filePath of FILES_TO_SCAN) {
-  let content: string;
-  try {
-    content = await readFile(filePath, "utf-8");
-  } catch {
-    // File doesn't exist — skip silently (e.g., optional doc files)
+const scanned = await mapBounded(
+  FILES_TO_SCAN,
+  async (filePath) => ({
+    filePath,
+    // A file that doesn't exist is skipped silently (e.g., optional doc files).
+    content: await readFile(filePath, "utf-8").catch(() => undefined),
+  }),
+  CONCURRENCY_LIMIT,
+);
+
+for (const { filePath, content } of scanned) {
+  if (content === undefined) {
     continue;
   }
 

@@ -236,50 +236,64 @@ export async function detectFromAllEnvFiles(
 export async function detectFromMonorepoEnvFiles(
   cwd: string,
 ): Promise<EnvFileScanResult> {
+  const roots = await Promise.all(
+    MONOREPO_ROOTS.map((monorepoRoot) =>
+      detectFromMonorepoRoot(cwd, monorepoRoot),
+    ),
+  );
   const dsns: DetectedDsn[] = [];
   const sourceMtimes: Record<string, number> = {};
   let packagesScanned = 0;
+  for (const root of roots) {
+    dsns.push(...root.dsns);
+    Object.assign(sourceMtimes, root.sourceMtimes);
+    packagesScanned += root.packagesScanned;
+  }
+  return { dsns, sourceMtimes, packagesScanned };
+}
 
-  for (const monorepoRoot of MONOREPO_ROOTS) {
-    const rootDir = join(cwd, monorepoRoot);
+/** Detect DSNs from .env files in the packages of one monorepo root. */
+async function detectFromMonorepoRoot(
+  cwd: string,
+  monorepoRoot: string,
+): Promise<Required<EnvFileScanResult>> {
+  const dsns: DetectedDsn[] = [];
+  const sourceMtimes: Record<string, number> = {};
+  let packagesScanned = 0;
+  const rootDir = join(cwd, monorepoRoot);
 
-    // Bun's opendir() may not throw on a missing directory — the error
-    // surfaces when iterating. Wrap the full open+iterate in one try/catch.
-    // No explicit handle.close() needed: for-await-of auto-closes the Dir
-    // handle when the loop exits (including early return or break).
-    try {
-      for await (const entry of await opendir(rootDir)) {
-        // Skip hidden dirs (.git, .cache) and non-directories. Accept
-        // symlinks too — pnpm/Yarn workspaces can symlink packages, and
-        // detectDsnInPackage gracefully handles non-directory targets.
-        if (
-          entry.name.startsWith(".") ||
-          !(entry.isDirectory() || entry.isSymbolicLink())
-        ) {
-          continue;
-        }
-
-        packagesScanned += 1;
-        const pkgDir = join(rootDir, entry.name);
-        const packagePath = `${monorepoRoot}/${entry.name}`;
-
-        const result = await detectDsnInPackage(pkgDir, packagePath);
-        if (result.dsn) {
-          dsns.push(result.dsn);
-          Object.assign(sourceMtimes, result.sourceMtimes);
-        }
+  // Bun's opendir() may not throw on a missing directory — the error
+  // surfaces when iterating. Wrap the full open+iterate in one try/catch.
+  // No explicit handle.close() needed: for-await-of auto-closes the Dir
+  // handle when the loop exits (including early return or break).
+  try {
+    for await (const entry of await opendir(rootDir)) {
+      // Skip hidden dirs (.git, .cache) and non-directories. Accept
+      // symlinks too — pnpm/Yarn workspaces can symlink packages, and
+      // detectDsnInPackage gracefully handles non-directory targets.
+      if (
+        entry.name.startsWith(".") ||
+        !(entry.isDirectory() || entry.isSymbolicLink())
+      ) {
+        continue;
       }
-    } catch (error) {
-      // Directory doesn't exist or scan failed, skip this monorepo root
-      const code =
-        typeof error === "object" && error !== null && "code" in error
-          ? error.code
-          : undefined;
-      if (code !== "ENOENT") {
-        log.debug(
-          `Skipping monorepo env scan for ${monorepoRoot}: ${error instanceof Error ? error.message : String(error)}`,
-        );
+
+      packagesScanned += 1;
+      const pkgDir = join(rootDir, entry.name);
+      const packagePath = `${monorepoRoot}/${entry.name}`;
+
+      const result = await detectDsnInPackage(pkgDir, packagePath);
+      if (result.dsn) {
+        dsns.push(result.dsn);
+        Object.assign(sourceMtimes, result.sourceMtimes);
       }
+    }
+  } catch (error) {
+    // Directory doesn't exist or scan failed, skip this monorepo root
+    if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+      log.debug(
+        `Skipping monorepo env scan for ${monorepoRoot}: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   }
 

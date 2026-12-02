@@ -361,6 +361,7 @@ async function executeRemovals(
 
   for (const artifact of existing) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- removes artifacts in the listed order and records each outcome
       await artifact.remove();
       result.removed.push(`${artifact.label} (${artifact.path})`);
     } catch (error) {
