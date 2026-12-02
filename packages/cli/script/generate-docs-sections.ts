@@ -549,7 +549,7 @@ const PLATFORM_ROWS: readonly [string, string, string][] = [
   ],
   [
     "Linux (musl)",
-    "x64",
+    "x64, arm64",
     "Alpine: run <code>apk add libstdc++ libatomic</code> first",
   ],
   ["Windows", "x64, arm64", "Via PowerShell, Git Bash, MSYS2, or WSL"],
