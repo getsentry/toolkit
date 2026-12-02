@@ -4588,9 +4588,10 @@ export class SentryApiService {
     };
     // Omit interval to let Sentry pick a sensible bucket size for the range.
     appendTimeSeriesParams(queryParams, config);
-    if (topEvents) {
+    const [firstAxis] = config.axes;
+    if (topEvents && firstAxis) {
       const yAxes = config.axes.map((axis) => axis.yAxis);
-      const rankBy = topEvents.rankBy ?? yAxes[0]!;
+      const rankBy = topEvents.rankBy ?? firstAxis.yAxis;
       if (!yAxes.includes(rankBy)) queryParams.append("yAxis", rankBy);
       queryParams.set("topEvents", String(topEvents.limit));
       queryParams.append("groupBy", topEvents.groupBy);

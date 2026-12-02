@@ -110,17 +110,17 @@ function extractTraceMetricFromAggregate(
   if (!parsed) {
     return null;
   }
-  const args = parsed.arguments;
   const offset = parsed.filter === undefined ? 0 : 1;
-  if (args.length !== 4 + offset) {
+  const [, name, type, unit] = parsed.arguments.slice(offset);
+  if (
+    parsed.arguments.length !== 4 + offset ||
+    name === undefined ||
+    type === undefined
+  ) {
     return null;
   }
 
-  return normalizeTraceMetric({
-    name: args[1 + offset]!,
-    type: args[2 + offset]!,
-    unit: args[3 + offset],
-  });
+  return normalizeTraceMetric({ name, type, unit });
 }
 
 function extractTraceMetricFromQuery(
@@ -270,7 +270,7 @@ export function getTraceMetricsExploreUrl(
       urlParams.set("interval", timeSeries.interval);
     }
     for (const chart of timeSeriesCharts(timeSeries)) {
-      const yAxis = chart.yAxes[0]!;
+      const [yAxis] = chart.yAxes;
       const parsed = parseFunction(yAxis);
       const axisMetric = extractTraceMetricFromAggregate(yAxis);
       const metric = axisMetric ?? exactTraceMetricFromQuery(query);

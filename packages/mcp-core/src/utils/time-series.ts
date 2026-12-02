@@ -113,7 +113,11 @@ const EXPLORE_INTERVAL_MINIMUMS = [
 
 function durationSeconds(value: string): number {
   const match = /^(\d+)([smhdw])$/.exec(value);
-  return match ? Number(match[1]) * DURATION_SECONDS[match[2]!]! : Number.NaN;
+  const unitSeconds =
+    match?.[2] === undefined ? undefined : DURATION_SECONDS[match[2]];
+  return match && unitSeconds !== undefined
+    ? Number(match[1]) * unitSeconds
+    : Number.NaN;
 }
 
 export function getTimeSeriesExploreInterval(
@@ -184,7 +188,7 @@ export function appendTimeSeriesParams(
 
 export function timeSeriesCharts(
   config: TimeSeriesConfig,
-): Array<{ yAxes: string[]; transformations?: string[] }> {
+): Array<{ yAxes: [string]; transformations?: string[] }> {
   return config.axes.map((axis) => ({
     yAxes: [axis.yAxis],
     ...(axis.transformations === undefined
