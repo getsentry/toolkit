@@ -77,6 +77,29 @@ describe("mapStructuredStacktrace", () => {
     ]);
   });
 
+  it("tolerates context lines Sentry has no source for", () => {
+    const stacktrace = mapStructuredStacktrace({
+      frames: [
+        sentryFrame({
+          filename: "app.py",
+          function: "handler",
+          lineNo: 10,
+          inApp: true,
+          context: [
+            [9, null],
+            [10, null],
+            [11, "return value"],
+          ],
+        }),
+      ],
+      framesOmitted: null,
+    });
+
+    expect(stacktrace?.frames[0]).not.toHaveProperty("contextLine");
+    expect(stacktrace?.frames[0]?.preContext).toEqual([""]);
+    expect(stacktrace?.frames[0]?.postContext).toEqual(["return value"]);
+  });
+
   it("gives context and vars only to the most relevant in-app frame", () => {
     const stacktrace = mapStructuredStacktrace({
       frames: [

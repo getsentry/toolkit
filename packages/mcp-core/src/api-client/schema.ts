@@ -828,7 +828,7 @@ export const IssueActivitySchema = z
   .passthrough();
 
 export const IssueActivityListResponseSchema = z.object({
-  activity: z.array(IssueActivitySchema),
+  activity: serializedList(IssueActivitySchema),
 });
 
 export const IssueCommentSchema = IssueActivitySchema.extend({

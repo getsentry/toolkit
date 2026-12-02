@@ -94,7 +94,7 @@ function finiteNumber(value: unknown): number | null {
 function contextLinesWithin(frame: Frame, from: number, to: number) {
   const lines = (frame.context ?? [])
     .filter(([contextLineNo]) => contextLineNo >= from && contextLineNo <= to)
-    // Relay keeps a null for a source line it could not read.
+    // Sentry emits `(lineno, null)` for a line it has no source for.
     .map(([, line]) => line ?? "");
   return lines.length > 0 ? lines : undefined;
 }

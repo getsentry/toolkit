@@ -5317,7 +5317,9 @@ export class SentryApiService {
    *   start: "2024-01-01T00:00:00Z",
    *   end: "2024-01-01T01:00:00Z"
    * });
-   * console.log(`Chunk has ${chunk.profile.samples.length} samples`);
+   * if (!isLegacySpeedscopeProfile(chunk)) {
+   *   console.log(`Chunk has ${chunk.profile.samples.length} samples`);
+   * }
    * ```
    */
   async getProfileChunk(
