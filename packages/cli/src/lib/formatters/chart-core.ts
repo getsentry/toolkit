@@ -125,6 +125,30 @@ export type ChartModel = {
   stacked: boolean;
 };
 
+/** Find the largest finite number in `values` without spreading onto the call stack. */
+function maxFinite(values: Iterable<number | null>, floor = 1): number {
+  let max = floor;
+  for (const value of values) {
+    if (value !== null && Number.isFinite(value) && value > max) {
+      max = value;
+    }
+  }
+  return max;
+}
+
+/** Find the maximum `values.length` across series without spreading. */
+function maxSeriesLength(
+  series: readonly { values: readonly unknown[] }[],
+): number {
+  let max = 0;
+  for (const item of series) {
+    if (item.values.length > max) {
+      max = item.values.length;
+    }
+  }
+  return max;
+}
+
 /** Build a resolution-independent chart model from a timeseries result. */
 export function buildChartModel(
   data: TimeseriesResult,
@@ -146,12 +170,12 @@ export function buildChartModel(
     }
     return chartSeries;
   });
-  const buckets = Math.max(...series.map((s) => s.values.length));
+  const buckets = maxSeriesLength(series);
   const stacked = series.length > 1;
 
   const maxVal = stacked
-    ? Math.max(...bucketTotals(series, buckets), 1)
-    : Math.max(...(series[0]?.values ?? []).filter((v) => v !== null), 1);
+    ? maxFinite(bucketTotals(series, buckets))
+    : maxFinite(series[0]?.values ?? []);
 
   return { kind: "timeseries", series, buckets, maxVal, stacked };
 }
@@ -164,7 +188,13 @@ export function buildCategoricalChartModel(
     .map((item) => ({
       label: item.label,
       values: [
-        item.values.reduce((total, value) => total + (value.value ?? 0), 0),
+        item.values.reduce(
+          (total, value) =>
+            value.value !== null && Number.isFinite(value.value)
+              ? total + value.value
+              : total,
+          0,
+        ),
       ],
     }))
     .sort((a, b) => {
@@ -184,7 +214,7 @@ export function buildCategoricalChartModel(
   // against real categories first and clipping Other to the chart height.
   const nonOther = series.filter((item) => item.label !== "Other");
   const scaleSeries = nonOther.length > 0 ? nonOther : series;
-  const maxVal = Math.max(...scaleSeries.map((item) => item.values[0] ?? 0), 1);
+  const maxVal = maxFinite(scaleSeries.map((item) => item.values[0] ?? 0));
   return {
     kind: "categorical",
     series,
@@ -202,20 +232,25 @@ export function buildHeatmapModel(
     return;
   }
   const labels = data.series.map((s) => s.label);
-  const buckets = Math.max(0, ...data.series.map((s) => s.values.length));
+  const buckets = maxSeriesLength(data.series);
   if (buckets === 0) {
     return;
   }
   const rows = data.series.map((s) => {
-    // Unmeasured cells take the lowest intensity, which renders blank.
-    const vals = s.values.map((v) => v.value ?? 0);
+    // Unmeasured or non-finite cells take the lowest intensity, which renders blank.
+    const vals = s.values.map((v) =>
+      v.value !== null && Number.isFinite(v.value) ? v.value : 0,
+    );
     // pad shorter rows so every row has exactly `buckets` columns
     return vals.length < buckets
       ? // oxlint-disable-next-line unicorn/no-new-array -- This explicitly allocates a fixed-length array.
         [...vals, ...new Array(buckets - vals.length).fill(0)]
       : vals;
   });
-  const maxVal = Math.max(1, ...rows.flat());
+  let maxVal = 1;
+  for (const row of rows) {
+    maxVal = maxFinite(row, maxVal);
+  }
   return { kind: "heatmap", labels, rows, maxVal, buckets };
 }
 
@@ -227,7 +262,7 @@ function bucketTotals(series: ChartSeries[], buckets: number): number[] {
     for (let i = 0; i < buckets; i++) {
       const total = totals[i];
       const value = s.values[i];
-      if (total !== undefined && value != null) {
+      if (total !== undefined && value != null && Number.isFinite(value)) {
         totals[i] = total + value;
       }
     }
@@ -261,9 +296,18 @@ export function rasterizeChart(
   model: ChartModel,
   opts: RasterizeOpts,
 ): DecodedImage | undefined {
-  const width = Math.max(16, Math.floor(opts.width));
-  const height = Math.max(8, Math.floor(opts.height));
-  if (model.buckets === 0) {
+  const width = Number.isFinite(opts.width)
+    ? Math.max(16, Math.floor(opts.width))
+    : 16;
+  const height = Number.isFinite(opts.height)
+    ? Math.max(8, Math.floor(opts.height))
+    : 8;
+  if (
+    !Number.isFinite(model.buckets) ||
+    model.buckets <= 0 ||
+    !Number.isFinite(model.maxVal) ||
+    model.maxVal <= 0
+  ) {
     return;
   }
 
@@ -318,7 +362,7 @@ function fitModelToWidth(model: ChartModel, width: number): ChartModel {
     }
     return fitted;
   });
-  const buckets = Math.max(...series.map((s) => s.values.length));
+  const buckets = maxSeriesLength(series);
   return { ...model, series, buckets };
 }
 
@@ -351,11 +395,12 @@ function drawBars(
 
   for (let i = 0; i < series.values.length; i++) {
     const value = series.values[i];
-    if (value == null) {
+    if (value == null || !Number.isFinite(value)) {
       continue;
     }
     const h = Math.max(
       minBarHeight,
+      0,
       Math.round((value / model.maxVal) * height),
     );
     const x0 = i * (layout.barWidth + layout.gap);
@@ -386,7 +431,7 @@ function drawStackedColumns(
         continue;
       }
       const value = series.values[b] ?? 0;
-      if (value <= 0 || yBottom <= 0) {
+      if (!Number.isFinite(value) || value <= 0 || yBottom <= 0) {
         continue;
       }
 
@@ -420,7 +465,8 @@ function drawCategoricalBars(
     if (!series) {
       continue;
     }
-    const value = series.values[0] ?? 0;
+    const rawValue = series.values[0] ?? 0;
+    const value = Number.isFinite(rawValue) ? rawValue : 0;
     const barHeight = Math.min(
       height,
       Math.max(0, Math.round((value / model.maxVal) * height)),
@@ -453,11 +499,21 @@ export function rasterizeHeatmap(
   model: HeatmapModel,
   opts: RasterizeOpts,
 ): DecodedImage | undefined {
-  if (model.buckets === 0 || model.rows.length === 0) {
+  if (
+    !Number.isFinite(model.buckets) ||
+    model.buckets <= 0 ||
+    !Number.isFinite(model.maxVal) ||
+    model.maxVal <= 0 ||
+    model.rows.length === 0
+  ) {
     return;
   }
-  const width = Math.max(16, Math.floor(opts.width));
-  const height = Math.max(8, Math.floor(opts.height));
+  const width = Number.isFinite(opts.width)
+    ? Math.max(16, Math.floor(opts.width))
+    : 16;
+  const height = Number.isFinite(opts.height)
+    ? Math.max(8, Math.floor(opts.height))
+    : 8;
   const transparent = opts.backgroundTransparent ?? true;
   const img = createPixelCanvas({
     width,
@@ -473,9 +529,10 @@ export function rasterizeHeatmap(
   for (let r = 0; r < rows; r += 1) {
     const rowVals = model.rows[r] ?? [];
     for (let c = 0; c < cols; c += 1) {
-      const norm = (rowVals[c] ?? 0) / model.maxVal;
+      const raw = rowVals[c] ?? 0;
+      const norm = Number.isFinite(raw) ? raw / model.maxVal : 0;
       // reuse the same 5-bucket intensity mapping as the ASCII renderer
-      const bucket = Math.min(4, Math.floor(norm * 5));
+      const bucket = Math.max(0, Math.min(4, Math.floor(norm * 5)));
       drawPixelRect(img, {
         x: c * cellW,
         y: r * cellH,
