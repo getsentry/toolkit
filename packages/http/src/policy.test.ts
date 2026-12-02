@@ -424,6 +424,40 @@ describe("lookupResponse revalidation", () => {
     expect(await response?.json()).toEqual(BODY);
     await vi.waitFor(() => expect(onRenewError).toHaveBeenCalledWith(failure));
   });
+
+  it("drops the cached entry when a 304 response sets Cache-Control: no-store", async () => {
+    const cache = createMemoryStore();
+    await staleEntry(cache);
+
+    const stale = expectStale(await lookup(cache));
+    const response = await stale.revalidate(
+      notModified({ etag: '"v1"', "cache-control": "no-store" }),
+    );
+    expect(response?.status).toBe(200);
+    expect(await response?.json()).toEqual(BODY);
+
+    await vi.waitFor(async () => {
+      expect(await cache.get(KEY)).toBeUndefined();
+    });
+  });
+
+  it("updates preserved headers such as Link on a matching 304", async () => {
+    const cache = createMemoryStore();
+    const initialLink = `<${URL}?cursor=1>; rel="next"`;
+    const updatedLink = `<${URL}?cursor=2>; rel="next"`;
+    await staleEntry(cache, { etag: '"v1"', link: initialLink });
+
+    const stale = expectStale(await lookup(cache));
+    const response = await stale.revalidate(
+      notModified({ etag: '"v1"', link: updatedLink }),
+    );
+    expect(response?.headers.get("link")).toBe(updatedLink);
+
+    await vi.waitFor(async () => {
+      const entry = await cache.get(KEY);
+      expect(entry?.headers["link"]).toBe(updatedLink);
+    });
+  });
 });
 
 describe("lookupResponse with staleIfError", () => {

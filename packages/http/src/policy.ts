@@ -334,10 +334,15 @@ function staleLookup(
 
   async function decoded(
     responsePolicy: CachePolicy,
+    sourceEntry: CacheEntry = entry,
   ): Promise<Response | undefined> {
-    const body = await codec.decode(entry.body);
+    const body = await codec.decode(sourceEntry.body);
     return body
-      ? cachedResponse(entry, body, buildResponseHeaders(responsePolicy, entry))
+      ? cachedResponse(
+          sourceEntry,
+          body,
+          buildResponseHeaders(responsePolicy, sourceEntry),
+        )
       : undefined;
   }
 
@@ -349,28 +354,42 @@ function staleLookup(
       if (!revalidates || response.status !== 304) {
         return;
       }
+      const responseHeaders = headersToObject(response.headers);
       const result = policy.revalidatedPolicy(request, {
         status: response.status,
-        headers: headersToObject(response.headers),
+        headers: responseHeaders,
       });
       // A 304 for a different or missing validator says nothing about
       // this entry, so its body cannot be trusted.
       if (result.modified || !result.matches) {
         return;
       }
-      const cached = await decoded(result.policy);
+      const renewed: CacheEntry = {
+        ...entry,
+        headers: { ...entry.headers, ...pickHeaders(response.headers) },
+        policy: result.policy.toObject(),
+        createdAt: Date.now(),
+      };
+      const cached = await decoded(result.policy, renewed);
       if (!cached) {
         return;
       }
 
-      const renewed = {
-        ...entry,
-        policy: result.policy.toObject(),
-        createdAt: Date.now(),
-      };
-      store
-        .set(key, renewed, retentionMs(result.policy, options))
-        .catch((error: unknown) => onRenewError?.(error));
+      // `http-cache-semantics` only merges 304 headers that were already on the
+      // stored response, so also check the 304 headers directly for `no-store`.
+      const responseStorable = new CachePolicy(
+        request,
+        { status: entry.status, headers: responseHeaders },
+        POLICY_OPTIONS,
+      ).storable();
+      const ttlMs = retentionMs(result.policy, options);
+      if (!result.policy.storable() || !responseStorable || !(ttlMs > 0)) {
+        store.delete(key).catch((error: unknown) => onRenewError?.(error));
+      } else {
+        store
+          .set(key, renewed, ttlMs)
+          .catch((error: unknown) => onRenewError?.(error));
+      }
       return cached;
     },
     ...(options.staleIfError
@@ -455,6 +474,9 @@ export async function storeResponse(options: StoreOptions): Promise<number> {
   const ttlMs = retentionMs(policy, options);
   if (!policy.storable() || !(ttlMs > 0)) {
     discardBody(response);
+    if (!policy.storable()) {
+      await store.delete(key);
+    }
     return 0;
   }
 
