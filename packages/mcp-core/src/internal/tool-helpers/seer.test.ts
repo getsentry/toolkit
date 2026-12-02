@@ -151,7 +151,7 @@ describe("seer-utils", () => {
   describe("getSeerPaymentRequiredMessage", () => {
     const autoReloadUrl = "https://my-org.sentry.io/billing#modal";
 
-    it("ignores a denial reason that is only a prototype key", () => {
+    it("links without a reason when the denial reason is unknown", () => {
       expect(
         getSeerPaymentRequiredMessage(
           {
@@ -166,7 +166,7 @@ describe("seer-utils", () => {
       );
     });
 
-    it("treats a 402 code that is only a prototype key as out of quota", () => {
+    it("treats a 402 with an unknown code as out of quota", () => {
       expect(
         getSeerPaymentRequiredMessage(
           { detail: "x", code: "constructor" },
