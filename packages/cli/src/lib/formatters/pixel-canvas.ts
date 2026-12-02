@@ -32,6 +32,7 @@ const BITMAP_TEXT_FALLBACKS = new Map<string, string>([
 ]);
 
 const COMBINING_MARK_RE = /\p{Mark}/gu;
+const SINGLE_COMBINING_MARK_RE = /^\p{Mark}$/u;
 
 /** An RGB color tuple with one 0-255 value per channel. */
 export type Rgb = [number, number, number];
@@ -80,8 +81,12 @@ export type PixelTextOptions = {
 export function createPixelCanvas(
   options: CreatePixelCanvasOptions,
 ): DecodedImage {
-  const width = Math.max(1, Math.floor(options.width));
-  const height = Math.max(1, Math.floor(options.height));
+  const width = Number.isFinite(options.width)
+    ? Math.max(1, Math.floor(options.width))
+    : 1;
+  const height = Number.isFinite(options.height)
+    ? Math.max(1, Math.floor(options.height))
+    : 1;
   const data = new Uint8Array(width * height * 4);
   if (options.background) {
     const [r, g, b] = options.background;
@@ -100,6 +105,16 @@ export function drawPixelRect(
   image: DecodedImage,
   options: PixelRectOptions,
 ): void {
+  if (
+    !Number.isFinite(options.x) ||
+    !Number.isFinite(options.y) ||
+    !Number.isFinite(options.width) ||
+    !Number.isFinite(options.height) ||
+    options.width <= 0 ||
+    options.height <= 0
+  ) {
+    return;
+  }
   const x0 = Math.max(0, Math.floor(options.x));
   const y0 = Math.max(0, Math.floor(options.y));
   const x1 = Math.min(image.width, Math.ceil(options.x + options.width));
@@ -124,6 +139,9 @@ export function blitPixelImage(
   x: number,
   y: number,
 ): void {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) {
+    return;
+  }
   const destX = Math.floor(x);
   const destY = Math.floor(y);
   const firstSourceX = Math.max(0, -destX);
@@ -177,12 +195,29 @@ export function drawPixelText(
   text: string,
   options: PixelTextOptions,
 ): void {
-  const cellWidth = Math.max(1, Math.floor(options.cellWidth));
-  const cellHeight = Math.max(1, Math.floor(options.cellHeight));
+  const maxColumns =
+    options.maxColumns === Number.POSITIVE_INFINITY
+      ? Number.POSITIVE_INFINITY
+      : Number.isFinite(options.maxColumns)
+        ? Math.floor(options.maxColumns)
+        : 0;
+  if (
+    !Number.isFinite(options.x) ||
+    !Number.isFinite(options.y) ||
+    maxColumns <= 0
+  ) {
+    return;
+  }
+  const cellWidth = Number.isFinite(options.cellWidth)
+    ? Math.max(1, Math.floor(options.cellWidth))
+    : 1;
+  const cellHeight = Number.isFinite(options.cellHeight)
+    ? Math.max(1, Math.floor(options.cellHeight))
+    : 1;
 
   let column = 0;
   const characters = normalizeBitmapText(text)[Symbol.iterator]();
-  while (column < options.maxColumns) {
+  while (column < maxColumns) {
     const character = characters.next();
     if (character.done) {
       break;
@@ -204,6 +239,9 @@ function* normalizeBitmapText(text: string): Iterable<string> {
   for (const character of text) {
     if (hasSpleenGlyph(character)) {
       yield character;
+      continue;
+    }
+    if (SINGLE_COMBINING_MARK_RE.test(character)) {
       continue;
     }
     const fallback = BITMAP_TEXT_FALLBACKS.get(character);
