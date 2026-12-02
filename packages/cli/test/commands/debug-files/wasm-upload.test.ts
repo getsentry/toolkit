@@ -30,6 +30,7 @@ import { COLORS } from "../../../src/lib/formatters/colors.js";
 import { formatPrepareResult } from "../../../src/lib/formatters/wasm-prepare.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
+import { IGNORE_FILE_FLAG, WAIT_FLAG } from "../../../src/lib/upload-flags.js";
 import type { PrepareResult } from "../../../src/lib/wasm/prepare.js";
 import {
   byteVector,
@@ -472,6 +473,13 @@ describe("review follow-ups", () => {
     };
     await func.call(context, { "no-upload": true, ...flags }, ...paths);
   }
+
+  test("uses the shared --wait and --ignore-file flags", () => {
+    const flags = wasmUploadCommand.parameters.flags ?? {};
+    expect(flags["wait"]).toBe(WAIT_FLAG);
+    expect(flags["ignore-file"]).toBe(IGNORE_FILE_FLAG);
+    expect(flags).not.toHaveProperty("wait-for");
+  });
 
   test("-n is --dry-run and -o is --out-dir", () => {
     expect(wasmUploadCommand.parameters.aliases).toMatchObject({
