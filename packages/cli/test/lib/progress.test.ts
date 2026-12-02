@@ -165,6 +165,38 @@ describe("makeByteProgress", () => {
     expect(last).not.toContain("%");
   });
 
+  test.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+    "falls back to indeterminate counter for non-finite totalBytes (%s)",
+    (badTotal) => {
+      const msgs: string[] = [];
+      const p = makeByteProgress("Downloading", badTotal, (m) => msgs.push(m), {
+        nowMs: () => 200,
+      });
+      p.onProgress(2048);
+      const last = msgs.at(-1) ?? "";
+      expect(last).toContain("Downloading");
+      expect(last).toContain("2.0 KB");
+      expect(last).not.toContain("NaN");
+      expect(last).not.toContain("%");
+    },
+  );
+
+  test("ignores negative and non-finite byte deltas in onProgress", () => {
+    const msgs: string[] = [];
+    const p = makeByteProgress("Applying", 1000, (m) => msgs.push(m), {
+      nowMs: () => 200,
+    });
+    p.onProgress(500);
+    p.onProgress(Number.NaN);
+    p.onProgress(Number.POSITIVE_INFINITY);
+    p.onProgress(-250);
+    p.done();
+
+    const last = msgs.at(-1) ?? "";
+    expect(last).toContain("500 B / 1000 B");
+    expect(last).toContain("50%");
+  });
+
   test("apply bar call site passes 'pct' format (regression: multi-hop GB scare)", () => {
     // Regression: delta-upgrade.ts apply bar previously called
     // makeByteProgress(label, total, setMessage) without passing format, so
