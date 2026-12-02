@@ -584,6 +584,7 @@ export async function renderApprovalDialog(
         --accent-hover: #ddd6fe;
         --warning: #fcd34d;
         --radius: 0.75rem;
+        --page-width: 36rem;
       }
 
       * { box-sizing: border-box; }
@@ -610,7 +611,7 @@ export async function renderApprovalDialog(
         display: flex;
         align-items: center;
         gap: 0.5rem;
-        max-width: 36rem;
+        max-width: var(--page-width);
         margin: 0 auto;
         padding: 1.5rem 1rem 0;
         font-size: 1.25rem;
@@ -620,7 +621,7 @@ export async function renderApprovalDialog(
       .site-header svg { width: 2rem; height: 2rem; }
 
       main {
-        max-width: 36rem;
+        max-width: var(--page-width);
         margin: 1.5rem auto 3rem;
         padding: 2rem;
         background: var(--surface);
@@ -687,9 +688,9 @@ export async function renderApprovalDialog(
 
       fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 
-      .skills {
-        display: flex;
-        flex-direction: column;
+      .skill-grid {
+        display: grid;
+        grid-template-columns: 1fr;
         gap: 0.5rem;
       }
 
@@ -739,7 +740,7 @@ export async function renderApprovalDialog(
       }
 
       .button {
-        flex: 1;
+        min-width: 9rem;
         min-height: 2.75rem;
         padding: 0.625rem 1.5rem;
         border: 1px solid transparent;
@@ -760,6 +761,12 @@ export async function renderApprovalDialog(
       }
 
       .button-secondary:hover { background: rgba(51, 65, 85, 0.5); }
+
+      /* Wider screens: a two-column permission grid keeps the page short. */
+      @media (min-width: 768px) {
+        :root { --page-width: 56rem; }
+        .skill-grid { grid-template-columns: 1fr 1fr; }
+      }
 
       @media (max-width: 640px) {
         main {
@@ -786,8 +793,10 @@ export async function renderApprovalDialog(
       <form method="post" action="${new URL(request.url).pathname}" aria-label="Authorization form">
         <input type="hidden" name="state" value="${encodedState}">
 
-        <fieldset class="skills">
-          <legend class="label">Permissions</legend>${skillsHtml}
+        <fieldset>
+          <legend class="label">Permissions</legend>
+          <div class="skill-grid">${skillsHtml}
+          </div>
         </fieldset>
         ${redirectWarningsHtml}${policyHtml}
 
