@@ -20,6 +20,12 @@ describe("buildServerInstructions", () => {
     expect(instructions).not.toContain("search_sentry_tools");
   });
 
+  it("says what a Sentry SDK setup includes", () => {
+    expect(buildServerInstructions(new Set(["search_docs"]))).toContain(
+      "a standard setup is errors, tracing and logs together",
+    );
+  });
+
   it("lists event search tools without search_issues", () => {
     expect(
       buildServerInstructions(new Set(["search_logs", "search_traces"])),

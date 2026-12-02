@@ -409,14 +409,6 @@ type InstallPackageOptions = {
   forceInstall?: boolean | undefined;
   /** Install as a dev dependency (@default: false) */
   devDependency?: boolean | undefined;
-  /**
-   * Install with `npx expo install`, for an Expo project. Expo picks the
-   * version that matches the project's Expo SDK, where the package manager
-   * would install the latest one, and runs the project's package manager
-   * itself. The package manager's own flags go after `--`, which Expo passes
-   * on. (@default: false)
-   */
-  viaExpo?: boolean | undefined;
 };
 
 /**
@@ -433,7 +425,6 @@ export async function installPackage({
   packageManager,
   forceInstall = false,
   devDependency = false,
-  viaExpo = false,
 }: InstallPackageOptions): Promise<{ packageManager?: PackageManager }> {
   return await traceStep("install-package", async () => {
     if (alreadyInstalled && askBeforeUpdating) {
@@ -441,9 +432,7 @@ export async function installPackage({
         clack.confirm({
           message: `The ${chalk.bold.cyan(
             packageNameDisplayLabel ?? packageName,
-          )} package is already installed. Do you want to update it to ${
-            viaExpo ? "the version your Expo SDK expects" : "the latest version"
-          }?`,
+          )} package is already installed. Do you want to update it to the latest version?`,
         }),
       );
 
@@ -466,42 +455,27 @@ export async function installPackage({
       );
     }
 
-    const installerLabel = viaExpo ? "npx expo install" : pkgManager.label;
-
     sdkInstallSpinner.start(
       `${alreadyInstalled ? "Updating" : "Installing"} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
-      )} with ${chalk.bold(installerLabel)}.`,
+      )} with ${chalk.bold(pkgManager.label)}.`,
     );
 
     try {
       await new Promise<void>((resolve, reject) => {
-        const packageManagerFlags = [
+        const installArgs = [
+          pkgManager.installCommand,
           ...(devDependency ? ["-D"] : []),
+          pkgManager.registry
+            ? `${pkgManager.registry}:${packageName}`
+            : packageName,
           ...(pkgManager.flags ? pkgManager.flags.split(" ") : []),
           ...(forceInstall ? [pkgManager.forceInstallFlag] : []),
         ];
-        const command = viaExpo ? "npx" : pkgManager.name;
-        const installArgs = viaExpo
-          ? [
-              "expo",
-              "install",
-              packageName,
-              ...(packageManagerFlags.length
-                ? ["--", ...packageManagerFlags]
-                : []),
-            ]
-          : [
-              pkgManager.installCommand,
-              ...(devDependency ? ["-D"] : []),
-              pkgManager.registry
-                ? `${pkgManager.registry}:${packageName}`
-                : packageName,
-              ...(pkgManager.flags ? pkgManager.flags.split(" ") : []),
-              ...(forceInstall ? [pkgManager.forceInstallFlag] : []),
-            ];
 
-        const stringifiedInstallCmd = `${command} ${installArgs.join(" ")}`;
+        const stringifiedInstallCmd = `${pkgManager.name} ${installArgs.join(
+          " ",
+        )}`;
 
         function handleErrorAndReject(
           code: number | null,
@@ -543,7 +517,7 @@ export async function installPackage({
         // No shell: package specs such as `pkg@>=1 <2` must reach the package
         // manager as-is. On Windows this runs the `.cmd` shim through `cmd.exe`
         // with each argument quoted.
-        const installProcess = spawnUserCommand(command, installArgs, {
+        const installProcess = spawnUserCommand(pkgManager.name, installArgs, {
           env: process.env,
           resolveCwd: process.cwd(),
           // Ignoring Yarn `stdout` to prevent certain node + yarn v4 (observed on ubuntu + snap)
@@ -593,7 +567,7 @@ export async function installPackage({
     sdkInstallSpinner.stop(
       `${alreadyInstalled ? "Updated" : "Installed"} ${chalk.bold.cyan(
         packageNameDisplayLabel ?? packageName,
-      )} with ${chalk.bold(installerLabel)}.`,
+      )} with ${chalk.bold(pkgManager.label)}.`,
     );
 
     return { packageManager: pkgManager };
@@ -874,9 +848,7 @@ const PRETTIER_WRITE_ARGS = [
  * parent `node_modules` counts), or null when the project can't resolve it:
  * it isn't installed, or its `exports` hide `package.json`.
  */
-export function resolvePackageJsonFromProject(
-  packageName: string,
-): string | null {
+function resolvePackageJsonFromProject(packageName: string): string | null {
   const requireFromProject = createRequire(join(process.cwd(), "package.json"));
   try {
     return requireFromProject.resolve(`${packageName}/package.json`);
@@ -1628,6 +1600,7 @@ export async function featureSelectionPrompt<F extends ReadonlyArray<Feature>>(
     const selectedFeatures: Record<string, boolean> = {};
 
     for (const feature of features) {
+      // oxlint-disable-next-line no-await-in-loop -- asks the feature questions one at a time
       selectedFeatures[feature.id] = await askFlagQuestion(
         feature.flag,
         feature,

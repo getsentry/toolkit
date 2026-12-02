@@ -50,6 +50,7 @@
     ],
     "typescript/no-unnecessary-type-constraint": "error",
     "prefer-const": "error",
+    "no-await-in-loop": "error",
     "no-else-return": ["error", { "allowElseIf": false }],
     "no-new-wrappers": "error",
     "no-new": "error",
@@ -507,6 +508,18 @@
       "rules": {
         "no-restricted-imports": "off",
         "no-restricted-globals": "off"
+      }
+    },
+    {
+      "files": [
+        "**/*.test.ts",
+        "**/*.test.tsx",
+        "**/*.test.mjs",
+        "**/test-utils/**",
+        "packages/cli/test/**"
+      ],
+      "rules": {
+        "no-await-in-loop": "off"
       }
     }
   ]

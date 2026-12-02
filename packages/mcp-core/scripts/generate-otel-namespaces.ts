@@ -343,6 +343,7 @@ async function generateNamespaceFiles() {
       }
     }
 
+    // oxlint-disable-next-line no-await-in-loop -- fetches one namespace at a time to stay under GitHub's raw-content rate limits
     const yamlContent = await fetchYamlContent(namespace);
     if (!yamlContent) {
       console.log(`⏭️  Skipping ${namespace} (no registry.yaml found)`);

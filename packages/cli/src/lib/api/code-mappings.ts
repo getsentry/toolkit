@@ -119,6 +119,7 @@ export async function uploadCodeMappings(
       );
     }
 
+    // oxlint-disable-next-line no-await-in-loop -- batches upsert into one project and repository, one request at a time
     const result = await bulkUpsertOrganizationCodeMappings({
       ...config,
       path: { organization_id_or_slug: org },

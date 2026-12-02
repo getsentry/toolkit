@@ -472,6 +472,7 @@ async function inspectWasmFile(path: string): Promise<WasmInspection> {
     let offset = WASM_HEADER_LENGTH;
     while (offset < size) {
       const frame = readSectionFrame(
+        // oxlint-disable-next-line no-await-in-loop -- each section frame starts where the previous one ends
         await readAt(file, offset, SECTION_PROBE_LENGTH),
       );
       const payloadOffset = offset + frame.headerLength;
@@ -481,6 +482,7 @@ async function inspectWasmFile(path: string): Promise<WasmInspection> {
       }
       const section: WasmSection = { id: frame.id, payload: new Uint8Array(0) };
       if (frame.name !== undefined && SURVEYED_PAYLOADS.has(frame.name)) {
+        // oxlint-disable-next-line no-await-in-loop -- each section frame starts where the previous one ends
         section.payload = await readAt(
           file,
           payloadOffset,
@@ -544,6 +546,7 @@ async function countCompanionReferences(
 ): Promise<Map<string, number>> {
   const counts = new Map<string, number>();
   for (const path of paths) {
+    // oxlint-disable-next-line no-await-in-loop -- reads one small header per module, as ported; keeps file handles to one at a time
     const url = await readExternalDebugInfoFromFile(path);
     const companion = url && resolveLocalReference(path, url);
     if (companion && resolve(companion) !== resolve(path)) {
@@ -621,7 +624,9 @@ export async function findCustomCompanions(
       ambiguous.add(absolute);
       continue;
     }
+    // oxlint-disable-next-line no-await-in-loop -- reads two small headers per candidate, as ported; keeps file handles to one at a time
     const id = await readBuildIdHex(absolute);
+    // oxlint-disable-next-line no-await-in-loop -- reads two small headers per candidate, as ported; keeps file handles to one at a time
     if (id !== null && id === (await readBuildIdHex(sibling))) {
       companions.add(absolute);
     }

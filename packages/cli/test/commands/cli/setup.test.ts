@@ -16,6 +16,7 @@ import {
   mkdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { readFile } from "node:fs/promises";
@@ -968,6 +969,91 @@ describe("sentry cli setup", () => {
 
       expect(getOutput()).toBe("");
     });
+
+    test("--install preserves the installed binary when execPath is already the install target", async () => {
+      const installDir = join(testDir, "install-dir");
+      mkdirSync(installDir, { recursive: true });
+      const installedPath = join(installDir, "sentry");
+      writeFileSync(installedPath, "#!/bin/sh\necho installed-binary");
+      chmodSync(installedPath, 0o755);
+
+      const { context, restore } = createMockContext({
+        homeDir: testDir,
+        execPath: installedPath,
+        env: {
+          PATH: "/usr/bin:/bin",
+          SHELL: "/bin/bash",
+          SENTRY_INSTALL_DIR: installDir,
+        },
+      });
+      restoreStderr = restore;
+
+      await run(
+        app,
+        [
+          "cli",
+          "setup",
+          "--install",
+          "--method",
+          "curl",
+          "--no-modify-path",
+          "--no-completions",
+          "--no-agent-skills",
+        ],
+        context,
+      );
+
+      expect(existsSync(installedPath)).toBe(true);
+      expect(readFileSync(installedPath, "utf-8")).toBe(
+        "#!/bin/sh\necho installed-binary",
+      );
+    });
+
+    test.skipIf(process.platform === "win32")(
+      "--install preserves the installed binary when execPath reaches it through a symlink",
+      async () => {
+        const installDir = join(testDir, "real-install-dir");
+        mkdirSync(installDir, { recursive: true });
+        const installedPath = join(installDir, "sentry");
+        writeFileSync(installedPath, "#!/bin/sh\necho symlinked-binary");
+        chmodSync(installedPath, 0o755);
+
+        const symlinkDir = join(testDir, "linked-install-dir");
+        symlinkSync(installDir, symlinkDir);
+        const symlinkedExecPath = join(symlinkDir, "sentry");
+
+        const { context, restore } = createMockContext({
+          homeDir: testDir,
+          execPath: symlinkedExecPath,
+          env: {
+            PATH: "/usr/bin:/bin",
+            SHELL: "/bin/bash",
+            SENTRY_INSTALL_DIR: installDir,
+          },
+        });
+        restoreStderr = restore;
+
+        await run(
+          app,
+          [
+            "cli",
+            "setup",
+            "--install",
+            "--method",
+            "curl",
+            "--no-modify-path",
+            "--no-completions",
+            "--no-agent-skills",
+          ],
+          context,
+        );
+
+        expect(existsSync(installedPath)).toBe(true);
+        expect(readFileSync(installedPath, "utf-8")).toBe(
+          "#!/bin/sh\necho symlinked-binary",
+        );
+      },
+    );
   });
 
   describe("login after a fresh curl install", () => {

@@ -179,6 +179,32 @@ describe("dataset-fields agent tool", () => {
       });
     });
 
+    it("returns cloneable fields for tag keys named after Object.prototype members", async () => {
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/tags/",
+          () =>
+            HttpResponse.json([
+              { key: "constructor", name: "constructor", totalValues: 1 },
+              { key: "toString", name: "toString", totalValues: 1 },
+            ]),
+        ),
+      );
+
+      const result = await discoverDatasetFields(
+        apiService,
+        "sentry-mcp-evals",
+        "search_issues",
+      );
+
+      expect(result.fields.map((field) => field.examples)).toEqual([
+        undefined,
+        undefined,
+      ]);
+      // The AI SDK structuredClones tool results between agent steps.
+      expect(() => structuredClone(result)).not.toThrow();
+    });
+
     it("only returns replay fields and patterns reported by the tags api", async () => {
       mswServer.use(
         http.get(

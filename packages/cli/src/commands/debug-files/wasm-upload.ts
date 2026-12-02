@@ -572,6 +572,7 @@ export const wasmUploadCommand = buildCommand({
     const results: PrepareResult[] = [];
     for (const path of modules) {
       results.push(
+        // oxlint-disable-next-line no-await-in-loop -- modules are prepared one at a time: preparing rewrites files in place and claims shared companions in order
         await prepareWasmFile(path, {
           dryRun,
           outDir: flags["out-dir"],
