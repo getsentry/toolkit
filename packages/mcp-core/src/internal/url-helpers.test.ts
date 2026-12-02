@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { UserInputError } from "../errors";
+import { getReleaseUrl } from "../utils/url-utils";
 import { parseSentryUrl, isProfileUrl } from "./url-helpers";
 
 describe("parseSentryUrl", () => {
@@ -453,6 +455,30 @@ describe("parseSentryUrl", () => {
         "https://my-org.sentry.io/releases/new-events/",
       );
       expect(result.type).toBe("unknown");
+    });
+
+    it("decodes percent-encoded release versions round-tripped from getReleaseUrl", () => {
+      const version = "@sentry/cli@2.0.0+42";
+      const url = getReleaseUrl("sentry.io", "my-org", version);
+      expect(url).toBe(
+        "https://my-org.sentry.io/releases/%40sentry%2Fcli%402.0.0%2B42/",
+      );
+      expect(parseSentryUrl(url)).toEqual({
+        type: "release",
+        organizationSlug: "my-org",
+        releaseVersion: version,
+      });
+    });
+
+    it("throws UserInputError for malformed percent-encoding in release or conversation URLs", () => {
+      expect(() =>
+        parseSentryUrl("https://my-org.sentry.io/releases/bad%ZZ/"),
+      ).toThrow(UserInputError);
+      expect(() =>
+        parseSentryUrl(
+          "https://my-org.sentry.io/explore/conversations/bad%ZZ/",
+        ),
+      ).toThrow(UserInputError);
     });
   });
 
