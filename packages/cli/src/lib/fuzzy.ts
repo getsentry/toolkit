@@ -298,9 +298,14 @@ export function fuzzyMatch(
   candidates: readonly string[],
   opts?: FuzzyMatchOptions,
 ): string[] {
+  const maxResults = opts?.maxResults;
+  if (maxResults !== undefined && !(maxResults > 0)) {
+    return [];
+  }
+
   if (partial === "") {
     const sorted = [...candidates].sort();
-    return opts?.maxResults ? sorted.slice(0, opts.maxResults) : sorted;
+    return maxResults !== undefined ? sorted.slice(0, maxResults) : sorted;
   }
 
   const search = opts?.mode === "search";
@@ -317,7 +322,7 @@ export function fuzzyMatch(
   );
 
   const results = scored.map((s) => s.candidate);
-  return opts?.maxResults ? results.slice(0, opts.maxResults) : results;
+  return maxResults !== undefined ? results.slice(0, maxResults) : results;
 }
 
 /**
