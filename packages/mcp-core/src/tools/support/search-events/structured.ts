@@ -479,12 +479,16 @@ export function buildStructuredTimeSeriesResult(params: {
     directToolNames: session.directToolNames,
   });
 
+  // render_sentry_chart rejects issue filters; render_issue_chart charts an issue
+  const suggestedActions =
+    chartAction && !filtersToIssues(params.query) ? [chartAction] : [];
+
   // Only the newest buckets are returned, so say when older ones were cut.
   const notes =
     bucketCount > shown.length
       ? [
           ...params.notes,
-          `**Note:** Only the most recent ${shown.length} of ${bucketCount} buckets are returned; older buckets in the time range are left out. Use a coarser interval to cover more of the range.`,
+          `**Note:** Only the most recent ${shown.length} of ${bucketCount} buckets are returned; the total and peak cover the whole range. To get the older buckets, ${suggestedActions.length > 0 ? "call `render_sentry_chart`, which returns every bucket, or " : ""}ask for a coarser interval in the query, such as "per day".`,
         ]
       : params.notes;
 
@@ -522,8 +526,6 @@ export function buildStructuredTimeSeriesResult(params: {
         outsideRetention: point.outsideRetention,
       })),
     },
-    // render_sentry_chart rejects issue filters; render_issue_chart charts an issue
-    suggestedActions:
-      chartAction && !filtersToIssues(params.query) ? [chartAction] : [],
+    suggestedActions,
   });
 }
