@@ -24,9 +24,21 @@ export const pluginKts = (version = "3.12.0") => `
     id("io.sentry.android.gradle") version "${version}"
 `;
 
+/**
+ * The manifest key that turns on collecting user info. sentry-android 8.58.0
+ * and later read `io.sentry.data-collection.user-info`, which also turns on
+ * the other data collection defaults. Older SDKs ignore it and read only
+ * `io.sentry.send-default-pii`, which 8.59.0 deprecated.
+ */
+export type UserInfoKey =
+  | "io.sentry.data-collection.user-info"
+  | "io.sentry.send-default-pii";
+
 /** What the manifest's Sentry options set up, as the wizard's questions answered. */
 export type ManifestOptions = {
   dsn: string;
+  /** The key that turns on user info, which the app's SDK version decides. */
+  userInfoKey: UserInfoKey;
   enableLogs: boolean;
   enableTracing: boolean;
   /**
@@ -56,14 +68,15 @@ const logsLines = `    <!-- enable Sentry Logs -->
 
 export const manifest = ({
   dsn,
+  userInfoKey,
   enableLogs,
   enableTracing,
   enableProfiling,
 }: ManifestOptions) => `
     <!-- Required: set your sentry.io project identifier (DSN) -->
     <meta-data android:name="io.sentry.dsn" android:value="${dsn}" />
-    <!-- Add data like request headers, user ip address and device name, see https://docs.sentry.io/platforms/android/data-management/data-collected/ for more info -->
-    <meta-data android:name="io.sentry.send-default-pii" android:value="true" />
+    <!-- Collect user info, such as the user's IP address, as well as cookies (except a deny list), HTTP bodies and database query data. See https://docs.sentry.io/platforms/android/configuration/options/#dataCollection to change what's collected -->
+    <meta-data android:name="${userInfoKey}" android:value="true" />
 
 ${enableTracing ? userInteractionTracingLines : ""}    <!-- enable screenshot for crashes (could contain sensitive/PII data) -->
     <meta-data android:name="io.sentry.attach-screenshot" android:value="true" />

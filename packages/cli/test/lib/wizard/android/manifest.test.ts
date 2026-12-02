@@ -20,6 +20,7 @@ const DSN = "https://key@dsn";
 /** Every feature on, as pressing Enter at each question gives. */
 const ALL_FEATURES: ManifestOptions = {
   dsn: DSN,
+  userInfoKey: "io.sentry.data-collection.user-info",
   enableLogs: true,
   enableTracing: true,
   enableProfiling: true,
@@ -29,8 +30,8 @@ describe("manifest", () => {
   const head = [
     "    <!-- Required: set your sentry.io project identifier (DSN) -->",
     `    <meta-data android:name="io.sentry.dsn" android:value="${DSN}" />`,
-    "    <!-- Add data like request headers, user ip address and device name, see https://docs.sentry.io/platforms/android/data-management/data-collected/ for more info -->",
-    '    <meta-data android:name="io.sentry.send-default-pii" android:value="true" />',
+    "    <!-- Collect user info, such as the user's IP address, as well as cookies (except a deny list), HTTP bodies and database query data. See https://docs.sentry.io/platforms/android/configuration/options/#dataCollection to change what's collected -->",
+    '    <meta-data android:name="io.sentry.data-collection.user-info" android:value="true" />',
     "",
   ];
   const userInteractionTracing = [
@@ -105,6 +106,22 @@ describe("manifest", () => {
         expect(written).not.toContain("io.sentry.traces.");
         expect(written).not.toContain("\n\n\n");
       },
+    );
+  });
+
+  it.each([
+    "io.sentry.data-collection.user-info",
+    "io.sentry.send-default-pii",
+  ] as const)("turns on user info with %s only", (userInfoKey) => {
+    const written = manifest({ ...ALL_FEATURES, userInfoKey });
+
+    expect(
+      written.match(
+        /io\.sentry\.(?:data-collection\.user-info|send-default-pii)/g,
+      ),
+    ).toEqual([userInfoKey]);
+    expect(written).toContain(
+      `<meta-data android:name="${userInfoKey}" android:value="true" />`,
     );
   });
 });
@@ -244,6 +261,7 @@ describe("AndroidManifest.xml", () => {
 
       const options: ManifestOptions = {
         dsn: DSN,
+        userInfoKey: "io.sentry.send-default-pii",
         enableLogs: false,
         enableTracing: true,
         enableProfiling: false,

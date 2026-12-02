@@ -8,6 +8,7 @@ import chalk from "chalk";
 import { reportCliError } from "../../error-reporting.js";
 import { debug } from "../utils/debug.js";
 import { clack } from "../utils/clack/prompts.js";
+import { Sentry } from "../telemetry.js";
 import { manifest, type ManifestOptions } from "./templates.js";
 import { childElements, parseXml, type XmlElement } from "../utils/xml.js";
 
@@ -62,6 +63,7 @@ export function addManifestSnippet(
     manifest(manifestOptions) +
     manifestContent.slice(insertionIndex);
   writeFileSync(manifestFile, newContent, "utf8");
+  Sentry.setTag("manifest-user-info-key", manifestOptions.userInfoKey);
 
   clack.log.success(
     chalk.greenBright(

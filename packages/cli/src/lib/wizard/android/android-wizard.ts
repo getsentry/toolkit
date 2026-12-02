@@ -25,7 +25,12 @@ import { findFilesWithExtension } from "../utils/files.js";
 import { fixLineEndings } from "../utils/line-endings.js";
 import type { WizardOptions } from "../utils/types.js";
 import { findActivitySourceFile, patchMainActivity } from "./code-tools.js";
-import { addGradlePlugin, getNamespace, selectAppFile } from "./gradle.js";
+import {
+  addGradlePlugin,
+  getNamespace,
+  sdkReadsDataCollection,
+  selectAppFile,
+} from "./gradle.js";
 import { addManifestSnippet, getMainActivity } from "./manifest.js";
 
 const GRADLE_PLUGIN_DOCS = "https://docs.sentry.io/platforms/android/#install";
@@ -147,9 +152,17 @@ async function runAndroidWizardWithTelemetry(
   const appDir = path.dirname(appFile);
   const manifestFile = path.join(appDir, "src", "main", "AndroidManifest.xml");
 
+  const userInfoKey = (await sdkReadsDataCollection(
+    appFile,
+    projectDir,
+    gradlePlugin.addedVersion,
+  ))
+    ? "io.sentry.data-collection.user-info"
+    : "io.sentry.send-default-pii";
   const manifestUpdated = traceStep("Update Android Manifest", () =>
     addManifestSnippet(manifestFile, {
       dsn: selectedProject.keys[0].dsn.public,
+      userInfoKey,
       enableLogs,
       enableTracing,
       enableProfiling,

@@ -14,6 +14,7 @@ import { reportCliError } from "../../../../src/lib/error-reporting.js";
 import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
 import { WizardExitError } from "../../../../src/lib/errors.js";
 import { execute } from "../../../../src/lib/wizard/utils/bash.js";
+import { fetchSdkVersion } from "../../../../src/lib/wizard/utils/release-registry.js";
 import {
   addSentryCliConfig,
   getOrAskForProjectData,
@@ -239,6 +240,46 @@ describe("runAndroidWizard", () => {
     await expectNonZeroExit(
       "Could not find the Activity with intent action MAIN",
     );
+  });
+
+  describe("user info manifest key", () => {
+    function readManifest(): string {
+      return readFileSync(
+        path.join(projectDir, "app", "src", "main", "AndroidManifest.xml"),
+        "utf8",
+      );
+    }
+
+    it("writes data-collection.user-info when the wizard adds the plugin and the app declares no SDK", async () => {
+      vi.mocked(fetchSdkVersion).mockResolvedValueOnce("6.28.0");
+      writeAppWithActivity();
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.data-collection.user-info" android:value="true" />',
+      );
+      expect(readManifest()).not.toContain("send-default-pii");
+    });
+
+    it("writes send-default-pii when the project already has the plugin", async () => {
+      writeAppWithActivity();
+      const appFile = path.join(projectDir, "app", "build.gradle");
+      writeFileSync(
+        appFile,
+        readFileSync(appFile, "utf8").replace(
+          "id 'com.android.application'",
+          "id 'com.android.application'\n    id 'io.sentry.android.gradle' version '6.28.0'",
+        ),
+      );
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.send-default-pii" android:value="true" />',
+      );
+      expect(readManifest()).not.toContain("data-collection.user-info");
+    });
   });
 
   describe("sentry.properties", () => {

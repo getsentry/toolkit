@@ -1,10 +1,12 @@
 /**
- * Reads the `[plugins]` table of a Gradle version catalog
- * (`gradle/libs.versions.toml`), so the Android wizard can recognize a module
- * that applies a plugin by alias, as `alias(libs.plugins.android.application)`.
+ * Reads a Gradle version catalog (`gradle/libs.versions.toml`): its
+ * `[plugins]` table, so the Android wizard can recognize a module that applies
+ * a plugin by alias, as `alias(libs.plugins.android.application)`, and its
+ * `[libraries]` table with the `[versions]` they refer to, so it can tell
+ * which Sentry SDK version an app declares.
  *
- * A line-based read of that one table, not a TOML parser. It understands the
- * plugin notations Gradle documents:
+ * A line-based read of those tables, not a TOML parser. It understands the
+ * plugin and library notations Gradle documents:
  *
  * ```toml
  * [plugins]
@@ -14,6 +16,11 @@
  *
  * [plugins.compose]
  * id = "org.jetbrains.kotlin.plugin.compose"
+ *
+ * [libraries]
+ * sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
+ * sentry-bom = "io.sentry:sentry-bom:8.60.0"
+ * timber = { group = "com.jakewharton.timber", name = "timber", version = "5.0.1" }
  * ```
  */
 
@@ -32,6 +39,17 @@ const STRING_VALUE_RE = /^(?:"([^"]*)"|'([^']*)')$/;
 
 /** Captures the `id` of an inline table, as in `{ id = "x", version.ref = "y" }`. */
 const INLINE_ID_RE = /[{,]\s*(?:id|"id"|'id')\s*=\s*(?:"([^"]*)"|'([^']*)')/;
+
+/**
+ * Captures each `key = "string"` field of an inline table, with dotted keys,
+ * as `version.ref` in `{ module = "a:b", version.ref = "c" }`.
+ */
+const INLINE_STRING_FIELD_RE =
+  /[{,]\s*((?:(?:"[^"]*"|'[^']*'|[\w-]+)\s*\.\s*)*(?:"[^"]*"|'[^']*'|[\w-]+))\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
+
+/** Matches a `version` field whose value is a rich version table, as `version = { strictly = "1.0" }`. */
+const INLINE_RICH_VERSION_RE =
+  /[{,]\s*(?:version|"version"|'version')\s*=\s*\{/;
 
 /** Separators Gradle turns into `.` when it generates catalog accessors. */
 const ALIAS_SEPARATOR_RE = /[-_.]/g;
@@ -97,12 +115,16 @@ function pluginIdOf(value: string): string | undefined {
   return stringValue(value)?.split(":")[0];
 }
 
-/**
- * The plugin id of each alias in the `[plugins]` table of a version catalog,
- * keyed by the normalized alias ({@link normalizeCatalogAlias}).
- */
-export function readCatalogPluginIds(toml: string): Map<string, string> {
-  const ids = new Map<string, string>();
+/** One `key = value` line of a catalog, with the full key path from its table. */
+type CatalogEntry = {
+  /** The table and key parts, as `plugins`, `android-application`, `id`. */
+  path: string[];
+  /** The value as written, trimmed. */
+  value: string;
+};
+
+/** The `key = value` lines of a catalog, skipping comments and arrays of tables. */
+function* catalogEntries(toml: string): Generator<CatalogEntry> {
   let table: string[] = [];
   for (const raw of toml.split("\n")) {
     const line = stripComment(raw).trim();
@@ -115,7 +137,7 @@ export function readCatalogPluginIds(toml: string): Map<string, string> {
       continue;
     }
     if (line.startsWith("[")) {
-      // An array of tables: nothing in it is a plugin.
+      // An array of tables: catalogs keep nothing the wizard reads in one.
       table = [];
       continue;
     }
@@ -123,14 +145,26 @@ export function readCatalogPluginIds(toml: string): Map<string, string> {
     if (!keyValue?.[1] || keyValue[2] === undefined) {
       continue;
     }
-    const [section, alias, field, ...rest] = [
-      ...table,
-      ...parseKey(keyValue[1]),
-    ];
+    yield {
+      path: [...table, ...parseKey(keyValue[1])],
+      value: keyValue[2].trim(),
+    };
+  }
+}
+
+/**
+ * The plugin id of each alias in the `[plugins]` table of a version catalog,
+ * keyed by the normalized alias ({@link normalizeCatalogAlias}).
+ */
+export function readCatalogPluginIds(toml: string): Map<string, string> {
+  const ids = new Map<string, string>();
+  for (const {
+    path: [section, alias, field, ...rest],
+    value,
+  } of catalogEntries(toml)) {
     if (section !== "plugins" || !alias || rest.length > 0) {
       continue;
     }
-    const value = keyValue[2].trim();
     let pluginId: string | undefined;
     if (field === undefined) {
       pluginId = pluginIdOf(value);
@@ -142,4 +176,127 @@ export function readCatalogPluginIds(toml: string): Map<string, string> {
     }
   }
   return ids;
+}
+
+/** A `[libraries]` entry of a version catalog. */
+export type CatalogLibrary = {
+  /** The `group:name` coordinates. */
+  module: string;
+  /**
+   * The version, as written or resolved from `version.ref`. `undefined` when
+   * the entry has none, as when a BOM sets it. `null` when it isn't a plain
+   * string: a rich version (`strictly`, `require`, `prefer`), or a
+   * `version.ref` to a missing or rich `[versions]` entry.
+   */
+  version: string | null | undefined;
+};
+
+/** The fields of a `[libraries]` entry, as read so far. */
+type LibraryFields = {
+  module?: string;
+  group?: string;
+  name?: string;
+  version?: string;
+  versionRef?: string;
+  richVersion?: boolean;
+};
+
+/**
+ * Records one field of a library: `field` is its key path below the alias,
+ * as `version`, `ref`, and `text` its string value, or `undefined` when the
+ * value isn't a string.
+ */
+function setLibraryField(
+  library: LibraryFields,
+  field: string[],
+  text: string | undefined,
+): void {
+  const [name, subfield, ...rest] = field;
+  if (rest.length > 0) {
+    return;
+  }
+  if (name === "version") {
+    if (subfield === "ref" && text !== undefined) {
+      library.versionRef = text;
+    } else if (subfield === undefined && text !== undefined) {
+      library.version = text;
+    } else {
+      library.richVersion = true;
+    }
+  } else if (subfield === undefined && text !== undefined) {
+    if (name === "module" || name === "group" || name === "name") {
+      library[name] = text;
+    }
+  }
+}
+
+/** Records the value of a library alias: a `group:name[:version]` string or an inline table. */
+function setLibraryValue(library: LibraryFields, value: string): void {
+  if (!value.startsWith("{")) {
+    const [group, name, version] = stringValue(value)?.split(":") ?? [];
+    if (group && name) {
+      library.module = `${group}:${name}`;
+      if (version !== undefined) {
+        library.version = version;
+      }
+    }
+    return;
+  }
+  for (const [, key = "", double, single] of value.matchAll(
+    INLINE_STRING_FIELD_RE,
+  )) {
+    setLibraryField(library, parseKey(key), double ?? single);
+  }
+  if (INLINE_RICH_VERSION_RE.test(value)) {
+    library.richVersion = true;
+  }
+}
+
+/**
+ * The libraries in the `[libraries]` table of a version catalog, with their
+ * versions resolved against `[versions]`. Entries without `module`, or
+ * `group` and `name`, are left out.
+ */
+export function readCatalogLibraries(toml: string): CatalogLibrary[] {
+  const versions = new Map<string, string>();
+  const libraries = new Map<string, LibraryFields>();
+  for (const {
+    path: [section, key, ...field],
+    value,
+  } of catalogEntries(toml)) {
+    if (!key) {
+      continue;
+    }
+    if (section === "versions" && field.length === 0) {
+      const version = stringValue(value);
+      if (version !== undefined) {
+        versions.set(key, version);
+      }
+    } else if (section === "libraries") {
+      const library = libraries.get(key) ?? {};
+      libraries.set(key, library);
+      if (field.length === 0) {
+        setLibraryValue(library, value);
+      } else {
+        setLibraryField(library, field, stringValue(value));
+      }
+    }
+  }
+  return [...libraries.values()].flatMap((library) => {
+    const module =
+      library.module ??
+      (library.group && library.name
+        ? `${library.group}:${library.name}`
+        : undefined);
+    if (!module) {
+      return [];
+    }
+    let version: string | null | undefined = library.version;
+    if (library.richVersion) {
+      version = null;
+    } else if (library.versionRef !== undefined) {
+      version = versions.get(library.versionRef) ?? null;
+    }
+    return [{ module, version }];
+  });
 }
