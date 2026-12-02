@@ -543,7 +543,7 @@ describe("search_errors structured output", () => {
       fields: [],
       sort: "-count()",
       timeParams: { statsPeriod: `${length - 1}d` },
-      timeSeries: { yAxis: "count()", interval: "1d" },
+      timeSeries: { axes: [{ yAxis: "count()" }], interval: "1d" },
       crossEventQueries: undefined,
       suggestedProjectIds: [],
       explanation: "",
