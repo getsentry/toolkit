@@ -191,6 +191,7 @@ describe("login --force --token", () => {
       [true, undefined],
       [false, "bob@example.com"],
     ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- both cases check the same stored accounts
       await expect(
         func.call(
           createContext(),

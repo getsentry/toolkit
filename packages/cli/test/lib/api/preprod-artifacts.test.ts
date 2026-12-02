@@ -182,22 +182,24 @@ describe("downloadBuildArtifact", () => {
 
   test("rejects a malformed bearer before downloading a build or snapshot", async () => {
     getAuthTokenMock.mockReturnValue("synthetic-prefix\nsynthetic-secret-tail");
-    for (const download of [
-      () =>
-        downloadBuildArtifact(
-          "https://us.sentry.io",
-          "https://us.sentry.io/dl/?response_format=ipa",
-          join(tmpDir, "out.ipa"),
-        ),
-      () => openSnapshotArchive("my-org", "snap-1"),
-    ]) {
-      const error = await download().catch((caught: unknown) => caught);
-      expect(error).toMatchObject({
-        reason: "invalid",
-        exitCode: EXIT.AUTH_INVALID,
-      });
-      expect(String(error)).not.toContain("synthetic-secret-tail");
-    }
+    await Promise.all(
+      [
+        () =>
+          downloadBuildArtifact(
+            "https://us.sentry.io",
+            "https://us.sentry.io/dl/?response_format=ipa",
+            join(tmpDir, "out.ipa"),
+          ),
+        () => openSnapshotArchive("my-org", "snap-1"),
+      ].map(async (download) => {
+        const error = await download().catch((caught: unknown) => caught);
+        expect(error).toMatchObject({
+          reason: "invalid",
+          exitCode: EXIT.AUTH_INVALID,
+        });
+        expect(String(error)).not.toContain("synthetic-secret-tail");
+      }),
+    );
     expect(customFetchMock).not.toHaveBeenCalled();
   });
 

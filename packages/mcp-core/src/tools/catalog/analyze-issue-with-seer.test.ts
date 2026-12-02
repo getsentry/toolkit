@@ -346,6 +346,7 @@ describe("analyze_issue_with_seer", () => {
 
     // Fast-forward through polling intervals
     for (let i = 0; i < 10; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- fake timers advance one poll at a time
       await vi.advanceTimersByTimeAsync(5000);
     }
 

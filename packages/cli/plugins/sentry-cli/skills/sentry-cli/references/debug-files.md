@@ -85,7 +85,8 @@ Upload debug information files to Sentry
 - `--derived-data - Also scan Xcode's DerivedData folder (macOS only)`
 - `--no-zips - Do not scan inside .zip archives`
 - `--no-upload - Scan and print what would be uploaded without uploading`
-- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit)`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
+- `--no-wait - Exit once Sentry accepts the upload, even in CI`
 
 **Examples:**
 
@@ -144,7 +145,8 @@ Split WebAssembly debug info and upload it to Sentry
 - `--include-sources - Also upload a source bundle for each companion`
 - `--ignore <value>... - Skip files and folders matching this glob (repeatable)`
 - `--ignore-file <value>... - Path to a file with gitignore-style patterns to exclude (repeatable)`
-- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit)`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
+- `--no-wait - Exit once Sentry accepts the upload, even in CI`
 
 **Examples:**
 

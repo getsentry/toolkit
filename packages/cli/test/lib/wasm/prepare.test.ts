@@ -1034,6 +1034,7 @@ describe("findCompanionCollisions", () => {
     const results = [];
     for (const path of paths) {
       results.push(
+        // oxlint-disable-next-line no-await-in-loop -- mirrors the command, which prepares one module at a time
         await prepareWasmFile(path, { outDir, roots: [dir], companionClaims }),
       );
     }

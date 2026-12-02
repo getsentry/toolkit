@@ -1,3 +1,4 @@
+import pLimit from "p-limit";
 import { z } from "zod";
 import type { SentryApiService } from "../../api-client";
 import { ApiNotFoundError, ApiPermissionError } from "../../api-client";
@@ -9,6 +10,9 @@ import {
   getMetricQuery,
   metricQueryDetailsSchema,
 } from "./detector-details";
+
+/** Detector lookups for one alert rule that can be in flight at once. */
+const DETECTOR_LOOKUP_CONCURRENCY = 5;
 
 const componentId = z.union([z.string(), z.number()]);
 const actionGroupSchema = conditionGroupSchema.extend({
@@ -217,10 +221,10 @@ export async function getAlertRuleDetails(
         projectSlugOrId: scopedProjectSlug,
       })
     : undefined;
-  const sources: AlertRuleDetails["sources"] = [];
-  for (const id of rule.detectorIds ?? []) {
+  const sources: AlertRuleDetails["sources"] = await pLimit(
+    DETECTOR_LOOKUP_CONCURRENCY,
+  ).map(rule.detectorIds ?? [], async (id) => {
     try {
-      // oxlint-disable-next-line no-await-in-loop -- mcp-core has no fan-out cap; one lookup at a time keeps a rule with many sources from bursting the API
       const detector = await api.getDetector({
         organizationSlug,
         detectorId: id,
@@ -230,10 +234,9 @@ export async function getAlertRuleDetails(
         detector.projectId !== null &&
         String(detector.projectId) !== String(project.id)
       ) {
-        sources.push({ id: String(id), status: "outside_project_constraint" });
-        continue;
+        return { id: String(id), status: "outside_project_constraint" };
       }
-      sources.push({
+      return {
         id: String(detector.id),
         status: "available",
         name: detector.name,
@@ -246,7 +249,7 @@ export async function getAlertRuleDetails(
           ? conditionGroupSchema.parse(detector.conditionGroup)
           : null,
         dataSources: (detector.dataSources ?? []).map(sourceDetails),
-      });
+      };
     } catch (error) {
       if (
         !(
@@ -256,13 +259,13 @@ export async function getAlertRuleDetails(
       ) {
         throw error;
       }
-      sources.push({
+      return {
         id: String(id),
         status: "unavailable",
         reason: "Not found or not accessible.",
-      });
+      };
     }
-  }
+  });
   const projectIds = project
     ? scope.projectIds.filter((id) => id === String(project.id))
     : scope.projectIds;

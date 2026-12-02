@@ -649,16 +649,18 @@ describe("getCompletions: issues", () => {
     await seedOrgs([{ slug: "acme", name: "Acme" }]);
     cacheCompletionEntities("issue", "acme", [{ value: "CLI-1A" }]);
 
-    for (const command of [
-      ["issue", "view"],
-      ["issue", "resolve"],
-      ["issue", "merge", "CLI-9"],
-      ["event", "list"],
-    ]) {
-      expect(
-        (await getCompletions(command, "CLI")).map((c) => c.value),
-      ).toContain("CLI-1A");
-    }
+    await Promise.all(
+      [
+        ["issue", "view"],
+        ["issue", "resolve"],
+        ["issue", "merge", "CLI-9"],
+        ["event", "list"],
+      ].map(async (command) => {
+        expect(
+          (await getCompletions(command, "CLI")).map((c) => c.value),
+        ).toContain("CLI-1A");
+      }),
+    );
     // List commands take an org/project target, not an issue.
     expect(
       (await getCompletions(["issue", "list"], "CLI")).map((c) => c.value),
@@ -750,15 +752,17 @@ describe("getCompletions: dashboards", () => {
     await seedOrgs([{ slug: "acme", name: "Acme" }]);
     cacheCompletionEntities("dashboard", "acme", [{ value: "12" }]);
 
-    for (const command of [
-      ["dashboard", "view"],
-      ["dashboard", "revisions"],
-      ["dashboard", "widget", "edit"],
-    ]) {
-      expect(
-        (await getCompletions(command, "acme/")).map((c) => c.value),
-      ).toEqual(["acme/12"]);
-    }
+    await Promise.all(
+      [
+        ["dashboard", "view"],
+        ["dashboard", "revisions"],
+        ["dashboard", "widget", "edit"],
+      ].map(async (command) => {
+        expect(
+          (await getCompletions(command, "acme/")).map((c) => c.value),
+        ).toEqual(["acme/12"]);
+      }),
+    );
   });
 });
 
@@ -951,11 +955,13 @@ describe("getCompletions: flag names", () => {
   });
 
   test("flags already given are left out, by any spelling", async () => {
-    for (const given of [["--limit", "5"], ["-n", "5"], ["--limit=5"]]) {
-      const remaining = await values(["issue", "list", ...given], "-");
-      expect(remaining).not.toContain("--limit");
-      expect(remaining).not.toContain("-n");
-    }
+    await Promise.all(
+      [["--limit", "5"], ["-n", "5"], ["--limit=5"]].map(async (given) => {
+        const remaining = await values(["issue", "list", ...given], "-");
+        expect(remaining).not.toContain("--limit");
+        expect(remaining).not.toContain("-n");
+      }),
+    );
     expect(await values(["issue", "list", "--json"], "--j")).toEqual([]);
   });
 

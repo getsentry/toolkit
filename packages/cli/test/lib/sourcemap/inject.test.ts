@@ -162,13 +162,15 @@ describe("injectDirectory — discovery", () => {
     const originalCwd = process.cwd();
     process.chdir(dir);
     try {
-      for (const relDir of ["./", ".", "./."]) {
-        const results = await injectDirectory(relDir, { dryRun: true });
-        expect(results).toHaveLength(1);
-        // The jsPath must still be absolute — consumers expect
-        // absolute paths for downstream file ops.
-        expect(results[0]?.jsPath).toMatch(/^\//);
-      }
+      await Promise.all(
+        ["./", ".", "./."].map(async (relDir) => {
+          const results = await injectDirectory(relDir, { dryRun: true });
+          expect(results).toHaveLength(1);
+          // The jsPath must still be absolute — consumers expect
+          // absolute paths for downstream file ops.
+          expect(results[0]?.jsPath).toMatch(/^\//);
+        }),
+      );
     } finally {
       process.chdir(originalCwd);
     }
@@ -622,6 +624,7 @@ describe("injectDirectory — pre-existing sourcemap debug ID", () => {
     writeFileSync(`${jsPath}.map`, map);
 
     for (const dryRun of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- the dry run must go before the real run
       const results = await injectDirectory(dir, {
         extensions: [".bundle"],
         dryRun,
@@ -700,6 +703,7 @@ describe.each(["external", "inline"] as const)(
         }
 
         for (const options of [{ dryRun: true }, {}]) {
+          // oxlint-disable-next-line no-await-in-loop -- the dry run must go before the real run
           expect((await injectDirectory(dir, options))[0]).toMatchObject({
             debugId,
             injected: false,

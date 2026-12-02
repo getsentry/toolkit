@@ -863,6 +863,7 @@ describe("search_issues", () => {
         ),
       );
 
+      // oxlint-disable-next-line no-await-in-loop -- each sort option installs its own handler on the shared MSW server
       await runSearch(
         {
           organizationSlug: "test-org",

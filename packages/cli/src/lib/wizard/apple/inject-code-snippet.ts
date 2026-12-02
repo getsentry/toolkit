@@ -43,7 +43,7 @@ export function injectCodeSnippet({
 
   if (!codeAdded) {
     clack.log.warn(
-      "Added the Sentry dependency to your project but could not add the Sentry code snippet. Please add the code snippet manually by following the docs: https://docs.sentry.io/platforms/apple/guides/ios/#configure",
+      "Could not add the Sentry code snippet. Please add it manually by following the docs: https://docs.sentry.io/platforms/apple/guides/ios/#configure",
     );
   }
 }

@@ -39,11 +39,13 @@ describe("COMMAND_MANIFEST", () => {
   });
 
   test("loads the command or route map app.ts uses", async () => {
-    for (const entry of routes.getAllEntries()) {
-      expect(await COMMAND_MANIFEST[entry.name.original]?.load()).toBe(
-        entry.target,
-      );
-    }
+    await Promise.all(
+      routes.getAllEntries().map(async (entry) => {
+        expect(await COMMAND_MANIFEST[entry.name.original]?.load()).toBe(
+          entry.target,
+        );
+      }),
+    );
   });
 });
 

@@ -167,6 +167,7 @@ describe("makeStoringTransport breaker", () => {
   test("a response after a failure in the same batch doesn't drain more", async () => {
     const store = createEnvelopeStore();
     for (let i = 0; i < 25; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- stores the envelopes in order
       await store.push(eventEnvelope(`s${i}`));
     }
     let calls = 0;
