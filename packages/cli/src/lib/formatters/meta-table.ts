@@ -40,11 +40,18 @@ export function formatCellValue(
     return "—";
   }
   if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      return "—";
+    }
     if (fieldType === "duration" || fieldType === "size") {
       return appendUnitSuffix(formatNumber(value), unit);
     }
     if (fieldType === "percentage") {
-      return `${formatNumber(value * 100)}%`;
+      const scaled = value * 100;
+      if (!Number.isFinite(scaled)) {
+        return "—";
+      }
+      return `${formatNumber(scaled)}%`;
     }
     return formatNumber(value);
   }
@@ -70,13 +77,24 @@ export function buildMetaColumns(
   fieldUnits?: Record<string, string | null>,
 ): Column<Record<string, unknown>>[] {
   return fieldNames.map((name) => {
-    const fieldType = fieldTypes?.[name];
-    const unit = fieldUnits?.[name];
+    const fieldType =
+      fieldTypes && Object.hasOwn(fieldTypes, name)
+        ? fieldTypes[name]
+        : undefined;
+    const unit =
+      fieldUnits && Object.hasOwn(fieldUnits, name)
+        ? fieldUnits[name]
+        : undefined;
     const isNumeric = fieldType ? NUMERIC_FIELD_TYPES.has(fieldType) : false;
 
     return {
       header: name.toUpperCase(),
-      value: (row) => formatCellValue(row[name], fieldType, unit),
+      value: (row) =>
+        formatCellValue(
+          Object.hasOwn(row, name) ? row[name] : undefined,
+          fieldType,
+          unit,
+        ),
       align: isNumeric ? ("right" as const) : ("left" as const),
       truncate: !isNumeric,
     };
