@@ -15,7 +15,7 @@
  * - **Core Resources**: Users, Organizations, Teams, Projects
  * - **Issue Management**: Issues, Events, Assignments
  * - **Release Management**: Releases, Commits, Deployments
- * - **Search & Discovery**: Tags, Error Search, Span Search
+ * - **Search & Discovery**: Tags, Events Search
  * - **Integrations**: Client Keys (DSNs), Autofix
  *
  * @example Schema Usage
@@ -387,25 +387,6 @@ export const DetectorSchema = z
     ruleId: z.number().nullable().optional(),
   })
   .passthrough();
-
-export const MetricAlertRuleSchema = z
-  .object({
-    id: z.union([z.string(), z.number()]),
-    name: z.string(),
-    status: z.union([z.string(), z.number()]).optional(),
-    query: z.string().nullable().optional(),
-    aggregate: z.string().nullable().optional(),
-    dataset: z.string().nullable().optional(),
-    timeWindow: z.number().nullable().optional(),
-    environment: z.string().nullable().optional(),
-    owner: z.unknown().optional(),
-    projects: z.array(z.string()).optional().default([]),
-    triggers: z.array(AlertRuleComponentSchema).optional().default([]),
-    dateCreated: z.string().optional(),
-  })
-  .passthrough();
-
-export const MetricAlertRuleListSchema = z.array(MetricAlertRuleSchema);
 
 const ReplayTagsSchema = z.preprocess(
   (value) => {
@@ -1455,44 +1436,6 @@ export const SourceMapDebugSchema = z.object({
   has_uploaded_some_artifact_with_a_debug_id: z.boolean(),
   sdk_debug_id_support: z.string(),
   min_debug_id_sdk_version: z.string().nullish(),
-});
-
-export const EventsResponseSchema = z.object({
-  data: z.array(z.unknown()),
-  meta: z
-    .object({
-      fields: z.record(z.string(), z.string()),
-    })
-    .passthrough(),
-});
-
-// https://us.sentry.io/api/0/organizations/sentry/events/?dataset=errors&field=issue&field=title&field=project&field=timestamp&field=trace&per_page=5&query=event.type%3Aerror&referrer=api.mcp.search-events&sort=-timestamp&statsPeriod=1w
-export const ErrorsSearchResponseSchema = EventsResponseSchema.extend({
-  data: z.array(
-    z.object({
-      issue: z.string(),
-      "issue.id": z.union([z.string(), z.number()]),
-      project: z.string(),
-      title: z.string(),
-      "count()": z.number(),
-      "last_seen()": z.string(),
-    }),
-  ),
-});
-
-export const SpansSearchResponseSchema = EventsResponseSchema.extend({
-  data: z.array(
-    z.object({
-      id: z.string(),
-      trace: z.string(),
-      "span.op": z.string(),
-      "span.description": z.string(),
-      "span.duration": z.number(),
-      transaction: z.string(),
-      project: z.string(),
-      timestamp: z.string(),
-    }),
-  ),
 });
 
 /**
