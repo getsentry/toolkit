@@ -157,11 +157,9 @@ async function policyRequestHeaders(
   // Lowercase names, as `http-cache-semantics` stores them and `Vary`
   // matching compares them.
   for (const [rawName, value] of Object.entries(headers)) {
-    result[rawName.toLowerCase()] = value;
-  }
-  const authorization = result["authorization"];
-  if (authorization) {
-    result["authorization"] = await sha256Hex(authorization);
+    const name = rawName.toLowerCase();
+    result[name] =
+      name === "authorization" && value ? await sha256Hex(value) : value;
   }
   return result;
 }

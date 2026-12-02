@@ -389,20 +389,17 @@ export async function emit(): Promise<void> {
   }
 
   // Generate command doc pages
-  const pagePaths = await Promise.all(
-    routeInfos.map(async (route) => {
-      const filePath = `${DOCS_DIR}/${route.name}.md`;
-      const pageContent = generatePage(route);
-      const customContent = await readCustomContent(route.name);
-      const fullContent = customContent
-        ? pageContent + customContent
-        : `${pageContent}\n`;
+  for (const route of routeInfos) {
+    const filePath = `${DOCS_DIR}/${route.name}.md`;
+    const pageContent = generatePage(route);
+    const customContent = await readCustomContent(route.name);
+    const fullContent = customContent
+      ? pageContent + customContent
+      : `${pageContent}\n`;
 
-      await writeFile(filePath, fullContent);
-      return filePath;
-    }),
-  );
-  generatedFiles.push(...pagePaths);
+    await writeFile(filePath, fullContent);
+    generatedFiles.push(filePath);
+  }
 
   // Update commands/index.md
   const indexCustomContent = await readCustomContent("index");

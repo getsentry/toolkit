@@ -37,8 +37,6 @@ import {
   resolveCursor,
 } from "../../lib/db/pagination.js";
 import { ResolutionError, withAuthGuard } from "../../lib/errors.js";
-import { mapBounded } from "../../lib/fan-out.js";
-import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import {
@@ -157,12 +155,18 @@ export async function fetchOrgProjectsByName(
  */
 export async function fetchAllOrgProjects(): Promise<ProjectWithOrg[]> {
   const orgs = await listOrganizations();
-  const orgResults = await mapBounded(
-    orgs,
-    (org) => withAuthGuard(() => fetchOrgProjects(org.slug)),
-    ORG_FANOUT_CONCURRENCY,
-  );
-  return orgResults.flatMap((result) => (result.ok ? result.value : []));
+  const results: ProjectWithOrg[] = [];
+
+  for (const org of orgs) {
+    const projectsResult = await withAuthGuard(() =>
+      fetchOrgProjects(org.slug),
+    );
+    if (projectsResult.ok) {
+      results.push(...projectsResult.value);
+    }
+  }
+
+  return results;
 }
 
 /**

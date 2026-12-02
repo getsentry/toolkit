@@ -54,8 +54,6 @@ import {
 } from "./sdk-run-calls.js";
 import { shellCommands } from "./shell-words.js";
 import { logger } from "../src/lib/logger.js";
-import { mapBounded } from "../src/lib/fan-out.js";
-import { CONCURRENCY_LIMIT } from "../src/lib/scan/constants.js";
 
 await writeRouteTreeStubs();
 
@@ -401,11 +399,8 @@ for (const { source, invocation } of commandExamples(
     findings.push({ file: source, example: invocation, problem });
   }
 }
-for (const { file, content } of await mapBounded(
-  [...files, ...SDK_EXAMPLE_FILES],
-  async (file) => ({ file, content: await readFile(file, "utf-8") }),
-  CONCURRENCY_LIMIT,
-)) {
+for (const file of [...files, ...SDK_EXAMPLE_FILES]) {
+  const content = await readFile(file, "utf-8");
   const invocations = file.endsWith(".ts") ? [] : extractInvocations(content);
   for (const invocation of invocations) {
     checked += 1;
@@ -423,11 +418,8 @@ for (const { file, content } of await mapBounded(
 }
 
 const sourceFiles = listSource(SOURCE_DIR);
-for (const { file, content } of await mapBounded(
-  sourceFiles,
-  async (file) => ({ file, content: await readFile(file, "utf-8") }),
-  CONCURRENCY_LIMIT,
-)) {
+for (const file of sourceFiles) {
+  const content = await readFile(file, "utf-8");
   if (!content.includes("sentry`")) {
     continue;
   }

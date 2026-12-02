@@ -32,9 +32,7 @@ import {
   strictObject,
   string,
 } from "valibot";
-import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
-import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 import { getSeaRawAsset } from "../sea-assets.js";
 
 const log = logger.withTag("build.asset-catalog");
@@ -168,33 +166,35 @@ async function canonicalizeOutput(
   const manifest: unknown = JSON.parse(await readFile(manifestPath, "utf8"));
   const assets = parse(array(AssetCatalogEntrySchema), manifest);
   const seenIds = new Set<string>();
-  for (const { imageId } of assets) {
+  const renditions = [];
+  for (const { imageId, ...asset } of assets) {
     if (imageId && seenIds.has(imageId)) {
       throw new Error("Asset-catalog manifest contains duplicate image IDs");
     }
     seenIds.add(imageId);
+    // NSString.pathExtension treats a trailing dot as an empty extension.
+    const extension = `.${
+      posix
+        .extname(asset.filename ?? "")
+        .slice(1)
+        .toLowerCase() || "png"
+    }`;
+    const sourcePath = join(outputDirectory, `${imageId}${extension}`);
+    const hasImage =
+      imageId !== "" &&
+      IMAGE_EXTENSIONS.has(extension) &&
+      (await regularFile(sourcePath));
+    const hash = hasImage ? await imageHash(sourcePath) : "";
+    const identity = `${catalogRelativePath}\0${JSON.stringify(asset)}\0${hash}`;
+    renditions.push({
+      imageId,
+      asset,
+      extension,
+      sourcePath,
+      hasImage,
+      identity,
+    });
   }
-  const renditions = await mapBounded(
-    assets,
-    async ({ imageId, ...asset }) => {
-      // NSString.pathExtension treats a trailing dot as an empty extension.
-      const extension = `.${
-        posix
-          .extname(asset.filename ?? "")
-          .slice(1)
-          .toLowerCase() || "png"
-      }`;
-      const sourcePath = join(outputDirectory, `${imageId}${extension}`);
-      const hasImage =
-        imageId !== "" &&
-        IMAGE_EXTENSIONS.has(extension) &&
-        (await regularFile(sourcePath));
-      const hash = hasImage ? await imageHash(sourcePath) : "";
-      const identity = `${catalogRelativePath}\0${JSON.stringify(asset)}\0${hash}`;
-      return { imageId, asset, extension, sourcePath, hasImage, identity };
-    },
-    CONCURRENCY_LIMIT,
-  );
   renditions.sort((a, b) =>
     a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0,
   );
@@ -203,7 +203,6 @@ async function canonicalizeOutput(
   const occurrences = new Map<string, number>();
   const canonicalAssets: AssetCatalogEntry[] = [];
   const files: AssetCatalogExtraction["files"] = [];
-  const copies: { from: string; to: string }[] = [];
   for (const rendition of renditions) {
     const occurrence = occurrences.get(rendition.identity) ?? 0;
     occurrences.set(rendition.identity, occurrence + 1);
@@ -214,15 +213,10 @@ async function canonicalizeOutput(
     if (rendition.hasImage) {
       const name = `${imageId}${rendition.extension}`;
       const sourcePath = join(canonicalDirectory, name);
-      copies.push({ from: rendition.sourcePath, to: sourcePath });
+      await copyFile(rendition.sourcePath, sourcePath, COPY_FILE_FLAGS);
       files.push({ name, sourcePath });
     }
   }
-  await mapBounded(
-    copies,
-    ({ from, to }) => copyFile(from, to, COPY_FILE_FLAGS),
-    CONCURRENCY_LIMIT,
-  );
   const sourcePath = join(canonicalDirectory, "Assets.json");
   await writeFile(sourcePath, `${JSON.stringify(canonicalAssets)}\n`);
   files.push({ name: "Assets.json", sourcePath });

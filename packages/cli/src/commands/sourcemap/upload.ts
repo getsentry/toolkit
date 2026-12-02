@@ -28,11 +28,9 @@ import {
   parseText,
 } from "../../lib/completion-target.js";
 import { ContextError, ValidationError } from "../../lib/errors.js";
-import { mapBounded } from "../../lib/fan-out.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
@@ -266,19 +264,18 @@ async function stripUploadedSources(
   files: ArtifactFile[],
   strip: SourcesStrip,
 ): Promise<void> {
-  await mapBounded(
-    files.filter((file) => file.type === "source_map"),
-    async (file) => {
-      const json = file.content
-        ? file.content.toString("utf-8")
-        : await readFile(file.path, "utf-8");
-      const stripped = stripSourcemapSources(json, strip);
-      if (stripped !== undefined) {
-        file.content = Buffer.from(stripped);
-      }
-    },
-    CONCURRENCY_LIMIT,
-  );
+  for (const file of files) {
+    if (file.type !== "source_map") {
+      continue;
+    }
+    const json = file.content
+      ? file.content.toString("utf-8")
+      : await readFile(file.path, "utf-8");
+    const stripped = stripSourcemapSources(json, strip);
+    if (stripped !== undefined) {
+      file.content = Buffer.from(stripped);
+    }
+  }
 }
 
 export const uploadCommand = buildCommand({

@@ -1628,7 +1628,6 @@ export async function featureSelectionPrompt<F extends ReadonlyArray<Feature>>(
     const selectedFeatures: Record<string, boolean> = {};
 
     for (const feature of features) {
-      // oxlint-disable-next-line no-await-in-loop -- asks the feature questions one at a time
       selectedFeatures[feature.id] = await askFlagQuestion(
         feature.flag,
         feature,

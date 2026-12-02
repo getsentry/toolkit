@@ -422,7 +422,6 @@ async function compileAllTargets(
   let failures = 0;
   for (const target of targets) {
     try {
-      // oxlint-disable-next-line no-await-in-loop -- each target compresses a full binary; one at a time keeps memory bounded
       await postProcessTarget(target);
       successes += 1;
     } catch (error) {

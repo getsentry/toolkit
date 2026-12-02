@@ -57,13 +57,18 @@ function getToolsForSkill(skill: Skill): string[] {
  * Validate skills-to-tools-to-scopes mapping
  */
 async function validateMapping(): Promise<ValidationResult[]> {
-  const results: ValidationResult[] = await Promise.all(
-    (Object.keys(SKILLS) as Skill[]).map(async (skillId) => ({
+  const results: ValidationResult[] = [];
+
+  for (const skillId of Object.keys(SKILLS) as Skill[]) {
+    const enabledTools = getToolsForSkill(skillId);
+    const requiredScopes = await getScopesForSkills(new Set([skillId]));
+
+    results.push({
       skill: skillId,
-      enabledTools: getToolsForSkill(skillId),
-      requiredScopes: await getScopesForSkills(new Set([skillId])),
-    })),
-  );
+      enabledTools,
+      requiredScopes,
+    });
+  }
 
   return results;
 }

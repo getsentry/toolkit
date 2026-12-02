@@ -89,7 +89,6 @@ async function readViews(): Promise<ViewStats[]> {
       if (budget === undefined) {
         throw new Error(`${uri} is not in UI_RESOURCES, so it has no budget`);
       }
-      // oxlint-disable-next-line no-await-in-loop -- reads go over one stdio MCP connection and report budgets in resource order
       const { contents } = await client.readResource({ uri });
       for (const content of contents) {
         const body =

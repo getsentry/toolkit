@@ -203,7 +203,6 @@ export class DeterministicZipWriter {
       let size = 0;
       const buf = Buffer.allocUnsafe(STREAM_CHUNK_SIZE);
       for (;;) {
-        // oxlint-disable-next-line no-await-in-loop -- reads the source into one reused buffer, one chunk at a time
         const { bytesRead } = await src.read(buf, 0, buf.length, null);
         if (bytesRead === 0) {
           break;
@@ -218,12 +217,10 @@ export class DeterministicZipWriter {
       // Pass 2: copy the stored bytes.
       let position = 0;
       while (position < size) {
-        // oxlint-disable-next-line no-await-in-loop -- reads the source into one reused buffer, one chunk at a time
         const { bytesRead } = await src.read(buf, 0, buf.length, position);
         if (bytesRead === 0) {
           break;
         }
-        // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
         await this.fh.write(buf, 0, bytesRead);
         position += bytesRead;
       }
@@ -261,9 +258,7 @@ export class DeterministicZipWriter {
         rec.writeUInt32LE(entry.attrs, 38); // external attributes
         rec.writeUInt32LE(entry.localHeaderOffset, 42);
 
-        // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
         await this.fh.write(rec, 0, rec.length);
-        // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
         await this.fh.write(entry.nameBytes, 0, entry.nameBytes.length);
         this.offset += CENTRAL_HEADER_FIXED_SIZE + entry.nameBytes.length;
       }

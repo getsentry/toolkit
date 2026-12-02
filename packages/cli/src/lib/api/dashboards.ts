@@ -52,7 +52,6 @@ import {
 import type { EventsDataset } from "../datasets.js";
 import { reportCliError } from "../error-reporting.js";
 import { ApiError, stringifyUnknown } from "../errors.js";
-import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 
 import { getSdkClientConfig } from "../sentry-sdk-client.js";
@@ -582,7 +581,6 @@ async function queryWidgetTimeseries(
     const aggregates = query.aggregates ?? [];
     const columns = query.columns ?? [];
 
-    // oxlint-disable-next-line no-await-in-loop -- widgets already fan out at ORG_FANOUT_CONCURRENCY; a widget's queries run in turn so the total stays at that cap
     const result = await listOrganizationEventsTimeseries({
       ...getSdkClientConfig(regionUrl),
       path: { organization_id_or_slug: orgSlug },
@@ -801,6 +799,28 @@ function widgetErrorMessage(error: unknown): string {
  * @param options - Query options (period override, environment filter)
  * @returns Map of widget index → query result
  */
+/** Collect settled results from a batch into the results map. */
+function collectBatchResults(
+  batchResults: PromiseSettledResult<WidgetDataResult>[],
+  startIndex: number,
+  results: Map<number, WidgetDataResult>,
+): void {
+  for (let j = 0; j < batchResults.length; j++) {
+    const result = batchResults[j];
+    const idx = startIndex + j;
+    if (result?.status === "fulfilled") {
+      results.set(idx, result.value);
+    } else {
+      results.set(idx, {
+        type: "error",
+        message: result?.reason
+          ? stringifyUnknown(result.reason)
+          : "Unknown error",
+      });
+    }
+  }
+}
+
 export async function queryAllWidgets(
   regionUrl: string,
   orgSlug: string,
@@ -822,11 +842,18 @@ export async function queryAllWidgets(
     project: options.project ?? dashboard.projects ?? undefined,
   };
 
-  const widgetResults = await mapBounded(
-    widgets,
-    async (widget): Promise<WidgetDataResult> => {
-      try {
-        return await queryWidgetData({
+  const results = new Map<number, WidgetDataResult>();
+  if (widgets.length === 0) {
+    return results;
+  }
+
+  // Process in batches to respect concurrency limit
+  const batchSize = ORG_FANOUT_CONCURRENCY;
+  for (let i = 0; i < widgets.length; i += batchSize) {
+    const batch = widgets.slice(i, i + batchSize);
+    const batchResults = await Promise.allSettled(
+      batch.map((widget) =>
+        queryWidgetData({
           regionUrl,
           orgSlug,
           widget,
@@ -835,17 +862,13 @@ export async function queryAllWidgets(
           end: options.end,
           periodSeconds: options.periodSeconds,
           options: mergedOptions,
-        });
-      } catch (error) {
-        return {
-          type: "error",
-          message: error ? stringifyUnknown(error) : "Unknown error",
-        };
-      }
-    },
-    ORG_FANOUT_CONCURRENCY,
-  );
-  return new Map(widgetResults.entries());
+        }),
+      ),
+    );
+    collectBatchResults(batchResults, i, results);
+  }
+
+  return results;
 }
 
 /** Material unintentional drops for one dataset of a dashboard's widgets. */

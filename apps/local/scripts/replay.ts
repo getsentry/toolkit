@@ -24,7 +24,6 @@ async function envelopeFiles(path: string): Promise<string[]> {
   const files: string[] = [];
   for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
     const child = join(path, entry.name);
-    // oxlint-disable-next-line no-await-in-loop -- walks directories in sorted order so envelopes replay in a stable order
     if (entry.isDirectory()) files.push(...(await envelopeFiles(child)));
     else if (
       entry.isFile() &&
@@ -70,9 +69,7 @@ export async function replayEnvelopes({
   let sent = 0;
   for (let cycle = 0; cycle < repeat; cycle++)
     for (const file of files) {
-      // oxlint-disable-next-line no-await-in-loop -- replays envelopes one at a time, spaced by --interval
       if (sent && interval) await delay(interval);
-      // oxlint-disable-next-line no-await-in-loop -- replays envelopes one at a time, spaced by --interval
       const raw = await readFile(file);
       const body =
         compression === "gzip"
@@ -80,7 +77,6 @@ export async function replayEnvelopes({
           : compression === "br"
             ? brotliCompressSync(raw)
             : raw;
-      // oxlint-disable-next-line no-await-in-loop -- replays envelopes one at a time, spaced by --interval
       const response = await fetch(target, {
         method: "POST",
         headers: {
@@ -93,7 +89,6 @@ export async function replayEnvelopes({
         redirect: "error",
         signal: AbortSignal.timeout(10_000),
       });
-      // oxlint-disable-next-line no-await-in-loop -- replays envelopes one at a time, spaced by --interval
       await response.body?.cancel();
       if (!response.ok)
         throw new Error(`Receiver rejected ${file}: HTTP ${response.status}`);

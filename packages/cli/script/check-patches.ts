@@ -207,7 +207,6 @@ for (const [key, patchPath] of Object.entries(patches)) {
       throw new Error("unresolved");
     }
     const installed: { version: string } = JSON.parse(
-      // oxlint-disable-next-line no-await-in-loop -- reports each patch's result in patch order
       await readFile(pkgJsonPath, "utf-8"),
     );
     if (installed.version !== patchVersion) {
@@ -344,7 +343,6 @@ for (const assertion of CONTENT_ASSERTIONS) {
     if (!assertionPath) {
       throw new Error("unresolved");
     }
-    // oxlint-disable-next-line no-await-in-loop -- reports each assertion's result in assertion order
     const contents = await readFile(assertionPath, "utf-8");
     if (assertion.staleMarker && contents.includes(assertion.staleMarker)) {
       errors.push(

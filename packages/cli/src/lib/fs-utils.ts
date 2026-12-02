@@ -130,7 +130,6 @@ export async function findFile(
 ): Promise<string | undefined> {
   for (const extension of extensions) {
     const candidate = `${basePath}${extension}`;
-    // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
     if (await isRegularFile(candidate, "findFile")) {
       return candidate;
     }

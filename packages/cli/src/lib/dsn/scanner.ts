@@ -67,7 +67,6 @@ export async function scanSpecificFiles(
   const dsns: DetectedDsn[] = [];
   const sourceMtimes: Record<string, number> = {};
 
-  // oxlint-disable no-await-in-loop -- files are checked in priority order, and stopOnFirst returns at the first DSN
   for (const filename of filenames) {
     const filepath = join(cwd, filename);
 
@@ -113,7 +112,6 @@ export async function scanSpecificFiles(
       });
     }
   }
-  // oxlint-enable no-await-in-loop
 
   return { dsns, sourceMtimes };
 }

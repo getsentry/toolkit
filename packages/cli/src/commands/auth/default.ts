@@ -190,7 +190,6 @@ export const authDefaultCommand = buildCommand({
       if (step.value instanceof CommandOutput) {
         yield step.value;
       }
-      // oxlint-disable-next-line no-await-in-loop -- drives the generator one step at a time
       step = await generator.next();
     }
     return step.value as { hint?: string } | undefined;

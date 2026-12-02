@@ -11,9 +11,7 @@
 
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, relative } from "node:path";
-import { mapBounded } from "./fan-out.js";
 import { logger } from "./logger.js";
-import { CONCURRENCY_LIMIT } from "./scan/constants.js";
 import { ZipWriter } from "./sourcemap/zip.js";
 
 const log = logger.withTag("jvm-bundle");
@@ -331,7 +329,6 @@ async function collectJvmSources(
     entries.sort((a, b) => a.name.localeCompare(b.name));
 
     for (const entry of entries) {
-      // oxlint-disable-next-line no-await-in-loop -- walks the tree in sorted order so the bundle is deterministic
       await processEntry(entry, dir);
     }
   }
@@ -355,29 +352,26 @@ type ValidatedEntry = {
 async function readAndValidateFiles(
   urlToAbsPath: Map<string, string>,
 ): Promise<ValidatedEntry[]> {
-  const entries = await mapBounded(
-    urlToAbsPath,
-    async ([url, absPath]): Promise<ValidatedEntry | null> => {
-      const bundlePath = `files/_/${url.replace(URL_PREFIX_RE, "")}`;
-      try {
-        const content = await readFile(absPath);
-        // Skip non-UTF-8 files (binary files that happen to have JVM extensions)
-        try {
-          new TextDecoder("utf-8", { fatal: true }).decode(content);
-        } catch {
-          log.debug(`Skipping non-UTF-8 file: ${absPath}`);
-          return null;
-        }
-        return { url, bundlePath, content };
-      } catch (err) {
-        log.debug(`Failed to read source file: ${absPath}`, err);
-        return null;
-      }
-    },
-    CONCURRENCY_LIMIT,
-  );
+  const validated: ValidatedEntry[] = [];
 
-  return entries.filter((entry) => entry !== null);
+  for (const [url, absPath] of urlToAbsPath) {
+    const bundlePath = `files/_/${url.replace(URL_PREFIX_RE, "")}`;
+    try {
+      const content = await readFile(absPath);
+      // Skip non-UTF-8 files (binary files that happen to have JVM extensions)
+      try {
+        new TextDecoder("utf-8", { fatal: true }).decode(content);
+      } catch {
+        log.debug(`Skipping non-UTF-8 file: ${absPath}`);
+        continue;
+      }
+      validated.push({ url, bundlePath, content });
+    } catch (err) {
+      log.debug(`Failed to read source file: ${absPath}`, err);
+    }
+  }
+
+  return validated;
 }
 
 /**
@@ -398,7 +392,6 @@ async function writeBundle(
     );
 
     for (const { bundlePath, content } of validatedFiles) {
-      // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
       await zip.addEntry(bundlePath, content);
     }
 

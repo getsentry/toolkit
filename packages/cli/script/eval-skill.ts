@@ -67,14 +67,12 @@ async function evalModel(
   for (const testCase of testCases) {
     logger.start(`${testCase.id}...`);
 
-    // oxlint-disable-next-line no-await-in-loop -- eval cases run one at a time to stay inside the model provider's rate limits
     const plan = await generatePlan(
       client,
       model,
       skillContent,
       testCase.prompt,
     );
-    // oxlint-disable-next-line no-await-in-loop -- the judge needs the plan from the step before
     const result = await judgePlan(client, testCase, plan);
     results.push(result);
 
@@ -132,7 +130,6 @@ async function main(): Promise<void> {
 
   const models: ModelResult[] = [];
   for (const model of client.agentModels) {
-    // oxlint-disable-next-line no-await-in-loop -- models run one at a time to stay inside the model provider's rate limits
     const result = await evalModel(client, model, skillContent, testCases);
     models.push(result);
   }

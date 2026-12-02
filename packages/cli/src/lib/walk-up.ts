@@ -29,7 +29,6 @@ export async function* walkUpFrom(startDir: string): AsyncGenerator<string> {
   for (;;) {
     let real: string;
     try {
-      // oxlint-disable-next-line no-await-in-loop -- walks up one parent directory at a time
       real = await realpath(current);
     } catch {
       // Can't resolve (broken symlink, permission denied) — stop walking

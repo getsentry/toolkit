@@ -84,26 +84,22 @@ export async function emit(): Promise<void> {
   await rm(OUTPUT_DIR, { recursive: true, force: true });
   await mkdir(OUTPUT_DIR, { recursive: true });
 
-  const counts = await Promise.all(
-    files.map(async (file) => {
-      const name = basename(file, ".ts");
-      const exports: Record<string, unknown> = await import(
-        pathToFileURL(resolve(SOURCE_DIR, file)).href
-      );
-      const schemas = Object.entries(exports).filter(
-        (entry): entry is [string, GenericSchema] =>
-          entry[0].endsWith("Schema") && isSchema(entry[1]),
-      );
-      if (schemas.length > 0) {
-        await writeFile(
-          `${OUTPUT_DIR}/${name}.ts`,
-          renderModule(name, schemas),
-        );
-      }
-      return schemas.length;
-    }),
-  );
-  const count = counts.reduce((sum, n) => sum + n, 0);
+  let count = 0;
+  for (const file of files) {
+    const name = basename(file, ".ts");
+    const exports: Record<string, unknown> = await import(
+      pathToFileURL(resolve(SOURCE_DIR, file)).href
+    );
+    const schemas = Object.entries(exports).filter(
+      (entry): entry is [string, GenericSchema] =>
+        entry[0].endsWith("Schema") && isSchema(entry[1]),
+    );
+    if (schemas.length === 0) {
+      continue;
+    }
+    count += schemas.length;
+    await writeFile(`${OUTPUT_DIR}/${name}.ts`, renderModule(name, schemas));
+  }
 
   logger.success(`Generated ${OUTPUT_DIR}/ (${count} output schemas)`);
 }

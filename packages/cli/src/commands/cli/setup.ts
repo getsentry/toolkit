@@ -144,7 +144,6 @@ async function migrateLegacyConfig(
   for (const name of configFiles) {
     const from = join(legacyDir, name);
     if (existsSync(from)) {
-      // oxlint-disable-next-line no-await-in-loop -- moves the config files one at a time; a failure stops before the next move
       await rename(from, join(targetConfigDir, name));
     }
   }

@@ -278,7 +278,6 @@ export async function fetchWithRetry(
   for (let attempt = 0; ; attempt++) {
     let response: Response;
     try {
-      // oxlint-disable-next-line no-await-in-loop -- retries are sequential by definition
       response = await send(attempt);
     } catch (error) {
       const delayMs =
@@ -289,7 +288,6 @@ export async function fetchWithRetry(
         throw error;
       }
       options.onRetry?.({ attempt, delayMs, status: undefined, error });
-      // oxlint-disable-next-line no-await-in-loop -- waits out the backoff before the next attempt
       await sleep(delayMs, signal);
       waitedMs += delayMs;
       continue;
@@ -303,7 +301,6 @@ export async function fetchWithRetry(
     }
     response.body?.cancel().catch(() => undefined);
     options.onRetry?.({ attempt, delayMs, status: response.status });
-    // oxlint-disable-next-line no-await-in-loop -- waits out the backoff before the next attempt
     await sleep(delayMs, signal);
     waitedMs += delayMs;
   }

@@ -986,7 +986,6 @@ async function consumeSSEWithWarning(
   const replays = createReplayTracker();
 
   while (!signal.aborted) {
-    // oxlint-disable-next-line no-await-in-loop -- reconnects one attempt at a time until aborted
     const result = await attemptSSEConnection({
       url,
       streamUrl,
@@ -1046,7 +1045,6 @@ async function consumeSSEWithWarning(
     logger.info(
       `SSE connection lost, reconnecting in ${retryDelay / 1000}s...`,
     );
-    // oxlint-disable-next-line no-await-in-loop -- reconnects one attempt at a time until aborted
     await sleepUnlessAborted(retryDelay, signal);
     retryDelay = Math.min(retryDelay * 2, SSE_MAX_RETRY_MS);
   }

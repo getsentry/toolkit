@@ -687,14 +687,12 @@ export async function emit(): Promise<void> {
 
   // The public references are a symlink to these generated plugin references.
   rmSync(`${SKILL_DIR}/references`, { recursive: true, force: true });
-  await Promise.all(
-    [...files].map(([relativePath, content]) => {
-      const fullPath = `${SKILL_DIR}/${relativePath}`;
-      const dir = fullPath.substring(0, fullPath.lastIndexOf("/"));
-      mkdirSync(dir, { recursive: true });
-      return writeFile(fullPath, content);
-    }),
-  );
+  for (const [relativePath, content] of files) {
+    const fullPath = `${SKILL_DIR}/${relativePath}`;
+    const dir = fullPath.substring(0, fullPath.lastIndexOf("/"));
+    mkdirSync(dir, { recursive: true });
+    await writeFile(fullPath, content);
+  }
 
   const publicSkill = files.get("SKILL.md");
   if (publicSkill === undefined) {

@@ -58,7 +58,6 @@ async function main() {
   );
   let failed = false;
   for (const tag of ["nightly", `nightly-${version}`]) {
-    // oxlint-disable-next-line no-await-in-loop -- checks the two tags in order so the log lists them in order
     const manifest = await getJson(
       `https://ghcr.io/v2/${REPOSITORY}/manifests/${tag}`,
       {

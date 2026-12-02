@@ -764,7 +764,6 @@ export const createCommand = buildCommand({
     try {
       for (const { name, platform } of parsed) {
         results.push(
-          // oxlint-disable-next-line no-await-in-loop -- creates projects one at a time to respect rate limits
           await createOneProject({
             orgSlug,
             name,

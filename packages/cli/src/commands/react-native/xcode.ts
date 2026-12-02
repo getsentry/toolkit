@@ -151,7 +151,6 @@ async function waitUntilAvailable(
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     try {
-      // oxlint-disable-next-line no-await-in-loop -- polls the URL until it answers or the deadline passes
       const res = await fetch(url, { method: "GET" });
       if (res.status < 500) {
         return true;
@@ -159,7 +158,6 @@ async function waitUntilAvailable(
     } catch (err) {
       log.debug("Packager not up yet", err);
     }
-    // oxlint-disable-next-line no-await-in-loop -- polls the URL until it answers or the deadline passes
     await sleep(500);
   }
   return false;
@@ -361,7 +359,6 @@ async function uploadPair(
   let uploads = 0;
   if (dists.length > 0) {
     for (const d of dists) {
-      // oxlint-disable-next-line no-await-in-loop -- each upload already sends its chunks in parallel; one dist at a time keeps that cap
       await uploadSourcemaps({
         org,
         project,

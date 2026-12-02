@@ -361,13 +361,11 @@ built entirely from the file contents.
 
     if (eventFiles.length > 0) {
       for (const file of eventFiles) {
-        // oxlint-disable-next-line no-await-in-loop -- sends each file and yields its result before the next one
         const { body, eventId } = await buildFilePayload(
           file,
           flags.raw ?? false,
           dsnComponents,
         );
-        // oxlint-disable-next-line no-await-in-loop -- sends each file and yields its result before the next one
         await sendEnvelopeRequest(dsn, body);
         yield new CommandOutput({ eventId, file });
       }

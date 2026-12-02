@@ -269,13 +269,15 @@ export async function discoverRcFiles(
   }
 
   // Check global fallback paths (config-dir first, then homedir)
-  const globalFiles = await Promise.all(
-    // The walk above skips these paths, so none of them is in `seen`.
-    [...globalPathSet].map((globalPath) =>
-      readRcFile(globalPath, classifyRcFileLocation(globalPath)),
-    ),
-  );
-  for (const file of globalFiles) {
+  for (const globalPath of globalPathSet) {
+    if (seen.has(globalPath)) {
+      continue;
+    }
+    seen.add(globalPath);
+    const file = await readRcFile(
+      globalPath,
+      classifyRcFileLocation(globalPath),
+    );
     if (file) {
       files.push(file);
     }
@@ -777,12 +779,12 @@ function clearImportRecord(): void {
 
 /** Verify all source files in a record still match their stored hashes */
 async function verifyRecordHashes(record: ImportRecord): Promise<boolean> {
-  const matches = await Promise.all(
-    record.sources.map((source) =>
-      verifyFileHash(source.path, source.contentHash),
-    ),
-  );
-  return matches.every(Boolean);
+  for (const source of record.sources) {
+    if (!(await verifyFileHash(source.path, source.contentHash))) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /**

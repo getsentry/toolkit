@@ -77,7 +77,6 @@ export async function configureSentryCLI(
   let validPath = false;
   let relativeArtifactPath: string | undefined;
   do {
-    // oxlint-disable-next-line no-await-in-loop -- prompts the user until they give a usable path
     const rawArtifactPath = await abortIfCancelled(
       clack.text({
         message: "Where are your build artifacts located?",
@@ -112,7 +111,6 @@ export async function configureSentryCLI(
     }
 
     const runBuildOrEnterPathOrProceed =
-      // oxlint-disable-next-line no-await-in-loop -- prompts the user until they give a usable path
       await askToRunBuildOrEnterPathOrProceed({
         relativeArtifactPath,
       });

@@ -116,7 +116,6 @@ async function writeSkillFiles(
       if (!existsSync(dir)) {
         mkdirSync(dir, { recursive: true, mode: 0o755 });
       }
-      // oxlint-disable-next-line no-await-in-loop -- writes the skill files one at a time; a failure stops before the next write
       await atomicWriteFile(fullPath, content);
       if (relativePath.startsWith("references/")) {
         referenceCount += 1;
@@ -181,7 +180,6 @@ export async function installAgentSkills(
       continue;
     }
 
-    // oxlint-disable-next-line no-await-in-loop -- writes the skill files one at a time; a failure stops before the next write
     const location = await writeSkillFiles(
       getSkillInstallPath(homeDir, target.rootDir),
     );

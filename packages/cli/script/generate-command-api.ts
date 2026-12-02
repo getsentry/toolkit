@@ -28,13 +28,8 @@ export async function emit(): Promise<void> {
     { commands: Set<string>; reason: string }
   >();
 
-  const modules = await Promise.all(
-    analysis.commands.map(
-      ({ file }) => import(pathToFileURL(resolve(file)).href),
-    ),
-  );
-  for (const [index, { file, name }] of analysis.commands.entries()) {
-    const module = modules[index];
+  for (const { file, name } of analysis.commands) {
+    const module = await import(pathToFileURL(resolve(file)).href);
     const target = module[name] as RouteTarget | undefined;
     const path = target && paths.get(target);
     if (!target || !path || !isCommand(target)) continue;

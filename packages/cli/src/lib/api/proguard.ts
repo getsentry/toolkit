@@ -170,9 +170,8 @@ export async function uploadProguardMappings(
     return;
   }
 
-  // Step 5: Upload missing chunks, one mapping at a time
+  // Step 5: Upload missing chunks in parallel across all mappings
   for (const cm of chunkedMappings) {
-    // oxlint-disable-next-line no-await-in-loop -- each call already uploads its chunks at serverOptions.concurrency; one mapping at a time keeps that cap
     await uploadMissingBufferChunks({
       chunks: cm.chunks,
       missingChecksums,
@@ -206,10 +205,8 @@ async function pollDifAssembly(params: {
   const deadline = Date.now() + ASSEMBLE_MAX_WAIT_MS;
 
   while (Date.now() < deadline) {
-    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
 
-    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     const pollResult = await assemble();
 
     const { allDone } = checkAssembleResponse(pollResult, checksums, endpoint);

@@ -374,7 +374,6 @@ export async function hashChunks(
     for (let offset = 0; offset < fileSize; offset += chunkSize) {
       const size = Math.min(chunkSize, fileSize - offset);
       const buf = Buffer.alloc(size);
-      // oxlint-disable-next-line no-await-in-loop -- reads the file into one reused buffer, one chunk at a time
       await fh.read(buf, 0, size, offset);
       const sha1 = createHash("sha1").update(buf).digest("hex");
       overallHasher.update(buf);
@@ -583,14 +582,8 @@ async function uploadChunkBatch(params: {
 
   const fieldName = encoding === "gzip" ? "file_gzip" : "file";
   const form = new FormData();
-  // The batch is capped by the server's chunksPerRequest, so encode it at once.
-  const encoded = await Promise.all(
-    batch.map(async (chunk) => ({
-      chunk,
-      payload: await encodeChunk(chunk.data, encoding),
-    })),
-  );
-  for (const { chunk, payload } of encoded) {
+  for (const chunk of batch) {
+    const payload = await encodeChunk(chunk.data, encoding);
     form.append(
       fieldName,
       new Blob([payload], { type: "application/octet-stream" }),
@@ -786,10 +779,8 @@ export async function pollAssembly(params: {
   const deadline = Date.now() + deadlineMs;
 
   while (Date.now() < deadline) {
-    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
 
-    // oxlint-disable-next-line no-await-in-loop -- polls the assemble endpoint until the server reports done
     const pollResult = await assemble();
 
     if (pollResult.state === "ok") {

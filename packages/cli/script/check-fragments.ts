@@ -27,8 +27,6 @@ import { writeRouteTreeStubs } from "./lib/route-tree-stubs.js";
 import { markdownHeadings } from "./markdown.js";
 import { DOCS_FRAGMENTS } from "./paths.js";
 import { logger } from "../src/lib/logger.js";
-import { mapBounded } from "../src/lib/fan-out.js";
-import { CONCURRENCY_LIMIT } from "../src/lib/scan/constants.js";
 
 await writeRouteTreeStubs();
 
@@ -92,14 +90,9 @@ for (const name of actualFragments) {
 const EXAMPLES_HEADING_RE = /^examples?\b/i;
 
 // Check 3: Fragment content validation
-for (const { file, content } of await mapBounded(
-  fragmentFiles,
-  async (file) => ({
-    file,
-    content: await readFile(`${FRAGMENTS_DIR}/${file}`, "utf-8"),
-  }),
-  CONCURRENCY_LIMIT,
-)) {
+for (const file of fragmentFiles) {
+  const content = await readFile(`${FRAGMENTS_DIR}/${file}`, "utf-8");
+
   if (content.includes("---\ntitle:") || content.startsWith("---\n")) {
     errors.push(
       `Fragment contains frontmatter: ${FRAGMENTS_DIR}/${file} (fragments should only contain custom content, not YAML frontmatter)`,
@@ -136,17 +129,13 @@ const TOP_LEVEL_FRAGMENTS_DIR = DOCS_FRAGMENTS;
 /** Top-level fragment files that must exist (for generated doc pages) */
 const REQUIRED_TOP_LEVEL_FRAGMENTS = ["configuration"];
 
-const requiredFragmentsExist = await Promise.all(
-  REQUIRED_TOP_LEVEL_FRAGMENTS.map((name) =>
-    access(`${TOP_LEVEL_FRAGMENTS_DIR}/${name}.md`).then(
-      () => true,
-      () => false,
-    ),
-  ),
-);
-for (const [index, name] of REQUIRED_TOP_LEVEL_FRAGMENTS.entries()) {
+for (const name of REQUIRED_TOP_LEVEL_FRAGMENTS) {
   const path = `${TOP_LEVEL_FRAGMENTS_DIR}/${name}.md`;
-  if (!requiredFragmentsExist[index]) {
+  const exists = await access(path).then(
+    () => true,
+    () => false,
+  );
+  if (!exists) {
     errors.push(
       `Missing top-level fragment: ${path} (required for generated ${name}.md page)`,
     );
@@ -264,27 +253,13 @@ function getDefaultCommandName(routeName: string): string | undefined {
 
 const multiCommandRoutes = getMultiCommandRoutes();
 
-const multiCommandFragments = await mapBounded(
-  multiCommandRoutes,
-  async ([routeName, route]) => ({
-    routeName,
-    route,
-    fragmentPath: `${FRAGMENTS_DIR}/${routeName}.md`,
-    // A missing fragment is already caught by Check 1.
-    content: await readFile(`${FRAGMENTS_DIR}/${routeName}.md`, "utf-8").catch(
-      () => undefined,
-    ),
-  }),
-  CONCURRENCY_LIMIT,
-);
-
-for (const {
-  routeName,
-  route,
-  fragmentPath,
-  content,
-} of multiCommandFragments) {
-  if (content === undefined) {
+for (const [routeName, route] of multiCommandRoutes) {
+  const fragmentPath = `${FRAGMENTS_DIR}/${routeName}.md`;
+  let content: string;
+  try {
+    content = await readFile(fragmentPath, "utf-8");
+  } catch {
+    // Fragment doesn't exist — already caught by Check 1
     continue;
   }
 

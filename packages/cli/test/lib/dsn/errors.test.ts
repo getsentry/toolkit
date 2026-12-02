@@ -26,7 +26,6 @@ vi.mock("../../../src/lib/api-client.js", () => ({
   listOrganizations: mockListOrganizations,
   listProjects: mockListProjects,
   findProjectByDsn: vi.fn(() => Promise.resolve(null)),
-  ORG_FANOUT_CONCURRENCY: 5,
 }));
 
 describe("formatConflictError", () => {

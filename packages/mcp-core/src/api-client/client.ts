@@ -5117,14 +5117,12 @@ export class SentryApiService {
         queryParams.set("cursor", cursor);
       }
 
-      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
       const response = await this.request(
         apiPath`/organizations/${organizationSlug}/agents/conversations/${conversationId}/` +
           `?${queryParams.toString()}`,
         undefined,
         opts,
       );
-      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
       const body = await readJsonResponse(response);
       const details = AIConversationDetailsResponseSchema.parse(body);
       // Pages repeat the same conversation-scoped title.
