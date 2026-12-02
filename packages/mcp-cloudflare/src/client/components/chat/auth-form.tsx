@@ -1,4 +1,4 @@
-import { Alert, AlertTitle } from "../ui/alert";
+import { Alert, AlertDescription } from "../ui/alert";
 import { Button } from "../ui/button";
 import { AlertCircle } from "lucide-react";
 
@@ -32,7 +32,7 @@ export function AuthForm({ authError, onOAuthLogin }: AuthFormProps) {
           {authError && (
             <Alert variant="destructive">
               <AlertCircle />
-              <AlertTitle>{authError}</AlertTitle>
+              <AlertDescription>{authError}</AlertDescription>
             </Alert>
           )}
 
