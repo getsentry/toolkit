@@ -474,15 +474,20 @@ export async function renderApprovalDialog(
   // Skill definitions are bundled at build time. Tool counts are left out on
   // purpose: clients find tools through harness tool search, so the number of
   // tools a skill adds says nothing useful about what the user is granting.
+  // Each row is a <details>: the checkbox label toggles the grant, and the rest
+  // of the row expands the description, so the list stays short without JS.
   const skillsHtml = APPROVABLE_SKILLS.map(
     (skill) => `
-            <label class="skill">
-              <input type="checkbox" name="skill" value="${sanitizeHtml(skill.id)}"${defaultSkillIds.has(skill.id) ? " checked" : ""}>
-              <span class="skill-text">
-                <span class="skill-name">${sanitizeHtml(skill.name)}</span>
-                <span class="skill-description">${sanitizeHtml(skill.description)}</span>
-              </span>
-            </label>`,
+            <details class="skill">
+              <summary>
+                <label>
+                  <input type="checkbox" name="skill" value="${sanitizeHtml(skill.id)}"${defaultSkillIds.has(skill.id) ? " checked" : ""}>
+                  <span class="skill-name">${sanitizeHtml(skill.name)}</span>
+                </label>
+                <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </summary>
+              <p class="skill-description">${sanitizeHtml(skill.description)}</p>
+            </details>`,
   ).join("");
 
   // Encode state for form submission (HMAC-signed to prevent tampering)
@@ -492,6 +497,11 @@ export async function renderApprovalDialog(
   const clientName = client?.clientName
     ? sanitizeHtml(client.clientName)
     : "Unknown MCP Client";
+  // A monogram instead of the client's logoUri: the consent page should not
+  // load images from a host the client picked.
+  const clientInitial = sanitizeHtml(
+    (client?.clientName?.trim()[0] ?? "?").toUpperCase(),
+  );
 
   const clientUri = client?.clientUri
     ? sanitizeHtml(sanitizeHrefUrl(client.clientUri))
@@ -520,47 +530,48 @@ export async function renderApprovalDialog(
 
   const redirectWarningsHtml = redirectWarningUri
     ? `
-            <section class="notice notice-warning" aria-label="Redirect destination">
-              <p>After approval, you will be redirected to ${redirectDestination}. Only approve if you recognize and trust this destination.</p>
-              <code class="uri">${redirectWarningUri}</code>
-            </section>`
+        <section class="redirect" aria-label="Redirect destination">
+          <p>After approval, you will be redirected to ${redirectDestination}. Only approve if you recognize and trust this destination.</p>
+          <code class="uri">${redirectWarningUri}</code>
+        </section>`
     : "";
 
   const scopeHtml = scope
     ? `
-          <section class="notice" role="note" aria-label="Session scope">
-            <h2 class="label">Session scope</h2>
-            <p>${
-              scope.projectSlug
-                ? `This session will be limited to the <strong class="token">${sanitizeHtml(scope.projectSlug)}</strong> project in the <strong class="token">${sanitizeHtml(scope.organizationSlug)}</strong> organization.`
-                : `This session will be limited to the <strong class="token">${sanitizeHtml(scope.organizationSlug)}</strong> organization.`
-            }</p>
-            <p class="muted">The permissions below apply only within this scope.${
-              scope.projectSlug
-                ? " Distributed traces and their spans are looked up across the organization, so they can include spans from other projects you can access."
-                : ""
-            }</p>
-          </section>`
+        <section class="scope" role="note" aria-label="Session scope">
+          <h2 class="label">Session scope</h2>
+          <p>${
+            scope.projectSlug
+              ? `This session will be limited to the <strong class="token">${sanitizeHtml(scope.projectSlug)}</strong> project in the <strong class="token">${sanitizeHtml(scope.organizationSlug)}</strong> organization.`
+              : `This session will be limited to the <strong class="token">${sanitizeHtml(scope.organizationSlug)}</strong> organization.`
+          }</p>
+          <p class="muted">The permissions below apply only within this scope.${
+            scope.projectSlug
+              ? " Distributed traces and their spans are looked up across the organization, so they can include spans from other projects you can access."
+              : ""
+          }</p>
+        </section>`
     : "";
 
   const linkAttrs = 'target="_blank" rel="noopener noreferrer"';
   const policyHtml =
     policyUri || tosUri
       ? `
-            <p class="fine-print">By approving, you agree to ${clientName}'s ${[
-              policyUri
-                ? `<a href="${policyUri}" ${linkAttrs}>Privacy Policy</a>`
-                : "",
-              tosUri
-                ? `<a href="${tosUri}" ${linkAttrs}>Terms of Service</a>`
-                : "",
-            ]
-              .filter(Boolean)
-              .join(" and ")}.</p>`
+        <p class="fine-print">By approving, you agree to ${clientName}'s ${[
+          policyUri
+            ? `<a href="${policyUri}" ${linkAttrs}>Privacy Policy</a>`
+            : "",
+          tosUri ? `<a href="${tosUri}" ${linkAttrs}>Terms of Service</a>` : "",
+        ]
+          .filter(Boolean)
+          .join(" and ")}.</p>`
       : "";
 
-  // Styles follow the mcp.sentry.dev web UI (src/client/index.css): the same
-  // purple background, Rubik, violet-300 primary buttons, and white/10 borders.
+  const sentryLogo = `<svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M17.48 1.996c.45.26.823.633 1.082 1.083l13.043 22.622a2.962 2.962 0 0 1-2.562 4.44h-3.062c.043-.823.039-1.647 0-2.472h3.052a.488.488 0 0 0 .43-.734L16.418 4.315a.489.489 0 0 0-.845 0L12.582 9.51a23.16 23.16 0 0 1 7.703 8.362 23.19 23.19 0 0 1 2.8 11.024v1.234h-7.882v-1.236a15.284 15.284 0 0 0-6.571-12.543l-1.48 2.567a12.301 12.301 0 0 1 5.105 9.987v1.233h-9.3a2.954 2.954 0 0 1-2.56-1.48A2.963 2.963 0 0 1 .395 25.7l1.864-3.26a6.854 6.854 0 0 1 2.15 1.23l-1.883 3.266a.49.49 0 0 0 .43.734h6.758a9.985 9.985 0 0 0-4.83-7.272l-1.075-.618 3.927-6.835 1.075.615a17.728 17.728 0 0 1 6.164 5.956 17.752 17.752 0 0 1 2.653 8.154h2.959a20.714 20.714 0 0 0-3.05-9.627 20.686 20.686 0 0 0-7.236-7.036l-1.075-.618 4.215-7.309a2.958 2.958 0 0 1 4.038-1.083Z" fill="currentColor"></path></svg>`;
+
+  // Layout follows the GitHub and Linear consent screens: one narrow card, the
+  // two parties at the top, and a compact permission list. Colors and type
+  // follow the mcp.sentry.dev web UI (src/client/index.css).
   const htmlContent = `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -576,7 +587,6 @@ export async function renderApprovalDialog(
         --bg: #160f24;
         --surface: #201633;
         --border: rgba(255, 255, 255, 0.1);
-        --border-strong: rgba(255, 255, 255, 0.2);
         --text: #ededed;
         --text-muted: #cbd5e1;
         --text-subtle: #94a3b8;
@@ -584,7 +594,6 @@ export async function renderApprovalDialog(
         --accent-hover: #ddd6fe;
         --warning: #fcd34d;
         --radius: 0.75rem;
-        --page-width: 36rem;
       }
 
       * { box-sizing: border-box; }
@@ -592,146 +601,151 @@ export async function renderApprovalDialog(
       body {
         margin: 0;
         min-height: 100vh;
+        padding: 3rem 1rem;
         background: var(--bg);
         color: var(--text);
         font-family: "Rubik", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
-        font-size: 1rem;
+        font-size: 0.9375rem;
         line-height: 1.5;
         -webkit-font-smoothing: antialiased;
       }
 
+      p { margin: 0; }
       a { color: var(--accent); text-underline-offset: 2px; }
       a:hover { color: var(--accent-hover); }
-      a:focus-visible, button:focus-visible, input:focus-visible {
+      a:focus-visible, button:focus-visible, input:focus-visible, summary:focus-visible {
         outline: 2px solid var(--accent);
         outline-offset: 2px;
       }
 
-      .site-header {
+      main {
+        max-width: 28rem;
+        margin: 0 auto;
+        padding: 2rem;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 1rem;
+      }
+
+      .parties {
         display: flex;
         align-items: center;
-        gap: 0.5rem;
-        max-width: var(--page-width);
-        margin: 0 auto;
-        padding: 1.5rem 1rem 0;
+        justify-content: center;
+        gap: 0.75rem;
+        margin-bottom: 1.25rem;
+      }
+
+      .avatar {
+        display: grid;
+        place-items: center;
+        width: 3rem;
+        height: 3rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: #392f59;
         font-size: 1.25rem;
         font-weight: 600;
       }
 
-      .site-header svg { width: 2rem; height: 2rem; }
+      .avatar svg { width: 1.75rem; height: 1.75rem; }
 
-      main {
-        max-width: var(--page-width);
-        margin: 1.5rem auto 3rem;
-        padding: 2rem;
-        background: var(--surface);
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
+      .connector {
+        width: 2.5rem;
+        border-top: 2px dotted var(--text-subtle);
       }
 
       h1 {
-        margin: 0 0 0.5rem;
-        font-size: 1.5rem;
-        font-weight: 600;
-        line-height: 1.3;
+        margin: 0 0 1.5rem;
+        font-size: 1.25rem;
+        font-weight: 500;
+        line-height: 1.35;
+        text-align: center;
       }
 
-      p { margin: 0; }
-      .lede { color: var(--text-muted); margin-bottom: 1.5rem; }
-      .muted { color: var(--text-muted); }
+      h1 a { font-weight: 600; text-decoration: none; }
+      h1 a:hover { text-decoration: underline; }
+
+      .muted { color: var(--text-subtle); }
 
       .label {
-        margin: 0 0 0.5rem;
+        margin: 0 0 0.375rem;
         padding: 0;
         color: var(--text-subtle);
-        font-size: 0.8125rem;
+        font-size: 0.75rem;
         font-weight: 500;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.05em;
         text-transform: uppercase;
       }
 
-      .notice {
+      .scope {
         margin-bottom: 1.5rem;
-        padding: 1rem;
+        padding: 0.875rem 1rem;
         border: 1px solid var(--border);
         border-radius: var(--radius);
         background: rgba(255, 255, 255, 0.03);
       }
 
-      .notice p + p { margin-top: 0.5rem; }
-
-      .notice-warning {
-        margin: 1.5rem 0 0;
-        border-color: rgba(252, 211, 77, 0.4);
-        background: rgba(252, 211, 77, 0.06);
-      }
-
-      .notice-warning p { color: var(--text); }
-      .notice-warning strong { color: var(--warning); }
-
-      .token {
-        font-weight: 600;
-        color: var(--accent);
-      }
-
-      .uri {
-        display: block;
-        margin-top: 0.75rem;
-        padding: 0.5rem 0.75rem;
-        border-radius: 0.5rem;
-        background: rgba(0, 0, 0, 0.3);
-        color: var(--text);
-        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-        font-size: 0.875rem;
-        word-break: break-all;
-      }
+      .scope p + p { margin-top: 0.375rem; font-size: 0.875rem; }
+      .token { color: var(--accent); font-weight: 600; }
 
       fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 
-      .skill-grid {
-        display: grid;
-        grid-template-columns: 1fr;
-        gap: 0.5rem;
-      }
-
-      .skill {
-        display: flex;
-        align-items: flex-start;
-        gap: 0.75rem;
-        padding: 0.875rem 1rem;
+      .skills {
         border: 1px solid var(--border);
         border-radius: var(--radius);
-        cursor: pointer;
-        transition: border-color 150ms, background-color 150ms;
+        overflow: hidden;
       }
 
-      .skill:hover { border-color: var(--border-strong); }
+      .skill + .skill { border-top: 1px solid var(--border); }
 
-      .skill:has(input:checked) {
-        border-color: rgba(196, 181, 253, 0.5);
-        background: rgba(196, 181, 253, 0.08);
+      .skill summary {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0 0.75rem 0 1rem;
+        list-style: none;
+        cursor: pointer;
+      }
+
+      .skill summary::-webkit-details-marker { display: none; }
+      .skill summary:hover { background: rgba(255, 255, 255, 0.03); }
+
+      .skill label {
+        display: flex;
+        flex: 1;
+        align-items: center;
+        gap: 0.75rem;
+        min-height: 3rem;
+        cursor: pointer;
       }
 
       .skill input {
         flex-shrink: 0;
-        width: 1.125rem;
-        height: 1.125rem;
-        margin: 0.1875rem 0 0;
+        width: 1rem;
+        height: 1rem;
+        margin: 0;
         accent-color: var(--accent);
         cursor: pointer;
       }
 
-      .skill-text { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
       .skill-name { font-weight: 500; }
-      .skill-description { color: var(--text-muted); font-size: 0.9375rem; }
 
-      .fine-print {
-        margin-top: 1.5rem;
+      .chevron {
+        flex-shrink: 0;
+        width: 1rem;
+        height: 1rem;
         color: var(--text-subtle);
+        transition: transform 150ms;
+      }
+
+      .skill[open] .chevron { transform: rotate(180deg); }
+
+      .skill-description {
+        padding: 0 1rem 0.875rem 2.75rem;
+        color: var(--text-muted);
         font-size: 0.875rem;
       }
 
-      /* Approve comes first in the DOM so Enter submits it; row-reverse puts it on the right. */
       .actions {
         display: flex;
         flex-direction: row-reverse;
@@ -740,15 +754,15 @@ export async function renderApprovalDialog(
       }
 
       .button {
-        min-width: 9rem;
+        flex: 1;
         min-height: 2.75rem;
-        padding: 0.625rem 1.5rem;
+        padding: 0.625rem 1rem;
         border: 1px solid transparent;
         border-radius: var(--radius);
         font: inherit;
         font-weight: 500;
         cursor: pointer;
-        transition: background-color 150ms, border-color 150ms;
+        transition: background-color 150ms;
       }
 
       .button-primary { background: var(--accent); color: #000; }
@@ -762,48 +776,63 @@ export async function renderApprovalDialog(
 
       .button-secondary:hover { background: rgba(51, 65, 85, 0.5); }
 
-      /* Wider screens: a two-column permission grid keeps the page short. */
-      @media (min-width: 768px) {
-        :root { --page-width: 56rem; }
-        .skill-grid { grid-template-columns: 1fr 1fr; }
+      .redirect {
+        margin-top: 1.25rem;
+        color: var(--text-muted);
+        font-size: 0.875rem;
+        text-align: center;
       }
 
-      @media (max-width: 640px) {
-        main {
-          margin: 1rem 0 0;
-          padding: 1.5rem 1rem;
-          border-width: 1px 0;
-          border-radius: 0;
-        }
+      .redirect strong { color: var(--warning); font-weight: 500; }
 
-        .actions { flex-direction: column; }
+      .uri {
+        display: block;
+        margin-top: 0.375rem;
+        color: var(--text-subtle);
+        font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        font-size: 0.8125rem;
+        word-break: break-all;
+      }
+
+      .fine-print {
+        margin-top: 1.25rem;
+        padding-top: 1.25rem;
+        border-top: 1px solid var(--border);
+        color: var(--text-subtle);
+        font-size: 0.8125rem;
+        text-align: center;
+      }
+
+      @media (max-width: 480px) {
+        body { padding: 1.5rem 0.75rem; }
+        main { padding: 1.5rem 1.25rem; }
       }
     </style>
   </head>
   <body>
-    <header class="site-header">
-      <svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M17.48 1.996c.45.26.823.633 1.082 1.083l13.043 22.622a2.962 2.962 0 0 1-2.562 4.44h-3.062c.043-.823.039-1.647 0-2.472h3.052a.488.488 0 0 0 .43-.734L16.418 4.315a.489.489 0 0 0-.845 0L12.582 9.51a23.16 23.16 0 0 1 7.703 8.362 23.19 23.19 0 0 1 2.8 11.024v1.234h-7.882v-1.236a15.284 15.284 0 0 0-6.571-12.543l-1.48 2.567a12.301 12.301 0 0 1 5.105 9.987v1.233h-9.3a2.954 2.954 0 0 1-2.56-1.48A2.963 2.963 0 0 1 .395 25.7l1.864-3.26a6.854 6.854 0 0 1 2.15 1.23l-1.883 3.266a.49.49 0 0 0 .43.734h6.758a9.985 9.985 0 0 0-4.83-7.272l-1.075-.618 3.927-6.835 1.075.615a17.728 17.728 0 0 1 6.164 5.956 17.752 17.752 0 0 1 2.653 8.154h2.959a20.714 20.714 0 0 0-3.05-9.627 20.686 20.686 0 0 0-7.236-7.036l-1.075-.618 4.215-7.309a2.958 2.958 0 0 1 4.038-1.083Z" fill="currentColor"></path></svg>
-      <span>Sentry MCP</span>
-    </header>
-
     <main>
-      <h1>${clientUri ? `<a href="${clientUri}" ${linkAttrs}>${clientName}</a>` : clientName} wants to access your Sentry account</h1>
-      <p class="lede">Choose what it can do. It can only use the permissions you select.</p>
+      <div class="parties" aria-hidden="true">
+        <span class="avatar">${clientInitial}</span>
+        <span class="connector"></span>
+        <span class="avatar">${sentryLogo}</span>
+      </div>
+
+      <h1>${clientUri ? `<a href="${clientUri}" ${linkAttrs}>${clientName}</a>` : `<strong>${clientName}</strong>`} wants to access your Sentry account</h1>
       ${scopeHtml}
       <form method="post" action="${new URL(request.url).pathname}" aria-label="Authorization form">
         <input type="hidden" name="state" value="${encodedState}">
 
         <fieldset>
-          <legend class="label">Permissions</legend>
-          <div class="skill-grid">${skillsHtml}
+          <legend class="label">Allow it to</legend>
+          <div class="skills">${skillsHtml}
           </div>
         </fieldset>
-        ${redirectWarningsHtml}${policyHtml}
 
         <div class="actions">
           <button type="submit" name="decision" value="approve" class="button button-primary">Approve</button>
           <button type="submit" name="decision" value="deny" class="button button-secondary">Cancel</button>
         </div>
+        ${redirectWarningsHtml}${policyHtml}
       </form>
     </main>
   </body>
