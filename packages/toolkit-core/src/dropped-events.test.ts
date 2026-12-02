@@ -69,6 +69,61 @@ describe("summarizeDroppedEvents", () => {
       }),
     ).toBeNull();
   });
+
+  it("omits zero-count reasons from dominantReasons", () => {
+    expect(
+      summarizeDroppedEvents({
+        droppedEvents: [
+          bucket({ reason: "key_quota", count: 300, tags: ["unintentional"] }),
+          bucket({
+            reason: "spike_protection",
+            count: 0,
+            tags: ["unintentional"],
+          }),
+          bucket({
+            reason: "project_quota",
+            count: 0,
+            tags: ["unintentional"],
+          }),
+        ],
+        acceptedEvents: [bucket({ outcome: "accepted", count: 1000 })],
+      }),
+    ).toEqual({
+      totalDropped: 300,
+      share: 300 / 1300,
+      dominantReasons: ["key_quota"],
+    });
+  });
+
+  it("ignores negative and non-finite bucket counts", () => {
+    expect(
+      summarizeDroppedEvents({
+        droppedEvents: [
+          bucket({ reason: "bad_nan", count: Number.NaN }),
+          bucket({ reason: "bad_neg", count: -50 }),
+        ],
+        acceptedEvents: [bucket({ outcome: "accepted", count: 100 })],
+      }),
+    ).toBeNull();
+
+    expect(
+      summarizeDroppedEvents({
+        droppedEvents: [
+          bucket({ reason: "key_quota", count: 100 }),
+          bucket({ reason: "bad_nan", count: Number.NaN }),
+          bucket({ reason: "bad_neg", count: -20 }),
+        ],
+        acceptedEvents: [
+          bucket({ outcome: "accepted", count: 900 }),
+          bucket({ outcome: "accepted", count: Number.NaN }),
+        ],
+      }),
+    ).toEqual({
+      totalDropped: 100,
+      share: 0.1,
+      dominantReasons: ["key_quota"],
+    });
+  });
 });
 
 describe("dashboardDroppedEventsDatasets", () => {
@@ -91,6 +146,8 @@ describe("dashboardDroppedEventsDatasets", () => {
         { widgetType: "logs", displayType: "big_number" },
         { widgetType: "issue", displayType: "line" },
         { widgetType: "transaction-like", displayType: "line" },
+        { widgetType: "toString", displayType: "line" },
+        { widgetType: "constructor", displayType: "bar" },
         { widgetType: null, displayType: "line" },
         { widgetType: "spans", displayType: null },
       ]),
