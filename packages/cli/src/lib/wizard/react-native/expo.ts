@@ -13,13 +13,8 @@ import { EOL } from "node:os";
 import { Sentry } from "../telemetry.js";
 import {
   makeCodeSnippet,
-  resolvePackageJsonFromProject,
   showCopyPasteInstructions,
 } from "../utils/clack/index.js";
-import {
-  hasPackageInstalled,
-  type PackageDotJson,
-} from "../utils/package-json.js";
 import { type RNCliSetupConfigContent } from "./react-native-wizard.js";
 import { traceStep } from "../telemetry.js";
 import { isFolderInGitignore } from "./git.js";
@@ -40,19 +35,6 @@ export interface AppConfigJson {
   expo?: {
     plugins?: Array<string | [string, undefined | Record<string, unknown>]>;
   };
-}
-
-/**
- * Whether to install the SDK with `npx expo install`, which picks the version
- * that matches the project's Expo SDK: in an Expo project whose `expo` package
- * is installed. `npx expo install` reads the Expo SDK version from that
- * package and fails without it, as in a fresh clone before `npm install`.
- */
-export function canInstallWithExpo(packageJson: PackageDotJson): boolean {
-  return (
-    hasPackageInstalled("expo", packageJson) &&
-    resolvePackageJsonFromProject("expo") !== null
-  );
 }
 
 export function printSentryExpoMigrationOutro(): void {
