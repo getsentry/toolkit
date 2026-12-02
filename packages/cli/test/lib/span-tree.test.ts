@@ -50,4 +50,34 @@ describe("getSpanTreeLines", () => {
 
     expect(getDetailedTraceSpy).not.toHaveBeenCalled();
   });
+
+  test("returns empty lines and spans for non-positive, NaN, or -Infinity maxDepth", async () => {
+    getDetailedTraceSpy.mockResolvedValue([
+      {
+        event_id: "span-1",
+        span_id: "1111111111111111",
+        op: "http.server",
+        description: "GET /",
+        start_timestamp: 1000,
+        timestamp: 1001,
+        children: [
+          {
+            event_id: "span-2",
+            span_id: "2222222222222222",
+            op: "db.query",
+            description: "SELECT 1",
+            start_timestamp: 1000,
+            timestamp: 1000.5,
+          },
+        ],
+      },
+    ]);
+
+    for (const depth of [0, -1, 0.5, Number.NaN, Number.NEGATIVE_INFINITY]) {
+      const result = await getSpanTreeLines("my-org", eventWithTrace(), depth);
+      expect(result.success).toBe(true);
+      expect(result.lines).toEqual([]);
+      expect(result.spans).toEqual([]);
+    }
+  });
 });
