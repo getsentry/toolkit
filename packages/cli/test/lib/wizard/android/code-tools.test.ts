@@ -167,6 +167,22 @@ class MainActivity : AppCompatActivity() {
           );
         });
 
+        it("indents every line by a multiple of 4 spaces", () => {
+          const result = patch();
+          const snippetStart =
+            result.indexOf(superOnCreate) + superOnCreate.length;
+          const snippet = result.slice(
+            snippetStart,
+            result.indexOf("        setContentView(", snippetStart),
+          );
+          const misindented = snippet
+            .split("\n")
+            .filter((line) => line.trim() !== "")
+            .filter((line) => !/^( {4})*\S/.test(line));
+          expect(snippet).toContain("Sentry.captureException(e)");
+          expect(misindented).toEqual([]);
+        });
+
         it("removes its listener on the first layout", () => {
           const result = patch();
           const callbackBody = result.slice(result.indexOf(callback));
