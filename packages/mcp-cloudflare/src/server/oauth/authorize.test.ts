@@ -1037,7 +1037,7 @@ describe("oauth authorize routes", () => {
 
         expect(response.status).toBe(200);
         const html = await response.text();
-        expect(html).toContain("Limited to <strong>test-org</strong></p>");
+        expect(html).toContain("Scoped to <strong>test-org</strong></p>");
       });
 
       it("should allow request with project-scoped resource parameter", async () => {
@@ -1065,7 +1065,7 @@ describe("oauth authorize routes", () => {
         expect(response.status).toBe(200);
         const html = await response.text();
         expect(html).toContain(
-          "Limited to <strong>test-org</strong> / <strong>test-project</strong>",
+          "Scoped to <strong>test-org</strong> / <strong>test-project</strong>",
         );
       });
 

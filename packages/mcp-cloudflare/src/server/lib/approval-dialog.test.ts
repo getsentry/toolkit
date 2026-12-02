@@ -218,8 +218,7 @@ describe("approval-dialog", () => {
       const html = await response.text();
 
       expect(html).toContain('aria-label="Session scope"');
-      expect(html).toContain("Limited to <strong>sentry</strong></p>");
-      expect(html).not.toContain("Traces are looked up");
+      expect(html).toContain("Scoped to <strong>sentry</strong></p>");
     });
 
     it("should render project scope summary when provided", async () => {
@@ -240,10 +239,7 @@ describe("approval-dialog", () => {
       const html = await response.text();
 
       expect(html).toContain(
-        "Limited to <strong>sentry</strong> / <strong>javascript</strong>",
-      );
-      expect(html).toContain(
-        "Traces are looked up across <strong>sentry</strong>, so they can include spans from other projects you can access.",
+        "Scoped to <strong>sentry</strong> / <strong>javascript</strong>",
       );
     });
   });

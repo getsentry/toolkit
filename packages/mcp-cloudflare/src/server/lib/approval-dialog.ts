@@ -539,16 +539,11 @@ export async function renderApprovalDialog(
   const scopeHtml = scope
     ? `
         <section class="scope" role="note" aria-label="Session scope">
-          <p class="scope-chip">Limited to <strong>${sanitizeHtml(scope.organizationSlug)}</strong>${
+          <p class="scope-chip">Scoped to <strong>${sanitizeHtml(scope.organizationSlug)}</strong>${
             scope.projectSlug
               ? ` / <strong>${sanitizeHtml(scope.projectSlug)}</strong>`
               : ""
-          }</p>${
-            scope.projectSlug
-              ? `
-          <p class="scope-note">Traces are looked up across <strong>${sanitizeHtml(scope.organizationSlug)}</strong>, so they can include spans from other projects you can access.</p>`
-              : ""
-          }
+          }</p>
         </section>`
     : "";
 
@@ -665,16 +660,6 @@ export async function renderApprovalDialog(
       h1 a { font-weight: 600; text-decoration: none; }
       h1 a:hover { text-decoration: underline; }
 
-      .label {
-        margin: 0 0 0.375rem;
-        padding: 0;
-        color: var(--text-subtle);
-        font-size: 0.75rem;
-        font-weight: 500;
-        letter-spacing: 0.05em;
-        text-transform: uppercase;
-      }
-
       .scope {
         margin: -0.75rem 0 1.5rem;
         text-align: center;
@@ -691,15 +676,6 @@ export async function renderApprovalDialog(
       }
 
       .scope-chip strong { color: var(--text); font-weight: 500; }
-
-      .scope-note {
-        margin-top: 0.5rem;
-        color: var(--text-subtle);
-        font-size: 0.8125rem;
-        text-wrap: balance;
-      }
-
-      .scope-note strong { font-weight: 500; }
 
       fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 
@@ -858,8 +834,7 @@ export async function renderApprovalDialog(
       <form method="post" action="${new URL(request.url).pathname}" aria-label="Authorization form">
         <input type="hidden" name="state" value="${encodedState}">
 
-        <fieldset>
-          <legend class="label">Permissions</legend>
+        <fieldset aria-label="Permissions">
           <div class="skills">${skillsHtml}
           </div>
         </fieldset>
