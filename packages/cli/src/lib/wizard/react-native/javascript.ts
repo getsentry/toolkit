@@ -74,7 +74,7 @@ export async function addSentryInit({
     clack.log.warn(
       `${chalk.cyan(
         jsRelativePath,
-      )} already includes Sentry. We wont't add it again.`,
+      )} already includes Sentry. We won't add it again.`,
     );
     return;
   }
@@ -105,17 +105,22 @@ export async function addSentryInit({
     return;
   }
 
-  traceStep("add-sentry-init", () => {
+  const written = traceStep("add-sentry-init", () => {
     try {
       writeFileSync(jsPath, newContent, "utf-8");
       clack.log.success(
         `Added ${chalk.cyan("Sentry.init")} to ${chalk.cyan(jsRelativePath)}.`,
       );
+      return true;
     } catch (error) {
       clack.log.error(`Error while writing ${jsPath}`);
       reportCliError(new Error("Error while writing app.js"));
+      return false;
     }
   });
+  if (!written) {
+    return;
+  }
 
   Sentry.setTag("app-js-file-status", "added-sentry-init");
   clack.log.success(
@@ -303,7 +308,7 @@ export async function wrapRootComponent() {
     clack.log.warn(
       `${chalk.cyan(
         jsRelativePath,
-      )} already includes Sentry.wrap. We wont't add it again.`,
+      )} already includes Sentry.wrap. We won't add it again.`,
     );
     return;
   }
@@ -316,19 +321,23 @@ export async function wrapRootComponent() {
     return;
   }
 
-  traceStep("add-sentry-wrap", () => {
+  const written = traceStep("add-sentry-wrap", () => {
     try {
       const code = preserveTrailingNewline(js, generateCode(mod.$ast).code);
       writeFileSync(jsPath, code, "utf-8");
       clack.log.success(
         `Added ${chalk.cyan("Sentry.wrap")} to ${chalk.cyan(jsRelativePath)}.`,
       );
+      return true;
     } catch (error) {
       clack.log.error(`Error while writing ${jsPath}`);
       reportCliError(new Error("Error while writing app.js"));
-      return;
+      return false;
     }
   });
+  if (!written) {
+    return;
+  }
 
   Sentry.setTag("app-js-file-status", "added-sentry-wrap");
   clack.log.success(

@@ -113,7 +113,9 @@ export function addSentryWithBundledScriptsToBundleShellScript(
       );
   }
 
-  const isLikelyExpoScript = script.includes("expo");
+  // A whole word, so `expo/scripts/...` and `@expo/cli` match but a plain
+  // React Native script that runs `export` does not.
+  const isLikelyExpoScript = /\bexpo\b/.test(script);
   if (isLikelyExpoScript) {
     const SENTRY_REACT_NATIVE_XCODE_PATH =
       "`\"$NODE_BINARY\" --print \"require('path').dirname(require.resolve('@sentry/react-native/package.json')) + '/scripts/sentry-xcode.sh'\"`";
