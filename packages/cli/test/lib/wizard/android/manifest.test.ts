@@ -6,11 +6,108 @@ import {
   addManifestSnippet,
   getMainActivity,
 } from "../../../../src/lib/wizard/android/manifest.js";
-import { manifest } from "../../../../src/lib/wizard/android/templates.js";
+import {
+  type ManifestOptions,
+  manifest,
+} from "../../../../src/lib/wizard/android/templates.js";
 
 vi.mock("../../../../src/lib/error-reporting.js", () => ({
   reportCliError: vi.fn(),
 }));
+
+const DSN = "https://key@dsn";
+
+/** Every feature on, as pressing Enter at each question gives. */
+const ALL_FEATURES: ManifestOptions = {
+  dsn: DSN,
+  enableLogs: true,
+  enableTracing: true,
+  enableProfiling: true,
+};
+
+describe("manifest", () => {
+  const head = [
+    "    <!-- Required: set your sentry.io project identifier (DSN) -->",
+    `    <meta-data android:name="io.sentry.dsn" android:value="${DSN}" />`,
+    "    <!-- Add data like request headers, user ip address and device name, see https://docs.sentry.io/platforms/android/data-management/data-collected/ for more info -->",
+    '    <meta-data android:name="io.sentry.send-default-pii" android:value="true" />',
+    "",
+  ];
+  const userInteractionTracing = [
+    "    <!-- enable automatic transactions for user interactions (clicks, swipes, scrolls) -->",
+    '    <meta-data android:name="io.sentry.traces.user-interaction.enable" android:value="true" />',
+  ];
+  const attachments = [
+    "    <!-- enable screenshot for crashes (could contain sensitive/PII data) -->",
+    '    <meta-data android:name="io.sentry.attach-screenshot" android:value="true" />',
+    "    <!-- enable view hierarchy for crashes -->",
+    '    <meta-data android:name="io.sentry.attach-view-hierarchy" android:value="true" />',
+  ];
+  const tracing = [
+    "",
+    "    <!-- enable the performance API by setting a sample-rate, adjust in production env -->",
+    '    <meta-data android:name="io.sentry.traces.sample-rate" android:value="1.0" />',
+  ];
+  const profiling = [
+    "    <!-- Enables Profiling while sampled traces are active. -->",
+    "    <!-- Sampling is evaluated once per session. Reduce this value in production. -->",
+    '    <meta-data android:name="io.sentry.traces.profiling.session-sample-rate" android:value="1.0" />',
+    '    <meta-data android:name="io.sentry.traces.profiling.lifecycle" android:value="trace" />',
+  ];
+  const logs = [
+    "    <!-- enable Sentry Logs -->",
+    '    <meta-data android:name="io.sentry.logs.enabled" android:value="true" />',
+  ];
+
+  /** The snippet: a leading newline, `lines`, then the Logs lines or an empty line. */
+  function snippet(lines: string[], enableLogs: boolean): string {
+    return `\n${[...lines, ...(enableLogs ? logs : [""])].join("\n")}\n`;
+  }
+
+  describe.each([true, false])("with enableLogs %s", (enableLogs) => {
+    it("writes tracing and profiling", () => {
+      expect(manifest({ ...ALL_FEATURES, enableLogs })).toBe(
+        snippet(
+          [
+            ...head,
+            ...userInteractionTracing,
+            ...attachments,
+            ...tracing,
+            ...profiling,
+          ],
+          enableLogs,
+        ),
+      );
+    });
+
+    it("writes tracing without profiling", () => {
+      expect(
+        manifest({ ...ALL_FEATURES, enableLogs, enableProfiling: false }),
+      ).toBe(
+        snippet(
+          [...head, ...userInteractionTracing, ...attachments, ...tracing],
+          enableLogs,
+        ),
+      );
+    });
+
+    it.each([true, false])(
+      "writes neither without tracing (enableProfiling %s)",
+      (enableProfiling) => {
+        const written = manifest({
+          ...ALL_FEATURES,
+          enableLogs,
+          enableTracing: false,
+          enableProfiling,
+        });
+
+        expect(written).toBe(snippet([...head, ...attachments], enableLogs));
+        expect(written).not.toContain("io.sentry.traces.");
+        expect(written).not.toContain("\n\n\n");
+      },
+    );
+  });
+});
 
 describe("AndroidManifest.xml", () => {
   let tmpDir: string;
@@ -132,26 +229,28 @@ describe("AndroidManifest.xml", () => {
     it("adds the Sentry options before </application> and keeps the rest as-is", () => {
       writeFileSync(manifestFile, original);
 
-      expect(addManifestSnippet(manifestFile, "https://key@dsn", false)).toBe(
-        true,
-      );
+      expect(addManifestSnippet(manifestFile, ALL_FEATURES)).toBe(true);
 
       const insertAt = original.indexOf("</application>");
       expect(readFileSync(manifestFile, "utf8")).toBe(
         original.slice(0, insertAt) +
-          manifest("https://key@dsn", false) +
+          manifest(ALL_FEATURES) +
           original.slice(insertAt),
       );
     });
 
-    it("enables logs when asked to", () => {
+    it("writes only the features asked for", () => {
       writeFileSync(manifestFile, original);
 
-      addManifestSnippet(manifestFile, "https://key@dsn", true);
+      const options: ManifestOptions = {
+        dsn: DSN,
+        enableLogs: false,
+        enableTracing: true,
+        enableProfiling: false,
+      };
+      addManifestSnippet(manifestFile, options);
 
-      expect(readFileSync(manifestFile, "utf8")).toContain(
-        '<meta-data android:name="io.sentry.logs.enabled" android:value="true" />',
-      );
+      expect(readFileSync(manifestFile, "utf8")).toContain(manifest(options));
     });
 
     it("leaves a manifest that already configures Sentry alone", () => {
@@ -161,18 +260,14 @@ describe("AndroidManifest.xml", () => {
       );
       writeFileSync(manifestFile, configured);
 
-      expect(addManifestSnippet(manifestFile, "https://key@dsn", false)).toBe(
-        true,
-      );
+      expect(addManifestSnippet(manifestFile, ALL_FEATURES)).toBe(true);
       expect(readFileSync(manifestFile, "utf8")).toBe(configured);
     });
 
     it("fails without an <application> element", () => {
       writeFileSync(manifestFile, "<manifest />");
 
-      expect(addManifestSnippet(manifestFile, "https://key@dsn", false)).toBe(
-        false,
-      );
+      expect(addManifestSnippet(manifestFile, ALL_FEATURES)).toBe(false);
       expect(readFileSync(manifestFile, "utf8")).toBe("<manifest />");
     });
   });

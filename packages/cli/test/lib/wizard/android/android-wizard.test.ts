@@ -18,7 +18,11 @@ import {
   addSentryCliConfig,
   getOrAskForProjectData,
 } from "../../../../src/lib/wizard/utils/clack/index.js";
-import { setWizardAnswers } from "../../../../src/lib/wizard/utils/answers.js";
+import {
+  answerFlagQuestion,
+  setWizardAnswers,
+} from "../../../../src/lib/wizard/utils/answers.js";
+import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import type { WizardProjectData } from "../../../../src/lib/wizard/utils/project-data.js";
 import type { WizardOptions } from "../../../../src/lib/wizard/utils/types.js";
 
@@ -90,7 +94,7 @@ describe("runAndroidWizard", () => {
     );
     projectDir = mkdtempSync(path.join(tmpdir(), "android-wizard-test-"));
     process.chdir(projectDir);
-    setWizardAnswers({ logs: false });
+    setWizardAnswers({ logs: false, tracing: true, profiling: true });
   });
 
   afterEach(() => {
@@ -134,6 +138,13 @@ describe("runAndroidWizard", () => {
     return activityFile;
   }
 
+  /** An app with a main activity, so the wizard runs to the end. */
+  function writeAppWithActivity(): void {
+    writeApp(MAIN_ACTIVITY_MANIFEST);
+    writeActivity();
+  }
+
+  /** What the run wrote to stdout. */
   function output(): string {
     return vi
       .mocked(process.stdout.write)
@@ -238,8 +249,7 @@ describe("runAndroidWizard", () => {
       vi.mocked(addSentryCliConfig).mockImplementation(
         actual.addSentryCliConfig,
       );
-      writeApp(MAIN_ACTIVITY_MANIFEST);
-      writeActivity();
+      writeAppWithActivity();
     });
 
     function readProperties(): string {
@@ -264,6 +274,114 @@ describe("runAndroidWizard", () => {
 
       expect(readProperties()).toContain("auth.token=sntrys_token");
       expect(readProperties()).not.toContain("defaults.url");
+    });
+  });
+
+  describe("tracing and profiling questions", () => {
+    const PROFILING_SKIPPED =
+      "Profiling: no (it only runs during traces, so it needs Tracing)";
+    let setTag: ReturnType<typeof vi.spyOn>;
+
+    beforeEach(() => {
+      setTag = vi.spyOn(Sentry, "setTag");
+      writeAppWithActivity();
+    });
+
+    function readManifest(): string {
+      return readFileSync(
+        path.join(projectDir, "app", "src", "main", "AndroidManifest.xml"),
+        "utf8",
+      );
+    }
+
+    /** Answer the asked questions with `answers`, keyed by flag; return the flags asked, in order. */
+    function answerQuestions(
+      answers: Partial<Record<"tracing" | "logs" | "profiling", boolean>>,
+    ): string[] {
+      const asked: string[] = [];
+      vi.spyOn(clack, "select").mockImplementation(({ message }) => {
+        const flag = (["tracing", "logs", "profiling"] as const).find(
+          (candidate) => message === answerFlagQuestion(candidate),
+        );
+        if (!flag) {
+          throw new Error(`Unexpected question: ${message}`);
+        }
+        asked.push(flag);
+        return Promise.resolve(answers[flag] ?? true);
+      });
+      return asked;
+    }
+
+    it.each([
+      { flags: "--no-tracing", answers: { logs: false, tracing: false } },
+      {
+        flags: "--no-tracing --profiling",
+        answers: { logs: false, tracing: false, profiling: true },
+      },
+    ])("$flags skips the Profiling question", async ({ answers }) => {
+      setWizardAnswers(answers);
+      const asked = answerQuestions({});
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual([]);
+      expect(output()).toContain(PROFILING_SKIPPED);
+      expect(readManifest()).toContain("io.sentry.dsn");
+      expect(readManifest()).not.toContain("io.sentry.traces.");
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", false);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
+    });
+
+    it("--tracing --no-profiling writes tracing without profiling", async () => {
+      setWizardAnswers({ logs: false, tracing: true, profiling: false });
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(output()).not.toContain(PROFILING_SKIPPED);
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.traces.sample-rate" android:value="1.0" />',
+      );
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.traces.user-interaction.enable" android:value="true" />',
+      );
+      expect(readManifest()).not.toContain("io.sentry.traces.profiling");
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
+    });
+
+    it("asks Tracing, Logs, then Profiling when no flags are given", async () => {
+      setWizardAnswers({});
+      const asked = answerQuestions({});
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual(["tracing", "logs", "profiling"]);
+      // Yes to everything gives today's setup plus profiling.
+      expect(readManifest()).toContain("io.sentry.traces.sample-rate");
+      expect(readManifest()).toContain(
+        "io.sentry.traces.user-interaction.enable",
+      );
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.traces.profiling.session-sample-rate" android:value="1.0" />',
+      );
+      expect(readManifest()).toContain(
+        '<meta-data android:name="io.sentry.traces.profiling.lifecycle" android:value="trace" />',
+      );
+      expect(readManifest()).toContain("io.sentry.logs.enabled");
+      expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
+      expect(setTag).toHaveBeenCalledWith("enable-profiling", true);
+      expect(setTag).toHaveBeenCalledWith("enable-logs", true);
+    });
+
+    it("doesn't ask Profiling when Tracing is answered no", async () => {
+      setWizardAnswers({});
+      const asked = answerQuestions({ tracing: false });
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual(["tracing", "logs"]);
+      expect(output()).toContain(PROFILING_SKIPPED);
+      expect(readManifest()).not.toContain("io.sentry.traces.");
     });
   });
 });

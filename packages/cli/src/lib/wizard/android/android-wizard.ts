@@ -73,7 +73,7 @@ async function runAndroidWizardWithTelemetry(
   }
 
   const appFile = await traceStep("Select App File", () =>
-    selectAppFile(buildGradleFiles),
+    selectAppFile(buildGradleFiles, projectDir),
   );
 
   const projectData = await getOrAskForProjectData(options, "android");
@@ -84,17 +84,36 @@ async function runAndroidWizardWithTelemetry(
 
   const { selectedProject, selfHosted, sentryUrl, authToken } = projectData;
 
+  const enableTracing = await askFlagQuestion("tracing", {
+    enabledHint: "recommended",
+  });
+
   // Ask if user wants to enable Sentry Logs
   const enableLogs = await askFlagQuestion("logs", {
     enabledHint: "See https://docs.sentry.io/platforms/android/logs/",
   });
-  Sentry.setTag("enable-logs", enableLogs);
 
   if (enableLogs) {
     clack.log.info(
       "Logs will be enabled with default settings. You can send logs using the Sentry.logger() APIs or use one of the integrations: https://docs.sentry.io/platforms/android/logs/#integrations.",
     );
   }
+
+  // The manifest's profiling uses the `trace` lifecycle, which profiles only
+  // while a trace runs, so profiling does nothing without tracing.
+  let enableProfiling = false;
+  if (enableTracing) {
+    enableProfiling = await askFlagQuestion("profiling", {
+      enabledHint: "recommended",
+    });
+  } else {
+    clack.log.info(
+      "Profiling: no (it only runs during traces, so it needs Tracing)",
+    );
+  }
+  Sentry.setTag("enable-tracing", enableTracing);
+  Sentry.setTag("enable-profiling", enableProfiling);
+  Sentry.setTag("enable-logs", enableLogs);
 
   // ======== STEP 1. Add Sentry Gradle Plugin to build.gradle(.kts) ============
   clack.log.step(
@@ -129,11 +148,12 @@ async function runAndroidWizardWithTelemetry(
   const manifestFile = path.join(appDir, "src", "main", "AndroidManifest.xml");
 
   const manifestUpdated = traceStep("Update Android Manifest", () =>
-    addManifestSnippet(
-      manifestFile,
-      selectedProject.keys[0].dsn.public,
+    addManifestSnippet(manifestFile, {
+      dsn: selectedProject.keys[0].dsn.public,
       enableLogs,
-    ),
+      enableTracing,
+      enableProfiling,
+    }),
   );
   if (!manifestUpdated) {
     clack.log.warn(

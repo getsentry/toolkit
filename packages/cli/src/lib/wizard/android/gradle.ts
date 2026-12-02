@@ -9,6 +9,7 @@ import {
   readFileSync,
   writeFileSync,
 } from "node:fs";
+import path from "node:path";
 import { abortIfCancelled, askForItemSelection } from "../utils/clack/index.js";
 import {
   plugin,
@@ -25,6 +26,135 @@ import { Sentry } from "../telemetry.js";
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
 import { fetchSdkVersion } from "../utils/release-registry.js";
+import { isRegularFile } from "../../fs-utils.js";
+import {
+  normalizeCatalogAlias,
+  readCatalogPluginIds,
+} from "./version-catalog.js";
+
+/** The plugin id of an Android application module. */
+const ANDROID_APPLICATION_PLUGIN_ID = "com.android.application";
+
+/** Matches the application plugin named literally, as `id("com.android.application")`. */
+const LITERAL_APPLICATION_PLUGIN_RE =
+  /\(?["']com\.android\.application["']\)?(?!.*\S)/;
+
+/** Matches a `/* … *\/` comment. */
+const BLOCK_COMMENT_RE = /\/\*[\s\S]*?\*\//g;
+
+/** Matches a `//` comment at the start of a line or after whitespace (not `https://`). */
+const LINE_COMMENT_RE = /(^|\s)\/\/.*$/gm;
+
+/** Captures the body of a `plugins {}` block. */
+const PLUGINS_BLOCK_RE = /\bplugins\s*\{([^{}]*)\}/g;
+
+/**
+ * Captures the accessor and the rest of the line of a catalog plugin, as
+ * `android.application` in `alias(libs.plugins.android.application)` (Kotlin)
+ * or `alias libs.plugins.android.application` (Groovy).
+ */
+const CATALOG_ALIAS_RE = /\balias\s*\(?\s*libs\.plugins\.([\w.]+)\s*\)?(.*)$/gm;
+
+/** Matches `apply false` after a plugin, which declares it without applying it. */
+const APPLY_FALSE_RE = /^\s*\.?\s*apply\s*\(?\s*false\b/;
+
+/** Matches the start of a `defaultConfig {` block. */
+const DEFAULT_CONFIG_RE = /\bdefaultConfig\s*\{/g;
+
+/** Matches an `applicationId` assignment (not `applicationIdSuffix` or `testApplicationId`). */
+const APPLICATION_ID_RE = /\bapplicationId\b[ \t]*(?:=|\(|["'\w$])/;
+
+/**
+ * The normalized catalog aliases ({@link normalizeCatalogAlias}) whose plugin
+ * is `com.android.application`, from the root project's
+ * `gradle/libs.versions.toml`. Empty when there is no catalog.
+ */
+async function androidApplicationAliases(
+  projectDir: string,
+): Promise<Set<string>> {
+  const catalogFile = path.join(projectDir, "gradle", "libs.versions.toml");
+  if (!(await isRegularFile(catalogFile, "readVersionCatalog"))) {
+    return new Set();
+  }
+  let catalog: string;
+  try {
+    catalog = readFileSync(catalogFile, "utf8");
+  } catch (error) {
+    // Without the catalog, only the other checks can find the app module.
+    debug(error);
+    return new Set();
+  }
+  const aliases = new Set<string>();
+  for (const [alias, id] of readCatalogPluginIds(catalog)) {
+    if (id === ANDROID_APPLICATION_PLUGIN_ID) {
+      aliases.add(alias);
+    }
+  }
+  return aliases;
+}
+
+/** The bodies of the `defaultConfig {}` blocks of a build script. */
+function defaultConfigBlocks(script: string): string[] {
+  const blocks: string[] = [];
+  for (const match of script.matchAll(DEFAULT_CONFIG_RE)) {
+    const start = match.index + match[0].length;
+    let depth = 1;
+    let end = start;
+    while (end < script.length && depth > 0) {
+      if (script[end] === "{") {
+        depth += 1;
+      } else if (script[end] === "}") {
+        depth -= 1;
+      }
+      end += 1;
+    }
+    blocks.push(script.slice(start, end - 1));
+  }
+  return blocks;
+}
+
+/**
+ * Whether a build script applies `com.android.application` through one of
+ * the catalog `aliases` in a `plugins {}` block. `apply false` (as in the root
+ * project's build script) doesn't apply it.
+ */
+function appliesCatalogAlias(script: string, aliases: Set<string>): boolean {
+  if (aliases.size === 0) {
+    return false;
+  }
+  for (const [, body = ""] of script.matchAll(PLUGINS_BLOCK_RE)) {
+    for (const [, accessor = "", rest = ""] of body.matchAll(
+      CATALOG_ALIAS_RE,
+    )) {
+      if (
+        aliases.has(normalizeCatalogAlias(accessor)) &&
+        !APPLY_FALSE_RE.test(rest)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Whether a build script belongs to an Android application module: it names
+ * `com.android.application` literally, applies it through a version catalog
+ * alias, or sets an `applicationId` in `defaultConfig`, which library modules
+ * don't have.
+ */
+function isAppModule(script: string, catalogAliases: Set<string>): boolean {
+  if (LITERAL_APPLICATION_PLUGIN_RE.test(script)) {
+    return true;
+  }
+  const code = script
+    .replace(BLOCK_COMMENT_RE, "")
+    .replace(LINE_COMMENT_RE, "$1");
+  return (
+    appliesCatalogAlias(code, catalogAliases) ||
+    defaultConfigBlocks(code).some((block) => APPLICATION_ID_RE.test(block))
+  );
+}
 
 /**
  * A Gradle project may contain multiple modules, some of them may be applications, some of them may be libraries.
@@ -38,19 +168,21 @@ import { fetchSdkVersion } from "../utils/release-registry.js";
  *
  * In this case^ we are interested in app/ and wearApp/
  *
- * @param buildGradleFiles a list of build.gradle(.kts) paths that contain the com.android.application plugin
+ * @param buildGradleFiles the build.gradle(.kts) paths of the project, relative to `projectDir`
+ * @param projectDir the root project, whose `gradle/libs.versions.toml` resolves plugin aliases
  * @returns the selected project for setting up
  */
 export async function selectAppFile(
   buildGradleFiles: string[],
+  projectDir: string,
 ): Promise<string> {
-  const appFiles: string[] = [];
-  for (const file of buildGradleFiles) {
-    const text = readFileSync(file, "utf8");
-    if (/\(?["']com\.android\.application["']\)?(?!.*\S)/.test(text)) {
-      appFiles.push(file);
-    }
-  }
+  const catalogAliases = await androidApplicationAliases(projectDir);
+  const appFiles = buildGradleFiles.filter((file) =>
+    isAppModule(
+      readFileSync(path.resolve(projectDir, file), "utf8"),
+      catalogAliases,
+    ),
+  );
 
   if (appFiles.length === 0) {
     Sentry.setTag("custom-build-logic", true);

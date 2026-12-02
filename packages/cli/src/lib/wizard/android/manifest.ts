@@ -8,7 +8,7 @@ import chalk from "chalk";
 import { reportCliError } from "../../error-reporting.js";
 import { debug } from "../utils/debug.js";
 import { clack } from "../utils/clack/prompts.js";
-import { manifest } from "./templates.js";
+import { manifest, type ManifestOptions } from "./templates.js";
 import { childElements, parseXml, type XmlElement } from "../utils/xml.js";
 
 /**
@@ -28,13 +28,12 @@ import { childElements, parseXml, type XmlElement } from "../utils/xml.js";
  * ```
  *
  * @param manifestFile the path to the main AndroidManifest.xml file
- * @param dsn
+ * @param manifestOptions the DSN and the features to set up
  * @returns true if successfully patched the manifest, false otherwise
  */
 export function addManifestSnippet(
   manifestFile: string,
-  dsn: string,
-  enableLogs: boolean,
+  manifestOptions: ManifestOptions,
 ): boolean {
   if (!existsSync(manifestFile)) {
     clack.log.warn("AndroidManifest.xml not found.");
@@ -60,7 +59,7 @@ export function addManifestSnippet(
   const insertionIndex = applicationMatch.index;
   const newContent =
     manifestContent.slice(0, insertionIndex) +
-    manifest(dsn, enableLogs) +
+    manifest(manifestOptions) +
     manifestContent.slice(insertionIndex);
   writeFileSync(manifestFile, newContent, "utf8");
 
