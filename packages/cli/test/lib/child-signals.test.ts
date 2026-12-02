@@ -32,6 +32,15 @@ describe("isForegroundStat", () => {
       true,
     );
   });
+
+  test("is false for malformed or truncated stat lines", () => {
+    expect(isForegroundStat("")).toBe(false);
+    expect(isForegroundStat("4242 4242 4242 0 4242 4242")).toBe(false);
+    expect(isForegroundStat("4242 (python3) S 4200 4242")).toBe(false);
+    expect(isForegroundStat("4242 (python3) S 4200 4242 4100 34817 abc")).toBe(
+      false,
+    );
+  });
 });
 
 describe("terminalSignalsProcess", () => {
@@ -51,9 +60,13 @@ describe("terminalSignalsProcess", () => {
     }
   });
 
-  test("is false on Windows and for a failed spawn", () => {
+  test("is false on Windows, for a failed spawn, and for invalid pids", () => {
     expect(terminalSignalsProcess(process.pid, "win32")).toBe(false);
     expect(terminalSignalsProcess(undefined)).toBe(false);
+    for (const pid of [-1, 0, 1.5, Number.NaN, Number.POSITIVE_INFINITY]) {
+      expect(terminalSignalsProcess(pid)).toBe(false);
+      expect(startsOwnProcessGroup(process.platform, pid)).toBe(false);
+    }
   });
 
   test.skipIf(process.platform !== "linux" || !whichSync("script"))(
@@ -159,11 +172,26 @@ describe("signalApp", () => {
     expect(child.kill).toHaveBeenCalledWith("SIGTERM");
   });
 
-  test("never signals a group for a missing pid or pid 1", () => {
-    for (const pid of [undefined, 0, 1]) {
-      const child = { pid, kill: vi.fn() };
-      signalApp(child as never, "SIGTERM", true);
-      expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+  test("never signals a group for a missing, non-integer, non-finite, or <= 1 pid", () => {
+    const killSpy = vi.spyOn(process, "kill");
+    try {
+      for (const pid of [
+        undefined,
+        -42,
+        0,
+        1,
+        1.5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+      ]) {
+        const child = { pid, kill: vi.fn() };
+        signalApp(child as never, "SIGTERM", true);
+        expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+      }
+      expect(killSpy).not.toHaveBeenCalled();
+    } finally {
+      killSpy.mockRestore();
     }
   });
 
@@ -210,8 +238,23 @@ setInterval(() => {}, 1000);`,
 });
 
 describe("appIsRunning", () => {
-  test("is false for pid 0 and 1, which are not an app's group", () => {
-    expect(appIsRunning(0)).toBe(false);
-    expect(appIsRunning(1)).toBe(false);
+  test("is false for invalid, non-finite, non-integer, or <= 1 pids without signalling", () => {
+    const killSpy = vi.spyOn(process, "kill");
+    try {
+      for (const pid of [
+        -10,
+        0,
+        1,
+        1.5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+      ]) {
+        expect(appIsRunning(pid)).toBe(false);
+      }
+      expect(killSpy).not.toHaveBeenCalled();
+    } finally {
+      killSpy.mockRestore();
+    }
   });
 });
