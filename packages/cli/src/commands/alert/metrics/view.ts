@@ -6,6 +6,8 @@ import {
 import { openInBrowser } from "../../../lib/browser.js";
 import { buildCommand } from "../../../lib/command.js";
 import { ApiError } from "../../../lib/errors.js";
+import { mapBounded } from "../../../lib/fan-out.js";
+import { ORG_FANOUT_CONCURRENCY } from "../../../lib/api/infrastructure.js";
 import {
   formatMetricAlertView,
   type MetricAlertViewResult,
@@ -119,22 +121,32 @@ export const viewCommand = buildCommand({
       workflows: [],
       workflowErrors: [],
     };
-    for (const id of new Set(rule.workflowIds ?? [])) {
-      try {
-        data.workflows.push(
-          await getIssueAlertWorkflowDocument(result.orgSlug, id),
-        );
-      } catch (error) {
-        // A missing or inaccessible link must not hide the readable detector
-        // or be mistaken for an alert with no notification configuration.
-        if (
-          error instanceof ApiError &&
-          (error.status === 403 || error.status === 404)
-        ) {
-          data.workflowErrors.push({ id, status: error.status });
-        } else {
+    const lookups = await mapBounded(
+      new Set(rule.workflowIds ?? []),
+      async (id) => {
+        try {
+          return {
+            workflow: await getIssueAlertWorkflowDocument(result.orgSlug, id),
+          };
+        } catch (error) {
+          // A missing or inaccessible link must not hide the readable detector
+          // or be mistaken for an alert with no notification configuration.
+          if (
+            error instanceof ApiError &&
+            (error.status === 403 || error.status === 404)
+          ) {
+            return { error: { id, status: error.status } };
+          }
           throw error;
         }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    for (const lookup of lookups) {
+      if ("workflow" in lookup) {
+        data.workflows.push(lookup.workflow);
+      } else {
+        data.workflowErrors.push(lookup.error);
       }
     }
     yield new CommandOutput(data);

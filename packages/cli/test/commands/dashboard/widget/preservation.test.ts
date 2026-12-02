@@ -1,13 +1,29 @@
-import { beforeAll, beforeEach, afterAll, expect, test } from "vitest";
+import { run } from "@stricli/core";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  test,
+} from "vitest";
+import { app } from "../../../../src/app.js";
+import { buildContext } from "../../../../src/context.js";
+import { setAuthToken } from "../../../../src/lib/db/auth.js";
+import { resetAuthenticatedFetch } from "../../../../src/lib/sentry-client.js";
 import type { DashboardDetail } from "../../../../src/types/dashboard.js";
-import { createE2EContext, type E2EContext } from "../../../fixture.js";
-import { useTestConfigDir } from "../../../helpers.js";
+import {
+  at,
+  resetHostScopingState,
+  useEnvSandbox,
+  useTestConfigDir,
+} from "../../../helpers.js";
 import { TEST_TOKEN } from "../../../mocks/routes.js";
 import { createMockServer } from "../../../mocks/server.js";
 
 const savedDashboard: DashboardDetail = {
   id: "123",
-  title: "Saved pipelines",
+  title: "Saved transformations",
   projects: [1],
   environment: ["production"],
   period: "24h",
@@ -65,8 +81,14 @@ const savedDashboard: DashboardDetail = {
 };
 
 let stored: DashboardDetail;
-let ctx: E2EContext;
+let originalFetch: typeof globalThis.fetch;
 const getConfigDir = useTestConfigDir("dashboard-preservation-");
+useEnvSandbox([
+  "SENTRY_AUTH_TOKEN",
+  "SENTRY_TOKEN",
+  "SENTRY_URL",
+  "SENTRY_HOST",
+]);
 const endpoint = "/api/0/organizations/test-org/dashboards/123/";
 const server = createMockServer(
   [
@@ -122,10 +144,47 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
+  await resetHostScopingState();
+  resetAuthenticatedFetch();
   stored = structuredClone(savedDashboard);
-  ctx = createE2EContext(getConfigDir(), server.url);
-  await ctx.setAuthToken(TEST_TOKEN);
+  process.env["SENTRY_URL"] = server.url;
+  setAuthToken(TEST_TOKEN, undefined, undefined, { host: server.url });
+  // The preload blocks network access; the mock server listens on localhost.
+  originalFetch = globalThis.fetch;
+  globalThis.fetch = (globalThis as { __originalFetch?: typeof fetch })
+    .__originalFetch as typeof fetch;
 });
+
+afterEach(async () => {
+  globalThis.fetch = originalFetch;
+  resetAuthenticatedFetch();
+  await resetHostScopingState();
+});
+
+/** Run the CLI in this process against the mock server. */
+async function runCli(args: string[]) {
+  const output = { stdout: "", stderr: "" };
+  const process_ = {
+    env: process.env,
+    cwd: () => getConfigDir(),
+    stdin: process.stdin,
+    exitCode: undefined as number | undefined,
+    stdout: {
+      write: (chunk: string) => {
+        output.stdout += chunk;
+        return true;
+      },
+    },
+    stderr: {
+      write: (chunk: string) => {
+        output.stderr += chunk;
+        return true;
+      },
+    },
+  };
+  await run(app, args, buildContext(process_ as unknown as NodeJS.Process));
+  return { ...output, exitCode: process_.exitCode ?? 0 };
+}
 
 test.each([
   ["add", ["add", "New widget", "--display", "line", "--query", "count"]],
@@ -133,27 +192,27 @@ test.each([
   ["rename", ["edit", "--index", "0", "--new-title", "Renamed"]],
   ["move", ["edit", "--index", "0", "--row", "4"]],
   ["filter", ["edit", "--index", "0", "--where", "span.op:queue"]],
-])("preserves saved pipelines after %s and reload", async (name, args) => {
-  const result = await ctx.run([
+])("preserves transformations after %s and reload", async (name, args) => {
+  const result = await runCli([
     "dashboard",
     "widget",
-    args[0],
+    at(args, 0),
     "test-org/123",
     ...args.slice(1),
     "--json",
   ]);
   expect(result.exitCode, result.stderr).toBe(0);
 
-  const reload = await ctx.run(["api", endpoint]);
+  const reload = await runCli(["api", endpoint]);
   expect(reload.exitCode, reload.stderr).toBe(0);
   const expected = structuredClone(savedDashboard);
-  const transformed = expected.widgets![0]!;
+  const transformed = at(expected.widgets!, 0);
   if (name === "rename") {
     transformed.title = "Renamed";
   } else if (name === "move") {
     transformed.layout!.y = 4;
   } else if (name === "filter") {
-    transformed.queries![0]!.conditions = "span.op:queue";
+    at(transformed.queries!, 0).conditions = "span.op:queue";
   } else if (name === "delete another widget") {
     expected.widgets!.splice(1, 1);
   }
@@ -168,4 +227,82 @@ test.each([
           ]
         : expected.widgets,
   });
+});
+
+test("describes saved transformations after an edit", async () => {
+  const result = await runCli([
+    "dashboard",
+    "widget",
+    "edit",
+    "test-org/123",
+    "--index",
+    "0",
+    "--new-title",
+    "Renamed",
+  ]);
+  expect(result.exitCode, result.stderr).toBe(0);
+
+  const lines = result.stdout
+    .split("\n")
+    .filter((line) => line.includes("Query"))
+    .map((line) => line.trim());
+  expect(lines).toEqual([
+    "• Query 1 · count() (aggregate 1): fill( linear ) → smooth( ema , 7 , 0.25 )",
+    "• Query 1 · count() (aggregate 2): smooth(asap,7) → fill(zero)",
+    "• Query 1 · p95(span.duration) (aggregate 3): none",
+    "• Query 2 · count() (aggregate 1): fill( linear )",
+  ]);
+});
+
+test("reports unavailable transformation settings after an edit", async () => {
+  for (const query of at(stored.widgets!, 0).queries!) {
+    delete query.transformations;
+  }
+
+  const result = await runCli([
+    "dashboard",
+    "widget",
+    "edit",
+    "test-org/123",
+    "--index",
+    "0",
+    "--new-title",
+    "Renamed",
+  ]);
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(
+    result.stdout
+      .split("\n")
+      .filter((line) => line.includes("Query"))
+      .map((line) => line.trim()),
+  ).toEqual([
+    "• Query 1 · unavailable (this Sentry server does not report transformations)",
+    "• Query 2 · unavailable (this Sentry server does not report transformations)",
+  ]);
+});
+
+test("reports the saved widget transformations in edit JSON", async () => {
+  const result = await runCli([
+    "dashboard",
+    "widget",
+    "edit",
+    "test-org/123",
+    "--index",
+    "0",
+    "--new-title",
+    "Renamed",
+    "--json",
+  ]);
+  expect(result.exitCode, result.stderr).toBe(0);
+
+  const { widget } = JSON.parse(result.stdout);
+  expect(
+    widget.queries.map(
+      (query: { transformations?: unknown }) => query.transformations,
+    ),
+  ).toEqual(
+    at(savedDashboard.widgets!, 0).queries!.map(
+      (query) => query.transformations,
+    ),
+  );
 });

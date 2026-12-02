@@ -8,6 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { showCommand } from "../../../src/commands/status/show.js";
+import type { Writer } from "../../../src/types/index.js";
 
 type ShowFlags = {
   readonly json: boolean;
@@ -19,13 +20,13 @@ type ShowFunc = (this: unknown, flags: ShowFlags) => Promise<void>;
 let originalFetch: typeof globalThis.fetch;
 
 function mockFetch(payload: unknown, ok = true, status = 200): void {
-  globalThis.fetch = (async () =>
+  globalThis.fetch = async () =>
     ({
       ok,
       status,
       json: async () => payload,
       text: async () => JSON.stringify(payload),
-    }) as unknown as Response) as typeof globalThis.fetch;
+    }) as unknown as Response;
 }
 
 /** Create a mock Stricli context with stdout capture. */
@@ -38,7 +39,7 @@ function createContext() {
           stdoutChunks.push(s);
         }),
       },
-      stderr: { write: vi.fn(() => true) },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
       cwd: "/tmp",
     },
     getOutput: () => stdoutChunks.join(""),

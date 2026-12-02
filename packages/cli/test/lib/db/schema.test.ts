@@ -30,9 +30,9 @@ function createDatabaseWithMissingTables(
   missingTables: string[],
 ): void {
   const statements: string[] = [];
-  for (const tableName of Object.keys(EXPECTED_TABLES)) {
+  for (const [tableName, ddl] of Object.entries(EXPECTED_TABLES)) {
     if (missingTables.includes(tableName)) continue;
-    statements.push(EXPECTED_TABLES[tableName] as string);
+    statements.push(ddl);
   }
   db.exec(statements.join(";\n"));
   db.query("INSERT INTO schema_version (version) VALUES (?)").run(
@@ -49,11 +49,11 @@ function createPreMigrationDatabase(
   preMigrationTables: string[],
 ): void {
   const statements: string[] = [];
-  for (const tableName of Object.keys(EXPECTED_TABLES)) {
+  for (const [tableName, ddl] of Object.entries(EXPECTED_TABLES)) {
     if (preMigrationTables.includes(tableName)) {
       statements.push(generatePreMigrationTableDDL(tableName));
     } else {
-      statements.push(EXPECTED_TABLES[tableName] as string);
+      statements.push(ddl);
     }
   }
   db.exec(statements.join(";\n"));
@@ -267,7 +267,7 @@ describe("TABLE_SCHEMAS persistence", () => {
 
 describe("EXPECTED_COLUMNS", () => {
   test("dsn_cache includes v4 columns", () => {
-    const dsnCacheColumns = EXPECTED_COLUMNS.dsn_cache;
+    const dsnCacheColumns = EXPECTED_COLUMNS["dsn_cache"];
     const columnNames = dsnCacheColumns?.map((c) => c.name) ?? [];
 
     expect(columnNames).toContain("fingerprint");
@@ -494,6 +494,61 @@ describe("runMigrations", () => {
       }
     ).version;
     expect(version).toBe(CURRENT_SCHEMA_VERSION);
+    db.close();
+  });
+
+  test("migration 21→22 adds client_id to accounts and preserves existing rows", () => {
+    const db = new Database(join(getTestDir(), "test.db"));
+    initSchema(db);
+
+    // Recreate accounts without client_id to simulate a v21 database.
+    db.exec("DROP TABLE accounts");
+    db.exec(`CREATE TABLE accounts (
+      account_id TEXT PRIMARY KEY,
+      host TEXT,
+      user_id TEXT,
+      email TEXT,
+      username TEXT,
+      name TEXT,
+      token TEXT,
+      refresh_token TEXT,
+      expires_at INTEGER,
+      issued_at INTEGER,
+      is_active INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      updated_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000),
+      last_used_at INTEGER NOT NULL DEFAULT (unixepoch() * 1000)
+    )`);
+    db.query(
+      "INSERT INTO accounts (account_id, host, token, refresh_token, is_active) VALUES ('pre-v22', 'https://sentry.io', 'tok', 'ref', 1)",
+    ).run();
+    db.query("UPDATE schema_version SET version = 21").run();
+
+    runMigrations(db);
+
+    const row = db
+      .query(
+        "SELECT account_id, token, refresh_token, client_id FROM accounts WHERE account_id = 'pre-v22'",
+      )
+      .get() as {
+      account_id: string;
+      token: string;
+      refresh_token: string;
+      client_id: string | null;
+    };
+    expect(row).toEqual({
+      account_id: "pre-v22",
+      token: "tok",
+      refresh_token: "ref",
+      client_id: null,
+    });
+    expect(
+      (
+        db.query("SELECT version FROM schema_version").get() as {
+          version: number;
+        }
+      ).version,
+    ).toBe(CURRENT_SCHEMA_VERSION);
     db.close();
   });
 });

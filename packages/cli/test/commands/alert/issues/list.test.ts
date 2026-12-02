@@ -11,7 +11,7 @@ import {
 import { setOrgRegion } from "../../../../src/lib/db/regions.js";
 import type { ApiError } from "../../../../src/lib/errors.js";
 import { logger } from "../../../../src/lib/logger.js";
-import { mockFetch, useTestConfigDir } from "../../../helpers.js";
+import { mockFetch, useTestConfigDir, at } from "../../../helpers.js";
 
 const getConfigDir = useTestConfigDir("test-alert-issues-list-", {
   isolateProjectRoot: true,
@@ -36,6 +36,7 @@ type ListFunc = (
 function createContext() {
   const stdout = {
     output: "",
+    isTTY: true,
     write(s: string) {
       stdout.output += s;
     },
@@ -313,7 +314,7 @@ describe("alert issues list pagination", () => {
         /\/api\/0\/projects\/([^/]+)\/myproj\//,
       );
       if (projectMatch) {
-        const org = projectMatch[1] as string;
+        const org = projectMatch[1];
         return Response.json({
           id: `${org}-id`,
           slug: "myproj",
@@ -444,7 +445,7 @@ describe("alert issues list pagination", () => {
         /\/api\/0\/organizations\/([^/]+)\/workflows\//,
       );
       if (ruleMatch) {
-        return Response.json([rule(ruleMatch[1] as string)]);
+        return Response.json([rule(at(ruleMatch, 1))]);
       }
       if (url.pathname === "/api/0/organizations/") {
         return Response.json([
@@ -456,7 +457,7 @@ describe("alert issues list pagination", () => {
         /\/api\/0\/projects\/([^/]+)\/myproj\//,
       );
       if (projectMatch) {
-        const org = projectMatch[1] as string;
+        const org = projectMatch[1];
         return Response.json({
           id: `${org}-id`,
           slug: "myproj",
@@ -500,7 +501,7 @@ describe("alert issues list pagination", () => {
         /\/api\/0\/organizations\/([^/]+)\/workflows\//,
       );
       if (ruleMatch) {
-        const org = ruleMatch[1] as string;
+        const org = ruleMatch[1];
         if (org === "org-two") {
           return new Response(JSON.stringify({ detail: "boom" }), {
             status: 500,
@@ -533,7 +534,7 @@ describe("alert issues list pagination", () => {
         /\/api\/0\/projects\/([^/]+)\/myproj\//,
       );
       if (projectMatch) {
-        const org = projectMatch[1] as string;
+        const org = projectMatch[1];
         return Response.json({
           id: `${org}-id`,
           slug: "myproj",
@@ -641,7 +642,7 @@ describe("alert issues list pagination", () => {
         /\/api\/0\/organizations\/([^/]+)\/workflows\//,
       );
       if (ruleMatch) {
-        const org = ruleMatch[1] as string;
+        const org = at(ruleMatch, 1);
         const perPage = Number(url.searchParams.get("per_page"));
         perPageByOrg.set(org, perPage);
         return new Response(
@@ -670,7 +671,7 @@ describe("alert issues list pagination", () => {
         /\/api\/0\/projects\/([^/]+)\/myproj\//,
       );
       if (projectMatch) {
-        const org = projectMatch[1] as string;
+        const org = projectMatch[1];
         return Response.json({
           id: `${org}-id`,
           slug: "myproj",

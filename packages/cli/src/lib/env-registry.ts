@@ -46,7 +46,7 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
   {
     name: "SENTRY_AUTH_TOKEN",
     description:
-      "Authentication token for the Sentry API. This is the primary way to authenticate in CI/CD pipelines and scripts where interactive login is not possible.\n\nYou can create auth tokens in your [Sentry account settings](https://sentry.io/settings/account/api/auth-tokens/). When a stored OAuth login from `sentry auth login` also exists, the stored login is used by default and the env token acts as one more account: commands targeting an organization it can access (as listed by `sentry org list`) use it, and so does its own server when no stored login is on it. That requires its server to be known from a trusted source: an organization auth token's own URL, or sentry.io (a `SENTRY_HOST`/`SENTRY_URL` from the environment counts only when it is a sentry.io URL). For any other token on a self-hosted server, set `SENTRY_FORCE_ENV_TOKEN=1`. Set `SENTRY_FORCE_ENV_TOKEN=1` to use only the env token.",
+      "Authentication token for the Sentry API. This is the primary way to authenticate in CI/CD pipelines and scripts where interactive login is not possible.\n\nYou can create auth tokens in your [Sentry account settings](https://sentry.io/settings/account/api/auth-tokens/). When a stored OAuth login from `sentry auth login` also exists, the stored login is used by default and the env token acts as one more account: commands targeting an organization it can access (as listed by `sentry org list`) use it, and so does its own server when no stored login is on it. That requires its server to be known from a trusted source: an organization auth token's own URL, or sentry.io (a `SENTRY_HOST`/`SENTRY_URL` from the environment counts only when it is a sentry.io URL). For any other token on a self-hosted server, set `SENTRY_FORCE_ENV_TOKEN=1`. Set `SENTRY_FORCE_ENV_TOKEN=1` to use only the env token.\n\nIn CI, a token without its own server URL (anything but an organization auth token) follows `SENTRY_HOST`/`SENTRY_URL`, so a build step that can set environment variables can send it to another host. The CLI warns when such a token goes to a self-hosted server; use an organization auth token (`sentry token create`) instead.",
     example: "sntrys_YOUR_TOKEN_HERE",
     topLevel: true,
     briefDescription: "Auth token used for API requests (CI, scripts).",
@@ -140,6 +140,11 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     devGuide: "Sentry OAuth app client ID",
   },
   {
+    name: "SENTRY_HANDOFF",
+    description:
+      "Private, short-lived agent handoff code. The install and setup flow exchanges it for the intended Sentry account, authenticates that account, and prints its setup instructions.",
+  },
+  {
     name: "SENTRY_SETUP_CODE",
     description:
       "Private, short-lived code for headless OAuth authentication with sentry auth bootstrap or the installer. Each code can be redeemed once.",
@@ -196,6 +201,13 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
       "Used with the PowerShell install script (`install.ps1`). When set to `1`, the installer leaves the user `PATH` unchanged. The bash install script takes the `--no-modify-path` flag instead.",
     example: "1",
     installOnly: true,
+  },
+  // -- Local development --
+  {
+    name: "SENTRY_SPOTLIGHT",
+    description:
+      "Turns on Spotlight, the local debugger, in Sentry SDKs. Set it to `1`, `true`, or a Spotlight URL when running `sentry wizard` to set up Spotlight for local development instead of a Sentry project, with no login. Empty, `0`, `false`, and `off` leave it off. `sentry local run` sets it for the app it runs.",
+    example: "1",
   },
   // -- Games --
   {

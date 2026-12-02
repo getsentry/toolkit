@@ -50,6 +50,8 @@ export {
   listDashboardRevisionsPaginated,
   listDashboardsPaginated,
   queryAllWidgets,
+  type DashboardDroppedData,
+  queryDashboardDroppedData,
   restoreDashboardRevision,
   updateDashboard,
 } from "./api/dashboards.js";
@@ -139,8 +141,8 @@ export {
 } from "./api/logs.js";
 export { listMonitors, listMonitorsPaginated } from "./api/monitors.js";
 export {
+  checkTokenAccess,
   getOrganization,
-  getUserRegions,
   listOrganizations,
   listOrganizationsPage,
   listOrganizationsUncached,
@@ -173,6 +175,7 @@ export {
   createReleaseDeploy,
   deleteRelease,
   explainSetCommitsError,
+  getPreviousReleaseCommit,
   getRelease,
   type ListReleasesOptions,
   listProjectEnvironments,

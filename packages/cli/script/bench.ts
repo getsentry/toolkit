@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Local benchmark harness for DSN detection, project-root finding, and
  * (after the `src/lib/scan/` refactor lands) the generic scanner module.
@@ -40,7 +39,13 @@
  *   1 - Invalid args, or --compare detected a p50 regression over threshold
  */
 
-import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  type Dirent,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -168,12 +173,10 @@ function applyFlag(
     case "-h": {
       printHelp();
       process.exit(0);
-      break;
     }
     case "--help": {
       printHelp();
       process.exit(0);
-      break;
     }
     default:
       throw new Error(`Unknown flag: ${arg}`);
@@ -184,18 +187,21 @@ function parseArgs(argv: readonly string[]): CliArgs {
   const state: ParseState = {
     sizes: [...PRESET_NAMES],
     opFilter: undefined,
-    repo: process.env.BENCH_REPO,
-    runs: Number(process.env.BENCH_RUNS ?? 10),
-    warmup: Number(process.env.BENCH_WARMUP ?? 3),
+    repo: process.env["BENCH_REPO"],
+    runs: Number(process.env["BENCH_RUNS"] ?? 10),
+    warmup: Number(process.env["BENCH_WARMUP"] ?? 3),
     json: false,
     saveBaseline: false,
     compare: false,
     regenFixtures: false,
   };
-  const thresholdPct = Number(process.env.BENCH_THRESHOLD ?? 0.2);
+  const thresholdPct = Number(process.env["BENCH_THRESHOLD"] ?? 0.2);
 
   for (let i = 0; i < argv.length; i += 1) {
-    const arg = argv[i] as string;
+    const arg = argv[i];
+    if (arg === undefined) {
+      continue;
+    }
     const next = argv[i + 1];
     if (applyFlag(state, arg, next)) {
       i += 1;
@@ -288,7 +294,7 @@ async function roughFileCount(root: string): Promise<number> {
   ]);
   let count = 0;
   async function walk(dir: string): Promise<void> {
-    let entries: Awaited<ReturnType<typeof readdir>>;
+    let entries: Dirent[];
     try {
       entries = await readdir(dir, { withFileTypes: true });
     } catch {
@@ -297,6 +303,7 @@ async function roughFileCount(root: string): Promise<number> {
     for (const entry of entries) {
       if (entry.isDirectory()) {
         if (!skip.has(entry.name)) {
+          // oxlint-disable-next-line no-await-in-loop -- walks a large fixture tree one directory at a time to keep open handles bounded
           await walk(join(dir, entry.name));
         }
       } else if (entry.isFile()) {
@@ -477,8 +484,10 @@ async function buildOps(): Promise<OpEntry[]> {
           ".git/HEAD",
         ];
         for (let i = 0; i < 10_000; i += 1) {
-          const q = queries[i % queries.length] as string;
-          stack.isIgnored(q, false);
+          const q = queries[i % queries.length];
+          if (q !== undefined) {
+            stack.isIgnored(q, false);
+          }
         }
       },
     },
@@ -533,13 +542,21 @@ async function runAll(
     if (!args.json) {
       logger.log(`${fx.label}  (${fx.fileCount} files @ ${fx.rootDir})`);
     }
+    // oxlint-disable-next-line no-await-in-loop -- benchmarks run one fixture at a time so runs do not skew each other's timings
     await withBenchDb(async () => {
       for (const op of ops) {
-        const samples = await measure(() => op.run(fx.rootDir), {
-          runs: args.runs,
-          warmup: args.warmup,
-          beforeEach: op.setup ? () => op.setup?.(fx.rootDir) : undefined,
-        });
+        const setup = op.setup;
+        // oxlint-disable-next-line no-await-in-loop -- benchmarks run one operation at a time so runs do not skew each other's timings
+        const samples = await measure(
+          async () => {
+            await op.run(fx.rootDir);
+          },
+          {
+            runs: args.runs,
+            warmup: args.warmup,
+            ...(setup && { beforeEach: () => setup(fx.rootDir) }),
+          },
+        );
         const stats = summarize(samples);
         entries.push({
           fixture: fx.label,
@@ -594,7 +611,8 @@ async function main(): Promise<number> {
   }
 
   // Silence CLI telemetry — we don't want bench runs filing Sentry events.
-  process.env.SENTRY_CLI_NO_TELEMETRY = "1";
+  // Silence CLI telemetry — we don't want bench runs filing Sentry events.
+  process.env["SENTRY_CLI_NO_TELEMETRY"] = "1";
 
   let fixtures: FixtureHandle[];
   let ops: OpEntry[];

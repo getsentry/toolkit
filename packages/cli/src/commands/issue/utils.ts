@@ -36,6 +36,7 @@ import {
   type AuthGuardFailure,
   ContextError,
   ResolutionError,
+  SeerError,
   withAuthGuard,
 } from "../../lib/errors.js";
 import { getProgressMessage } from "../../lib/formatters/seer.js";
@@ -57,10 +58,16 @@ import {
 } from "../../lib/resolve-target.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import { buildIssueUrl } from "../../lib/sentry-web-urls.js";
+import { getTargetScope } from "../../lib/target-scope.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import { isAllDigits, shellQuote } from "../../lib/utils.js";
 import type { SentryIssue } from "../../types/index.js";
-import { type AutofixState, isTerminalStatus } from "../../types/seer.js";
+import {
+  type AutofixState,
+  extractRootCauses,
+  isSingleRun,
+  isTerminalStatus,
+} from "../../types/seer.js";
 
 const log = logger.withTag("issue.utils");
 
@@ -88,7 +95,7 @@ export async function mapIssueArgsConcurrently<T>(
 
   const values: T[] = [];
   for (const result of settled) {
-    if (result?.status === "fulfilled") {
+    if (result.status === "fulfilled") {
       values.push(result.value);
     }
   }
@@ -307,8 +314,8 @@ async function resolveProjectSearchFallback(
   // due to a transient error (5xx, timeout); retrying here either succeeds
   // or propagates the real error to the user.
   const matchedProject = projects[0];
-  const matchedOrg = matchedProject?.orgSlug;
-  if (matchedOrg && matchedProject) {
+  if (matchedProject?.orgSlug) {
+    const matchedOrg = matchedProject.orgSlug;
     const retryShortId = expandToFullShortId(suffix, matchedProject.slug);
     const issue = await getIssueByShortId(matchedOrg, retryShortId, {
       collapse: ISSUE_DETAIL_COLLAPSE,
@@ -347,9 +354,7 @@ async function findIssuesByShortId(
   // Only throw when ALL results are errors — if some orgs returned clean
   // 404s ({ok: true, value: null}), fall through to the fallback for a
   // precise error message.
-  const realErrors = results.filter(
-    (r): r is AuthGuardFailure => r !== undefined && !r.ok,
-  );
+  const realErrors = results.filter((r): r is AuthGuardFailure => !r.ok);
   if (realErrors.length === results.length && realErrors.length > 0) {
     const firstError = realErrors[0]?.error;
     if (firstError instanceof Error) {
@@ -668,11 +673,14 @@ async function resolveIssueSearch(
     return { org, issue };
   }
 
-  const listCommand = sentry`issue list ${org}/ --query ${shellQuote(query)}`;
+  // In a project scope, the transport filters the search to that project.
+  const scopeProject = getTargetScope()?.project;
+  const searched = scopeProject ? `${org}/${scopeProject}` : org;
+  const listCommand = sentry`issue list ${org}/${scopeProject ?? ""} --query ${shellQuote(query)}`;
   if (!issue) {
     throw new ResolutionError(
       `Search ${shellQuote(query)}`,
-      `matched no issues in '${org}'`,
+      `matched no issues in '${searched}'`,
       listCommand,
       ["Pass an issue ID or short ID instead, e.g. CLI-G or 123456789"],
     );
@@ -680,7 +688,7 @@ async function resolveIssueSearch(
   const count = nextCursor ? `${issues.length}+` : String(issues.length);
   throw new ResolutionError(
     `Search ${shellQuote(query)}`,
-    `matched ${count} issues in '${org}'`,
+    `matched ${count} issues in '${searched}'`,
     listCommand,
     issues.map(
       (candidate) =>
@@ -1037,7 +1045,7 @@ export async function resolveIssue(
  */
 export async function resolveOrgAndIssueId(
   options: ResolveIssueOptions,
-): Promise<{ org: string; issueId: string; projectId?: string }> {
+): Promise<{ org: string; issueId: string; projectId?: string | undefined }> {
   const result = await resolveIssue(options);
   return {
     org: result.org,
@@ -1086,6 +1094,7 @@ type EnsureRootCauseOptions = {
  *
  * @param options - Configuration options
  * @returns The completed autofix state with root causes
+ * @throws {SeerError} When the run stopped because the org ran out of Seer credits
  */
 export async function ensureRootCauseAnalysis(
   options: EnsureRootCauseOptions,
@@ -1126,6 +1135,10 @@ export async function ensureRootCauseAnalysis(
     });
   }
 
+  if (state.status === "ERROR" && state.failure_reason === "out_of_credits") {
+    throw new SeerError("out_of_credits", org);
+  }
+
   return state;
 }
 
@@ -1146,6 +1159,13 @@ function shouldStopPolling(
   stopOnWaitingForUser: boolean,
 ): boolean {
   if (isTerminalStatus(state.status)) {
+    return true;
+  }
+  if (
+    stopOnWaitingForUser &&
+    isSingleRun(state) &&
+    extractRootCauses(state).length > 0
+  ) {
     return true;
   }
   if (

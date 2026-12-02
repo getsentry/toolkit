@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Validation script for skills-to-scopes mapping
  *
@@ -10,7 +9,6 @@
  */
 
 import { SKILLS, getScopesForSkills, type Skill } from "../src/skills.js";
-import type { Scope } from "../src/permissions.js";
 import tools from "../src/tools/index.js";
 import {
   isCatalogInfrastructureToolName,
@@ -31,7 +29,7 @@ const colors = {
 interface ValidationResult {
   skill: Skill;
   enabledTools: string[];
-  requiredScopes: Set<Scope>;
+  requiredScopes: Set<string>;
 }
 
 /**
@@ -59,18 +57,13 @@ function getToolsForSkill(skill: Skill): string[] {
  * Validate skills-to-tools-to-scopes mapping
  */
 async function validateMapping(): Promise<ValidationResult[]> {
-  const results: ValidationResult[] = [];
-
-  for (const skillId of Object.keys(SKILLS) as Skill[]) {
-    const enabledTools = getToolsForSkill(skillId);
-    const requiredScopes = await getScopesForSkills(new Set([skillId]));
-
-    results.push({
+  const results: ValidationResult[] = await Promise.all(
+    (Object.keys(SKILLS) as Skill[]).map(async (skillId) => ({
       skill: skillId,
-      enabledTools,
-      requiredScopes,
-    });
-  }
+      enabledTools: getToolsForSkill(skillId),
+      requiredScopes: await getScopesForSkills(new Set([skillId])),
+    })),
+  );
 
   return results;
 }

@@ -19,19 +19,20 @@ import type {
   SentryLog,
   TraceItemAttribute,
 } from "../../../src/types/index.js";
+import { at } from "../../helpers.js";
 
 /** Force rendered (TTY) mode for a describe block */
 function useRenderedMode() {
   let savedPlain: string | undefined;
   beforeEach(() => {
-    savedPlain = process.env.SENTRY_PLAIN_OUTPUT;
-    process.env.SENTRY_PLAIN_OUTPUT = "0";
+    savedPlain = process.env["SENTRY_PLAIN_OUTPUT"];
+    process.env["SENTRY_PLAIN_OUTPUT"] = "0";
   });
   afterEach(() => {
     if (savedPlain === undefined) {
-      delete process.env.SENTRY_PLAIN_OUTPUT;
+      delete process.env["SENTRY_PLAIN_OUTPUT"];
     } else {
-      process.env.SENTRY_PLAIN_OUTPUT = savedPlain;
+      process.env["SENTRY_PLAIN_OUTPUT"] = savedPlain;
     }
   });
 }
@@ -40,14 +41,14 @@ function useRenderedMode() {
 function usePlainMode() {
   let savedPlain: string | undefined;
   beforeEach(() => {
-    savedPlain = process.env.SENTRY_PLAIN_OUTPUT;
-    process.env.SENTRY_PLAIN_OUTPUT = "1";
+    savedPlain = process.env["SENTRY_PLAIN_OUTPUT"];
+    process.env["SENTRY_PLAIN_OUTPUT"] = "1";
   });
   afterEach(() => {
     if (savedPlain === undefined) {
-      delete process.env.SENTRY_PLAIN_OUTPUT;
+      delete process.env["SENTRY_PLAIN_OUTPUT"];
     } else {
-      process.env.SENTRY_PLAIN_OUTPUT = savedPlain;
+      process.env["SENTRY_PLAIN_OUTPUT"] = savedPlain;
     }
   });
 }
@@ -553,7 +554,7 @@ describe("formatLogDetails", () => {
     test("fallback: shows extraFields from log when allAttributes absent", () => {
       const log = createDetailedTestLog({
         "user.id": "u_99",
-      } as DetailedSentryLog);
+      });
       const result = stripAnsi(
         formatLogDetails(log, "test-org", undefined, ["user.id"]),
       );
@@ -566,7 +567,7 @@ describe("formatLogDetails", () => {
     test("fallback: shows Markdown in extraFields names and values literally", () => {
       const log = createDetailedTestLog({
         "a|b": "**bold** [link](https://example.com)",
-      } as DetailedSentryLog);
+      });
       const result = stripAnsi(
         formatLogDetails(log, "test-org", undefined, ["a|b"]),
       );
@@ -627,7 +628,7 @@ describe("buildLogRowCells", () => {
   test("first cell contains full log ID", () => {
     const log = createTestLog();
     const cells = buildLogRowCells(log);
-    expect(stripAnsi(cells[0])).toContain("test-id-123");
+    expect(stripAnsi(at(cells, 0))).toContain("test-id-123");
   });
 
   test("appends extra field cells when provided", () => {

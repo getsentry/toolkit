@@ -236,6 +236,24 @@ export function buildEventSearchUrl(orgSlug: string, eventId: string): string {
   return `${getSentryBaseUrl()}/organizations/${orgSlug}/issues/?query=event.id:${eventId}`;
 }
 
+/**
+ * Build URL to a project's issue stream in Sentry.
+ *
+ * @param orgSlug - Organization slug
+ * @param projectId - Numeric project ID
+ * @returns Full URL to the issues list filtered to the project
+ */
+export function buildProjectIssuesUrl(
+  orgSlug: string,
+  projectId: string,
+): string {
+  const project = encodeURIComponent(projectId);
+  if (isSaaS()) {
+    return `${getOrgBaseUrl(orgSlug)}/issues/?project=${project}`;
+  }
+  return `${getSentryBaseUrl()}/organizations/${orgSlug}/issues/?project=${project}`;
+}
+
 // Settings URLs
 
 /**
@@ -306,6 +324,22 @@ export function buildBillingUrl(orgSlug: string, product?: string): string {
     ? `${getOrgBaseUrl(orgSlug)}/settings/billing/overview/`
     : `${getSentryBaseUrl()}/settings/${orgSlug}/billing/overview/`;
   return product ? `${base}?product=${product}` : base;
+}
+
+/**
+ * Build URL to the billing page with the Seer auto-reload modal open.
+ *
+ * @param orgSlug - Organization slug
+ * @param denialReason - Why Seer stopped, which the modal uses for its copy
+ */
+export function buildSeerAutoReloadUrl(
+  orgSlug: string,
+  denialReason?: string,
+): string {
+  const hash = denialReason
+    ? `#open-seer-auto-reload-modal:${denialReason}`
+    : "#open-seer-auto-reload-modal";
+  return `${buildBillingUrl(orgSlug)}${hash}`;
 }
 
 // Logs URLs

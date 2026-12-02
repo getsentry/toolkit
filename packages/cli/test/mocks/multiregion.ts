@@ -17,7 +17,7 @@ import usProjectsFixture from "../fixtures/regions/us/projects.json";
 import userFixture from "../fixtures/user.json";
 
 import type { MockRoute, MockServer } from "./server.js";
-import { createMockServer } from "./server.js";
+import { createMockServer, routeParam } from "./server.js";
 
 export const TEST_TOKEN = "test-auth-token-12345";
 
@@ -40,7 +40,7 @@ export const EU_PROJECTS: Record<string, string[]> = {
 };
 
 type MultiRegionOptions = {
-  /** If true, control silo returns 404 for /users/me/regions/ (self-hosted mode) */
+  /** If true, the control silo serves orgs without region links (self-hosted mode) */
   selfHostedMode?: boolean;
   /** If true, only return the US region (single-region mode) */
   singleRegionMode?: boolean;
@@ -96,9 +96,9 @@ function createRegionRoutes(
       method: "GET",
       path: "/api/0/organizations/:orgSlug/",
       response: (_req, params) => {
-        if (orgSet.has(params.orgSlug)) {
+        if (orgSet.has(routeParam(params, "orgSlug"))) {
           const org = (organizationsFixture as Array<{ slug: string }>).find(
-            (o) => o.slug === params.orgSlug,
+            (o) => o.slug === routeParam(params, "orgSlug"),
           );
           if (org) {
             return { body: org };
@@ -112,8 +112,9 @@ function createRegionRoutes(
       method: "GET",
       path: "/api/0/organizations/:orgSlug/projects/",
       response: (_req, params) => {
-        if (orgSet.has(params.orgSlug)) {
-          const projects = projectsByOrg.get(params.orgSlug) ?? [];
+        if (orgSet.has(routeParam(params, "orgSlug"))) {
+          const projects =
+            projectsByOrg.get(routeParam(params, "orgSlug")) ?? [];
           return { body: projects };
         }
         return { status: 404, body: notFoundFixture };
@@ -130,10 +131,11 @@ function createRegionRoutes(
       method: "GET",
       path: "/api/0/projects/:orgSlug/:projectSlug/",
       response: (_req, params) => {
-        if (orgSet.has(params.orgSlug)) {
-          const projects = projectsByOrg.get(params.orgSlug) ?? [];
+        if (orgSet.has(routeParam(params, "orgSlug"))) {
+          const projects =
+            projectsByOrg.get(routeParam(params, "orgSlug")) ?? [];
           const project = (projects as Array<{ slug: string }>).find(
-            (p) => p.slug === params.projectSlug,
+            (p) => p.slug === routeParam(params, "projectSlug"),
           );
           if (project) {
             return { body: project };
@@ -148,7 +150,7 @@ function createRegionRoutes(
       method: "GET",
       path: "/api/0/organizations/:orgSlug/issues/",
       response: (req, params) => {
-        if (orgSet.has(params.orgSlug)) {
+        if (orgSet.has(routeParam(params, "orgSlug"))) {
           const url = new URL(req.url);
           const query = url.searchParams.get("query") ?? "";
           const projectMatch = query.match(/project:(\S+)/);
@@ -158,7 +160,8 @@ function createRegionRoutes(
             return { body: issues };
           }
           // No project filter: return all issues for all projects in this org
-          const orgProjects = projectsByOrg.get(params.orgSlug) ?? [];
+          const orgProjects =
+            projectsByOrg.get(routeParam(params, "orgSlug")) ?? [];
           const allIssues = (orgProjects as Array<{ slug: string }>).flatMap(
             (p) => issuesByProject.get(p.slug) ?? [],
           );
@@ -172,8 +175,9 @@ function createRegionRoutes(
       method: "GET",
       path: "/api/0/projects/:orgSlug/:projectSlug/issues/",
       response: (_req, params) => {
-        if (orgSet.has(params.orgSlug)) {
-          const issues = issuesByProject.get(params.projectSlug) ?? [];
+        if (orgSet.has(routeParam(params, "orgSlug"))) {
+          const issues =
+            issuesByProject.get(routeParam(params, "projectSlug")) ?? [];
           return { body: issues };
         }
         return { status: 404, body: notFoundFixture };
@@ -224,14 +228,14 @@ function createControlSiloRoutes(
   options: MultiRegionOptions,
 ): MockRoute[] {
   const routes: MockRoute[] = [
-    // Auth / current user via /auth/ endpoint (works with all token types)
+    // Current user fallback for servers whose /users/me/ rejects tokens
     {
       method: "GET",
       path: "/api/0/auth/",
       response: userFixture,
     },
 
-    // User info via legacy /users/me/ endpoint (kept for backward compatibility)
+    // Current user
     {
       method: "GET",
       path: "/api/0/users/me/",
@@ -240,14 +244,6 @@ function createControlSiloRoutes(
   ];
 
   if (options.selfHostedMode) {
-    // Self-hosted mode: regions endpoint returns 404
-    routes.push({
-      method: "GET",
-      path: "/api/0/users/me/regions/",
-      response: notFoundFixture,
-      status: 404,
-    });
-
     // Self-hosted is a single monolith deployment: the control silo serves
     // organizations directly, with no region/links concept (matches the
     // Rust sentry-cli's "Self-hosted/monolith deployments serve the same
@@ -259,14 +255,6 @@ function createControlSiloRoutes(
     });
   } else if (options.singleRegionMode) {
     // Single region mode: only the US region exists
-    routes.push({
-      method: "GET",
-      path: "/api/0/users/me/regions/",
-      response: {
-        regions: [{ name: "us", url: usRegionUrl }],
-      },
-    });
-
     // The control silo's org listing endpoint returns every org the user
     // belongs to (here, just the US region's) in one response.
     routes.push({
@@ -275,18 +263,7 @@ function createControlSiloRoutes(
       response: withRegionLinks(usOrganizationsFixture, usRegionUrl),
     });
   } else {
-    // Multi-region mode: return both regions
-    routes.push({
-      method: "GET",
-      path: "/api/0/users/me/regions/",
-      response: {
-        regions: [
-          { name: "us", url: usRegionUrl },
-          { name: "de", url: euRegionUrl },
-        ],
-      },
-    });
-
+    // Multi-region mode: orgs in both regions
     // The control silo's org listing endpoint returns every org across
     // *all* regions in a single paginated response — no per-region
     // fan-out. Each org is tagged with its own regionUrl so the CLI can

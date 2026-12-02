@@ -18,6 +18,7 @@ import {
   getSdkConfig,
   resetAuthenticatedFetch,
 } from "../../src/lib/sentry-client.js";
+import type { Http1Dispatcher } from "../../src/lib/http1-dispatcher.js";
 import { initSentry } from "../../src/lib/telemetry.js";
 import { mockFetch, useEnvSandbox, useTestConfigDir } from "../helpers.js";
 
@@ -39,12 +40,12 @@ afterEach(() => {
 });
 
 function getAuthenticatedFetch(): typeof fetch {
-  return getSdkConfig(REGION_URL).fetch as typeof fetch;
+  return getSdkConfig(REGION_URL).fetch;
 }
 
 /** Fetch for callers that opted in to replaying writes (chunk uploads). */
 function getIdempotentFetch(): typeof fetch {
-  return getSdkConfig(REGION_URL, { idempotent: true }).fetch as typeof fetch;
+  return getSdkConfig(REGION_URL, { idempotent: true }).fetch;
 }
 
 function jsonResponse(
@@ -52,7 +53,7 @@ function jsonResponse(
   init: { status?: number; headers?: Record<string, string> } = {},
 ): Response {
   return new Response(JSON.stringify(body), {
-    status: init.status,
+    ...(init.status !== undefined && { status: init.status }),
     headers: { "Content-Type": "application/json", ...init.headers },
   });
 }
@@ -149,7 +150,7 @@ describe("fetchWithRetry / buildAttemptFactory", () => {
       callCount += 1;
       const body = init?.body;
       if (body instanceof ArrayBuffer || ArrayBuffer.isView(body)) {
-        seen.push(new TextDecoder().decode(body as ArrayBuffer));
+        seen.push(new TextDecoder().decode(body));
       } else if (typeof body === "string") {
         seen.push(body);
       } else if (body) {
@@ -201,7 +202,7 @@ describe("fetchWithRetry / buildAttemptFactory", () => {
 
     globalThis.fetch = mockFetch(async (input, init) => {
       callCount += 1;
-      const req = new Request(input as string, init);
+      const req = new Request(input, init);
       contentTypes.push(req.headers.get("content-type"));
       bodies.push(await req.text());
       if (callCount === 1) {
@@ -351,11 +352,13 @@ describe("non-idempotent requests", () => {
   test("replays a POST Request body after a 401 token refresh", async () => {
     // The server rejected the request before processing it, so the refresh
     // retry applies to every method.
-    process.env.SENTRY_CLIENT_ID = "test-client-id";
+    // The server rejected the request before processing it, so the refresh
+    // retry applies to every method.
+    process.env["SENTRY_CLIENT_ID"] = "test-client-id";
     setAuthToken("initial-token", 3600, "test-refresh-token");
     const seen: { auth: string | null; body: string }[] = [];
     globalThis.fetch = mockFetch(async (input, init) => {
-      const req = new Request(input as Request, init);
+      const req = new Request(input, init);
       if (req.url.includes("/oauth/token/")) {
         return jsonResponse({
           access_token: "refreshed-token",
@@ -503,7 +506,7 @@ describe("429 rate limiting", () => {
   test("retries a POST on 429, since the request was rejected before processing", async () => {
     const bodies: string[] = [];
     globalThis.fetch = mockFetch(async (input, init) => {
-      bodies.push(await new Request(input as string, init).text());
+      bodies.push(await new Request(input, init).text());
       return bodies.length === 1
         ? jsonResponse(
             { detail: "slow down" },
@@ -626,6 +629,34 @@ describe("fetchWithTimeout internal timeout classification", () => {
     }
   });
 
+  test("a caller's timeoutMs applies to every request and still retries", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async (_input, init) => {
+      calls += 1;
+      return await new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener(
+          "abort",
+          () => reject(new DOMException("aborted", "AbortError")),
+          { once: true },
+        );
+      });
+    });
+
+    // A path no override matches, as with the server-provided chunk URL.
+    const authFetch = getSdkConfig(REGION_URL, {
+      idempotent: true,
+      timeoutMs: 50,
+    }).fetch;
+    const error = await authFetch(`${REGION_URL}/api/0/chunk-upload/`, {
+      method: "POST",
+      body: "{}",
+    }).catch((err: unknown) => err);
+
+    expect(error).toBeInstanceOf(TimeoutError);
+    // RETRY_POLICY.maxRetries = 2 → attempts 0, 1, 2.
+    expect(calls).toBe(3);
+  });
+
   describe("on a self-hosted server", () => {
     useEnvSandbox(["SENTRY_URL", "SENTRY_HOST"]);
 
@@ -666,6 +697,23 @@ describe("fetchWithTimeout internal timeout classification", () => {
         restore();
       }
     });
+  });
+});
+
+describe("dispatcher option", () => {
+  test("passes the dispatcher to every fetch", async () => {
+    const dispatcher = {} as Http1Dispatcher;
+    const seen: unknown[] = [];
+    globalThis.fetch = mockFetch(async (_input, init) => {
+      seen.push((init as { dispatcher?: unknown } | undefined)?.dispatcher);
+      return jsonResponse({});
+    });
+
+    await getSdkConfig(REGION_URL, { dispatcher }).fetch(
+      `${REGION_URL}/api/0/organizations/`,
+    );
+
+    expect(seen).toEqual([dispatcher]);
   });
 });
 
@@ -727,9 +775,10 @@ describe("API request tracing", () => {
         init?.headers ?? (input instanceof Request ? input.headers : undefined),
       );
       const span = getActiveSpan();
-      activeSpanOp = span
-        ? spanToJSON(span).attributes?.[SEMANTIC_ATTRIBUTE_SENTRY_OP]
+      const op = span
+        ? spanToJSON(span).attributes[SEMANTIC_ATTRIBUTE_SENTRY_OP]
         : undefined;
+      activeSpanOp = typeof op === "string" ? op : undefined;
       return jsonResponse({ ok: true });
     });
     await startSpan({ name: "host", op: "test" }, () =>

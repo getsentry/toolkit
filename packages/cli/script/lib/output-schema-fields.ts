@@ -53,6 +53,7 @@ const VALIBOT_TYPE_MAP: Record<string, string> = {
   boolean: "boolean",
   object: "object",
   loose_object: "object",
+  strict_object: "object",
   array: "array",
   record: "object",
   null: "null",
@@ -100,8 +101,8 @@ function valibotTypeToString(input: ValibotSchemaNode): {
 } {
   // Resolve `pipe(...)` schemas (incl. the coercion pattern) to their output
   // schema before inspecting the type.
-  const schema = input ? unwrapPipe(input) : input;
-  if (!schema?.type) {
+  const schema = unwrapPipe(input);
+  if (!schema.type) {
     return { type: "unknown", optional: false };
   }
 
@@ -203,7 +204,7 @@ export function extractSchemaFieldPaths(schema: GenericSchema): string[] {
       }
     }
   };
-  visit(schema as unknown as ValibotSchemaNode, "");
+  visit(schema, "");
   return [...paths];
 }
 

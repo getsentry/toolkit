@@ -194,12 +194,12 @@ function buildReplacement(
   // Only set widgetType if explicitly provided via --dataset or already on the widget.
   // Avoids parseWidgetInput defaulting to "spans" for widgets without a widgetType.
   if (flags.dataset) {
-    raw.widgetType = flags.dataset;
+    raw["widgetType"] = flags.dataset;
   } else if (existing.widgetType) {
-    raw.widgetType = existing.widgetType;
+    raw["widgetType"] = existing.widgetType;
   }
   if (limit !== undefined && limit !== null) {
-    raw.limit = limit;
+    raw["limit"] = limit;
   }
 
   return prepareWidgetQueries(parseWidgetInput(raw));
@@ -423,9 +423,16 @@ export const editCommand = buildCommand({
     );
     const url = buildDashboardUrl(orgSlug, dashboardId);
 
+    // The request omits saved transformations so Sentry keeps them; report
+    // the saved widget so its output includes them.
+    const saved =
+      replacement.id === undefined
+        ? undefined
+        : updated.widgets?.find((widget) => widget.id === replacement.id);
+
     yield new CommandOutput({
       dashboard: updated,
-      widget: replacement,
+      widget: saved ?? replacement,
       url,
     } satisfies DashboardWidgetChangeOutput);
     return { hint: `Dashboard: ${url}` };

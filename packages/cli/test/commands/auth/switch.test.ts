@@ -21,6 +21,7 @@ import {
   useEnvSandbox,
   useTestConfigDir,
 } from "../../helpers.js";
+import type { Writer } from "../../../src/types/index.js";
 
 type ListFunc = (this: unknown, flags: { json?: boolean }) => Promise<void>;
 type SwitchFunc = (
@@ -42,8 +43,8 @@ function createContext() {
   const chunks: string[] = [];
   return {
     context: {
-      stdout: { write: vi.fn((s: string) => chunks.push(s)) },
-      stderr: { write: vi.fn(() => true) },
+      stdout: { write: vi.fn((s: string) => chunks.push(s)), isTTY: true },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
       cwd: "/tmp",
     },
     getOutput: () => chunks.join(""),
@@ -100,7 +101,7 @@ describe("auth list", () => {
 
     const out = getOutput();
     const parsed = JSON.parse(out) as Array<Record<string, unknown>>;
-    expect(parsed.map((a) => [a.email, a.active])).toEqual([
+    expect(parsed.map((a) => [a["email"], a["active"]])).toEqual([
       ["jane@example.com", false],
       ["jane@corp.example.com", true],
     ]);
@@ -135,14 +136,14 @@ describe("auth list", () => {
 
   describe("with an env token", () => {
     let originalFetch: typeof globalThis.fetch;
-    /** `<origin> <token>` of every `/auth/` request. */
+    /** `<origin> <token>` of every `/users/me/` request. */
     let requests: string[];
 
     beforeEach(async () => {
       await resetHostScopingState();
       requests = [];
       originalFetch = globalThis.fetch;
-      globalThis.fetch = (async (
+      globalThis.fetch = async (
         input: RequestInfo | URL,
         init?: RequestInit,
       ) => {
@@ -150,7 +151,7 @@ describe("auth list", () => {
         const url = new URL(req.url);
         const token = req.headers.get("Authorization")?.replace(/^Bearer /, "");
         requests.push(`${url.origin} ${token}`);
-        if (url.pathname === "/api/0/auth/" && token === "env-token") {
+        if (url.pathname === "/api/0/users/me/" && token === "env-token") {
           return Response.json({
             id: "7",
             email: "ci@example.com",
@@ -158,7 +159,7 @@ describe("auth list", () => {
           });
         }
         return Response.json({ detail: "Invalid token" }, { status: 401 });
-      }) as typeof globalThis.fetch;
+      };
     });
 
     afterEach(async () => {
@@ -167,7 +168,7 @@ describe("auth list", () => {
     });
 
     test("lists it after the stored accounts, with its user", async () => {
-      process.env.SENTRY_AUTH_TOKEN = "env-token";
+      process.env["SENTRY_AUTH_TOKEN"] = "env-token";
       seedTwoAccounts();
       const func = (await listCommand.loader()) as unknown as ListFunc;
       const { context, getOutput } = createContext();
@@ -190,7 +191,7 @@ describe("auth list", () => {
     });
 
     test("labels it by its variable when the server doesn't say whose it is", async () => {
-      process.env.SENTRY_TOKEN = "other-token";
+      process.env["SENTRY_TOKEN"] = "other-token";
       const func = (await listCommand.loader()) as unknown as ListFunc;
       const { context, getOutput } = createContext();
 
@@ -202,7 +203,7 @@ describe("auth list", () => {
 
     test("leaves out a token set after boot, e.g. from .sentryclirc", async () => {
       getEnvTokenHost();
-      process.env.SENTRY_AUTH_TOKEN = "env-token";
+      process.env["SENTRY_AUTH_TOKEN"] = "env-token";
       seedTwoAccounts();
       const func = (await listCommand.loader()) as unknown as ListFunc;
       const { context, getOutput } = createContext();

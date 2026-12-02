@@ -170,7 +170,7 @@ function lazyRequirePlugin(
  * Pass 1 of a CommonJS build: ESM chunks with `.cjs` names, in memory.
  *
  * Builds for `options.outdir`, so plugins that write next to the output
- * (the Ink sidecar) write there, and builds again until every lazily
+ * write there, and builds again until every lazily
  * required module is an entry point.
  */
 async function buildEsmChunks(options: SplitBundleOptions): Promise<{
@@ -187,6 +187,7 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
         `${LAZY_ENTRY_PREFIX}${path}`,
       ]),
     );
+    // oxlint-disable-next-line no-await-in-loop -- each build pass adds the lazy entries the previous pass discovered
     const result = await build({
       ...options.options,
       entryPoints: { ...options.entryPoints, ...lazyPoints },
@@ -221,8 +222,7 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
 /**
  * Replace each `import("./chunk-ABC.cjs")` in a pass 1 output with
  * `__load("./chunk-ABC.cjs")`, which `require`s the chunk once it is
- * CommonJS. Other `import()` calls, like the one that loads the Ink UI (an
- * ES module with top-level await), stay as they are.
+ * CommonJS. Other `import()` calls stay as they are.
  *
  * `__load` is as long as `import`, so the sourcemap of pass 1 stays valid.
  * Every chunk the metafile says `file` imports dynamically must be replaced.
@@ -269,20 +269,21 @@ async function writeEsmChunks(
     ]),
   );
   await mkdir(scratch, { recursive: true });
-  const files: string[] = [];
-  for (const file of result.outputFiles) {
-    const target = join(scratch, relative(outdir, file.path));
-    if (file.path.endsWith(".map")) {
-      await writeFile(target, file.contents);
-      continue;
-    }
-    await writeFile(
-      target,
-      lowerChunkImports(file.path, file.text, outputs.get(file.path)),
-    );
-    files.push(target);
-  }
-  return files;
+  const targets = await Promise.all(
+    result.outputFiles.map(async (file) => {
+      const target = join(scratch, relative(outdir, file.path));
+      if (file.path.endsWith(".map")) {
+        await writeFile(target, file.contents);
+        return undefined;
+      }
+      await writeFile(
+        target,
+        lowerChunkImports(file.path, file.text, outputs.get(file.path)),
+      );
+      return target;
+    }),
+  );
+  return targets.filter((target) => target !== undefined);
 }
 
 /** Pass 2 of a CommonJS build: convert the ESM chunks in `files` to CommonJS. */
@@ -303,10 +304,10 @@ async function convertToCommonJs(
     bundle: false,
     platform: "node",
     format: "cjs",
-    target,
-    minify,
-    sourcemap,
-    logLevel,
+    ...(target !== undefined && { target }),
+    ...(minify !== undefined && { minify }),
+    ...(sourcemap !== undefined && { sourcemap }),
+    ...(logLevel !== undefined && { logLevel }),
     loader: { ".cjs": "js" },
     outExtension: { ".js": ".cjs" },
     footer: {
@@ -329,11 +330,12 @@ function jsOutputs(metafile: Metafile): string[] {
  * their content, so a build does not overwrite the chunks of the last one.
  */
 export async function removeBundleOutputs(dir: string): Promise<void> {
-  for (const entry of await readdir(dir).catch(() => [])) {
-    if (BUNDLE_OUTPUT_RE.test(entry)) {
-      await rm(join(dir, entry), { force: true });
-    }
-  }
+  const entries = await readdir(dir).catch(() => []);
+  await Promise.all(
+    entries
+      .filter((entry) => BUNDLE_OUTPUT_RE.test(entry))
+      .map((entry) => rm(join(dir, entry), { force: true })),
+  );
 }
 
 /** Build `options.entryPoints` into split chunks, see the module comment. */

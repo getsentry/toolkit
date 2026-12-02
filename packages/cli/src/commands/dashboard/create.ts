@@ -31,7 +31,6 @@ import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import { buildDashboardUrl } from "../../lib/sentry-web-urls.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import { DashboardCreateOutputSchema } from "../../generated/output-schemas/dashboard.js";
-import type { DashboardCreateOutput } from "../../output-schemas/dashboard.js";
 import { withDashboardErrors } from "./resolve.js";
 
 type CreateFlags = {
@@ -39,14 +38,12 @@ type CreateFlags = {
   readonly fields?: string[];
 };
 
-type CreateResult = DashboardCreateOutput;
-
 /** `dashboard create`'s positionals, parsed: the title and the target. */
 type CreateInput = {
   readonly title: string;
   readonly target: ParsedOrgProject;
   /** Server of a pasted Sentry URL, for `applySentryUrlContext` */
-  readonly baseUrl?: string;
+  readonly baseUrl?: string | undefined;
 };
 
 /**
@@ -85,7 +82,7 @@ export type DashboardCreateArguments = BoundArguments<
 
 /** Enrich targets that lack a projectId by calling the project API */
 async function enrichTargetProjectIds(
-  targets: { org: string; project: string; projectId?: number }[],
+  targets: { org: string; project: string; projectId?: number | undefined }[],
 ): Promise<number[]> {
   const enriched = await Promise.all(
     targets.map(async (t) => {

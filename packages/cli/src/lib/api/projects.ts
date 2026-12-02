@@ -10,6 +10,7 @@ import {
   listOrganizationProjectKeys,
   listOrganizationProjects,
   listProjectKeys,
+  resolveOrganizationDsn,
   type ProjectKey as SdkProjectKey,
   deleteProject as sdkDeleteProject,
   getProject as sdkGetProject,
@@ -32,7 +33,6 @@ import { getCachedOrganizations } from "../db/regions.js";
 import { reportCliError } from "../error-reporting.js";
 import { ApiError, type AuthGuardSuccess, withAuthGuard } from "../errors.js";
 import { logger } from "../logger.js";
-import { resolveOrgRegion } from "../region.js";
 import { getApiBaseUrl } from "../sentry-client.js";
 import { isSentrySaasUrl } from "../sentry-urls.js";
 import { buildProjectUrl } from "../sentry-web-urls.js";
@@ -49,8 +49,10 @@ import {
   paginate,
   unwrapPaginatedResult,
   unwrapResult,
+  unwrapValidatedResult,
 } from "./infrastructure.js";
 import { listOrganizations } from "./organizations.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 const log = logger.withTag("api.projects");
 
@@ -81,10 +83,7 @@ export async function listProjects(orgSlug: string): Promise<SentryProject[]> {
     const result = await listOrganizationProjects({
       ...config,
       path: { organization_id_or_slug: orgSlug },
-      query: { cursor, per_page: API_MAX_PER_PAGE } as {
-        cursor?: string;
-        per_page?: number;
-      },
+      query: omitUndefined({ cursor, per_page: API_MAX_PER_PAGE }),
     });
     return unwrapPaginatedResult<SentryProject[]>(
       result,
@@ -123,7 +122,11 @@ export async function listProjects(orgSlug: string): Promise<SentryProject[]> {
  */
 export async function listProjectsPaginated(
   orgSlug: string,
-  options: { cursor?: string; perPage?: number; query?: string } = {},
+  options: {
+    cursor?: string | undefined;
+    perPage?: number | undefined;
+    query?: string | undefined;
+  } = {},
 ): Promise<PaginatedResponse<SentryProject[]>> {
   const config = getOrgSdkConfig();
   const perPage = Math.min(
@@ -134,11 +137,11 @@ export async function listProjectsPaginated(
   const result = await listOrganizationProjects({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    query: {
+    query: omitUndefined({
       cursor: options.cursor,
       per_page: perPage,
       query: options.query,
-    } as { cursor?: string; per_page?: number; query?: string },
+    }),
   });
 
   return unwrapPaginatedResult<SentryProject[]>(
@@ -186,7 +189,7 @@ export async function searchProjects(
  */
 export function listProjectsAllPages(
   orgSlug: string,
-  options: { limit: number; cursor?: string },
+  options: { limit: number; cursor?: string | undefined },
 ): Promise<PaginatedResponse<SentryProject[]>> {
   return paginate(options, (perPage, cursor) =>
     listProjectsPaginated(orgSlug, { cursor, perPage }),
@@ -567,21 +570,22 @@ type DsnLookupOutcome =
   | { kind: "miss" }
   | { kind: "unsupported" };
 
-/**
- * Look a DSN up in one organization with `GET /organizations/{org}/dsn-lookup/`.
- *
- * The endpoint isn't in `@sentry/api` yet (it's still private), so this is
- * a helper call until the publish lands.
- */
+/** Look a DSN up in one organization with `GET /organizations/{org}/dsn-lookup/`. */
 async function lookUpDsnInOrg(
   org: SentryOrganization,
   dsn: string,
 ): Promise<DsnLookupOutcome> {
   try {
-    const { data } = await apiRequestToRegion(
-      await resolveOrgRegion(org.slug),
+    const result = await resolveOrganizationDsn({
+      ...getOrgSdkConfig(),
+      path: { organization_id_or_slug: org.slug },
+      query: { dsn },
+    });
+    const data = unwrapValidatedResult(
+      result,
+      "Failed to look up DSN",
+      DsnLookupResponseSchema,
       `/organizations/${encodeURIComponent(org.slug)}/dsn-lookup/`,
-      { params: { dsn }, schema: DsnLookupResponseSchema },
     );
     return {
       kind: "found",
@@ -641,8 +645,8 @@ export async function findProjectByDsn(
 ): Promise<SentryProject | null> {
   const orgs = await listOrganizations();
   const limit = pLimit(ORG_FANOUT_CONCURRENCY);
-  let project: SentryProject | null = null;
-  let unsupported = false;
+  let project = null as SentryProject | null;
+  let unsupported = false as boolean;
   await Promise.all(
     orgs.map((org) =>
       limit(async () => {
@@ -761,13 +765,13 @@ function toProjectDsn(key: SdkProjectKey): ProjectDsn {
 export async function listProjectDsns(
   orgSlug: string,
   projectSlug: string,
-  options: { limit?: number; cursor?: string } = {},
+  options: { limit?: number | undefined; cursor?: string | undefined } = {},
 ): Promise<PaginatedResponse<ProjectDsn[]>> {
   const config = getOrgSdkConfig();
 
   return await paginate(options, async (perPage, cursor) => {
     // The SDK omits the shared per_page parameter supported by this endpoint.
-    const query = { cursor, per_page: perPage };
+    const query = omitUndefined({ cursor, per_page: perPage });
     const result = await listProjectKeys({
       ...config,
       path: {
@@ -795,7 +799,7 @@ export async function listProjectDsns(
  */
 export async function listOrganizationDsns(
   orgSlug: string,
-  options: { limit?: number; cursor?: string } = {},
+  options: { limit?: number | undefined; cursor?: string | undefined } = {},
 ): Promise<PaginatedResponse<(ProjectDsn & { project: string })[]>> {
   const config = getOrgSdkConfig();
   const projectLookups = new Map<number, Promise<string>>();
@@ -804,7 +808,7 @@ export async function listOrganizationDsns(
   return await paginate(options, async (perPage, cursor) => {
     // These shared query parameters are supported by the backend but absent
     // from the SDK type. -1 includes accessible projects outside the user's teams.
-    const query = { cursor, per_page: perPage, project: -1 };
+    const query = omitUndefined({ cursor, per_page: perPage, project: -1 });
     const result = await listOrganizationProjectKeys({
       ...config,
       path: { organization_id_or_slug: orgSlug },

@@ -1,6 +1,19 @@
 import { z } from "zod";
-import type { AssignedTo, Issue } from "../../api-client/types";
-import { UserInputError } from "../../errors";
+import type { SentryApiService } from "../../api-client";
+import { ISSUE_RELATION_TYPES } from "../../api-client/schema";
+import type {
+  AssignedTo,
+  Issue,
+  IssueActivityList,
+  IssueResolutionDetails,
+  RelatedIssues,
+} from "../../api-client/types";
+import { ConfigurationError, UserInputError } from "../../errors";
+import { sideQuestsSchema } from "../../internal/side-quests";
+import {
+  RELATED_ISSUES_LIMIT,
+  buildUpdateIssueSideQuests,
+} from "../../internal/update-issue-side-quests";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { formatAssignedTo } from "../../internal/tool-helpers/formatting";
@@ -16,7 +29,11 @@ import {
   ParamIgnoreUserCount,
   ParamIgnoreUserWindowMinutes,
   ParamIgnoreWindowMinutes,
+  ParamInCommit,
+  ParamInCommitRepository,
+  ParamInRelease,
   ParamIssueIgnoreMode,
+  ParamIssuePriority,
   ParamIssueShortId,
   ParamIssueStatus,
   ParamIssueUrl,
@@ -45,9 +62,9 @@ type IgnoreUpdate = {
     | "archived_until_condition_met";
   ignoreDuration?: number;
   ignoreCount?: number;
-  ignoreWindow?: number;
+  ignoreWindow?: number | undefined;
   ignoreUserCount?: number;
-  ignoreUserWindow?: number;
+  ignoreUserWindow?: number | undefined;
   behavior: string;
   message: string;
 };
@@ -63,18 +80,20 @@ type IgnoreState = {
 type IssueStatusDisplay =
   | "resolved"
   | "resolvedInNextRelease"
+  | "resolvedInRelease"
+  | "resolvedInCommit"
   | "unresolved"
   | "ignored"
   | (string & {});
 
 type IgnoreParams = {
-  status?: string;
-  ignoreMode?: IgnoreMode;
-  ignoreDurationMinutes?: number;
-  ignoreCount?: number;
-  ignoreWindowMinutes?: number;
-  ignoreUserCount?: number;
-  ignoreUserWindowMinutes?: number;
+  status?: string | undefined;
+  ignoreMode?: IgnoreMode | undefined;
+  ignoreDurationMinutes?: number | undefined;
+  ignoreCount?: number | undefined;
+  ignoreWindowMinutes?: number | undefined;
+  ignoreUserCount?: number | undefined;
+  ignoreUserWindowMinutes?: number | undefined;
 };
 
 function pluralize(value: number, noun: string): string {
@@ -119,7 +138,7 @@ function inferIgnoreMode(params: IgnoreParams): IgnoreMode {
 }
 
 function getIssueStatusDetails(issue: Issue): Record<string, unknown> {
-  const statusDetails = issue.statusDetails;
+  const statusDetails = issue["statusDetails"];
 
   if (
     statusDetails &&
@@ -158,6 +177,22 @@ function getStatusDetailString(
   return undefined;
 }
 
+/** SHA of the commit an issue is resolved in, from the serialized commit. */
+function getResolvedCommitId(
+  statusDetails: Record<string, unknown>,
+  key: "inCommit" | "commit" = "inCommit",
+): string | undefined {
+  const commit = statusDetails[key];
+  if (commit && typeof commit === "object" && !Array.isArray(commit)) {
+    const id = (commit as Record<string, unknown>)["id"];
+    if (typeof id === "string" && id.length > 0) {
+      return id;
+    }
+  }
+
+  return undefined;
+}
+
 function formatIgnoreUntil(ignoreUntil: string): string {
   const date = new Date(ignoreUntil);
   if (Number.isNaN(date.getTime())) {
@@ -170,11 +205,205 @@ function formatIgnoreUntil(ignoreUntil: string): string {
 function getIssueStatusDisplay(issue: Issue): IssueStatusDisplay {
   const statusDetails = getIssueStatusDetails(issue);
 
-  if (issue.status === "resolved" && statusDetails.inNextRelease === true) {
-    return "resolvedInNextRelease";
+  if (issue.status === "resolved") {
+    if (statusDetails["inNextRelease"] === true) {
+      return "resolvedInNextRelease";
+    }
+    if (getStatusDetailString(statusDetails, "inRelease")) {
+      return "resolvedInRelease";
+    }
+    if (getResolvedCommitId(statusDetails)) {
+      return "resolvedInCommit";
+    }
   }
 
   return issue.status;
+}
+
+type ResolutionParams = {
+  status?: string | undefined;
+  inRelease?: string | undefined;
+  inCommit?: string | undefined;
+  inCommitRepository?: string | undefined;
+};
+
+function buildResolution(
+  params: ResolutionParams,
+): IssueResolutionDetails | undefined {
+  if (
+    params.inCommitRepository !== undefined &&
+    params.inCommit === undefined
+  ) {
+    throw new UserInputError("`inCommitRepository` requires `inCommit`");
+  }
+
+  if (params.inRelease === undefined && params.inCommit === undefined) {
+    return undefined;
+  }
+
+  if (params.status === "resolvedInNextRelease") {
+    throw new UserInputError(
+      "`resolvedInNextRelease` picks the release itself, so it takes no `inRelease` or `inCommit`. Drop them, or use status `resolved` with `inRelease` to name an existing release.",
+    );
+  }
+
+  if (params.status !== "resolved") {
+    throw new UserInputError(
+      "`inRelease` and `inCommit` can only be used when `status` is `resolved`",
+    );
+  }
+
+  if (params.inRelease !== undefined && params.inCommit !== undefined) {
+    throw new UserInputError("Choose only one of `inRelease` or `inCommit`");
+  }
+
+  if (params.inRelease !== undefined) {
+    return { inRelease: params.inRelease };
+  }
+
+  // With `inRelease` unset, the checks above guarantee `inCommit` is set.
+  if (
+    params.inCommit === undefined ||
+    params.inCommitRepository === undefined
+  ) {
+    throw new UserInputError("`inCommit` requires `inCommitRepository`");
+  }
+
+  return {
+    inCommit: {
+      commit: params.inCommit,
+      repository: params.inCommitRepository,
+    },
+  };
+}
+
+const inReleaseErrorSchema = z.object({
+  statusDetails: z.object({ inRelease: z.array(z.string()).min(1) }),
+});
+
+// Sentry matches `inRelease` against the stored version exactly, so a short
+// name such as `1.2.3` for `my-app@1.2.3+45` fails. The API client only keeps
+// a field error's body as raw text in `detail`.
+function getInReleaseErrorReason(error: unknown): string | undefined {
+  if (!(error instanceof ApiValidationError) || !error.detail) {
+    return undefined;
+  }
+  try {
+    const parsed = inReleaseErrorSchema.safeParse(JSON.parse(error.detail));
+    return parsed.success ? parsed.data.statusDetails.inRelease[0] : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function isResolutionAlreadySet(
+  issue: Issue,
+  resolution: IssueResolutionDetails,
+): boolean {
+  if (issue.status !== "resolved") {
+    return false;
+  }
+
+  const statusDetails = getIssueStatusDetails(issue);
+
+  if ("inRelease" in resolution) {
+    return (
+      getStatusDetailString(statusDetails, "inRelease") === resolution.inRelease
+    );
+  }
+
+  return (
+    getResolvedCommitId(statusDetails)?.toLowerCase() ===
+    resolution.inCommit.commit.toLowerCase()
+  );
+}
+
+/**
+ * Sentry reports a commit resolution as `inRelease` once a release contains
+ * the commit, so the issue details no longer name the commit. The newest
+ * resolve activity still does.
+ */
+async function isLatestResolutionCommit(
+  apiService: {
+    getIssueActivity: (params: {
+      organizationSlug: string;
+      issueId: string;
+    }) => Promise<IssueActivityList>;
+  },
+  organizationSlug: string,
+  issueId: string,
+  commit: string,
+): Promise<boolean> {
+  const activity = await apiService.getIssueActivity({
+    organizationSlug,
+    issueId,
+  });
+  const latestResolution = activity.find((item) =>
+    item.type?.startsWith("set_resolved"),
+  );
+
+  return (
+    latestResolution?.type === "set_resolved_in_commit" &&
+    getResolvedCommitId(
+      latestResolution.data ?? {},
+      "commit",
+    )?.toLowerCase() === commit.toLowerCase()
+  );
+}
+
+function isStatusAlreadySet(
+  issue: Issue,
+  status: string | undefined,
+  resolution: IssueResolutionDetails | undefined,
+): boolean {
+  if (status === undefined || status === "ignored") {
+    return false;
+  }
+
+  if (resolution) {
+    return isResolutionAlreadySet(issue, resolution);
+  }
+
+  const currentStatus = getIssueStatusDisplay(issue);
+
+  // A plain resolve is satisfied by any resolution except next release,
+  // which stays pending until a new release exists.
+  if (status === "resolved") {
+    return (
+      currentStatus === "resolved" ||
+      currentStatus === "resolvedInRelease" ||
+      currentStatus === "resolvedInCommit"
+    );
+  }
+
+  return currentStatus === status;
+}
+
+function getResolvedEffect(
+  issue: Issue,
+  statusDisplay: IssueStatusDisplay,
+  requestedStatus: string | undefined,
+): string | null {
+  const statusDetails = getIssueStatusDetails(issue);
+
+  switch (statusDisplay) {
+    case "resolved":
+      return "The issue is now marked as resolved and will no longer generate alerts";
+    case "resolvedInNextRelease":
+      return "The issue is now marked as resolved in the upcoming release";
+    case "resolvedInRelease":
+      // Sentry stores a next-release resolution as resolved in a release when
+      // it can already pick one: the issue's latest release under semver,
+      // otherwise the release after it, if that exists.
+      if (requestedStatus === "resolvedInNextRelease") {
+        return `The issue is now resolved in the next release. Sentry stored this as resolved in release ${getStatusDetailString(statusDetails, "inRelease")}: with semantic versioning that is the latest release seen for this issue, otherwise the release after it. Events from releases newer than the issue's latest release will reopen it as a regression`;
+      }
+      return `The issue is now marked as resolved in release ${getStatusDetailString(statusDetails, "inRelease")}. Events from newer releases will reopen it as a regression`;
+    case "resolvedInCommit":
+      return `The issue is now marked as resolved in commit ${getResolvedCommitId(statusDetails)}. It will be resolved in the first release that contains this commit`;
+    default:
+      return null;
+  }
 }
 
 function getIgnoreStateFromUpdate(
@@ -230,7 +459,7 @@ function getIgnoreState(
 
   if (
     issue.substatus === "archived_until_escalating" ||
-    statusDetails.ignoreUntilEscalating === true
+    statusDetails["ignoreUntilEscalating"] === true
   ) {
     return {
       family: "untilEscalating",
@@ -332,11 +561,13 @@ export const updateIssueOutputSchema = z.object({
       .object({ from: z.string().nullable(), to: z.string() })
       .nullable(),
     assignedTo: valueChangeSchema.nullable(),
+    priority: valueChangeSchema.nullable(),
   }),
   current: z.object({
     status: z.string(),
     ignoreBehavior: z.string().nullable(),
     assignedTo: z.string(),
+    priority: z.string().nullable(),
   }),
   effect: z
     .string()
@@ -350,6 +581,7 @@ export const updateIssueOutputSchema = z.object({
     })
     .nullable()
     .describe("Null when no reason was given."),
+  sideQuests: sideQuestsSchema,
 });
 
 type UpdateIssueOutput = z.infer<typeof updateIssueOutputSchema>;
@@ -362,6 +594,7 @@ function getCurrentState(
     status: getIssueStatusDisplay(issue),
     ignoreBehavior: ignoreState?.behavior ?? null,
     assignedTo: formatAssignedTo(issue.assignedTo ?? null),
+    priority: issue.priority ?? null,
   };
 }
 
@@ -594,9 +827,9 @@ function buildIgnoreUpdate(
             ? `The issue is now ignored until it affects ${pluralize(params.ignoreUserCount, "more user")}`
             : `The issue is now ignored until it affects ${pluralize(params.ignoreUserCount, "user")} in ${pluralize(params.ignoreUserWindowMinutes, "minute")}`,
       };
+    default:
+      throw new UserInputError("Unsupported ignore mode");
   }
-
-  throw new UserInputError("Unsupported ignore mode");
 }
 
 type ReasonCommentResult =
@@ -657,7 +890,7 @@ function getReasonComment(
   reason: string | undefined,
   result: ReasonCommentResult,
 ): UpdateIssueOutput["reasonComment"] {
-  if (!reason || ("skipped" in result && result.skipped)) {
+  if (!reason || "skipped" in result) {
     return null;
   }
   if (result.posted) {
@@ -675,11 +908,44 @@ function getReasonComment(
 }
 
 /**
+ * The issue's related issues, for the side quests. A failed lookup leaves
+ * them out: the update already happened. Client errors are expected, such as
+ * the endpoint's tight rate limit during bulk updates, or a Sentry version
+ * without the endpoint, so only other failures are reported.
+ */
+async function tryGetRelatedIssues(
+  apiService: SentryApiService,
+  organizationSlug: string,
+  issueId: string,
+): Promise<RelatedIssues | undefined> {
+  try {
+    return await apiService.getRelatedIssues({
+      organizationSlug,
+      issueId,
+      // The side quest reads only the related issues, not investigations
+      types: ISSUE_RELATION_TYPES,
+      limit: RELATED_ISSUES_LIMIT,
+    });
+  } catch (error) {
+    if (
+      !(error instanceof ApiClientError) &&
+      !(error instanceof ConfigurationError)
+    ) {
+      logIssue(error, {
+        loggerScope: ["tools", "update-issue", "related-issues"],
+        contexts: { request: { organizationSlug, issueId } },
+      });
+    }
+    return undefined;
+  }
+}
+
+/**
  * Identifies an assignee by actor so two users with the same display name
  * still count as different assignees.
  */
 function getAssigneeKey(assignedTo: AssignedTo): string {
-  if (assignedTo && typeof assignedTo === "object" && assignedTo.id != null) {
+  if (assignedTo && typeof assignedTo === "object") {
     return `${assignedTo.type}:${assignedTo.id}`;
   }
   return `name:${formatAssignedTo(assignedTo)}`;
@@ -690,36 +956,8 @@ export default defineTool({
   title: "Update Issue",
   skills: ["triage"], // Only available in triage skill
   requiredScopes: ["event:write"],
-  description: [
-    "Update a Sentry issue's status or assignment.",
-    "",
-    "Use this to resolve, reopen, assign, unassign, or ignore an issue.",
-    "",
-    "<examples>",
-    "```",
-    "update_issue(organizationSlug='my-org', issueId='PROJECT-123', status='resolved')",
-    "update_issue(organizationSlug='my-org', issueId='PROJECT-123', assignedTo='user:123456')",
-    "update_issue(organizationSlug='my-org', issueId='PROJECT-123', assignedTo=null)",
-    "update_issue(organizationSlug='my-org', issueId='PROJECT-123', status='ignored')",
-    "update_issue(organizationSlug='my-org', issueId='PROJECT-123', status='ignored', ignoreMode='forever')",
-    "update_issue(organizationSlug='my-org', issueId='PROJECT-123', status='ignored', ignoreMode='untilOccurrenceCount', ignoreCount=100, ignoreWindowMinutes=60)",
-    "update_issue(organizationSlug='my-org', issueId='PROJECT-123', status='ignored', reason='Ignoring because this is expected noise from the staging deploy')",
-    "```",
-    "</examples>",
-    "",
-    "<hints>",
-    "- Provide `issueUrl` or `organizationSlug` + `issueId`.",
-    "- At least one of `status` or `assignedTo` is required.",
-    "- Omit `assignedTo` to leave assignment unchanged. Pass `null` to unassign; otherwise use `user:ID` or `team:ID_OR_SLUG`.",
-    "- Use the `whoami` tool to find your user ID for self-assignment.",
-    "- Status values: `resolved`, `resolvedInNextRelease`, `unresolved`, `ignored`.",
-    "- `status='ignored'` defaults to `ignoreMode='untilEscalating'`.",
-    "- Ignore modes: `untilEscalating`, `forever`, `forDuration`, `untilOccurrenceCount`, `untilUserCount`.",
-    "- Matching ignore inputs are `ignoreDurationMinutes`, `ignoreCount` + optional `ignoreWindowMinutes`, or `ignoreUserCount` + optional `ignoreUserWindowMinutes`.",
-    "- To switch an already ignored issue between `untilEscalating`, `forever`, and condition-based ignore modes, first set `status='unresolved'`, then ignore it again with the new rule.",
-    "- `reason` is optional. When provided, it will be posted as a comment on the issue's activity feed explaining why the action was taken.",
-    "</hints>",
-  ].join("\n"),
+  description:
+    "Update a Sentry issue: resolve, ignore (archive), or reopen it, assign it to a user or team, or change its priority.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -727,12 +965,16 @@ export default defineTool({
     issueUrl: ParamIssueUrl.optional(),
     status: ParamIssueStatus.optional(),
     assignedTo: ParamAssignedTo.optional(),
+    priority: ParamIssuePriority.optional(),
     ignoreMode: ParamIssueIgnoreMode.optional(),
     ignoreDurationMinutes: ParamIgnoreDurationMinutes.optional(),
     ignoreCount: ParamIgnoreCount.optional(),
     ignoreWindowMinutes: ParamIgnoreWindowMinutes.optional(),
     ignoreUserCount: ParamIgnoreUserCount.optional(),
     ignoreUserWindowMinutes: ParamIgnoreUserWindowMinutes.optional(),
+    inRelease: ParamInRelease.optional(),
+    inCommit: ParamInCommit.optional(),
+    inCommitRepository: ParamInCommitRepository.optional(),
     reason: ParamReason.optional(),
   },
   annotations: {
@@ -761,11 +1003,17 @@ export default defineTool({
     }
 
     // Validate that at least one update parameter is provided
-    if (params.status === undefined && params.assignedTo === undefined) {
+    if (
+      params.status === undefined &&
+      params.assignedTo === undefined &&
+      params.priority === undefined
+    ) {
       throw new UserInputError(
-        "At least one of `status` or `assignedTo` must be provided to update the issue",
+        "At least one of `status`, `assignedTo`, or `priority` must be provided to update the issue",
       );
     }
+
+    const resolution = buildResolution(params);
 
     const { organizationSlug: orgSlug, issueId: parsedIssueId } =
       parseIssueParams({
@@ -779,7 +1027,7 @@ export default defineTool({
     // Get current issue details first
     const currentIssue = await apiService.getIssue({
       organizationSlug: orgSlug,
-      issueId: parsedIssueId!,
+      issueId: parsedIssueId,
     });
     assertIssueWithinProjectConstraint({
       issue: currentIssue,
@@ -801,15 +1049,39 @@ export default defineTool({
       currentIgnoreState,
       ignoreUpdate,
     );
-    const statusAlreadySet =
-      params.status !== undefined &&
-      params.status !== "ignored" &&
-      getIssueStatusDisplay(currentIssue) === params.status;
+    let statusAlreadySet = isStatusAlreadySet(
+      currentIssue,
+      params.status,
+      resolution,
+    );
+    if (
+      !statusAlreadySet &&
+      resolution &&
+      "inCommit" in resolution &&
+      getIssueStatusDisplay(currentIssue) === "resolvedInRelease"
+    ) {
+      statusAlreadySet = await isLatestResolutionCommit(
+        apiService,
+        orgSlug,
+        parsedIssueId,
+        resolution.inCommit.commit,
+      );
+    }
+
+    // Sentry leaves an already resolved issue as it is, so a different release
+    // or commit resolution would silently do nothing.
+    if (resolution && !statusAlreadySet && currentIssue.status === "resolved") {
+      throw new UserInputError(
+        `The issue is already resolved (\`${getIssueStatusDisplay(currentIssue)}\`). To resolve it in a different release or commit, first set \`status\` to \`unresolved\`, then resolve it again.`,
+      );
+    }
 
     let updateStatus = statusAlreadySet ? undefined : params.status;
     const updateAssignedTo = assignmentAlreadySet
       ? undefined
       : params.assignedTo;
+    const updatePriority =
+      params.priority === currentIssue.priority ? undefined : params.priority;
     let updateIgnore = ignoreUpdate;
 
     if (currentIssue.status === "ignored" && params.status === "ignored") {
@@ -838,12 +1110,13 @@ export default defineTool({
     if (
       updateStatus === undefined &&
       updateAssignedTo === undefined &&
+      updatePriority === undefined &&
       updateIgnore === undefined
     ) {
       const commentResult = await tryPostReasonComment(
         apiService,
         orgSlug,
-        parsedIssueId!,
+        parsedIssueId,
         params.reason,
       );
 
@@ -853,7 +1126,12 @@ export default defineTool({
         title: currentIssue.title,
         issueUrl: requestedIssueUrl,
         updated: false,
-        changes: { status: null, ignoreBehavior: null, assignedTo: null },
+        changes: {
+          status: null,
+          ignoreBehavior: null,
+          assignedTo: null,
+          priority: null,
+        },
         current: getCurrentState(currentIssue, currentIgnoreState),
         effect: null,
         reasonComment: getReasonComment(params.reason, commentResult),
@@ -861,25 +1139,59 @@ export default defineTool({
     }
 
     // Update the issue
-    const updatedIssue = await apiService.updateIssue({
-      organizationSlug: orgSlug,
-      issueId: parsedIssueId!,
-      status: updateStatus,
-      assignedTo: updateAssignedTo,
-      substatus: updateIgnore?.substatus,
-      ignoreDuration: updateIgnore?.ignoreDuration,
-      ignoreCount: updateIgnore?.ignoreCount,
-      ignoreWindow: updateIgnore?.ignoreWindow,
-      ignoreUserCount: updateIgnore?.ignoreUserCount,
-      ignoreUserWindow: updateIgnore?.ignoreUserWindow,
-    });
+    const updatedIssue = await apiService
+      .updateIssue({
+        organizationSlug: orgSlug,
+        issueId: parsedIssueId,
+        status: updateStatus,
+        statusDetails: updateStatus === undefined ? undefined : resolution,
+        assignedTo: updateAssignedTo,
+        priority: updatePriority,
+        substatus: updateIgnore?.substatus,
+        ignoreDuration: updateIgnore?.ignoreDuration,
+        ignoreCount: updateIgnore?.ignoreCount,
+        ignoreWindow: updateIgnore?.ignoreWindow,
+        ignoreUserCount: updateIgnore?.ignoreUserCount,
+        ignoreUserWindow: updateIgnore?.ignoreUserWindow,
+      })
+      .catch((error: unknown) => {
+        const reason =
+          params.inRelease !== undefined && getInReleaseErrorReason(error);
+        if (reason) {
+          throw new UserInputError(
+            `Sentry rejected \`inRelease\` \`${params.inRelease}\`: ${reason} \`inRelease\` must match a release of this issue's project exactly as Sentry stores it, often with a package prefix and build suffix (e.g. \`my-app@1.2.3+45\`). Copy the version from find_releases. The issue was not changed.`,
+            { cause: error },
+          );
+        }
+        throw error;
+      });
 
-    const commentResult = await tryPostReasonComment(
-      apiService,
-      orgSlug,
-      parsedIssueId!,
-      params.reason,
-    );
+    // Only closing the issue raises what else the change covers. Each lookup
+    // also calls Seer, and the endpoint's per-user rate limit is tight for
+    // bulk updates; a rate-limited lookup leaves the quest out.
+    const lookUpRelated =
+      updatedIssue.status !== currentIssue.status &&
+      (updatedIssue.status === "resolved" || updatedIssue.status === "ignored");
+    const [commentResult, relatedIssues] = await Promise.all([
+      tryPostReasonComment(apiService, orgSlug, parsedIssueId, params.reason),
+      lookUpRelated
+        ? tryGetRelatedIssues(apiService, orgSlug, String(updatedIssue.id))
+        : undefined,
+    ]);
+    const sideQuests =
+      relatedIssues &&
+      buildUpdateIssueSideQuests(
+        {
+          organizationSlug: orgSlug,
+          relatedIssues,
+          projectSlug: context.constraints.projectSlug,
+        },
+        {
+          experimentalMode: context.experimentalMode ?? false,
+          availableToolNames: context.availableToolNames,
+          directToolNames: context.directToolNames,
+        },
+      );
 
     const updatedIgnoreState = getIgnoreState(updatedIssue, ignoreUpdate);
     const currentStatusDisplay = getIssueStatusDisplay(currentIssue);
@@ -896,16 +1208,11 @@ export default defineTool({
       (statusChanged || ignoreBehaviorChanged) &&
       (ignoreBehaviorChanged || params.status === "ignored");
 
-    let effect: string | null = null;
-    if (statusChanged && updatedStatusDisplay === "resolved") {
-      effect =
-        "The issue is now marked as resolved and will no longer generate alerts";
-    } else if (
-      statusChanged &&
-      updatedStatusDisplay === "resolvedInNextRelease"
-    ) {
-      effect = "The issue is now marked as resolved in the upcoming release";
-    } else if (
+    let effect = statusChanged
+      ? getResolvedEffect(updatedIssue, updatedStatusDisplay, params.status)
+      : null;
+    if (
+      effect === null &&
       updatedIgnoreState &&
       params.status === "ignored" &&
       (statusChanged || ignoreBehaviorChanged)
@@ -917,16 +1224,15 @@ export default defineTool({
       status: statusChanged
         ? { from: currentStatusDisplay, to: updatedStatusDisplay }
         : null,
-      ignoreBehavior:
-        showIgnoreChange && updatedIgnoreState
-          ? {
-              from:
-                currentIgnoreState && ignoreBehaviorChanged
-                  ? currentIgnoreState.behavior
-                  : null,
-              to: updatedIgnoreState.behavior,
-            }
-          : null,
+      ignoreBehavior: showIgnoreChange
+        ? {
+            from:
+              currentIgnoreState && ignoreBehaviorChanged
+                ? currentIgnoreState.behavior
+                : null,
+            to: updatedIgnoreState.behavior,
+          }
+        : null,
       assignedTo:
         updateAssignedTo !== undefined && assignmentChanged
           ? {
@@ -935,6 +1241,14 @@ export default defineTool({
                 params.assignedTo === "me"
                   ? "You"
                   : formatAssignedTo(updatedIssue.assignedTo ?? null),
+            }
+          : null,
+      priority:
+        updatePriority !== undefined &&
+        currentIssue.priority !== updatedIssue.priority
+          ? {
+              from: currentIssue.priority ?? "none",
+              to: updatedIssue.priority ?? "none",
             }
           : null,
     };
@@ -949,6 +1263,7 @@ export default defineTool({
       current: getCurrentState(updatedIssue, updatedIgnoreState),
       effect,
       reasonComment: getReasonComment(params.reason, commentResult),
+      ...(sideQuests && { sideQuests }),
     } satisfies UpdateIssueOutput);
   },
 });

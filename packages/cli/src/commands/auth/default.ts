@@ -178,7 +178,7 @@ export const authDefaultCommand = buildCommand({
   async *func(this: SentryContext, flags: AuthDefaultFlags) {
     const target = resolveAuthDefaultTarget(flags);
     const command = target === "login" ? loginCommand : statusCommand;
-    const raw = getRawFunc(command as Command<SentryContext>);
+    const raw = getRawFunc(command);
     const generator = raw.call(
       this,
       flags as unknown as Record<string, unknown>,
@@ -190,6 +190,7 @@ export const authDefaultCommand = buildCommand({
       if (step.value instanceof CommandOutput) {
         yield step.value;
       }
+      // oxlint-disable-next-line no-await-in-loop -- drives the generator one step at a time
       step = await generator.next();
     }
     return step.value as { hint?: string } | undefined;

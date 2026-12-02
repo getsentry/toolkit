@@ -26,7 +26,6 @@
 
 import { addBreadcrumb } from "@sentry/node";
 
-import type { SpanListItem } from "../types/index.js";
 import { listLogs, listSpans, queryEvents } from "./api-client.js";
 import { type LazyCommand, sentry } from "./app-identity.js";
 import {
@@ -126,7 +125,7 @@ export type RecoveryResult =
 export type LookupContext = {
   org: string;
   /** When present, scopes the scan to a single project. */
-  project?: string;
+  project?: string | undefined;
   /** Required for span lookup (spans are unique only within a trace). */
   traceId?: string;
   /** Override for the default scan window (e.g. "90d", "7d"). */
@@ -507,7 +506,9 @@ const eventAdapter: FuzzyLookupAdapter = async (ctx) => {
     sort: "-timestamp",
     statsPeriod: ctx.period ?? SCAN_PERIODS.event,
   });
-  return data.data.map((row) => stringifyUnknown(row.id ?? "")).filter(Boolean);
+  return data.data
+    .map((row) => stringifyUnknown(row["id"] ?? ""))
+    .filter(Boolean);
 };
 
 const traceAdapter: FuzzyLookupAdapter = async (ctx) => {
@@ -519,7 +520,7 @@ const traceAdapter: FuzzyLookupAdapter = async (ctx) => {
     statsPeriod: ctx.period ?? SCAN_PERIODS.trace,
     sort: "date",
   });
-  return (data as SpanListItem[]).map((s) => s.trace);
+  return data.map((s) => s.trace);
 };
 
 const logAdapter: FuzzyLookupAdapter = async (ctx) => {
@@ -544,7 +545,7 @@ const spanAdapter: FuzzyLookupAdapter = async (ctx) => {
     statsPeriod: ctx.period ?? SCAN_PERIODS.span,
     sort: "date",
   });
-  return (data as SpanListItem[]).map((s) => s.id);
+  return data.map((s) => s.id);
 };
 
 /** Registry of adapters by entity type. Mutable so tests can stub. */
@@ -571,7 +572,7 @@ async function findTraceBySpanId(
     query: `id:${spanId}`,
     statsPeriod: ctx.period ?? SCAN_PERIODS.span,
   });
-  return (data as SpanListItem[])[0]?.trace ?? null;
+  return data[0]?.trace ?? null;
 }
 
 // ---------------------------------------------------------------------------

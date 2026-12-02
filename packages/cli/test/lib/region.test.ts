@@ -5,9 +5,9 @@
  */
 
 import { setTimeout as sleep } from "node:timers/promises";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { setAuthToken } from "../../src/lib/db/auth.js";
-import { setOrgRegion } from "../../src/lib/db/regions.js";
+import { getOrgRegion, setOrgRegion } from "../../src/lib/db/regions.js";
 import {
   isMultiRegionEnabled,
   resolveOrgRegion,
@@ -19,96 +19,96 @@ useTestConfigDir("region-resolve-");
 
 beforeEach(async () => {
   // Clear any SENTRY_HOST/SENTRY_URL override for most tests
-  delete process.env.SENTRY_HOST;
-  delete process.env.SENTRY_URL;
+  delete process.env["SENTRY_HOST"];
+  delete process.env["SENTRY_URL"];
   // Set up auth token for API tests
   setAuthToken("test-token");
 });
 
 afterEach(() => {
-  delete process.env.SENTRY_HOST;
-  delete process.env.SENTRY_URL;
+  delete process.env["SENTRY_HOST"];
+  delete process.env["SENTRY_URL"];
 });
 
 describe("getSentryBaseUrl", () => {
   test("returns sentry.io by default", () => {
-    delete process.env.SENTRY_HOST;
-    delete process.env.SENTRY_URL;
+    delete process.env["SENTRY_HOST"];
+    delete process.env["SENTRY_URL"];
     expect(getSentryBaseUrl()).toBe("https://sentry.io");
   });
 
   test("respects SENTRY_URL env var", () => {
-    process.env.SENTRY_URL = "https://sentry.mycompany.com";
+    process.env["SENTRY_URL"] = "https://sentry.mycompany.com";
     expect(getSentryBaseUrl()).toBe("https://sentry.mycompany.com");
   });
 
   test("respects SENTRY_HOST env var", () => {
-    process.env.SENTRY_HOST = "https://sentry.mycompany.com";
+    process.env["SENTRY_HOST"] = "https://sentry.mycompany.com";
     expect(getSentryBaseUrl()).toBe("https://sentry.mycompany.com");
   });
 
   test("SENTRY_HOST takes precedence over SENTRY_URL", () => {
-    process.env.SENTRY_HOST = "https://host.example.com";
-    process.env.SENTRY_URL = "https://url.example.com";
+    process.env["SENTRY_HOST"] = "https://host.example.com";
+    process.env["SENTRY_URL"] = "https://url.example.com";
     expect(getSentryBaseUrl()).toBe("https://host.example.com");
   });
 });
 
 describe("isMultiRegionEnabled", () => {
   test("returns true for sentry.io (default)", () => {
-    delete process.env.SENTRY_URL;
+    delete process.env["SENTRY_URL"];
     expect(isMultiRegionEnabled()).toBe(true);
   });
 
   test("returns true for *.sentry.io URLs", () => {
-    process.env.SENTRY_URL = "https://us.sentry.io";
+    process.env["SENTRY_URL"] = "https://us.sentry.io";
     expect(isMultiRegionEnabled()).toBe(true);
   });
 
   test("returns true for de.sentry.io", () => {
-    process.env.SENTRY_URL = "https://de.sentry.io";
+    process.env["SENTRY_URL"] = "https://de.sentry.io";
     expect(isMultiRegionEnabled()).toBe(true);
   });
 
   test("returns false for self-hosted URLs", () => {
-    process.env.SENTRY_URL = "https://sentry.mycompany.com";
+    process.env["SENTRY_URL"] = "https://sentry.mycompany.com";
     expect(isMultiRegionEnabled()).toBe(false);
   });
 
   test("returns false for localhost", () => {
-    process.env.SENTRY_URL = "http://localhost:9000";
+    process.env["SENTRY_URL"] = "http://localhost:9000";
     expect(isMultiRegionEnabled()).toBe(false);
   });
 
   // Security edge cases - ensure proper URL parsing
   test("returns false for URL with sentry.io in path (not hostname)", () => {
-    process.env.SENTRY_URL = "https://evil.com/sentry.io";
+    process.env["SENTRY_URL"] = "https://evil.com/sentry.io";
     expect(isMultiRegionEnabled()).toBe(false);
   });
 
   test("returns false for lookalike domain sentry.io.evil.com", () => {
-    process.env.SENTRY_URL = "https://sentry.io.evil.com";
+    process.env["SENTRY_URL"] = "https://sentry.io.evil.com";
     expect(isMultiRegionEnabled()).toBe(false);
   });
 
   test("returns false for domain with sentry.io prefix", () => {
-    process.env.SENTRY_URL = "https://sentry.io-fake.com";
+    process.env["SENTRY_URL"] = "https://sentry.io-fake.com";
     expect(isMultiRegionEnabled()).toBe(false);
   });
 
   test("returns false for invalid URL", () => {
-    process.env.SENTRY_URL = "not-a-valid-url";
+    process.env["SENTRY_URL"] = "not-a-valid-url";
     expect(isMultiRegionEnabled()).toBe(false);
   });
 
   test("respects SENTRY_HOST for self-hosted", () => {
-    process.env.SENTRY_HOST = "https://sentry.mycompany.com";
+    process.env["SENTRY_HOST"] = "https://sentry.mycompany.com";
     expect(isMultiRegionEnabled()).toBe(false);
   });
 
   test("SENTRY_HOST takes precedence over SENTRY_URL", () => {
-    process.env.SENTRY_HOST = "https://sentry.mycompany.com";
-    process.env.SENTRY_URL = "https://us.sentry.io";
+    process.env["SENTRY_HOST"] = "https://sentry.mycompany.com";
+    process.env["SENTRY_URL"] = "https://us.sentry.io";
     expect(isMultiRegionEnabled()).toBe(false);
   });
 });
@@ -295,7 +295,10 @@ describe("resolveOrgRegion", () => {
     // The test's beforeEach stored an OAuth row with host = SaaS (since
     // SENTRY_URL was unset at store time). Re-scope the stored token to
     // the self-hosted host so the fetch-layer guard admits the request.
-    process.env.SENTRY_URL = "https://sentry.mycompany.com";
+    // The test's beforeEach stored an OAuth row with host = SaaS (since
+    // SENTRY_URL was unset at store time). Re-scope the stored token to
+    // the self-hosted host so the fetch-layer guard admits the request.
+    process.env["SENTRY_URL"] = "https://sentry.mycompany.com";
     setAuthToken("test-token", undefined, undefined, {
       host: "https://sentry.mycompany.com",
     });
@@ -387,6 +390,50 @@ describe("resolveOrgRegion", () => {
 
       // Only one fetch should have been made (in-flight dedup)
       expect(fetchCount).toBe(1);
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  test("keeps a failed discovery fallback for a minute, then retries", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let discoveries = 0;
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      if (req.url.includes("/organizations/forbidden-org/")) {
+        discoveries += 1;
+        return new Response(JSON.stringify({ detail: "Forbidden" }), {
+          status: 403,
+        });
+      }
+      return new Response(JSON.stringify({ detail: "Not found" }), {
+        status: 404,
+      });
+    };
+
+    try {
+      expect(await resolveOrgRegion("forbidden-org")).toBe("https://sentry.io");
+      expect(await resolveOrgRegion("forbidden-org")).toBe("https://sentry.io");
+      expect(discoveries).toBe(1);
+
+      vi.advanceTimersByTime(60_000);
+      expect(await resolveOrgRegion("forbidden-org")).toBe("https://sentry.io");
+      expect(discoveries).toBe(2);
+    } finally {
+      globalThis.fetch = originalFetch;
+      vi.useRealTimers();
+    }
+  });
+
+  test("never persists a failed discovery fallback", async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: "Forbidden" }), { status: 403 });
+
+    try {
+      await resolveOrgRegion("unpersisted-org");
+      expect(getOrgRegion("unpersisted-org")).toBeUndefined();
     } finally {
       globalThis.fetch = originalFetch;
     }

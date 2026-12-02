@@ -27,9 +27,11 @@ describe("dataset-fields agent tool", () => {
           "https://sentry.io/api/0/organizations/sentry-mcp-evals/tags/",
           ({ request }) => {
             const url = new URL(request.url);
-            expect(url.searchParams.get("dataset")).toBe("search_issues");
             expect(url.searchParams.get("project")).toBe("4509062593708032");
             expect(url.searchParams.get("statsPeriod")).toBe("14d");
+            if (url.searchParams.get("dataset") !== "search_issues") {
+              return HttpResponse.json([]);
+            }
 
             return HttpResponse.json([
               {
@@ -72,14 +74,56 @@ describe("dataset-fields agent tool", () => {
 
       expect(result.dataset).toBe("search_issues");
       expect(result.fields).toHaveLength(2); // sentry:user should be filtered out
-      expect(result.fields[0].key).toBe("level");
-      expect(result.fields[0].name).toBe("Level");
-      expect(result.fields[0].totalValues).toBe(5);
-      expect(result.fields[1].key).toBe("is");
+      expect(result.fields[0]?.key).toBe("level");
+      expect(result.fields[0]?.name).toBe("Level");
+      expect(result.fields[0]?.totalValues).toBe(5);
+      expect(result.fields[1]?.key).toBe("is");
       expect(result.commonPatterns).toContainEqual({
         pattern: "is:unresolved",
         description: "Open issues",
       });
+    });
+
+    it("lists custom tags that only error events carry for search_issues", async () => {
+      // Error events live in the events dataset, not search_issues, so a tag
+      // set only on errors is missing from the search_issues tag list.
+      const requestedDatasets: Array<string | null> = [];
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/tags/",
+          ({ request }) => {
+            const dataset = new URL(request.url).searchParams.get("dataset");
+            requestedDatasets.push(dataset);
+            if (dataset === "search_issues") {
+              return HttpResponse.json([
+                { key: "level", name: "Level", totalValues: 5 },
+                { key: "screen", name: "Screen", totalValues: 10 },
+              ]);
+            }
+            return HttpResponse.json([
+              { key: "level", name: "Level", totalValues: 3 },
+              { key: "custom_screen", name: "Custom Screen", totalValues: 7 },
+            ]);
+          },
+        ),
+      );
+
+      const result = await discoverDatasetFields(
+        apiService,
+        "sentry-mcp-evals",
+        "search_issues",
+        { projectId: "4509062593708032" },
+      );
+
+      expect(requestedDatasets).toHaveLength(2);
+      expect(requestedDatasets).toEqual(
+        expect.arrayContaining(["events", "search_issues"]),
+      );
+      expect(result.fields.map((field) => field.key)).toEqual([
+        "level",
+        "screen",
+        "custom_screen",
+      ]);
     });
 
     it("should discover fields for events dataset (examples always included)", async () => {
@@ -116,15 +160,15 @@ describe("dataset-fields agent tool", () => {
 
       expect(result.dataset).toBe("events");
       expect(result.fields).toHaveLength(2);
-      expect(result.fields[0].key).toBe("http.method");
-      expect(result.fields[0].examples).toEqual([
+      expect(result.fields[0]?.key).toBe("http.method");
+      expect(result.fields[0]?.examples).toEqual([
         "GET",
         "POST",
         "PUT",
         "DELETE",
       ]);
-      expect(result.fields[1].key).toBe("environment");
-      expect(result.fields[1].examples).toEqual([
+      expect(result.fields[1]?.key).toBe("environment");
+      expect(result.fields[1]?.examples).toEqual([
         "production",
         "staging",
         "development",
@@ -133,6 +177,32 @@ describe("dataset-fields agent tool", () => {
         pattern: "level:error",
         description: "Error events",
       });
+    });
+
+    it("returns cloneable fields for tag keys named after Object.prototype members", async () => {
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/tags/",
+          () =>
+            HttpResponse.json([
+              { key: "constructor", name: "constructor", totalValues: 1 },
+              { key: "toString", name: "toString", totalValues: 1 },
+            ]),
+        ),
+      );
+
+      const result = await discoverDatasetFields(
+        apiService,
+        "sentry-mcp-evals",
+        "search_issues",
+      );
+
+      expect(result.fields.map((field) => field.examples)).toEqual([
+        undefined,
+        undefined,
+      ]);
+      // The AI SDK structuredClones tool results between agent steps.
+      expect(() => structuredClone(result)).not.toThrow();
     });
 
     it("only returns replay fields and patterns reported by the tags api", async () => {
@@ -270,12 +340,12 @@ describe("dataset-fields agent tool", () => {
         "search_issues",
       );
 
-      expect(issuesResult.fields[0].examples).toEqual([
+      expect(issuesResult.fields[0]?.examples).toEqual([
         "email@example.com",
         "team-slug",
         "me",
       ]);
-      expect(issuesResult.fields[1].examples).toEqual([
+      expect(issuesResult.fields[1]?.examples).toEqual([
         "unresolved",
         "resolved",
         "ignored",
@@ -304,13 +374,13 @@ describe("dataset-fields agent tool", () => {
         "events",
       );
 
-      expect(eventsResult.fields[0].examples).toEqual([
+      expect(eventsResult.fields[0]?.examples).toEqual([
         "GET",
         "POST",
         "PUT",
         "DELETE",
       ]);
-      expect(eventsResult.fields[1].examples).toEqual([
+      expect(eventsResult.fields[1]?.examples).toEqual([
         "postgresql",
         "mysql",
         "redis",

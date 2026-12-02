@@ -38,6 +38,7 @@
  * }
  * ```
  */
+import type { UpdateOrganizationIssueData } from "@sentry/api";
 import type { z } from "zod";
 import type {
   AgenticOnboardingRunSchema,
@@ -80,6 +81,7 @@ import type {
   FlamegraphProfileSchema,
   FlamegraphSchema,
   GenericEventSchema,
+  ISSUE_RELATION_TYPES,
   IssueActivityListResponseSchema,
   IssueActivitySchema,
   IssueAlertRuleListSchema,
@@ -111,6 +113,8 @@ import type {
   ProjectListSchema,
   ProjectRepositoryMappingSchema,
   ProjectSchema,
+  RELATED_ISSUE_TYPES,
+  RelatedIssuesResponseSchema,
   ReleaseDetailsSchema,
   ReleaseListSchema,
   ReleaseSchema,
@@ -119,10 +123,12 @@ import type {
   SentryAppComponentListSchema,
   SentryAppExternalRequestOptionsSchema,
   SentryAppInstallationListSchema,
+  SourceMapDebugSchema,
   StacktraceLinkSchema,
   TagListSchema,
   TagSchema,
   TeamListSchema,
+  ProjectMemberListSchema,
   TeamSchema,
   TraceIssueSchema,
   TraceMetaSchema,
@@ -159,16 +165,16 @@ export type AlertRuleProjectScope = z.infer<typeof AlertRuleProjectScopeSchema>;
 export type Detector = z.infer<typeof DetectorSchema>;
 export type MetricMonitorUpdate = {
   name?: string;
-  description?: string | null;
+  description?: string | null | undefined;
   enabled?: boolean;
-  owner?: string | null;
+  owner?: string | null | undefined;
   workflowIds?: string[];
   config?: Record<string, unknown>;
   conditionGroup?: {
-    id?: string | number;
+    id?: string | number | undefined;
     logicType: string;
     conditions: Array<{
-      id?: string | number;
+      id?: string | number | undefined;
       type: string;
       comparison: unknown;
       conditionResult: unknown;
@@ -181,7 +187,7 @@ export type MetricMonitorUpdate = {
     timeWindow: number;
     environment: string | null;
     eventTypes: string[];
-    extrapolationMode?: string | null;
+    extrapolationMode?: string | null | undefined;
   }>;
 };
 export type MetricMonitorCreate = Pick<
@@ -198,9 +204,9 @@ export type AlertRuleUpdate = {
   name: string;
   enabled: boolean;
   config?: Record<string, unknown>;
-  environment?: string | null;
-  owner?: string | null;
-  triggers?: NonNullable<IssueAlertRule["triggers"]>;
+  environment?: string | null | undefined;
+  owner?: string | null | undefined;
+  triggers?: NonNullable<IssueAlertRule["triggers"]> | undefined;
   actionFilters?: NonNullable<IssueAlertRule["actionFilters"]>;
   detectorIds?: string[];
 };
@@ -214,6 +220,19 @@ export type Commit = z.infer<typeof CommitSchema>;
 export type Issue = z.infer<typeof IssueSchema>;
 export type IssueActivity = z.infer<typeof IssueActivitySchema>;
 export type IssueComment = z.infer<typeof IssueCommentSchema>;
+
+type IssueUpdateStatusDetails = NonNullable<
+  NonNullable<UpdateOrganizationIssueData["body"]>["statusDetails"]
+>;
+
+/**
+ * `statusDetails` that resolve an issue in a specific release or commit,
+ * narrowed from the `@sentry/api` issue update body. Sentry validates both
+ * against its own release and commit records.
+ */
+export type IssueResolutionDetails =
+  | Required<Pick<IssueUpdateStatusDetails, "inRelease">>
+  | Required<Pick<IssueUpdateStatusDetails, "inCommit">>;
 export type Monitor = z.infer<typeof MonitorSchema>;
 export type MonitorCheckIn = z.infer<typeof MonitorCheckInSchema>;
 export type MonitorStat = z.infer<typeof MonitorStatSchema>;
@@ -236,6 +255,10 @@ export type Event =
   | GenericEvent
   | UnknownEvent;
 export type StacktraceLink = z.infer<typeof StacktraceLinkSchema>;
+export type SourceMapDebug = z.infer<typeof SourceMapDebugSchema>;
+export type RelatedIssues = z.infer<typeof RelatedIssuesResponseSchema>;
+export type RelatedIssueType = (typeof RELATED_ISSUE_TYPES)[number];
+export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
 
 export type EventAttachment = z.infer<typeof EventAttachmentSchema>;
 export type Tag = z.infer<typeof TagSchema>;
@@ -249,6 +272,7 @@ export type ReplayList = z.infer<typeof ReplayListResponseSchema>["data"];
 
 export type OrganizationList = z.infer<typeof OrganizationListSchema>;
 export type TeamList = z.infer<typeof TeamListSchema>;
+export type ProjectMemberList = z.infer<typeof ProjectMemberListSchema>;
 export type ProjectList = z.infer<typeof ProjectListSchema>;
 export type IssueAlertRuleList = z.infer<typeof IssueAlertRuleListSchema>;
 export type MetricAlertRuleList = z.infer<typeof MetricAlertRuleListSchema>;

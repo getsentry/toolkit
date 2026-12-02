@@ -71,13 +71,13 @@ export interface FormatReplayResultsParams {
   searchUrl: string;
   replayQuery: string;
   sort: string;
-  environment?: string | string[] | null;
-  explanation?: string;
+  environment?: string | string[] | null | undefined;
+  explanation?: string | undefined;
   timeRange?: ReplayTimeRange;
   executedSearch?: ExecutedSearch;
   experimentalMode?: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
 }
 
 const REPLAY_RESULTS_HINT =
@@ -236,7 +236,7 @@ function buildReplayActions(
     availableToolNames: params.availableToolNames,
     directToolNames: params.directToolNames,
   };
-  const firstReplay = replays[0];
+  const firstReplay = replays.at(0);
   const traceId = replays.find((replay) => replay.traceIds[0])?.traceIds[0];
   const actions = [
     firstReplay
@@ -312,7 +312,7 @@ export function formatReplayResults(params: FormatReplayResultsParams): string {
 
   output += `Found **${replays.length}** replay${replays.length === 1 ? "" : "s"}:\n\n`;
 
-  replays.forEach((replay, index) => {
+  for (const [index, replay] of replays.entries()) {
     const replayUrl = apiService.getReplayUrl(organizationSlug, replay.id);
     const user = formatReplayUser(replay);
     const clickSummary = [
@@ -343,7 +343,7 @@ export function formatReplayResults(params: FormatReplayResultsParams): string {
     }
 
     output += "\n";
-  });
+  }
 
   output += "## Next Steps\n\n";
   const replayDetailsInstruction = formatToolCallInstruction({

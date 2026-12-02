@@ -15,6 +15,9 @@ import { execFileSync } from "node:child_process";
 
 import { sentry } from "./app-identity.js";
 import { ValidationError, validationError } from "./errors.js";
+import { logger } from "./logger.js";
+
+const log = logger.withTag("git");
 
 /** `execFileSync` failure shape when git exits non-zero. */
 type ExecFileSyncError = Error & {
@@ -40,6 +43,12 @@ function isUnknownGitRefError(error: unknown): boolean {
   );
 }
 
+/** A file change in a commit's `patch_set`, matching the Sentry releases API. */
+type GitPatchSetEntry = {
+  path: string;
+  type: "A" | "M" | "D";
+};
+
 /** Commit data structure matching the Sentry releases API */
 export type GitCommit = {
   id: string;
@@ -48,6 +57,7 @@ export type GitCommit = {
   author_email: string;
   timestamp: string;
   repository?: string;
+  patch_set?: GitPatchSetEntry[];
 };
 
 /**
@@ -57,7 +67,8 @@ export type GitCommit = {
  * `ERR_CHILD_PROCESS_STDIO_MAXBUFFER` once exceeded. Uncapped `git log`
  * (e.g. `getCommitLog` with `--from` and no `--max-count`) can emit far more
  * than 1 MB on a large `from..HEAD` range, so raise the limit to avoid
- * crashing on big histories. ~200 bytes/commit → this allows ~500k commits.
+ * crashing on big histories. Each commit costs its full message plus one
+ * line per changed file, so a range of tens of thousands of commits fits.
  */
 const GIT_MAX_BUFFER = 100 * 1024 * 1024;
 
@@ -155,6 +166,69 @@ export function isShallowRepository(cwd?: string): boolean {
 const NUL = "\x00";
 
 /**
+ * `patch_set` type for each `--name-status` letter. `T` (type change, such as
+ * file to symlink) counts as a modification. Other letters are skipped.
+ */
+const PATCH_SET_TYPES: Record<string, GitPatchSetEntry["type"]> = {
+  A: "A",
+  D: "D",
+  M: "M",
+  T: "M",
+};
+
+/** A `--name-status` letter. `--no-renames` leaves no rename or copy scores. */
+const NAME_STATUS_RE = /^[A-Z]$/;
+
+/**
+ * Parse `git log -z --no-renames --name-status` output produced with
+ * `--format=%H%x00%B%x00%aN%x00%aE%x00%aI`.
+ *
+ * Each commit is five NUL-terminated fields. A commit that changes files is
+ * followed by `\n<status>\0<path>\0` and more `<status>\0<path>\0` pairs.
+ * A commit with no file changes, such as an empty or merge commit, is
+ * followed directly by the next commit's SHA.
+ */
+function parseCommitLogOutput(raw: string): GitCommit[] {
+  const tokens = raw.split(NUL);
+  const commits: GitCommit[] = [];
+  let i = 0;
+
+  while (tokens[i]) {
+    const [
+      id = "",
+      message = "",
+      authorName = "",
+      authorEmail = "",
+      timestamp = "",
+    ] = tokens.slice(i, i + 5);
+    i += 5;
+
+    const patchSet: GitPatchSetEntry[] = [];
+    let status = tokens[i]?.startsWith("\n") ? tokens[i]?.slice(1) : undefined;
+    while (status !== undefined && NAME_STATUS_RE.test(status)) {
+      const path = tokens[i + 1];
+      const type = PATCH_SET_TYPES[status];
+      if (path && type) {
+        patchSet.push({ path, type });
+      }
+      i += 2;
+      status = tokens[i];
+    }
+
+    commits.push({
+      id,
+      message: message.trimEnd(),
+      author_name: authorName,
+      author_email: authorEmail,
+      timestamp,
+      ...(patchSet.length > 0 && { patch_set: patchSet }),
+    });
+  }
+
+  return commits;
+}
+
+/**
  * Get the commit log from HEAD, optionally limited by depth or a starting commit.
  *
  * Uses NUL-delimited output for robust parsing (commit messages can contain newlines).
@@ -175,7 +249,11 @@ const NUL = "\x00";
  */
 export function getCommitLog(
   cwd?: string,
-  options: { from?: string; depth?: number; paths?: string[] } = {},
+  options: {
+    from?: string | undefined;
+    depth?: number | undefined;
+    paths?: string[] | undefined;
+  } = {},
 ): GitCommit[] {
   const { from, depth = 20, paths } = options;
 
@@ -192,9 +270,11 @@ export function getCommitLog(
     );
   }
 
-  // Format: hash, subject, author name, author email, author date (ISO)
-  // %x00 is git's hex escape for NUL — avoids literal NUL in the command string
-  const format = "%H%x00%s%x00%aN%x00%aE%x00%aI";
+  // Format: hash, raw body (%B = subject + body), author name, author email,
+  // author date (ISO). With `-z --no-renames --name-status`, git separates
+  // commit records and file change entries with NUL bytes and disables path
+  // quoting. `%x00` avoids literal NUL bytes in argv.
+  const format = "%H%x00%B%x00%aN%x00%aE%x00%aI";
   const range = from ? `${from}..HEAD` : "HEAD";
   // Drop max-count only for an explicit uncapped range read (`from` + depth <= 0).
   // A non-positive depth without `from` (e.g. `--initial-depth 0`) must still
@@ -213,7 +293,16 @@ export function getCommitLog(
   let raw: string;
   try {
     raw = git(
-      ["log", `--format=${format}`, ...maxCount, range, ...pathspec],
+      [
+        "log",
+        "-z",
+        "--no-renames",
+        "--name-status",
+        `--format=${format}`,
+        ...maxCount,
+        range,
+        ...pathspec,
+      ],
       cwd,
     );
   } catch (error) {
@@ -231,20 +320,7 @@ export function getCommitLog(
     throw error;
   }
 
-  if (!raw) {
-    return [];
-  }
-
-  return raw.split("\n").map((line) => {
-    const [id, message, authorName, authorEmail, timestamp] = line.split(NUL);
-    return {
-      id: id ?? "",
-      message: message ?? "",
-      author_name: authorName ?? "",
-      author_email: authorEmail ?? "",
-      timestamp: timestamp ?? "",
-    };
-  });
+  return parseCommitLogOutput(raw);
 }
 
 /**
@@ -316,6 +392,28 @@ export function getMergeBase(ref: string, cwd?: string): string | undefined {
     return git(["merge-base", "HEAD", ref], cwd) || undefined;
   } catch {
     return;
+  }
+}
+
+/**
+ * Whether the commit is HEAD or one of its ancestors in the local history.
+ *
+ * @param commit - Commit to look for
+ * @param cwd - Working directory
+ * @returns false when the commit is unknown (shallow clone, rewritten history,
+ *   another repository), is not an ancestor, or this is not a repository.
+ */
+export function isInHeadHistory(commit: string, cwd?: string): boolean {
+  // Reject option-like refs (a leading "-" would be parsed by git as a flag).
+  if (commit.startsWith("-")) {
+    return false;
+  }
+  try {
+    git(["merge-base", "--is-ancestor", commit, "HEAD"], cwd);
+    return true;
+  } catch (error) {
+    log.debug(`Commit '${commit}' is not in the history of HEAD`, error);
+    return false;
   }
 }
 

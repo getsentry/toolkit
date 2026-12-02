@@ -7,6 +7,13 @@
  * - HTML fallback inside the SPA shell for no-JS browsers and HTML scrapers
  */
 
+import {
+  CLI_INSTALL_COMMAND,
+  CLI_MCP_ARGS,
+  CLI_MCP_COMMAND,
+  CLI_MCP_SNIPPET,
+} from "./constants";
+
 /** Public production origin used when embedding static HTML (build-time). */
 export const PUBLIC_HOMEPAGE_BASE_URL = "https://mcp.sentry.dev";
 
@@ -43,15 +50,29 @@ Parameters can be combined: \`${baseUrl}/mcp/my-org/my-project?experimental=1\`
 claude mcp add --transport http sentry ${baseUrl}/mcp/{organizationSlug}/{projectSlug}
 \`\`\`
 
-### Cursor
+### Grok Build (formerly Cursor)
 
-Use the "Install MCP Server" button, or manually add to MCP settings:
+Use the "Install in Grok Build" button, or manually add to MCP settings:
 
 \`\`\`json
 {
   "mcpServers": {
     "sentry": {
       "url": "${baseUrl}/mcp/{organizationSlug}/{projectSlug}"
+    }
+  }
+}
+\`\`\`
+
+### Antigravity
+
+Add to \`~/.gemini/config/mcp_config.json\`, or open MCP Servers → Manage MCP Servers → View raw config in the Antigravity IDE:
+
+\`\`\`json
+{
+  "mcpServers": {
+    "sentry": {
+      "serverUrl": "${baseUrl}/mcp/{organizationSlug}/{projectSlug}"
     }
   }
 }
@@ -68,6 +89,40 @@ ${baseUrl}/mcp/{organizationSlug}/{projectSlug}
 ### Other Clients
 
 Any MCP-compatible client can connect using the HTTP transport at the endpoint URL above.
+
+## Local Server via the Sentry CLI
+
+Install the Sentry CLI and log in, then register \`${CLI_MCP_SNIPPET}\` as a stdio MCP server. It uses the CLI login, so the MCP config needs no token.
+
+\`\`\`bash
+${CLI_INSTALL_COMMAND}
+sentry auth login
+claude mcp add sentry -- ${CLI_MCP_SNIPPET}
+\`\`\`
+
+Other clients take the same command:
+
+\`\`\`json
+{
+  "mcpServers": {
+    "sentry": {
+      "command": "${CLI_MCP_COMMAND}",
+      "args": ${JSON.stringify(CLI_MCP_ARGS)}
+    }
+  }
+}
+\`\`\`
+
+The CLI also installs with \`brew install getsentry/tools/sentry\`, \`npm install -g sentry\`, or \`irm https://cli.sentry.dev/install.ps1 | iex\` on Windows. See https://cli.sentry.dev/getting-started/.
+
+Pass a target after the command to limit it:
+
+- \`${CLI_MCP_SNIPPET} my-org/\` — Limit to one organization
+- \`${CLI_MCP_SNIPPET} my-org/my-project\` — Limit to a specific project
+
+For self-hosted Sentry, log in with \`sentry auth login --url https://sentry.example.com\`, then set \`SENTRY_HOST\` in the MCP server's environment. See https://cli.sentry.dev/self-hosted/.
+
+Run \`${CLI_MCP_SNIPPET} --help\` for every flag and environment variable. To run the server without installing the CLI, use the legacy \`npx @sentry/mcp-server\` package.
 `;
 }
 
@@ -133,7 +188,8 @@ export function generateHomepageFallbackHtml(
       } else {
         closeList();
         inCodeBlock = true;
-        codeBlockLang = fence[1].trim();
+        // The fence pattern captures everything after the opening ```.
+        codeBlockLang = line.slice(3).trim();
         codeLines = [];
       }
       continue;

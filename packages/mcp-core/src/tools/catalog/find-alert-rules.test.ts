@@ -1,6 +1,6 @@
 import { mswServer } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { metricMonitor } from "../../test-utils/metric-monitor";
 import {
   assertStructuredOnlyResult,
@@ -75,7 +75,7 @@ function useAlertRuleHandlers() {
 describe("find_alert_rules", () => {
   it("serializes project-scoped issue and metric searches", async () => {
     useAlertRuleHandlers();
-    let issueRequestUrl: string | null = null;
+    let issueRequestUrl: string | undefined;
     const metricRequestUrls: string[] = [];
     mswServer.use(
       http.get(
@@ -103,7 +103,9 @@ describe("find_alert_rules", () => {
     expect(issueParams.get("projectSlug")).toBe("cloudflare-mcp");
     expect(issueParams.get("query")).toBe('name:"*backend*"');
     expect(metricRequestUrls).toHaveLength(1);
-    const metricParams = new URL(metricRequestUrls[0]).searchParams;
+    const [metricRequestUrl] = metricRequestUrls;
+    assert(metricRequestUrl, "Expected a metric monitor request");
+    const metricParams = new URL(metricRequestUrl).searchParams;
     expect(metricParams.get("project")).toBe(project.id);
     expect(metricParams.get("query")).toBe('name:"*backend*"');
     expect(metricParams.getAll("type")).toEqual(["metric_issue"]);
@@ -162,7 +164,7 @@ describe("find_alert_rules", () => {
   });
 
   it("resolves project redirects before listing metric alerts", async () => {
-    let metricRequestUrl: string | null = null;
+    let metricRequestUrl: string | undefined;
     mswServer.use(
       http.get(
         "https://sentry.io/api/0/projects/sentry-mcp-evals/legacy-cloudflare-mcp/",
@@ -182,7 +184,7 @@ describe("find_alert_rules", () => {
       context,
     );
 
-    expect(metricRequestUrl).not.toBeNull();
+    expect(metricRequestUrl).toBeDefined();
     expect(new URL(metricRequestUrl ?? "").searchParams.get("project")).toBe(
       project.id,
     );
@@ -207,7 +209,7 @@ describe("find_alert_rules", () => {
       context,
     );
 
-    expect(getStructuredContent(result).pagination).toEqual({
+    expect(getStructuredContent(result)["pagination"]).toEqual({
       issue: { nextCursor: "issue-page-2" },
       metric: null,
     });
@@ -235,8 +237,8 @@ describe("find_alert_rules", () => {
     );
 
     expect(requests).toHaveLength(1);
-    expect(requests[0].searchParams.get("projectSlug")).toBeNull();
-    expect(requests[0].searchParams.get("cursor")).toBe("workflow-page-1");
+    expect(requests[0]?.searchParams.get("projectSlug")).toBeNull();
+    expect(requests[0]?.searchParams.get("cursor")).toBe("workflow-page-1");
     expect(getStructuredContent(result)).toMatchObject({
       issueRules: [{ id: "123" }],
       pagination: { issue: { nextCursor: "workflow-page-2" }, metric: null },
@@ -285,7 +287,7 @@ describe("find_alert_rules", () => {
       metricRules: [],
       pagination: { issue: { nextCursor: null }, metric: null },
     });
-    expect(getStructuredContent(result).issueRules).toHaveLength(1);
+    expect(getStructuredContent(result)["issueRules"]).toHaveLength(1);
   });
 
   it("returns next cursors for detector query searches", async () => {

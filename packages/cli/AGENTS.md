@@ -67,6 +67,8 @@ When adding a package, always use `pnpm add -D <package>` (the `-D` flag).
 
 When the `@sentry/api` SDK provides types for an API response, import them directly from `@sentry/api` instead of creating redundant Valibot schemas in `src/types/sentry.ts`.
 
+Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A route that has no generated operation, or a request to a non-API host, goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list with a one-line reason.
+
 ## Rules: Use Node.js APIs
 
 **CRITICAL**: This project runs on Node.js. Use Node.js standard-library
@@ -79,7 +81,7 @@ Node — do not reintroduce `Bun.*` globals, `bun:test`, or `bun` CLI commands.)
 |------|----------|
 | Read file | `await readFile(path, "utf-8")` (`node:fs/promises`) |
 | Write file | `await writeFile(path, content)` (`node:fs/promises`) |
-| Check file exists | `existsSync(path)` (`node:fs`) |
+| Check file exists | `existsSync(path)` (`node:fs`); for the first of several candidate files, `findFile` in `src/lib/fs-utils.ts` |
 | Spawn process | `spawn()` / `execFile()` (`node:child_process`) |
 | Shell commands | `execSync()` (`node:child_process`) |
 | Find executable | `which` helper in `src/lib/which.ts` |
@@ -140,7 +142,16 @@ Top-level layout:
   and the standalone binary. `script/lib/split-bundle.ts` builds the CLI
   (`src/bin.ts`) as code-split CommonJS chunks for both: every `import()` and
   every lazy `_require()` (telemetry, syntax highlighting, the field-list
-  parser) starts a chunk, so a command loads only its own code. The
+  parser) starts a chunk, so a command loads only its own code. From source,
+  `pnpm run cli`, `pnpm run dev`, and the `script/` tools (`pnpm ts`) run
+  Node's own type stripping (`--experimental-strip-types`); the repository
+  does not use tsx. A lazily required source module must resolve to the copy
+  the ESM graph already loaded (`test/script/dev-runner.test.ts`). So `src/`
+  and `script/` must stay erasable TypeScript (`erasableSyntaxOnly`: no
+  enums, namespaces, or parameter properties) with no `using` declarations
+  (Node 22 can't parse them, so free handles in `finally`), JSON imports need
+  `with { type: "json" }`, and there is no JSX.
+  `script/require-shim.mjs` resolves the `.js` specifiers of `.ts` files. The
   completion engine (`src/complete-bin.ts`) is one file of its own. The main
   script runs one of them through `src/lib/chunk-loader.ts`, which reads the
   chunks from files next to it (npm) or from SEA assets (binary) and keeps a V8
@@ -217,6 +228,7 @@ export const myCommand = buildCommand({
 
 **Key rules:**
 - Functions are `async *func()` generators — yield `new CommandOutput(data)`, return `{ hint }`.
+- The wrapper writes the hint below the output when stdout is a TTY, and to stderr when stdout is piped, so `$(sentry …)` captures only the data ([#2531](https://github.com/getsentry/toolkit/issues/2531)). Never put data a script needs in the hint. A renderer's `finalize(hint)` gets no hint when piped and must still close its output (table footer).
 - `output.human` receives the same data object that gets serialized to JSON — no divergent-data paths.
 - The wrapper auto-injects `--json` and `--fields` flags. Do NOT add your own `json` flag.
 - A `jsonTransform` replaces the default `--fields` filtering, so it must apply its `fields` argument (`filterFieldsIfSet` from `lib/formatters/json.ts`, or per item for list envelopes). The `sentry-cli/json-transform-uses-fields` lint rule rejects one that never reads it ([#1808](https://github.com/getsentry/toolkit/issues/1808)). Drop a transform that only returns its input; the default path already filters.
@@ -821,7 +833,7 @@ Use `"date"` for timestamp-based sort (not `"time"`). Export sort types from the
 
 All command docs and skill files are generated via `pnpm run generate:docs`. This runs automatically as part of `dev`, `build`, `typecheck`, and `test` scripts.
 
-- **One process**: the `generate:*` scripts (except `generate:grammar`, a plain Node script) call `script/generate.ts`, which runs the requested steps in one process so the route tree loads once. Phase 1 writes what the tree imports (API schema, grammars, output-schema field data, banner, the `sentry init` guide), runs those steps concurrently, and must not load the tree; its steps must not read each other's outputs. Phase 2 stubs the generated files the tree imports (`script/lib/route-tree-stubs.ts`), then runs each step's exported `emit()`. Scripts that load the tree without generating, such as `check-fragments`, leave those stubs behind, so `ensure-generated.mjs` treats a file that still holds its stub (`script/lib/route-tree-stub-files.mjs`) as missing. Phase-2 modules may import the tree statically, because the runner imports them only after the stubs exist. A new generator exports `emit()` and gets a step in `script/generate.ts`, with no stub code of its own. A phase-2 step may also declare `prepare`, which the runner calls as the run begins: `command-api` uses it to parse `src/` in a worker thread (`script/lib/command-api-analysis.ts`) during phase 1 and the tree load. The worker reads the API schema once the `schema` step finishes, and `command-api` runs last because its `emit` waits for that worker. In `package.json`, call the runner (`tsx script/generate.ts <steps>`) rather than chaining `pnpm run generate:*`. `docs` names every step but `sdk`, including `schema`, so callers need not run `generate:schema` first.
+- **One process**: the `generate:*` scripts (except `generate:grammar`, a plain Node script) call `script/generate.ts`, which runs the requested steps in one process so the route tree loads once. Phase 1 writes what the tree imports (API schema, grammars, output-schema field data, banner, the `sentry init` guide), runs those steps concurrently, and must not load the tree; its steps must not read each other's outputs. Phase 2 stubs the generated files the tree imports (`script/lib/route-tree-stubs.ts`), then runs each step's exported `emit()`. Scripts that load the tree without generating, such as `check-fragments`, leave those stubs behind, so `ensure-generated.mjs` treats a file that still holds its stub (`script/lib/route-tree-stub-files.mjs`) as missing. Phase-2 modules may import the tree statically, because the runner imports them only after the stubs exist. A new generator exports `emit()` and gets a step in `script/generate.ts`, with no stub code of its own. A phase-2 step may also declare `prepare`, which the runner calls as the run begins: `command-api` uses it to parse `src/` in a worker thread (`script/lib/command-api-analysis.ts`) during phase 1 and the tree load. The worker reads the API schema once the `schema` step finishes, and `command-api` runs last because its `emit` waits for that worker. In `package.json`, call the runner (`node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts <steps>`) rather than chaining `pnpm run generate:*`. `docs` names every step but `sdk`, including `schema`, so callers need not run `generate:schema` first.
 - **Skipped steps**: a phase-1 step with `files` in `script/generate.ts` runs only when the content hash of its inputs or outputs differs from its entry in `src/generated/.stamps.json` (`script/lib/step-stamp.ts`). When such a step starts reading a new file or package, add it to that step's inputs. `output-schemas` and the phase-2 steps have no stamp: their inputs are the source they import, which is no short list.
 
 - **Command docs** (`apps/cli-docs/src/content/docs/commands/*.md`) and the configuration page (`apps/cli-docs/src/content/docs/configuration.md`) are **gitignored** and generated from CLI metadata + hand-written fragments in `apps/cli-docs/src/fragments/` (paths live in `script/paths.ts`).
@@ -907,7 +919,7 @@ CliError (base, exitCode=1)
 ├── ResolutionError (exitCode=23 — value provided but not found)
 ├── ValidationError (exitCode=21 — input validation)
 ├── DeviceFlowError (exitCode=51 — OAuth flow)
-├── SeerError (exitCode=40–42 by reason — 'not_enabled' | 'no_budget' | 'ai_disabled')
+├── SeerError (exitCode=40–44 by reason — 'not_enabled' | 'no_budget' | 'ai_disabled' | 'out_of_credits' | 'daily_cap_exceeded' | 'scm_integration_required' | 'repos_not_linked')
 ├── TimeoutError (exitCode=31 — operation timed out)
 └── UpgradeError (exitCode=50 — upgrade failures)
 ```
@@ -1040,17 +1052,34 @@ const isAuth = await isAuthenticated();
 await setAuthToken(token, expiresIn);
 ```
 
-### Adding New Utility Files
+### Reuse Existing Helpers
 
-Before creating a new `src/lib/*.ts` utility file, check whether existing shared modules already cover your use case:
+Before writing a helper function, or a new `src/lib/*.ts` utility file, search for one that already does the job. Helpers often live where they were first needed, not where their name suggests, so search by what the function does, across all of `src/lib/`, not only the folder you're working in:
+
+```bash
+# Exported functions whose name says what you need (find, read, parse, format, ...)
+grep -rnE "^export (async )?function \w*[Ff]ind\w*" src/lib
+# Who already does the same thing, e.g. tries several candidate paths
+grep -rn "existsSync\|isRegularFile" src/lib/wizard
+```
+
+Don't copy a pattern from a neighboring file without this check. The wizards were ported from `sentry-wizard` and may still carry one-off helpers, so the file next to yours is not proof that a shared helper doesn't exist. To search a tree, use the scanner's `walkFiles()`; scripts can use `globSync` from `node:fs`.
 
 | If you need... | Check first... |
 |----------------|---------------|
+| The first existing file among candidates (`next.config` + `.js`/`.mjs`/`.ts`, `App` + `.tsx`) | `src/lib/fs-utils.ts` (`findFile(basePath, extensions)`), which also skips directories, FIFOs, and other non-regular files |
+| Whether a path is a regular file safe to read | `src/lib/fs-utils.ts` (`isRegularFile`) |
+| Recursive search by file name or extension (wizards) | `src/lib/wizard/utils/files.ts` (`findFilesWithName`, `findFilesWithExtension`) |
+| Walking a project tree for source files | the scanner in `src/lib/scan/` |
+| A project's `package.json`, installed packages, package manager (wizards) | `src/lib/wizard/utils/package-json.ts`, `src/lib/wizard/utils/package-manager.ts` |
 | Duration formatting | `src/lib/formatters/time-utils.ts` (`formatDurationCompact`, `formatDurationVerbose`) |
 | Hex ID validation/normalization | `src/lib/hex-id.ts` (`validateHexId`, `tryNormalizeHexId`, `normalizeHexId`) |
 | Relative time display | `src/lib/formatters/time-utils.ts` (`formatRelativeTime`) |
+| Absolute date/time display | `src/lib/formatters/time-utils.ts` (`formatLocalDateTime` and `formatLocalTime` for epoch ms or ISO strings, `formatUtcTimestamp`, `formatAxisTimestamp` for chart axes). `sentry-cli/no-inline-date-format` rejects `new Date(x).toLocale*String()` elsewhere in `src/`. |
+| Upload `--wait[=seconds]` and `--ignore-file` flags | `src/lib/upload-flags.ts` (`WAIT_FLAG`, `IGNORE_FILE_FLAG`, `waitLimitMs`). `sentry-cli/use-shared-upload-flags` rejects an inline `wait` or `ignore-file` flag in `src/commands/`; spread the constant to override only `brief`. |
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
+| Independent async work over a list (instead of `await` in a loop) | `src/lib/fan-out.ts` (`mapBounded(items, fn, concurrency)`): pass `ORG_FANOUT_CONCURRENCY` for API calls, `CONCURRENCY_LIMIT` (`src/lib/scan/constants.ts`) for local files. Oxlint's `no-await-in-loop` is on for the whole repo except test files. A loop that must stay sequential (cursor pages, polling, retries, ordered writes, first match wins) gets `// oxlint-disable-next-line no-await-in-loop -- <reason>`. |
 | Error classes | `src/lib/errors.ts` (never create ad-hoc error types) |
 | Search query building | `src/lib/search-query.ts` (wraps `@sentry/toolkit-core/search-query`), `src/lib/arg-parsing.ts` |
 
@@ -1129,6 +1158,28 @@ Different Sentry API endpoints use different project filtering mechanisms. Never
 | Issue index (`listIssuesPaginated`) | `project` parameter or query string | Varies by mode |
 
 When adding a new dataset to `explore`, verify which filtering mechanism the underlying API expects and handle it in `resolveDatasetConfig`. The `explore` command centralizes dataset-specific behavior (sort, query, fetch, field validation) in `resolveDatasetConfig` — add new datasets there rather than scattering `if (dataset === ...)` checks through the `func` body.
+
+## Rules: `help` as an argument
+
+`--help` is the help flag. A `help` argument (`sentry project help`,
+`sentry teams help`) is a value first, because any project, dashboard, team,
+or organization can be named `help`. The CLI guesses help only when the
+normal command cannot use the value:
+
+- The routed command takes no positionals, or the group has no default
+  command: `trailingHelpArgs` in `src/cli.ts` rewrites `<path> help` to
+  `help <path>` before dispatch, since the command would always fail.
+- Otherwise the command runs with `help` as its value. When it fails with a
+  `CliError`, `maybeRecoverWithHelp` in `src/lib/command.ts` shows the
+  command's help and a `--help` tip instead of the error.
+- A lookup that succeeds with nothing in it is a failure too: call
+  `throwIfHelpMatchedNothing(raw, count)` from `src/lib/help-argument.ts`
+  after the lookup. `filterByName` matches a `help` filter only against names
+  that contain it, so fuzzy matches don't count as finding something.
+
+Never compare an argument with `"help"` or call `isHelpArgument` in a
+command; the `sentry-cli/no-help-argument-checks-in-commands` lint rule
+rejects both. `test/lib/group-help.test.ts` runs `help` after every group.
 
 ## Commenting & Documentation (JSDoc-first)
 
