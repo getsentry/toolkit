@@ -49,8 +49,9 @@ import {
 import { buildIgnoreMatcher } from "../../lib/sourcemap/inject.js";
 import {
   IGNORE_FILE_FLAG,
+  NO_WAIT_FLAG,
+  resolveUploadWait,
   WAIT_FLAG,
-  waitLimitMs,
 } from "../../lib/upload-flags.js";
 import { debugIdFromBuildId, uuidToBytes } from "../../lib/wasm/build-id.js";
 import {
@@ -119,6 +120,7 @@ type PrepareFlags = {
   ignore?: string[];
   "ignore-file"?: string[];
   wait?: number | string;
+  "no-wait"?: boolean;
 };
 
 /**
@@ -380,7 +382,12 @@ export const wasmUploadCommand = buildCommand({
       "--build-id names one module and is rejected for a directory or for " +
       "several paths. Every module that needs stamping would take the id, and " +
       "modules sharing one cannot be told apart when Sentry looks for their " +
-      "debug files.",
+      "debug files.\n\n" +
+      "In CI, the command waits up to five minutes for Sentry to finish " +
+      "processing the upload and exits with an error if processing fails. " +
+      "Elsewhere it exits once Sentry accepts the upload. Pass --wait or " +
+      "--no-wait to override, and --wait=<seconds> to change the limit " +
+      "(--wait=0 waits with no limit). The value must be attached with =.",
     examples: [
       {
         description:
@@ -483,6 +490,7 @@ export const wasmUploadCommand = buildCommand({
       },
       "ignore-file": IGNORE_FILE_FLAG,
       wait: WAIT_FLAG,
+      "no-wait": NO_WAIT_FLAG,
     },
     aliases: { ...DRY_RUN_ALIASES, o: "out-dir" },
   },
@@ -490,8 +498,7 @@ export const wasmUploadCommand = buildCommand({
     if (paths.length === 0) {
       throw new ContextError("WebAssembly path(s)", usageHint(), []);
     }
-    const wait = flags.wait !== undefined;
-    const maxWaitMs = waitLimitMs(flags.wait);
+    const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
     const buildId = resolveBuildId(flags["build-id"]);
     const dryRun = Boolean(flags["dry-run"]);
     const setExitCode = (code: number) => {

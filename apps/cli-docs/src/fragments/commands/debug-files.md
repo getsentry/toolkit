@@ -16,6 +16,10 @@
   deployable module and runtimes read function names from it directly, so a
   debug file built from one adds nothing to the stack trace.
 - The command is idempotent.
+- In CI the command waits up to five minutes for Sentry to process the
+  companions and exits with an error if processing fails; elsewhere it exits
+  once Sentry accepts the upload. `--wait` or `--no-wait` overrides that,
+  `--wait=<seconds>` changes the limit and `--wait=0` waits with no limit.
 - `--require-dwarf` exits non-zero when any scanned module lacks DWARF, which is
   the flag to use in CI. A module whose `external_debug_info` names a companion
   that cannot be found fails the gate too, since its debug info is unreachable.

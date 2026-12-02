@@ -20,17 +20,25 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import chalk from "chalk";
-import { describe, expect, test, vi } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
   lacksDwarf,
   wasmUploadCommand,
 } from "../../../src/commands/debug-files/wasm-upload.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as chunkUpload from "../../../src/lib/api/chunk-upload.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as debugFilesApi from "../../../src/lib/api/debug-files.js";
 import { ContextError, ValidationError } from "../../../src/lib/errors.js";
 import { COLORS } from "../../../src/lib/formatters/colors.js";
 import { formatPrepareResult } from "../../../src/lib/formatters/wasm-prepare.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
-import { IGNORE_FILE_FLAG, WAIT_FLAG } from "../../../src/lib/upload-flags.js";
+import {
+  IGNORE_FILE_FLAG,
+  NO_WAIT_FLAG,
+  WAIT_FLAG,
+} from "../../../src/lib/upload-flags.js";
 import type { PrepareResult } from "../../../src/lib/wasm/prepare.js";
 import {
   byteVector,
@@ -477,9 +485,10 @@ describe("review follow-ups", () => {
     await func.call(context, { "no-upload": true, ...flags }, ...paths);
   }
 
-  test("uses the shared --wait and --ignore-file flags", () => {
+  test("uses the shared --wait, --no-wait and --ignore-file flags", () => {
     const flags = wasmUploadCommand.parameters.flags ?? {};
     expect(flags["wait"]).toBe(WAIT_FLAG);
+    expect(flags["no-wait"]).toBe(NO_WAIT_FLAG);
     expect(flags["ignore-file"]).toBe(IGNORE_FILE_FLAG);
     expect(flags).not.toHaveProperty("wait-for");
   });
@@ -558,5 +567,83 @@ describe("review follow-ups", () => {
     expect(new Uint8Array(await readFile(join(root, "b", "app.wasm")))).toEqual(
       modules[1],
     );
+  });
+});
+
+describe("--wait", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // isCi ignores "false", so these pin CI detection regardless of the host.
+  const outsideCi = { CI: "false", GITHUB_ACTIONS: "false" };
+  const inCi = { CI: "true" };
+  test.each([
+    { flags: {}, env: outsideCi, wait: false, maxWaitMs: 300_000 },
+    { flags: {}, env: inCi, wait: true, maxWaitMs: 300_000 },
+    { flags: { "no-wait": true }, env: inCi, wait: false, maxWaitMs: 300_000 },
+    { flags: { wait: 600 }, env: outsideCi, wait: true, maxWaitMs: 600_000 },
+  ])(
+    "$flags with $env waits: $wait, limit $maxWaitMs ms",
+    async ({ flags, env, wait, maxWaitMs }) => {
+      const dir = await mkdtemp(join(tmpdir(), "wasm-upload-wait-"));
+      await writeFile(
+        join(dir, "app.wasm"),
+        wasmModule([
+          section(CODE_SECTION_ID, fromHex("00")),
+          customSection(".debug_info", fromHex("0102")),
+        ]),
+      );
+      vi.spyOn(resolveTarget, "resolveOrgAndProject").mockResolvedValue({
+        org: "test-org",
+        project: "test-project",
+      } as Awaited<ReturnType<typeof resolveTarget.resolveOrgAndProject>>);
+      vi.spyOn(chunkUpload, "getChunkUploadOptions").mockResolvedValue({
+        url: "https://us.sentry.io/api/0/chunk-upload/",
+        chunkSize: 8192,
+        chunksPerRequest: 64,
+        maxRequestSize: 1_048_576,
+        hashAlgorithm: "sha1",
+        concurrency: 8,
+        compression: ["gzip"],
+      });
+      const upload = vi
+        .spyOn(debugFilesApi, "uploadDebugFiles")
+        .mockResolvedValue([]);
+
+      const func = (await wasmUploadCommand.loader()) as unknown as (
+        this: unknown,
+        flags: Record<string, unknown>,
+        ...rest: string[]
+      ) => Promise<unknown>;
+      const context = {
+        stdout: { write: vi.fn(() => true) },
+        stderr: { write: vi.fn(() => true) },
+        cwd: dir,
+        env: env as NodeJS.ProcessEnv,
+        process: { ...process, exitCode: undefined } as typeof process,
+      };
+      await func.call(context, flags, dir);
+
+      expect(upload.mock.calls[0]?.[0]).toMatchObject({ wait, maxWaitMs });
+    },
+  );
+
+  test("rejects --wait together with --no-wait", async () => {
+    const func = (await wasmUploadCommand.loader()) as unknown as (
+      this: unknown,
+      flags: Record<string, unknown>,
+      ...rest: string[]
+    ) => Promise<unknown>;
+    const context = {
+      stdout: { write: vi.fn(() => true) },
+      stderr: { write: vi.fn(() => true) },
+      cwd: tmpdir(),
+      env: {} as NodeJS.ProcessEnv,
+      process: { ...process, exitCode: undefined } as typeof process,
+    };
+    await expect(
+      func.call(context, { wait: 60, "no-wait": true }, tmpdir()),
+    ).rejects.toThrow(ValidationError);
   });
 });
