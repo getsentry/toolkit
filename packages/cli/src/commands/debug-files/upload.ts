@@ -371,19 +371,16 @@ function missingRequestedIds(
 /**
  * Resolve the wait mode and deadline from `--wait` / `--wait-for`.
  *
- * @throws {ValidationError} If both flags are set, or `--wait-for` is invalid.
+ * `--wait-for` implies `--wait`; when both are given, `--wait-for` sets the deadline.
+ *
+ * @throws {ValidationError} If `--wait-for` is not a positive number.
  */
 function resolveWaitMode(flags: UploadFlags): {
   wait: boolean;
   maxWaitMs: number;
 } {
   const waitFor = flags["wait-for"];
-  if (flags.wait && waitFor !== undefined) {
-    throw new ValidationError(
-      "--wait and --wait-for cannot be combined",
-      "wait",
-    );
-  }
+  // `--wait-for` implies `--wait`, so passing both is redundant, not an error.
   if (waitFor !== undefined) {
     if (!Number.isFinite(waitFor) || waitFor <= 0) {
       throw new ValidationError(

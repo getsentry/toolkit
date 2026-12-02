@@ -208,7 +208,7 @@ describe("sentry debug-files upload", () => {
     expect(exitCode).not.toBe(0);
   });
 
-  test("--wait and --wait-for together exits non-zero", async () => {
+  test("--wait and --wait-for together is accepted (--wait-for implies --wait)", async () => {
     const path = await writeBreakpad();
     const { exitCode } = await runUpload([
       path,
@@ -217,7 +217,7 @@ describe("sentry debug-files upload", () => {
       "--wait-for",
       "30",
     ]);
-    expect(exitCode).not.toBe(0);
+    expect(exitCode).toBe(0);
   });
 
   test("unknown --type exits non-zero", async () => {
