@@ -87,6 +87,7 @@ export default defineTool({
     // off the allowed hosts is reported as a missing page.
     let response: Response;
     for (let redirects = 0; ; redirects++) {
+      // oxlint-disable-next-line no-await-in-loop -- follows redirects one hop at a time so each hop is checked against the allowlist
       response = await fetchWithTimeout(
         docUrl,
         {

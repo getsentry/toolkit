@@ -266,6 +266,7 @@ export function getMainAppFilePath(): Promise<string | undefined> {
   return traceStep("find-app-js-file", async () => {
     for (const dir of APP_FILE_DIRS) {
       for (const name of APP_FILE_NAMES) {
+        // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
         const match = await findFile(path.join(dir, name), APP_FILE_EXTENSIONS);
         if (match) {
           return match;

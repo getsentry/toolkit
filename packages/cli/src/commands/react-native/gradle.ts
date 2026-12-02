@@ -217,6 +217,7 @@ export const gradleCommand = buildCommand({
         log.info(
           `Uploading sourcemaps for release ${flags.release} distribution ${dist}`,
         );
+        // oxlint-disable-next-line no-await-in-loop -- each upload already sends its chunks in parallel; one dist at a time keeps that cap
         await uploadSourcemaps({
           org,
           project,

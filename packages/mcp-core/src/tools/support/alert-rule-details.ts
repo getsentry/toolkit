@@ -220,6 +220,7 @@ export async function getAlertRuleDetails(
   const sources: AlertRuleDetails["sources"] = [];
   for (const id of rule.detectorIds ?? []) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- mcp-core has no fan-out cap; one lookup at a time keeps a rule with many sources from bursting the API
       const detector = await api.getDetector({
         organizationSlug,
         detectorId: id,
