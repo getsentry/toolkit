@@ -28,12 +28,9 @@ export type OmitUndefined<T> = Omit<T, UndefinedKeys<T>> & {
  * @returns A shallow copy without those keys
  */
 export function omitUndefined<T extends object>(value: T): OmitUndefined<T> {
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) {
-    if (entry !== undefined) {
-      out[key] = entry;
-    }
-  }
-  // The loop copied exactly the keys that OmitUndefined<T> keeps.
-  return out as OmitUndefined<T>;
+  // Object.fromEntries defines each entry as an own data property rather than
+  // going through `out[key] = entry`, which would invoke the `__proto__` setter.
+  return Object.fromEntries(
+    Object.entries(value).filter(([, entry]) => entry !== undefined),
+  ) as OmitUndefined<T>;
 }
