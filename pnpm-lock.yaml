@@ -222,6 +222,9 @@ catalogs:
     '@sentry/core':
       specifier: 11.12.0
       version: 11.12.0
+    '@sentry/mcp':
+      specifier: 11.22.0
+      version: 11.22.0
     '@sentry/node':
       specifier: 11.12.0
       version: 11.12.0
@@ -1084,6 +1087,9 @@ importers:
       '@sentry/http':
         specifier: workspace:*
         version: link:../http
+      '@sentry/mcp':
+        specifier: 'catalog:'
+        version: 11.22.0(@sentry/core@11.12.0)(zod@4.6.7)
       '@sentry/search-syntax':
         specifier: 'catalog:'
         version: 1.0.0
@@ -4540,6 +4546,10 @@ packages:
     resolution: {integrity: sha512-WkSQcDhUUsz1SwxR23LpmyPKba+dgxxiH0DWV4VSM9yaAvhhl87ppW2Ts3g4piIKCVflc31aJeWy+biUbYfsMQ==}
     engines: {node: '>=14'}
 
+  '@sentry/conventions@0.37.0':
+    resolution: {integrity: sha512-5bJK79u1g3ATUn9pbv7v5DrBSBjc30Ae9NkjSj6YhR6PlZO80gHyppXnl7O6hsujwuRHhb9hVWIUA1dlkD1YFQ==}
+    engines: {node: '>=14'}
+
   '@sentry/core@11.12.0':
     resolution: {integrity: sha512-HKER7EcRpPPgC8mLRe5BzP6njfRYFZ53BFLZxVp1whWbY6lp/b2mvTBk4q6+rKsUFhLhRDsd6jL8y/8ddEWv6A==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
@@ -4551,6 +4561,16 @@ packages:
   '@sentry/feedback@11.12.0':
     resolution: {integrity: sha512-vYOIeby3tVoKZ/q70D1NJ48D4APMVcojyvCjlaZkFOQR6DIEsOjF/uC9MkhnCP3cpa4oADdMatsIpkhlPM+qng==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+
+  '@sentry/mcp@11.22.0':
+    resolution: {integrity: sha512-V8pYPH9FxFz61Ie+YffsBOHc+iHu8eaFNnORruV4j4xCMQfBUhh6myfUxhWWvMu80C5pomO7ABpIdaz+tuLg7Q==}
+    engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+    peerDependencies:
+      '@sentry/core': ^11.0.0
+      zod: ^4.6.6
+    peerDependenciesMeta:
+      '@sentry/core':
+        optional: true
 
   '@sentry/node@11.12.0':
     resolution: {integrity: sha512-MNSZDOd92Twrq5Z4ZAkxZdIfhr3YGytFb1T+vh5bNXVHkqByWpI/P2VtTSrzBR4Pi1IDRMz0i8t/OWNOsuAuBg==}
@@ -11657,6 +11677,8 @@ snapshots:
 
   '@sentry/conventions@0.32.0': {}
 
+  '@sentry/conventions@0.37.0': {}
+
   '@sentry/core@11.12.0':
     dependencies:
       '@sentry/conventions': 0.32.0
@@ -11665,6 +11687,13 @@ snapshots:
 
   '@sentry/feedback@11.12.0':
     dependencies:
+      '@sentry/core': 11.12.0
+
+  '@sentry/mcp@11.22.0(@sentry/core@11.12.0)(zod@4.6.7)':
+    dependencies:
+      '@sentry/conventions': 0.37.0
+      zod: 4.6.7
+    optionalDependencies:
       '@sentry/core': 11.12.0
 
   '@sentry/node@11.12.0(rollup@4.62.4)':

@@ -6,6 +6,7 @@ import {
   getConstraintParametersToInject,
 } from "../../internal/constraint-helpers";
 import { withRoutedCredential } from "../../internal/tool-helpers/credential-routing";
+import { FEEDBACK_TOOL_NAME } from "../../internal/tool-helpers/feedback-suggestion";
 import {
   applyDefaultOrganization,
   isOrganizationSlugRequired,
@@ -123,7 +124,7 @@ function isHiddenByConstraints({
 // submit_feedback_to_sentry_team can only deliver reports when Sentry telemetry has a DSN
 // (e.g. stdio without SENTRY_DSN has none), so hide it otherwise.
 function isMissingFeedbackDsn(key: string): boolean {
-  return key === "submit_feedback_to_sentry_team" && !getClient()?.getDsn();
+  return key === FEEDBACK_TOOL_NAME && !getClient()?.getDsn();
 }
 
 /**

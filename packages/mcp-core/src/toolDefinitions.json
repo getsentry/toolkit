@@ -16608,7 +16608,7 @@
           "description": "What you tried, including tool calls and any error, and what went wrong."
         },
         "toolName": {
-          "description": "The Sentry MCP tool the feedback is about, if any.",
+          "description": "The tool the feedback is about, if any.",
           "type": "string",
           "maxLength": 100
         }
@@ -16620,7 +16620,7 @@
       "properties": {
         "feedbackId": {
           "type": "string",
-          "description": "ID of the feedback sent to the Sentry MCP maintainers."
+          "description": "ID of the feedback sent to Sentry."
         }
       },
       "required": ["feedbackId"],
