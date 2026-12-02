@@ -21,8 +21,10 @@ import { CHART_UI_RESOURCE, uiToolMeta } from "../../ui-resources";
 import { chartOutputSchema } from "../support/chart/schema";
 import {
   formatInterval,
+  MAX_CHART_SERIES,
   type PlottedSeries,
   resolveTimeRange,
+  seriesLabel,
   type TimeRange,
   timeRangeResult,
   toChart,
@@ -86,7 +88,7 @@ export default defineTool({
   skills: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
-    "Chart a Sentry issue's events and affected users over time, like the graph on the issue page. Returns every bucket of both series, and MCP Apps hosts show it as an interactive chart.",
+    "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series, and MCP Apps hosts show it as an interactive chart.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -107,6 +109,15 @@ export default defineTool({
       .nullable()
       .default(null)
       .describe("Absolute end, ISO 8601; requires start."),
+    groupBy: z
+      .string()
+      .trim()
+      .min(1)
+      .nullable()
+      .default(null)
+      .describe(
+        "Attribute to split events by, such as `release` or `environment`; plots its 5 values with the most events, without the Users series. Error issues only.",
+      ),
   },
   annotations: {
     readOnlyHint: true,
@@ -139,26 +150,40 @@ export default defineTool({
     // As the issue page does: the errors dataset holds only error issues, so
     // any other issue would chart as all zeros there.
     const dataset = isErrorIssue(issue) ? "errors" : "issuePlatform";
+    // Sentry's events-timeseries endpoint has no top events for the issue
+    // platform.
+    if (params.groupBy !== null && dataset !== "errors") {
+      throw new UserInputError(
+        `Sentry can split only error issues by an attribute, and ${issue.shortId} is not an error issue. Remove \`groupBy\`.`,
+      );
+    }
     const query = `issue.id:${issue.id}`;
     const response = await apiService.getEventsTimeSeries({
       organizationSlug,
       query,
-      yAxis: [EVENTS, USERS],
+      yAxis: params.groupBy ? EVENTS : [EVENTS, USERS],
       interval,
       projectId: String(issue.project.id),
       dataset,
       ...timeParams,
+      topEvents: params.groupBy
+        ? { groupBy: params.groupBy, limit: MAX_CHART_SERIES }
+        : undefined,
     });
 
-    const plotted = (
-      [
-        ["Events", EVENTS],
-        ["Users", USERS],
-      ] as const
-    ).flatMap(([label, yAxis]): PlottedSeries[] => {
-      const entry = response.timeSeries.find((s) => s.yAxis === yAxis);
-      return entry ? [{ label, entry }] : [];
-    });
+    const plotted: PlottedSeries[] = params.groupBy
+      ? response.timeSeries
+          .filter((entry) => entry.yAxis === EVENTS)
+          .map((entry) => ({ label: seriesLabel(entry), entry }))
+      : (
+          [
+            ["Events", EVENTS],
+            ["Users", USERS],
+          ] as const
+        ).flatMap(([label, yAxis]) => {
+          const entry = response.timeSeries.find((s) => s.yAxis === yAxis);
+          return entry ? [{ label, entry }] : [];
+        });
     const meta = plotted[0]?.entry.meta;
 
     const url = new URL(
@@ -170,17 +195,20 @@ export default defineTool({
 
     return structuredResult({
       tool: "render_issue_chart",
-      title: `${issue.shortId}: ${issue.title}`,
+      // As render_sentry_chart's grouped heading does, name the split.
+      title: params.groupBy
+        ? `${issue.shortId} by ${params.groupBy}: ${issue.title}`
+        : `${issue.shortId}: ${issue.title}`,
       dataset,
       query,
-      yAxis: `${EVENTS}, ${USERS}`,
-      groupBy: null,
+      yAxis: params.groupBy ? EVENTS : `${EVENTS}, ${USERS}`,
+      groupBy: params.groupBy,
       valueType: meta?.valueType ?? null,
       valueUnit: meta?.valueUnit ?? null,
       interval: meta ? formatInterval(meta.interval) : interval,
       timeRange: timeRangeResult(timeParams),
       url: url.toString(),
-      ...toChart(plotted, "Events"),
+      ...toChart(plotted, params.groupBy ? undefined : "Events"),
       ingestion: toStructuredIngestion(response.meta?.ingestion),
     });
   },
