@@ -72,6 +72,13 @@ describe("parseSixelCaps", () => {
     expect(caps.cellWidth).toBeUndefined();
   });
 
+  test("omits zero cell dimensions reported by CSI 16 t", () => {
+    const caps = parseSixelCaps(`${ESC}[?62;4c${ESC}[6;0;0t`);
+    expect(caps).toEqual({ supported: true });
+    expect(caps.cellHeight).toBeUndefined();
+    expect(caps.cellWidth).toBeUndefined();
+  });
+
   test("garbage / empty replies are unsupported", () => {
     expect(parseSixelCaps("").supported).toBe(false);
     expect(parseSixelCaps("not a terminal reply").supported).toBe(false);
@@ -263,10 +270,14 @@ describe("parseTmuxInfo", () => {
     });
   });
 
-  test("treats tmux without allow-passthrough (pre-3.3) as disabled", () => {
+  test("treats tmux without allow-passthrough (pre-3.3) as disabled while preserving outer features", () => {
     expect(parseTmuxInfo(" bpaste,title")).toEqual({
       passthrough: false,
       outerSixel: false,
+    });
+    expect(parseTmuxInfo(" bpaste,sixel,title\n")).toEqual({
+      passthrough: false,
+      outerSixel: true,
     });
   });
 });
