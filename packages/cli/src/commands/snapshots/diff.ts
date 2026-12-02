@@ -21,6 +21,7 @@ import {
   renderMarkdown,
 } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { logger } from "../../lib/logger.js";
 import {
   categorizeImages,
   collectImageFiles,
@@ -28,6 +29,7 @@ import {
   type DiffOptions,
 } from "../../lib/snapshots/diff.js";
 
+const log = logger.withTag("snapshots.diff");
 const DEFAULT_OUTPUT = "./diff-output/";
 
 /** Per-image comparison status. */
@@ -83,8 +85,9 @@ type DiffFlags = {
 
 /** Parse `--threshold` as a float in [0, 1]. */
 function parseThreshold(value: string): number {
-  const parsed = Number(value);
-  if (Number.isNaN(parsed) || parsed < 0 || parsed > 1) {
+  const trimmed = value.trim();
+  const parsed = Number(trimmed);
+  if (trimmed === "" || !Number.isFinite(parsed) || parsed < 0 || parsed > 1) {
     throw new Error("threshold must be a number between 0.0 and 1.0");
   }
   return parsed;
@@ -97,16 +100,22 @@ function errorMessage(err: unknown): string {
 
 /** Assert a path is an existing directory. */
 function assertDirectory(path: string, label: string): void {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+  let exists = false;
+  let isDirectory = false;
   try {
-    if (statSync(path).isDirectory()) {
-      return;
-    }
-  } catch {
-    // Fall through to the error below.
+    const stats = statSync(path);
+    exists = true;
+    isDirectory = stats.isDirectory();
+  } catch (error) {
+    log.debug("Failed to inspect snapshot directory", { label, path, error });
+  }
+  if (isDirectory) {
+    return;
   }
   throw new ValidationError(
-    `${label} directory does not exist: ${path}`,
+    exists
+      ? `${label} path is not a directory: ${path}`
+      : `${label} directory does not exist: ${path}`,
     "dir",
   );
 }
