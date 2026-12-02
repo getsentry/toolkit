@@ -292,11 +292,11 @@ function seedProjectCaches(
  * DSN format: https://<public_key>@<host>/<project_id>
  */
 function extractPublicKeyFromDsn(dsn: string): string | null {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const url = new URL(dsn);
     return url.username || null;
-  } catch {
+  } catch (error) {
+    log.debug("Failed to parse DSN URL while extracting public key", error);
     return null;
   }
 }
@@ -512,6 +512,9 @@ const escapeRegex: (str: string) => string =
  * @internal Exported for testing
  */
 export function matchesWordBoundary(a: string, b: string): boolean {
+  if (!a.trim() || !b.trim()) {
+    return false;
+  }
   const aInB = new RegExp(`\\b${escapeRegex(a)}\\b`, "i");
   const bInA = new RegExp(`\\b${escapeRegex(b)}\\b`, "i");
   return aInB.test(b) || bInA.test(a);
@@ -535,6 +538,9 @@ export function matchesWordBoundary(a: string, b: string): boolean {
 export async function findProjectsByPattern(
   pattern: string,
 ): Promise<ProjectWithOrg[]> {
+  if (!pattern.trim()) {
+    return [];
+  }
   const orgs = await listOrganizations();
 
   const limit = pLimit(ORG_FANOUT_CONCURRENCY);
