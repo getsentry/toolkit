@@ -510,18 +510,6 @@
         "no-restricted-imports": "off",
         "no-restricted-globals": "off"
       }
-    },
-    {
-      "files": [
-        "**/*.test.ts",
-        "**/*.test.tsx",
-        "**/*.test.mjs",
-        "**/test-utils/**",
-        "packages/cli/test/**"
-      ],
-      "rules": {
-        "no-await-in-loop": "off"
-      }
     }
   ]
 }

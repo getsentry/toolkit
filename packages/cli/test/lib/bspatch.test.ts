@@ -474,17 +474,19 @@ describe("addDiffChunk SWAR wrapping-add", () => {
   });
 
   test("handles tail lengths 0-3 across many window sizes", async () => {
-    for (const n of [1, 2, 3, 4, 5, 7, 8, 9, 21, 1023]) {
-      const oldBytes = new Uint8Array(n);
-      for (let i = 0; i < n; i++) oldBytes[i] = (i * 17) % 256;
-      const expected = referenceAdd(
-        oldBytes,
-        Uint8Array.from({ length: n }, (_, i) => (i * 29) % 256),
-      );
-      const patch = buildDiffOnlyPatch(oldBytes, expected);
-      const out = await applyPatchToMemory(oldBytes, patch);
-      expect(out).toEqual(expected);
-    }
+    await Promise.all(
+      [1, 2, 3, 4, 5, 7, 8, 9, 21, 1023].map(async (n) => {
+        const oldBytes = new Uint8Array(n);
+        for (let i = 0; i < n; i++) oldBytes[i] = (i * 17) % 256;
+        const expected = referenceAdd(
+          oldBytes,
+          Uint8Array.from({ length: n }, (_, i) => (i * 29) % 256),
+        );
+        const patch = buildDiffOnlyPatch(oldBytes, expected);
+        const out = await applyPatchToMemory(oldBytes, patch);
+        expect(out).toEqual(expected);
+      }),
+    );
   });
 
   test("produces correct output when a buffer view is misaligned (SWAR fallback)", () => {

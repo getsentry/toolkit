@@ -886,6 +886,7 @@ describe("local receiver to viewer integration", () => {
 
       for (const [view, event] of explorerViews) {
         fireEvent.click(viewButton(view));
+        // oxlint-disable-next-line no-await-in-loop -- each click changes the view the next lookup reads
         expect((await screen.findAllByLabelText(event)).length).toBeGreaterThan(
           0,
         );
@@ -1699,6 +1700,7 @@ describe("local receiver to viewer integration", () => {
       // Initial metadata must precede replay, otherwise the viewer's default clips history.
       // Keep real HTTP ingestion without serializing 501 network round trips.
       for (let offset = 0; offset < 501; offset += 16) {
+        // oxlint-disable-next-line no-await-in-loop -- sends batches in order, so earlier envelopes arrive first
         await Promise.all(
           Array.from({ length: Math.min(16, 501 - offset) }, (_, index) =>
             sendEnvelope(receiver.port, `retained-${offset + index}`),

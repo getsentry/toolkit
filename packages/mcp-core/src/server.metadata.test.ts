@@ -105,8 +105,14 @@ const MODES = { stable: false, experimental: true } as const;
 const surfaces = new Map<string, ClientSurface>();
 
 beforeAll(async () => {
-  for (const [mode, experimentalMode] of Object.entries(MODES)) {
-    surfaces.set(mode, await readSurface(experimentalMode));
+  const read = await Promise.all(
+    Object.entries(MODES).map(
+      async ([mode, experimentalMode]) =>
+        [mode, await readSurface(experimentalMode)] as const,
+    ),
+  );
+  for (const [mode, surface] of read) {
+    surfaces.set(mode, surface);
   }
 });
 

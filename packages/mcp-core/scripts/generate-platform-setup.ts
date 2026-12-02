@@ -205,11 +205,17 @@ async function main() {
 
   const output: Record<string, PlatformSetupEntry> = {};
   const skipped: string[] = [];
-  for (const platform of platforms) {
-    const linkPath =
-      DOCS_PATH_OVERRIDES[platform.id] ?? new URL(platform.link).pathname;
-    // oxlint-disable-next-line no-await-in-loop -- resolves one platform at a time to keep the load on docs.sentry.io low
-    const path = normalizePath(await resolveRedirects(linkPath));
+  const resolved = await Promise.all(
+    platforms.map(async (platform) => ({
+      platform,
+      path: normalizePath(
+        await resolveRedirects(
+          DOCS_PATH_OVERRIDES[platform.id] ?? new URL(platform.link).pathname,
+        ),
+      ),
+    })),
+  );
+  for (const { platform, path } of resolved) {
     // The platform list page is not a setup guide (for example `other`).
     if (path === "platforms" || !index.has(path)) {
       skipped.push(`${platform.id} (${path})`);
