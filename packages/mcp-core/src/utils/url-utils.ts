@@ -398,6 +398,24 @@ export function getIssueUrl(
 }
 
 /**
+ * Generates a link to an organization settings page.
+ * @param host The Sentry host (may include regional subdomain for API access)
+ * @param organizationSlug Organization identifier
+ * @param path Settings path without the organization, e.g. `billing/overview/`
+ * @returns The complete settings URL
+ */
+export function getOrganizationSettingsUrl(
+  host: string,
+  organizationSlug: string,
+  path: string,
+  protocol: SentryProtocol = "https",
+): string {
+  return isPublicSentryHost(host)
+    ? `${protocol}://${organizationSlug}.sentry.io/settings/${path}`
+    : `${protocol}://${host}/settings/${organizationSlug}/${path}`;
+}
+
+/**
  * Generates a link to the billing page with the Seer auto-reload modal open.
  * @param host The Sentry host (may include regional subdomain for API access)
  * @param organizationSlug Organization identifier
@@ -408,10 +426,7 @@ export function getSeerAutoReloadUrl(
   organizationSlug: string,
   protocol: SentryProtocol = "https",
 ): string {
-  const base = isPublicSentryHost(host)
-    ? `${protocol}://${organizationSlug}.sentry.io/settings/billing/overview/`
-    : `${protocol}://${host}/settings/${organizationSlug}/billing/overview/`;
-  return `${base}#open-seer-auto-reload-modal`;
+  return `${getOrganizationSettingsUrl(host, organizationSlug, "billing/overview/", protocol)}#open-seer-auto-reload-modal`;
 }
 
 /**
