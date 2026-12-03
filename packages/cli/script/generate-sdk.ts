@@ -180,7 +180,10 @@ function extractSdkFlags(command: Command): SdkFlagInfo[] {
     flags.push({
       name,
       kind,
-      type: def.variadic ? typeRef("Array", [type]) : type,
+      // `sdk-invoke` wraps a single value of a variadic flag in an array.
+      type: def.variadic
+        ? f.createUnionTypeNode([type, typeRef("Array", [type])])
+        : type,
       optional,
       brief: def.brief,
     });
