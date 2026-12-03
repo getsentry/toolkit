@@ -1330,7 +1330,7 @@ describe("code-tools", () => {
         language: "Swift",
         content: validAppDelegateSwift,
         ext: "swift" as const,
-        ifLine: "#if os(iOS) || os(tvOS) || os(visionOS)",
+        ifLine: "#if os(iOS) || os(tvOS)",
         replayLines: [
           "options.sessionReplay.sessionSampleRate = 0.1",
           "options.sessionReplay.onErrorSampleRate = 1.0",
@@ -1340,7 +1340,7 @@ describe("code-tools", () => {
         language: "Objective-C",
         content: validAppDelegateObjC,
         ext: "m" as const,
-        ifLine: "#if TARGET_OS_IOS || TARGET_OS_TV || TARGET_OS_VISION",
+        ifLine: "#if TARGET_OS_IOS || TARGET_OS_TV",
         replayLines: [
           "options.sessionReplay.sessionSampleRate = 0.1;",
           "options.sessionReplay.onErrorSampleRate = 1.0;",

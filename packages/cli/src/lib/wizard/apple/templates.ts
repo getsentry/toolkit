@@ -109,9 +109,12 @@ export function getSwiftSnippet({
 `;
   }
 
+  // sentry-cocoa 9.x defines `sessionReplay` only on iOS, tvOS, and, since
+  // 9.28.0, visionOS. visionOS is left out on purpose: the wizard accepts any
+  // 9.x, so a visionOS project resolved below 9.28.0 wouldn't compile it.
   if (enableReplay) {
     snippet += `
-            #if os(iOS) || os(tvOS) || os(visionOS)
+            #if os(iOS) || os(tvOS)
             // Record Session Replays for 10% of sessions and 100% of sessions with an error.
             // Visit ${SESSION_REPLAY_DOCS_URL} to learn more.
             options.sessionReplay.sessionSampleRate = 0.1
@@ -177,12 +180,13 @@ export function getObjcSnippet({
 `;
   }
 
-  // The platforms of sentry-cocoa's own `sessionReplay` guard. Its
-  // `SENTRY_OBJC_HAS_UIKIT` half is defined only by the SentryObjC headers, not
-  // by the `@import Sentry` the snippet uses, so it would compile Replay out.
+  // sentry-cocoa's `sessionReplay` guard, minus visionOS (see the Swift
+  // snippet) and minus `SENTRY_OBJC_HAS_UIKIT`: only the SentryObjC headers
+  // define that macro, not the `@import Sentry` the snippet uses, so it would
+  // compile Replay out.
   if (enableReplay) {
     snippet += `
-        #if TARGET_OS_IOS || TARGET_OS_TV || TARGET_OS_VISION
+        #if TARGET_OS_IOS || TARGET_OS_TV
         // Record Session Replays for 10% of sessions and 100% of sessions with an error.
         // Visit ${SESSION_REPLAY_DOCS_URL} to learn more.
         options.sessionReplay.sessionSampleRate = 0.1;

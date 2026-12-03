@@ -329,9 +329,7 @@ describe("runAppleWizard", () => {
 
       expect(asked).toEqual(["tracing", "logs", "profiling"]);
       expect(mainAppSource()).not.toContain("sessionReplay");
-      expect(mainAppSource()).not.toContain(
-        "#if os(iOS) || os(tvOS) || os(visionOS)",
-      );
+      expect(mainAppSource()).not.toContain("#if os(iOS) || os(tvOS)");
       // The other answers still go in.
       expect(mainAppSource()).toContain("options.configureProfiling");
       expect(setTag).toHaveBeenCalledWith("enable-session-replay", false);
@@ -344,9 +342,9 @@ describe("runAppleWizard", () => {
       await runWizard();
 
       expect(asked).toEqual([]);
-      expect(mainAppSource()).toContain(
-        "#if os(iOS) || os(tvOS) || os(visionOS)",
-      );
+      expect(mainAppSource()).toContain("#if os(iOS) || os(tvOS)\n");
+      // Replay on visionOS needs sentry-cocoa 9.28.0, so the snippet leaves it out.
+      expect(mainAppSource()).not.toContain("visionOS");
       expect(mainAppSource()).toContain(
         "options.sessionReplay.sessionSampleRate = 0.1",
       );

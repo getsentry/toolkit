@@ -407,7 +407,7 @@ fi
         getSnippet: getSwiftSnippet,
         tracesLine: "options.tracesSampleRate = 1.0",
         profilingIfLine: "#if !(os(watchOS) || os(tvOS) || os(visionOS))",
-        replayIfLine: "#if os(iOS) || os(tvOS) || os(visionOS)",
+        replayIfLine: "#if os(iOS) || os(tvOS)",
         logsLine: "options.enableLogs = true",
       },
       {
@@ -416,7 +416,7 @@ fi
         tracesLine: "options.tracesSampleRate = @1.0;",
         profilingIfLine:
           "#if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)",
-        replayIfLine: "#if TARGET_OS_IOS || TARGET_OS_TV || TARGET_OS_VISION",
+        replayIfLine: "#if TARGET_OS_IOS || TARGET_OS_TV",
         logsLine: "options.enableLogs = YES;",
       },
     ];
@@ -496,7 +496,7 @@ fi
             }
             #endif
 
-            #if os(iOS) || os(tvOS) || os(visionOS)
+            #if os(iOS) || os(tvOS)
             // Record Session Replays for 10% of sessions and 100% of sessions with an error.
             // Visit https://docs.sentry.io/platforms/apple/guides/ios/session-replay/ to learn more.
             options.sessionReplay.sessionSampleRate = 0.1
@@ -532,7 +532,7 @@ fi
             // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
             options.sendDefaultPii = true
 
-            #if os(iOS) || os(tvOS) || os(visionOS)
+            #if os(iOS) || os(tvOS)
             // Record Session Replays for 10% of sessions and 100% of sessions with an error.
             // Visit https://docs.sentry.io/platforms/apple/guides/ios/session-replay/ to learn more.
             options.sessionReplay.sessionSampleRate = 0.1
@@ -574,7 +574,7 @@ fi
         };
         #endif
 
-        #if TARGET_OS_IOS || TARGET_OS_TV || TARGET_OS_VISION
+        #if TARGET_OS_IOS || TARGET_OS_TV
         // Record Session Replays for 10% of sessions and 100% of sessions with an error.
         // Visit https://docs.sentry.io/platforms/apple/guides/ios/session-replay/ to learn more.
         options.sessionReplay.sessionSampleRate = 0.1;
@@ -610,7 +610,7 @@ fi
         // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
         options.sendDefaultPii = YES;
 
-        #if TARGET_OS_IOS || TARGET_OS_TV || TARGET_OS_VISION
+        #if TARGET_OS_IOS || TARGET_OS_TV
         // Record Session Replays for 10% of sessions and 100% of sessions with an error.
         // Visit https://docs.sentry.io/platforms/apple/guides/ios/session-replay/ to learn more.
         options.sessionReplay.sessionSampleRate = 0.1;
@@ -630,19 +630,20 @@ fi
     });
   });
 
-  // sentry-cocoa 9.x only defines `sessionReplay` on iOS, tvOS, and visionOS,
-  // so the snippet must compile it out elsewhere, such as in macOS apps.
+  // sentry-cocoa 9.x only defines `sessionReplay` on iOS and tvOS (visionOS
+  // only since 9.28.0), so the snippet must compile it out elsewhere, such as
+  // in macOS and visionOS apps.
   describe("Session Replay platform check", () => {
     const variations = [
       {
         language: "Swift",
         getSnippet: getSwiftSnippet,
-        ifLine: "#if os(iOS) || os(tvOS) || os(visionOS)",
+        ifLine: "#if os(iOS) || os(tvOS)",
       },
       {
         language: "Objective-C",
         getSnippet: getObjcSnippet,
-        ifLine: "#if TARGET_OS_IOS || TARGET_OS_TV || TARGET_OS_VISION",
+        ifLine: "#if TARGET_OS_IOS || TARGET_OS_TV",
       },
     ];
 
