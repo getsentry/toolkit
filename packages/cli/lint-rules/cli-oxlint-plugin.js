@@ -548,6 +548,8 @@ const SHARED_UPLOAD_FLAGS = new Map([
   ["wait", "WAIT_FLAG"],
   ["no-wait", "NO_WAIT_FLAG"],
   ["ignore-file", "IGNORE_FILE_FLAG"],
+  ["ext", "EXT_FLAG"],
+  ["ignore", "IGNORE_FLAG"],
 ]);
 
 /**
@@ -1136,8 +1138,8 @@ const rules = {
         : {},
   ),
   "use-shared-upload-flags": rule(
-    "Define --wait, --no-wait and --ignore-file with WAIT_FLAG, NO_WAIT_FLAG " +
-      "and IGNORE_FILE_FLAG " +
+    "Define --wait, --no-wait, --ignore-file, --ext and --ignore with " +
+      "WAIT_FLAG, NO_WAIT_FLAG, IGNORE_FILE_FLAG, EXT_FLAG and IGNORE_FLAG " +
       "from src/lib/upload-flags.ts so the upload commands cannot diverge. " +
       "Spread the constant and override only `brief` when a command needs " +
       "its own help text.",

@@ -2,14 +2,20 @@
  * Flags shared by the upload commands (`sourcemap`, `debug-files upload`,
  * `react-native gradle`/`xcode`), so they define and parse them the same way.
  *
- * `sentry-cli/use-shared-upload-flags` rejects an inline `wait`, `no-wait` or
- * `ignore-file` flag in a command; a command may override only `brief`.
+ * `sentry-cli/use-shared-upload-flags` rejects an inline `wait`, `no-wait`,
+ * `ignore-file`, `ext` or `ignore` flag in a command; a command may override
+ * only `brief`.
  */
 
 import { DEFAULT_UPLOAD_MAX_WAIT_MS } from "./api/sourcemaps.js";
 import { isCi } from "./ci.js";
-import { parseFilePath } from "./completion-target.js";
+import {
+  choiceListParser,
+  parseFilePath,
+  parseText,
+} from "./completion-target.js";
 import { ValidationError } from "./errors.js";
+import { DEFAULT_EXTENSIONS } from "./sourcemap/inject.js";
 
 /**
  * Parse `--wait[=seconds]` into a wait limit in seconds.
@@ -91,3 +97,33 @@ export const IGNORE_FILE_FLAG = {
   optional: true as const,
   variadic: true as const,
 };
+
+/** `--ext <ext>` (repeatable or comma-separated): file extensions to process. */
+export const EXT_FLAG = {
+  kind: "parsed" as const,
+  parse: choiceListParser([...DEFAULT_EXTENSIONS]),
+  brief:
+    "File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)",
+  optional: true as const,
+  variadic: true as const,
+};
+
+/** `--ignore <glob>` (repeatable or comma-separated): gitignore-style exclude patterns. */
+export const IGNORE_FLAG = {
+  kind: "parsed" as const,
+  parse: parseText,
+  brief:
+    "Glob patterns to exclude (gitignore-style), repeatable or comma-separated",
+  optional: true as const,
+  variadic: true as const,
+};
+
+/**
+ * Split the values of {@link EXT_FLAG} or {@link IGNORE_FLAG}, which may be
+ * repeated (as in v3) and comma-separated: `--ext .js --ext .mjs,.cjs`.
+ */
+export function splitListFlag(
+  values: readonly string[] | undefined,
+): string[] | undefined {
+  return values?.flatMap((value) => value.split(",")).map((v) => v.trim());
+}
