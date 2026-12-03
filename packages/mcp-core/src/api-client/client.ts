@@ -122,6 +122,11 @@ import {
   isPublicSentryHost,
   type TraceMetricIdentifier,
 } from "../utils/url-utils";
+import {
+  toExploreVisualize,
+  type TimeSeriesAxis,
+  type TimeSeriesQuery,
+} from "../utils/time-series";
 import { getUserAgent } from "../version";
 import { fetchEveryPage } from "./pagination";
 import { isLegacySpeedscopeProfile } from "./types";
@@ -299,6 +304,7 @@ type ExplorerAggregateParams = {
   fields?: string[] | undefined;
   aggregateFunctions?: string[] | undefined;
   groupByFields?: string[] | undefined;
+  timeSeries?: TimeSeriesQuery | undefined;
 };
 
 type ExplorerUrlParams = ExplorerAggregateParams & {
@@ -1145,6 +1151,7 @@ export class SentryApiService {
 
   private isAggregateExplorerQuery(params: ExplorerAggregateParams): boolean {
     return Boolean(
+      params.timeSeries ||
       params.aggregateFunctions?.length ||
       params.fields?.some(isAggregateFieldOrEquation),
     );
@@ -1162,7 +1169,17 @@ export class SentryApiService {
     urlParams: URLSearchParams,
     params: ExplorerAggregateParams,
   ): void {
-    const { fields, aggregateFunctions, groupByFields } = params;
+    const { fields, aggregateFunctions, groupByFields, timeSeries } = params;
+
+    if (timeSeries) {
+      for (const axis of timeSeries.axes) {
+        urlParams.append(
+          "aggregateField",
+          JSON.stringify(toExploreVisualize(axis)),
+        );
+      }
+      return;
+    }
 
     if (aggregateFunctions?.length || groupByFields?.length) {
       // Prefer the structured aggregate metadata returned by search_events.
@@ -1203,6 +1220,7 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      timeSeries?: TimeSeriesQuery | undefined;
     },
   ): void {
     if (params.start && params.end) {
@@ -1210,6 +1228,9 @@ export class SentryApiService {
       urlParams.set("end", params.end);
     } else {
       urlParams.set("statsPeriod", params.statsPeriod || "24h");
+    }
+    if (params.timeSeries?.interval) {
+      urlParams.set("interval", params.timeSeries.interval);
     }
   }
 
@@ -1352,6 +1373,7 @@ export class SentryApiService {
     start?: string,
     end?: string,
     eventData?: Record<string, unknown>[],
+    timeSeries?: TimeSeriesQuery,
   ): string {
     if (dataset === "errors") {
       // Route to legacy Discover API
@@ -1383,6 +1405,7 @@ export class SentryApiService {
           aggregateFunctions,
           groupByFields,
           traceMetrics: this.extractTraceMetricsFromResults(eventData),
+          timeSeries,
         },
         this.protocol,
       );
@@ -1418,6 +1441,7 @@ export class SentryApiService {
       end,
       aggregateFunctions,
       groupByFields,
+      timeSeries,
     };
 
     return dataset === "logs"
@@ -4515,6 +4539,7 @@ export class SentryApiService {
       organizationSlug,
       query,
       yAxis,
+      axes,
       interval,
       projectId,
       dataset = "errors",
@@ -4525,8 +4550,6 @@ export class SentryApiService {
     }: {
       organizationSlug: string;
       query: string;
-      /** One aggregate, or several to fetch one series each. */
-      yAxis: string | readonly [string, ...string[]];
       interval?: string | undefined;
       projectId?: string | undefined;
       /** `issuePlatform` holds the events of every non-error issue. */
@@ -4545,7 +4568,10 @@ export class SentryApiService {
       topEvents?:
         | { groupBy: string; limit: number; rankBy?: string | undefined }
         | undefined;
-    },
+    } & (
+      | { yAxis: string | readonly [string, ...string[]]; axes?: never }
+      | { axes: readonly TimeSeriesAxis[]; yAxis?: never; topEvents?: never }
+    ),
     opts?: RequestOptions,
   ) {
     const queryParams = new URLSearchParams();
@@ -4554,10 +4580,16 @@ export class SentryApiService {
       dataset === "issuePlatform" ? dataset : normalizeEventsDataset(dataset),
     );
     queryParams.set("query", query);
-    const yAxes: readonly [string, ...string[]] =
-      typeof yAxis === "string" ? [yAxis] : yAxis;
-    for (const axis of yAxes) queryParams.append("yAxis", axis);
-    if (topEvents) {
+    const yAxes = typeof yAxis === "string" ? ([yAxis] as const) : yAxis;
+    const requestAxes: readonly TimeSeriesAxis[] =
+      axes ?? yAxes?.map((axis) => ({ yAxis: axis })) ?? [];
+    for (const [index, axis] of requestAxes.entries()) {
+      queryParams.append("yAxis", axis.yAxis);
+      for (const transformation of axis.transformations ?? []) {
+        queryParams.append(`transformations[${index}]`, transformation);
+      }
+    }
+    if (topEvents && yAxes) {
       const rankBy = topEvents.rankBy ?? yAxes[0];
       if (!yAxes.includes(rankBy)) queryParams.append("yAxis", rankBy);
       queryParams.set("topEvents", String(topEvents.limit));

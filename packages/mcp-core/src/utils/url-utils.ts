@@ -1,11 +1,20 @@
-import { getColumnsAndAggregates } from "@sentry/toolkit-core/events-fields";
+import {
+  getColumnsAndAggregates,
+  parseFunction,
+} from "@sentry/toolkit-core/events-fields";
 import { isSentryHost } from "@sentry/toolkit-core/sentry-host";
+import { UserInputError } from "../errors";
 import type { SentryProtocol } from "../types";
 import {
   type EventsDataset,
   isMetricsDataset,
   isProfilesDataset,
 } from "./events-datasets";
+import {
+  toExploreVisualize,
+  type TimeSeriesAxis,
+  type TimeSeriesQuery,
+} from "./time-series";
 
 /** Hosts that use the public SaaS control host and organization web subdomains. */
 export function isPublicSentryHost(host: string): boolean {
@@ -31,6 +40,7 @@ export interface TraceMetricsExplorerUrlOptions {
   aggregateFunctions?: string[] | undefined;
   groupByFields?: string[] | undefined;
   traceMetrics?: TraceMetricIdentifier[];
+  timeSeries?: TimeSeriesQuery | undefined;
 }
 
 export interface ProfilesExplorerUrlOptions {
@@ -154,7 +164,7 @@ function buildMetricQueryState(params: {
   metric: TraceMetricIdentifier;
   query: string;
   mode: ExploreMode;
-  yAxes: string[];
+  axes: TimeSeriesAxis[];
   groupByFields?: string[];
   aggregateSortBys?: Array<{ field: string; kind: "asc" | "desc" }>;
 }): string {
@@ -162,7 +172,7 @@ function buildMetricQueryState(params: {
     metric: params.metric,
     query: params.query,
     aggregateFields: [
-      ...params.yAxes.map((yAxis) => ({ yAxes: [yAxis] })),
+      ...params.axes.map(toExploreVisualize),
       ...(params.groupByFields ?? []).map((field) => ({ groupBy: field })),
     ],
     aggregateSortBys: params.aggregateSortBys ?? [],
@@ -186,6 +196,7 @@ export function getTraceMetricsExploreUrl(
     aggregateFunctions,
     groupByFields,
     traceMetrics,
+    timeSeries,
   } = options;
 
   const urlParams = new URLSearchParams();
@@ -208,7 +219,31 @@ export function getTraceMetricsExploreUrl(
   const sortField = sort?.startsWith("-") ? sort.slice(1) : sort;
   const sortKind = sort?.startsWith("-") ? ("desc" as const) : ("asc" as const);
 
-  if (isAggregateQuery) {
+  if (timeSeries) {
+    if (timeSeries.interval) {
+      urlParams.set("interval", timeSeries.interval);
+    }
+    for (const axis of timeSeries.axes) {
+      const aggregate = parseFunction(axis.yAxis);
+      const [field, name, type, unit] = aggregate?.name.endsWith("_if")
+        ? aggregate.arguments.slice(1)
+        : (aggregate?.arguments ?? []);
+      if (field !== "value" || !name || !type || !unit) {
+        throw new UserInputError(
+          "For transformed metrics, include the metric name, type, and unit in each yAxis so Explore can reopen the series. For example, use sum(value,request.count,counter,none).",
+        );
+      }
+      urlParams.append(
+        "metric",
+        buildMetricQueryState({
+          metric: { name, type, unit: unit === "-" ? undefined : unit },
+          query,
+          mode: "aggregate",
+          axes: [axis],
+        }),
+      );
+    }
+  } else if (isAggregateQuery) {
     const metricQueries = new Map<
       string,
       {
@@ -249,7 +284,7 @@ export function getTraceMetricsExploreUrl(
           metric,
           query,
           mode: "aggregate",
-          yAxes,
+          axes: yAxes.map((yAxis) => ({ yAxis })),
           groupByFields: aggregateGroupByFields,
           aggregateSortBys,
         }),
@@ -268,7 +303,7 @@ export function getTraceMetricsExploreUrl(
           metric,
           query,
           mode: "samples",
-          yAxes: ["sum(value)"],
+          axes: [{ yAxis: "sum(value)" }],
           aggregateSortBys: [{ field: "sum(value)", kind: "desc" }],
         }),
       );
