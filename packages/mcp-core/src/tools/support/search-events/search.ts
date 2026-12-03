@@ -454,7 +454,7 @@ function buildAgentPrompt(params: {
     "Never replace a structured field filter with message/log.body/full-text matching. If no valid attribute exists for an explicit field:value filter, keep the field and let validation fail.",
     "For spans, logs, and metrics, use datasetAttributes to discover likely fields with substringMatch, query, and attributeTypes before dropping or renaming explicit fields.",
     "A broad datasetAttributes result may be truncated, so absence from that preview does not prove an explicit field is invalid.",
-    "For non-replay datasets, call validateSearch on the candidate request and fix failures in this same pass before returning. Skip validateSearch when returning timeSeries.axes or timeSeries.unsupportedTransformation.",
+    "For non-replay datasets, call validateSearch on the candidate request and fix failures in this same pass before returning, except for transformed plans.",
     "Preserve requested transformations during any corrections.",
     "For non-replay datasets, convert environment parameters into query filters. For replays, keep environment in the separate environment parameter.",
     "",

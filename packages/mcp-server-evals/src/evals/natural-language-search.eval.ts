@@ -89,7 +89,12 @@ describeEval("natural-language-search-events", {
         timeSeries: {
           interval: "1h",
           axes: [
-            { yAxis: "count()", transformations: undefined },
+            {
+              yAxis: "count()",
+              transformations: (value: unknown) =>
+                value === undefined ||
+                (Array.isArray(value) && value.length === 0),
+            },
             {
               yAxis: "count()",
               transformations: ["fill(zero)", "smooth(ema,3)"],
