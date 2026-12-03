@@ -34,13 +34,20 @@ beforeAll(async () => {
   mockServer = createSentryMockServer();
   await mockServer.start();
   // Depending on its version, undici forwards plain-HTTP requests to the
-  // proxy or opens a CONNECT tunnel for them, so the proxy handles both.
+  // proxy or opens a CONNECT tunnel for them, so the proxy handles both. It
+  // records the host each request names and always sends it to the mock.
+  const mock = new URL(mockServer.url);
   proxy = http.createServer((req, res) => {
-    const target = new URL(req.url ?? "");
-    proxied.push(target.host);
+    const requested = new URL(req.url ?? "");
+    proxied.push(requested.host);
     const upstream = http.request(
-      target,
-      { method: req.method, headers: req.headers },
+      {
+        host: mock.hostname,
+        port: mock.port,
+        path: requested.pathname + requested.search,
+        method: req.method,
+        headers: req.headers,
+      },
       (upstreamRes) => {
         res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
         upstreamRes.pipe(res);
@@ -51,8 +58,7 @@ beforeAll(async () => {
   });
   proxy.on("connect", (req, socket, head) => {
     proxied.push(req.url ?? "");
-    const [host, port] = (req.url ?? "").split(":");
-    const upstream = net.connect(Number(port), host, () => {
+    const upstream = net.connect(Number(mock.port), mock.hostname, () => {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
       upstream.write(head);
       upstream.pipe(socket);
