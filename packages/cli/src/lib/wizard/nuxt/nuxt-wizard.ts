@@ -79,9 +79,7 @@ export function warnIfSdkKeepsSourceMaps(
   clack.log.warn(
     `${chalk.cyan("@sentry/nuxt")} ${installedSdkVersion} doesn't support ${chalk.cyan(
       "sourcemaps.delete",
-    )}, so your client source maps stay in the build output, where anyone can download them. Update to ${chalk.cyan(
-      `@sentry/nuxt@^${MIN_SDK_VERSION_FOR_SOURCEMAPS_DELETE}`,
-    )} to remove them after the upload.`,
+    )}, so your client source maps stay in the build output, where anyone can download them. Update it to ${MIN_SDK_VERSION_FOR_SOURCEMAPS_DELETE} or later to remove them after the upload.`,
   );
 }
 
@@ -168,8 +166,7 @@ async function runNuxtWizardWithTelemetry(
   printSdkV11MigrationGuideIfOutdated("@sentry/nuxt", packageJson);
 
   await installPackage({
-    packageName: `@sentry/nuxt@^${MIN_SDK_VERSION_FOR_SOURCEMAPS_DELETE}`,
-    packageNameDisplayLabel: "@sentry/nuxt",
+    packageName: "@sentry/nuxt@^11",
     alreadyInstalled: sdkAlreadyInstalled,
     packageManager,
     forceInstall,
