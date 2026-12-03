@@ -81,7 +81,7 @@ export default defineTool({
       .optional()
       .describe("Request body. Null clears it."),
     status: ParamUptimeMonitorStatus.optional().describe(
-      "Monitor status. `disabled` stops checks and does not count against quota. When omitted, Sentry enables a disabled monitor; pass `disabled` to edit one and keep it off.",
+      "`disabled` stops checks and frees its seat. Omitting it enables a disabled monitor; pass `disabled` to keep one off.",
     ),
     owner: ParamUptimeOwner.nullable()
       .optional()
@@ -175,7 +175,7 @@ export default defineTool({
         // Sentry re-enables a disabled monitor on any update that omits status.
         if (reason) {
           throw new UserInputError(
-            `Could not update this uptime monitor: ${reason}. The monitor is disabled, and Sentry tries to enable it on an update that omits \`status\`. To keep it disabled, retry with the same changes and \`status: "disabled"\`.`,
+            `Could not update this uptime monitor: ${reason}. It is disabled, and an update without \`status\` tries to enable it. Retry with \`status: "disabled"\` to keep it off.`,
             { cause: error },
           );
         }

@@ -135,7 +135,7 @@ describe("update_uptime_monitor", () => {
     expect(requestBody).toEqual({ intervalSeconds: 300 });
     expect(error).toBeInstanceOf(UserInputError);
     expect((error as Error).message).toMatchInlineSnapshot(
-      `"Could not update this uptime monitor: You don't have enough pay-as-you-go available to create a new seat. The monitor is disabled, and Sentry tries to enable it on an update that omits \`status\`. To keep it disabled, retry with the same changes and \`status: "disabled"\`."`,
+      `"Could not update this uptime monitor: You don't have enough pay-as-you-go available to create a new seat. It is disabled, and an update without \`status\` tries to enable it. Retry with \`status: "disabled"\` to keep it off."`,
     );
   });
 

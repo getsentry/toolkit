@@ -170,7 +170,7 @@ describe("create_uptime_monitor", () => {
       );
       if (expectNote) {
         expect(structuredContent.notes).toEqual([
-          "Sentry created this monitor disabled because the organization has no uptime monitor seat available, so it does not run checks. Enabling it with update_uptime_monitor fails until a billing admin raises the organization's pay-as-you-go budget in Sentry's billing settings, or another uptime monitor is disabled.",
+          "Created disabled: the organization has no uptime monitor seat, so it runs no checks. Enabling it fails until a billing admin raises the organization's pay-as-you-go budget in Sentry's billing settings, or another uptime monitor is disabled.",
         ]);
       } else {
         expect(structuredContent).not.toHaveProperty("notes");

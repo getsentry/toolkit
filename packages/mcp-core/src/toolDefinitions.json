@@ -18724,7 +18724,7 @@
           "type": ["string", "null"]
         },
         "status": {
-          "description": "Monitor status. `disabled` stops checks and does not count against quota. When omitted, Sentry enables a disabled monitor; pass `disabled` to edit one and keep it off.",
+          "description": "`disabled` stops checks and frees its seat. Omitting it enables a disabled monitor; pass `disabled` to keep one off.",
           "type": "string",
           "enum": ["active", "disabled"]
         },

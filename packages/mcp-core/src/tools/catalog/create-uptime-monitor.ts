@@ -32,7 +32,7 @@ export const createUptimeMonitorOutputSchema = z.object({
 // Sentry still creates the monitor when it cannot assign an uptime seat, but
 // leaves it disabled and does not say why (create_uptime_detector in
 // getsentry/sentry). A disabled result for an active request means no seat.
-const NO_SEAT_NOTE = `Sentry created this monitor disabled because the organization has no uptime monitor seat available, so it does not run checks. Enabling it with update_uptime_monitor fails until ${UPTIME_SEAT_REMEDY}.`;
+const NO_SEAT_NOTE = `Created disabled: the organization has no uptime monitor seat, so it runs no checks. Enabling it fails until ${UPTIME_SEAT_REMEDY}.`;
 
 export default defineTool({
   name: "create_uptime_monitor",
