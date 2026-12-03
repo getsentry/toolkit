@@ -809,12 +809,14 @@ export default function App() {
         draftEndpoint === receiverAddress(streamUrl);
       if (
         keepsSession &&
+        connection === "missing" &&
         streamUrl !== draftEndpoint &&
         !hasEstablishedConnection &&
         !hasRetainedItems
       ) {
-        // A session saved by an earlier visit may be gone. Fall back to the
-        // receiver address the form shows.
+        // Nothing was tried yet, so this is a session saved by an earlier
+        // visit, and it may be gone. Fall back to the address the form shows.
+        // A failed link retries its own session instead.
         setReceiverError(undefined);
         probeReceiver(
           streamUrl,

@@ -310,7 +310,7 @@ it, but the ID is not a credential: reading the session still needs its
 capability, which the viewer gets from the daemon directory. A session stream URL with its `?cap=` is refused in the query;
 session capabilities still use the existing fragment connection flow. The
 viewer consumes both parameters at startup. After a reload, **Connect** returns
-to the selected session. JSON and NDJSON output stay unchanged.
+to the selected session while it still exists. JSON and NDJSON output stay unchanged.
 
 Connect to the daemon's plain `http://127.0.0.1:8969/stream` endpoint (using its
 actual host and port) to discover running sessions automatically. The viewer
