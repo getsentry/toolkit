@@ -24,6 +24,7 @@ const ALL_FEATURES: ManifestOptions = {
   enableLogs: true,
   enableTracing: true,
   enableProfiling: true,
+  enableReplay: true,
 };
 
 describe("manifest", () => {
@@ -55,6 +56,12 @@ describe("manifest", () => {
     '    <meta-data android:name="io.sentry.traces.profiling.session-sample-rate" android:value="1.0" />',
     '    <meta-data android:name="io.sentry.traces.profiling.lifecycle" android:value="trace" />',
   ];
+  const replay = [
+    "    <!-- Session Replay: session-sample-rate is the share of all sessions recorded, on-error-sample-rate the share of sessions with an error. -->",
+    "    <!-- Text and images are masked by default. Adjust the sample rates in production. -->",
+    '    <meta-data android:name="io.sentry.session-replay.session-sample-rate" android:value="0.1" />',
+    '    <meta-data android:name="io.sentry.session-replay.on-error-sample-rate" android:value="1.0" />',
+  ];
   const logs = [
     "    <!-- enable Sentry Logs -->",
     '    <meta-data android:name="io.sentry.logs.enabled" android:value="true" />',
@@ -66,8 +73,40 @@ describe("manifest", () => {
   }
 
   describe.each([true, false])("with enableLogs %s", (enableLogs) => {
-    it("writes tracing and profiling", () => {
+    it("writes tracing, profiling and Session Replay", () => {
       expect(manifest({ ...ALL_FEATURES, enableLogs })).toBe(
+        snippet(
+          [
+            ...head,
+            ...userInteractionTracing,
+            ...attachments,
+            ...tracing,
+            ...profiling,
+            ...replay,
+          ],
+          enableLogs,
+        ),
+      );
+    });
+
+    it("writes Session Replay without tracing", () => {
+      const written = manifest({
+        ...ALL_FEATURES,
+        enableLogs,
+        enableTracing: false,
+        enableProfiling: false,
+      });
+
+      expect(written).toBe(
+        snippet([...head, ...attachments, ...replay], enableLogs),
+      );
+      expect(written).not.toContain("\n\n\n");
+    });
+
+    it("writes tracing and profiling without Session Replay", () => {
+      expect(
+        manifest({ ...ALL_FEATURES, enableLogs, enableReplay: false }),
+      ).toBe(
         snippet(
           [
             ...head,
@@ -83,7 +122,12 @@ describe("manifest", () => {
 
     it("writes tracing without profiling", () => {
       expect(
-        manifest({ ...ALL_FEATURES, enableLogs, enableProfiling: false }),
+        manifest({
+          ...ALL_FEATURES,
+          enableLogs,
+          enableProfiling: false,
+          enableReplay: false,
+        }),
       ).toBe(
         snippet(
           [...head, ...userInteractionTracing, ...attachments, ...tracing],
@@ -100,10 +144,12 @@ describe("manifest", () => {
           enableLogs,
           enableTracing: false,
           enableProfiling,
+          enableReplay: false,
         });
 
         expect(written).toBe(snippet([...head, ...attachments], enableLogs));
         expect(written).not.toContain("io.sentry.traces.");
+        expect(written).not.toContain("io.sentry.session-replay.");
         expect(written).not.toContain("\n\n\n");
       },
     );
@@ -265,6 +311,7 @@ describe("AndroidManifest.xml", () => {
         enableLogs: false,
         enableTracing: true,
         enableProfiling: false,
+        enableReplay: false,
       };
       addManifestSnippet(manifestFile, options);
 
