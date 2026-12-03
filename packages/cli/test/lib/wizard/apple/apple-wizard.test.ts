@@ -116,7 +116,12 @@ describe("runAppleWizard", () => {
     setTag = vi.spyOn(Sentry, "setTag");
     vi.mocked(getOrAskForProjectData).mockResolvedValue(PROJECT_DATA);
     projectDir = mkdtempSync(path.join(tmpdir(), "apple-wizard-test-"));
-    setWizardAnswers({ logs: false, tracing: true, profiling: true });
+    setWizardAnswers({
+      logs: false,
+      tracing: true,
+      profiling: true,
+      replay: false,
+    });
   });
 
   afterEach(() => {
@@ -201,7 +206,7 @@ describe("runAppleWizard", () => {
     expect(mainAppSource()).toContain("import Sentry");
   });
 
-  describe("tracing and profiling questions", () => {
+  describe("feature questions", () => {
     const PROFILING_SKIPPED =
       "Profiling: no (it only runs during traces, so it needs Tracing)";
 
@@ -211,11 +216,13 @@ describe("runAppleWizard", () => {
 
     /** Answer the asked questions with `answers`, keyed by flag; return the flags asked, in order. */
     function answerQuestions(
-      answers: Partial<Record<"tracing" | "logs" | "profiling", boolean>>,
+      answers: Partial<
+        Record<"tracing" | "logs" | "profiling" | "replay", boolean>
+      >,
     ): string[] {
       const asked: string[] = [];
       vi.spyOn(clack, "select").mockImplementation(({ message }) => {
-        const flag = (["tracing", "logs", "profiling"] as const).find(
+        const flag = (["tracing", "logs", "profiling", "replay"] as const).find(
           (candidate) => message === answerFlagQuestion(candidate),
         );
         if (!flag) {
@@ -228,10 +235,18 @@ describe("runAppleWizard", () => {
     }
 
     it.each([
-      { flags: "--no-tracing", answers: { logs: false, tracing: false } },
+      {
+        flags: "--no-tracing",
+        answers: { logs: false, tracing: false, replay: false },
+      },
       {
         flags: "--no-tracing --profiling",
-        answers: { logs: false, tracing: false, profiling: true },
+        answers: {
+          logs: false,
+          tracing: false,
+          profiling: true,
+          replay: false,
+        },
       },
     ])("$flags skips the Profiling question", async ({ answers }) => {
       setWizardAnswers(answers);
@@ -248,7 +263,12 @@ describe("runAppleWizard", () => {
     });
 
     it("--tracing --no-profiling writes tracing without profiling", async () => {
-      setWizardAnswers({ logs: false, tracing: true, profiling: false });
+      setWizardAnswers({
+        logs: false,
+        tracing: true,
+        profiling: false,
+        replay: false,
+      });
 
       const output = await runWizard();
 
@@ -262,32 +282,74 @@ describe("runAppleWizard", () => {
       expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
     });
 
-    it("asks Profiling after Tracing is yes when no flags are given", async () => {
+    it("asks Profiling after Tracing is yes and Replay last when no flags are given", async () => {
       setWizardAnswers({});
       const asked = answerQuestions({});
 
       await runWizard();
 
-      expect(asked).toEqual(["tracing", "logs", "profiling"]);
-      // Yes to everything gives today's setup.
+      expect(asked).toEqual(["tracing", "logs", "profiling", "replay"]);
+      // Yes to everything sets up every feature.
       expect(mainAppSource()).toContain("options.tracesSampleRate = 1.0");
       expect(mainAppSource()).toContain("options.configureProfiling");
       expect(mainAppSource()).toContain("options.enableLogs = true");
+      expect(mainAppSource()).toContain(
+        "options.sessionReplay.sessionSampleRate = 0.1",
+      );
+      expect(mainAppSource()).toContain(
+        "options.sessionReplay.onErrorSampleRate = 1.0",
+      );
       expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
       expect(setTag).toHaveBeenCalledWith("enable-profiling", true);
       expect(setTag).toHaveBeenCalledWith("enable-logs", true);
+      expect(setTag).toHaveBeenCalledWith("enable-session-replay", true);
     });
 
-    it("doesn't ask Profiling when Tracing is answered no", async () => {
+    it("doesn't ask Profiling when Tracing is answered no, but still asks Replay", async () => {
       setWizardAnswers({});
       const asked = answerQuestions({ tracing: false });
 
       const output = await runWizard();
 
-      expect(asked).toEqual(["tracing", "logs"]);
+      expect(asked).toEqual(["tracing", "logs", "replay"]);
       expect(output).toContain(PROFILING_SKIPPED);
       expect(mainAppSource()).not.toContain("tracesSampleRate");
       expect(mainAppSource()).not.toContain("configureProfiling");
+      expect(mainAppSource()).toContain(
+        "options.sessionReplay.sessionSampleRate = 0.1",
+      );
+      expect(setTag).toHaveBeenCalledWith("enable-session-replay", true);
+    });
+
+    it("--no-replay writes no Replay lines", async () => {
+      setWizardAnswers({ replay: false });
+      const asked = answerQuestions({});
+
+      await runWizard();
+
+      expect(asked).toEqual(["tracing", "logs", "profiling"]);
+      expect(mainAppSource()).not.toContain("sessionReplay");
+      expect(mainAppSource()).not.toContain("#if os(iOS) || os(tvOS)");
+      // The other answers still go in.
+      expect(mainAppSource()).toContain("options.configureProfiling");
+      expect(setTag).toHaveBeenCalledWith("enable-session-replay", false);
+    });
+
+    it("--no-tracing --replay writes Replay without asking", async () => {
+      setWizardAnswers({ logs: false, tracing: false, replay: true });
+      const asked = answerQuestions({});
+
+      await runWizard();
+
+      expect(asked).toEqual([]);
+      expect(mainAppSource()).toContain("#if os(iOS) || os(tvOS)\n");
+      // Replay on visionOS needs sentry-cocoa 9.28.0, so the snippet leaves it out.
+      expect(mainAppSource()).not.toContain("visionOS");
+      expect(mainAppSource()).toContain(
+        "options.sessionReplay.sessionSampleRate = 0.1",
+      );
+      expect(mainAppSource()).not.toContain("tracesSampleRate");
+      expect(setTag).toHaveBeenCalledWith("enable-session-replay", true);
     });
   });
 });

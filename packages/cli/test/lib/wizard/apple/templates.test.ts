@@ -13,7 +13,7 @@ vi.mock("../../../../src/lib/wizard/utils/clack/mcp-config.js", () => ({
   offerProjectScopedMcpConfig: vi.fn().mockResolvedValue(undefined),
 }));
 
-/** Today's default answers: tracing and profiling on, logs off. */
+/** Tracing and profiling on; logs and Session Replay off. */
 function snippetOptions(
   overrides: Partial<SnippetOptions> = {},
 ): SnippetOptions {
@@ -22,6 +22,7 @@ function snippetOptions(
     enableLogs: false,
     enableTracing: true,
     enableProfiling: true,
+    enableReplay: false,
     ...overrides,
   };
 }
@@ -406,6 +407,7 @@ fi
         getSnippet: getSwiftSnippet,
         tracesLine: "options.tracesSampleRate = 1.0",
         profilingIfLine: "#if !(os(watchOS) || os(tvOS) || os(visionOS))",
+        replayIfLine: "#if os(iOS) || os(tvOS)",
         logsLine: "options.enableLogs = true",
       },
       {
@@ -414,6 +416,7 @@ fi
         tracesLine: "options.tracesSampleRate = @1.0;",
         profilingIfLine:
           "#if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)",
+        replayIfLine: "#if TARGET_OS_IOS || TARGET_OS_TV",
         logsLine: "options.enableLogs = YES;",
       },
     ];
@@ -428,30 +431,262 @@ fi
       getSnippet,
       tracesLine,
       profilingIfLine,
+      replayIfLine,
       logsLine,
     } of languages) {
       for (const { enableTracing, enableProfiling } of answers) {
         for (const enableLogs of [false, true]) {
-          it(`${language}: tracing ${enableTracing}, profiling ${enableProfiling}, logs ${enableLogs}`, () => {
-            const snippet = getSnippet(
-              snippetOptions({ enableTracing, enableProfiling, enableLogs }),
-            );
+          for (const enableReplay of [false, true]) {
+            it(`${language}: tracing ${enableTracing}, profiling ${enableProfiling}, logs ${enableLogs}, replay ${enableReplay}`, () => {
+              const snippet = getSnippet(
+                snippetOptions({
+                  enableTracing,
+                  enableProfiling,
+                  enableLogs,
+                  enableReplay,
+                }),
+              );
 
-            expect(snippet.includes(tracesLine)).toBe(enableTracing);
-            expect(snippet.includes("tracesSampleRate")).toBe(enableTracing);
-            expect(snippet.includes("configureProfiling")).toBe(
-              enableProfiling,
-            );
-            expect(snippet.includes(profilingIfLine)).toBe(enableProfiling);
-            // The test event is always inside `#if DEBUG`; profiling adds its own `#if`.
-            expect(snippet.split("#endif").length - 1).toBe(
-              enableProfiling ? 2 : 1,
-            );
-            expect(snippet.includes(logsLine)).toBe(enableLogs);
-            // No blank-line runs where a block is left out.
-            expect(snippet).not.toMatch(/\n\s*\n\s*\n/);
-          });
+              expect(snippet.includes(tracesLine)).toBe(enableTracing);
+              expect(snippet.includes("tracesSampleRate")).toBe(enableTracing);
+              expect(snippet.includes("configureProfiling")).toBe(
+                enableProfiling,
+              );
+              expect(snippet.includes(profilingIfLine)).toBe(enableProfiling);
+              expect(snippet.includes("options.sessionReplay.")).toBe(
+                enableReplay,
+              );
+              expect(snippet.includes(replayIfLine)).toBe(enableReplay);
+              // The test event is always inside `#if DEBUG`; profiling and
+              // Replay each add their own `#if`.
+              expect(snippet.split("#endif").length - 1).toBe(
+                1 + Number(enableProfiling) + Number(enableReplay),
+              );
+              expect(snippet.includes(logsLine)).toBe(enableLogs);
+              // No blank-line runs where a block is left out.
+              expect(snippet).not.toMatch(/\n\s*\n\s*\n/);
+            });
+          }
         }
+      }
+    }
+  });
+
+  describe("Session Replay answer", () => {
+    it("writes Replay after profiling in Swift", () => {
+      const snippet = getSwiftSnippet(snippetOptions({ enableReplay: true }));
+
+      expect(snippet).toBe(
+        `        SentrySDK.start { options in
+            options.dsn = "test-dsn"
+
+            // Adds IP for users.
+            // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
+            options.sendDefaultPii = true
+
+            // Set tracesSampleRate to 1.0 to capture 100% of transactions for performance monitoring.
+            // We recommend adjusting this value in production.
+            options.tracesSampleRate = 1.0
+
+            #if !(os(watchOS) || os(tvOS) || os(visionOS))
+            // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
+            options.configureProfiling = {
+                $0.sessionSampleRate = 1.0 // We recommend adjusting this value in production.
+                $0.lifecycle = .trace
+            }
+            #endif
+
+            #if os(iOS) || os(tvOS)
+            // Record Session Replays for 10% of sessions and 100% of sessions with an error.
+            // Visit https://docs.sentry.io/platforms/apple/guides/ios/session-replay/ to learn more.
+            options.sessionReplay.sessionSampleRate = 0.1
+            options.sessionReplay.onErrorSampleRate = 1.0
+            #endif
+
+            // Uncomment the following lines to add more data to your events
+            // options.attachScreenshot = true // This adds a screenshot to the error events
+            // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
+        }
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
+        SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
+`,
+      );
+    });
+
+    it("writes Replay without tracing in Swift", () => {
+      const snippet = getSwiftSnippet(
+        snippetOptions({
+          enableTracing: false,
+          enableProfiling: false,
+          enableReplay: true,
+        }),
+      );
+
+      expect(snippet).toBe(
+        `        SentrySDK.start { options in
+            options.dsn = "test-dsn"
+
+            // Adds IP for users.
+            // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
+            options.sendDefaultPii = true
+
+            #if os(iOS) || os(tvOS)
+            // Record Session Replays for 10% of sessions and 100% of sessions with an error.
+            // Visit https://docs.sentry.io/platforms/apple/guides/ios/session-replay/ to learn more.
+            options.sessionReplay.sessionSampleRate = 0.1
+            options.sessionReplay.onErrorSampleRate = 1.0
+            #endif
+
+            // Uncomment the following lines to add more data to your events
+            // options.attachScreenshot = true // This adds a screenshot to the error events
+            // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
+        }
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
+        SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
+`,
+      );
+    });
+
+    it("writes Replay after profiling in Objective-C", () => {
+      const snippet = getObjcSnippet(snippetOptions({ enableReplay: true }));
+
+      expect(snippet).toBe(
+        `    [SentrySDK startWithConfigureOptions:^(SentryOptions * options) {
+        options.dsn = @"test-dsn";
+
+        // Adds IP for users.
+        // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
+        options.sendDefaultPii = YES;
+
+        // Set tracesSampleRate to 1.0 to capture 100% of transactions for performance monitoring.
+        // We recommend adjusting this value in production.
+        options.tracesSampleRate = @1.0;
+
+        #if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)
+        // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
+        options.configureProfiling = ^(SentryProfileOptions *profiling) {
+            profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
+            profiling.lifecycle = SentryProfileLifecycleTrace;
+        };
+        #endif
+
+        #if TARGET_OS_IOS || TARGET_OS_TV
+        // Record Session Replays for 10% of sessions and 100% of sessions with an error.
+        // Visit https://docs.sentry.io/platforms/apple/guides/ios/session-replay/ to learn more.
+        options.sessionReplay.sessionSampleRate = 0.1;
+        options.sessionReplay.onErrorSampleRate = 1.0;
+        #endif
+
+        //Uncomment the following lines to add more data to your events
+        //options.attachScreenshot = YES; //This will add a screenshot to the error events
+        //options.attachViewHierarchy = YES; //This will add the view hierarchy to the error events
+    }];
+    #if DEBUG
+    // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
+    [SentrySDK captureMessage:@"This app uses Sentry!"];
+    #endif
+`,
+      );
+    });
+
+    it("writes Replay without tracing in Objective-C", () => {
+      const snippet = getObjcSnippet(
+        snippetOptions({
+          enableTracing: false,
+          enableProfiling: false,
+          enableReplay: true,
+        }),
+      );
+
+      expect(snippet).toBe(
+        `    [SentrySDK startWithConfigureOptions:^(SentryOptions * options) {
+        options.dsn = @"test-dsn";
+
+        // Adds IP for users.
+        // For more information, visit: https://docs.sentry.io/platforms/apple/data-management/data-collected/
+        options.sendDefaultPii = YES;
+
+        #if TARGET_OS_IOS || TARGET_OS_TV
+        // Record Session Replays for 10% of sessions and 100% of sessions with an error.
+        // Visit https://docs.sentry.io/platforms/apple/guides/ios/session-replay/ to learn more.
+        options.sessionReplay.sessionSampleRate = 0.1;
+        options.sessionReplay.onErrorSampleRate = 1.0;
+        #endif
+
+        //Uncomment the following lines to add more data to your events
+        //options.attachScreenshot = YES; //This will add a screenshot to the error events
+        //options.attachViewHierarchy = YES; //This will add the view hierarchy to the error events
+    }];
+    #if DEBUG
+    // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
+    [SentrySDK captureMessage:@"This app uses Sentry!"];
+    #endif
+`,
+      );
+    });
+  });
+
+  // sentry-cocoa 9.x only defines `sessionReplay` on iOS and tvOS (visionOS
+  // only since 9.28.0), so the snippet must compile it out elsewhere, such as
+  // in macOS and visionOS apps.
+  describe("Session Replay platform check", () => {
+    const variations = [
+      {
+        language: "Swift",
+        getSnippet: getSwiftSnippet,
+        ifLine: "#if os(iOS) || os(tvOS)",
+      },
+      {
+        language: "Objective-C",
+        getSnippet: getObjcSnippet,
+        ifLine: "#if TARGET_OS_IOS || TARGET_OS_TV",
+      },
+    ];
+
+    for (const { language, getSnippet, ifLine } of variations) {
+      for (const enableProfiling of [false, true]) {
+        it(`wraps the ${language} Replay block (enableProfiling: ${enableProfiling})`, () => {
+          // -- Arrange --
+          const snippet = getSnippet(
+            snippetOptions({
+              enableTracing: enableProfiling,
+              enableProfiling,
+              enableReplay: true,
+            }),
+          );
+
+          // -- Act --
+          const lines = snippet.split("\n");
+          const ifIndex = lines.findIndex((line) => line.trim() === ifLine);
+          const endifIndex = lines.findIndex(
+            (line, index) => index > ifIndex && line.trim() === "#endif",
+          );
+          const replayIndexes = lines.flatMap((line, index) =>
+            line.includes("sessionReplay") ? [index] : [],
+          );
+
+          // -- Assert --
+          expect(ifIndex).toBeGreaterThan(-1);
+          expect(endifIndex).toBeGreaterThan(ifIndex);
+          expect(lines[ifIndex + 1]?.trim()).toMatch(
+            /^\/\/ Record Session Replays for 10% of sessions/,
+          );
+          expect(replayIndexes).toHaveLength(2);
+          for (const index of replayIndexes) {
+            expect(index).toBeGreaterThan(ifIndex);
+            expect(index).toBeLessThan(endifIndex);
+          }
+          // Indented like the options lines, as the profiling check is.
+          const indent = (line: string | undefined) =>
+            /^ */.exec(line ?? "")?.[0];
+          for (const index of [ifIndex, endifIndex]) {
+            expect(indent(lines[index])).toBe(indent(lines[replayIndexes[0]!]));
+          }
+        });
       }
     }
   });

@@ -276,12 +276,13 @@ const prepareAppDelegateFile = (
 };
 
 const dsn = "https://example.com/sentry-dsn";
-/** Today's default answers: tracing and profiling on, logs off. */
+/** Tracing and profiling on; logs and Session Replay off. */
 const defaultSnippetOptions = {
   dsn,
   enableLogs: false,
   enableTracing: true,
   enableProfiling: true,
+  enableReplay: false,
 };
 
 // Mock Setup
@@ -1323,5 +1324,82 @@ describe("code-tools", () => {
         expect(fileContent).not.toContain("options.enableLogs = YES;");
       });
     });
+
+    describe.each([
+      {
+        language: "Swift",
+        content: validAppDelegateSwift,
+        ext: "swift" as const,
+        ifLine: "#if os(iOS) || os(tvOS)",
+        replayLines: [
+          "options.sessionReplay.sessionSampleRate = 0.1",
+          "options.sessionReplay.onErrorSampleRate = 1.0",
+        ],
+      },
+      {
+        language: "Objective-C",
+        content: validAppDelegateObjC,
+        ext: "m" as const,
+        ifLine: "#if TARGET_OS_IOS || TARGET_OS_TV",
+        replayLines: [
+          "options.sessionReplay.sessionSampleRate = 0.1;",
+          "options.sessionReplay.onErrorSampleRate = 1.0;",
+        ],
+      },
+    ])(
+      "Session Replay in $language",
+      ({ content, ext, ifLine, replayLines }) => {
+        it("adds the Replay lines inside the platform check when enabled", () => {
+          // -- Arrange --
+          const filePath = prepareAppDelegateFile(
+            prepareTempDir(),
+            content,
+            ext,
+          );
+
+          // -- Act --
+          const result = addCodeSnippetToProject([filePath], {
+            ...defaultSnippetOptions,
+            enableReplay: true,
+          });
+
+          // -- Assert --
+          expect(result).toBeTruthy();
+          const lines = fs
+            .readFileSync(filePath, "utf8")
+            .split("\n")
+            .map((line) => line.trim());
+          const ifIndex = lines.indexOf(ifLine);
+          expect(ifIndex).toBeGreaterThan(-1);
+          const endifIndex = lines.indexOf("#endif", ifIndex);
+          for (const replayLine of replayLines) {
+            const index = lines.indexOf(replayLine);
+            expect(index).toBeGreaterThan(ifIndex);
+            expect(index).toBeLessThan(endifIndex);
+          }
+        });
+
+        it("adds no Replay lines when disabled", () => {
+          // -- Arrange --
+          const filePath = prepareAppDelegateFile(
+            prepareTempDir(),
+            content,
+            ext,
+          );
+
+          // -- Act --
+          const result = addCodeSnippetToProject(
+            [filePath],
+            defaultSnippetOptions,
+          );
+
+          // -- Assert --
+          expect(result).toBeTruthy();
+          const fileContent = fs.readFileSync(filePath, "utf8");
+          expect(fileContent).not.toContain("sessionReplay");
+          expect(fileContent).not.toContain(ifLine);
+        });
+      },
+    );
   });
 });

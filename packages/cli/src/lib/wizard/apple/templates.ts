@@ -59,6 +59,10 @@ export const scriptInputFile =
 /** `scriptInputFile` quoted, as the build phase stores it in the `.pbxproj`. */
 export const scriptInputPath = `"${scriptInputFile}"`;
 
+/** The Session Replay guide that the wizard's question and the snippet link. */
+export const SESSION_REPLAY_DOCS_URL =
+  "https://docs.sentry.io/platforms/apple/guides/ios/session-replay/";
+
 /** What the SDK init snippet sets up, as the wizard's questions answered. */
 export type SnippetOptions = {
   dsn: string;
@@ -66,6 +70,8 @@ export type SnippetOptions = {
   enableTracing: boolean;
   /** Profiling with the trace lifecycle runs only during traces, so it needs tracing. */
   enableProfiling: boolean;
+  /** Session Replay records on its own, with or without tracing. */
+  enableReplay: boolean;
 };
 
 export function getSwiftSnippet({
@@ -73,6 +79,7 @@ export function getSwiftSnippet({
   enableLogs,
   enableTracing,
   enableProfiling,
+  enableReplay,
 }: SnippetOptions): string {
   let snippet = `        SentrySDK.start { options in
             options.dsn = "${dsn}"
@@ -98,6 +105,20 @@ export function getSwiftSnippet({
                 $0.sessionSampleRate = 1.0 // We recommend adjusting this value in production.
                 $0.lifecycle = .trace
             }
+            #endif
+`;
+  }
+
+  // sentry-cocoa 9.x defines `sessionReplay` only on iOS, tvOS, and, since
+  // 9.28.0, visionOS. visionOS is left out on purpose: the wizard accepts any
+  // 9.x, so a visionOS project resolved below 9.28.0 wouldn't compile it.
+  if (enableReplay) {
+    snippet += `
+            #if os(iOS) || os(tvOS)
+            // Record Session Replays for 10% of sessions and 100% of sessions with an error.
+            // Visit ${SESSION_REPLAY_DOCS_URL} to learn more.
+            options.sessionReplay.sessionSampleRate = 0.1
+            options.sessionReplay.onErrorSampleRate = 1.0
             #endif
 `;
   }
@@ -129,6 +150,7 @@ export function getObjcSnippet({
   enableLogs,
   enableTracing,
   enableProfiling,
+  enableReplay,
 }: SnippetOptions): string {
   let snippet = `    [SentrySDK startWithConfigureOptions:^(SentryOptions * options) {
         options.dsn = @"${dsn}";
@@ -154,6 +176,21 @@ export function getObjcSnippet({
             profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
             profiling.lifecycle = SentryProfileLifecycleTrace;
         };
+        #endif
+`;
+  }
+
+  // sentry-cocoa's `sessionReplay` guard, minus visionOS (see the Swift
+  // snippet) and minus `SENTRY_OBJC_HAS_UIKIT`: only the SentryObjC headers
+  // define that macro, not the `@import Sentry` the snippet uses, so it would
+  // compile Replay out.
+  if (enableReplay) {
+    snippet += `
+        #if TARGET_OS_IOS || TARGET_OS_TV
+        // Record Session Replays for 10% of sessions and 100% of sessions with an error.
+        // Visit ${SESSION_REPLAY_DOCS_URL} to learn more.
+        options.sessionReplay.sessionSampleRate = 0.1;
+        options.sessionReplay.onErrorSampleRate = 1.0;
         #endif
 `;
   }
