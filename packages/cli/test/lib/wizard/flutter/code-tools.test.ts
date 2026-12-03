@@ -5,7 +5,11 @@ import {
   getDevDependenciesLocation,
   getLastImportLineLocation,
 } from "../../../../src/lib/wizard/flutter/code-tools.js";
-import { initSnippet } from "../../../../src/lib/wizard/flutter/templates.js";
+import {
+  foundationImport,
+  initSnippet,
+  sentryImport,
+} from "../../../../src/lib/wizard/flutter/templates.js";
 
 describe("code-tools", () => {
   const pubspec = `name: flutter_example
@@ -45,6 +49,7 @@ void main() {
   };
 
   const simpleRunAppPatched = `import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 Future<void> main() async {
@@ -62,6 +67,7 @@ Future<void> main() async {
 `;
 
   const paramRunAppPatched = `import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 Future<void> main() async {
@@ -86,6 +92,7 @@ void main() {
 `;
 
   const multilineRunAppPatched = `import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 Future<void> main() async {
@@ -107,6 +114,7 @@ Future<void> main() async {
   describe("patchMainContent", () => {
     function patched(main: string, runAppArgs: string): string {
       return `import 'package:flutter/widgets.dart';
+import 'package:flutter/foundation.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 
 ${main} {
@@ -148,28 +156,28 @@ ${main} {
           selectedFeaturesMap,
         ),
       ).toBe(
-        `import 'package:flutter/widgets.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\n\nFuture<void> main() async {\n  // runApp(const OldApp());\n  ${initSnippet("dsn", selectedFeaturesMap, "const MyApp()")}\n}\n`,
+        `import 'package:flutter/widgets.dart';\nimport 'package:flutter/foundation.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\n\nFuture<void> main() async {\n  // runApp(const OldApp());\n  ${initSnippet("dsn", selectedFeaturesMap, "const MyApp()")}\n}\n`,
       );
     });
 
     it("leaves main text inside strings and comments alone", () => {
       const source = `import 'package:flutter/widgets.dart';\n\n// void main() {\nvoid main() {\n  print('void main() {');\n  runApp(const MyApp());\n}\n`;
       expect(patchMainContent("dsn", source, selectedFeaturesMap)).toBe(
-        `import 'package:flutter/widgets.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\n\n// void main() {\nFuture<void> main() async {\n  print('void main() {');\n  ${initSnippet("dsn", selectedFeaturesMap, "const MyApp()")}\n}\n`,
+        `import 'package:flutter/widgets.dart';\nimport 'package:flutter/foundation.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\n\n// void main() {\nFuture<void> main() async {\n  print('void main() {');\n  ${initSnippet("dsn", selectedFeaturesMap, "const MyApp()")}\n}\n`,
       );
     });
 
     it("keeps an existing Sentry import and adds no second one", () => {
       const source = `import 'package:flutter/widgets.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\n\nvoid main() {\n  runApp(const MyApp());\n}\n`;
       expect(patchMainContent("dsn", source, selectedFeaturesMap)).toBe(
-        `import 'package:flutter/widgets.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\n\nFuture<void> main() async {\n  ${initSnippet("dsn", selectedFeaturesMap, "const MyApp()")}\n}\n`,
+        `import 'package:flutter/widgets.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\nimport 'package:flutter/foundation.dart';\n\nFuture<void> main() async {\n  ${initSnippet("dsn", selectedFeaturesMap, "const MyApp()")}\n}\n`,
       );
     });
 
     it("leaves a commented-out arrow main alone", () => {
       const source = `import 'package:flutter/widgets.dart';\n\n// void main() => runApp(const OldApp());\nvoid main() {\n  runApp(const MyApp());\n}\n`;
       expect(patchMainContent("dsn", source, selectedFeaturesMap)).toBe(
-        `import 'package:flutter/widgets.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\n\n// void main() => runApp(const OldApp());\nFuture<void> main() async {\n  ${initSnippet("dsn", selectedFeaturesMap, "const MyApp()")}\n}\n`,
+        `import 'package:flutter/widgets.dart';\nimport 'package:flutter/foundation.dart';\nimport 'package:sentry_flutter/sentry_flutter.dart';\n\n// void main() => runApp(const OldApp());\nFuture<void> main() async {\n  ${initSnippet("dsn", selectedFeaturesMap, "const MyApp()")}\n}\n`,
       );
     });
 
@@ -203,6 +211,76 @@ ${main} {
           selectedFeaturesMap,
         ),
       ).not.toContain("SentryFlutter.init(");
+    });
+
+    // `flutter create` (3.44) writes this main.dart. `material.dart` does not
+    // export `kDebugMode`, so the wizard imports `foundation.dart` for it.
+    it("sends the sample exception only in debug builds of a fresh app", () => {
+      const patchedMain = patchMainContent(
+        "dsn",
+        `import 'package:flutter/material.dart';\n\nvoid main() {\n  runApp(const MyApp());\n}\n\nclass MyApp extends StatelessWidget {}\n`,
+        selectedFeaturesMap,
+      );
+
+      expect(patchedMain).toMatch(
+        /^import 'package:flutter\/material\.dart';\nimport 'package:flutter\/foundation\.dart';\nimport 'package:sentry_flutter\/sentry_flutter\.dart';\n/,
+      );
+      expect(patchedMain).toContain(
+        `  if (kDebugMode) {
+    // Sends a sample error in debug builds. Remove these lines after confirming that your Sentry integration is working.
+    await Sentry.captureException(StateError('This is a sample exception.'));
+  }
+}
+`,
+      );
+      expect(patchedMain.match(/captureException/g)).toHaveLength(1);
+    });
+
+    it.each([
+      "import 'package:flutter/foundation.dart';",
+      'import "package:flutter/foundation.dart";',
+      "import 'package:flutter/foundation.dart' show debugPrint, kDebugMode;",
+    ])(
+      "keeps an existing foundation import and adds no second one (%s)",
+      (foundation) => {
+        const patchedMain = patchMainContent(
+          "dsn",
+          `import 'package:flutter/material.dart';\n${foundation}\n\nvoid main() {\n  runApp(const MyApp());\n}\n`,
+          selectedFeaturesMap,
+        );
+
+        expect(patchedMain.match(/package:flutter\/foundation\.dart/g)).toEqual(
+          ["package:flutter/foundation.dart"],
+        );
+        expect(patchedMain).toContain(`${foundation}\n${sentryImport}`);
+      },
+    );
+
+    it.each([
+      "// import 'package:flutter/foundation.dart';",
+      "import 'package:flutter/foundation.dart' show debugPrint;",
+      "import 'package:flutter/foundation.dart' as foundation;",
+    ])(
+      "adds the foundation import when kDebugMode is not visible (%s)",
+      (foundation) => {
+        const patchedMain = patchMainContent(
+          "dsn",
+          `import 'package:flutter/material.dart';\n${foundation}\n\nvoid main() {\n  runApp(const MyApp());\n}\n`,
+          selectedFeaturesMap,
+        );
+
+        expect(patchedMain).toContain(`${foundationImport}${sentryImport}`);
+      },
+    );
+
+    it("adds no import twice when patching an already patched main", () => {
+      const once = patchMainContent(
+        "dsn",
+        `import 'package:flutter/material.dart';\n\nvoid main() {\n  bootstrap();\n}\n`,
+        selectedFeaturesMap,
+      );
+
+      expect(patchMainContent("dsn", once, selectedFeaturesMap)).toBe(once);
     });
 
     it("wraps simple runApp", () => {

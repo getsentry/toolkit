@@ -13,15 +13,35 @@ vi.mock("../../../../src/lib/wizard/utils/clack/mcp-config.js", () => ({
 describe("Flutter code templates", () => {
   describe("pubspec", () => {
     it("generates pubspec with project and org", () => {
-      const template = pubspecOptions("fixture-project", "fixture-org");
+      const template = pubspecOptions("fixture-project", "fixture-org", {
+        uploadSourceMaps: false,
+      });
       expect(template).toMatchInlineSnapshot(`
-              "sentry:
-                upload_debug_symbols: true
-                upload_source_maps: true
-                project: fixture-project
-                org: fixture-org
-              "
-            `);
+        "sentry:
+          upload_debug_symbols: true
+          # Written by \`flutter build --obfuscate\` with
+          # --extra-gen-snapshot-options=--save-obfuscation-map=build/app/obfuscation.map.json
+          dart_symbol_map_path: build/app/obfuscation.map.json
+          # Keeps the upload from failing when the previous release's commit is not
+          # in the local git history, such as in a shallow CI clone.
+          ignore_missing: true
+          project: fixture-project
+          org: fixture-org
+        "
+      `);
+    });
+
+    it("uploads source maps only for a project with web support", () => {
+      expect(
+        pubspecOptions("fixture-project", "fixture-org", {
+          uploadSourceMaps: true,
+        }),
+      ).toMatch(/^ {2}upload_source_maps: true$/m);
+      expect(
+        pubspecOptions("fixture-project", "fixture-org", {
+          uploadSourceMaps: false,
+        }),
+      ).not.toContain("upload_source_maps");
     });
   });
   describe("sentry.properties", () => {
@@ -56,8 +76,10 @@ describe("Flutter code templates", () => {
             },
             appRunner: () => runApp(SentryWidget(child: const MyApp())),
           );
-          // TODO: Remove this line after sending the first sample event to sentry.
-          await Sentry.captureException(StateError('This is a sample exception.'));"
+          if (kDebugMode) {
+            // Sends a sample error in debug builds. Remove these lines after confirming that your Sentry integration is working.
+            await Sentry.captureException(StateError('This is a sample exception.'));
+          }"
       `);
     });
 
@@ -83,8 +105,10 @@ describe("Flutter code templates", () => {
             },
             appRunner: () => runApp(SentryWidget(child: const MyApp())),
           );
-          // TODO: Remove this line after sending the first sample event to sentry.
-          await Sentry.captureException(StateError('This is a sample exception.'));"
+          if (kDebugMode) {
+            // Sends a sample error in debug builds. Remove these lines after confirming that your Sentry integration is working.
+            await Sentry.captureException(StateError('This is a sample exception.'));
+          }"
       `);
     });
 
@@ -107,8 +131,10 @@ describe("Flutter code templates", () => {
             },
             appRunner: () => runApp(SentryWidget(child: const MyApp())),
           );
-          // TODO: Remove this line after sending the first sample event to sentry.
-          await Sentry.captureException(StateError('This is a sample exception.'));"
+          if (kDebugMode) {
+            // Sends a sample error in debug builds. Remove these lines after confirming that your Sentry integration is working.
+            await Sentry.captureException(StateError('This is a sample exception.'));
+          }"
       `);
     });
   });

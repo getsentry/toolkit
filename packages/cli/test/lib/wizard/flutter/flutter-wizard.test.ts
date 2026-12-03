@@ -126,6 +126,30 @@ describe("runFlutterWizard", () => {
     },
   );
 
+  it("points the outro at a debug run and a build that writes the obfuscation map", async () => {
+    const outro = vi.spyOn(clack, "outro");
+    writeFileSync(path.join(projectDir, "pubspec.yaml"), PUBSPEC);
+    mkdirSync(path.join(projectDir, "lib"));
+    writeFileSync(
+      path.join(projectDir, "lib", "main.dart"),
+      "import 'package:flutter/material.dart';\n\nvoid main() {\n  runApp(const MyApp());\n}\n",
+    );
+
+    await runFlutterWizard(OPTIONS);
+
+    const message = outro.mock.calls[0]?.[0] ?? "";
+    expect(message).toContain(
+      "test error that will trigger when the app starts in debug mode",
+    );
+    expect(message).toContain(
+      "flutter build apk --obfuscate --split-debug-info=build/debug-info --extra-gen-snapshot-options=--save-obfuscation-map=build/app/obfuscation.map.json",
+    );
+    expect(message).toContain("flutter pub run sentry_dart_plugin");
+    expect(
+      readFileSync(path.join(projectDir, "pubspec.yaml"), "utf8"),
+    ).toContain("dart_symbol_map_path: build/app/obfuscation.map.json");
+  });
+
   it("exits when the feature prompt is cancelled", async () => {
     writeFileSync(path.join(projectDir, "pubspec.yaml"), PUBSPEC);
     mkdirSync(path.join(projectDir, "lib"));
