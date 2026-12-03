@@ -10367,7 +10367,7 @@
               "type": "null"
             }
           ],
-          "description": "Null for legacy profiles, which have no sample-format data."
+          "description": "Null for legacy and Android continuous profiles, which have no sample-format data."
         },
         "suggestedActions": {
           "type": "array",
@@ -12478,7 +12478,7 @@
   {
     "name": "render_issue_chart",
     "title": "Render Issue Chart",
-    "description": "Chart a Sentry issue's events and affected users over time, like the graph on the issue page. Returns every bucket of both series, and MCP Apps hosts show it as an interactive chart.",
+    "description": "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series, and MCP Apps hosts show it as an interactive chart.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -12530,6 +12530,19 @@
           "default": null,
           "description": "Absolute end, ISO 8601; requires start.",
           "type": ["string", "null"]
+        },
+        "groupBy": {
+          "default": null,
+          "description": "Attribute to split events by, such as `release` or `environment`; plots its 5 values with the most events, without the Users series. Error issues only.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "fresh": {
           "description": "Bypass cached reads.",

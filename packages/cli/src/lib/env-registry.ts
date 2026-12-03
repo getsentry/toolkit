@@ -226,6 +226,26 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     example: "/path/to/corporate-ca.pem",
     selfHosted: true,
   },
+  {
+    name: "HTTPS_PROXY",
+    description:
+      "Proxy URL for HTTPS requests. The lowercase `https_proxy` also works and wins when both are set. " +
+      "The standalone binary and Node.js 24.14+ honor it without `NODE_USE_ENV_PROXY`; " +
+      "on older Node.js, set `NODE_USE_ENV_PROXY=1` (Node.js 22.21+).",
+    example: "http://proxy.example.com:3128",
+  },
+  {
+    name: "HTTP_PROXY",
+    description:
+      "Proxy URL for plain HTTP requests, such as to a self-hosted Sentry on `http://`. The lowercase `http_proxy` also works.",
+    example: "http://proxy.example.com:3128",
+  },
+  {
+    name: "NO_PROXY",
+    description:
+      "Comma-separated hosts that skip the proxy. The lowercase `no_proxy` also works.",
+    example: "localhost,.internal.example.com",
+  },
   // -- Display --
   {
     name: "SENTRY_PLAIN_OUTPUT",
@@ -305,6 +325,12 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     name: "SENTRY_CLI_NO_UPDATE_CHECK",
     description:
       "Disable the automatic update check that runs periodically in the background.",
+    example: "1",
+  },
+  {
+    name: "SENTRY_DISABLE_UPDATE_CHECK",
+    description:
+      "Legacy alias for `SENTRY_CLI_NO_UPDATE_CHECK`, from sentry-cli v3. Set to `1` or `true`.",
     example: "1",
   },
   // -- Cache & pagination --

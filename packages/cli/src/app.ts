@@ -134,6 +134,7 @@ export const routes = buildSentryRoutes({
   integrations: integrationListCommand,
   issues: issueListCommand,
   orgs: orgListCommand,
+  organizations: orgListCommand,
   platforms: platformListCommand,
   projects: projectListCommand,
   replays: replayListCommand,

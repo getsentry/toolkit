@@ -19,7 +19,6 @@ import {
 } from "../../lib/api/sourcemaps.js";
 import { buildCommand } from "../../lib/command.js";
 import {
-  choiceListParser,
   parseDirectoryPath,
   parseRelease,
   parseText,
@@ -34,7 +33,6 @@ import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
   buildIgnoreMatcher,
-  DEFAULT_EXTENSIONS,
   diagnoseEmptyDiscovery,
   discoverFilePairs,
   injectDirectory,
@@ -47,10 +45,13 @@ import {
   stripSourcemapSources,
 } from "../../lib/sourcemap/strip-sources.js";
 import {
+  EXT_FLAG,
   IGNORE_FILE_FLAG,
+  IGNORE_FLAG,
   NO_WAIT_FLAG,
   resolveUploadWait,
   WAIT_FLAG,
+  splitListFlag,
 } from "../../lib/upload-flags.js";
 import { sentry } from "../../lib/app-identity.js";
 
@@ -360,19 +361,8 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: "~/",
       },
-      ext: {
-        kind: "parsed",
-        parse: choiceListParser([...DEFAULT_EXTENSIONS]),
-        brief:
-          "Comma-separated file extensions to process (default: .js,.cjs,.mjs)",
-        optional: true,
-      },
-      ignore: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Comma-separated glob patterns to exclude (gitignore-style)",
-        optional: true,
-      },
+      ext: EXT_FLAG,
+      ignore: IGNORE_FLAG,
       "ignore-file": IGNORE_FILE_FLAG,
       "strip-prefix": {
         kind: "parsed",
@@ -416,8 +406,8 @@ export const uploadCommand = buildCommand({
       release?: string;
       dist?: string;
       "url-prefix"?: string;
-      ext?: string;
-      ignore?: string;
+      ext?: readonly string[];
+      ignore?: readonly string[];
       "ignore-file"?: string[];
       "strip-prefix"?: string[];
       "strip-common-prefix"?: boolean;
@@ -442,14 +432,12 @@ export const uploadCommand = buildCommand({
       await assertDirectoryReadable(target.dir);
     }
 
-    const extensions = flags.ext?.split(",").map((e) => e.trim());
+    const extensions = splitListFlag(flags.ext);
     const extSet = extensions
       ? new Set(extensions.map((e) => (e.startsWith(".") ? e : `.${e}`)))
       : undefined;
 
-    const ignorePatterns = flags.ignore
-      ? flags.ignore.split(",").map((p) => p.trim())
-      : undefined;
+    const ignorePatterns = splitListFlag(flags.ignore);
     const ignoreMatcher = await buildIgnoreMatcher(
       ignorePatterns,
       flags["ignore-file"],

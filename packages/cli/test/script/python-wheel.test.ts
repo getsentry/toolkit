@@ -65,7 +65,7 @@ describe("buildWheel", () => {
     );
   });
 
-  test("has a wheel for every standalone binary but linux-x64-musl", () => {
+  test("has a wheel for every standalone binary but the musl ones", () => {
     expect(Object.keys(WHEEL_TARGETS).sort()).toEqual([
       "darwin-arm64",
       "darwin-x64",

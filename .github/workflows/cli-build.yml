@@ -55,6 +55,9 @@ jobs:
             os: ubuntu-latest
             # See WHEEL_TARGETS in packages/cli/script/lib/python-wheel.ts.
             skip-wheel: true
+          - target: linux-arm64-musl
+            os: ubuntu-latest
+            skip-wheel: true
           - target: windows-arm64
             os: ubuntu-latest
           - target: windows-x64
@@ -179,8 +182,16 @@ jobs:
     name: Smoke Test Binary (${{ matrix.target }})
     needs: [nightly-version, build-binary]
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
     timeout-minutes: 10
+    env:
+      # The runner can't run JavaScript actions, such as checkout, in an
+      # Alpine container on arm64, so the musl smoke tests run in one with
+      # `docker run` instead of as a container job.
+      ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+      SENTRY_AUTH_TOKEN: ""
+      SENTRY_TOKEN: ""
+      EXPECTED_VERSION: ${{ github.ref == 'refs/heads/main' && needs.nightly-version.outputs.version || '' }}
+      BINARY: dist-bin/${{ matrix.binary }}
     strategy:
       fail-fast: false
       matrix:
@@ -188,7 +199,9 @@ jobs:
           - target: linux-x64-musl
             binary: sentry-linux-x64-musl
             os: ubuntu-latest
-            container: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          - target: linux-arm64-musl
+            binary: sentry-linux-arm64-musl
+            os: ubuntu-24.04-arm
           - target: windows-arm64
             binary: sentry-windows-arm64.exe
             os: windows-11-arm
@@ -196,24 +209,21 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # Alpine has none of the binary's C++ runtime libraries. Add the ones the
-      # installer asks for, and Node.js for the smoke test script. The
-      # windows-11-arm image comes with Node.js.
-      - name: Install Alpine packages
-        if: matrix.target == 'linux-x64-musl'
-        run: apk add --no-cache libstdc++ libatomic nodejs
       - name: Download binary artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: sentry-${{ matrix.target }}
           path: dist-bin
-      - name: Smoke test
+      - name: Smoke test on Alpine
+        if: endsWith(matrix.target, '-musl')
         env:
-          SENTRY_AUTH_TOKEN: ""
-          SENTRY_TOKEN: ""
           SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
-          EXPECTED_VERSION: ${{ github.ref == 'refs/heads/main' && needs.nightly-version.outputs.version || '' }}
-          BINARY: dist-bin/${{ matrix.binary }}
+        run: docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work --env SENTRY_AUTH_TOKEN --env SENTRY_TOKEN --env SENTRY_CONFIG_DIR --env EXPECTED_VERSION --env BINARY "$ALPINE_IMAGE" sh scripts/cli-binary-smoke-alpine.sh
+      # The windows-11-arm image comes with Node.js.
+      - name: Smoke test
+        if: ${{ !endsWith(matrix.target, '-musl') }}
+        env:
+          SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
         run: node scripts/cli-binary-smoke.mjs
 
   generate-patches:

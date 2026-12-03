@@ -58,30 +58,38 @@ jobs:
 
   # glibc distros with the musl package installed have the musl loader, which
   # the installer once took as proof of musl. Alpine must get the musl build,
-  # and only once its C++ runtime libraries are installed.
+  # and only once its C++ runtime libraries are installed. The runner can't
+  # run JavaScript actions, such as checkout, in an Alpine container on arm64,
+  # so the check runs in the image with `docker run`, not as a container job.
   linux-libc:
-    name: bash detects ${{ matrix.libc }} on ${{ matrix.image }}
-    runs-on: ubuntu-latest
+    name: bash detects ${{ matrix.libc }} on ${{ matrix.image }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    container: ${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - image: debian:stable-slim
             libc: glibc
+            os: ubuntu-latest
           - image: archlinux:latest
             libc: glibc
+            os: ubuntu-latest
           - image: alpine:latest
             libc: musl
+            os: ubuntu-latest
+          - image: alpine:latest
+            libc: musl
+            os: ubuntu-24.04-arm
     env:
+      IMAGE: ${{ matrix.image }}
       EXPECTED_LIBC: ${{ matrix.libc }}
       SENTRY_CLI_NO_TELEMETRY: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: sh scripts/check-installer-libc.sh
+      - run: docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work --env EXPECTED_LIBC --env SENTRY_CLI_NO_TELEMETRY "$IMAGE" sh scripts/check-installer-libc.sh
 
   windows-powershell:
     name: ${{ matrix.shell }} installs latest

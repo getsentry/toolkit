@@ -17,6 +17,7 @@
 import { sentry } from "./lib/app-identity.js";
 import type { CliApplication } from "./lib/application.js";
 import { redactCredentialText } from "./lib/credential-redaction.js";
+import { applyEnvProxy } from "./lib/env-proxy.js";
 import { CliError, formatError } from "./lib/errors.js";
 import { buildTopLevelFlags } from "./lib/global-flags.js";
 import { preloadProjectContext } from "./lib/project-context.js";
@@ -882,6 +883,9 @@ export async function startCli(entry: CliEntry): Promise<void> {
   // back to UTC when they cannot resolve the OS zone, which made log
   // timestamps (and all other Date output) appear in the wrong timezone.
   initTimezone();
+
+  // Honor HTTPS_PROXY/HTTP_PROXY/NO_PROXY before the first request.
+  applyEnvProxy();
 
   // Walk up from CWD once to find project root AND .sentryclirc config.
   // Caches both so later findProjectRoot / loadSentryCliRc calls are hits.

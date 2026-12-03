@@ -839,7 +839,7 @@ describe("search_events", () => {
       sort: "-timestamp",
       environment: null,
       timeSeries: { yAxis: "count()", interval: "1d" },
-      timeRange: { statsPeriod: "100d" },
+      timeRange: { statsPeriod: "209d" },
       explanation: "",
     };
     mockGenerateText.mockResolvedValueOnce({
@@ -850,10 +850,10 @@ describe("search_events", () => {
       warnings: [] as const,
     } as any);
 
-    // 60 daily buckets: the first is outside retention, but only the latest
-    // 48 rows are rendered, so no † row is visible.
+    // 370 daily buckets: the first is outside retention, but only the latest
+    // 360 rows are rendered, so no † row is visible.
     const day = 86400000;
-    const values = Array.from({ length: 60 }, (_, i) => ({
+    const values = Array.from({ length: 370 }, (_, i) => ({
       timestamp: 1752364800000 + i * day,
       value: i + 1,
       incomplete: i === 0,
@@ -878,7 +878,7 @@ describe("search_events", () => {
         query: "errors per day",
         fields: null,
         sort: null,
-        period: "100d",
+        period: "369d",
         limit: 10,
         includeExplanation: false,
       },
@@ -892,7 +892,7 @@ describe("search_events", () => {
       },
     );
 
-    expect(result).toContain("## Buckets (most recent 48 of 60)");
+    expect(result).toContain("## Buckets (most recent 360 of 370)");
     expect(result).not.toContain("†");
     expect(result).not.toContain("so far");
   });

@@ -18,25 +18,17 @@ import { chartOutputSchema } from "../support/chart/schema";
 import {
   filtersToIssues,
   formatInterval,
+  MAX_CHART_SERIES,
   type PlottedSeries,
   resolveTimeRange,
+  seriesLabel,
   seriesTotal,
-  type TimeSeries,
   timeRangeResult,
   toChart,
 } from "../support/chart/series";
 import { toStructuredIngestion } from "../support/ingestion";
 
-/** Top groups plotted when the chart is split by an attribute. */
-const MAX_CHART_SERIES = 5;
 const DEFAULT_PERIOD = "24h";
-
-function seriesLabel(series: TimeSeries): string {
-  if (!series.groupBy?.length) return series.yAxis;
-  return series.groupBy
-    .map(({ value }) => (value === null || value === "" ? "(none)" : value))
-    .join(", ");
-}
 
 /**
  * The aggregate that counts the events behind `yAxis`, used to pick the top
@@ -154,7 +146,7 @@ export default defineTool({
     const timeParams = resolveTimeRange(params, DEFAULT_PERIOD);
     if (filtersToIssues(params.query)) {
       throw new UserInputError(
-        "To chart an issue, use `render_issue_chart`; it reads the dataset that holds the issue's events. An `issue:` or `issue.id:` filter here can return all-zero buckets.",
+        "To chart an issue, use `render_issue_chart`, which can also split it by an attribute such as `release`; it reads the dataset that holds the issue's events. An `issue:` or `issue.id:` filter here can return all-zero buckets.",
       );
     }
     if (params.groupBy !== null && params.dataset === "profiles") {

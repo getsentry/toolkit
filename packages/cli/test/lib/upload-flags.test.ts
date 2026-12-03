@@ -3,6 +3,7 @@ import { ValidationError } from "../../src/lib/errors.js";
 import {
   parseWaitSeconds,
   resolveUploadWait,
+  splitListFlag,
   waitLimitMs,
 } from "../../src/lib/upload-flags.js";
 
@@ -64,5 +65,22 @@ describe("resolveUploadWait", () => {
     expect(() => resolveUploadWait({ wait: 300, "no-wait": true }, {})).toThrow(
       ValidationError,
     );
+  });
+});
+
+describe("splitListFlag", () => {
+  test.each<[readonly string[] | undefined, string[] | undefined]>([
+    [undefined, undefined],
+    [[".js"], [".js"]],
+    [
+      [".js", ".mjs"],
+      [".js", ".mjs"],
+    ],
+    [
+      [".js, .mjs", ".cjs"],
+      [".js", ".mjs", ".cjs"],
+    ],
+  ])("splitListFlag(%o) is %o", (values, expected) => {
+    expect(splitListFlag(values)).toEqual(expected);
   });
 });

@@ -9,6 +9,9 @@ import type { ChartResult } from "./schema";
 
 export type TimeSeries = EventsTimeSeriesResponse["timeSeries"][number];
 
+/** Top groups plotted when a chart is split by an attribute. */
+export const MAX_CHART_SERIES = 5;
+
 const INTERVAL_UNITS: [unit: string, ms: number][] = [
   ["d", 86_400_000],
   ["h", 3_600_000],
@@ -81,6 +84,16 @@ export function seriesTotal(entry: TimeSeries): number {
     (total, bucket) => total + (bucketValue(bucket.value) ?? 0),
     0,
   );
+}
+
+/** A grouped series' group value, or its aggregate when not grouped. */
+export function seriesLabel(series: TimeSeries): string {
+  if (!series.groupBy?.length) return series.yAxis;
+  return series.groupBy
+    .map(({ value }) =>
+      value === null || value === "" ? "(none)" : String(value),
+    )
+    .join(", ");
 }
 
 function indexesWhere<T>(items: readonly T[], test: (item: T) => boolean) {

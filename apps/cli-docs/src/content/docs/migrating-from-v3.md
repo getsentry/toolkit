@@ -33,7 +33,8 @@ own pace.
 
 Your **environment variables** (`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`,
 `SENTRY_PROJECT`, `SENTRY_DSN`, `SENTRY_URL`) and your **`.sentryclirc`** file
-are still read, so CI credentials keep working as-is.
+are still read, so CI credentials keep working as-is. `sentry.properties` and
+`.env` files are not; see [Configuration](#configuration).
 
 ## Installation
 
@@ -158,7 +159,8 @@ These are identical, or the old plural form still works as a shortcut:
 
 Command **groups** are singular now. The plural name still works as a shortcut
 for the bare **list** (`sentry releases` → lists releases), but any
-**subcommand** must use the singular form:
+**subcommand** must use the singular form. `sentry releases propose-version`
+exits with an error that names `sentry release propose-version`:
 
 | v3 | v4 |
 |----|----|
@@ -424,6 +426,12 @@ biggest migration gotcha is flags that silently no longer exist.
 | — | `-v` / `--verbose` |
 | — | `--json`, `--fields` (new — structured output) |
 
+Global flags work before or after the command. Use the long forms: v4 has no
+`-o` (`--org`) or `-V` (`--version`). `-p` means `--project` only on
+`release create` and `alert metrics create`/`edit`, and `--platform` on
+`project list` and `event send`. `-r` (`--release`) is left only on
+`event send` and `bash-hook`.
+
 ### Replaced by environment variables
 
 | v3 flag | v4 replacement |
@@ -465,6 +473,15 @@ don't exist in v4 yet. A few notable ones:
   environment, and optional name (`[<org>/]<version> <environment> [name]`),
   not `--env`/`--name`.
 - `sourcemap upload`/`inject` drop several flags (see [Sourcemaps](#sourcemaps)).
+- `sourcemap resolve` scans a directory and reports how each JavaScript file's
+  sourcemap resolves. It no longer maps a line and column to the original
+  source.
+- `debug-files upload` and `react-native xcode` drop `--force-foreground`.
+- `release list` drops `--raw`, `--delimiter`, and `--show-projects`; use
+  `--json` (see [Output and scripting](#output-and-scripting)).
+- `debug-files check --json` prints v3's keys (`type`, `variants`, `features`,
+  `is_usable`, `problem`) next to the new `fileFormat`, `objects`, and
+  `usable`, but not `note`.
 
 Before relying on a flag, confirm it with `sentry <command> --help` — that's the
 authoritative list for v4. If a flag you depend on is missing, please
@@ -573,6 +590,9 @@ sentry release list --json | jq -r '.[].version'
 If a script parsed the old plain-text tables, switch it to `--json` — it's far
 more robust than screen-scraping.
 
+`sentry --version` prints only the version number, without the v3
+`sentry-cli ` prefix.
+
 ## Authentication
 
 v4 adds a browser-based **OAuth device flow** for interactive use, while still
@@ -669,6 +689,24 @@ Two behavioral differences to be aware of:
 
 See [`sourcemap`](/commands/sourcemap/) for details.
 
+## Proxies
+
+v4 sends its API requests and uploads through the proxy that `HTTPS_PROXY` or
+`HTTP_PROXY` names, and skips it for the hosts in `NO_PROXY`. The lowercase
+forms also work and win when both are set. What changed from v3:
+
+- **`https://` requests read only `HTTPS_PROXY`.** v3 sent every request
+  through `http_proxy` when it was set, so set `HTTPS_PROXY` for `sentry.io`
+  and other `https://` servers.
+- **`.sentryclirc` `[http]` proxy options are not read.** Replace
+  `proxy_url`, `proxy_username`, and `proxy_password` with a URL that carries
+  the credentials: `HTTPS_PROXY=http://user:password@proxy.example.com:3128`.
+  Percent-encode special characters in them.
+
+The standalone binary and the npm package on Node.js 24.14+ honor these
+variables by default. On older Node.js, also set `NODE_USE_ENV_PROXY=1`
+(Node.js 22.21+); the CLI warns when it can't apply the proxy.
+
 ## Configuration
 
 Configuration precedence is unchanged in spirit and fully backward compatible:
@@ -682,7 +720,31 @@ Configuration precedence is unchanged in spirit and fully backward compatible:
 5. Directory-name inference
 
 Your existing **`.sentryclirc`** and `SENTRY_*` environment variables are still
-read. See [Configuration](/configuration/) for the full list.
+read. See [Configuration](/configuration/) for the full list. What v4 no longer
+reads:
+
+- **`.sentryclirc` keys other than** `[defaults] org`, `project`, and `url`,
+  and `[auth] token`. Files named `sentrycli.ini` are not read at all.
+- **`sentry.properties`** and the `SENTRY_PROPERTIES` variable. Set
+  `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`, and `SENTRY_URL` in the
+  environment, or move the values to `.sentryclirc`.
+- **`.env` files.** v3 loaded `.env` into its environment (`SENTRY_LOAD_DOTENV`,
+  `SENTRY_DOTENV_PATH`); v4 reads them only to detect a DSN. Export the
+  variables in the shell or CI job instead.
+- **`CURL_CA_BUNDLE`, `SSL_CERT_FILE`, and `[http] verify_ssl`.** For a custom
+  CA, set `NODE_EXTRA_CA_CERTS=/path/to/ca.pem` or run
+  `sentry cli defaults ca-cert /path/to/ca.pem`.
+
+A self-hosted `url` in `.sentryclirc` is used only when your credentials are
+for that server: an organization auth token (`sntrys_…`) it issued, a login
+with `sentry auth login --url <url>`, or `SENTRY_URL` set to the same URL.
+Otherwise the command stops with exit code 13 before sending any request.
+
+### Telemetry
+
+v4 sends usage data and error reports about the CLI itself to Sentry. To opt
+out, set `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, or run
+`sentry cli defaults telemetry off`.
 
 ## Getting help
 

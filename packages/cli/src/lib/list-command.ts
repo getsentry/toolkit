@@ -27,6 +27,7 @@ import {
 import { ORG_PROJECT_TARGET, ORG_TARGET } from "./completion-target.js";
 import { disableOrgCache } from "./db/regions.js";
 import { disableDsnCache } from "./dsn/index.js";
+import { ValidationError } from "./errors.js";
 import { warning } from "./formatters/colors.js";
 import { CommandOutput, type OutputConfig } from "./formatters/output.js";
 import {
@@ -392,8 +393,21 @@ export const LIST_BASE_ALIASES: Aliases<string> = { n: "limit", c: "cursor" };
 // Level B: subcommand interception for plural aliases
 // ---------------------------------------------------------------------------
 
+/** The subcommand names of one route group. */
+type GroupSubcommands = {
+  /** Every subcommand name and alias. */
+  readonly all: ReadonlySet<string>;
+  /** `list` and its aliases (`ls`). */
+  readonly list: ReadonlySet<string>;
+};
+
 /** Subcommand names by route group, per registered route map. */
-const subcommandsByRoutes = new WeakMap<CliRoutes, Map<string, Set<string>>>();
+const subcommandsByRoutes = new WeakMap<
+  CliRoutes,
+  Map<string, GroupSubcommands>
+>();
+
+const NO_SUBCOMMANDS: GroupSubcommands = { all: new Set(), list: new Set() };
 
 /**
  * Entry shape returned by Stricli's getAllEntries().
@@ -409,15 +423,19 @@ type RouteEntry = {
 /** Collect all subcommand names and aliases from a route group's children. */
 function collectChildNames(parent: {
   getAllEntries: () => readonly RouteEntry[];
-}): Set<string> {
-  const names = new Set<string>();
+}): GroupSubcommands {
+  const all = new Set<string>();
+  const list = new Set<string>();
   for (const child of parent.getAllEntries()) {
-    names.add(child.name.original);
-    for (const alias of child.aliases ?? []) {
-      names.add(alias);
+    const names = [child.name.original, ...(child.aliases ?? [])];
+    for (const name of names) {
+      all.add(name);
+      if (child.name.original === "list") {
+        list.add(name);
+      }
     }
   }
-  return names;
+  return { all, list };
 }
 
 /**
@@ -427,10 +445,10 @@ function collectChildNames(parent: {
  * route map registered (a command's `func` called directly, as in unit
  * tests), there are no subcommands to intercept.
  */
-function getSubcommandsForRoute(routeName: string): Set<string> {
+function getSubcommandsForRoute(routeName: string): GroupSubcommands {
   const routes = findRoutes();
   if (!routes) {
-    return new Set();
+    return NO_SUBCOMMANDS;
   }
   let byRoute = subcommandsByRoutes.get(routes);
   if (!byRoute) {
@@ -448,7 +466,7 @@ function getSubcommandsForRoute(routeName: string): Set<string> {
     }
     subcommandsByRoutes.set(routes, byRoute);
   }
-  return byRoute.get(routeName) ?? new Set();
+  return byRoute.get(routeName) ?? NO_SUBCOMMANDS;
 }
 
 /**
@@ -456,14 +474,17 @@ function getSubcommandsForRoute(routeName: string): Set<string> {
  * a plural alias (e.g. "list" from `sentry projects list`).
  *
  * When a plural alias like `sentry projects` maps directly to the list
- * command, Stricli passes extra tokens as positional args. If the token
- * matches a known subcommand of the singular route, we treat it as if no
- * target was given (auto-detect) and print a command-specific hint.
+ * command, Stricli passes extra tokens as positional args. `list` (or `ls`)
+ * is treated as if no target was given (auto-detect), with a hint. Any other
+ * subcommand of the singular route (`sentry releases propose-version`) is an
+ * error: running the list instead would exit 0 with output the caller did
+ * not ask for.
  *
  * @param target - The raw positional argument
  * @param stderr - Writable stream for the hint message
  * @param routeName - Singular route name (e.g. "project", "issue")
- * @returns The original target, or `undefined` if it was a subcommand name
+ * @returns The original target, or `undefined` if it was `list`
+ * @throws {ValidationError} When the target names another subcommand
  */
 export function interceptSubcommand(
   target: string | undefined,
@@ -473,10 +494,15 @@ export function interceptSubcommand(
   if (!(target && isSubcommandName(target, routeName))) {
     return target;
   }
+  const name = target.trim();
+  const command = sentry`${routeName} ${name}`;
+  if (!getSubcommandsForRoute(routeName).list.has(name)) {
+    throw new ValidationError(
+      `"${name}" is a subcommand of ${sentry`${routeName}`}; the plural alias only lists. Run: ${command}`,
+    );
+  }
   stderr.write(
-    warning(
-      `Tip: "${target.trim()}" is a subcommand. Running: ${sentry`${routeName} ${target.trim()}`}\n`,
-    ),
+    warning(`Tip: "${name}" is a subcommand. Running: ${command}\n`),
   );
   return;
 }
@@ -484,7 +510,7 @@ export function interceptSubcommand(
 /** Whether `arg` names a subcommand of `routeName` (see {@link interceptSubcommand}). */
 function isSubcommandName(arg: string, routeName: string): boolean {
   const trimmed = arg.trim();
-  return trimmed !== "" && getSubcommandsForRoute(routeName).has(trimmed);
+  return trimmed !== "" && getSubcommandsForRoute(routeName).all.has(trimmed);
 }
 
 // ---------------------------------------------------------------------------

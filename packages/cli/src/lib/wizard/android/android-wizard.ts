@@ -35,6 +35,7 @@ import { findActivitySourceFile, patchMainActivity } from "./code-tools.js";
 import { addGradlePlugin, getNamespace, selectAppFile } from "./gradle.js";
 import { addManifestSnippet, getMainActivity } from "./manifest.js";
 
+const GRADLE_PLUGIN_DOCS = "https://docs.sentry.io/platforms/android/#install";
 /** Env var that gives the Gradle plugin an auth token where `sentry.properties` has none. */
 const AUTH_TOKEN_ENV_VAR = "SENTRY_AUTH_TOKEN";
 /** Env var that gives the Gradle plugin a self-hosted server URL where `sentry.properties` has none. */
@@ -83,7 +84,7 @@ async function runAndroidWizardWithTelemetry(
   }
 
   const appFile = await traceStep("Select App File", () =>
-    selectAppFile(buildGradleFiles),
+    selectAppFile(buildGradleFiles, projectDir),
   );
 
   const projectData = await getOrAskForProjectData(options, "android");
@@ -131,19 +132,23 @@ async function runAndroidWizardWithTelemetry(
       "build.gradle",
     )} file.`,
   );
-  const pluginAdded = await traceStep("Add Gradle Plugin", () =>
+  const gradlePlugin = await traceStep("Add Gradle Plugin", () =>
     addGradlePlugin(
       appFile,
       selectedProject.organization.slug,
       selectedProject.slug,
     ),
   );
-  Sentry.setTag("gradle-plugin-added", pluginAdded);
-  if (!pluginAdded) {
+  Sentry.setTag("gradle-plugin-added", gradlePlugin.pluginAdded);
+  Sentry.setTag("gradle-check", gradlePlugin.gradleCheck);
+  if (!gradlePlugin.pluginAdded) {
     clack.log.error(
-      `The Gradle sync failed after adding the ${chalk.bold("Sentry Gradle plugin")} to ${chalk.cyan(appFile)}. Fix the build, or set up the plugin by hand.\nPlease follow the instructions at https://docs.sentry.io/platforms/android/#install`,
+      `Could not add the ${chalk.bold("Sentry Gradle plugin")} to ${chalk.cyan(appFile)}, because the file can't be written. Set up the plugin by hand.\nPlease follow the instructions at ${GRADLE_PLUGIN_DOCS}`,
     );
     return await abort();
+  }
+  if (gradlePlugin.gradleCheck === "failed") {
+    warnGradleCheckFailed(appFile, gradlePlugin.gradleOutput);
   }
 
   // ======== STEP 2. Configure Sentry SDK via AndroidManifest ============
@@ -244,8 +249,15 @@ async function runAndroidWizardWithTelemetry(
     ? `${sentryUrl}organizations/${selectedProject.organization.slug}/issues/?project=${selectedProject.id}`
     : `https://${selectedProject.organization.slug}.sentry.io/issues/?project=${selectedProject.id}`;
 
+  const headline =
+    gradlePlugin.gradleCheck === "failed"
+      ? chalk.yellow(
+          "Sentry Android SDK setup finished, but the Gradle build verification failed.\nBuild the project in Android Studio to confirm the setup works.",
+        )
+      : chalk.greenBright("Successfully installed the Sentry Android SDK!");
+
   clack.outro(`
-${chalk.greenBright("Successfully installed the Sentry Android SDK!")}
+${headline}
 
 ${chalk.yellow(
   placeholderToken
@@ -313,4 +325,23 @@ function authTokenWarning(
     )}), so Release builds on this machine fail at the Sentry upload too. Replace it with a token from:\n${url}\n${file} is also gitignored, so Release builds on other machines fail the same way until they have a token: in CI, set ${envVar}${setUrl ? ` and ${setUrl}` : ""}, and teammates can create their own ${file}.`;
   }
   return `${file} holds your auth token${serverUrl ? " and server URL" : ""} and is gitignored, so other machines, such as a teammate's clone or CI, don't have ${serverUrl ? "them" : "it"}. Release builds there fail at the Sentry upload until a token is available: in CI, set ${envVar} to a token from:\n${url}\n${setUrl ? `Also set ${setUrl}.\n` : ""}Teammates can create their own ${file}.`;
+}
+
+/**
+ * Warn that `./gradlew` failed after the plugin was added. The build often
+ * fails for reasons outside the plugin, so name those and show Gradle's own
+ * error instead of blaming Sentry.
+ */
+function warnGradleCheckFailed(appFile: string, gradleOutput: string): void {
+  clack.log.warn(
+    `The Gradle build failed after adding the ${chalk.bold("Sentry Gradle plugin")} to ${chalk.cyan(appFile)}. This may be your build environment rather than the Sentry plugin. Common causes:
+  - The JDK in your shell (${chalk.cyan("JAVA_HOME")} or ${chalk.cyan("java")} on your PATH) differs from the one Android Studio uses. Android Gradle plugin 9 needs JDK 17 or later.
+  - There's no network connection to download the plugin and its dependencies.
+  - The project already failed to build before the wizard ran.
+The wizard continues with the rest of the setup. Gradle's output ended with:
+
+${chalk.dim(gradleOutput)}
+
+If the error points at the Sentry plugin, set it up by hand: ${GRADLE_PLUGIN_DOCS}`,
+  );
 }
