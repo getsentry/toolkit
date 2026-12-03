@@ -180,6 +180,7 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   ),
   issues: hidden(() => import("./commands/issue/list.js"), "listCommand"),
   orgs: hidden(() => import("./commands/org/list.js"), "listCommand"),
+  organizations: hidden(() => import("./commands/org/list.js"), "listCommand"),
   platforms: hidden(() => import("./commands/platform/list.js"), "listCommand"),
   projects: hidden(() => import("./commands/project/list.js"), "listCommand"),
   replays: hidden(() => import("./commands/replay/list.js"), "listCommand"),

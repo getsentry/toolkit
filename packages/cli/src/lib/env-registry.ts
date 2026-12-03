@@ -327,6 +327,12 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
       "Disable the automatic update check that runs periodically in the background.",
     example: "1",
   },
+  {
+    name: "SENTRY_DISABLE_UPDATE_CHECK",
+    description:
+      "Legacy alias for `SENTRY_CLI_NO_UPDATE_CHECK`, from sentry-cli v3. Set to `1` or `true`.",
+    example: "1",
+  },
   // -- Cache & pagination --
   {
     name: "SENTRY_NO_CACHE",

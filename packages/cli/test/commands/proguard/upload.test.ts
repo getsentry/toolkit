@@ -7,11 +7,14 @@
  * and API orchestration.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { app } from "../../../src/app.js";
 import { uploadCommand } from "../../../src/commands/proguard/upload.js";
+import type { SentryContext } from "../../../src/context.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as proguardApi from "../../../src/lib/api/proguard.js";
 import { ContextError, ValidationError } from "../../../src/lib/errors.js";
@@ -21,7 +24,11 @@ type UploadFuncFlags = {
   uuid?: string;
   "no-upload"?: boolean;
   "require-one"?: boolean;
+  "write-properties"?: string;
 };
+
+/** UUID of a mapping file whose content is `void\n`. */
+const VOID_UUID = "5db7294d-87fc-5726-a5c0-4a90679657a5";
 
 /** The loader returns a wrapped async function, not a raw generator. */
 type CmdFunc = (
@@ -171,6 +178,73 @@ describe("sentry proguard upload", () => {
     await expect(
       func.call(ctx, { "no-upload": true }, f),
     ).resolves.toBeUndefined();
+  });
+
+  test("-u is short for --uuid", async () => {
+    const f = join(dir, "mapping.txt");
+    writeFileSync(f, "other\n");
+    let output = "";
+    const ctx = {
+      process: { ...process, exitCode: undefined },
+      env: process.env,
+      cwd: dir,
+      homeDir: "/tmp",
+      configDir: "/tmp",
+      stdout: {
+        write(data: string | Uint8Array) {
+          output += String(data);
+          return true;
+        },
+      },
+      stderr: { write: () => true },
+      stdin: process.stdin,
+    } as SentryContext;
+
+    await run(
+      app,
+      ["proguard", "upload", f, "-u", VOID_UUID, "--no-upload", "--json"],
+      ctx,
+    );
+
+    expect(JSON.parse(output).mappings[0].uuid).toBe(VOID_UUID);
+  });
+
+  // ── --write-properties ───────────────────────────────────────────
+
+  test("--write-properties: creates the file and its directory", async () => {
+    const f = join(dir, "mapping.txt");
+    writeFileSync(f, "void\n");
+    const props = join(dir, "assets", "sentry-debug-meta.properties");
+
+    await func.call(
+      makeContext(),
+      { "no-upload": true, "write-properties": props },
+      f,
+    );
+
+    expect(readFileSync(props, "utf-8")).toBe(
+      `io.sentry.ProguardUuids=${VOID_UUID}\n`,
+    );
+  });
+
+  test("--write-properties: replaces the key and keeps other lines", async () => {
+    const f = join(dir, "mapping.txt");
+    writeFileSync(f, "void\n");
+    const props = join(dir, "debug.properties");
+    writeFileSync(
+      props,
+      "# keep me\nio.sentry.ProguardUuids=old\n\nother.key=1\n",
+    );
+
+    await func.call(
+      makeContext(),
+      { "no-upload": true, "write-properties": props },
+      f,
+    );
+
+    expect(readFileSync(props, "utf-8")).toBe(
+      `# keep me\n\nother.key=1\nio.sentry.ProguardUuids=${VOID_UUID}\n`,
+    );
   });
 
   // ── Happy path: upload ───────────────────────────────────────────
