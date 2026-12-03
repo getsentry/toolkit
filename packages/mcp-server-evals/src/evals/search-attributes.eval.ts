@@ -11,9 +11,9 @@ import { StructuredOutputScorer } from "./utils/structuredOutputScorer";
 import "../setup-env";
 
 // These run the whole search_attributes tool: the attributes fetch, the
-// cut-off check, the hint searches, the shortlist agent, and the structured
-// output. A call that fell back to listing attributes has no best match, so it
-// scores as no match.
+// cut-off check, the hint searches, the shortlist agent, the details calls,
+// and the structured output. A call that fell back to listing attributes has
+// no best match, so it scores as no match.
 
 const context: ServerContext = {
   accessToken: "mocked-access-token",
@@ -28,6 +28,7 @@ async function searchDatasetAttributes(
   const result = await searchAttributes.handler(
     z.object(searchAttributes.inputSchema).parse({
       organizationSlug: FIXTURES.organizationSlug,
+      projectSlug: FIXTURES.projectSlug,
       dataset,
       query,
     }),
@@ -44,6 +45,7 @@ function summarize(output: SearchAttributesOutput) {
       resultType: output.resultType,
       best: output.best?.key ?? null,
       bestReplacementKey: output.best?.replacementKey ?? null,
+      bestChangelog: output.best?.changelog ?? null,
       // The listed attributes, or the candidates other than best.
       allAttributeKeys: attributeKeys,
       matchedKeys: output.best
@@ -131,11 +133,15 @@ describeEval("search-attributes-spans", {
     },
     {
       // http.method is deprecated in favor of http.request.method, and both
-      // are listed. Asking about the old one returns the deprecated key.
+      // are listed. Asking about the old one returns the deprecated key, and
+      // its details add the changelog entry for the deprecation.
       input: "Are we still sending the old, deprecated HTTP method attribute?",
       expected: {
         best: "http.method",
         bestReplacementKey: "http.request.method",
+        bestChangelog: (changelog: { description?: string }[] | null) =>
+          changelog?.[0]?.description ===
+          "Deprecated in favor of http.request.method.",
       },
     },
   ],
