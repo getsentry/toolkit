@@ -65,4 +65,9 @@ each session reaches only the Sentry data and tools that they chose.
 
 ## Gaps
 
-None.
+- In an organization that turned off "Let Members Create Projects", only
+  Owners, Managers, and Team Admins can create projects in Sentry, but a
+  remote HTTP session cannot create one for anyone, even with the
+  `project-management` skill. This breaks "Sentry decides what a user can do"
+  and "each session can narrow it further with skills": the session is
+  narrower than the user's role, and the user did not choose that.
