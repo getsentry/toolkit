@@ -36,13 +36,17 @@ const LOG_FIELD_SYNONYMS: Readonly<Record<string, string>> = {
 export function collectUnknownAttributeNames(
   validation: EventsValidationResult,
 ): string[] {
+  const isUnknown = (item: { valid: boolean; error?: string }) =>
+    !item.valid && item.error === UNKNOWN_ATTRIBUTE_ERROR;
   const names = [
-    ...validation.query.fields,
-    ...validation.field,
-    ...validation.orderby,
-  ]
-    .filter((item) => !item.valid && item.error === UNKNOWN_ATTRIBUTE_ERROR)
-    .map((item) => item.name);
+    ...[...validation.query.fields, ...validation.field]
+      .filter(isUnknown)
+      .map((item) => item.name),
+    // A leading `-` on a sort is its direction, not part of the name.
+    ...validation.orderby
+      .filter(isUnknown)
+      .map((item) => item.name.replace(/^-/, "")),
+  ];
   return [...new Set(names)];
 }
 
@@ -140,9 +144,10 @@ function searchToken(name: string): string | undefined {
   if (logFieldSynonym(name)) {
     return undefined;
   }
-  const tokens = bareName(name)
-    .split(/[^A-Za-z0-9]+/)
-    .filter((token) => token.length >= MIN_SEARCH_TOKEN_LENGTH);
+  // Split camelCase too, so `orderId` also finds `order_id`.
+  const tokens = nameTokens(name).filter(
+    (token) => token.length >= MIN_SEARCH_TOKEN_LENGTH,
+  );
   return tokens.sort((a, b) => b.length - a.length)[0];
 }
 

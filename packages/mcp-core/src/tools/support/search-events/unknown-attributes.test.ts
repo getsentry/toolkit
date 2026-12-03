@@ -44,7 +44,7 @@ describe("collectUnknownAttributeNames", () => {
         { name: "severity", valid: true, type: "string" },
       ],
       orderby: [
-        { name: "duration_ms", valid: false, error: "Unknown attribute" },
+        { name: "-duration_ms", valid: false, error: "Unknown attribute" },
         { name: "count()", valid: false, error: "Not a valid function" },
       ],
     };
@@ -117,6 +117,59 @@ describe("getUnknownAttributeHints", () => {
     expect(hints).toEqual([
       "No logs in the searched projects and time range have `-message`. Closest attributes that do: `message`.",
       "Sentry search negates a filter with `!`, not `-`: write `!message:foo`.",
+      "Use the Sentry tool `search_attributes` with `dataset: logs` and the same project and period to find the exact key, including custom attributes. Then retry with that key.",
+    ]);
+  });
+
+  it("searches camelCase names by their longest part", async () => {
+    const substringMatches: (string | null)[] = [];
+    mswServer.use(
+      http.get(ATTRIBUTES_URL, ({ request }) => {
+        substringMatches.push(
+          new URL(request.url).searchParams.get("substringMatch"),
+        );
+        return HttpResponse.json([
+          {
+            key: "checkout.order_id",
+            name: "checkout.order_id",
+            attributeType: "string",
+            attributeSource: { source_type: "user" },
+          },
+        ]);
+      }),
+    );
+
+    const hints = await getUnknownAttributeHints({
+      apiService: new SentryApiService({ accessToken: "test-token" }),
+      organizationSlug: "test-org",
+      timeParams: { statsPeriod: "24h" },
+      validation: unknownQueryFields("checkoutOrderId"),
+      session,
+    });
+
+    expect(substringMatches).toEqual(["checkout"]);
+    expect(hints[0]).toBe(
+      "No logs in the searched projects and time range have `checkoutOrderId`. Closest attributes that do: `checkout.order_id`.",
+    );
+  });
+
+  it("does not read a descending sort as negation", async () => {
+    mswServer.use(http.get(ATTRIBUTES_URL, () => HttpResponse.json([])));
+
+    const hints = await getUnknownAttributeHints({
+      apiService: new SentryApiService({ accessToken: "test-token" }),
+      organizationSlug: "test-org",
+      timeParams: { statsPeriod: "24h" },
+      validation: {
+        ...unknownQueryFields(),
+        orderby: [
+          { name: "-custom_attr", valid: false, error: "Unknown attribute" },
+        ],
+      },
+      session,
+    });
+
+    expect(hints).toEqual([
       "Use the Sentry tool `search_attributes` with `dataset: logs` and the same project and period to find the exact key, including custom attributes. Then retry with that key.",
     ]);
   });
