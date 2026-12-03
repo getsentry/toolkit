@@ -370,6 +370,10 @@ describe("getTraceItemAttributeDetails", () => {
       organizationSlug: "test-org",
       attributeName: "http.response.status_code",
       attributeType: "number",
+      attributeSource: {
+        source_type: "sentry",
+        is_transformed_alias: false,
+      },
       projectId: "123",
       statsPeriod: "14d",
     });
