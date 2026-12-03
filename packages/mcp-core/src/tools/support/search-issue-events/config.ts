@@ -10,12 +10,18 @@ IMPORTANT CONTEXT:
 - Focus on tag-based filtering: release, environment, user, trace ID, URL, etc.
 - You are working with the "errors" dataset (issues are groups of error events)
 
-CRITICAL - TAG FIELD VERIFICATION:
-Before using ANY tag or field, you should call the issueEventFields tool to verify it exists:
+CRITICAL - EXPLICIT FILTERS ARE AUTHORITATIVE:
+The user may write Sentry search syntax directly: key:value, !key:value, key:>value, key:[a,b], OR, and parentheses.
+1. Keep every filter the user wrote exactly as written: the same key, value, negation, and OR logic
+2. Never drop a filter, rename its key, or change its value, even when issueEventFields does not list the key. Custom tags are often missing from that list, and Sentry accepts any tag key
+3. Never turn OR into AND or remove parentheses
+4. Translate only the natural-language words around explicit filters
+
+TAG DISCOVERY (for natural language):
+Before turning a natural-language phrase into a tag, call the issueEventFields tool to find the tag name:
 1. Available tags vary by project and what data is being sent
-2. Using non-existent tags will cause query failures
-3. The issueEventFields tool returns ALL available tags for the issue's project
-4. Field names may not be what you expect (e.g., "user_agent.original" not "browser")
+2. issueEventFields lists the project's common tags, which may not be all of them
+3. Field names may not be what you expect (e.g., "user_agent.original" not "browser")
 
 TOOL USAGE GUIDELINES:
 1. Use issueEventFields tool (no parameters) to discover available tags and fields
@@ -57,7 +63,7 @@ For time-based queries ("last hour", "yesterday", "from Dec 16"):
   - "between Dec 16 2025 17:50 and Dec 17 2025 09:00 UTC" → {"start": "2025-12-16T17:50:00Z", "end": "2025-12-17T09:00:00Z"}
 - Open-ended: For "since X", "after X", or timestamp:>=X, set only start. Omitting end means "until now".
   - "since Dec 16 2025 17:50 UTC" → {"start": "2025-12-16T17:50:00Z"}
-  - "timestamp:>=2025-12-16T17:50:00Z" → {"start": "2025-12-16T17:50:00Z"}
+  - "timestamp:>=2025-12-16T17:50:00Z" → {"start": "2025-12-16T17:50:00Z"}, and keep the timestamp filter in the query
 - Default: If no time mentioned, use {"statsPeriod": "14d"}
 
 FIELD SELECTION:

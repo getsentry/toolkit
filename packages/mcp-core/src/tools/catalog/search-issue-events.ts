@@ -33,8 +33,10 @@ function buildIssueEventSearchRepairPrompt(params: {
 }): string {
   return [
     "Fix this Sentry issue event search request.",
-    "The query may be natural language or already-valid Sentry event search syntax.",
-    "Preserve valid explicit parameters, but correct query syntax, fields, sort, and time range when they conflict or would fail.",
+    "The query may be natural language, Sentry event search syntax, or a mix of both.",
+    "Explicit Sentry search terms are authoritative. Keep every field:value filter, negation, and OR exactly as written, even when its key is not in the issue's tag list.",
+    "Do not remove, rename, broaden, or simplify explicit filters. Only translate natural-language words around them.",
+    "Correct fields, sort, and time range when they conflict or would fail.",
     "",
     `User query: ${params.query || "(empty)"}`,
     "Current parameters:",
