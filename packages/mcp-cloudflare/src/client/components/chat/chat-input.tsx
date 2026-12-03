@@ -117,7 +117,7 @@ export function ChatInput({
           placeholder="Ask me anything about your Sentry data..."
           disabled={isLoading}
           rows={1}
-          className="p-4 pr-12 xl:rounded-xl min-h-14 resize-none md:text-base bg-background dark:bg-background"
+          className="min-h-14 resize-none bg-background p-4 pr-12 md:text-base dark:bg-background"
         />
         <Button
           type={isLoading ? "button" : "submit"}

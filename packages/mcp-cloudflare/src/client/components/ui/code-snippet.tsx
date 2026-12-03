@@ -62,7 +62,7 @@ export default function CodeSnippet({
         </Button>
       </div>
       <pre
-        className="p-4 border pr-12 overflow-x-auto text-sm bg-background rounded-xl"
+        className="overflow-x-auto rounded-lg border bg-background p-4 pr-12 font-mono text-sm"
         style={{ margin: 0 }}
       >
         {snippet}

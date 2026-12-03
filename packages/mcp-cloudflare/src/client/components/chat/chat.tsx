@@ -371,35 +371,25 @@ Try asking me things like:
         <AuthForm authError={authError} onOAuthLogin={handleOAuthLogin} />
       </div>
 
-      {/* {showControls && ( */}
-      <div className="w-full [mask-image:linear-gradient(to_bottom,red,transparent)] pointer-events-none absolute top-0 left-0 h-20 z-10 backdrop-blur-md bg-gradient-to-b from-background to-background/20 xl:from-muted xl:to-muted/20" />
-      <div className="flex flex-row sm:grid sm:grid-cols-3 xl:flex xl:flex-row-reverse justify-between items-center absolute left-4 right-6 top-4 gap-4 z-20">
-        <div />
-        <div className="contents xl:flex gap-4">
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={onClose}
-            size="icon"
-            title="Close"
-            className="rounded-xl max-xl:order-3 max-xl:ml-auto hover:scale-110 active:scale-90 active:duration-75 duration-300 transition-[color_ease,background-color_ease,scale_cubic-bezier(0.175,0.885,0.32,1.275)]"
-          >
-            <span className="sr-only">Logout</span>
-            <PanelLeftOpen className="size-4" />
+      <div className="absolute inset-x-0 top-0 z-20 flex h-14 items-center justify-between gap-2 border-b bg-sidebar px-4">
+        {isAuthenticated ? (
+          <Button variant="ghost" onClick={onLogout}>
+            <LogOut />
+            Logout
           </Button>
-          {isAuthenticated ? (
-            <Button
-              variant="secondary"
-              onClick={onLogout}
-              className="max-xl:order-1 max-xl:mr-auto rounded-xl"
-            >
-              <LogOut className="size-4" />
-              <span className="max-sm:sr-only">Logout</span>
-            </Button>
-          ) : (
-            <div />
-          )}
-        </div>
+        ) : (
+          <div />
+        )}
+        <Button
+          type="button"
+          variant="ghost"
+          size="icon"
+          onClick={onClose}
+          title="Close"
+        >
+          <PanelLeftOpen />
+          <span className="sr-only">Close</span>
+        </Button>
       </div>
 
       {/* Chat UI with fade transition */}

@@ -60,7 +60,7 @@ export const ChatUI = ({
     <div className="h-full flex flex-col relative">
       {/* Chat Messages - Scrollable area */}
       <ScrollToBottom
-        className="flex-1 mb-18 flex overflow-y-auto"
+        className="flex min-h-0 flex-1 overflow-y-auto"
         scrollViewClassName="px-0"
         followButtonClassName="hidden"
         initialScrollBehavior="smooth"
@@ -76,16 +76,14 @@ export const ChatUI = ({
       </ScrollToBottom>
 
       {/* Chat Input - Always pinned at bottom */}
-      <div className="py-4 px-6 bottom-0 left-0 right-0 absolute min-h-34 z-10">
-        <div className="w-full [mask-image:linear-gradient(to_bottom,transparent,red_4.5rem)] pointer-events-none absolute bottom-0 left-0 h-full -z-10 backdrop-blur-md bg-gradient-to-t from-background/80 xl:from-background to-background/20" />
+      <div className="border-t bg-sidebar px-6 py-4">
         {/* Sample Prompt Buttons - Always visible above input */}
         {onSendPrompt && (
-          <div className="mb-4 flex flex-wrap gap-2 justify-center xl:justify-end">
+          <div className="mb-3 flex flex-wrap gap-2">
             {SAMPLE_PROMPTS.map((samplePrompt) => (
               <Button
                 key={samplePrompt.label}
                 type="button"
-                className="backdrop-blur"
                 onClick={() => onSendPrompt(samplePrompt.prompt)}
                 size="sm"
                 variant="outline"

@@ -16,20 +16,20 @@ export function ToolInvocation({ tool }: ToolInvocationProps) {
   const [isExpanded, setIsExpanded] = useState(false);
 
   return (
-    <div className="border border-border rounded overflow-hidden">
+    <div className="overflow-hidden rounded-md border">
       <button
         type="button"
         onClick={() => setIsExpanded(!isExpanded)}
         className="w-full p-3 text-left cursor-pointer hover:bg-muted transition-colors"
       >
-        <div className="flex items-center gap-2 text-violet-400">
+        <div className="flex items-center gap-2 text-muted-foreground">
           {isExpanded ? (
             <ChevronDown className="h-3 w-3" />
           ) : (
             <ChevronRight className="h-3 w-3" />
           )}
           <Bolt className="h-3 w-3" />
-          <span className="font-mono">{tool.toolName}</span>
+          <span className="font-mono text-foreground">{tool.toolName}</span>
           {tool.state === "result" && (
             <span className="text-xs text-muted-foreground ml-auto">
               {`~${getTokenCount(tool.result?.content ?? []).toLocaleString()}

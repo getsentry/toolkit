@@ -16,11 +16,14 @@ import { ZedInstructions } from "./instructions/zed";
 export default function RemoteSetup() {
   return (
     <>
-      <Prose className="mb-6">
+      <Prose>
+        <h4 className="text-base font-semibold text-foreground">
+          Path constraints
+        </h4>
         <p>
-          <strong>Path Constraints:</strong> Restrict the session to a specific
-          organization or project by adding them to the URL path. This ensures
-          all skills operate within the specified scope.
+          Restrict the session to a specific organization or project by adding
+          them to the URL path. This ensures all skills operate within the
+          specified scope.
         </p>
         <ul>
           <li>
@@ -30,13 +33,10 @@ export default function RemoteSetup() {
             <code>/:organization/:project</code> — Limit to a specific project
           </li>
         </ul>
-        <p>
-          <small>
-            Note: When using path constraints, some tools are automatically
-            hidden: <code>find_organizations</code> is excluded with org
-            constraints, and <code>find_projects</code> is excluded with project
-            constraints.
-          </small>
+        <p className="text-sm text-muted-foreground">
+          When using path constraints, some tools are automatically hidden:{" "}
+          <code>find_organizations</code> is excluded with org constraints, and{" "}
+          <code>find_projects</code> is excluded with project constraints.
         </p>
       </Prose>
     </>

@@ -29,34 +29,34 @@ const TextPart = memo(function TextPart({
     return (
       <div className="flex justify-end">
         <div
-          className={`px-4 py-2 rounded max-w-3xl ${
+          className={`px-4 py-2 rounded-lg max-w-3xl ${
             isSlashCommand
-              ? "bg-blue-900/50 border border-blue-700/50"
+              ? "border bg-muted"
               : isPromptExecution
-                ? "bg-purple-900/50 border border-purple-700/50"
+                ? "border bg-muted"
                 : "bg-background"
           }`}
         >
           {isSlashCommand ? (
             <div className="flex items-center gap-2">
-              <Terminal className="h-4 w-4 text-blue-400" />
-              <span className="text-blue-300 font-mono text-sm">{text}</span>
+              <Terminal className="h-4 w-4 text-muted-foreground" />
+              <span className="font-mono text-sm">{text}</span>
             </div>
           ) : isPromptExecution ? (
             <div className="space-y-2">
               <div className="flex items-center gap-2">
-                <Terminal className="h-4 w-4 text-purple-400" />
-                <span className="text-purple-300 font-semibold text-sm">
+                <Terminal className="h-4 w-4 text-muted-foreground" />
+                <span className="font-semibold text-sm">
                   Prompt: {messageData.promptName}
                 </span>
               </div>
               {messageData.parameters &&
                 Object.keys(messageData.parameters).length > 0 && (
-                  <div className="text-xs text-purple-200/80 ml-6">
+                  <div className="text-xs text-muted-foreground ml-6">
                     {Object.entries(messageData.parameters).map(
                       ([key, value]) => (
                         <div key={key}>
-                          <span className="text-purple-300">{key}:</span>{" "}
+                          <span className="text-foreground">{key}:</span>{" "}
                           {String(value)}
                         </div>
                       ),
@@ -64,7 +64,7 @@ const TextPart = memo(function TextPart({
                   </div>
                 )}
               {messageData.wasExecuted && (
-                <div className="text-xs text-purple-200/60 ml-6 italic">
+                <div className="text-xs text-muted-foreground ml-6 italic">
                   ✓ Executed on server
                 </div>
               )}

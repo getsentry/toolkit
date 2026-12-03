@@ -3,7 +3,6 @@ import { Chat } from "./components/chat";
 import { useAuth } from "./contexts/auth-context";
 
 import { Header } from "./components/ui/header";
-import { HeaderDivider } from "./components/hero/header-divider";
 import { Sidebars } from "./components/home-layout/sidebars";
 
 import HeroBlock from "./components/hero/hero-block";
@@ -44,12 +43,11 @@ export default function App() {
       {/* //!NOTE: order matters for z- */}
       <Sidebars isChatOpen={isChatOpen} toggleChat={toggleChat} />
       <Header toggleChat={toggleChat} isChatOpen={isChatOpen} />
-      <HeaderDivider />
 
       <HeroBlock />
-      <div className="flex flex-col xl:flex-row container mx-auto border-t border-dashed border-white/10">
+      <div className="container mx-auto flex flex-col border-t xl:flex-row">
         <UseCases />
-        <div className="border-r border-dashed border-white/10" />
+        <div className="border-r" />
         <GettingStarted />
       </div>
 

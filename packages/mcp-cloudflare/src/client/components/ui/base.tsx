@@ -30,7 +30,10 @@ export function Link({
   return (
     <a
       href={href}
-      className={cn("text-violet-300 font-semibold underline", className)}
+      className={cn(
+        "font-medium text-foreground underline underline-offset-4",
+        className,
+      )}
       {...props}
     >
       {children}

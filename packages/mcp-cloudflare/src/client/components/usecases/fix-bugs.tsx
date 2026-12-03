@@ -2,7 +2,7 @@ import { BugOff } from "lucide-react";
 
 export default function FixBugs() {
   return (
-    <div className="p-4 sm:p-8 lg:max-xl:border-r border-b border-dashed border-white/10 overflow-hidden justify-end flex flex-col group relative">
+    <div className="p-4 sm:p-8 lg:max-xl:border-r border-b overflow-hidden justify-end flex flex-col group relative">
       <div className="absolute inset-0 pointer-events-none bg-grid [--size:1rem] [mask-image:linear-gradient(to_bottom,red,transparent,red)] group-hover:opacity-50 opacity-30 duration-300 -z-20" />
       <div className="relative min-h-64 [mask-image:linear-gradient(to_bottom,rgba(0,0,0,1)_60%,rgba(0,0,0,0)_100%)] mb-auto">
         {/* window 1 (browser) */}
@@ -47,14 +47,14 @@ export default function FixBugs() {
       </div>
       <div className="flex">
         <div className="flex flex-col">
-          <h3 className="md:text-xl font-bold">Fix Bugs</h3>
-          <p className="text-balance text-white/70">
+          <h3 className="text-lg font-semibold tracking-tight">Fix Bugs</h3>
+          <p className="text-balance text-muted-foreground">
             Ship fast, break things—then unbreak them. Sentry MCP makes
             debugging less <span className="text-[#fd918f]">“wtf”</span> and
             more <span className="text-lime-300">“ah, got it.”</span>
           </p>
         </div>
-        <BugOff className="size-16 ml-auto text-white/20 group-hover:text-white/40 stroke-[0.5px] duration-300 mt-auto" />
+        <BugOff className="size-16 ml-auto text-muted-foreground/40 group-hover:text-muted-foreground stroke-[0.5px] duration-300 mt-auto" />
       </div>
     </div>
   );

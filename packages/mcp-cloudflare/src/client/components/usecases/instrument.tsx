@@ -5,7 +5,7 @@ export default function Instrument() {
   return (
     <div
       id="connector"
-      className="group relative p-4 sm:p-8 lg:max-xl:border-r border-b border-dashed border-white/10 overflow-hidden justify-end flex flex-col"
+      className="group relative p-4 sm:p-8 lg:max-xl:border-r border-b overflow-hidden justify-end flex flex-col"
     >
       <div className="absolute inset-0 pointer-events-none bg-dots [--size:1rem] group-hover:opacity-50 opacity-30 duration-300 -z-20" />
       <div className="px-12 xl:pr-0 2xl:pr-12 p-6 mb-auto">
@@ -97,13 +97,15 @@ export default function Instrument() {
 
       <div className="flex">
         <div className="flex flex-col">
-          <h3 className="md:text-xl font-bold">Instrument Your App</h3>
-          <p className="text-balance text-white/70">
+          <h3 className="text-lg font-semibold tracking-tight">
+            Instrument Your App
+          </h3>
+          <p className="text-balance text-muted-foreground">
             Teach your app to overshare. Traces, metrics, errors—finally all
             gossiping in one place.
           </p>
         </div>
-        <Hammer className="size-16 ml-auto text-white/20 group-hover:text-white/40 stroke-[0.5px] duration-300 mt-auto" />
+        <Hammer className="size-16 ml-auto text-muted-foreground/40 group-hover:text-muted-foreground stroke-[0.5px] duration-300 mt-auto" />
       </div>
     </div>
   );

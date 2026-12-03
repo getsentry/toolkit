@@ -18,7 +18,7 @@ import { ZedInstructions } from "./instructions/zed";
 /** Install and log in to the Sentry CLI, before any client-specific step. */
 export function CliInstallSteps() {
   return (
-    <Prose className="mb-6">
+    <Prose>
       <ol>
         <li>
           Install the Sentry CLI:
@@ -49,7 +49,7 @@ export function CliInstallSteps() {
 
 export default function CliSetup() {
   return (
-    <Prose className="mb-6">
+    <Prose>
       <p>
         <code>{CLI_MCP_SNIPPET}</code> runs the same local MCP server as{" "}
         <code>@sentry/mcp-server</code>, using your Sentry CLI login. There is

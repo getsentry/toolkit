@@ -59,6 +59,7 @@
     "@modelcontextprotocol/server": "catalog:",
     "@radix-ui/react-accordion": "catalog:",
     "@radix-ui/react-slot": "catalog:",
+    "@radix-ui/react-tabs": "catalog:",
     "@sentry/cloudflare": "catalog:",
     "@sentry/react": "catalog:",
     "@sentry/scraps": "catalog:",

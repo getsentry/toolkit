@@ -1,3 +1,4 @@
+import { Badge } from "./badge";
 interface TemplateVarsProps {
   variables?: readonly string[] | null;
   title?: string;
@@ -20,12 +21,9 @@ export default function TemplateVars({
       </div>
       <div className="flex flex-wrap gap-2">
         {vars.map((v) => (
-          <span
-            key={v}
-            className="inline-flex items-center rounded-full border border-violet-500/40 bg-violet-500/10 px-2 py-0.5 text-xs font-mono text-violet-200"
-          >
+          <Badge key={v} variant="outline" className="font-mono">
             {v}
-          </span>
+          </Badge>
         ))}
       </div>
     </section>

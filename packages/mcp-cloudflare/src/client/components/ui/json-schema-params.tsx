@@ -43,7 +43,9 @@ export default function JsonSchemaParams({
       <dl className="space-y-0">
         {entries.map(([key, property]) => (
           <div key={key} className="p-2 bg-muted">
-            <dt className="text-sm font-medium text-violet-300">{key}</dt>
+            <dt className="font-mono text-sm font-medium text-foreground">
+              {key}
+            </dt>
             <dd className="text-sm text-muted-foreground mt-0.5">
               {readDescription(property)}
             </dd>

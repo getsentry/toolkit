@@ -193,13 +193,6 @@
   color: var(--promotion-foreground);
 }
 
-.hide-scrollbar {
-  scrollbar-width: none; /* Firefox */
-}
-.hide-scrollbar::-webkit-scrollbar {
-  display: none; /* Safari and Chrome */
-}
-
 /* hide asciinema-player's built-in play button on mount */
 .ap-wrapper .ap-player .ap-overlay-start {
   opacity: 0 !important;

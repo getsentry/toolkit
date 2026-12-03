@@ -18,7 +18,7 @@ export function Markdown({ children, className }: MarkdownProps) {
         "prose-code:before:content-none prose-code:after:content-none",
         "prose-strong:text-foreground",
         "prose-em:text-foreground",
-        "prose-a:text-violet-300",
+        "prose-a:font-medium prose-a:text-foreground prose-a:underline-offset-4",
         "prose-blockquote:border-l-primary prose-blockquote:bg-muted/50 prose-blockquote:py-2 prose-blockquote:px-4",
         "prose-h1:text-foreground prose-h2:text-foreground prose-h3:text-foreground",
         "prose-h4:text-foreground prose-h5:text-foreground prose-h6:text-foreground",

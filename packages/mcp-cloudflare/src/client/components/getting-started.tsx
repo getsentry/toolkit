@@ -1,5 +1,13 @@
 import { useSearchParams } from "react-router-dom";
-import { Button } from "./ui/button";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "./ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./ui/tabs";
 import CliSetup, { CliInstallSteps, CliSetupTabs } from "./fragments/cli-setup";
 import RemoteSetup, { RemoteSetupTabs } from "./fragments/remote-setup";
 import { Cloud, Terminal } from "lucide-react";
@@ -14,9 +22,9 @@ const TRANSPORTS: ReadonlyArray<{
   {
     id: "cloud",
     label: "Cloud",
-    icon: <Cloud className="size-4 fill-current" />,
+    icon: <Cloud />,
   },
-  { id: "cli", label: "CLI", icon: <Terminal className="size-4" /> },
+  { id: "cli", label: "CLI", icon: <Terminal /> },
 ];
 
 function parseTransport(value: string | null): Transport {
@@ -57,73 +65,62 @@ export default function Integration() {
   return (
     <section
       id="getting-started"
-      className="flex flex-col md:max-w-3xl mx-auto relative mb-12 -scroll-mt-8 max-w-full"
+      className="mx-auto w-full max-w-3xl scroll-mt-20 p-4 sm:p-8"
     >
-      <div className="flex flex-wrap justify-between items-center gap-3 px-4 sm:px-8 pt-4 sm:pt-8 pb-4">
-        <h1 className="text-2xl md:text-2xl font-semibold">Installation</h1>
-        <div className="flex items-center text-xs bg-secondary rounded-xl p-1 size-fit -translate-x-[1.5px] z-20 border-[0.5px] border-primary/50 gap-0.5">
-          {TRANSPORTS.map(({ id, label, icon }) => (
-            <Button
-              key={id}
-              variant={transport === id ? "default" : "secondary"}
-              size="sm"
-              onClick={() => {
-                updateParams({ transport: id });
-                document
-                  .getElementById("getting-started")
-                  ?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-              className={`${
-                transport === id && "shadow-sm"
-              } h-7 rounded-lg !pr-3 !pl-2 focus-visible:z-30`}
-            >
-              {icon}
-              {label}
-            </Button>
-          ))}
-        </div>
-      </div>
-
-      {/* Client installation tabs first */}
-      <div className="p-4 sm:p-8 pt-0 sm:pt-0 border-b border-dashed border-white/10">
-        {transport === "cloud" && (
-          <RemoteSetupTabs
-            selectedIde={selectedIde}
-            onIdeChange={setSelectedIde}
-          />
-        )}
-        {transport === "cli" && (
-          <>
-            <CliInstallSteps />
-            <CliSetupTabs
-              selectedIde={selectedIde}
-              onIdeChange={setSelectedIde}
-            />
-          </>
-        )}
-      </div>
-
-      <div className="px-4 sm:px-8 pt-4 sm:pt-8 pb-4">
-        {/* Advanced options after */}
-        <div className="relative min-h-0">
-          {transport === "cloud" && (
-            <div
-              key="cloud"
-              className="animate-in fade-in motion-safe:slide-in-from-left-4 duration-300"
-            >
-              <RemoteSetup />
-            </div>
-          )}
-          {transport === "cli" && (
-            <div
-              key="cli"
-              className="animate-in fade-in motion-safe:slide-in-from-right-4 duration-300"
-            >
-              <CliSetup />
-            </div>
-          )}
-        </div>
-      </div>
+      <Card>
+        <Tabs
+          value={transport}
+          onValueChange={(value) => {
+            updateParams({ transport: parseTransport(value) });
+            document
+              .getElementById("getting-started")
+              ?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+          className="gap-6"
+        >
+          <CardHeader>
+            <CardTitle>
+              <h2 className="text-xl tracking-tight">Installation</h2>
+            </CardTitle>
+            <CardDescription>
+              Connect your MCP client to Sentry.
+            </CardDescription>
+            <CardAction>
+              <TabsList>
+                {TRANSPORTS.map(({ id, label, icon }) => (
+                  <TabsTrigger key={id} value={id}>
+                    {icon}
+                    {label}
+                  </TabsTrigger>
+                ))}
+              </TabsList>
+            </CardAction>
+          </CardHeader>
+          <TabsContent value="cloud">
+            <CardContent className="flex flex-col gap-6">
+              <RemoteSetupTabs
+                selectedIde={selectedIde}
+                onIdeChange={setSelectedIde}
+              />
+              <div className="border-t pt-6">
+                <RemoteSetup />
+              </div>
+            </CardContent>
+          </TabsContent>
+          <TabsContent value="cli">
+            <CardContent className="flex flex-col gap-6">
+              <CliInstallSteps />
+              <CliSetupTabs
+                selectedIde={selectedIde}
+                onIdeChange={setSelectedIde}
+              />
+              <div className="border-t pt-6">
+                <CliSetup />
+              </div>
+            </CardContent>
+          </TabsContent>
+        </Tabs>
+      </Card>
     </section>
   );
 }
