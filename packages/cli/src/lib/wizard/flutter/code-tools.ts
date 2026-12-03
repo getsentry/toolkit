@@ -8,6 +8,7 @@ import {
   appendFileSync,
   existsSync,
   readFileSync,
+  statSync,
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
@@ -17,6 +18,7 @@ import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
 import {
   sentryImport,
+  foundationImport,
   pubspecOptions,
   sentryProperties,
   initSnippet,
@@ -85,7 +87,9 @@ export function patchPubspec(
 
     if (!/^sentry:/m.test(pubspecContent)) {
       pubspecContent += "\n";
-      pubspecContent += pubspecOptions(project, org);
+      pubspecContent += pubspecOptions(project, org, {
+        uploadSourceMaps: hasWebPlatform(path.dirname(pubspecFile)),
+      });
 
       clack.log.success(
         chalk.greenBright(
@@ -110,6 +114,15 @@ export function patchPubspec(
     reportCliError(error);
     return false;
   }
+}
+
+/** Whether the Flutter project in `projectDir` builds for web: it has a `web/` folder. */
+export function hasWebPlatform(projectDir: string): boolean {
+  return (
+    statSync(path.join(projectDir, "web"), {
+      throwIfNoEntry: false,
+    })?.isDirectory() ?? false
+  );
 }
 
 export function addProperties(pubspecFile: string | null, authToken: string) {
@@ -219,11 +232,14 @@ export function patchMainContent(
     replay: boolean;
   },
 ): string {
-  if (!matchesCode(mainContent, SENTRY_IMPORT)) {
+  const missingImports =
+    (matchesCode(mainContent, FOUNDATION_IMPORT) ? "" : foundationImport) +
+    (matchesCode(mainContent, SENTRY_IMPORT) ? "" : sentryImport);
+  if (missingImports) {
     const importIndex = getLastImportLineLocation(mainContent);
     mainContent =
       mainContent.slice(0, importIndex) +
-      sentryImport +
+      missingImports +
       mainContent.slice(importIndex);
   }
 
@@ -315,6 +331,13 @@ function replaceRunAppCalls(
 
 const SENTRY_IMPORT =
   /import\s+['"]package:sentry_flutter\/sentry_flutter\.dart['"]/g;
+
+/**
+ * An import of `foundation.dart` that makes `kDebugMode` visible: without a
+ * prefix, and without a `show` list that leaves it out.
+ */
+const FOUNDATION_IMPORT =
+  /import\s+['"]package:flutter\/foundation\.dart['"]\s*(?:show\s[^;]*\bkDebugMode\b[^;]*)?;/g;
 
 /** Whether the global `pattern` matches outside every comment and string. */
 function matchesCode(source: string, pattern: RegExp): boolean {
