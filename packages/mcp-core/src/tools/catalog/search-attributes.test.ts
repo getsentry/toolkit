@@ -442,6 +442,43 @@ describe("search_attributes", () => {
       expect(logIssue).not.toHaveBeenCalled();
     });
 
+    it("searches every project and skips the details without a project", async () => {
+      const organizationRequests = serveOrganizationFeatures([
+        "attribute-management",
+      ]);
+      let attributesParams: Record<string, string> | undefined;
+      mswServer.use(
+        http.get(ATTRIBUTES_URL, ({ request }) => {
+          attributesParams = Object.fromEntries(
+            new URL(request.url).searchParams,
+          );
+          return HttpResponse.json(HTTP_ATTRIBUTES);
+        }),
+      );
+      const detailsRequests = serveAttributeDetails(bareDetails);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ best: "http.request.method", candidates: [] }),
+      );
+
+      const output = await search({
+        projectSlug: null,
+        query: "HTTP method",
+        dataset: "spans",
+      });
+
+      expect(attributesParams).not.toHaveProperty("project");
+      expect(organizationRequests).toEqual([]);
+      expect(detailsRequests).toEqual([]);
+      expect(output.best).toMatchObject({
+        key: "http.request.method",
+        lastSeen: null,
+      });
+      expect(output.notes).toEqual([
+        "Use a key with `search_traces` to query its values.",
+        "Pass `projectSlug` to also look up each match's last seen time and changelog.",
+      ]);
+    });
+
     it("surfaces a 404 from the attributes API", async () => {
       mswServer.use(
         http.get(ATTRIBUTES_URL, () =>

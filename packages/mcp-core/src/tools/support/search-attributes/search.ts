@@ -221,8 +221,8 @@ export async function runSearchAttributes(
   const matchedAttributes = matches.best
     ? [matches.best, ...matches.candidates]
     : matches.candidates;
-  // The details endpoint 404s without the feature, so skip the requests.
   const attributeDetailsEnabled =
+    projectId !== undefined &&
     matchedAttributes.length > 0 &&
     (await hasAttributeDetailsFeature(apiService, organizationSlug));
   const attributesToGetDetailsFor = attributeDetailsEnabled
@@ -265,6 +265,12 @@ export async function runSearchAttributes(
   const apiNotes = attributeDetailsNotFound.some(Boolean)
     ? ["Some additional attribute details are unavailable."]
     : [];
+  // The details need a project, so say how to get them.
+  if (!projectId && matchedAttributes.length > 0) {
+    apiNotes.push(
+      "Pass `projectSlug` to also look up additional details for each match.",
+    );
+  }
 
   return recordResult(
     buildFindResult({

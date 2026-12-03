@@ -13492,8 +13492,17 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "projectSlug": {
-          "type": "string",
-          "description": "The project slug. In `org/project` notation, the part after the slash."
+          "default": null,
+          "description": "The project slug. Omit to search all accessible projects. Set it to also look up additional details for each match.",
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The project slug. In `org/project` notation, the part after the slash."
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "query": {
           "description": "What attribute to find, in plain English or as part of a key. Omit to list the dataset's attributes.",
@@ -13532,7 +13541,7 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "projectSlug", "dataset"]
+      "required": ["organizationSlug", "dataset"]
     },
     "outputSchema": {
       "type": "object",
