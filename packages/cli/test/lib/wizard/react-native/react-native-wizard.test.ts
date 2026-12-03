@@ -9,7 +9,12 @@ import {
   findXcodeProject,
 } from "../../../../src/lib/wizard/react-native/react-native-wizard.js";
 
-const mocks = vi.hoisted(() => ({ confirm: vi.fn() }));
+const mocks = vi.hoisted(() => ({ confirm: vi.fn(), isatty: vi.fn() }));
+
+vi.mock("node:tty", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("node:tty")>()),
+  isatty: mocks.isatty,
+}));
 
 vi.mock("@clack/prompts", () => ({
   confirm: mocks.confirm,
@@ -21,6 +26,7 @@ vi.mock("@clack/prompts", () => ({
 describe("confirmFirstSentryException", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.isatty.mockReturnValue(true);
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
   });
 
@@ -38,6 +44,16 @@ describe("confirmFirstSentryException", () => {
     await expect(confirmFirstSentryException("org-slug", "123")).resolves.toBe(
       false,
     );
+    expect(mocks.isatty).toHaveBeenCalledWith(0);
+  });
+
+  it("skips the question when stdin is not a terminal", async () => {
+    mocks.isatty.mockReturnValue(false);
+
+    await expect(confirmFirstSentryException("org-slug", "123")).resolves.toBe(
+      "skipped",
+    );
+    expect(mocks.confirm).not.toHaveBeenCalled();
   });
 });
 

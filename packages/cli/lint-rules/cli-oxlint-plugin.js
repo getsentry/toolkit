@@ -540,6 +540,38 @@ const LOCALE_DATE_METHODS = [
   "toLocaleTimeString",
 ];
 
+/**
+ * Upload flags that every command defines from one shared constant in
+ * `src/lib/upload-flags.ts`, keyed by flag name.
+ */
+const SHARED_UPLOAD_FLAGS = new Map([
+  ["wait", "WAIT_FLAG"],
+  ["no-wait", "NO_WAIT_FLAG"],
+  ["ignore-file", "IGNORE_FILE_FLAG"],
+  ["ext", "EXT_FLAG"],
+  ["ignore", "IGNORE_FLAG"],
+]);
+
+/**
+ * True unless `value` is an inline flag object. An inline object passes only
+ * when it spreads the shared constant first and then overrides just `brief`.
+ */
+function usesSharedFlag(value, shared) {
+  if (value.type !== "ObjectExpression") return true;
+  const [first, ...rest] = value.properties;
+  return (
+    first?.type === "SpreadElement" &&
+    first.argument.type === "Identifier" &&
+    first.argument.name === shared &&
+    rest.every(
+      (p) =>
+        p.type === "Property" &&
+        !p.computed &&
+        (p.key.name ?? p.key.value) === "brief",
+    )
+  );
+}
+
 const rules = {
   "no-silent-catch": rule(
     "Handle or report caught errors instead of discarding them.",
@@ -1101,6 +1133,25 @@ const rules = {
                 node.callee.object.callee.name === "Date"
               )
                 report(node);
+            },
+          }
+        : {},
+  ),
+  "use-shared-upload-flags": rule(
+    "Define --wait, --no-wait, --ignore-file, --ext and --ignore with " +
+      "WAIT_FLAG, NO_WAIT_FLAG, IGNORE_FILE_FLAG, EXT_FLAG and IGNORE_FLAG " +
+      "from src/lib/upload-flags.ts so the upload commands cannot diverge. " +
+      "Spread the constant and override only `brief` when a command needs " +
+      "its own help text.",
+    (_context, file, report) =>
+      file.includes("/src/commands/")
+        ? {
+            Property(node) {
+              if (node.computed) return;
+              const shared = SHARED_UPLOAD_FLAGS.get(
+                node.key.name ?? node.key.value,
+              );
+              if (shared && !usesSharedFlag(node.value, shared)) report(node);
             },
           }
         : {},

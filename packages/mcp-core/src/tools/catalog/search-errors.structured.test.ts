@@ -466,13 +466,13 @@ describe("search_errors structured output", () => {
     `);
   });
 
-  it("notes when a long time series is cut to the most recent buckets", async () => {
+  function mockDailySeries(length: number) {
     vi.mocked(translateWithSeer).mockResolvedValue({
       query: "level:error",
       fields: [],
       sort: "-count()",
-      timeParams: { statsPeriod: "9d" },
-      timeSeries: { yAxis: "count()", interval: "5m" },
+      timeParams: { statsPeriod: `${length - 1}d` },
+      timeSeries: { yAxis: "count()", interval: "1d" },
       crossEventQueries: undefined,
       suggestedProjectIds: [],
       explanation: "",
@@ -481,7 +481,7 @@ describe("search_errors structured output", () => {
       organizationFeatures: [],
     } as unknown as Awaited<ReturnType<typeof translateWithSeer>>);
     const start = 1757545200000;
-    const fiveMinutes = 300_000;
+    const day = 86_400_000;
     mswServer.use(
       http.get(
         "https://sentry.io/api/0/organizations/test-org/events-timeseries/",
@@ -490,32 +490,45 @@ describe("search_errors structured output", () => {
             timeSeries: [
               {
                 yAxis: "count()",
-                values: Array.from({ length: 60 }, (_, i) => ({
-                  timestamp: start + i * fiveMinutes,
+                values: Array.from({ length }, (_, i) => ({
+                  timestamp: start + i * day,
                   value: i,
                   incomplete: false,
                 })),
-                meta: {
-                  interval: fiveMinutes,
-                  valueType: "integer",
-                  valueUnit: null,
-                },
+                meta: { interval: day, valueType: "integer", valueUnit: null },
               },
             ],
           }),
       ),
     );
+  }
+
+  it("returns every daily bucket of a 90-day series", async () => {
+    mockDailySeries(91);
 
     const structuredContent = await runSearch({
-      query: "errors per 5 minutes",
-      period: "9d",
+      query: "errors per day",
+      period: "90d",
     });
 
-    expect(structuredContent.timeSeries?.bucketCount).toBe(60);
-    expect(structuredContent.timeSeries?.buckets).toHaveLength(48);
-    expect(structuredContent.timeSeries?.buckets[0]?.value).toBe(12);
+    expect(structuredContent.timeSeries?.bucketCount).toBe(91);
+    expect(structuredContent.timeSeries?.buckets).toHaveLength(91);
+    expect(structuredContent.notes).toEqual([]);
+  });
+
+  it("notes when a long time series is cut to the most recent buckets", async () => {
+    mockDailySeries(370);
+
+    const structuredContent = await runSearch({
+      query: "errors per day",
+      period: "369d",
+    });
+
+    expect(structuredContent.timeSeries?.bucketCount).toBe(370);
+    expect(structuredContent.timeSeries?.buckets).toHaveLength(360);
+    expect(structuredContent.timeSeries?.buckets[0]?.value).toBe(10);
     expect(structuredContent.notes).toEqual([
-      "**Note:** Only the most recent 48 of 60 buckets are returned; older buckets in the time range are left out. Use a coarser interval to cover more of the range.",
+      '**Note:** Only the most recent 360 of 370 buckets are returned; the total and peak cover the whole range. To get the older buckets, call `render_sentry_chart`, which returns every bucket, or ask for a coarser interval in the query, such as "per day".',
     ]);
   });
 });

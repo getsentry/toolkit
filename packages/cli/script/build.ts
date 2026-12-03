@@ -25,6 +25,7 @@
  *     sentry-linux-arm64
  *     sentry-linux-x64
  *     sentry-linux-x64-musl
+ *     sentry-linux-arm64-musl
  *     sentry-windows-arm64.exe
  *     sentry-windows-x64.exe
  *   dist-build/           (chunks and sourcemaps, embedded and uploaded)
@@ -62,9 +63,12 @@ const gzipAsync = promisify(gzip);
 const pkg = JSON.parse(await readFile("package.json", "utf-8"));
 const VERSION: string = pkg.version;
 
-/** Pin to Node 22 LTS for SEA binaries */
 /** Node version for SEA binaries. "lts" resolves to the latest LTS via fossilize. */
 const NODE_VERSION = "lts";
+
+/** Releases of the Node.js unofficial builds, with the platforms each has. */
+const UNOFFICIAL_NODE_INDEX_URL =
+  "https://unofficial-builds.nodejs.org/download/release/index.json";
 
 /**
  * Optional OAuth client ID override baked into the binary. When unset, the
@@ -80,12 +84,17 @@ type BuildTarget = {
   os: "darwin" | "linux" | "win32";
   arch: "arm64" | "x64";
   libc?: "musl";
+  /**
+   * nodejs.org has no build for this target, so fossilize downloads it from
+   * the Node.js unofficial builds. See getNodeVersion().
+   */
+  unofficialNode?: true;
 };
 
 /**
- * Each target needs an official Node.js build at NODE_VERSION. There is none
- * for musl on arm64, 32-bit x86, or armv7, so those platforms use the npm
- * package instead.
+ * Each target needs a Node.js build: an official one, or one from the
+ * unofficial builds for `unofficialNode` targets. Platforms with no target,
+ * such as 32-bit x86 or armv7, use the npm package instead.
  */
 const ALL_TARGETS: BuildTarget[] = [
   { os: "darwin", arch: "arm64" },
@@ -93,6 +102,7 @@ const ALL_TARGETS: BuildTarget[] = [
   { os: "linux", arch: "arm64" },
   { os: "linux", arch: "x64" },
   { os: "linux", arch: "x64", libc: "musl" },
+  { os: "linux", arch: "arm64", libc: "musl", unofficialNode: true },
   { os: "win32", arch: "arm64" },
   { os: "win32", arch: "x64" },
 ];
@@ -118,6 +128,44 @@ function getFossilizePlatform(target: BuildTarget): string {
   const os = target.os === "win32" ? "win" : target.os;
   const libcSuffix = target.libc ? `-${target.libc}` : "";
   return `${os}-${target.arch}${libcSuffix}`;
+}
+
+/**
+ * The Node.js version fossilize embeds. The unofficial builds publish a
+ * release days after nodejs.org and skip some releases on some platforms, so
+ * a build with an `unofficialNode` target embeds the newest LTS release they
+ * have for it. CI builds each target on its own, so only those binaries get
+ * the older release.
+ */
+async function getNodeVersion(targets: BuildTarget[]): Promise<string> {
+  const unofficialPlatforms = targets
+    .filter((target) => target.unofficialNode)
+    .map(getFossilizePlatform);
+  if (unofficialPlatforms.length === 0) {
+    return NODE_VERSION;
+  }
+  const response = await fetch(UNOFFICIAL_NODE_INDEX_URL);
+  if (!response.ok) {
+    throw new Error(
+      `Failed to fetch ${UNOFFICIAL_NODE_INDEX_URL}: ${response.status} ${response.statusText}`,
+    );
+  }
+  const releases = (await response.json()) as {
+    version: string;
+    lts: string | false;
+    files: string[];
+  }[];
+  const release = releases.find(
+    (r) =>
+      r.lts &&
+      unofficialPlatforms.every((platform) => r.files.includes(platform)),
+  );
+  if (!release) {
+    throw new Error(
+      `No LTS release in ${UNOFFICIAL_NODE_INDEX_URL} has ${unofficialPlatforms.join(", ")}`,
+    );
+  }
+  return release.version.slice(1);
 }
 
 /**
@@ -325,6 +373,7 @@ async function compileAllTargets(
   bundle: Bundle,
 ): Promise<{ successes: number; failures: number }> {
   const platforms = targets.map((t) => getFossilizePlatform(t));
+  const nodeVersion = await getNodeVersion(targets);
 
   // The SEA main script (SEA_MAIN_JS) reads the chunks back with
   // node:sea.getAsset() under the same keys.
@@ -390,7 +439,7 @@ async function compileAllTargets(
   try {
     await fossilize(
       {
-        nodeVersion: NODE_VERSION,
+        nodeVersion,
         platforms,
         assets,
         outDir: "dist-bin",
@@ -422,6 +471,7 @@ async function compileAllTargets(
   let failures = 0;
   for (const target of targets) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- each target compresses a full binary; one at a time keeps memory bounded
       await postProcessTarget(target);
       successes += 1;
     } catch (error) {

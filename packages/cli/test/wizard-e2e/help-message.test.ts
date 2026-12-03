@@ -35,9 +35,12 @@ describe("sentry wizard --help", () => {
            [--replay/--no-replay]                            Answer yes to "Do you want to enable Session Replay to get a video-like reproduction of errors during a user session?" instead of asking; --no-replay answers no
            [--logs/--no-logs]                                Answer yes to "Do you want to enable Logs to send your application logs to Sentry?" instead of asking; --no-logs answers no
            [--profiling/--no-profiling]                      Answer yes to "Do you want to enable Profiling to track application performance in detail?" instead of asking; --no-profiling answers no
+           [--feedback/--no-feedback]                        Answer yes to "Do you want to enable the User Feedback Widget to collect feedback from your users?" instead of asking; --no-feedback answers no (reactNative only)
            [--instrumentation-api/--no-instrumentation-api]  Answer yes to "Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?" instead of asking; --no-instrumentation-api answers no (reactRouter only)
            [--example-page/--no-example-page]                Answer yes to "Do you want to create an example page to test your Sentry setup?" instead of asking; --no-example-page answers no
            [--example-component/--no-example-component]      Answer yes to "Do you want to create an example component to test your Sentry setup?" instead of asking; --no-example-component answers no (angular, nuxt only)
+           [--pod-install/--no-pod-install]                  Answer yes to "Do you want to run pod install now?" instead of asking; --no-pod-install answers no (reactNative only)
+           [--mcp/--no-mcp]                                  Answer yes to "Do you want to add a project-scoped MCP server configuration for the Sentry MCP?" instead of asking; --no-mcp answers no
         -h  --help                                           Print help information and exit
             --                                               All subsequent inputs should be interpreted as arguments
 

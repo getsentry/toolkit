@@ -17,6 +17,7 @@ import {
   ContextError,
   ValidationError,
 } from "../../src/lib/errors.js";
+import { withEnv } from "../../src/lib/env.js";
 import { extractInputUrl } from "../../src/lib/fetch-input.js";
 import {
   abortPendingVersionCheck,
@@ -205,6 +206,20 @@ describe("getUpdateNotification", () => {
     expect(notification).toContain("Update available:");
     expect(notification).toContain("99.0.0");
     expect(notification).toContain("sentry cli upgrade");
+  });
+
+  test.each([
+    ["1", false],
+    ["true", false],
+    ["0", true],
+  ])("v3's SENTRY_DISABLE_UPDATE_CHECK=%s, notified: %s", (value, notified) => {
+    setVersionCheckInfo("99.0.0");
+    const notification = withEnv(
+      { ...process.env, SENTRY_DISABLE_UPDATE_CHECK: value },
+      () => getUpdateNotification(),
+    );
+
+    expect(notification !== null).toBe(notified);
   });
 
   test("uses 'New nightly available:' label when on nightly channel", () => {
@@ -550,6 +565,7 @@ describe("maybeCheckForUpdateInBackground", () => {
       const start = now;
       const end = now + 7 * INTERVAL_MS;
       for (; now < end; now += step) {
+        // oxlint-disable-next-line no-await-in-loop -- each run advances the shared clock
         await runCommand();
       }
 

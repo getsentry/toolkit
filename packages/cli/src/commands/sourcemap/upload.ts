@@ -15,27 +15,24 @@ import {
 import type { SentryContext } from "../../context.js";
 import {
   type ArtifactFile,
-  DEFAULT_UPLOAD_MAX_WAIT_MS,
   uploadSourcemaps,
 } from "../../lib/api/sourcemaps.js";
-import { isCi } from "../../lib/ci.js";
 import { buildCommand } from "../../lib/command.js";
 import {
-  choiceListParser,
   parseDirectoryPath,
-  parseFilePath,
   parseRelease,
   parseText,
 } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
+import { ContextError } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
   buildIgnoreMatcher,
-  DEFAULT_EXTENSIONS,
   diagnoseEmptyDiscovery,
   discoverFilePairs,
   injectDirectory,
@@ -47,6 +44,15 @@ import {
   type SourcesStrip,
   stripSourcemapSources,
 } from "../../lib/sourcemap/strip-sources.js";
+import {
+  EXT_FLAG,
+  IGNORE_FILE_FLAG,
+  IGNORE_FLAG,
+  NO_WAIT_FLAG,
+  resolveUploadWait,
+  WAIT_FLAG,
+  splitListFlag,
+} from "../../lib/upload-flags.js";
 import { sentry } from "../../lib/app-identity.js";
 
 /** Result type for the upload command. */
@@ -93,25 +99,6 @@ async function isMissingPath(path: string): Promise<boolean> {
   } catch (err) {
     return (err as NodeJS.ErrnoException).code === "ENOENT";
   }
-}
-
-/**
- * Parse `--wait[=seconds]` into a wait limit in seconds.
- *
- * Bare `--wait` parses `""` and keeps the default limit. `0` means no limit.
- */
-export function parseWaitSeconds(input: string): number {
-  if (input === "") {
-    return DEFAULT_UPLOAD_MAX_WAIT_MS / 1000;
-  }
-  const seconds = Number(input);
-  if (!Number.isInteger(seconds) || seconds < 0) {
-    throw new ValidationError(
-      `--wait takes a whole number of seconds (got "${input}"). Use --wait=0 to wait with no limit.`,
-      "wait",
-    );
-  }
-  return seconds;
 }
 
 /**
@@ -264,18 +251,19 @@ async function stripUploadedSources(
   files: ArtifactFile[],
   strip: SourcesStrip,
 ): Promise<void> {
-  for (const file of files) {
-    if (file.type !== "source_map") {
-      continue;
-    }
-    const json = file.content
-      ? file.content.toString("utf-8")
-      : await readFile(file.path, "utf-8");
-    const stripped = stripSourcemapSources(json, strip);
-    if (stripped !== undefined) {
-      file.content = Buffer.from(stripped);
-    }
-  }
+  await mapBounded(
+    files.filter((file) => file.type === "source_map"),
+    async (file) => {
+      const json = file.content
+        ? file.content.toString("utf-8")
+        : await readFile(file.path, "utf-8");
+      const stripped = stripSourcemapSources(json, strip);
+      if (stripped !== undefined) {
+        file.content = Buffer.from(stripped);
+      }
+    },
+    CONCURRENCY_LIMIT,
+  );
 }
 
 export const uploadCommand = buildCommand({
@@ -373,25 +361,9 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: "~/",
       },
-      ext: {
-        kind: "parsed",
-        parse: choiceListParser([...DEFAULT_EXTENSIONS]),
-        brief:
-          "Comma-separated file extensions to process (default: .js,.cjs,.mjs)",
-        optional: true,
-      },
-      ignore: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Comma-separated glob patterns to exclude (gitignore-style)",
-        optional: true,
-      },
-      "ignore-file": {
-        kind: "parsed",
-        parse: parseFilePath,
-        brief: "Path to a file with gitignore-style patterns to exclude",
-        optional: true,
-      },
+      ext: EXT_FLAG,
+      ignore: IGNORE_FLAG,
+      "ignore-file": IGNORE_FILE_FLAG,
       "strip-prefix": {
         kind: "parsed",
         parse: parseText,
@@ -424,22 +396,8 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: false,
       },
-      wait: {
-        kind: "parsed",
-        parse: parseWaitSeconds,
-        brief:
-          "Wait for the server to fully process the uploaded files, up to " +
-          "the given seconds (default: 300, 0 = no limit; on in CI)",
-        placeholder: "seconds",
-        optional: true,
-        inlineOnly: true,
-      },
-      "no-wait": {
-        kind: "boolean",
-        brief: "Exit once Sentry accepts the upload, even in CI",
-        optional: true,
-        default: false,
-      },
+      wait: WAIT_FLAG,
+      "no-wait": NO_WAIT_FLAG,
     },
   },
   async *func(
@@ -448,9 +406,9 @@ export const uploadCommand = buildCommand({
       release?: string;
       dist?: string;
       "url-prefix"?: string;
-      ext?: string;
-      ignore?: string;
-      "ignore-file"?: string;
+      ext?: readonly string[];
+      ignore?: readonly string[];
+      "ignore-file"?: string[];
       "strip-prefix"?: string[];
       "strip-common-prefix"?: boolean;
       "no-rewrite"?: boolean;
@@ -460,26 +418,7 @@ export const uploadCommand = buildCommand({
     },
     dir: string,
   ) {
-    if (flags.wait !== undefined && flags["no-wait"]) {
-      throw new ValidationError(
-        "--wait and --no-wait cannot be used together.",
-        "wait",
-      );
-    }
-    // CI must fail when Sentry rejects the bundle, so wait there by default.
-    const wait = flags["no-wait"]
-      ? false
-      : flags.wait !== undefined || isCi(this.env);
-    // SDK callers may supply the public string form without Stricli parsing.
-    const waitSeconds =
-      typeof flags.wait === "string"
-        ? parseWaitSeconds(flags.wait)
-        : flags.wait;
-    let maxWaitMs = DEFAULT_UPLOAD_MAX_WAIT_MS;
-    if (waitSeconds !== undefined) {
-      maxWaitMs =
-        waitSeconds === 0 ? Number.POSITIVE_INFINITY : waitSeconds * 1000;
-    }
+    const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
 
     // Validate the directory and discover pairs read-only first so we
     // don't write debug IDs when the upload won't proceed (empty dir,
@@ -493,14 +432,12 @@ export const uploadCommand = buildCommand({
       await assertDirectoryReadable(target.dir);
     }
 
-    const extensions = flags.ext?.split(",").map((e) => e.trim());
+    const extensions = splitListFlag(flags.ext);
     const extSet = extensions
       ? new Set(extensions.map((e) => (e.startsWith(".") ? e : `.${e}`)))
       : undefined;
 
-    const ignorePatterns = flags.ignore
-      ? flags.ignore.split(",").map((p) => p.trim())
-      : undefined;
+    const ignorePatterns = splitListFlag(flags.ignore);
     const ignoreMatcher = await buildIgnoreMatcher(
       ignorePatterns,
       flags["ignore-file"],

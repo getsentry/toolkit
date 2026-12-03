@@ -50,6 +50,7 @@
     ],
     "typescript/no-unnecessary-type-constraint": "error",
     "prefer-const": "error",
+    "no-await-in-loop": "error",
     "no-else-return": ["error", { "allowElseIf": false }],
     "no-new-wrappers": "error",
     "no-new": "error",
@@ -209,6 +210,7 @@
         "sentry-cli/no-runtime-output-schema-imports": "error",
         "sentry-cli/no-hardcoded-sentry-command": "error",
         "sentry-cli/no-inline-date-format": "error",
+        "sentry-cli/use-shared-upload-flags": "error",
         "no-restricted-imports": [
           "error",
           {

@@ -17,14 +17,12 @@ import {
   createPixelCanvas,
   drawPixelRect,
   drawPixelText,
+  LIGHT_TEXT_COLOR,
   type Rgb,
 } from "./pixel-canvas.js";
 
 /** Muted axes that remain visible on light and dark terminal backgrounds. */
 const FRAME_COLOR: Rgb = [128, 128, 128];
-
-/** The same text color used by the dashboard compositor. */
-const TEXT_COLOR: Rgb = [224, 224, 224];
 
 /** Aggregate function and its simple arguments in a raw query expression. */
 const AGGREGATE_LABEL_RE = /^([a-z][a-z0-9_]*)\(([^()]*)\)/i;
@@ -51,6 +49,11 @@ export type ChartPresentationOptions = {
   minBarHeight?: number;
   /** Allow the core's numeric bucket averaging to fit the plot. Default: true. */
   allowDownsampling?: boolean;
+  /**
+   * Color of the legend labels. Pick it with `textColorForBackground` from the
+   * terminal background. Default: `LIGHT_TEXT_COLOR`.
+   */
+  textColor?: Rgb | undefined;
 };
 
 /**
@@ -150,6 +153,7 @@ export function renderChartWithLabels(
       width,
       cellWidth,
       cellHeight,
+      textColor: options.textColor ?? LIGHT_TEXT_COLOR,
     });
   }
   return image;
@@ -198,6 +202,7 @@ function drawLegend(
     width: number;
     cellWidth: number;
     cellHeight: number;
+    textColor: Rgb;
   },
 ): void {
   let column = 0;
@@ -226,7 +231,7 @@ function drawLegend(
       cellWidth: options.cellWidth,
       cellHeight: options.cellHeight,
       maxColumns: Math.min(label.length, maxColumns - column - 1),
-      color: TEXT_COLOR,
+      color: options.textColor,
     });
     column += requiredColumns;
   }

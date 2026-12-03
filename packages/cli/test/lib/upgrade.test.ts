@@ -1899,18 +1899,17 @@ describe("executeUpgrade with curl method", () => {
     globalThis.fetch = originalFetch;
     // Clean up test files - get fresh paths in case DB changed
     const paths = getTestPaths();
-    for (const path of [
-      paths.installPath,
-      paths.tempPath,
-      paths.oldPath,
-      paths.lockPath,
-    ]) {
-      try {
-        await unlink(path);
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      [paths.installPath, paths.tempPath, paths.oldPath, paths.lockPath].map(
+        async (path) => {
+          try {
+            await unlink(path);
+          } catch {
+            // Ignore
+          }
+        },
+      ),
+    );
     clearInstallInfo();
   });
 
@@ -2258,18 +2257,17 @@ describe("executeUpgrade with curl method (nightly)", () => {
   afterEach(async () => {
     globalThis.fetch = originalFetch;
     const paths = getTestPaths();
-    for (const p of [
-      paths.installPath,
-      paths.tempPath,
-      paths.oldPath,
-      paths.lockPath,
-    ]) {
-      try {
-        await unlink(p);
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      [paths.installPath, paths.tempPath, paths.oldPath, paths.lockPath].map(
+        async (p) => {
+          try {
+            await unlink(p);
+          } catch {
+            // Ignore
+          }
+        },
+      ),
+    );
     clearInstallInfo();
   });
 
@@ -2377,18 +2375,17 @@ describe("downloadBinaryToTemp offline errors", () => {
   afterEach(async () => {
     globalThis.fetch = originalFetch;
     const paths = getCurlInstallPaths();
-    for (const p of [
-      paths.installPath,
-      paths.tempPath,
-      paths.oldPath,
-      paths.lockPath,
-    ]) {
-      try {
-        await unlink(p);
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      [paths.installPath, paths.tempPath, paths.oldPath, paths.lockPath].map(
+        async (p) => {
+          try {
+            await unlink(p);
+          } catch {
+            // Ignore
+          }
+        },
+      ),
+    );
     clearInstallInfo();
   });
 
@@ -2442,18 +2439,17 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
   afterEach(async () => {
     globalThis.fetch = originalFetch;
     const paths = getCurlInstallPaths();
-    for (const p of [
-      paths.installPath,
-      paths.tempPath,
-      paths.oldPath,
-      paths.lockPath,
-    ]) {
-      try {
-        await unlink(p);
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      [paths.installPath, paths.tempPath, paths.oldPath, paths.lockPath].map(
+        async (p) => {
+          try {
+            await unlink(p);
+          } catch {
+            // Ignore
+          }
+        },
+      ),
+    );
     clearInstallInfo();
   });
 
@@ -2533,6 +2529,7 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
       // overwrite it instead of racing it.
       for (let i = 0; i < 200; i++) {
         if (
+          // oxlint-disable-next-line no-await-in-loop -- polls until the download lands on disk
           await access(tempPath).then(
             () => true,
             () => false,
@@ -2540,6 +2537,7 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
         ) {
           break;
         }
+        // oxlint-disable-next-line no-await-in-loop -- polls until the download lands on disk
         await sleep(10);
       }
       // Give the probe loop at least one zero-byte observation so the
@@ -2699,6 +2697,58 @@ describe("executeUpgrade (package managers)", () => {
     expect(capturedCmd).toBe("yarn");
     expect(capturedArgs).toEqual(["global", "add", "sentry@1.2.3"]);
     expect(capturedOpts).not.toHaveProperty("shell");
+  });
+
+  describe("installed from @sentry/cli", () => {
+    let originalArgv: string[];
+
+    beforeEach(() => {
+      originalArgv = [...process.argv];
+      process.argv[1] = join(
+        "/usr/local/lib",
+        "node_modules",
+        "@sentry",
+        "cli",
+        "dist",
+        "bin.cjs",
+      );
+    });
+
+    afterEach(() => {
+      process.argv = originalArgv;
+    });
+
+    test("npm: upgrades @sentry/cli, not sentry", async () => {
+      let capturedArgs: string[] = [];
+      spawnImpl.fn = (_cmd, args) => {
+        capturedArgs = args;
+        return fakeProcess(0);
+      };
+      await executeUpgrade("npm", "4.1.0");
+      expect(capturedArgs).toEqual(["install", "-g", "@sentry/cli@4.1.0"]);
+    });
+
+    test("yarn: upgrades @sentry/cli, not sentry", async () => {
+      let capturedArgs: string[] = [];
+      spawnImpl.fn = (_cmd, args) => {
+        capturedArgs = args;
+        return fakeProcess(0);
+      };
+      await executeUpgrade("yarn", "4.1.0");
+      expect(capturedArgs).toEqual(["global", "add", "@sentry/cli@4.1.0"]);
+    });
+
+    test("fetchLatestFromNpm reads the @sentry/cli package", async () => {
+      let requestedUrl = "";
+      mockFetch(async (url) => {
+        requestedUrl = extractInputUrl(url);
+        return Response.json({ version: "4.1.0" });
+      });
+      expect(await fetchLatestFromNpm()).toBe("4.1.0");
+      expect(requestedUrl).toBe(
+        "https://registry.npmjs.org/@sentry/cli/latest",
+      );
+    });
   });
 
   test("npm: throws UpgradeError on non-zero exit", async () => {

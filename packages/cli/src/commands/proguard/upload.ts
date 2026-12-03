@@ -15,11 +15,16 @@ import { uploadProguardMappings } from "../../lib/api/proguard.js";
 import { buildCommand } from "../../lib/command.js";
 import { parseFilePath, parseText } from "../../lib/completion-target.js";
 import { ContextError, ValidationError } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
-import { computeProguardUuid } from "../../lib/proguard.js";
+import {
+  computeProguardUuid,
+  writeProguardUuidsProperty,
+} from "../../lib/proguard.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import { sentry } from "../../lib/app-identity.js";
 
 const log = logger.withTag("proguard.upload");
@@ -215,7 +220,15 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: false,
       },
+      "write-properties": {
+        kind: "parsed",
+        parse: parseFilePath,
+        brief:
+          "Write the mapping UUIDs to this Java properties file as io.sentry.ProguardUuids",
+        optional: true,
+      },
     },
+    aliases: { u: "uuid" },
   },
   async *func(
     this: SentryContext,
@@ -223,6 +236,7 @@ export const uploadCommand = buildCommand({
       uuid?: string;
       "no-upload"?: boolean;
       "require-one"?: boolean;
+      "write-properties"?: string;
     },
     ...paths: string[]
   ) {
@@ -251,15 +265,25 @@ export const uploadCommand = buildCommand({
     }
 
     // 4. Read each file and compute UUID
-    const mappings: ProguardMapping[] = [];
-    for (const path of paths) {
-      const content = await readMappingFile(path);
-      const uuid = flags.uuid ?? computeProguardUuid(content);
-      mappings.push({ path, uuid, content });
-    }
+    const mappings = await mapBounded(
+      paths,
+      async (path): Promise<ProguardMapping> => {
+        const content = await readMappingFile(path);
+        const uuid = flags.uuid ?? computeProguardUuid(content);
+        return { path, uuid, content };
+      },
+      CONCURRENCY_LIMIT,
+    );
 
     // 5. Deduplicate mappings with identical content (same UUID = same content)
     const uniqueMappings = deduplicateMappings(mappings);
+
+    if (flags["write-properties"]) {
+      await writeProguardUuidsProperty(
+        flags["write-properties"],
+        uniqueMappings.map((m) => m.uuid),
+      );
+    }
 
     // 6. --no-upload: just print UUIDs and return (no auth needed)
     if (flags["no-upload"]) {

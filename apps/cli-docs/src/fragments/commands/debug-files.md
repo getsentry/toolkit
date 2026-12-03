@@ -39,8 +39,11 @@
   entries run through the same filters; nested archives are not recursed) — pass
   `--no-zips` to skip them. `--derived-data` additionally scans Xcode's
   `~/Library/Developer/Xcode/DerivedData` folder (macOS only). `--no-upload`
-  previews the selection without credentials; `--wait`/`--wait-for` block on
-  server-side processing and exit non-zero if any file fails. `--require-all`
+  previews the selection without credentials. In CI the command waits up to five
+  minutes for server-side processing and exits non-zero if any file fails;
+  elsewhere it exits once Sentry accepts the upload. `--wait` or `--no-wait`
+  overrides that, `--wait=<seconds>` changes the limit and `--wait=0` waits with
+  no limit. `--require-all`
   fails if a requested `--id` was not found. The server-advertised maximum file
   size and maximum processing wait are honored automatically (oversized files
   are skipped with a warning). BCSymbolMap resolution (the legacy

@@ -115,14 +115,21 @@ import {
   getReleaseUrl as getReleaseUrlUtil,
   getReplaysSearchUrl as getReplaysSearchUrlUtil,
   getReplayUrl as getReplayUrlUtil,
+  getSeerAutoReloadUrl as getSeerAutoReloadUrlUtil,
   getTraceMetricsExploreUrl,
   getTraceUrl as getTraceUrlUtil,
   getUptimeMonitorUrl as getUptimeMonitorUrlUtil,
   isPublicSentryHost,
   type TraceMetricIdentifier,
 } from "../utils/url-utils";
+import {
+  toExploreVisualize,
+  type TimeSeriesAxis,
+  type TimeSeriesQuery,
+} from "../utils/time-series";
 import { getUserAgent } from "../version";
 import { fetchEveryPage } from "./pagination";
+import { isLegacySpeedscopeProfile } from "./types";
 import {
   AgenticOnboardingRunSchema,
   AIConversationDetailsResponseSchema,
@@ -141,7 +148,6 @@ import {
   DeployListSchema,
   DetectorSchema,
   DroppedEventsResponseSchema,
-  ErrorsSearchResponseSchema,
   EventAttachmentListSchema,
   EventSchema,
   EventsTimeSeriesResponseSchema,
@@ -158,8 +164,6 @@ import {
   IssueSchema,
   IssueTagKeyListSchema,
   IssueTagValuesSchema,
-  MetricAlertRuleListSchema,
-  MetricAlertRuleSchema,
   MonitorCheckInListSchema,
   MonitorListSchema,
   MonitorSchema,
@@ -186,7 +190,7 @@ import {
   SentryAppComponentListSchema,
   SentryAppExternalRequestOptionsSchema,
   SentryAppInstallationListSchema,
-  SpansSearchResponseSchema,
+  serializedList,
   SourceMapDebugSchema,
   StacktraceLinkSchema,
   TagListSchema,
@@ -241,8 +245,6 @@ import type {
   IssueResolutionDetails,
   IssueTagKeyList,
   IssueTagValues,
-  MetricAlertRule,
-  MetricAlertRuleList,
   MetricMonitorCreate,
   MetricMonitorUpdate,
   Monitor,
@@ -302,6 +304,7 @@ type ExplorerAggregateParams = {
   fields?: string[] | undefined;
   aggregateFunctions?: string[] | undefined;
   groupByFields?: string[] | undefined;
+  timeSeries?: TimeSeriesQuery | undefined;
 };
 
 type ExplorerUrlParams = ExplorerAggregateParams & {
@@ -943,6 +946,10 @@ export class SentryApiService {
     return getTraceUrlUtil(this.host, organizationSlug, traceId, this.protocol);
   }
 
+  getSeerAutoReloadUrl(organizationSlug: string): string {
+    return getSeerAutoReloadUrlUtil(this.host, organizationSlug, this.protocol);
+  }
+
   getInvestigationUrl(
     organizationSlug: string,
     investigationId: string,
@@ -1219,6 +1226,7 @@ export class SentryApiService {
 
   private isAggregateExplorerQuery(params: ExplorerAggregateParams): boolean {
     return Boolean(
+      params.timeSeries ||
       params.aggregateFunctions?.length ||
       params.fields?.some(isAggregateFieldOrEquation),
     );
@@ -1236,7 +1244,17 @@ export class SentryApiService {
     urlParams: URLSearchParams,
     params: ExplorerAggregateParams,
   ): void {
-    const { fields, aggregateFunctions, groupByFields } = params;
+    const { fields, aggregateFunctions, groupByFields, timeSeries } = params;
+
+    if (timeSeries) {
+      for (const axis of timeSeries.axes) {
+        urlParams.append(
+          "aggregateField",
+          JSON.stringify(toExploreVisualize(axis)),
+        );
+      }
+      return;
+    }
 
     if (aggregateFunctions?.length || groupByFields?.length) {
       // Prefer the structured aggregate metadata returned by search_events.
@@ -1277,6 +1295,7 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      timeSeries?: TimeSeriesQuery | undefined;
     },
   ): void {
     if (params.start && params.end) {
@@ -1284,6 +1303,9 @@ export class SentryApiService {
       urlParams.set("end", params.end);
     } else {
       urlParams.set("statsPeriod", params.statsPeriod || "24h");
+    }
+    if (params.timeSeries?.interval) {
+      urlParams.set("interval", params.timeSeries.interval);
     }
   }
 
@@ -1426,6 +1448,7 @@ export class SentryApiService {
     start?: string,
     end?: string,
     eventData?: Record<string, unknown>[],
+    timeSeries?: TimeSeriesQuery,
   ): string {
     if (dataset === "errors") {
       // Route to legacy Discover API
@@ -1457,6 +1480,7 @@ export class SentryApiService {
           aggregateFunctions,
           groupByFields,
           traceMetrics: this.extractTraceMetricsFromResults(eventData),
+          timeSeries,
         },
         this.protocol,
       );
@@ -1492,6 +1516,7 @@ export class SentryApiService {
       end,
       aggregateFunctions,
       groupByFields,
+      timeSeries,
     };
 
     return dataset === "logs"
@@ -2104,9 +2129,9 @@ export class SentryApiService {
       opts,
     );
     return {
-      detectors: z
-        .array(DetectorSchema)
-        .parse(await readJsonResponse(response)),
+      detectors: serializedList(DetectorSchema).parse(
+        await readJsonResponse(response),
+      ),
       nextCursor: nextPageCursor(response),
     };
   }
@@ -2234,150 +2259,6 @@ export class SentryApiService {
       { method: "DELETE" },
       opts,
     );
-  }
-
-  async listMetricAlertRules(
-    params: {
-      organizationSlug: string;
-      projectSlug?: string;
-      query?: string;
-      cursor?: string;
-      limit?: number;
-    },
-    opts?: RequestOptions,
-  ): Promise<MetricAlertRuleList> {
-    const page = await this.listMetricAlertRulesPage(params, opts);
-    return page.rules;
-  }
-
-  async listMetricAlertRulesPage(
-    {
-      organizationSlug,
-      projectSlug,
-      query,
-      cursor,
-      limit,
-    }: {
-      organizationSlug: string;
-      projectSlug?: string;
-      query?: string;
-      cursor?: string;
-      limit?: number;
-    },
-    opts?: RequestOptions,
-  ): Promise<{ rules: MetricAlertRuleList; nextCursor: string | null }> {
-    const project = projectSlug
-      ? await this.getProject(
-          {
-            organizationSlug,
-            projectSlugOrId: projectSlug,
-          },
-          opts,
-        )
-      : undefined;
-
-    if (query) {
-      const body = await this.listCombinedAlertRules(
-        {
-          organizationSlug,
-          name: query,
-          alertType: "alert_rule",
-          projectId: project?.id,
-          cursor,
-          limit,
-        },
-        opts,
-      );
-      return {
-        rules: MetricAlertRuleListSchema.parse(body.data),
-        nextCursor: body.nextCursor,
-      };
-    }
-
-    const searchQuery = new URLSearchParams();
-    if (cursor) {
-      searchQuery.set("cursor", cursor);
-    }
-    if (limit !== undefined) {
-      searchQuery.set("per_page", String(limit));
-    }
-    if (project) {
-      searchQuery.set("project", String(project.id));
-    }
-
-    const queryString = searchQuery.toString();
-    const path = apiPath`/organizations/${organizationSlug}/alert-rules/`;
-    const response = await this.request(
-      `${path}${queryString ? `?${queryString}` : ""}`,
-      undefined,
-      opts,
-    );
-    const body = await readJsonResponse(response);
-    return {
-      rules: MetricAlertRuleListSchema.parse(body),
-      nextCursor: nextPageCursor(response),
-    };
-  }
-
-  async getMetricAlertRule(
-    {
-      organizationSlug,
-      ruleId,
-    }: {
-      organizationSlug: string;
-      ruleId: string | number;
-    },
-    opts?: RequestOptions,
-  ): Promise<MetricAlertRule> {
-    const path = apiPath`/organizations/${organizationSlug}/alert-rules/${ruleId}/`;
-    const body = await this.requestJSON(path, undefined, opts);
-    return MetricAlertRuleSchema.parse(body);
-  }
-
-  /**
-   * Uses Sentry's combined-rules endpoint for metric alert name search.
-   */
-  private async listCombinedAlertRules(
-    {
-      organizationSlug,
-      name,
-      alertType,
-      projectId,
-      cursor,
-      limit,
-    }: {
-      organizationSlug: string;
-      name: string;
-      alertType: "alert_rule";
-      projectId?: string | number | undefined;
-      cursor?: string | undefined;
-      limit?: number | undefined;
-    },
-    opts?: RequestOptions,
-  ): Promise<{ data: unknown; nextCursor: string | null }> {
-    const searchQuery = new URLSearchParams();
-    searchQuery.set("name", name);
-    searchQuery.append("alertType", alertType);
-    if (projectId !== undefined) {
-      searchQuery.append("project", String(projectId));
-    }
-    if (cursor) {
-      searchQuery.set("cursor", cursor);
-    }
-    if (limit !== undefined) {
-      searchQuery.set("per_page", String(limit));
-    }
-
-    const response = await this.request(
-      apiPath`/organizations/${organizationSlug}/combined-rules/` +
-        `?${searchQuery.toString()}`,
-      undefined,
-      opts,
-    );
-    return {
-      data: await readJsonResponse(response),
-      nextCursor: nextPageCursor(response),
-    };
   }
 
   /**
@@ -4600,135 +4481,6 @@ export class SentryApiService {
     return IssueCommentListSchema.parse(body);
   }
 
-  // TODO: Sentry is not yet exposing a reasonable API to fetch trace data
-  // async getTrace({
-  //   organizationSlug,
-  //   traceId,
-  // }: {
-  //   organizationSlug: string;
-  //   traceId: string;
-  // }): Promise<z.infer<typeof SentryIssueSchema>> {
-  //   const response = await this.request(
-  //     `/organizations/${organizationSlug}/issues/${traceId}/`,
-  //   );
-
-  //   const body = await response.json();
-  //   return SentryIssueSchema.parse(body);
-  // }
-
-  async searchErrors(
-    {
-      organizationSlug,
-      projectSlug,
-      filename,
-      transaction,
-      query,
-      sortBy = "last_seen",
-    }: {
-      organizationSlug: string;
-      projectSlug?: string;
-      filename?: string;
-      transaction?: string;
-      query?: string;
-      sortBy?: "last_seen" | "count";
-    },
-    opts?: RequestOptions,
-  ) {
-    const sentryQuery: string[] = [];
-    if (filename) {
-      sentryQuery.push(`stack.filename:"*${filename.replace(/"/g, '\\"')}"`);
-    }
-    if (transaction) {
-      sentryQuery.push(`transaction:"${transaction.replace(/"/g, '\\"')}"`);
-    }
-    if (query) {
-      sentryQuery.push(query);
-    }
-    if (projectSlug) {
-      sentryQuery.push(`project:${projectSlug}`);
-    }
-
-    const queryParams = new URLSearchParams();
-    queryParams.set("dataset", "errors");
-    queryParams.set("per_page", "10");
-    queryParams.set(
-      "sort",
-      `-${sortBy === "last_seen" ? "last_seen" : "count"}`,
-    );
-    queryParams.set("statsPeriod", "24h");
-    queryParams.append("field", "issue");
-    queryParams.append("field", "title");
-    queryParams.append("field", "project");
-    queryParams.append("field", "last_seen()");
-    queryParams.append("field", "count()");
-    queryParams.set("query", sentryQuery.join(" "));
-    // if (projectSlug) queryParams.set("project", projectSlug);
-
-    const apiUrl =
-      apiPath`/organizations/${organizationSlug}/events/` +
-      `?${queryParams.toString()}`;
-
-    const body = await this.requestJSON(apiUrl, undefined, opts);
-    // TODO(dcramer): If you're using an older version of Sentry this API had a breaking change
-    // meaning this endpoint will error.
-    return ErrorsSearchResponseSchema.parse(body).data;
-  }
-
-  async searchSpans(
-    {
-      organizationSlug,
-      projectSlug,
-      transaction,
-      query,
-      sortBy = "timestamp",
-    }: {
-      organizationSlug: string;
-      projectSlug?: string;
-      transaction?: string;
-      query?: string;
-      sortBy?: "timestamp" | "duration";
-    },
-    opts?: RequestOptions,
-  ) {
-    const sentryQuery: string[] = ["is_transaction:true"];
-    if (transaction) {
-      sentryQuery.push(`transaction:"${transaction.replace(/"/g, '\\"')}"`);
-    }
-    if (query) {
-      sentryQuery.push(query);
-    }
-    if (projectSlug) {
-      sentryQuery.push(`project:${projectSlug}`);
-    }
-
-    const queryParams = new URLSearchParams();
-    queryParams.set("dataset", "spans");
-    queryParams.set("per_page", "10");
-    queryParams.set(
-      "sort",
-      `-${sortBy === "timestamp" ? "timestamp" : "span.duration"}`,
-    );
-    queryParams.set("allowAggregateConditions", "0");
-    queryParams.set("useRpc", "1");
-    queryParams.append("field", "id");
-    queryParams.append("field", "trace");
-    queryParams.append("field", "span.op");
-    queryParams.append("field", "span.description");
-    queryParams.append("field", "span.duration");
-    queryParams.append("field", "transaction");
-    queryParams.append("field", "project");
-    queryParams.append("field", "timestamp");
-    queryParams.set("query", sentryQuery.join(" "));
-    // if (projectSlug) queryParams.set("project", projectSlug);
-
-    const apiUrl =
-      apiPath`/organizations/${organizationSlug}/events/` +
-      `?${queryParams.toString()}`;
-
-    const body = await this.requestJSON(apiUrl, undefined, opts);
-    return SpansSearchResponseSchema.parse(body).data;
-  }
-
   // ================================================================================
   // API QUERY BUILDERS FOR DIFFERENT SENTRY APIS
   // ================================================================================
@@ -4906,7 +4658,7 @@ export class SentryApiService {
   }
 
   /**
-   * Fetch a timeseries (events-timeseries) for a single yAxis, bucketed over
+   * Fetch a timeseries (events-timeseries) for one or more axes, bucketed over
    * time. Buckets that may still receive data are flagged `incomplete`, and
    * `meta.ingestion` reports the measured ingestion delay when available.
    *
@@ -4919,6 +4671,7 @@ export class SentryApiService {
       organizationSlug,
       query,
       yAxis,
+      axes,
       interval,
       projectId,
       dataset = "errors",
@@ -4929,8 +4682,6 @@ export class SentryApiService {
     }: {
       organizationSlug: string;
       query: string;
-      /** One aggregate, or several to fetch one series each. */
-      yAxis: string | readonly [string, ...string[]];
       interval?: string | undefined;
       projectId?: string | undefined;
       /** `issuePlatform` holds the events of every non-error issue. */
@@ -4949,7 +4700,14 @@ export class SentryApiService {
       topEvents?:
         | { groupBy: string; limit: number; rankBy?: string | undefined }
         | undefined;
-    },
+    } & (
+      | { yAxis: string | readonly [string, ...string[]]; axes?: never }
+      | {
+          axes: readonly [TimeSeriesAxis, ...TimeSeriesAxis[]];
+          yAxis?: never;
+          topEvents?: never;
+        }
+    ),
     opts?: RequestOptions,
   ) {
     const queryParams = new URLSearchParams();
@@ -4958,10 +4716,16 @@ export class SentryApiService {
       dataset === "issuePlatform" ? dataset : normalizeEventsDataset(dataset),
     );
     queryParams.set("query", query);
-    const yAxes: readonly [string, ...string[]] =
-      typeof yAxis === "string" ? [yAxis] : yAxis;
-    for (const axis of yAxes) queryParams.append("yAxis", axis);
-    if (topEvents) {
+    const yAxes = typeof yAxis === "string" ? ([yAxis] as const) : yAxis;
+    const requestAxes: readonly TimeSeriesAxis[] =
+      axes ?? yAxes?.map((axis) => ({ yAxis: axis })) ?? [];
+    for (const [index, axis] of requestAxes.entries()) {
+      queryParams.append("yAxis", axis.yAxis);
+      for (const transformation of axis.transformations ?? []) {
+        queryParams.append(`transformations[${index}]`, transformation);
+      }
+    }
+    if (topEvents && yAxes) {
       const rankBy = topEvents.rankBy ?? yAxes[0];
       if (!yAxes.includes(rankBy)) queryParams.append("yAxis", rankBy);
       queryParams.set("topEvents", String(topEvents.limit));
@@ -5249,12 +5013,14 @@ export class SentryApiService {
         queryParams.set("cursor", cursor);
       }
 
+      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
       const response = await this.request(
         apiPath`/organizations/${organizationSlug}/agents/conversations/${conversationId}/` +
           `?${queryParams.toString()}`,
         undefined,
         opts,
       );
+      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
       const body = await readJsonResponse(response);
       const details = AIConversationDetailsResponseSchema.parse(body);
       // Pages repeat the same conversation-scoped title.
@@ -5440,7 +5206,9 @@ export class SentryApiService {
    *   start: "2024-01-01T00:00:00Z",
    *   end: "2024-01-01T01:00:00Z"
    * });
-   * console.log(`Chunk has ${chunk.profile.samples.length} samples`);
+   * if (!isLegacySpeedscopeProfile(chunk)) {
+   *   console.log(`Chunk has ${chunk.profile.samples.length} samples`);
+   * }
    * ```
    */
   async getProfileChunk(
@@ -5452,7 +5220,7 @@ export class SentryApiService {
       end: string;
     },
     opts?: RequestOptions,
-  ): Promise<ProfileChunk> {
+  ): Promise<ProfileChunk | LegacySpeedscopeProfile> {
     const response = await getProfileChunks(
       this.target(opts?.host),
       params,
@@ -5467,6 +5235,7 @@ export class SentryApiService {
         response,
       );
     }
+    if (isLegacySpeedscopeProfile(chunk)) return chunk;
 
     return {
       ...chunk,
@@ -5491,6 +5260,24 @@ export class SentryApiService {
     compactMetadata?: boolean;
   }): Promise<unknown> {
     return await getSnapshot(this.target(), params);
+  }
+
+  async approveSnapshot(
+    {
+      organizationSlug,
+      snapshotId,
+    }: { organizationSlug: string; snapshotId: string },
+    opts?: RequestOptions,
+  ): Promise<string> {
+    const body = await this.requestJSON(
+      apiPath`/organizations/${organizationSlug}/preprodartifacts/${snapshotId}/approve/`,
+      {
+        method: "POST",
+        body: JSON.stringify({ feature_type: "snapshots" }),
+      },
+      opts,
+    );
+    return z.object({ detail: z.string() }).parse(body).detail;
   }
 
   async getSnapshotImageDetail(params: {

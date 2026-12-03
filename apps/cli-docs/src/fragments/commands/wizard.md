@@ -32,7 +32,11 @@ flags answer, such as `<org>/<project>`, the integration, or `--app-target`.
 When it reaches a question that nothing answered and its input has ended
 (`/dev/null` or a closed pipe, as in CI or a coding agent's shell), it stops
 there with exit code 1 instead of finishing as if it had succeeded. Changes
-it made before that question stay.
+it made before that question stay. Every wizard ends by asking whether to add
+a project-scoped MCP server configuration, after all its changes are made, so
+pass `--no-mcp` to let such a run finish with exit code 0. The React Native
+wizard's closing question, whether the test event arrived, only confirms the
+setup, so it is skipped when stdin is not a terminal.
 
 It logs in with your `sentry auth login` account, or starts a login when you
 have none, on the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or
@@ -78,3 +82,16 @@ on self-hosted Sentry, URL to the `[defaults]` section of the project's
 `.sentryclirc`, next to the auth token, and adds the file to `.gitignore`. In
 CI, set `SENTRY_AUTH_TOKEN`. On self-hosted Sentry, also set `SENTRY_ORG`,
 `SENTRY_PROJECT` and `SENTRY_URL`.
+
+The Android wizard writes the auth token to `sentry.properties` and adds the
+file to `.gitignore`. The Sentry Android Gradle plugin uploads during Release
+builds, so those builds fail on machines without the file: set
+`SENTRY_AUTH_TOKEN` in CI, or create a `sentry.properties` on each machine.
+On self-hosted Sentry, the file also holds the server URL, so set `SENTRY_URL`
+in CI too.
+
+The React Native wizard writes the auth token to `.env.sentry-build-plugin` in
+the project root and adds that file to `.gitignore` (`@sentry/react-native`
+6.3.0 and later). `ios/sentry.properties` and `android/sentry.properties` hold
+only the org, project and, on self-hosted Sentry, URL, so commit them. In CI,
+set `SENTRY_AUTH_TOKEN`.

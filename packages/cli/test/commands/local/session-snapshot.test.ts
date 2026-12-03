@@ -86,6 +86,7 @@ describe("Local session snapshot", () => {
       JSON.stringify({ pid: "1", sessions: [] }),
       JSON.stringify({ pid: process.pid, sessions: {} }),
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- each case overwrites the same snapshot file
       await writeFile(path, content);
       expect(readLocalSessionSnapshot()).toEqual([]);
     }

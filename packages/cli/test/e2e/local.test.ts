@@ -73,11 +73,13 @@ async function availablePort(): Promise<number> {
 async function freeFetchBlockedPort(): Promise<number | undefined> {
   for (const port of [6000, 6665, 6666, 6667, 6668, 6669, 6697, 10080]) {
     const server = createServer();
+    // oxlint-disable-next-line no-await-in-loop -- tries ports in order and stops at the first free one
     const bound = await new Promise<boolean>((resolve) => {
       server.once("error", () => resolve(false));
       server.listen(port, "127.0.0.1", () => resolve(true));
     });
     if (bound) {
+      // oxlint-disable-next-line no-await-in-loop -- tries ports in order and stops at the first free one
       await new Promise<void>((resolve) => server.close(() => resolve()));
       return port;
     }
@@ -190,6 +192,7 @@ describe("Local daemon E2E", () => {
     await ingest(session, second, "second listed event");
 
     for (const command of ["session", "event", "envelope"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const human = await runCli(
         ["local", command, "list", ...(command === "session" ? [] : ["lists"])],
         { env },
@@ -240,6 +243,7 @@ describe("Local daemon E2E", () => {
     try {
       let text = "";
       while (!text.includes("\n\n")) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const chunk = await bootstrapReader.read();
         if (chunk.done) throw new Error("Bootstrap stream closed");
         text += new TextDecoder().decode(chunk.value);
@@ -292,6 +296,7 @@ describe("Local daemon E2E", () => {
       [web.id, "web-only", "worker-only"],
     ] as const) {
       const session = directory.sessions.find((s) => s.id === id)!;
+      // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
       const stream = await fetch(session.streamUrl, {
         headers: origin,
         signal: AbortSignal.timeout(5000),
@@ -300,12 +305,14 @@ describe("Local daemon E2E", () => {
       try {
         let text = "";
         while (!text.includes(expected)) {
+          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
           const chunk = await reader.read();
           if (chunk.done) throw new Error("Stream closed");
           text += new TextDecoder().decode(chunk.value);
         }
         expect(text).not.toContain(excluded);
       } finally {
+        // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
         await reader.cancel();
       }
     }
@@ -361,9 +368,11 @@ describe("Local daemon E2E", () => {
     });
     expect(rejected.status).toBe(410);
     for (let attempt = 0; attempt < 2; attempt++) {
+      // oxlint-disable-next-line no-await-in-loop -- the second read checks the archive survives the first
       const archive = await fetch(session.streamUrl, {
         signal: AbortSignal.timeout(5000),
       });
+      // oxlint-disable-next-line no-await-in-loop -- the second read checks the archive survives the first
       const text = await archive.text();
       expect(text).toContain("saved-before-close");
       expect(text).toContain("event: sentry.local.session");
@@ -497,6 +506,7 @@ describe("Local daemon E2E", () => {
       ["event", "list"],
       ["envelope", "list"],
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const result = await cli(...parts, "duplicate");
       expect(result.exitCode, result.stderr).toBe(0);
       expect(result.stderr).toContain(
@@ -587,6 +597,7 @@ describe("Local daemon E2E", () => {
     expect(reader).toBeDefined();
     let replay = "";
     while (!replay.includes("web event")) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const chunk = await reader!.read();
       if (chunk.done) throw new Error("Stream ended before retained event");
       replay += new TextDecoder().decode(chunk.value);
@@ -644,6 +655,7 @@ describe("Local daemon E2E", () => {
     let text = "";
     async function until(marker: string) {
       while (!text.includes(marker)) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const chunk = await reader.read();
         if (chunk.done) throw new Error("Stream closed");
         text += new TextDecoder().decode(chunk.value);
@@ -713,6 +725,7 @@ describe("Local daemon E2E", () => {
       await reader.cancel();
     }
     for (const value of ["0", "1.5", "50001"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const invalid = await cli(
         "session",
         "create",
@@ -734,6 +747,7 @@ describe("Local daemon E2E", () => {
         { event_id: "payload-event", transaction: "payload ID transaction" },
       ],
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- ingests into one session in order
       const response = await fetch(session.ingestUrl, {
         method: "POST",
         headers: { "Content-Type": "application/x-sentry-envelope" },
@@ -751,6 +765,7 @@ describe("Local daemon E2E", () => {
         .sort(),
     ).toEqual(["item-event", "payload-event"]);
     for (const eventId of ["item-event", "payload-event"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const viewed = await cli("event", "view", session.id, eventId);
       expect(viewed.exitCode, viewed.stderr).toBe(0);
       expect(JSON.parse(viewed.stdout).eventId).toBe(eventId);
@@ -768,9 +783,11 @@ describe("Local daemon E2E", () => {
     };
     const envelopeId = must(events[0]?.envelopeId, "a listed envelope");
     for (const parts of [["My App"], ["My", "App"]]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const event = await cli("event", "view", ...parts, eventId);
       expect(event.exitCode, event.stderr).toBe(0);
       expect(event.stdout).toContain("multi-word session event");
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const raw = await cli("envelope", "view", ...parts, envelopeId);
       expect(raw.exitCode, raw.stderr).toBe(0);
       const envelope = JSON.parse(raw.stdout) as { data: string };
@@ -779,6 +796,7 @@ describe("Local daemon E2E", () => {
       );
     }
     for (const command of ["event", "envelope"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const missingId = await cli(command, "view", session.id);
       expect(missingId.exitCode).not.toBe(0);
       expect(missingId.stderr).toContain(`Provide a session and ${command} ID`);
@@ -1236,14 +1254,15 @@ setInterval(() => {}, 1000);
       );
       expect(result.exitCode).not.toBe(0);
       expect(result.stderr).toContain(`Port ${address.port} is already in use`);
-      for (const filename of [
-        "local-control-plane.owner",
-        "local-control-plane.lock",
-      ]) {
-        await expect(
-          readFile(join(getConfigDir(), filename), "utf8"),
-        ).rejects.toMatchObject({ code: "ENOENT" });
-      }
+      await Promise.all(
+        ["local-control-plane.owner", "local-control-plane.lock"].map(
+          async (filename) => {
+            await expect(
+              readFile(join(getConfigDir(), filename), "utf8"),
+            ).rejects.toMatchObject({ code: "ENOENT" });
+          },
+        ),
+      );
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await sleep(1000);
       expect(JSON.parse((await cli("daemon", "status")).stdout)).toEqual({
@@ -1711,6 +1730,7 @@ setInterval(() => {}, 1000);
       });
       const before = retention.buffer.read({ all: true });
       for (const explicit of [true, false]) {
+        // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
         const result = await runCli(
           [
             "local",

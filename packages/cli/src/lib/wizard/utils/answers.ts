@@ -54,6 +54,12 @@ export const WIZARD_ANSWER_FLAGS = {
     question:
       "Do you want to enable Profiling to track application performance in detail?",
   },
+  feedback: {
+    label: "User Feedback Widget",
+    question:
+      "Do you want to enable the User Feedback Widget to collect feedback from your users?",
+    only: "reactNative",
+  },
   "instrumentation-api": {
     label: "Instrumentation API",
     question:
@@ -70,6 +76,16 @@ export const WIZARD_ANSWER_FLAGS = {
     question:
       "Do you want to create an example component to test your Sentry setup?",
     only: "angular, nuxt",
+  },
+  "pod-install": {
+    label: "pod install",
+    question: "Do you want to run pod install now?",
+    only: "reactNative",
+  },
+  mcp: {
+    label: "MCP server configuration",
+    question:
+      "Do you want to add a project-scoped MCP server configuration for the Sentry MCP?",
   },
 } as const satisfies Record<string, WizardAnswerFlagSpec>;
 

@@ -26,6 +26,14 @@ fi
 
 machine=$(uname -m)
 loader="/lib/ld-musl-${machine}.so.1"
+case "$machine" in
+  x86_64) musl_asset="sentry-linux-x64-musl" ;;
+  aarch64) musl_asset="sentry-linux-arm64-musl" ;;
+  *)
+    echo "No musl build for $machine" >&2
+    exit 1
+    ;;
+esac
 if [ ! -e "$loader" ]; then
   echo "Expected $loader to exist; the check would not cover the musl loader" >&2
   exit 1
@@ -65,7 +73,7 @@ case "$expected" in
     run_installer
     if [ "$status" -eq 0 ]; then
       "$SENTRY_INSTALL_DIR/sentry" --version
-    elif ! grep -q "has no sentry-linux-x64-musl build" "$log"; then
+    elif ! grep -q "has no ${musl_asset} build" "$log"; then
       # Releases before the first musl build have none to install.
       echo "Installer exited $status on musl with the libraries installed" >&2
       exit 1

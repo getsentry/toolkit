@@ -305,6 +305,7 @@ export async function uploadBuild(
 
   const deadline = Date.now() + ASSEMBLE_MAX_WAIT_MS;
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const result = await assembleProjectPreprodArtifact({
       ...config,
       path: { organization_id_or_slug: org, project_id_or_slug: project },
@@ -342,6 +343,7 @@ export async function uploadBuild(
 
     const missing = new Set(data.missingChunks ?? []);
     if (missing.size > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await uploadMissingChunks({
         chunks,
         missingChecksums: missing,
@@ -354,6 +356,7 @@ export async function uploadBuild(
 
     // Always pace between assemble POSTs (matches the legacy poll loop and
     // avoids a busy loop should the server keep reporting the same chunks).
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
   }
 
@@ -601,6 +604,7 @@ export async function waitForSnapshotArchive(
   onBuildStarted?.();
 
   const deadline = Date.now() + SNAPSHOT_ARCHIVE_TIMEOUT_MS;
+  // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
   while (!(await getSnapshotArchiveReady(org, snapshotId))) {
     if (Date.now() >= deadline) {
       throw new TimeoutError(
@@ -609,6 +613,7 @@ export async function waitForSnapshotArchive(
         }s. The build may still be running; try again shortly.`,
       );
     }
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, SNAPSHOT_ARCHIVE_POLL_MS));
   }
 }

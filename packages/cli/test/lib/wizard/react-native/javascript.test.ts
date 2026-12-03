@@ -538,6 +538,65 @@ export default App;`;
     });
   });
 
+  describe("tracing", () => {
+    const app = `import React from 'react';\n`;
+
+    it("adds tracesSampleRate with a note to lower it in production", () => {
+      const output = addSentryInitWithSdkImport(app, {
+        dsn: "dsn",
+        enableTracing: true,
+      });
+
+      expect(output).toContain(`  sendDefaultPii: true,
+
+  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
+  tracesSampleRate: 1.0,
+
+  // Enable Logs`);
+    });
+
+    it("leaves tracesSampleRate out when tracing is off", () => {
+      const output = addSentryInitWithSdkImport(app, { dsn: "dsn" });
+
+      expect(output).not.toContain("tracesSampleRate");
+      expect(output).toContain(`  sendDefaultPii: true,
+
+  // Enable Logs`);
+    });
+  });
+
+  describe("profiling", () => {
+    const app = `import React from 'react';\n`;
+
+    it("adds profilesSampleRate after tracesSampleRate with a note to adjust it in production", () => {
+      const output = addSentryInitWithSdkImport(app, {
+        dsn: "dsn",
+        enableTracing: true,
+        enableProfiling: true,
+      });
+
+      expect(output).toContain(`  tracesSampleRate: 1.0,
+
+  // Profiles a share of sampled traces. Adjust this value in production.
+  profilesSampleRate: 1.0,
+
+  // Enable Logs`);
+      expect(output).not.toContain("_experiments");
+    });
+
+    it("leaves profilesSampleRate out when profiling is off", () => {
+      const output = addSentryInitWithSdkImport(app, {
+        dsn: "dsn",
+        enableTracing: true,
+      });
+
+      expect(output).not.toContain("profilesSampleRate");
+      expect(output).toContain(`  tracesSampleRate: 1.0,
+
+  // Enable Logs`);
+    });
+  });
+
   describe("doesJsCodeIncludeSdkSentryImport", () => {
     it("returns true if code has sdk import", () => {
       const input = `import * as React from 'react';

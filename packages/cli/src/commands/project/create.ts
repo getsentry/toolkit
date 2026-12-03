@@ -26,6 +26,7 @@ import {
   listTeams,
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
 } from "../../lib/api-client.js";
+import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseOrgProjectInput } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
@@ -38,6 +39,7 @@ import {
   ValidationError,
   withAuthGuard,
 } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import {
   formatProjectCreateOutput,
   type ProjectCreatedResult,
@@ -758,29 +760,54 @@ export const createCommand = buildCommand({
       .map((p) => slugify(p.name))
       .find((slug) => slug !== "");
 
-    // Create sequentially to respect rate limits. Results are emitted as one
-    // value so --json stays parseable, including partial success before an error.
+    const create = ({ name, platform }: (typeof parsed)[number]) =>
+      createOneProject({
+        orgSlug,
+        name,
+        platform,
+        flags,
+        detectedFrom: resolved.detectedFrom,
+        teamAutoCreateSlug,
+      });
+
+    // The first project goes alone: in an org with no teams it creates the
+    // team the rest then reuse, and concurrent creates would race to make it.
+    // The rest go concurrently, with no new create started after a failure.
+    // Results are emitted as one value so --json stays parseable, including
+    // partial success before an error.
+    const [first, ...rest] = parsed;
     const results: ProjectCreatedResult[] = [];
-    try {
-      for (const { name, platform } of parsed) {
-        results.push(
-          await createOneProject({
-            orgSlug,
-            name,
-            platform,
-            flags,
-            detectedFrom: resolved.detectedFrom,
-            teamAutoCreateSlug,
-          }),
-        );
+    if (first) {
+      results.push(await create(first));
+    }
+    let failure: { error: unknown } | undefined;
+    const settled = await mapBounded(
+      rest,
+      async (project) => {
+        if (failure) {
+          return undefined;
+        }
+        try {
+          return await create(project);
+        } catch (error) {
+          failure ??= { error };
+          return undefined;
+        }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    for (const result of settled) {
+      if (result) {
+        results.push(result);
       }
-    } catch (error) {
+    }
+    if (failure) {
       if (results.length > 0) {
         yield new CommandOutput(
           buildProjectCreateOutput(results, parsed.length),
         );
       }
-      throw error;
+      throw failure.error;
     }
 
     yield new CommandOutput(buildProjectCreateOutput(results, parsed.length));

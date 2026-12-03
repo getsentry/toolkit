@@ -85,8 +85,8 @@ Upload debug information files to Sentry
 - `--derived-data - Also scan Xcode's DerivedData folder (macOS only)`
 - `--no-zips - Do not scan inside .zip archives`
 - `--no-upload - Scan and print what would be uploaded without uploading`
-- `--wait - Wait for server-side processing and report any errors`
-- `--wait-for <value> - Wait up to this many seconds for server-side processing`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
+- `--no-wait - Exit once Sentry accepts the upload, even in CI`
 
 **Examples:**
 
@@ -105,6 +105,9 @@ sentry debug-files upload ./build --no-zips
 
 # Upload only dSYMs and wait for server-side processing
 sentry debug-files upload ./dsyms --type dsym --wait
+
+# Wait up to ten minutes for processing
+sentry debug-files upload ./dsyms --wait=600
 
 # Fail unless the requested debug ID is found
 sentry debug-files upload ./build --id <debug-id> --require-all

@@ -1076,8 +1076,10 @@ Don't copy a pattern from a neighboring file without this check. The wizards wer
 | Hex ID validation/normalization | `src/lib/hex-id.ts` (`validateHexId`, `tryNormalizeHexId`, `normalizeHexId`) |
 | Relative time display | `src/lib/formatters/time-utils.ts` (`formatRelativeTime`) |
 | Absolute date/time display | `src/lib/formatters/time-utils.ts` (`formatLocalDateTime` and `formatLocalTime` for epoch ms or ISO strings, `formatUtcTimestamp`, `formatAxisTimestamp` for chart axes). `sentry-cli/no-inline-date-format` rejects `new Date(x).toLocale*String()` elsewhere in `src/`. |
+| Upload `--wait[=seconds]`, `--no-wait` and `--ignore-file` flags | `src/lib/upload-flags.ts` (`WAIT_FLAG`, `NO_WAIT_FLAG`, `IGNORE_FILE_FLAG`; `resolveUploadWait` waits in CI by default). `sentry-cli/use-shared-upload-flags` rejects an inline `wait`, `no-wait` or `ignore-file` flag in `src/commands/`; spread the constant to override only `brief`. |
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
+| Independent async work over a list (instead of `await` in a loop) | `src/lib/fan-out.ts` (`mapBounded(items, fn, concurrency)`): pass `ORG_FANOUT_CONCURRENCY` for API calls, `CONCURRENCY_LIMIT` (`src/lib/scan/constants.ts`) for local files. Oxlint's `no-await-in-loop` is on for the whole repo, tests included. A loop that must stay sequential (cursor pages, polling, retries, ordered writes, first match wins) gets `// oxlint-disable-next-line no-await-in-loop -- <reason>`. |
 | Error classes | `src/lib/errors.ts` (never create ad-hoc error types) |
 | Search query building | `src/lib/search-query.ts` (wraps `@sentry/toolkit-core/search-query`), `src/lib/arg-parsing.ts` |
 

@@ -844,6 +844,7 @@ async function positionalOrg(
   positionals: readonly string[],
 ): Promise<string | undefined> {
   for (const word of positionals) {
+    // oxlint-disable-next-line no-await-in-loop -- checks positionals in order and stops at the first that names an org
     const scope = await parseTargetScope(word);
     if (scope?.org) {
       return scope.org;

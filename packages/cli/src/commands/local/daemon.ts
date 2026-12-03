@@ -224,6 +224,7 @@ async function withDaemonOwnershipGuard<T>(
   action: () => Promise<T>,
 ): Promise<T> {
   const path = join(directory, "local-control-plane.owner.guard");
+  // oxlint-disable no-await-in-loop -- retries the guard file until it is free; each attempt waits for the one before
   for (let attempt = 0; attempt < 40; attempt += 1) {
     let guard: Awaited<ReturnType<typeof open>>;
     try {
@@ -252,6 +253,7 @@ async function withDaemonOwnershipGuard<T>(
       await rm(path, { force: true });
     }
   }
+  // oxlint-enable no-await-in-loop
   throw new Error(
     "Timed out waiting for Local daemon ownership arbitration; active ownership has been preserved.",
   );
@@ -283,6 +285,7 @@ export async function claimDaemonOwnership(
       });
   };
   for (let attempt = 0; attempt < 40; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- retries the ownership claim until it is free; each attempt waits for the one before
     const release = await withDaemonOwnershipGuard(directory, async () => {
       const claimed = await tryClaim();
       if (claimed) return claimed;
@@ -325,6 +328,7 @@ export async function claimDaemonOwnership(
       return undefined;
     });
     if (release) return release;
+    // oxlint-disable-next-line no-await-in-loop -- waits between checks of the daemon state until the deadline
     await sleep(125);
   }
   throw new Error("Timed out waiting for Sentry Local daemon ownership.");
@@ -351,6 +355,7 @@ function isProcessRunning(pid: number): boolean {
 async function readOwnerPid(path: string): Promise<number> {
   for (let attempt = 0; ; attempt += 1) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- retries the read only while Windows briefly denies it
       return Number(await readFile(path, "utf8"));
     } catch (error) {
       if (error instanceof Error && "code" in error) {
@@ -358,6 +363,7 @@ async function readOwnerPid(path: string): Promise<number> {
         // Windows may briefly deny reads while the previous owner removes its
         // file. Retry without interpreting an unreadable owner as absent.
         if (error.code === "EPERM" && attempt < 4) {
+          // oxlint-disable-next-line no-await-in-loop -- waits between checks of the daemon state until the deadline
           await sleep(125);
           continue;
         }
@@ -491,7 +497,9 @@ export async function waitForLocalDaemonShutdown(
   const directory = getConfigDir();
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const current = await readLocalDaemonState(directory);
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const owner = await readOwnerPid(
       join(directory, "local-control-plane.owner"),
     );
@@ -499,6 +507,7 @@ export async function waitForLocalDaemonShutdown(
       current?.pid === state.pid && current.token === state.token;
     if ((!ownsState && owner !== state.pid) || !isProcessRunning(state.pid))
       return;
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(125);
   }
   throw new Error(
@@ -512,11 +521,14 @@ async function waitForLocalDaemon(
   startupError?: () => Error | undefined,
 ): Promise<LocalDaemonState | undefined> {
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(125);
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const state = await discoverLocalDaemon(true);
     if (state) return state;
     const error = startupError?.();
     if (error) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const owner = await readOwnerPid(
         join(getConfigDir(), "local-control-plane.owner"),
       );

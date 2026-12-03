@@ -514,6 +514,7 @@ async function resolveFields(
       );
     }
     pending.splice(index, 1);
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     values[field.name] = await resolveFieldValue({
       field,
       targetField,

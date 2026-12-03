@@ -17,6 +17,8 @@
  */
 
 import { createHash } from "node:crypto";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 
 /**
  * Convert a hyphenated UUID string to its 16 raw bytes.
@@ -108,4 +110,38 @@ const PROGUARD_NAMESPACE_BYTES = uuidToBytes(PROGUARD_NAMESPACE);
  */
 export function computeProguardUuid(content: Buffer): string {
   return uuidV5(content, PROGUARD_NAMESPACE_BYTES);
+}
+
+/** A properties-file line that sets `io.sentry.ProguardUuids`. */
+const PROGUARD_UUIDS_LINE_RE = /^\s*io\.sentry\.ProguardUuids(?:[\s=:]|$)/;
+
+/**
+ * Set `io.sentry.ProguardUuids=<uuid>|<uuid>` in a Java properties file, as
+ * the legacy `sentry-cli proguard upload --write-properties` did. Other lines
+ * stay as they are; a missing file or directory is created.
+ *
+ * @param path - Properties file to update
+ * @param uuids - Mapping UUIDs to record
+ */
+export async function writeProguardUuidsProperty(
+  path: string,
+  uuids: readonly string[],
+): Promise<void> {
+  let existing = "";
+  try {
+    existing = await readFile(path, "utf-8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      throw error;
+    }
+  }
+  const lines = existing
+    ? existing
+        .replace(/\r?\n$/, "")
+        .split(/\r?\n/)
+        .filter((line) => !PROGUARD_UUIDS_LINE_RE.test(line))
+    : [];
+  lines.push(`io.sentry.ProguardUuids=${uuids.join("|")}`);
+  await mkdir(dirname(path), { recursive: true });
+  await writeFile(path, `${lines.join("\n")}\n`);
 }

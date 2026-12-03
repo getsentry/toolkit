@@ -8,6 +8,7 @@ import path from "node:path";
 import {
   addCocoaPods,
   addModularHeaders,
+  needsModularHeaders,
   podInstall,
   usesCocoaPod,
 } from "../../../../src/lib/wizard/react-native/cocoapod.js";
@@ -49,6 +50,27 @@ const clackSpinnerMock = {
   stop: vi.fn(),
   message: vi.fn(),
 };
+
+describe("needsModularHeaders", () => {
+  it.each([
+    ["0.74.7", true],
+    ["0.75.5", true],
+    ["^0.78.0", true],
+    [">=0.70.0", true],
+    ["0.79.0", false],
+    ["^0.81.6", false],
+    ["0.88.1", false],
+  ])("for react-native %s: %s", (range, expected) => {
+    expect(needsModularHeaders(range)).toBe(expected);
+  });
+
+  it.each([undefined, "latest", "workspace:*"])(
+    "adds it when the version is unknown (%s)",
+    (range) => {
+      expect(needsModularHeaders(range)).toBe(true);
+    },
+  );
+});
 
 describe("cocoapod", () => {
   beforeEach(() => {

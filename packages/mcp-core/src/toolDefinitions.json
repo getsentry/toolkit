@@ -192,6 +192,61 @@
     "surface": "direct"
   },
   {
+    "name": "approve_snapshot",
+    "title": "Approve Snapshot",
+    "description": "Approve a preprod snapshot's visual changes so its status check passes. Only call this when the user asks to approve a snapshot. Use get_snapshot first to check that approval.status is requires_approval.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "snapshotId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Numeric snapshot artifact ID."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["organizationSlug", "snapshotId"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string"
+        },
+        "snapshotId": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string",
+          "enum": ["approved", "already_approved"]
+        }
+      },
+      "required": ["organizationSlug", "snapshotId", "url", "result"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["project:write"],
+    "skills": ["snapshots"],
+    "surface": "direct"
+  },
+  {
     "name": "create_alert_rule",
     "title": "Create Alert Rule",
     "description": "Create a Sentry Alert (notification workflow) that sends Slack, email, PagerDuty, or other notifications when its connected issue streams or monitors trigger.\nget_alert_options lists valid actions, conditions, and sources; update_alert_rule adds sources to an existing Alert.\nMonitors are separate tools: find_metric_monitors (metric thresholds), find_monitors (cron jobs), find_uptime_monitors (URL checks).\nAfter a timeout or error, search for the Alert before retrying: it may already exist.",
@@ -1649,6 +1704,12 @@
             "timeoutMs"
           ],
           "additionalProperties": false
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": ["monitor"],
@@ -3026,7 +3087,14 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": ["inspect", "seer", "docs", "triage", "project-management"],
+    "skills": [
+      "inspect",
+      "seer",
+      "docs",
+      "triage",
+      "project-management",
+      "snapshots"
+    ],
     "surface": "direct"
   },
   {
@@ -3212,7 +3280,14 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect", "seer", "docs", "triage", "project-management"],
+    "skills": [
+      "inspect",
+      "seer",
+      "docs",
+      "triage",
+      "project-management",
+      "snapshots"
+    ],
     "surface": "direct"
   },
   {
@@ -10367,7 +10442,7 @@
               "type": "null"
             }
           ],
-          "description": "Null for legacy profiles, which have no sample-format data."
+          "description": "Null for legacy and Android continuous profiles, which have no sample-format data."
         },
         "suggestedActions": {
           "type": "array",
@@ -11197,7 +11272,14 @@
       "additionalProperties": false
     },
     "requiredScopes": [],
-    "skills": ["inspect", "seer", "docs", "triage", "project-management"],
+    "skills": [
+      "inspect",
+      "seer",
+      "docs",
+      "triage",
+      "project-management",
+      "snapshots"
+    ],
     "surface": "direct"
   },
   {
@@ -11407,11 +11489,30 @@
                 "status": {
                   "type": ["string", "null"]
                 },
-                "autoApproved": {
-                  "type": "boolean"
+                "approvers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": ["string", "null"]
+                      },
+                      "username": {
+                        "type": ["string", "null"]
+                      },
+                      "source": {
+                        "type": ["string", "null"]
+                      },
+                      "approvedAt": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["name", "username", "source", "approvedAt"],
+                    "additionalProperties": false
+                  }
                 }
               },
-              "required": ["status", "autoApproved"],
+              "required": ["status", "approvers"],
               "additionalProperties": false
             },
             {
@@ -11724,7 +11825,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect"],
+    "skills": ["inspect", "snapshots"],
     "surface": "direct"
   },
   {
@@ -12405,7 +12506,14 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read"],
-    "skills": ["inspect", "seer", "docs", "triage", "project-management"],
+    "skills": [
+      "inspect",
+      "seer",
+      "docs",
+      "triage",
+      "project-management",
+      "snapshots"
+    ],
     "surface": "direct"
   },
   {
@@ -12478,7 +12586,7 @@
   {
     "name": "render_issue_chart",
     "title": "Render Issue Chart",
-    "description": "Chart a Sentry issue's events and affected users over time, like the graph on the issue page. Returns every bucket of both series, and MCP Apps hosts show it as an interactive chart.",
+    "description": "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series, and MCP Apps hosts show it as an interactive chart.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -12530,6 +12638,19 @@
           "default": null,
           "description": "Absolute end, ISO 8601; requires start.",
           "type": ["string", "null"]
+        },
+        "groupBy": {
+          "default": null,
+          "description": "Attribute to split events by, such as `release` or `environment`; plots its 5 values with the most events, without the Users series. Error issues only.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "fresh": {
           "description": "Bypass cached reads.",
@@ -15141,6 +15262,46 @@
           "description": "Explain how the query was translated or repaired.",
           "type": "boolean"
         },
+        "timeSeries": {
+          "description": "Run an ungrouped transformed time series using Sentry search syntax in query. Omit fields and sort.",
+          "type": "object",
+          "properties": {
+            "axes": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "yAxis": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Aggregate such as count() or p95(span.duration)."
+                  },
+                  "transformations": {
+                    "description": "Ordered Sentry functions. Use at most one fill (e.g. fill(locf), fill(zero), fill(linear)) and one smooth (e.g. smooth(sma,5), smooth(ema,5,0.4), smooth(asap)).",
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": ["yAxis"],
+                "additionalProperties": false
+              },
+              "description": "Axes in request order. Repeat an aggregate to apply different transformations. At least one axis must specify transformations."
+            },
+            "interval": {
+              "description": "Bucket size such as 5m or 1h. Omit to let Sentry choose.",
+              "type": "string",
+              "pattern": "^[1-9]\\d*[smhdw]$"
+            }
+          },
+          "required": ["axes"],
+          "additionalProperties": false
+        },
         "fresh": {
           "description": "Bypass cached reads.",
           "type": "boolean"
@@ -15383,6 +15544,138 @@
             "required": ["type", "toolName", "arguments", "reason"],
             "additionalProperties": false
           }
+        },
+        "transformedTimeSeries": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "requestedInterval": {
+                  "type": ["string", "null"]
+                },
+                "ingestion": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string"
+                        },
+                        "delaySeconds": {
+                          "type": ["number", "null"]
+                        },
+                        "completeThrough": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["status", "delaySeconds", "completeThrough"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "series": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "yAxis": {
+                        "type": "string"
+                      },
+                      "transformations": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "intervalMs": {
+                        "type": "number"
+                      },
+                      "valueUnit": {
+                        "type": ["string", "null"]
+                      },
+                      "maximumBucket": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "time": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "number"
+                              },
+                              "derivedFromTransformedValues": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "time",
+                              "value",
+                              "derivedFromTransformedValues"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Highest numeric bucket that is no longer receiving data, across the whole range."
+                      },
+                      "bucketCount": {
+                        "type": "number"
+                      },
+                      "buckets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "time": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": ["number", "string", "null"]
+                            },
+                            "incomplete": {
+                              "type": "boolean"
+                            },
+                            "incompleteReason": {
+                              "type": "string"
+                            },
+                            "filled": {
+                              "type": "boolean"
+                            },
+                            "smoothed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["time", "value", "incomplete"],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "yAxis",
+                      "transformations",
+                      "intervalMs",
+                      "valueUnit",
+                      "maximumBucket",
+                      "bucketCount",
+                      "buckets"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["requestedInterval", "ingestion", "series"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -15476,6 +15769,46 @@
           "default": false,
           "description": "Explain how the query was translated or repaired.",
           "type": "boolean"
+        },
+        "timeSeries": {
+          "description": "Run an ungrouped transformed time series using Sentry search syntax in query. Omit fields and sort.",
+          "type": "object",
+          "properties": {
+            "axes": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "yAxis": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A single aggregate with the metric name, type, and unit. For example, use sum(value,request.count,counter,none) or sum_if(`region:us`,value,request.count,counter,none)."
+                  },
+                  "transformations": {
+                    "description": "Ordered Sentry functions. Use at most one fill (e.g. fill(locf), fill(zero), fill(linear)) and one smooth (e.g. smooth(sma,5), smooth(ema,5,0.4), smooth(asap)).",
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": ["yAxis"],
+                "additionalProperties": false
+              },
+              "description": "Axes in request order. Repeat an aggregate to apply different transformations. At least one axis must specify transformations."
+            },
+            "interval": {
+              "description": "Bucket size such as 5m or 1h. Omit to let Sentry choose.",
+              "type": "string",
+              "pattern": "^[1-9]\\d*[smhdw]$"
+            }
+          },
+          "required": ["axes"],
+          "additionalProperties": false
         },
         "fresh": {
           "description": "Bypass cached reads.",
@@ -15716,6 +16049,138 @@
             "required": ["type", "toolName", "arguments", "reason"],
             "additionalProperties": false
           }
+        },
+        "transformedTimeSeries": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "requestedInterval": {
+                  "type": ["string", "null"]
+                },
+                "ingestion": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string"
+                        },
+                        "delaySeconds": {
+                          "type": ["number", "null"]
+                        },
+                        "completeThrough": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["status", "delaySeconds", "completeThrough"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "series": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "yAxis": {
+                        "type": "string"
+                      },
+                      "transformations": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "intervalMs": {
+                        "type": "number"
+                      },
+                      "valueUnit": {
+                        "type": ["string", "null"]
+                      },
+                      "maximumBucket": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "time": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "number"
+                              },
+                              "derivedFromTransformedValues": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "time",
+                              "value",
+                              "derivedFromTransformedValues"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Highest numeric bucket that is no longer receiving data, across the whole range."
+                      },
+                      "bucketCount": {
+                        "type": "number"
+                      },
+                      "buckets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "time": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": ["number", "string", "null"]
+                            },
+                            "incomplete": {
+                              "type": "boolean"
+                            },
+                            "incompleteReason": {
+                              "type": "string"
+                            },
+                            "filled": {
+                              "type": "boolean"
+                            },
+                            "smoothed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["time", "value", "incomplete"],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "yAxis",
+                      "transformations",
+                      "intervalMs",
+                      "valueUnit",
+                      "maximumBucket",
+                      "bucketCount",
+                      "buckets"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["requestedInterval", "ingestion", "series"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -16456,6 +16921,46 @@
           "description": "Explain how the query was translated or repaired.",
           "type": "boolean"
         },
+        "timeSeries": {
+          "description": "Run an ungrouped transformed time series using Sentry search syntax in query. Omit fields and sort.",
+          "type": "object",
+          "properties": {
+            "axes": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "yAxis": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Aggregate such as count() or p95(span.duration)."
+                  },
+                  "transformations": {
+                    "description": "Ordered Sentry functions. Use at most one fill (e.g. fill(locf), fill(zero), fill(linear)) and one smooth (e.g. smooth(sma,5), smooth(ema,5,0.4), smooth(asap)).",
+                    "maxItems": 2,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  }
+                },
+                "required": ["yAxis"],
+                "additionalProperties": false
+              },
+              "description": "Axes in request order. Repeat an aggregate to apply different transformations. At least one axis must specify transformations."
+            },
+            "interval": {
+              "description": "Bucket size such as 5m or 1h. Omit to let Sentry choose.",
+              "type": "string",
+              "pattern": "^[1-9]\\d*[smhdw]$"
+            }
+          },
+          "required": ["axes"],
+          "additionalProperties": false
+        },
         "fresh": {
           "description": "Bypass cached reads.",
           "type": "boolean"
@@ -16695,6 +17200,138 @@
             "required": ["type", "toolName", "arguments", "reason"],
             "additionalProperties": false
           }
+        },
+        "transformedTimeSeries": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "requestedInterval": {
+                  "type": ["string", "null"]
+                },
+                "ingestion": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string"
+                        },
+                        "delaySeconds": {
+                          "type": ["number", "null"]
+                        },
+                        "completeThrough": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["status", "delaySeconds", "completeThrough"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "series": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "yAxis": {
+                        "type": "string"
+                      },
+                      "transformations": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "intervalMs": {
+                        "type": "number"
+                      },
+                      "valueUnit": {
+                        "type": ["string", "null"]
+                      },
+                      "maximumBucket": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "time": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "number"
+                              },
+                              "derivedFromTransformedValues": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "time",
+                              "value",
+                              "derivedFromTransformedValues"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Highest numeric bucket that is no longer receiving data, across the whole range."
+                      },
+                      "bucketCount": {
+                        "type": "number"
+                      },
+                      "buckets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "time": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": ["number", "string", "null"]
+                            },
+                            "incomplete": {
+                              "type": "boolean"
+                            },
+                            "incompleteReason": {
+                              "type": "string"
+                            },
+                            "filled": {
+                              "type": "boolean"
+                            },
+                            "smoothed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["time", "value", "incomplete"],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "yAxis",
+                      "transformations",
+                      "intervalMs",
+                      "valueUnit",
+                      "maximumBucket",
+                      "bucketCount",
+                      "buckets"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["requestedInterval", "ingestion", "series"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
@@ -16764,7 +17401,14 @@
       "additionalProperties": false
     },
     "requiredScopes": [],
-    "skills": ["inspect", "seer", "docs", "triage", "project-management"],
+    "skills": [
+      "inspect",
+      "seer",
+      "docs",
+      "triage",
+      "project-management",
+      "snapshots"
+    ],
     "surface": "direct"
   },
   {
@@ -18253,7 +18897,7 @@
   {
     "name": "update_uptime_monitor",
     "title": "Update Uptime Monitor",
-    "description": "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields stay unchanged.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
+    "description": "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields other than status stay unchanged.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -18326,9 +18970,9 @@
           "type": ["string", "null"]
         },
         "status": {
+          "description": "`disabled` stops checks and frees its seat. Omitting it enables a disabled monitor; pass `disabled` to keep one off.",
           "type": "string",
-          "enum": ["active", "disabled"],
-          "description": "Monitor status. `disabled` stops checks and does not count against quota."
+          "enum": ["active", "disabled"]
         },
         "owner": {
           "description": "Owner as `user:ID` or `team:ID`. Null clears it.",
@@ -18532,7 +19176,14 @@
       "additionalProperties": false
     },
     "requiredScopes": [],
-    "skills": ["inspect", "seer", "docs", "triage", "project-management"],
+    "skills": [
+      "inspect",
+      "seer",
+      "docs",
+      "triage",
+      "project-management",
+      "snapshots"
+    ],
     "surface": "direct"
   }
 ]

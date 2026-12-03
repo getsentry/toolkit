@@ -23,7 +23,7 @@ own pace.
 | Area | v3 (`sentry-cli`) | v4 (`sentry`) |
 |------|-------------------|---------------|
 | Binary name | `sentry-cli` | `sentry` |
-| npm package | `@sentry/cli` | `sentry` |
+| npm package | `@sentry/cli` | `sentry` (`@sentry/cli@4` is the same code, deprecated) |
 | Command groups | plural (`releases`, `projects`) | singular (`release`, `project`) |
 | Output | plain text | Markdown on a TTY, plain when piped, `--json` for machines |
 | Exit codes | mostly `1` | [semantic ranges](/exit-codes/) (auth=1x, input=2x, API=3x…) |
@@ -33,7 +33,8 @@ own pace.
 
 Your **environment variables** (`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`,
 `SENTRY_PROJECT`, `SENTRY_DSN`, `SENTRY_URL`) and your **`.sentryclirc`** file
-are still read, so CI credentials keep working as-is.
+are still read, so CI credentials keep working as-is. `sentry.properties` and
+`.env` files are not; see [Configuration](#configuration).
 
 ## Installation
 
@@ -48,6 +49,9 @@ npm install -g sentry            # or: pnpm add -g sentry / yarn global add sent
 brew uninstall sentry-cli
 brew install getsentry/tools/sentry
 
+# pip
+pip install --upgrade sentry-cli
+
 # Install script
 curl https://cli.sentry.dev/install -fsS | bash
 
@@ -61,6 +65,56 @@ Verify:
 sentry --version
 sentry auth status
 ```
+
+### Where v3 was published
+
+v4 is also published under the v3 names, so upgrading through the channel you
+already use gets you v4. Every channel installs a `sentry` command; none
+installs `sentry-cli`. Pin the major version to stay on v3.
+
+| v3 channel | What a v4 upgrade does | Stay on v3 |
+|------------|------------------------|------------|
+| npm `@sentry/cli` | Installs `@sentry/cli@4`, the `sentry` package under the old name. It is deprecated: switch to `sentry`. | `@sentry/cli@^3` |
+| Homebrew `getsentry/tools/sentry-cli` | The formula is renamed to `getsentry/tools/sentry`. `brew update` moves your install to it, and `brew upgrade` installs v4. | `brew pin sentry-cli` before updating |
+| PyPI `sentry-cli` | Installs the standalone v4 binary as `sentry`. | `sentry-cli<4` |
+| `downloads.sentry-cdn.com/sentry-cli/<version>/` | v4 versions hold the v4 binaries, named like `sentry-linux-x64` and `sentry-darwin-arm64.gz`. | Use a 3.x version in the URL |
+| Release registry `app:sentry-cli` | `latest` is v4, with download URLs on `downloads.sentry-cdn.com`. | `apps/sentry-cli/3` |
+| `https://sentry.io/get-cli/` | Installs v4 with `https://cli.sentry.dev/install`, which needs bash. | `SENTRY_CLI_VERSION=3.8.2` |
+| `sentry-cli update` | Finds no v4 binary under a v3 name, so it stops with "Could not get the latest release version." | Nothing to do |
+
+The v3 file names, such as `sentry-cli-Linux-x86_64`, exist only for v3 versions,
+including under `downloads.sentry-cdn.com/sentry-cli/latest/`. A script that
+downloads one of them keeps getting v3, never a v4 binary that it would run as
+`sentry-cli`.
+
+A global install of `@sentry/cli@4` and one of `sentry` both provide the
+`sentry` command, so npm refuses to install the second. Uninstall
+`@sentry/cli` first. `sentry cli upgrade` keeps upgrading the npm package that
+you installed, so it upgrades an `@sentry/cli` install in place.
+
+The PyPI wheels need macOS 13.5 or later, or Linux with glibc 2.28 or later, on
+x64 or arm64, or Windows on x64 or arm64. There are no musl (Alpine) wheels; use
+`npm install -g sentry` there. The `sentry` PyPI package, which is self-hosted
+Sentry, also installs a `sentry` command, so do not install both into one
+environment.
+
+### Docker
+
+The v4 image keeps the `getsentry/sentry-cli` name and the `/work` working
+directory, so `docker run --rm -v "$PWD:/work" getsentry/sentry-cli <command>`
+keeps working once you update the [command names](#command-changes). v3
+releases stay available under their version tags. What changed:
+
+- The entrypoint runs `sentry` directly. The v3 entrypoint dropped a leading
+  `sentry-cli` argument and ran `sh` when asked; v4 passes every argument to
+  `sentry`.
+- The base image is distroless instead of Alpine, so there is no shell. Jobs
+  that clear the entrypoint and run a script in the image, such as GitLab CI
+  jobs, need another way to install the CLI.
+- The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`. The image
+  includes `git`.
+
+See [Docker](../getting-started/#docker) for usage.
 
 ## The `sentry-cli` → `sentry` rename
 
@@ -105,7 +159,8 @@ These are identical, or the old plural form still works as a shortcut:
 
 Command **groups** are singular now. The plural name still works as a shortcut
 for the bare **list** (`sentry releases` → lists releases), but any
-**subcommand** must use the singular form:
+**subcommand** must use the singular form. `sentry releases propose-version`
+exits with an error that names `sentry release propose-version`:
 
 | v3 | v4 |
 |----|----|
@@ -143,6 +198,12 @@ These live under a different group now:
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
+
+`debug-files upload`, `react-native gradle` and `react-native xcode` take the
+same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
+with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
+with `=`, because `--wait 600` reads `600` as a positional argument. Like
+`sourcemap upload`, they now wait by default in CI; pass `--no-wait` to skip it.
 
 `sentry-cli send-envelope` also has no direct v4 equivalent. To send an existing
 envelope file, use `sentry event send ./envelope-file --raw` and update any v3
@@ -365,6 +426,12 @@ biggest migration gotcha is flags that silently no longer exist.
 | — | `-v` / `--verbose` |
 | — | `--json`, `--fields` (new — structured output) |
 
+Global flags work before or after the command. Use the long forms: v4 has no
+`-o` (`--org`) or `-V` (`--version`). `-p` means `--project` only on
+`release create` and `alert metrics create`/`edit`, and `--platform` on
+`project list` and `event send`. `-r` (`--release`) is left only on
+`event send` and `bash-hook`.
+
 ### Replaced by environment variables
 
 | v3 flag | v4 replacement |
@@ -406,6 +473,15 @@ don't exist in v4 yet. A few notable ones:
   environment, and optional name (`[<org>/]<version> <environment> [name]`),
   not `--env`/`--name`.
 - `sourcemap upload`/`inject` drop several flags (see [Sourcemaps](#sourcemaps)).
+- `sourcemap resolve` scans a directory and reports how each JavaScript file's
+  sourcemap resolves. It no longer maps a line and column to the original
+  source.
+- `debug-files upload` and `react-native xcode` drop `--force-foreground`.
+- `release list` drops `--raw`, `--delimiter`, and `--show-projects`; use
+  `--json` (see [Output and scripting](#output-and-scripting)).
+- `debug-files check --json` prints v3's keys (`type`, `variants`, `features`,
+  `is_usable`, `problem`) next to the new `fileFormat`, `objects`, and
+  `usable`, but not `note`.
 
 Before relying on a flag, confirm it with `sentry <command> --help` — that's the
 authoritative list for v4. If a flag you depend on is missing, please
@@ -514,6 +590,9 @@ sentry release list --json | jq -r '.[].version'
 If a script parsed the old plain-text tables, switch it to `--json` — it's far
 more robust than screen-scraping.
 
+`sentry --version` prints only the version number, without the v3
+`sentry-cli ` prefix.
+
 ## Authentication
 
 v4 adds a browser-based **OAuth device flow** for interactive use, while still
@@ -610,6 +689,24 @@ Two behavioral differences to be aware of:
 
 See [`sourcemap`](/commands/sourcemap/) for details.
 
+## Proxies
+
+v4 sends its API requests and uploads through the proxy that `HTTPS_PROXY` or
+`HTTP_PROXY` names, and skips it for the hosts in `NO_PROXY`. The lowercase
+forms also work and win when both are set. What changed from v3:
+
+- **`https://` requests read only `HTTPS_PROXY`.** v3 sent every request
+  through `http_proxy` when it was set, so set `HTTPS_PROXY` for `sentry.io`
+  and other `https://` servers.
+- **`.sentryclirc` `[http]` proxy options are not read.** Replace
+  `proxy_url`, `proxy_username`, and `proxy_password` with a URL that carries
+  the credentials: `HTTPS_PROXY=http://user:password@proxy.example.com:3128`.
+  Percent-encode special characters in them.
+
+The standalone binary and the npm package on Node.js 24.14+ honor these
+variables by default. On older Node.js, also set `NODE_USE_ENV_PROXY=1`
+(Node.js 22.21+); the CLI warns when it can't apply the proxy.
+
 ## Configuration
 
 Configuration precedence is unchanged in spirit and fully backward compatible:
@@ -623,7 +720,31 @@ Configuration precedence is unchanged in spirit and fully backward compatible:
 5. Directory-name inference
 
 Your existing **`.sentryclirc`** and `SENTRY_*` environment variables are still
-read. See [Configuration](/configuration/) for the full list.
+read. See [Configuration](/configuration/) for the full list. What v4 no longer
+reads:
+
+- **`.sentryclirc` keys other than** `[defaults] org`, `project`, and `url`,
+  and `[auth] token`. Files named `sentrycli.ini` are not read at all.
+- **`sentry.properties`** and the `SENTRY_PROPERTIES` variable. Set
+  `SENTRY_AUTH_TOKEN`, `SENTRY_ORG`, `SENTRY_PROJECT`, and `SENTRY_URL` in the
+  environment, or move the values to `.sentryclirc`.
+- **`.env` files.** v3 loaded `.env` into its environment (`SENTRY_LOAD_DOTENV`,
+  `SENTRY_DOTENV_PATH`); v4 reads them only to detect a DSN. Export the
+  variables in the shell or CI job instead.
+- **`CURL_CA_BUNDLE`, `SSL_CERT_FILE`, and `[http] verify_ssl`.** For a custom
+  CA, set `NODE_EXTRA_CA_CERTS=/path/to/ca.pem` or run
+  `sentry cli defaults ca-cert /path/to/ca.pem`.
+
+A self-hosted `url` in `.sentryclirc` is used only when your credentials are
+for that server: an organization auth token (`sntrys_…`) it issued, a login
+with `sentry auth login --url <url>`, or `SENTRY_URL` set to the same URL.
+Otherwise the command stops with exit code 13 before sending any request.
+
+### Telemetry
+
+v4 sends usage data and error reports about the CLI itself to Sentry. To opt
+out, set `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, or run
+`sentry cli defaults telemetry off`.
 
 ## Getting help
 

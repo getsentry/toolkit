@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { formatLegendLabel } from "../../../src/lib/formatters/chart-presentation.js";
+import {
+  DARK_TEXT_COLOR,
+  LIGHT_TEXT_COLOR,
+  type Rgb,
+} from "../../../src/lib/formatters/pixel-canvas.js";
 import { renderDashboardAsSixel } from "../../../src/lib/formatters/sixel-dashboard.js";
 import type { DecodedImage } from "../../../src/lib/sixel-image.js";
 
@@ -143,6 +148,94 @@ describe("dashboard chart rendering", () => {
         height: 40,
       }),
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("dashboard text color", () => {
+  /** Renders a chart with a legend above a widget that shows only text. */
+  function renderTextWidgets(textColor: Rgb | undefined): DecodedImage {
+    let captured: DecodedImage | undefined;
+    renderDashboardAsSixel(
+      {
+        widgets: [
+          {
+            title: "Requests",
+            displayType: "line",
+            layout: { x: 0, y: 0, w: 6, h: 2 },
+            data: {
+              type: "timeseries",
+              series: [
+                {
+                  label: "count()",
+                  values: [
+                    { timestamp: 1_700_000_000, value: 1 },
+                    { timestamp: 1_700_000_060, value: 4 },
+                  ],
+                },
+              ],
+            },
+          },
+          {
+            title: "Issues",
+            displayType: "table",
+            layout: { x: 0, y: 2, w: 6, h: 1 },
+            data: { type: "unsupported", reason: "issue" },
+          },
+        ],
+      },
+      {
+        pixelWidth: 240,
+        cellWidth: 10,
+        cellHeight: 20,
+        renderTextContent: () => ["Not yet supported"],
+        encodeImage(image) {
+          captured = image;
+          return "rendered";
+        },
+        textColor,
+      },
+    );
+    if (!captured) {
+      throw new Error("Test encoder did not receive a dashboard image");
+    }
+    return captured;
+  }
+
+  const regions = {
+    chartTitle: { x: 0, y: 0, width: 240, height: 20 },
+    legend: { x: 10, y: 200, width: 220, height: 20 },
+    textTitle: { x: 0, y: 240, width: 240, height: 20 },
+    textContent: { x: 10, y: 260, width: 220, height: 20 },
+  };
+
+  test.each([
+    { name: "a light background", textColor: DARK_TEXT_COLOR },
+    { name: "a dark background", textColor: LIGHT_TEXT_COLOR },
+  ])(
+    "draws titles, legend and widget text in the color for $name",
+    ({ textColor }) => {
+      const other =
+        textColor === DARK_TEXT_COLOR ? LIGHT_TEXT_COLOR : DARK_TEXT_COLOR;
+      const image = renderTextWidgets(textColor);
+
+      for (const region of Object.values(regions)) {
+        expect(countPixelsInRegion(image, textColor, region)).toBeGreaterThan(
+          0,
+        );
+      }
+      expect(countPixels(image, other)).toBe(0);
+    },
+  );
+
+  test("uses the light text color when no color is given", () => {
+    const image = renderTextWidgets(undefined);
+
+    for (const region of Object.values(regions)) {
+      expect(
+        countPixelsInRegion(image, LIGHT_TEXT_COLOR, region),
+      ).toBeGreaterThan(0);
+    }
+    expect(countPixels(image, DARK_TEXT_COLOR)).toBe(0);
   });
 });
 

@@ -4,15 +4,16 @@
  * One profile comes back in one of three summary shapes, discriminated by
  * `profileType`: a sample-format transaction profile, a legacy speedscope
  * transaction profile, or a continuous profile chunk. Sample analysis sits
- * beside the summary and is null for legacy profiles.
+ * beside the summary and is null for speedscope (Android) profiles.
  */
 
 import { z } from "zod";
 import { suggestedToolActionSchema } from "../../../internal/tool-helpers/suggested-actions";
-import type {
-  LegacySpeedscopeProfile,
-  ProfileChunk,
-  TransactionProfile,
+import {
+  isLegacySpeedscopeProfile,
+  type LegacySpeedscopeProfile,
+  type ProfileChunk,
+  type TransactionProfile,
 } from "../../../api-client/types";
 
 const MAX_TOP_FRAMES = 10;
@@ -90,7 +91,9 @@ export const getProfileDetailsOutputSchema = z.object({
   ]),
   samples: sampleAnalysisSchema
     .nullable()
-    .describe("Null for legacy profiles, which have no sample-format data."),
+    .describe(
+      "Null for legacy and Android continuous profiles, which have no sample-format data.",
+    ),
   suggestedActions: z.array(suggestedToolActionSchema),
 });
 
@@ -308,7 +311,7 @@ export function buildLegacyProfileDetails(
 }
 
 export function buildContinuousProfileDetails(
-  chunk: ProfileChunk,
+  chunk: ProfileChunk | LegacySpeedscopeProfile,
   request: {
     profileUrl: string;
     project: string;
@@ -318,6 +321,24 @@ export function buildContinuousProfileDetails(
   },
   options: { focusOnUserCode: boolean },
 ): ProfileDetails {
+  if (isLegacySpeedscopeProfile(chunk)) {
+    // Android chunks come back as speedscope output with no sample data.
+    return {
+      profile: {
+        profileType: "continuous",
+        profileUrl: request.profileUrl,
+        project: request.project,
+        profilerId: request.profilerId,
+        chunkId: chunk.chunkID ?? "",
+        start: request.start,
+        end: request.end,
+        platform: chunk.platform,
+        release: null,
+        environment: chunk.metadata?.environment || null,
+      },
+      samples: null,
+    };
+  }
   return {
     profile: {
       profileType: "continuous",

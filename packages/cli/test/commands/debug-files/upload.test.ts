@@ -144,7 +144,10 @@ async function writeIl2cppFixture(): Promise<void> {
 }
 
 /** Run `debug-files upload` and capture stdout + exit code. */
-async function runUpload(args: string[]): Promise<{
+async function runUpload(
+  args: string[],
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<{
   output: string;
   error: string;
   exitCode: NodeJS.Process["exitCode"];
@@ -153,7 +156,7 @@ async function runUpload(args: string[]): Promise<{
   let error = "";
   const mockContext: SentryContext = {
     process: { ...process, exitCode: undefined },
-    env: process.env,
+    env,
     cwd: tempDir,
     homeDir: "/tmp",
     configDir: "/tmp",
@@ -208,12 +211,17 @@ describe("sentry debug-files upload", () => {
     expect(exitCode).not.toBe(0);
   });
 
-  test("--wait and --wait-for together exits non-zero", async () => {
+  test("--wait with a non-integer value exits non-zero", async () => {
+    const path = await writeBreakpad();
+    const { exitCode } = await runUpload([path, "--no-upload", "--wait=abc"]);
+    expect(exitCode).not.toBe(0);
+  });
+
+  test("v3's --wait-for is not accepted", async () => {
     const path = await writeBreakpad();
     const { exitCode } = await runUpload([
       path,
       "--no-upload",
-      "--wait",
       "--wait-for",
       "30",
     ]);
@@ -650,6 +658,40 @@ describe("sentry debug-files upload", () => {
     const { exitCode } = await runUpload([tempDir, "--wait"]);
     expect(exitCode).toBe(1);
   });
+
+  // isCi ignores "false", so these pin CI detection regardless of the host.
+  const outsideCi = { CI: "false", GITHUB_ACTIONS: "false" };
+  const inCi = { CI: "true" };
+  test.each([
+    { args: [], ci: outsideCi, wait: false, maxWaitMs: 300_000 },
+    { args: [], ci: inCi, wait: true, maxWaitMs: 300_000 },
+    { args: ["--no-wait"], ci: inCi, wait: false, maxWaitMs: 300_000 },
+    { args: ["--wait"], ci: outsideCi, wait: true, maxWaitMs: 300_000 },
+    { args: ["--wait=600"], ci: outsideCi, wait: true, maxWaitMs: 600_000 },
+    {
+      args: ["--wait=0"],
+      ci: outsideCi,
+      wait: true,
+      maxWaitMs: Number.POSITIVE_INFINITY,
+    },
+  ])(
+    "$args with $ci waits: $wait, limit $maxWaitMs ms",
+    async ({ args, ci, wait, maxWaitMs }) => {
+      process.env["SENTRY_ORG"] = "test-org";
+      process.env["SENTRY_PROJECT"] = "test-project";
+      await writeBreakpad();
+      const spy = vi
+        .spyOn(debugFilesApi, "uploadDebugFiles")
+        .mockResolvedValue([uploadedResult()]);
+
+      const { exitCode } = await runUpload([...args, tempDir], {
+        ...process.env,
+        ...ci,
+      });
+      expect(exitCode).toBe(0);
+      expect(spy.mock.calls[0]?.[0]).toMatchObject({ wait, maxWaitMs });
+    },
+  );
 
   test("a not_found result exits non-zero (chunk delivery incomplete)", async () => {
     process.env["SENTRY_ORG"] = "test-org";

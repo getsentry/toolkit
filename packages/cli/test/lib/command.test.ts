@@ -159,6 +159,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
 
   try {
     for (const testCase of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- each run's prompt state is read from the shared promptStates
       await run(app, testCase.args, ctx as TestContext);
       expect(promptStates.at(-1)).toBe(testCase.expected);
     }
@@ -460,9 +461,18 @@ describe("buildCommand telemetry integration", () => {
 // ---------------------------------------------------------------------------
 
 describe("LOG_LEVEL_FLAG", () => {
-  test("is an enum flag with all log level names", () => {
-    expect(LOG_LEVEL_FLAG.kind).toBe("enum");
-    expect(LOG_LEVEL_FLAG.values).toEqual([...LOG_LEVEL_NAMES]);
+  test("accepts every log level name in any case", () => {
+    for (const name of LOG_LEVEL_NAMES) {
+      expect(LOG_LEVEL_FLAG.parse(name)).toBe(name);
+      expect(LOG_LEVEL_FLAG.parse(name.toUpperCase())).toBe(name);
+    }
+    expect(LOG_LEVEL_FLAG.parse(" Debug ")).toBe("debug");
+  });
+
+  test("rejects an unknown level", () => {
+    expect(() => LOG_LEVEL_FLAG.parse("verbose")).toThrow(
+      "Invalid log level: verbose",
+    );
   });
 
   test("is optional and hidden", () => {
@@ -655,6 +665,28 @@ describe("buildCommand", () => {
     await run(app, ["test", "--log-level=error"], ctx as TestContext);
 
     expect(logger.level).toBe(0); // error
+  });
+
+  test("--log-level accepts uppercase names", async () => {
+    const command = buildCommand<Record<string, never>, [], TestContext>({
+      auth: false,
+      docs: { brief: "Test" },
+      parameters: {},
+      async *func() {
+        // no-op
+      },
+    });
+
+    const routeMap = buildRouteMap({
+      routes: { test: command },
+      docs: { brief: "Test app" },
+    });
+    const app = buildApplication(routeMap, { name: "test" });
+    const ctx = createTestContext();
+
+    await run(app, ["test", "--log-level", "TRACE"], ctx as TestContext);
+
+    expect(logger.level).toBe(5); // trace
   });
 
   test("strips logging flags from func's flags parameter", async () => {

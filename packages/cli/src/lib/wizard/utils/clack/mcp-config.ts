@@ -11,6 +11,7 @@ import { clack } from "./prompts.js";
 import { abortIfCancelled, showCopyPasteInstructions } from "./index.js";
 import { WizardExitError } from "../../../errors.js";
 import { debug } from "../debug.js";
+import { answerFlagQuestion, answerOrAsk } from "../answers.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
 
 const SENTRY_MCP_BASE_URL = "https://mcp.sentry.dev/mcp";
@@ -468,7 +469,8 @@ async function explainMCP(): Promise<boolean> {
 
 /**
  * Offers to add a project-scoped MCP server configuration for the Sentry MCP.
- * Supports Cursor, VS Code, and Claude Code.
+ * Supports Cursor, VS Code, and Claude Code. `--mcp` and `--no-mcp` answer
+ * the first question; the editor question after a yes has no flag.
  * @param orgSlug - Optional organization slug to include in the MCP URL
  * @param projectSlug - Optional project slug to include in the MCP URL
  */
@@ -478,32 +480,32 @@ export async function offerProjectScopedMcpConfig(
 ): Promise<void> {
   type InitialChoice = "yes" | "no" | "explain";
 
-  const initialChoice: InitialChoice = await abortIfCancelled(
-    clack.select<InitialChoice>({
-      message:
-        "Optionally add a project-scoped MCP server configuration for the Sentry MCP?",
-      options: [
-        { label: "Yes", value: "yes" },
-        { label: "No", value: "no", hint: "You can add it later anytime" },
-        {
-          label: "What is MCP?",
-          value: "explain",
-          hint: "Learn about MCP benefits",
-        },
-      ],
-      initialValue: "yes",
-    }),
-  );
+  // Unset when `--mcp` or `--no-mcp` answered the question.
+  let initialChoice: InitialChoice | undefined;
+  const shouldAdd = await answerOrAsk("mcp", async () => {
+    initialChoice = await abortIfCancelled(
+      clack.select<InitialChoice>({
+        message: answerFlagQuestion("mcp"),
+        options: [
+          { label: "Yes", value: "yes" },
+          { label: "No", value: "no", hint: "You can add it later anytime" },
+          {
+            label: "What is MCP?",
+            value: "explain",
+            hint: "Learn about MCP benefits",
+          },
+        ],
+        initialValue: "yes",
+      }),
+    );
+    return initialChoice === "explain"
+      ? await explainMCP()
+      : initialChoice === "yes";
+  });
 
-  let shouldAdd: boolean;
-
+  Sentry.setTag("mcp-choice", initialChoice ?? (shouldAdd ? "yes" : "no"));
   if (initialChoice === "explain") {
-    Sentry.setTag("mcp-choice", "explain");
-    shouldAdd = await explainMCP();
     Sentry.setTag("mcp-configured-after-explain", shouldAdd);
-  } else {
-    shouldAdd = initialChoice === "yes";
-    Sentry.setTag("mcp-choice", initialChoice);
   }
 
   if (!shouldAdd) {
@@ -554,6 +556,7 @@ export async function offerProjectScopedMcpConfig(
   Sentry.setTag("mcp-editors-count", editors.length);
 
   // Configure each selected editor
+  // oxlint-disable no-await-in-loop -- configures one editor at a time; each step can prompt or print instructions
   for (const editor of editors) {
     // Track which editor is being configured
     Sentry.setTag("mcp-editor", editor);
@@ -655,4 +658,5 @@ export async function offerProjectScopedMcpConfig(
       }
     }
   }
+  // oxlint-enable no-await-in-loop
 }

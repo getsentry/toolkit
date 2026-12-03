@@ -20,8 +20,8 @@ Upload a React Native bundle + sourcemap (Gradle build step)
 - `--bundle <value> - Path to the bundle to upload`
 - `--release <value> - Release version to publish to`
 - `--dist <value>... - Distribution(s) to publish (repeatable; requires --release)`
-- `--wait - Wait for the server to fully process the uploaded files`
-- `--wait-for <value> - Wait for processing, but at most this many seconds`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
+- `--no-wait - Exit once Sentry accepts the upload, even in CI`
 
 **Examples:**
 
@@ -49,8 +49,8 @@ Upload React Native sourcemaps (Xcode build step)
 - `--fetch-from <value> - Packager URL to fetch from (default: http://127.0.0.1:8081/)`
 - `--build-script <value> - Path to the react-native-xcode.sh build script`
 - `--dist <value>... - Distribution(s) to publish (repeatable)`
-- `--wait - Wait for the server to fully process the uploaded files`
-- `--wait-for <value> - Wait for processing, but at most this many seconds`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
+- `--no-wait - Exit once Sentry accepts the upload, even in CI`
 - `--no-auto-release - Don't read the release from Xcode project files`
 - `--allow-xcode-infoplist-preprocessing - Run the C preprocessor over Info.plist (INFOPLIST_PREPROCESS)`
 

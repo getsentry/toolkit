@@ -5,13 +5,32 @@
 import { makeCodeSnippet } from "../utils/clack/index.js";
 
 export const sentryImport = `import 'package:sentry_flutter/sentry_flutter.dart';\n`;
+/** Makes `kDebugMode`, which the sample error checks, visible in `main.dart`. */
+export const foundationImport = `import 'package:flutter/foundation.dart';\n`;
+/** Where `flutter build` writes the Dart obfuscation map the plugin uploads. */
+export const dartSymbolMapPath = "build/app/obfuscation.map.json";
 export const sessionReplaySampleRate = 0.1;
 export const sessionReplayOnErrorSampleRate = 1.0;
 
-export function pubspecOptions(project: string, org: string): string {
+/**
+ * The `sentry:` block of `pubspec.yaml` that configures `sentry_dart_plugin`.
+ * Source maps only exist for Flutter web, so `uploadSourceMaps` is set only
+ * when the project has a `web/` folder.
+ */
+export function pubspecOptions(
+  project: string,
+  org: string,
+  { uploadSourceMaps }: { uploadSourceMaps: boolean },
+): string {
+  const sourceMaps = uploadSourceMaps ? "  upload_source_maps: true\n" : "";
   return `sentry:
   upload_debug_symbols: true
-  upload_source_maps: true
+${sourceMaps}  # Written by \`flutter build --obfuscate\` with
+  # --extra-gen-snapshot-options=--save-obfuscation-map=${dartSymbolMapPath}
+  dart_symbol_map_path: ${dartSymbolMapPath}
+  # Keeps the upload from failing when the previous release's commit is not
+  # in the local git history, such as in a shallow CI clone.
+  ignore_missing: true
   project: ${project}
   org: ${org}
 `;
@@ -62,8 +81,10 @@ export function initSnippet(
     },
     appRunner: () => runApp(SentryWidget(child: ${runApp})),
   );
-  // TODO: Remove this line after sending the first sample event to sentry.
-  await Sentry.captureException(StateError('This is a sample exception.'));`;
+  if (kDebugMode) {
+    // Sends a sample error in debug builds. Remove these lines after confirming that your Sentry integration is working.
+    await Sentry.captureException(StateError('This is a sample exception.'));
+  }`;
 
   return snippet;
 }
@@ -73,6 +94,7 @@ export function pubspecSnippetColored(
   pluginVersion: string,
   project: string,
   org: string,
+  options: { uploadSourceMaps: boolean },
 ): string {
   const snippet = `dependencies:
   sentry_flutter: ${sentryVersion}
@@ -80,7 +102,7 @@ export function pubspecSnippetColored(
 dev_dependencies:
   sentry_dart_plugin: ${pluginVersion}
   
-${pubspecOptions(project, org)}`;
+${pubspecOptions(project, org, options)}`;
 
   return makeCodeSnippet(true, (_unchanged, plus, _minus) => {
     return plus(snippet);

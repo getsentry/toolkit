@@ -55,18 +55,22 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
             // We recommend adjusting this value in production.
             options.tracesSampleRate = 1.0
 
+            #if !(os(watchOS) || os(tvOS) || os(visionOS))
             // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
             options.configureProfiling = {
                 $0.sessionSampleRate = 1.0 // We recommend adjusting this value in production.
                 $0.lifecycle = .trace
             }
+            #endif
 
             // Uncomment the following lines to add more data to your events
             // options.attachScreenshot = true // This adds a screenshot to the error events
             // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
         }
-        // Remove the next line after confirming that your Sentry integration is working.
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
         SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
 
         // Override point for customization after application launch.
         return true
@@ -113,18 +117,22 @@ const validAppDelegateObjCWithSentry = `@import Sentry;
         // We recommend adjusting this value in production.
         options.tracesSampleRate = @1.0;
 
+        #if !(TARGET_OS_WATCH || TARGET_OS_TV || TARGET_OS_VISION)
         // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
         options.configureProfiling = ^(SentryProfileOptions *profiling) {
             profiling.sessionSampleRate = 1.0; // We recommend adjusting this value in production.
-            profiling.lifecycle = SentryProfilingLifecycleTrace;
+            profiling.lifecycle = SentryProfileLifecycleTrace;
         };
+        #endif
 
         //Uncomment the following lines to add more data to your events
         //options.attachScreenshot = YES; //This will add a screenshot to the error events
         //options.attachViewHierarchy = YES; //This will add the view hierarchy to the error events
     }];
-    //Remove the next line after confirming that your Sentry integration is working.
+    #if DEBUG
+    // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
     [SentrySDK captureMessage:@"This app uses Sentry!"];
+    #endif
 
     // Override point for customization after application launch.
     return YES;
@@ -167,18 +175,22 @@ struct TestApp: App {
             // We recommend adjusting this value in production.
             options.tracesSampleRate = 1.0
 
+            #if !(os(watchOS) || os(tvOS) || os(visionOS))
             // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
             options.configureProfiling = {
                 $0.sessionSampleRate = 1.0 // We recommend adjusting this value in production.
                 $0.lifecycle = .trace
             }
+            #endif
 
             // Uncomment the following lines to add more data to your events
             // options.attachScreenshot = true // This adds a screenshot to the error events
             // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
         }
-        // Remove the next line after confirming that your Sentry integration is working.
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
         SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
     }
     var body: some Scene {
         WindowGroup {
@@ -221,18 +233,22 @@ struct TestApp: App {
             // We recommend adjusting this value in production.
             options.tracesSampleRate = 1.0
 
+            #if !(os(watchOS) || os(tvOS) || os(visionOS))
             // Configure profiling. Visit https://docs.sentry.io/platforms/apple/profiling/ to learn more.
             options.configureProfiling = {
                 $0.sessionSampleRate = 1.0 // We recommend adjusting this value in production.
                 $0.lifecycle = .trace
             }
+            #endif
 
             // Uncomment the following lines to add more data to your events
             // options.attachScreenshot = true // This adds a screenshot to the error events
             // options.attachViewHierarchy = true // This adds the view hierarchy to the error events
         }
-        // Remove the next line after confirming that your Sentry integration is working.
+        #if DEBUG
+        // Sends a test event in Debug builds. Remove these lines after confirming that your Sentry integration is working.
         SentrySDK.capture(message: "This app uses Sentry! :)")
+        #endif
 
         // Some existing initialization
         print("App initialized")
@@ -260,6 +276,14 @@ const prepareAppDelegateFile = (
 };
 
 const dsn = "https://example.com/sentry-dsn";
+/** Tracing and profiling on; logs and Session Replay off. */
+const defaultSnippetOptions = {
+  dsn,
+  enableLogs: false,
+  enableTracing: true,
+  enableProfiling: true,
+  enableReplay: false,
+};
 
 // Mock Setup
 
@@ -891,8 +915,7 @@ describe("code-tools", () => {
         // -- Act --
         const result = addCodeSnippetToProject(
           ["AppDelegate.swift"],
-          "https://example.com/sentry-dsn",
-          false,
+          defaultSnippetOptions,
         );
 
         // -- Assert --
@@ -927,7 +950,10 @@ describe("code-tools", () => {
 
           it("should add the code snippet", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -937,7 +963,10 @@ describe("code-tools", () => {
 
           it("should set tag 'code-language'", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -946,7 +975,10 @@ describe("code-tools", () => {
 
           it("should set tag 'ui-engine'", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -965,7 +997,10 @@ describe("code-tools", () => {
             );
 
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -990,7 +1025,10 @@ describe("code-tools", () => {
 
             it("should add the code snippet", () => {
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1002,7 +1040,10 @@ describe("code-tools", () => {
 
             it("should set tag 'code-language'", () => {
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1015,7 +1056,10 @@ describe("code-tools", () => {
 
             it("should set tag 'ui-engine'", () => {
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1034,7 +1078,10 @@ describe("code-tools", () => {
               );
 
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1056,7 +1103,10 @@ describe("code-tools", () => {
               );
 
               // -- Act --
-              const result = addCodeSnippetToProject([filePath], dsn, false);
+              const result = addCodeSnippetToProject(
+                [filePath],
+                defaultSnippetOptions,
+              );
 
               // -- Assert --
               expect(result).toBeTruthy();
@@ -1089,7 +1139,10 @@ describe("code-tools", () => {
             );
 
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeFalsy();
@@ -1109,7 +1162,10 @@ describe("code-tools", () => {
             );
 
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -1133,7 +1189,10 @@ describe("code-tools", () => {
 
           it("should not add the code snippet", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -1143,7 +1202,10 @@ describe("code-tools", () => {
 
           it("should log info", () => {
             // -- Act --
-            const result = addCodeSnippetToProject([filePath], dsn, false);
+            const result = addCodeSnippetToProject(
+              [filePath],
+              defaultSnippetOptions,
+            );
 
             // -- Assert --
             expect(result).toBeTruthy();
@@ -1163,7 +1225,10 @@ describe("code-tools", () => {
           );
 
           // -- Act --
-          const result = addCodeSnippetToProject([filePath], dsn, false);
+          const result = addCodeSnippetToProject(
+            [filePath],
+            defaultSnippetOptions,
+          );
 
           // -- Assert --
           expect(result).toBeTruthy();
@@ -1183,12 +1248,15 @@ describe("code-tools", () => {
         );
 
         // -- Act --
-        const result = addCodeSnippetToProject([filePath], dsn, true);
+        const result = addCodeSnippetToProject([filePath], {
+          ...defaultSnippetOptions,
+          enableLogs: true,
+        });
 
         // -- Assert --
         expect(result).toBeTruthy();
         const fileContent = fs.readFileSync(filePath, "utf8");
-        expect(fileContent).toContain("options.experimental.enableLogs = true");
+        expect(fileContent).toContain("options.enableLogs = true");
       });
 
       it("should add logs option to Objective-C file", () => {
@@ -1201,12 +1269,15 @@ describe("code-tools", () => {
         );
 
         // -- Act --
-        const result = addCodeSnippetToProject([filePath], dsn, true);
+        const result = addCodeSnippetToProject([filePath], {
+          ...defaultSnippetOptions,
+          enableLogs: true,
+        });
 
         // -- Assert --
         expect(result).toBeTruthy();
         const fileContent = fs.readFileSync(filePath, "utf8");
-        expect(fileContent).toContain("options.experimental.enableLogs = YES;");
+        expect(fileContent).toContain("options.enableLogs = YES;");
       });
     });
 
@@ -1221,14 +1292,15 @@ describe("code-tools", () => {
         );
 
         // -- Act --
-        const result = addCodeSnippetToProject([filePath], dsn, false);
+        const result = addCodeSnippetToProject(
+          [filePath],
+          defaultSnippetOptions,
+        );
 
         // -- Assert --
         expect(result).toBeTruthy();
         const fileContent = fs.readFileSync(filePath, "utf8");
-        expect(fileContent).not.toContain(
-          "options.experimental.enableLogs = true",
-        );
+        expect(fileContent).not.toContain("options.enableLogs = true");
       });
 
       it("should not add logs option to Objective-C file", () => {
@@ -1241,15 +1313,93 @@ describe("code-tools", () => {
         );
 
         // -- Act --
-        const result = addCodeSnippetToProject([filePath], dsn, false);
+        const result = addCodeSnippetToProject(
+          [filePath],
+          defaultSnippetOptions,
+        );
 
         // -- Assert --
         expect(result).toBeTruthy();
         const fileContent = fs.readFileSync(filePath, "utf8");
-        expect(fileContent).not.toContain(
-          "options.experimental.enableLogs = YES;",
-        );
+        expect(fileContent).not.toContain("options.enableLogs = YES;");
       });
     });
+
+    describe.each([
+      {
+        language: "Swift",
+        content: validAppDelegateSwift,
+        ext: "swift" as const,
+        ifLine: "#if os(iOS) || os(tvOS)",
+        replayLines: [
+          "options.sessionReplay.sessionSampleRate = 0.1",
+          "options.sessionReplay.onErrorSampleRate = 1.0",
+        ],
+      },
+      {
+        language: "Objective-C",
+        content: validAppDelegateObjC,
+        ext: "m" as const,
+        ifLine: "#if TARGET_OS_IOS || TARGET_OS_TV",
+        replayLines: [
+          "options.sessionReplay.sessionSampleRate = 0.1;",
+          "options.sessionReplay.onErrorSampleRate = 1.0;",
+        ],
+      },
+    ])(
+      "Session Replay in $language",
+      ({ content, ext, ifLine, replayLines }) => {
+        it("adds the Replay lines inside the platform check when enabled", () => {
+          // -- Arrange --
+          const filePath = prepareAppDelegateFile(
+            prepareTempDir(),
+            content,
+            ext,
+          );
+
+          // -- Act --
+          const result = addCodeSnippetToProject([filePath], {
+            ...defaultSnippetOptions,
+            enableReplay: true,
+          });
+
+          // -- Assert --
+          expect(result).toBeTruthy();
+          const lines = fs
+            .readFileSync(filePath, "utf8")
+            .split("\n")
+            .map((line) => line.trim());
+          const ifIndex = lines.indexOf(ifLine);
+          expect(ifIndex).toBeGreaterThan(-1);
+          const endifIndex = lines.indexOf("#endif", ifIndex);
+          for (const replayLine of replayLines) {
+            const index = lines.indexOf(replayLine);
+            expect(index).toBeGreaterThan(ifIndex);
+            expect(index).toBeLessThan(endifIndex);
+          }
+        });
+
+        it("adds no Replay lines when disabled", () => {
+          // -- Arrange --
+          const filePath = prepareAppDelegateFile(
+            prepareTempDir(),
+            content,
+            ext,
+          );
+
+          // -- Act --
+          const result = addCodeSnippetToProject(
+            [filePath],
+            defaultSnippetOptions,
+          );
+
+          // -- Assert --
+          expect(result).toBeTruthy();
+          const fileContent = fs.readFileSync(filePath, "utf8");
+          expect(fileContent).not.toContain("sessionReplay");
+          expect(fileContent).not.toContain(ifLine);
+        });
+      },
+    );
   });
 });

@@ -139,7 +139,7 @@ export const listCommand = buildListCommand("event", {
   },
   async *func(this: SentryContext, flags: EventsFlags, target: IssueTarget) {
     // interceptSubcommand (in buildListCommand) may drop the positional when
-    // the user types e.g. "sentry events view" via the plural alias. The tip
+    // the user types e.g. "sentry events list" via the plural alias. The tip
     // message is already printed — just bail out.
     const issueArg = target.raw;
     if (!issueArg) {

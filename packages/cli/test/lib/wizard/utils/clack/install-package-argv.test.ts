@@ -21,7 +21,11 @@ vi.mock("node:child_process", async () => ({
   ...(await vi.importActual<typeof ChildProcess>("node:child_process")),
 }));
 
+const mocks = vi.hoisted(() => ({ confirm: vi.fn() }));
+
 vi.mock("@clack/prompts", () => ({
+  confirm: mocks.confirm,
+  isCancel: () => false,
   log: { info: vi.fn(), error: vi.fn() },
   outro: vi.fn(),
   spinner: vi.fn(() => ({ start: vi.fn(), stop: vi.fn() })),
@@ -80,6 +84,22 @@ describe.skipIf(process.platform === "win32")("installPackage on POSIX", () => {
       "install",
       spec,
     ]);
+  });
+});
+
+describe("installPackage when the package is already installed", () => {
+  test("asks to update it to the latest version", async () => {
+    mocks.confirm.mockResolvedValue(false);
+
+    await installPackage({
+      alreadyInstalled: true,
+      packageName: "@sentry/react-native",
+      packageManager: NPM,
+    });
+
+    expect(mocks.confirm).toHaveBeenCalledWith({
+      message: expect.stringContaining("update it to the latest version?"),
+    });
   });
 });
 

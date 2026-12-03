@@ -257,6 +257,42 @@ Sort: -timestamp
 Dataset: spans
 ```
 
+## Explicit transformed time series
+
+`search_traces`, `search_logs`, and `search_metrics` accept `timeSeries` for
+ungrouped searches. Pass filters in Sentry search syntax as `query`. The tools
+send the query directly to Sentry and work without an AI provider. Put the
+aggregates in `timeSeries.axes` and omit `fields` and `sort`.
+
+```json
+{
+  "organizationSlug": "my-org",
+  "query": "span.op:http.server",
+  "period": "24h",
+  "timeSeries": {
+    "interval": "1h",
+    "axes": [
+      { "yAxis": "avg(span.duration)" },
+      {
+        "yAxis": "avg(span.duration)",
+        "transformations": ["fill(locf)", "smooth(sma,5)"]
+      }
+    ]
+  }
+}
+```
+
+Sentry applies each axis's transformations in list order. Repeated aggregates
+remain separate series. Omit `interval` to let Sentry choose the bucket size.
+For metrics, use a single aggregate per axis and include the metric name, type,
+and unit so the Explore link can identify the metric. Supported metric types are
+`counter`, `gauge`, and `distribution`. For example, use
+`sum(value,request.count,counter,none)`.
+
+The `transformedTimeSeries` result contains the bucket values, unit, and
+transformation flags for each series.
+The maximum bucket identifies whether its value came from a transformed series.
+
 ## Common Pitfalls
 
 1. **Mixing aggregate and non-aggregate fields**: Don't include fields like `timestamp` or `id` in aggregate queries

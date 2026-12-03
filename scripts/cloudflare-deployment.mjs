@@ -258,7 +258,9 @@ export async function listSettled(
     attempt < SETTLE_ATTEMPTS && !settled(deployments);
     attempt++
   ) {
+    // oxlint-disable-next-line no-await-in-loop -- polls until the deployments settle
     await sleep(SETTLE_DELAY_MS);
+    // oxlint-disable-next-line no-await-in-loop -- polls until the deployments settle
     deployments = await list(env);
   }
   return deployments;
@@ -309,11 +311,13 @@ async function waitUntilReadable(
   const deadline = now() + READABLE_TIMEOUT_MS;
   let streak = 0;
   while (now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const readable = await Promise.all(
       versionIds.map((versionId) => readVersion(env, versionId, worker)),
     );
     streak = readable.every(Boolean) ? streak + 1 : 0;
     if (streak === READABLE_STREAK) return;
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(SETTLE_DELAY_MS);
   }
   throw new DeploymentError(

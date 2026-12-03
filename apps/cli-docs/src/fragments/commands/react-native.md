@@ -28,6 +28,9 @@ arguments after the flags.
   them under the `~/<filename>` convention. Without `--release` the files are
   matched by debug ID; with `--release` they are also uploaded for each
   `--dist`.
-- `--wait`/`--wait-for` block until the server finishes processing the upload.
+- In CI the commands wait up to five minutes for the server to finish
+  processing the upload and exit non-zero if it fails; elsewhere they exit once
+  Sentry accepts the upload. `--wait` or `--no-wait` overrides that,
+  `--wait=<seconds>` changes the limit and `--wait=0` waits with no limit.
 - Indexed/file RAM bundles (a pre-Hermes format that React Native has since
   deprecated) are not supported — use a plain or Hermes bundle.

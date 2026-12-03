@@ -22,9 +22,9 @@ Inject debug IDs into JavaScript files and sourcemaps
 | `<directory>` | Directory to scan for JS + sourcemap pairs |
 
 **Flags:**
-- `--ext <value> - Comma-separated file extensions to process (default: .js,.cjs,.mjs)`
-- `--ignore <value> - Comma-separated glob patterns to exclude (gitignore-style)`
-- `--ignore-file <value> - Path to a file with gitignore-style patterns to exclude`
+- `--ext <value>... - File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)`
+- `--ignore <value>... - Glob patterns to exclude (gitignore-style), repeatable or comma-separated`
+- `--ignore-file <value>... - Path to a file with gitignore-style patterns to exclude (repeatable)`
 - `--dry-run - Show what would be modified without writing`
 - `--allow-empty - Exit successfully when no JS + sourcemap pairs are found (default: error out to catch silent build misconfigurations)`
 
@@ -58,9 +58,9 @@ Upload sourcemaps to Sentry
 - `--release <value> - Release version to associate with the upload`
 - `--dist <value> - Distribution identifier to disambiguate builds within a release`
 - `--url-prefix <value> - URL prefix for uploaded files - (default: "~/")`
-- `--ext <value> - Comma-separated file extensions to process (default: .js,.cjs,.mjs)`
-- `--ignore <value> - Comma-separated glob patterns to exclude (gitignore-style)`
-- `--ignore-file <value> - Path to a file with gitignore-style patterns to exclude`
+- `--ext <value>... - File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)`
+- `--ignore <value>... - Glob patterns to exclude (gitignore-style), repeatable or comma-separated`
+- `--ignore-file <value>... - Path to a file with gitignore-style patterns to exclude (repeatable)`
 - `--strip-prefix <value>... - Strip a prefix from uploaded file paths and from the sources paths inside sourcemaps (e.g. 'build/'; repeatable, first match wins)`
 - `--strip-common-prefix - Automatically strip the longest common path prefix from all files, and each sourcemap's common sources directory`
 - `--no-rewrite - Upload files as-is without injecting debug IDs`
@@ -113,9 +113,9 @@ Resolve and report sourcemap linkage for JavaScript files
 | `<directory>` | Directory to scan for JS files |
 
 **Flags:**
-- `--ext <value> - Comma-separated file extensions to process (default: .js,.cjs,.mjs)`
-- `--ignore <value> - Comma-separated glob patterns to exclude (gitignore-style)`
-- `--ignore-file <value> - Path to a file with gitignore-style patterns to exclude`
+- `--ext <value>... - File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)`
+- `--ignore <value>... - Glob patterns to exclude (gitignore-style), repeatable or comma-separated`
+- `--ignore-file <value>... - Path to a file with gitignore-style patterns to exclude (repeatable)`
 
 **Examples:**
 

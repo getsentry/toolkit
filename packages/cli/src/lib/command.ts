@@ -44,6 +44,7 @@ import { appendCacheHint, resolveRefreshFlag } from "./cache-hint.js";
 import { type CommandExample, exampleSteps } from "./command-example.js";
 import {
   choiceListParser,
+  choiceParser,
   ORG_TARGET,
   parseProjectSlug,
   parseText,
@@ -244,14 +245,29 @@ type LocalCommandBuilderArguments<
 // ---------------------------------------------------------------------------
 
 /**
+ * Parse a `--log-level` value in any case, such as `DEBUG`.
+ *
+ * @throws {Error} When the value is not a log level name
+ */
+function parseLogLevelName(value: string): LogLevelName {
+  const name = value.trim().toLowerCase() as LogLevelName;
+  if (!LOG_LEVEL_NAMES.includes(name)) {
+    throw new Error(
+      `Invalid log level: ${value}. Must be one of: ${LOG_LEVEL_NAMES.join(", ")}`,
+    );
+  }
+  return name;
+}
+
+/**
  * Hidden `--log-level` flag injected into every command by {@link buildCommand}.
  *
- * Accepts one of the valid log level names. Hidden so it doesn't clutter
- * individual command `--help` output — it's documented at the CLI level.
+ * Accepts one of the valid log level names, in any case. Hidden so it doesn't
+ * clutter individual command `--help` output — it's documented at the CLI level.
  */
 export const LOG_LEVEL_FLAG = {
-  kind: "enum" as const,
-  values: LOG_LEVEL_NAMES as unknown as LogLevelName[],
+  kind: "parsed" as const,
+  parse: choiceParser(LOG_LEVEL_NAMES, parseLogLevelName),
   brief: "Set log verbosity level",
   optional: true as const,
   hidden: true as const,
@@ -928,6 +944,7 @@ export function buildCommand<
           let result = await generator.next();
           while (!result.done) {
             handleYieldedValue(stdout, result.value, cleanFlags, renderer);
+            // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
             result = await generator.next();
           }
           return result.value as CommandReturn | undefined;

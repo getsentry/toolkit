@@ -21,52 +21,57 @@ describe("Local control plane", () => {
   test("rejects foreign request authorities before exposing daemon discovery", async () => {
     const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
     plane.sessionStore.create({ label: "private", cwd: "/private" });
-    for (const url of [
-      "http://attacker.example:8969/stream",
-      "http://attacker.example:8969/health",
-    ]) {
-      const response = await plane.app.request(url);
-      await response.body?.cancel();
-      expect(response.status).toBe(403);
-    }
-    for (const hostname of ["localhost", "127.0.0.1", "[::1]"]) {
-      const response = await plane.app.request(
-        `http://${hostname}:8969/stream`,
-        {
-          headers: { Origin: "https://local.sentry.dev" },
-        },
-      );
-      await response.body?.cancel();
-      expect(response.status).toBe(200);
-    }
+    await Promise.all(
+      [
+        "http://attacker.example:8969/stream",
+        "http://attacker.example:8969/health",
+      ].map(async (url) => {
+        const response = await plane.app.request(url);
+        await response.body?.cancel();
+        expect(response.status).toBe(403);
+      }),
+    );
+    await Promise.all(
+      ["localhost", "127.0.0.1", "[::1]"].map(async (hostname) => {
+        const response = await plane.app.request(
+          `http://${hostname}:8969/stream`,
+          {
+            headers: { Origin: "https://local.sentry.dev" },
+          },
+        );
+        await response.body?.cancel();
+        expect(response.status).toBe(200);
+      }),
+    );
   });
 
   test("rejects a foreign Host even when an absolute request target is loopback", async () => {
     const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
     const listening = await tryListen(plane.app, 0, "127.0.0.1");
     try {
-      for (const path of [
-        "/stream",
-        `http://127.0.0.1:${listening.port}/stream`,
-      ]) {
-        const status = await new Promise<number>((resolve, reject) => {
-          const req = request(
-            {
-              hostname: "127.0.0.1",
-              port: listening.port,
-              path,
-              headers: { Host: `attacker.example:${listening.port}` },
-            },
-            (response) => {
-              resolve(response.statusCode ?? 0);
-              response.destroy();
-            },
-          );
-          req.on("error", reject);
-          req.end();
-        });
-        expect(status).toBe(403);
-      }
+      await Promise.all(
+        ["/stream", `http://127.0.0.1:${listening.port}/stream`].map(
+          async (path) => {
+            const status = await new Promise<number>((resolve, reject) => {
+              const req = request(
+                {
+                  hostname: "127.0.0.1",
+                  port: listening.port,
+                  path,
+                  headers: { Host: `attacker.example:${listening.port}` },
+                },
+                (response) => {
+                  resolve(response.statusCode ?? 0);
+                  response.destroy();
+                },
+              );
+              req.on("error", reject);
+              req.end();
+            });
+            expect(status).toBe(403);
+          },
+        ),
+      );
     } finally {
       listening.server.closeAllConnections();
       await new Promise<void>((resolve) =>
@@ -110,13 +115,16 @@ describe("Local control plane", () => {
       controller.abort();
       await reader.cancel();
     }
-    for (const headers of [
-      { Origin: "https://evil.example" },
-      { Origin: "http://local.sentry.dev.evil.example" },
-    ])
-      expect((await plane.app.request("/stream", { headers })).status).toBe(
-        403,
-      );
+    await Promise.all(
+      [
+        { Origin: "https://evil.example" },
+        { Origin: "http://local.sentry.dev.evil.example" },
+      ].map(async (headers) => {
+        expect((await plane.app.request("/stream", { headers })).status).toBe(
+          403,
+        );
+      }),
+    );
     expect(
       (await plane.app.request("/stream", { method: "POST" })).status,
     ).toBe(403);
@@ -154,16 +162,18 @@ describe("Local control plane", () => {
         })
       ).status,
     ).toBe(401);
-    for (const cap of [
-      "",
-      CONTROL_TOKEN,
-      new URL(web.streamUrl).searchParams.get("cap")!,
-      new URL(web.ingestUrl).pathname.split("/").at(-1)!,
-    ]) {
-      const url = new URL(web.directoryUrl);
-      url.searchParams.set("cap", cap);
-      expect((await plane.app.request(url.toString())).status).toBe(401);
-    }
+    await Promise.all(
+      [
+        "",
+        CONTROL_TOKEN,
+        new URL(web.streamUrl).searchParams.get("cap")!,
+        new URL(web.ingestUrl).pathname.split("/").at(-1)!,
+      ].map(async (cap) => {
+        const url = new URL(web.directoryUrl);
+        url.searchParams.set("cap", cap);
+        expect((await plane.app.request(url.toString())).status).toBe(401);
+      }),
+    );
     const response = await plane.app.request(web.directoryUrl, {
       headers: { Origin: "https://local.sentry.dev" },
     });
@@ -248,12 +258,14 @@ describe("Local control plane", () => {
       `${ingestUrl}/api/0/envelope/`,
       `${ingestUrl}/api/0/envelope`,
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one session buffer
       const response = await plane.app.request(url, {
         method: "POST",
         headers: { "Content-Type": "application/x-sentry-envelope" },
         body: envelope,
       });
       expect(response.status).toBe(200);
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one session buffer
       expect(await response.json()).toEqual({ id });
     }
     const gzipped = await plane.app.request(ingestUrl, {
@@ -288,11 +300,13 @@ describe("Local control plane", () => {
     );
     expect(valid.status).toBe(200);
     expect(await valid.json()).toEqual({ id: eventId });
-    for (const body of ["", '{not json\n{"type":"event"}\n{}']) {
-      const response = await post(body);
-      expect(response.status).toBe(400);
-      expect(await response.json()).toEqual({ error: expect.any(String) });
-    }
+    await Promise.all(
+      ["", '{not json\n{"type":"event"}\n{}'].map(async (body) => {
+        const response = await post(body);
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: expect.any(String) });
+      }),
+    );
     expect(plane.sessionStore.getBuffer(id).read({ all: true })).toHaveLength(
       1,
     );
@@ -401,14 +415,16 @@ describe("Local control plane", () => {
     const session = await created.json();
     expect(session.maxEnvelopes).toBe(1000);
     const path = `/_local/v1/sessions/${session.id}/ui/retention?cap=${plane.sessionStore.getCapabilities(session.id).stream}`;
-    for (const origin of ["https://example.com"]) {
-      const result = await plane.app.request(path, {
-        method: "POST",
-        headers: { Origin: origin },
-        body: JSON.stringify({ maxEnvelopes: 2000 }),
-      });
-      expect(result.status).toBe(403);
-    }
+    await Promise.all(
+      ["https://example.com"].map(async (origin) => {
+        const result = await plane.app.request(path, {
+          method: "POST",
+          headers: { Origin: origin },
+          body: JSON.stringify({ maxEnvelopes: 2000 }),
+        });
+        expect(result.status).toBe(403);
+      }),
+    );
     const result = await plane.app.request(path, {
       method: "POST",
       headers: { Origin: "http://localhost:5173" },
@@ -429,6 +445,7 @@ describe("Local control plane", () => {
     const session = plane.sessionStore.create({ label: "web", cwd: "/web" });
     const cap = plane.sessionStore.getCapabilities(session.id).stream;
     const base = `/_local/v1/sessions/${session.id}/ui`;
+    // oxlint-disable no-await-in-loop -- each origin updates the session's retention in turn
     for (const origin of [
       "https://local.sentry.dev",
       "https://sentry-local-git-codex-local-session-switcher.sentry.dev",
@@ -487,29 +504,34 @@ describe("Local control plane", () => {
         ).toBe(403);
       }
     }
-    for (const origin of [
-      "https://evil.example",
-      "https://local.sentry.dev.evil.example",
-      "http://local.sentry.dev",
-    ]) {
-      expect(
-        (
-          await plane.app.request(`${base}/retention?cap=${cap}`, {
-            method: "POST",
-            headers: { Origin: origin },
-            body: '{"maxEnvelopes":1000}',
-          })
-        ).status,
-      ).toBe(403);
-    }
-    for (const value of [-1, 0, 1.5, 50001, "1000", null]) {
-      const result = await plane.app.request(`${base}/retention?cap=${cap}`, {
-        method: "POST",
-        headers: { Origin: "https://local.sentry.dev" },
-        body: JSON.stringify({ maxEnvelopes: value }),
-      });
-      expect(result.status).toBe(400);
-    }
+    // oxlint-enable no-await-in-loop
+    await Promise.all(
+      [
+        "https://evil.example",
+        "https://local.sentry.dev.evil.example",
+        "http://local.sentry.dev",
+      ].map(async (origin) => {
+        expect(
+          (
+            await plane.app.request(`${base}/retention?cap=${cap}`, {
+              method: "POST",
+              headers: { Origin: origin },
+              body: '{"maxEnvelopes":1000}',
+            })
+          ).status,
+        ).toBe(403);
+      }),
+    );
+    await Promise.all(
+      [-1, 0, 1.5, 50001, "1000", null].map(async (value) => {
+        const result = await plane.app.request(`${base}/retention?cap=${cap}`, {
+          method: "POST",
+          headers: { Origin: "https://local.sentry.dev" },
+          body: JSON.stringify({ maxEnvelopes: value }),
+        });
+        expect(result.status).toBe(400);
+      }),
+    );
     expect(plane.sessionStore.resolve(session.id).maxEnvelopes).toBe(50000);
   });
 
@@ -522,24 +544,28 @@ describe("Local control plane", () => {
       cwd: "/three",
     });
     plane.sessionStore.close(closed.id);
-    for (const [method, suffix] of [
-      ["GET", ""],
-      ["GET", "/events"],
-      ["GET", "/envelopes"],
-      ["GET", "/retention"],
-    ] as const) {
-      const response = await plane.app.request(
-        `/_local/v1/sessions/My%20App${suffix}`,
-        { method, headers: controlHeaders() },
-      );
-      expect(response.status, suffix).toBeLessThan(300);
-      expect(
-        JSON.parse(response.headers.get(SESSION_CHOICE_HEADER) ?? "null"),
-      ).toEqual({
-        id: newer.id,
-        others: [{ id: older.id, createdAt: older.createdAt }],
-      });
-    }
+    await Promise.all(
+      (
+        [
+          ["GET", ""],
+          ["GET", "/events"],
+          ["GET", "/envelopes"],
+          ["GET", "/retention"],
+        ] as const
+      ).map(async ([method, suffix]) => {
+        const response = await plane.app.request(
+          `/_local/v1/sessions/My%20App${suffix}`,
+          { method, headers: controlHeaders() },
+        );
+        expect(response.status, suffix).toBeLessThan(300);
+        expect(
+          JSON.parse(response.headers.get(SESSION_CHOICE_HEADER) ?? "null"),
+        ).toEqual({
+          id: newer.id,
+          others: [{ id: older.id, createdAt: older.createdAt }],
+        });
+      }),
+    );
     const viewed = await plane.app.request("/_local/v1/sessions/My%20App", {
       headers: controlHeaders(),
     });
@@ -573,32 +599,39 @@ describe("Local control plane", () => {
     const older = plane.sessionStore.create({ label: "p", cwd: "/one" });
     const newer = plane.sessionStore.create({ label: "p", cwd: "/two" });
     const { stream } = plane.sessionStore.getCapabilities(newer.id);
-    for (const [suffix, body] of [
-      ["/close", "{}"],
-      ["/reset", "{}"],
-      ["/retention", JSON.stringify({ maxEnvelopes: 10 })],
-      [`/ui/close?cap=${stream}`, "{}"],
-    ] as const) {
-      const response = await plane.app.request(
-        `/_local/v1/sessions/p${suffix}`,
-        {
-          method: "POST",
-          headers: { ...controlHeaders(), "Content-Type": "application/json" },
-          body,
-        },
-      );
-      expect(response.status, suffix).toBe(409);
-      expect(response.headers.get(SESSION_CHOICE_HEADER)).toBeNull();
-      await expect(response.json()).resolves.toMatchObject({
-        code: "ambiguous_session",
-        reference: "p",
-        sessionIds: [newer.id, older.id],
-        sessions: [
-          { id: newer.id, state: "open", createdAt: newer.createdAt },
-          { id: older.id, state: "open", createdAt: older.createdAt },
-        ],
-      });
-    }
+    await Promise.all(
+      (
+        [
+          ["/close", "{}"],
+          ["/reset", "{}"],
+          ["/retention", JSON.stringify({ maxEnvelopes: 10 })],
+          [`/ui/close?cap=${stream}`, "{}"],
+        ] as const
+      ).map(async ([suffix, body]) => {
+        const response = await plane.app.request(
+          `/_local/v1/sessions/p${suffix}`,
+          {
+            method: "POST",
+            headers: {
+              ...controlHeaders(),
+              "Content-Type": "application/json",
+            },
+            body,
+          },
+        );
+        expect(response.status, suffix).toBe(409);
+        expect(response.headers.get(SESSION_CHOICE_HEADER)).toBeNull();
+        await expect(response.json()).resolves.toMatchObject({
+          code: "ambiguous_session",
+          reference: "p",
+          sessionIds: [newer.id, older.id],
+          sessions: [
+            { id: newer.id, state: "open", createdAt: newer.createdAt },
+            { id: older.id, state: "open", createdAt: older.createdAt },
+          ],
+        });
+      }),
+    );
     // A stream capability alone must not reveal the other sessions.
     const viewer = await plane.app.request(
       `/_local/v1/sessions/p/ui/close?cap=${stream}`,
@@ -952,6 +985,7 @@ describe("Local control plane", () => {
 
     // PHP posts to `<SENTRY_SPOTLIGHT>/stream`; Go, Rust, PHP and Ruby build
     // `<dsn path>/api/<project>/envelope/` from a DSN.
+    // oxlint-disable no-await-in-loop -- posts in order into one session buffer
     for (const suffix of ["/stream", "/api/0/envelope/", "/api/0/envelope"]) {
       expect((await post(`${ingest}/${caps.ingest}${suffix}`)).status).toBe(
         200,
@@ -968,17 +1002,20 @@ describe("Local control plane", () => {
         ).status,
       ).toBe(403);
     }
+    // oxlint-enable no-await-in-loop
     // A path under the ingest capability can't climb to the stream-capability
     // UI actions.
-    for (const dots of ["..", "%2e%2e"]) {
-      expect(
-        (
-          await post(
-            `${ingest}/${caps.ingest}/${dots}/${dots}/ui/reset?cap=${caps.ingest}`,
-          )
-        ).status,
-      ).toBe(401);
-    }
+    await Promise.all(
+      ["..", "%2e%2e"].map(async (dots) => {
+        expect(
+          (
+            await post(
+              `${ingest}/${caps.ingest}/${dots}/${dots}/ui/reset?cap=${caps.ingest}`,
+            )
+          ).status,
+        ).toBe(401);
+      }),
+    );
     expect(
       plane.sessionStore.getBuffer(session.id).read({ all: true }),
     ).toHaveLength(3);
@@ -1006,6 +1043,7 @@ describe("Local control plane", () => {
       [envelope("dsn-header"), {}],
       [gzipSync(envelope("dsn-header-gzip")), { "Content-Encoding": "gzip" }],
     ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one session buffer
       const posted = await plane.app.request(
         `${base}/ingest/${caps.ingest}/api/0/envelope/`,
         {
@@ -1040,6 +1078,7 @@ describe("Local control plane", () => {
     let streamed = "";
     try {
       while ((streamed.match(/dsn-header/g) ?? []).length < 2)
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         streamed += new TextDecoder().decode((await reader.read()).value);
     } finally {
       controller.abort();
@@ -1070,27 +1109,29 @@ describe("Local control plane", () => {
     expect((await plane.app.request(`${path}/${caps.ingest}`)).status).toBe(
       401,
     );
-    for (const origin of ["https://example.com"]) {
-      expect(
-        (
-          await plane.app.request(`${path}/${caps.ingest}`, {
-            method: "POST",
-            headers: { Origin: origin },
-          })
-        ).status,
-      ).toBe(403);
-      expect(
-        (
-          await plane.app.request(`${path}/${caps.ingest}`, {
-            method: "OPTIONS",
-            headers: {
-              Origin: origin,
-              "Access-Control-Request-Method": "POST",
-            },
-          })
-        ).status,
-      ).toBe(403);
-    }
+    await Promise.all(
+      ["https://example.com"].map(async (origin) => {
+        expect(
+          (
+            await plane.app.request(`${path}/${caps.ingest}`, {
+              method: "POST",
+              headers: { Origin: origin },
+            })
+          ).status,
+        ).toBe(403);
+        expect(
+          (
+            await plane.app.request(`${path}/${caps.ingest}`, {
+              method: "OPTIONS",
+              headers: {
+                Origin: origin,
+                "Access-Control-Request-Method": "POST",
+              },
+            })
+          ).status,
+        ).toBe(403);
+      }),
+    );
     const preflight = await plane.app.request(`${path}/${caps.ingest}`, {
       method: "OPTIONS",
       headers: {
@@ -1109,28 +1150,32 @@ describe("Local control plane", () => {
     const session = plane.sessionStore.create({ label: "web", cwd: "/web" });
     const cap = plane.sessionStore.getCapabilities(session.id).ingest;
     const path = `/_local/v1/sessions/${session.id}/stream?cap=${cap}&sentry_client=sentry.javascript.browser/10.0`;
-    for (const origin of ["https://example.com", "https://local.sentry.dev"]) {
-      const response = await plane.app.request(path, {
-        method: "POST",
-        headers: { Origin: origin, "Content-Type": "text/plain" },
-        body: '{"event_id":"origin-test"}\n{"type":"event"}\n{"message":"forged"}',
-      });
-      expect(response.status).toBe(403);
-      expect(
-        plane.sessionStore.getBuffer(session.id).read({ all: true }),
-      ).toHaveLength(0);
-      expect(
-        (
-          await plane.app.request(path, {
-            method: "OPTIONS",
-            headers: {
-              Origin: origin,
-              "Access-Control-Request-Method": "POST",
-            },
-          })
-        ).status,
-      ).toBe(403);
-    }
+    await Promise.all(
+      ["https://example.com", "https://local.sentry.dev"].map(
+        async (origin) => {
+          const response = await plane.app.request(path, {
+            method: "POST",
+            headers: { Origin: origin, "Content-Type": "text/plain" },
+            body: '{"event_id":"origin-test"}\n{"type":"event"}\n{"message":"forged"}',
+          });
+          expect(response.status).toBe(403);
+          expect(
+            plane.sessionStore.getBuffer(session.id).read({ all: true }),
+          ).toHaveLength(0);
+          expect(
+            (
+              await plane.app.request(path, {
+                method: "OPTIONS",
+                headers: {
+                  Origin: origin,
+                  "Access-Control-Request-Method": "POST",
+                },
+              })
+            ).status,
+          ).toBe(403);
+        },
+      ),
+    );
   });
 
   test("allows subscribers only through the session stream capability", async () => {
@@ -1192,6 +1237,7 @@ describe("Local control plane", () => {
     // @sentry/browser sends every replay segment with the replay ID as the
     // envelope event_id.
     for (const segmentId of [0, 1]) {
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one session buffer
       const response = await plane.app.request(
         `/_local/v1/sessions/${session.id}/ingest/${ingest}`,
         {
@@ -1228,16 +1274,18 @@ describe("Local control plane", () => {
     expect(events).toHaveLength(2);
     const ids = events.map((event) => event.eventId);
     expect(new Set(ids).size).toBe(2);
-    for (const event of events) {
-      const viewed = await plane.app.request(
-        `/_local/v1/sessions/${session.id}/events/${encodeURIComponent(event.eventId)}`,
-        { headers: controlHeaders() },
-      );
-      expect(viewed.status).toBe(200);
-      await expect(viewed.json()).resolves.toMatchObject({
-        envelopeId: event.envelopeId,
-      });
-    }
+    await Promise.all(
+      events.map(async (event) => {
+        const viewed = await plane.app.request(
+          `/_local/v1/sessions/${session.id}/events/${encodeURIComponent(event.eventId)}`,
+          { headers: controlHeaders() },
+        );
+        expect(viewed.status).toBe(200);
+        await expect(viewed.json()).resolves.toMatchObject({
+          envelopeId: event.envelopeId,
+        });
+      }),
+    );
   });
 
   test("summarizes each listed event so agents can skip per-event views", async () => {

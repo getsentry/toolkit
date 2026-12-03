@@ -126,13 +126,13 @@ describe("release create", () => {
     const func = await loadCommand(createCommand);
     await func.call(
       context,
-      { finalize: false, project: "proj-a,proj-b", json: true },
+      { finalize: false, project: ["proj-a,proj-b", "proj-c"], json: true },
       "1.0.0",
     );
 
     expect(createReleaseSpy).toHaveBeenCalledWith("my-org", {
       version: "1.0.0",
-      projects: ["proj-a", "proj-b"],
+      projects: ["proj-a", "proj-b", "proj-c"],
     });
     expect(resolveOrgAndProjectSpy).not.toHaveBeenCalled();
   });
@@ -183,7 +183,7 @@ describe("release create", () => {
     const func = await loadCommand(createCommand);
     await func.call(
       context,
-      { finalize: false, project: "my-project", json: true },
+      { finalize: false, project: ["my-project"], json: true },
       "1.0.0",
     );
 
@@ -238,7 +238,7 @@ describe("release create", () => {
       context,
       {
         finalize: true,
-        project: "proj-a, proj-b",
+        project: ["proj-a, proj-b"],
         ref: "main",
         "dry-run": true,
         json: true,
@@ -284,7 +284,7 @@ describe("release create", () => {
       context,
       {
         finalize: false,
-        project: "proj-a",
+        project: ["proj-a"],
         "dry-run": true,
         json: true,
         fields: ["version", "projects.slug"],

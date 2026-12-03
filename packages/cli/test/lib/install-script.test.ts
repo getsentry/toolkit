@@ -532,17 +532,6 @@ process.exitCode = result.status ?? 1;
     );
   }
 
-  test("directs musl arm64 users to the npm package before downloading", () => {
-    fakePlatform("Linux", "aarch64", "musl");
-
-    const result = install();
-
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("linux-arm64-musl");
-    expect(result.stderr).toContain("npm install -g sentry");
-    expect(recorded("curl-urls")).toEqual([]);
-  });
-
   // The installer looks for these where Alpine installs them. A glibc host
   // keeps them elsewhere, such as /usr/lib/x86_64-linux-gnu.
   const hasMuslLibraries = [
@@ -555,10 +544,15 @@ process.exitCode = result.status ?? 1;
     ),
   );
 
-  test.skipIf(hasMuslLibraries)(
-    "names the libraries the musl binary needs before downloading it",
-    () => {
-      fakePlatform("Linux", "x86_64", "musl");
+  const MUSL_MACHINES = [
+    ["x86_64", "sentry-linux-x64-musl"],
+    ["aarch64", "sentry-linux-arm64-musl"],
+  ] as const;
+
+  test.skipIf(hasMuslLibraries).each(MUSL_MACHINES)(
+    "names the libraries the musl binary needs before downloading it on %s",
+    (machine) => {
+      fakePlatform("Linux", machine, "musl");
 
       const result = install();
 
@@ -569,17 +563,20 @@ process.exitCode = result.status ?? 1;
     },
   );
 
-  test.runIf(hasMuslLibraries)("installs the musl build on musl x64", () => {
-    fakePlatform("Linux", "x86_64", "musl");
-    serve("sentry-linux-x64-musl");
+  test.runIf(hasMuslLibraries).each(MUSL_MACHINES)(
+    "installs the musl build on musl %s",
+    (machine, asset) => {
+      fakePlatform("Linux", machine, "musl");
+      serve(asset);
 
-    const result = install();
+      const result = install();
 
-    expect(result.status, result.output).toBe(0);
-    expect(recorded("curl-urls").at(-1)).toBe(
-      toolkitDownload(LATEST_VERSION, "sentry-linux-x64-musl.gz"),
-    );
-  });
+      expect(result.status, result.output).toBe(0);
+      expect(recorded("curl-urls").at(-1)).toBe(
+        toolkitDownload(LATEST_VERSION, `${asset}.gz`),
+      );
+    },
+  );
 
   test("installs the arm64 build on Windows ARM64", () => {
     fakePlatform("MINGW64_NT-10.0-26100", "aarch64");

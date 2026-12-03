@@ -28,7 +28,11 @@ import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
-import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from "../git.js";
+import {
+  getUncommittedOrUntrackedFilePaths,
+  gitignoreHasEntry,
+  isInGitRepo,
+} from "../git.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
@@ -71,7 +75,8 @@ export interface CliSetupConfig {
 }
 
 export interface CliSetupConfigContent {
-  authToken: string;
+  /** Omit to write the config without an auth token line. */
+  authToken?: string | undefined;
   org?: string | undefined;
   project?: string | undefined;
   url?: string | undefined;
@@ -619,7 +624,7 @@ export async function addSentryCliConfig(
 
     if (setupConfig.gitignore) {
       await addCliConfigFileToGitIgnore(setupConfig.filename);
-    } else {
+    } else if (authToken) {
       clack.log.warn(
         chalk.yellow("DO NOT commit auth token to your repository!"),
       );
@@ -785,7 +790,7 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
 
   try {
     const gitignoreContent = await promises.readFile(gitignorePath, "utf8");
-    if (gitignoreContent.split(/\r?\n/).includes(filename)) {
+    if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
         `${chalk.bold(".gitignore")} already has ${chalk.bold(
           filename,
@@ -842,21 +847,31 @@ const PRETTIER_WRITE_ARGS = [
   "--write",
 ];
 
+/**
+ * The path of `packageName`'s `package.json`, resolved the way Node would
+ * from the project in the working directory (so a package hoisted to a
+ * parent `node_modules` counts), or null when the project can't resolve it:
+ * it isn't installed, or its `exports` hide `package.json`.
+ */
+function resolvePackageJsonFromProject(packageName: string): string | null {
+  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
+  try {
+    return requireFromProject.resolve(`${packageName}/package.json`);
+  } catch (error) {
+    debug(error);
+    return null;
+  }
+}
+
 /** Resolves a package's bin entry point from the target project, or null. */
 function resolveFormatterBinary(
   packageName: string,
   binName: string,
 ): string | null {
-  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
-
   const packageJsonCandidates: string[] = [];
-  try {
-    packageJsonCandidates.push(
-      requireFromProject.resolve(`${packageName}/package.json`),
-    );
-  } catch (error) {
-    debug(error);
-    // Package may not expose package.json via exports; fall through.
+  const resolved = resolvePackageJsonFromProject(packageName);
+  if (resolved) {
+    packageJsonCandidates.push(resolved);
   }
   packageJsonCandidates.push(
     join(process.cwd(), "node_modules", packageName, "package.json"),
@@ -1590,6 +1605,7 @@ export async function featureSelectionPrompt<F extends ReadonlyArray<Feature>>(
     const selectedFeatures: Record<string, boolean> = {};
 
     for (const feature of features) {
+      // oxlint-disable-next-line no-await-in-loop -- asks the feature questions one at a time
       selectedFeatures[feature.id] = await askFlagQuestion(
         feature.flag,
         feature,

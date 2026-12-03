@@ -697,6 +697,7 @@ async function readFirstSSEEvent(streamPath: string): Promise<string> {
     const decoder = new TextDecoder();
     let text = "";
     while (!text.includes("event: ")) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const { done, value } = await reader.read();
       if (done) {
         throw new Error(`SSE stream closed before an event arrived: ${text}`);
@@ -745,17 +746,19 @@ describe("buildApp", () => {
       maxEnvelopes: 50000,
       retainedEnvelopes: 1,
     });
-    for (const value of [-1, 0, 1.5, 50001, "1000", null]) {
-      expect(
-        (
-          await app.request("/retention", {
-            method: "POST",
-            headers: { Origin: origin },
-            body: JSON.stringify({ maxEnvelopes: value }),
-          })
-        ).status,
-      ).toBe(400);
-    }
+    await Promise.all(
+      [-1, 0, 1.5, 50001, "1000", null].map(async (value) => {
+        expect(
+          (
+            await app.request("/retention", {
+              method: "POST",
+              headers: { Origin: origin },
+              body: JSON.stringify({ maxEnvelopes: value }),
+            })
+          ).status,
+        ).toBe(400);
+      }),
+    );
     expect(retention.buffer.read({ all: true })).toEqual(before);
     expect(
       (
@@ -798,17 +801,19 @@ describe("buildApp", () => {
       body: TEST_ENVELOPE,
     });
     const retained = retention.buffer.read({ all: true });
-    for (const origin of ["https://example.com"]) {
-      expect(
-        (
-          await app.request("/retention", {
-            method: "POST",
-            headers: { Origin: origin },
-            body: '{"maxEnvelopes":1000}',
-          })
-        ).status,
-      ).toBe(403);
-    }
+    await Promise.all(
+      ["https://example.com"].map(async (origin) => {
+        expect(
+          (
+            await app.request("/retention", {
+              method: "POST",
+              headers: { Origin: origin },
+              body: '{"maxEnvelopes":1000}',
+            })
+          ).status,
+        ).toBe(403);
+      }),
+    );
     const fetchMock = vi.fn(
       async (url: string, init?: RequestInit) =>
         await app.request(new URL(url).pathname, init),
@@ -900,16 +905,18 @@ describe("buildApp", () => {
         },
         body,
       });
-    for (const body of [
-      "",
-      '{not json\n{"type":"event"}\n{}',
-      '[]\n{"type":"event"}\n{}',
-      "not-an-envelope",
-    ]) {
-      const res = await post(body);
-      expect(res.status, JSON.stringify(body)).toBe(400);
-      expect(await res.json()).toEqual({ error: expect.any(String) });
-    }
+    await Promise.all(
+      [
+        "",
+        '{not json\n{"type":"event"}\n{}',
+        '[]\n{"type":"event"}\n{}',
+        "not-an-envelope",
+      ].map(async (body) => {
+        const res = await post(body);
+        expect(res.status, JSON.stringify(body)).toBe(400);
+        expect(await res.json()).toEqual({ error: expect.any(String) });
+      }),
+    );
     expect((await post(gzipSync("{not json\n"), "gzip")).status).toBe(400);
     expect(buffer.read({ all: true })).toEqual([]);
     const id = "9ec79c33ec9942ab8353589fcb2e04dc";
@@ -946,9 +953,11 @@ describe("buildApp", () => {
         body,
       });
     for (const path of ["/stream", "/api/0/envelope/", "/api/0/envelope"]) {
+      // oxlint-disable-next-line no-await-in-loop -- each post stores into the shared retention buffer
       const res = await post(path, withId);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("application/json");
+      // oxlint-disable-next-line no-await-in-loop -- each post stores into the shared retention buffer
       expect(await res.json()).toEqual({ id });
     }
     const gzipped = await post("/stream", gzipSync(withId), "gzip");
@@ -1627,6 +1636,7 @@ describe("oversized envelopes", () => {
     try {
       const app = buildApp(createLocalRetentionBuffer(10).buffer);
       for (let i = 0; i < 3; i++) {
+        // oxlint-disable-next-line no-await-in-loop -- drops count in order against one warning burst
         const response = await postOversized(
           app,
           "http://localhost:8969/stream",
@@ -1655,6 +1665,7 @@ describe("oversized envelopes", () => {
     const { server, port } = await tryListen(app, 0, "127.0.0.1");
     try {
       for (let i = 0; i < 3; i++) {
+        // oxlint-disable-next-line no-await-in-loop -- drops count in order against one warning burst
         const response = await realFetch(`http://127.0.0.1:${port}/stream`, {
           method: "POST",
           headers: { "Content-Type": SENTRY_CONTENT_TYPE },
@@ -1692,6 +1703,7 @@ describe("oversized envelopes", () => {
       const decoder = new TextDecoder();
       let text = "";
       while (!text.includes("\n\n")) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const { value, done } = await reader.read();
         if (done) break;
         text += decoder.decode(value, { stream: true });

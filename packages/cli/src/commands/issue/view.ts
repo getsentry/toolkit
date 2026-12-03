@@ -310,6 +310,7 @@ async function openIssuesInBrowser(
   );
 
   for (const issue of issues) {
+    // oxlint-disable-next-line no-await-in-loop -- opens browser tabs one at a time, in order
     await openInBrowser(issue.permalink, "issue");
   }
 }

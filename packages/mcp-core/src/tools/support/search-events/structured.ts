@@ -9,12 +9,14 @@
 import { z } from "zod";
 import type { SentryApiService } from "../../../api-client";
 import type { EventsTimeSeriesResponse } from "../../../api-client/schema";
+import type { TimeSeriesQuery } from "../../../utils/time-series";
 import {
   buildSuggestedToolAction,
   type SuggestedToolAction,
   suggestedToolActionSchema,
 } from "../../../internal/tool-helpers/suggested-actions";
 import { structuredResult } from "../../../internal/tool-helpers/results";
+import { omitUndefined } from "../../../internal/type-guards";
 import { filtersToIssues } from "../chart/series";
 import { logInfo } from "../../../telem/logging";
 import type { StructuredToolOutput } from "../../types";
@@ -28,6 +30,7 @@ import {
   METRIC_RESULT_HINTS,
   SPAN_RESULT_HINTS,
   LOG_RESULT_HINTS,
+  MAX_TIME_SERIES_ROWS,
   type SearchResultHints,
   summarizeTimeSeries,
 } from "./formatters";
@@ -85,6 +88,54 @@ const timeSeriesSchema = z.object({
     )
     .describe("The most recent buckets, oldest first."),
 });
+
+const bucketValueSchema = z.union([z.number(), z.string()]).nullable();
+
+const transformedTimeSeriesSchema = z.object({
+  requestedInterval: z.string().nullable(),
+  ingestion: ingestionSchema,
+  series: z.array(
+    z.object({
+      yAxis: z.string(),
+      transformations: z.array(z.string()),
+      intervalMs: z.number(),
+      valueUnit: z.string().nullable(),
+      maximumBucket: z
+        .object({
+          time: z.string(),
+          value: z.number(),
+          derivedFromTransformedValues: z.boolean(),
+        })
+        .nullable()
+        .describe(
+          "Highest numeric bucket that is no longer receiving data, across the whole range.",
+        ),
+      bucketCount: z.number(),
+      buckets: z.array(
+        z.object({
+          time: z.string(),
+          value: bucketValueSchema,
+          incomplete: z.boolean(),
+          incompleteReason: z.string().optional(),
+          filled: z.boolean().optional(),
+          smoothed: z.boolean().optional(),
+        }),
+      ),
+    }),
+  ),
+});
+
+const transformedTimeSeriesFields = z.object({
+  transformedTimeSeries: transformedTimeSeriesSchema.nullable().optional(),
+});
+
+const TRANSFORMED_TIME_SERIES_FIELDS = {
+  errors: {},
+  profiles: {},
+  logs: transformedTimeSeriesFields.shape,
+  spans: transformedTimeSeriesFields.shape,
+  metrics: transformedTimeSeriesFields.shape,
+};
 
 const SEARCH_RESULT_TYPES = ["samples", "aggregates", "timeSeries"] as const;
 
@@ -332,11 +383,15 @@ function searchEventsOutputSchema<
 
 /** Output schema for the dataset search tool that searches `dataset`. */
 export function buildSearchEventsOutputSchema<
-  // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the inferred return type depends on TDataset
   TDataset extends StructuredSearchDataset,
 >(dataset: TDataset) {
-  return searchEventsOutputSchema(z.object(STRUCTURED_DATASETS[dataset].links));
+  return searchEventsOutputSchema(
+    z.object(STRUCTURED_DATASETS[dataset].links),
+  ).extend(TRANSFORMED_TIME_SERIES_FIELDS[dataset]);
 }
+
+export type TraceItemSearchStructuredContent = SearchEventsStructuredContent &
+  z.output<typeof transformedTimeSeriesFields>;
 
 /** The payload of the dataset search tool that searches `TDataset`. */
 export type DatasetSearchStructuredContent<
@@ -479,12 +534,16 @@ export function buildStructuredTimeSeriesResult(params: {
     directToolNames: session.directToolNames,
   });
 
+  // render_sentry_chart rejects issue filters; render_issue_chart charts an issue
+  const suggestedActions =
+    chartAction && !filtersToIssues(params.query) ? [chartAction] : [];
+
   // Only the newest buckets are returned, so say when older ones were cut.
   const notes =
     bucketCount > shown.length
       ? [
           ...params.notes,
-          `**Note:** Only the most recent ${shown.length} of ${bucketCount} buckets are returned; older buckets in the time range are left out. Use a coarser interval to cover more of the range.`,
+          `**Note:** Only the most recent ${shown.length} of ${bucketCount} buckets are returned; the total and peak cover the whole range. To get the older buckets, ${suggestedActions.length > 0 ? "call `render_sentry_chart`, which returns every bucket, or " : ""}ask for a coarser interval in the query, such as "per day".`,
         ]
       : params.notes;
 
@@ -522,8 +581,124 @@ export function buildStructuredTimeSeriesResult(params: {
         outsideRetention: point.outsideRetention,
       })),
     },
-    // render_sentry_chart rejects issue filters; render_issue_chart charts an issue
-    suggestedActions:
-      chartAction && !filtersToIssues(params.query) ? [chartAction] : [],
+    suggestedActions,
+  });
+}
+
+export function buildStructuredTransformedTimeSeriesResult(params: {
+  dataset: PublicEventsDataset;
+  response: EventsTimeSeriesResponse;
+  timeSeries: TimeSeriesQuery;
+  query: string;
+  timeRange: { statsPeriod?: string; start?: string; end?: string };
+  url: string;
+  notes: string[];
+}): StructuredToolOutput<TraceItemSearchStructuredContent> {
+  const { axes } = params.timeSeries;
+  const returned = params.response.timeSeries;
+  if (returned.length !== 0 && returned.length !== axes.length) {
+    throw new Error(
+      "Sentry returned a different number of series than requested.",
+    );
+  }
+
+  const bucketLimit = Math.floor(MAX_TIME_SERIES_ROWS / axes.length);
+  const series = returned.map((entry, index) => {
+    const axis = axes[index];
+    if (
+      !axis ||
+      axis.yAxis !== entry.yAxis ||
+      entry.groupBy?.length ||
+      entry.meta.isOther
+    ) {
+      throw new Error("Sentry returned grouped or mismatched axes.");
+    }
+    const transformations = axis.transformations ?? [];
+    const transformed = transformations.length > 0;
+    let maximumBucket: z.output<
+      typeof transformedTimeSeriesSchema
+    >["series"][number]["maximumBucket"] = null;
+    for (const bucket of entry.values) {
+      if (
+        transformed &&
+        (bucket.filled === undefined || bucket.smoothed === undefined)
+      ) {
+        throw new Error(
+          "Sentry returned buckets without transformation flags.",
+        );
+      }
+      if (
+        typeof bucket.value === "number" &&
+        (!bucket.incomplete ||
+          bucket.incompleteReason === "OUTSIDE_RETENTION") &&
+        (maximumBucket === null || bucket.value > maximumBucket.value)
+      ) {
+        maximumBucket = {
+          time: new Date(bucket.timestamp).toISOString(),
+          value: bucket.value,
+          derivedFromTransformedValues: transformed,
+        };
+      }
+    }
+    return {
+      yAxis: entry.yAxis,
+      transformations,
+      intervalMs: entry.meta.interval,
+      valueUnit: entry.meta.valueUnit ?? null,
+      maximumBucket,
+      bucketCount: entry.values.length,
+      buckets: entry.values
+        .slice(-bucketLimit)
+        .map(
+          ({
+            timestamp,
+            value,
+            incomplete,
+            incompleteReason,
+            filled,
+            smoothed,
+          }) =>
+            omitUndefined({
+              time: new Date(timestamp).toISOString(),
+              value: value ?? null,
+              incomplete,
+              incompleteReason,
+              filled,
+              smoothed,
+            }),
+        ),
+    };
+  });
+
+  return structuredResult({
+    query: params.query,
+    explanation: null,
+    executedSearch: toExecutedSearch({
+      dataset: params.dataset,
+      query: params.query,
+      fields: axes.map((axis) => axis.yAxis),
+      timeRange: params.timeRange,
+    }),
+    url: params.url,
+    presentationHint: DASHBOARD_LINK_HINT,
+    notes: [
+      ...params.notes,
+      ...series.flatMap(({ buckets, bucketCount, yAxis }, index) =>
+        buckets.length < bucketCount
+          ? [
+              `Axis ${index + 1} (${yAxis}) shows the most recent ${buckets.length} of ${bucketCount} buckets. Its maximum covers the whole range.`,
+            ]
+          : [],
+      ),
+    ],
+    resultType: "timeSeries",
+    results: [],
+    timeSeries: null,
+    transformedTimeSeries: {
+      requestedInterval: params.timeSeries.interval ?? null,
+      ingestion: toStructuredIngestion(params.response.meta?.ingestion),
+      series,
+    },
+    suggestedActions: [],
   });
 }

@@ -89,6 +89,23 @@ export function handleFileError(
   }
 }
 
+/** Filesystem error codes that indicate a permission problem */
+const PERMISSION_ERROR_CODES = new Set(["EPERM", "EACCES", "EROFS"]);
+
+/**
+ * Check whether an error is a filesystem permission error.
+ *
+ * Matches EPERM (operation not permitted), EACCES (permission denied),
+ * and EROFS (read-only filesystem).
+ */
+export function isPermissionError(error: unknown): boolean {
+  if (!(error instanceof Error && "code" in error)) {
+    return false;
+  }
+  const code = (error as NodeJS.ErrnoException).code;
+  return typeof code === "string" && PERMISSION_ERROR_CODES.has(code);
+}
+
 /**
  * Check if a path points to a regular file (not a FIFO, socket, device, etc.).
  *
@@ -130,6 +147,7 @@ export async function findFile(
 ): Promise<string | undefined> {
   for (const extension of extensions) {
     const candidate = `${basePath}${extension}`;
+    // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
     if (await isRegularFile(candidate, "findFile")) {
       return candidate;
     }

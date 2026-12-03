@@ -269,6 +269,7 @@ class Interaction {
     try {
       let cursor = 0;
       for (const step of this.#steps) {
+        // oxlint-disable-next-line no-await-in-loop -- answers the wizard's prompts in the order it asks them
         cursor = await waitForOutput(() => stdout, cursor, step, exited);
         for (const key of step.response ?? []) {
           child.stdin.write(key);
@@ -331,6 +332,7 @@ async function waitForOutput(
         `Timed out after ${step.timeout} ms waiting for: ${step.output}`,
       );
     }
+    // oxlint-disable-next-line no-await-in-loop -- polls the child's output until it appears
     await new Promise((resolveSleep) => setTimeout(resolveSleep, 50));
   }
 }
@@ -438,6 +440,7 @@ class ProcessRunner {
       if (this.#child.exitCode !== null) {
         break;
       }
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await new Promise((resolveSleep) => setTimeout(resolveSleep, 100));
     }
     log.error(`Did not print "${output}":\n${this.#output}`);

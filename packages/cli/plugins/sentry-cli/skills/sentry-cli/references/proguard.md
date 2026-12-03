@@ -22,9 +22,10 @@ Upload ProGuard/R8 mapping files to Sentry
 | `<path...>` | Paths to ProGuard/R8 mapping files |
 
 **Flags:**
-- `--uuid <value> - Force a specific UUID instead of computing from file content (only valid with a single file)`
+- `-u, --uuid <value> - Force a specific UUID instead of computing from file content (only valid with a single file)`
 - `--no-upload - Compute and print UUIDs without uploading (dry-run)`
 - `--require-one - Require at least one mapping file (error if none provided)`
+- `--write-properties <value> - Write the mapping UUIDs to this Java properties file as io.sentry.ProguardUuids`
 
 **Examples:**
 

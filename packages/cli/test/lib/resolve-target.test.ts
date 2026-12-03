@@ -722,6 +722,7 @@ describe("resolveTargetSlugs", () => {
 
   test("keeps the same canonical target before and after the cache warms", async () => {
     for (const org of ["1", "1", "test-org"]) {
+      // oxlint-disable-next-line no-await-in-loop -- the cache warms between calls
       expect(await resolveTargetSlugs(makeTarget(org, "42"))).toMatchObject(
         canonical,
       );
