@@ -134,7 +134,7 @@ const TRANSFORMED_TIME_SERIES_FIELDS = {
   profiles: {},
   logs: transformedTimeSeriesFields.shape,
   spans: transformedTimeSeriesFields.shape,
-  metrics: {},
+  metrics: transformedTimeSeriesFields.shape,
 };
 
 const SEARCH_RESULT_TYPES = ["samples", "aggregates", "timeSeries"] as const;

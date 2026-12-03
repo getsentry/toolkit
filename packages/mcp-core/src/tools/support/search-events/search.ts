@@ -28,9 +28,12 @@ import {
   PUBLIC_EVENTS_DATASETS,
   type PublicEventsDataset,
 } from "../../../utils/events-datasets";
-import { extractConversationIdFromSearchQuery } from "../../../utils/url-utils";
 import {
-  transformedTimeSeriesParam,
+  extractConversationIdFromSearchQuery,
+  getTransformedMetricIdentity,
+} from "../../../utils/url-utils";
+import {
+  buildTransformedTimeSeriesParam,
   type TimeSeriesQuery,
 } from "../../../utils/time-series";
 import {
@@ -484,7 +487,7 @@ export interface SearchEventsParams {
   regionUrl: string | null;
   limit: number;
   includeExplanation: boolean;
-  timeSeries?: z.output<typeof transformedTimeSeriesParam>;
+  timeSeries?: z.output<ReturnType<typeof buildTransformedTimeSeriesParam>>;
 }
 
 export interface MarkdownSearchEventsOptions {
@@ -615,10 +618,10 @@ export function buildDatasetSearchInputSchema() {
   };
 }
 
-export function buildTraceItemSearchInputSchema() {
+export function buildTraceItemSearchInputSchema(yAxisDescription?: string) {
   return {
     ...buildDatasetSearchInputSchema(),
-    timeSeries: transformedTimeSeriesParam,
+    timeSeries: buildTransformedTimeSeriesParam(yAxisDescription),
   };
 }
 
@@ -807,16 +810,21 @@ async function executeSearchEvents(
   const explicitTimeSeries = params.timeSeries;
   if (
     explicitTimeSeries &&
-    (!structured || (inputDataset !== "spans" && inputDataset !== "logs"))
+    (!structured || !isTraceItemDataset(inputDataset))
   ) {
     throw new UserInputError(
-      "Use search_traces or search_logs for transformed time series.",
+      "Use search_traces, search_logs, or search_metrics for transformed time series.",
     );
   }
   if (explicitTimeSeries && (hasFields(params.fields) || params.sort?.trim())) {
     throw new UserInputError(
       "Omit fields and sort when using timeSeries. Put the aggregates in timeSeries.axes.",
     );
+  }
+  if (explicitTimeSeries && inputDataset === "metrics") {
+    for (const { yAxis } of explicitTimeSeries.axes) {
+      getTransformedMetricIdentity(yAxis);
+    }
   }
   const hasStructuredQuery = looksLikeSentrySearchSyntax(
     params.query,
