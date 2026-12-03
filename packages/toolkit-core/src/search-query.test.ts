@@ -10,6 +10,7 @@
 import { describe, expect, it } from "vitest";
 import {
   completeSearchQuery,
+  hasBooleanOr,
   ISSUE_IS_VALUES,
   rewriteSearchQuery,
   SearchQueryError,
@@ -37,6 +38,16 @@ describe("rewriteSearchQuery: return shape", () => {
     expect(() => rewriteSearchQuery("error OR timeout")).toThrow(
       SearchQueryError,
     );
+  });
+});
+
+describe("hasBooleanOr", () => {
+  it.each([
+    ["level:error OR level:warning", true],
+    ['environment:prod ("auth required" OR "session unavailable")', true],
+    ['message:"cache OR db" level:error', false],
+  ])("%s → %s", (query, expected) => {
+    expect(hasBooleanOr(query)).toBe(expected);
   });
 });
 

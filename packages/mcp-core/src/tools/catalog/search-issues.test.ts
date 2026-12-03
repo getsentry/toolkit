@@ -1007,6 +1007,81 @@ describe("search_issues", () => {
     expect(listIssues).not.toHaveBeenCalled();
   });
 
+  it("rejects an OR across free text before the agent can AND its terms", async () => {
+    // The agent can only write same-key in-lists, so it drops OR and the
+    // parentheses, which turns "any of these" into "all of these".
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse(
+        'environment:prod "Authentication required" "Session unavailable"',
+        "date",
+      ),
+    );
+
+    const listIssues = vi.fn(() => HttpResponse.json([]));
+    mswServer.use(
+      http.get("https://sentry.io/api/0/organizations/*/issues/", listIssues),
+    );
+
+    await expect(
+      searchIssues.handler(
+        {
+          organizationSlug: "test-org",
+          query:
+            'environment:prod ("Authentication required" OR "Session unavailable")',
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: "30d",
+          includeExplanation: false,
+        },
+        mockContext,
+      ),
+    ).rejects.toMatchObject({
+      name: "UserInputError",
+      message: expect.stringContaining("Could not rewrite OR"),
+    });
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(listIssues).not.toHaveBeenCalled();
+  });
+
+  it("rewrites a same-key OR to an in-list before the agent sees it", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("level:[error,warning]", "date"),
+    );
+
+    let sentQuery: string | null = null;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/",
+        ({ request }) => {
+          sentQuery = new URL(request.url).searchParams.get("query");
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    const result = await runSearch(
+      {
+        organizationSlug: "test-org",
+        query: "level:error OR level:warning",
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 10,
+        period: "30d",
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    expect(JSON.stringify(mockGenerateText.mock.calls[0])).toContain(
+      "User query: level:[error,warning]",
+    );
+    expect(sentQuery).toBe("level:[error,warning]");
+    expect(result.notes[0]).toContain("Rewrote OR using in-list syntax");
+  });
+
   it("should validate project slug format", async () => {
     await expect(
       searchIssues.handler(

@@ -1,5 +1,6 @@
 import { getActiveSpan } from "@sentry/core";
 import {
+  hasBooleanOr,
   type RewrittenSearchQuery,
   rewriteSearchQuery,
   SearchQueryError,
@@ -156,6 +157,15 @@ export default defineTool({
       }
     }
 
+    // The agent can write an OR only as a same-key in-list, so it ANDs the
+    // terms of any other OR. Rewrite or reject an OR in Sentry syntax first.
+    const orRewrite =
+      looksLikeSentrySearchSyntax(params.query, "issues") &&
+      hasBooleanOr(params.query)
+        ? rewriteIssueQuery(params.query)
+        : null;
+    const inputQuery = orRewrite?.query ?? params.query;
+
     // Seer only sees the natural language query, so skip it for Sentry syntax.
     const seerTranslation =
       !params.query || looksLikeSentrySearchSyntax(params.query, "issues")
@@ -185,7 +195,7 @@ export default defineTool({
       >({
         operation: "search_issues.rewrite",
         fallback: () => ({
-          query: params.query,
+          query: inputQuery,
           sort: params.sort,
           explanation: "",
         }),
@@ -193,7 +203,7 @@ export default defineTool({
           (
             await searchIssuesAgent({
               query: buildIssueSearchRepairPrompt({
-                query: params.query,
+                query: inputQuery,
                 sort: params.sort,
               }),
               organizationSlug: params.organizationSlug,
@@ -208,7 +218,7 @@ export default defineTool({
       explanation = translatedQuery.explanation;
     } else {
       // Direct mode: use Sentry query syntax params as-is
-      query = params.query;
+      query = inputQuery;
       sort = params.sort;
       untranslatedQueryNote = formatUntranslatedQueryNote(
         params.query,
@@ -219,6 +229,7 @@ export default defineTool({
 
     const rewritten = rewriteIssueQuery(query);
     query = rewritten.query;
+    const rewriteNotes = [...(orRewrite?.notes ?? []), ...rewritten.notes];
 
     const issues = await apiService.listIssues({
       organizationSlug: params.organizationSlug,
@@ -244,8 +255,8 @@ export default defineTool({
       projectSlugOrId: params.projectSlugOrId ?? undefined,
       explanation: params.includeExplanation ? explanation : undefined,
       notes: [
-        ...(rewritten.notes.length > 0
-          ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
+        ...(rewriteNotes.length > 0
+          ? [`Query rewritten: ${rewriteNotes.join(" ")} Ran \`${query}\`.`]
           : []),
         ...(issues.length === 0 && untranslatedQueryNote
           ? [untranslatedQueryNote]

@@ -942,6 +942,17 @@ function collectUnscopedCountKeys(
 }
 
 /**
+ * Check whether a query uses the boolean `OR` operator, at any depth.
+ *
+ * An `OR` inside a quoted value is text, not an operator, and doesn't count.
+ * Returns `false` when the query can't be parsed.
+ */
+export function hasBooleanOr(query: string): boolean {
+  const nodes = parseSearchNodes(normalizeQuery(query));
+  return nodes !== null && hasOrInNodes(nodes);
+}
+
+/**
  * Return the filter keys in `query` whose values restrict which issues match
  * but are NOT reflected in the issues-list endpoint's seen-stats
  * (`count`, `userCount`, `firstSeen`, `lastSeen`). See getsentry/cli#1518.
