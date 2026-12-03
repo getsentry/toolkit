@@ -51,6 +51,40 @@ import {
 } from "./sdk-setup.js";
 import { isNuxtV4 } from "./utils.js";
 
+/**
+ * The first `@sentry/nuxt` version with `sourcemaps.delete`, which the wizard
+ * sets so that the hidden client source maps don't stay in the public build
+ * output.
+ */
+const MIN_SDK_VERSION_FOR_SOURCEMAPS_DELETE = "11.18.0";
+
+/**
+ * Warn when the user kept an SDK that ignores `sourcemaps.delete`, because
+ * the client source maps would then be publicly downloadable.
+ */
+export function warnIfSdkKeepsSourceMaps(
+  installedSdkVersion: string | undefined,
+) {
+  const minInstalled = installedSdkVersion
+    ? safeMinVersion(installedSdkVersion)
+    : undefined;
+  if (
+    !minInstalled ||
+    !lt(minInstalled, MIN_SDK_VERSION_FOR_SOURCEMAPS_DELETE)
+  ) {
+    return;
+  }
+
+  Sentry.setTag("sdk-supports-sourcemaps-delete", false);
+  clack.log.warn(
+    `${chalk.cyan("@sentry/nuxt")} ${installedSdkVersion} doesn't support ${chalk.cyan(
+      "sourcemaps.delete",
+    )}, so your client source maps stay in the build output, where anyone can download them. Update to ${chalk.cyan(
+      `@sentry/nuxt@^${MIN_SDK_VERSION_FOR_SOURCEMAPS_DELETE}`,
+    )} to remove them after the upload.`,
+  );
+}
+
 /** Run the Nuxt wizard (`sentry wizard nuxt`). */
 export async function runNuxtWizard(options: WizardOptions): Promise<void> {
   return await withTelemetry(
@@ -134,7 +168,8 @@ async function runNuxtWizardWithTelemetry(
   printSdkV11MigrationGuideIfOutdated("@sentry/nuxt", packageJson);
 
   await installPackage({
-    packageName: "@sentry/nuxt@^11",
+    packageName: `@sentry/nuxt@^${MIN_SDK_VERSION_FOR_SOURCEMAPS_DELETE}`,
+    packageNameDisplayLabel: "@sentry/nuxt",
     alreadyInstalled: sdkAlreadyInstalled,
     packageManager,
     forceInstall,
@@ -146,6 +181,8 @@ async function runNuxtWizardWithTelemetry(
     "@sentry/nuxt",
     await getPackageDotJson(),
   );
+
+  warnIfSdkKeepsSourceMaps(installedSdkVersion);
 
   // From v11 on, the SDK collects rich context by default, so offer to
   // reduce collection of data that can identify users.
