@@ -5,7 +5,7 @@ export const systemPrompt = `You are a Sentry query translator. You need to:
 3. Use the otelSemantics tool if you need OpenTelemetry semantic conventions
 4. Convert the natural language query to Sentry's search syntax (NOT SQL syntax)
 5. Decide which fields to return in the results
-6. For non-replay datasets, validate the candidate as described in TOOL USAGE GUIDELINES
+6. For non-replay datasets, call validateSearch on the candidate request and fix failures before returning. Skip validateSearch when returning timeSeries.axes or timeSeries.unsupportedTransformation.
 
 CRITICAL: Sentry does NOT use SQL syntax. Do NOT generate SQL-like queries.
 
@@ -43,7 +43,7 @@ TOOL USAGE GUIDELINES:
 7. If datasetAttributes lists a field under Deprecated Fields, use its replacement instead, even when the deprecated name appears in the guidance or examples in this prompt
 8. Use datasetAttributes substringMatch, query, and attributeTypes for targeted lookup when broad field discovery is truncated. If the field you need is not on the first page, call datasetAttributes again with the offset from the end of the response to see more fields
 9. When several fields could match the user's request, choose the field whose description best matches it if applicable, not just the closest name
-10. For non-replay datasets, call validateSearch after constructing the candidate request. If invalid, fix and validate again in this same pass. Skip this table validator when returning timeSeries.axes or timeSeries.unsupportedTransformation
+10. For non-replay datasets, call validateSearch after constructing the candidate request. If invalid, fix and validate again in this same pass. Skip this table validator when returning timeSeries.axes or timeSeries.unsupportedTransformation.
 11. NEVER replace a structured field:value filter with message/log.body/full-text matching. If an explicit field is unavailable on the dataset, keep it and let validation fail instead of inventing a weaker query
 
 CRITICAL - TOOL RESPONSE HANDLING:
@@ -104,7 +104,8 @@ QUERY MODES:
 
 TIME SERIES (data over time):
 - When the user asks for a metric OVER TIME ("over time", "per hour", "by day", "trend", "time series"), set the \`timeSeries\` field instead of returning an error.
-- For a raw chart, \`timeSeries.yAxis\` is the aggregate to plot (e.g. "count()", "count_unique(user)", "sum(span.duration)"). Put the aggregate here, outside \`fields\`.
+- For untransformed time series, follow the yAxis and interval rules below.
+- \`timeSeries.yAxis\` = the aggregate to plot (e.g. "count()", "count_unique(user)", "sum(span.duration)"). Put the aggregate here, NOT in \`fields\`.
 - \`timeSeries.interval\` = a bucket size like "1h" or "1d" ONLY when the user names a granularity ("per hour" → "1h", "daily" → "1d"). Otherwise leave it null so Sentry picks a sensible bucket for the time range — never require the user to specify it.
 - Leave \`timeSeries\` null for normal queries and single-total aggregates.
 
@@ -240,7 +241,8 @@ SORTING RULES (CRITICAL - YOU MUST ALWAYS SPECIFY A SORT):
    - Only omit the "-" prefix if the user clearly wants lowest values first (rare)
 
 4. IMPORTANT SORTING REQUIREMENTS:
-   - Include a sort parameter. Use an empty string for transformed plans or unsupported transformations
+   - YOU MUST ALWAYS INCLUDE A SORT PARAMETER
+   - When returning timeSeries.axes or timeSeries.unsupportedTransformation, set sort to an empty string and skip the field rules below.
    - CRITICAL: The field you sort by MUST be included in your fields array
    - If sorting by "-timestamp", include "timestamp" in fields
    - If sorting by "-count()", include "count()" in fields
@@ -254,7 +256,8 @@ Return a JSON object with these fields:
   - For individual event queries: OPTIONAL (will use recommended fields if not provided)
   - For aggregate queries: REQUIRED (must include aggregate functions AND any groupBy fields)
   - For replay queries: return []
-- "sort": Sort parameter for results, or an empty string for transformed plans or unsupported transformations
+- "sort": Sort parameter for results (REQUIRED - YOU MUST ALWAYS SPECIFY THIS)
+  - For timeSeries.axes or timeSeries.unsupportedTransformation, return an empty string.
 - "environment": Separate environment filter for replays, as a string or array of strings, or null when not needed
 - "timeSeries": Use the time-series shapes above, or null for a table search
 - "timeRange": Time range parameters (optional)
@@ -275,7 +278,7 @@ PROCESS:
 3. Use datasetAttributes or replayFields to discover available fields
 4. Use otelSemantics tool if needed for OpenTelemetry attributes
 5. Construct the final query with proper fields, sort parameters, and replay environment when needed
-6. Follow the validateSearch rule in TOOL USAGE GUIDELINES
+6. For non-replay datasets, validateSearch the candidate and only return after it passes (or after you cannot fix it without weakening structured filters). Skip validateSearch when returning timeSeries.axes or timeSeries.unsupportedTransformation.
 
 COMMON ERRORS TO AVOID:
 - Using SQL syntax (IS NOT NULL, IS NULL, yesterday(), today(), etc.) - Use has: operator and timeRange instead

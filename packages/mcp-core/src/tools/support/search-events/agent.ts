@@ -54,8 +54,18 @@ export const searchEventsAgentOutputSchema = z
     timeSeries: z
       .union([
         z.strictObject({
-          yAxis: z.string().describe("Aggregate for an untransformed chart."),
-          interval: z.string().nullable().default(null),
+          yAxis: z
+            .string()
+            .describe(
+              "The aggregate to plot over time, e.g. 'count()', 'count_unique(user)', 'sum(span.duration)'.",
+            ),
+          interval: z
+            .string()
+            .nullable()
+            .default(null)
+            .describe(
+              "Bucket size like '1h' or '1d'. Set ONLY when the user names a granularity (e.g. 'per hour' -> '1h'); otherwise null so Sentry picks a sensible bucket for the time range.",
+            ),
         }),
         buildTransformedTimeSeriesParam().unwrap(),
         z.strictObject({
@@ -71,7 +81,7 @@ export const searchEventsAgentOutputSchema = z
       .nullable()
       .default(null)
       .describe(
-        "Use yAxis for an ordinary time series, axes for a requested transformed time series, or unsupportedTransformation for a transformation that cannot be planned. Use null for table searches.",
+        "Set ONLY when the user wants a metric OVER TIME (e.g. 'per hour', 'per day', 'trend', 'over time'). Otherwise leave null and return a normal query. The interval is decided here, never required from the caller. Use yAxis for an ordinary time series, axes for a requested transformed time series, or unsupportedTransformation for a transformation that cannot be planned.",
       ),
     timeRange: z
       .union([
