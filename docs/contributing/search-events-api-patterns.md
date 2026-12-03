@@ -284,8 +284,10 @@ aggregates in `timeSeries.axes` and omit `fields` and `sort`.
 
 Sentry applies each axis's transformations in list order. Repeated aggregates
 remain separate series. Omit `interval` to let Sentry choose the bucket size.
-For metrics, include the metric identity in each aggregate so the Explore link
-can identify the metric. For example, use `sum(value,request.count,counter,none)`.
+For metrics, use a single aggregate per axis and include the metric name, type,
+and unit so the Explore link can identify the metric. Supported metric types are
+`counter`, `gauge`, and `distribution`. For example, use
+`sum(value,request.count,counter,none)`.
 
 The result keeps each series's bucket values, unit, and transformation flags.
 The maximum bucket identifies whether its value came from a transformed series.

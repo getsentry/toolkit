@@ -4526,7 +4526,7 @@ export class SentryApiService {
   }
 
   /**
-   * Fetch a timeseries (events-timeseries) for a single yAxis, bucketed over
+   * Fetch a timeseries (events-timeseries) for one or more axes, bucketed over
    * time. Buckets that may still receive data are flagged `incomplete`, and
    * `meta.ingestion` reports the measured ingestion delay when available.
    *
@@ -4570,7 +4570,11 @@ export class SentryApiService {
         | undefined;
     } & (
       | { yAxis: string | readonly [string, ...string[]]; axes?: never }
-      | { axes: readonly TimeSeriesAxis[]; yAxis?: never; topEvents?: never }
+      | {
+          axes: readonly [TimeSeriesAxis, ...TimeSeriesAxis[]];
+          yAxis?: never;
+          topEvents?: never;
+        }
     ),
     opts?: RequestOptions,
   ) {

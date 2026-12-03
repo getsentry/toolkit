@@ -1,6 +1,6 @@
 import {
   getColumnsAndAggregates,
-  parseFunction,
+  parseSingleFunction,
 } from "@sentry/toolkit-core/events-fields";
 import { isSentryHost } from "@sentry/toolkit-core/sentry-host";
 import { UserInputError } from "../errors";
@@ -122,6 +122,31 @@ function extractTraceMetricFromAggregate(
   return normalizeTraceMetric({ name, type, unit });
 }
 
+export function getTransformedMetricIdentity(
+  yAxis: string,
+): TraceMetricIdentifier {
+  const aggregate = parseSingleFunction(yAxis);
+  const conditional = aggregate?.name.endsWith("_if") ?? false;
+  const offset = conditional ? 1 : 0;
+  const args = aggregate?.arguments ?? [];
+  const [field, name, type, unit] = args.slice(offset);
+  const validType =
+    type === "counter" || type === "gauge" || type === "distribution";
+  if (
+    args.length !== 4 + offset ||
+    (conditional && aggregate?.filter === undefined) ||
+    !field ||
+    !name ||
+    !validType ||
+    !unit
+  ) {
+    throw new UserInputError(
+      "For transformed metrics, include the metric name, type, and unit in each yAxis so Explore can reopen the series. Use a single aggregate with type counter, gauge, or distribution, such as sum(value,request.count,counter,none) or sum_if(`region:us`,value,request.count,counter,none).",
+    );
+  }
+  return { name, type, unit: unit === "-" ? undefined : unit };
+}
+
 function extractTraceMetricFromQuery(
   query: string,
 ): TraceMetricIdentifier | null {
@@ -224,19 +249,10 @@ export function getTraceMetricsExploreUrl(
       urlParams.set("interval", timeSeries.interval);
     }
     for (const axis of timeSeries.axes) {
-      const aggregate = parseFunction(axis.yAxis);
-      const [field, name, type, unit] = aggregate?.name.endsWith("_if")
-        ? aggregate.arguments.slice(1)
-        : (aggregate?.arguments ?? []);
-      if (field !== "value" || !name || !type || !unit) {
-        throw new UserInputError(
-          "For transformed metrics, include the metric name, type, and unit in each yAxis so Explore can reopen the series. For example, use sum(value,request.count,counter,none).",
-        );
-      }
       urlParams.append(
         "metric",
         buildMetricQueryState({
-          metric: { name, type, unit: unit === "-" ? undefined : unit },
+          metric: getTransformedMetricIdentity(axis.yAxis),
           query,
           mode: "aggregate",
           axes: [axis],

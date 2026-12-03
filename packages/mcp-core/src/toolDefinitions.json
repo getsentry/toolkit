@@ -15541,7 +15541,7 @@
                   "yAxis": {
                     "type": "string",
                     "minLength": 1,
-                    "description": "Aggregate such as count() or p95(span.duration)."
+                    "description": "A single aggregate with the metric name, type, and unit. For example, use sum(value,request.count,counter,none) or sum_if(`region:us`,value,request.count,counter,none)."
                   },
                   "transformations": {
                     "description": "Ordered Sentry functions. Use at most one fill (e.g. fill(locf), fill(zero), fill(linear)) and one smooth (e.g. smooth(sma,5), smooth(ema,5,0.4), smooth(asap)).",

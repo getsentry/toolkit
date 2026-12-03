@@ -28,9 +28,12 @@ import {
   PUBLIC_EVENTS_DATASETS,
   type PublicEventsDataset,
 } from "../../../utils/events-datasets";
-import { extractConversationIdFromSearchQuery } from "../../../utils/url-utils";
 import {
-  transformedTimeSeriesParam,
+  extractConversationIdFromSearchQuery,
+  getTransformedMetricIdentity,
+} from "../../../utils/url-utils";
+import {
+  buildTransformedTimeSeriesParam,
   type TimeSeriesQuery,
 } from "../../../utils/time-series";
 import {
@@ -484,7 +487,7 @@ export interface SearchEventsParams {
   regionUrl: string | null;
   limit: number;
   includeExplanation: boolean;
-  timeSeries?: z.output<typeof transformedTimeSeriesParam>;
+  timeSeries?: z.output<ReturnType<typeof buildTransformedTimeSeriesParam>>;
 }
 
 export interface MarkdownSearchEventsOptions {
@@ -615,10 +618,10 @@ export function buildDatasetSearchInputSchema() {
   };
 }
 
-export function buildTraceItemSearchInputSchema() {
+export function buildTraceItemSearchInputSchema(yAxisDescription?: string) {
   return {
     ...buildDatasetSearchInputSchema(),
-    timeSeries: transformedTimeSeriesParam,
+    timeSeries: buildTransformedTimeSeriesParam(yAxisDescription),
   };
 }
 
@@ -817,6 +820,11 @@ async function executeSearchEvents(
     throw new UserInputError(
       "Omit fields and sort when using timeSeries. Put the aggregates in timeSeries.axes.",
     );
+  }
+  if (explicitTimeSeries && inputDataset === "metrics") {
+    for (const { yAxis } of explicitTimeSeries.axes) {
+      getTransformedMetricIdentity(yAxis);
+    }
   }
   const hasStructuredQuery = looksLikeSentrySearchSyntax(
     params.query,
@@ -1207,11 +1215,12 @@ async function executeSearchEvents(
       sentryQuery,
       environment,
     );
-    const yAxes = timeSeries.axes.map((axis) => axis.yAxis);
-    const [yAxis] = yAxes;
-    if (yAxis === undefined) {
+    const [firstAxis, ...otherAxes] = timeSeries.axes;
+    if (!firstAxis) {
       throw new UserInputError("Specify at least one axis in timeSeries.axes.");
     }
+    const { yAxis } = firstAxis;
+    const yAxes = timeSeries.axes.map((axis) => axis.yAxis);
     const interval = timeSeries.interval ?? null;
     // No validateEventsSearch here: it validates the /events/ (discover)
     // request shape — fields + orderby — which is not what a timeseries
@@ -1224,7 +1233,7 @@ async function executeSearchEvents(
       apiService.getEventsTimeSeries({
         organizationSlug,
         query: timeSeriesQuery,
-        axes: timeSeries.axes,
+        axes: [firstAxis, ...otherAxes],
         interval: interval ?? undefined,
         projectId,
         dataset,

@@ -17,6 +17,7 @@ import {
   suggestedToolActionSchema,
 } from "../../../internal/tool-helpers/suggested-actions";
 import { structuredResult } from "../../../internal/tool-helpers/results";
+import { omitUndefined } from "../../../internal/type-guards";
 import { filtersToIssues } from "../chart/series";
 import { logInfo } from "../../../telem/logging";
 import type { StructuredToolOutput } from "../../types";
@@ -676,17 +677,18 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
             comparisonValue,
             comparisonFilled,
             comparisonSmoothed,
-          }) => ({
-            time: new Date(timestamp).toISOString(),
-            value: value ?? null,
-            incomplete,
-            incompleteReason,
-            filled,
-            smoothed,
-            comparisonValue,
-            comparisonFilled,
-            comparisonSmoothed,
-          }),
+          }) =>
+            omitUndefined({
+              time: new Date(timestamp).toISOString(),
+              value: value ?? null,
+              incomplete,
+              incompleteReason,
+              filled,
+              smoothed,
+              comparisonValue,
+              comparisonFilled,
+              comparisonSmoothed,
+            }),
         ),
     };
   });

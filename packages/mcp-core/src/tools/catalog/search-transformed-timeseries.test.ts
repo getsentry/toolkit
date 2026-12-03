@@ -1,4 +1,4 @@
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, projectFixture } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
@@ -9,9 +9,17 @@ import searchTraces, { searchTracesOutputSchema } from "./search-traces";
 
 const endpoint =
   "https://sentry.io/api/0/organizations/test-org/events-timeseries/";
+const droppedEndpoint =
+  "https://sentry.io/api/0/organizations/test-org/events-dropped/";
 const transformations = ["fill(locf)", "smooth(sma,2)"];
 const timestamp = Date.UTC(2025, 0, 15);
+const hour = 3_600_000;
 const bucket = { timestamp, incomplete: false, filled: false, smoothed: false };
+const emptyCountSeries = {
+  yAxis: "count()",
+  meta: { interval: hour },
+  values: [],
+};
 const context = getServerContext({
   availableToolNames: new Set(["render_sentry_chart"]),
 });
@@ -41,6 +49,20 @@ describe("explicit transformed time-series searches", () => {
     ]) {
       vi.stubEnv(key, "");
     }
+    mswServer.use(
+      http.get(droppedEndpoint, () =>
+        HttpResponse.json({
+          meta: {
+            dataset: "logs",
+            start: timestamp,
+            end: timestamp + hour,
+            interval: hour,
+          },
+          droppedEvents: [],
+          acceptedEvents: [],
+        }),
+      ),
+    );
   });
 
   afterEach(() => vi.unstubAllEnvs());
@@ -70,7 +92,7 @@ describe("explicit transformed time-series searches", () => {
       dataset: "tracemetrics",
       page: "metrics",
       yAxis:
-        "sum_if(`environment:[production,staging]`,value,requests,counter,none)",
+        "count_unique_if(`environment:[production,staging] AND (region:us OR region:eu)`,user.id,requests,counter,none)",
       unit: null,
       query: "",
     },
@@ -208,6 +230,146 @@ describe("explicit transformed time-series searches", () => {
     },
   );
 
+  it.each([
+    "sum(value)",
+    "sum(value,requests,counter,none,extra)",
+    "sum_if(foo,value,requests,counter,none)",
+    "sum(value,requests,counter,none) + count()",
+    "sum(value,requests,typo,none)",
+    "equation|sum(value,requests,counter,none) / 60",
+  ])("rejects metric axis %s before making a request", async (yAxis) => {
+    mswServer.use(
+      http.get("https://sentry.io/api/0/projects/test-org/test-project/", () =>
+        HttpResponse.json(projectFixture),
+      ),
+      http.get(endpoint, () => HttpResponse.json({ timeSeries: [] })),
+    );
+    const onRequest = vi.fn();
+    mswServer.events.on("request:start", onRequest);
+    try {
+      const args = {
+        ...searchArgs("sum(value,requests,counter,none)"),
+        query: "metric.name:requests metric.type:counter",
+        projectSlug: "test-project",
+      };
+      args.timeSeries.axes = [
+        { yAxis: "sum(value,requests,counter,none)" },
+        { yAxis, transformations },
+      ];
+      await expect(
+        searchMetrics.handler(
+          z.object(searchMetrics.inputSchema).parse(args),
+          context,
+        ),
+      ).rejects.toThrow(/include the metric name, type, and unit/);
+      expect(onRequest).not.toHaveBeenCalled();
+    } finally {
+      mswServer.events.removeListener("request:start", onRequest);
+    }
+  });
+
+  it.each([{ fields: ["severity"] }, { sort: "-count()" }])(
+    "rejects incompatible table parameters %j",
+    async (tableParams) => {
+      const args = { ...searchArgs("count()"), ...tableParams };
+      await expect(
+        searchLogs.handler(
+          z.object(searchLogs.inputSchema).parse(args),
+          context,
+        ),
+      ).rejects.toThrow(/Omit fields and sort/);
+    },
+  );
+
+  it("requires at least one transformation across the axes", () => {
+    const args = searchArgs("count()");
+    args.timeSeries.axes = [{ yAxis: "count()", transformations: [] }];
+    expect(() => z.object(searchLogs.inputSchema).parse(args)).toThrow(
+      /Specify at least one transformation/,
+    );
+  });
+
+  it("caps returned buckets across axes and retains earlier maxima with a provider configured", async () => {
+    vi.stubEnv("EMBEDDED_AGENT_PROVIDER", "openai");
+    vi.stubEnv("OPENAI_API_KEY", "test-provider-key");
+    const query = "timeout waiting for upstream";
+    const axes = [
+      { yAxis: "count()", transformations },
+      { yAxis: "count_unique(message)", transformations },
+    ];
+    const values = Array.from({ length: 181 }, (_, index) => ({
+      ...bucket,
+      timestamp: timestamp + index * hour,
+      value: index === 0 ? 100 : 1,
+    }));
+    mswServer.use(
+      http.get(endpoint, ({ request }) => {
+        expect(new URL(request.url).searchParams.get("query")).toBe(query);
+        return HttpResponse.json({
+          timeSeries: axes.map(({ yAxis }) => ({
+            yAxis,
+            meta: { interval: hour },
+            values,
+          })),
+        });
+      }),
+    );
+    const requestedEndpoints: string[] = [];
+    const onRequest = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      requestedEndpoints.push(`${url.origin}${url.pathname}`);
+    };
+    mswServer.events.on("request:start", onRequest);
+    try {
+      const args = {
+        ...searchArgs("count()"),
+        query,
+        timeSeries: { interval: "1h", axes },
+      };
+      const result = await searchLogs.handler(
+        z.object(searchLogs.inputSchema).parse(args),
+        context,
+      );
+      expect(requestedEndpoints).toHaveLength(2);
+      expect(requestedEndpoints).toEqual(
+        expect.arrayContaining([endpoint, droppedEndpoint]),
+      );
+      const output = searchLogsOutputSchema.parse(result.structuredContent);
+      const timeSeries = output.timeSeries;
+      if (!timeSeries || !("series" in timeSeries))
+        throw new Error("Expected transformed series");
+      expect(timeSeries.series).toHaveLength(2);
+      for (const entry of timeSeries.series) {
+        expect(entry.buckets).toHaveLength(180);
+        expect(entry.buckets[0]?.time).toBe("2025-01-15T01:00:00.000Z");
+        expect(entry.maximumBucket).toEqual({
+          time: "2025-01-15T00:00:00.000Z",
+          value: 100,
+          derivedFromTransformedValues: true,
+        });
+      }
+      expect(output.notes).toEqual([
+        expect.stringContaining("most recent 180 of 181 buckets"),
+        expect.stringContaining("most recent 180 of 181 buckets"),
+      ]);
+    } finally {
+      mswServer.events.removeListener("request:start", onRequest);
+    }
+  });
+
+  it("returns an empty result when Sentry returns no series", async () => {
+    mswServer.use(
+      http.get(endpoint, () => HttpResponse.json({ timeSeries: [] })),
+    );
+    const result = await searchLogs.handler(
+      z.object(searchLogs.inputSchema).parse(searchArgs("count()")),
+      context,
+    );
+    expect(
+      searchLogsOutputSchema.parse(result.structuredContent).timeSeries,
+    ).toMatchObject({ series: [] });
+  });
+
   it("retains comparison values and flags when Sentry returns them", async () => {
     mswServer.use(
       http.get(endpoint, () =>
@@ -245,6 +407,9 @@ describe("explicit transformed time-series searches", () => {
     const result = await searchTraces.handler(
       z.object(searchTraces.inputSchema).parse(args),
       context,
+    );
+    expect(result.structuredContent).toStrictEqual(
+      JSON.parse(JSON.stringify(result.structuredContent)),
     );
     const output = searchTracesOutputSchema.parse(result.structuredContent);
     expect(new URL(output.url).searchParams.get("interval")).toBe("1h");
@@ -284,6 +449,33 @@ describe("explicit transformed time-series searches", () => {
     },
     {
       response: HttpResponse.json({
+        timeSeries: [emptyCountSeries, emptyCountSeries],
+      }),
+      message: /different number of series/,
+    },
+    {
+      response: HttpResponse.json({
+        timeSeries: [
+          { ...emptyCountSeries, meta: { interval: hour, isOther: true } },
+        ],
+      }),
+      message: /grouped or mismatched axes/,
+    },
+    {
+      axes: [
+        { yAxis: "count_unique(message)", transformations },
+        { yAxis: "count()", transformations },
+      ],
+      response: HttpResponse.json({
+        timeSeries: [
+          emptyCountSeries,
+          { ...emptyCountSeries, yAxis: "count_unique(message)" },
+        ],
+      }),
+      message: /grouped or mismatched axes/,
+    },
+    {
+      response: HttpResponse.json({
         timeSeries: [
           {
             yAxis: "count()",
@@ -309,10 +501,10 @@ describe("explicit transformed time-series searches", () => {
     },
   ])(
     "surfaces an actionable error ($message)",
-    async ({ response, message }) => {
+    async ({ axes, response, message }) => {
       mswServer.use(http.get(endpoint, () => response));
       const args = searchArgs("count()");
-      args.timeSeries.axes = [{ yAxis: "count()", transformations }];
+      args.timeSeries.axes = axes ?? [{ yAxis: "count()", transformations }];
       await expect(
         searchLogs.handler(
           z.object(searchLogs.inputSchema).parse(args),
