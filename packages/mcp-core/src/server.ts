@@ -119,6 +119,7 @@ type RequestHandler = (
 function markUnknownToolCalls(
   server: McpServer,
   registeredToolNames: ReadonlySet<string>,
+  registry: ToolRegistry,
   spanAttributes: Record<string, SpanAttributeValue>,
 ): void {
   // The SDK has no hook for unknown tool names, so this wraps its tools/call
@@ -153,7 +154,11 @@ function markUnknownToolCalls(
       });
     }
 
-    const removedToolMessage = getRemovedToolMessage(name, registeredToolNames);
+    const removedToolMessage = getRemovedToolMessage(
+      name,
+      registeredToolNames,
+      registry,
+    );
     if (removedToolMessage) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
@@ -165,19 +170,24 @@ function markUnknownToolCalls(
 }
 
 /**
- * Message for a call to a tool name the server no longer has. It names only
- * replacements that this session registers.
+ * Message for a call to a removed or deprecated tool name that this session
+ * does not register. It names only replacements that this session registers.
  */
 function getRemovedToolMessage(
   name: string,
   registeredToolNames: ReadonlySet<string>,
+  registry: ToolRegistry,
 ): string | undefined {
   if (isCatalogInfrastructureToolName(name)) {
     return `Tool ${name} was removed from the Sentry MCP server. Call Sentry tools directly by name. If they are missing from your tool list, reconnect the Sentry MCP server to refresh it.`;
   }
-  const replacements = REMOVED_TOOL_REPLACEMENTS.get(name)?.filter(
-    (replacement) => registeredToolNames.has(replacement),
-  );
+  const deprecatedTool = Object.hasOwn(registry, name)
+    ? registry[name]
+    : undefined;
+  const replacements = (
+    deprecatedTool?.deprecated?.replacedBy ??
+    REMOVED_TOOL_REPLACEMENTS.get(name)
+  )?.filter((replacement) => registeredToolNames.has(replacement));
   if (!replacements) {
     return undefined;
   }
@@ -398,6 +408,7 @@ export function buildServer({
     markUnknownToolCalls(
       server,
       new Set(registrations.map(({ name }) => name)),
+      customTools ?? tools,
       toolCallSpanAttributes,
     );
   }
