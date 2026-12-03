@@ -71,7 +71,8 @@ export interface CliSetupConfig {
 }
 
 export interface CliSetupConfigContent {
-  authToken: string;
+  /** Omit to write the config without an auth token line. */
+  authToken?: string | undefined;
   org?: string | undefined;
   project?: string | undefined;
   url?: string | undefined;
@@ -619,7 +620,7 @@ export async function addSentryCliConfig(
 
     if (setupConfig.gitignore) {
       await addCliConfigFileToGitIgnore(setupConfig.filename);
-    } else {
+    } else if (authToken) {
       clack.log.warn(
         chalk.yellow("DO NOT commit auth token to your repository!"),
       );
