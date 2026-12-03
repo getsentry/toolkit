@@ -294,6 +294,25 @@ const QUERY_FIELDS = ["aggregates", "groupBy", "query", "sort"] as const;
  * left out, so Sentry keeps them, along with the query ID and its saved
  * transformations.
  */
+/**
+ * Sentry's alias for an aggregate, which saved sorts use, such as `count`
+ * for `count()` and `p95_transaction_duration` for `p95(transaction.duration)`.
+ * Mirrors `get_function_alias` in Sentry's `search/events/fields.py`.
+ */
+function fieldAlias(field: string): string {
+  const match = /^(\w+)\((.*)\)$/.exec(field);
+  if (!match) {
+    return field;
+  }
+  const columns = (match[2] ?? "")
+    .split(",")
+    .map((column) => column.trim())
+    .filter((column) => column !== "")
+    .join("_")
+    .replace(/\W/g, "_");
+  return `${match[1]}_${columns}`.replace(/_+$/, "");
+}
+
 export function buildWidgetChange(
   existing: DashboardWidget,
   change: DashboardWidgetChange,
@@ -313,10 +332,11 @@ export function buildWidgetChange(
   const aggregates = change.aggregates ?? query?.aggregates ?? [];
   // A sort on a field the widget no longer selects would break it.
   const previousSort = query?.orderby ?? "";
+  const sortedField = previousSort.replace(/^-/, "");
   const keepsSort =
     (change.aggregates === undefined && change.groupBy === undefined) ||
-    [...(change.groupBy ?? query?.columns ?? []), ...aggregates].includes(
-      previousSort.replace(/^-/, ""),
+    [...(change.groupBy ?? query?.columns ?? []), ...aggregates].some(
+      (field) => field === sortedField || fieldAlias(field) === sortedField,
     );
   // Sentry drops the queries of a widget that becomes a text widget.
   const widget: EffectiveWidget =

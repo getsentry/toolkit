@@ -168,8 +168,8 @@ describe("update_dashboard", () => {
             columns: ["browser.name"],
             fields: ["browser.name", "count()", "count_unique(user)"],
             conditions: "error.handled:true",
-            // `-count` no longer names a selected field.
-            orderby: "",
+            // `-count` is the alias of `count()`, which is still selected.
+            orderby: "-count",
           },
         ],
       },
@@ -188,6 +188,18 @@ describe("update_dashboard", () => {
         ],
       },
     ]);
+  });
+
+  it("drops a sort on an aggregate that a query edit removes", async () => {
+    const writes = usePutHandler();
+    await update({
+      updateWidgets: [{ widgetId: "202", aggregates: ["count_unique(user)"] }],
+    });
+
+    const widgets = writes[0]?.["widgets"] as Array<{
+      queries?: Array<{ orderby?: string }>;
+    }>;
+    expect(widgets[1]?.queries?.[0]?.orderby).toBe("");
   });
 
   it("raises a widget that a new display type needs taller", async () => {
