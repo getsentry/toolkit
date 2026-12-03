@@ -936,6 +936,27 @@ describe("local receiver to viewer integration", () => {
     }
   });
 
+  test("Connect falls back to the shown receiver when the saved session is gone", async () => {
+    const { server, port } = await startReceiver();
+    try {
+      window.localStorage.setItem(
+        STREAM_STORAGE_KEY,
+        `http://127.0.0.1:${port}/_local/v1/sessions/gone/stream?cap=stale`,
+      );
+      connectBareViewer();
+      await screen.findByText("Connected to local receiver");
+      expect(
+        screen.queryByRole("alert", { name: "Receiver connection error" }),
+      ).toBeNull();
+      expect(window.localStorage.getItem(STREAM_STORAGE_KEY)).toBe(
+        `http://127.0.0.1:${port}/stream`,
+      );
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
   test("past connections survive reload and reconnect isolated feeds without pasting endpoints", async () => {
     const first = await startReceiver();
     const second = await startReceiver();
@@ -1081,9 +1102,7 @@ describe("local receiver to viewer integration", () => {
       ).not.toBeNull();
       if (success) {
         fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-        await act(async () =>
-          ControllableEventSource.instances[1]!.onopen?.(new Event("open")),
-        );
+        await openLatestReceiver();
         expect(
           screen.getByRole("heading", { name: "No events captured" }),
         ).not.toBeNull();
@@ -1094,10 +1113,6 @@ describe("local receiver to viewer integration", () => {
   test("clear ignores pre-reset deliveries and reconnects without replacing the workspace shell", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    window.localStorage.setItem(
-      STREAM_STORAGE_KEY,
-      "http://127.0.0.1:8969/_local/v1/sessions/reset-run/stream?cap=reset-test",
-    );
     let completeReset: ((response: Response) => void) | undefined;
     vi.stubGlobal(
       "fetch",
@@ -1108,7 +1123,12 @@ describe("local receiver to viewer integration", () => {
           }),
       ),
     );
-    connectBareViewer();
+    renderBareViewer(
+      "/#stream=" +
+        encodeURIComponent(
+          "http://127.0.0.1:8969/_local/v1/sessions/reset-run/stream?cap=reset-test",
+        ),
+    );
     const source = ControllableEventSource.instances[0]!;
     const deliver = (message: string, id: string) =>
       source.dispatchEvent(
@@ -1147,11 +1167,12 @@ describe("local receiver to viewer integration", () => {
         request.mockRejectedValue(new TypeError("Network unavailable"));
       else request.mockResolvedValue(new Response(null, { status: 403 }));
       vi.stubGlobal("fetch", request);
-      window.localStorage.setItem(
-        STREAM_STORAGE_KEY,
-        "http://127.0.0.1:8969/_local/v1/sessions/clear-failed/stream?cap=read",
+      renderBareViewer(
+        "/#stream=" +
+          encodeURIComponent(
+            "http://127.0.0.1:8969/_local/v1/sessions/clear-failed/stream?cap=read",
+          ),
       );
-      connectBareViewer();
       const source = ControllableEventSource.instances[0]!;
       await act(async () => {
         source.onopen?.(new Event("open"));
@@ -1228,8 +1249,7 @@ describe("local receiver to viewer integration", () => {
         }
       },
     );
-    window.localStorage.setItem(STREAM_STORAGE_KEY, stream);
-    connectBareViewer();
+    renderBareViewer("/#stream=" + encodeURIComponent(stream));
     const source = ControllableEventSource.instances[0]!;
     await act(async () => {
       source.onopen?.(new Event("open"));
@@ -1893,11 +1913,12 @@ describe("local receiver to viewer integration", () => {
     vi.stubGlobal("EventSource", ControllableEventSource);
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    window.localStorage.setItem(
-      STREAM_STORAGE_KEY,
-      "http://127.0.0.1:8969/_local/v1/sessions/closed-run/stream?cap=read",
+    renderBareViewer(
+      "/#stream=" +
+        encodeURIComponent(
+          "http://127.0.0.1:8969/_local/v1/sessions/closed-run/stream?cap=read",
+        ),
     );
-    connectBareViewer();
     const source = ControllableEventSource.instances[0]!;
     const retained = () =>
       new MessageEvent("sentry.local.session", {
@@ -2100,11 +2121,12 @@ describe("local receiver to viewer integration", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response(null, { status: 204 })),
     );
-    window.localStorage.setItem(
-      STREAM_STORAGE_KEY,
-      "http://127.0.0.1:8969/_local/v1/sessions/closing-run/stream?cap=read",
+    renderBareViewer(
+      "/#stream=" +
+        encodeURIComponent(
+          "http://127.0.0.1:8969/_local/v1/sessions/closing-run/stream?cap=read",
+        ),
     );
-    connectBareViewer();
     const liveSource = ControllableEventSource.instances[0]!;
     await act(async () => liveSource.onopen?.(new Event("open")));
     fireEvent.click(captureAction("Stop capture"));

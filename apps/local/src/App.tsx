@@ -800,16 +800,31 @@ export default function App() {
         setConnection("missing");
       }
     },
-    onConnect: () =>
-      connectReceiver(
-        // The form hides local session capabilities. Retrying its unchanged
-        // address must keep the selected run rather than rediscovering one.
-        // An explicitly edited address can re-pair after a daemon restart.
+    onConnect: () => {
+      // The form hides local session capabilities. Retrying its unchanged
+      // address must keep the selected run rather than rediscovering one.
+      // An explicitly edited address can re-pair after a daemon restart.
+      const keepsSession =
         !receiverEndpointEdited.current &&
-          draftEndpoint === receiverAddress(streamUrl)
-          ? streamUrl
-          : draftEndpoint,
-      ),
+        draftEndpoint === receiverAddress(streamUrl);
+      if (
+        keepsSession &&
+        streamUrl !== draftEndpoint &&
+        !hasEstablishedConnection &&
+        !hasRetainedItems
+      ) {
+        // A session saved by an earlier visit may be gone. Fall back to the
+        // receiver address the form shows.
+        setReceiverError(undefined);
+        probeReceiver(
+          streamUrl,
+          () => connectToEndpoint(streamUrl),
+          () => connectToEndpoint(draftEndpoint),
+        );
+        return;
+      }
+      connectReceiver(keepsSession ? streamUrl : draftEndpoint);
+    },
     recentConnections,
     onReconnect: connectReceiver,
     onForget: (url: string) =>
