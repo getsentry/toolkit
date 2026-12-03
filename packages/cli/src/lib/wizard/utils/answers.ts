@@ -77,6 +77,11 @@ export const WIZARD_ANSWER_FLAGS = {
       "Do you want to create an example component to test your Sentry setup?",
     only: "angular, nuxt",
   },
+  "pod-install": {
+    label: "pod install",
+    question: "Do you want to run pod install now?",
+    only: "reactNative",
+  },
   mcp: {
     label: "MCP server configuration",
     question:

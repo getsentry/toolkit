@@ -28,7 +28,11 @@ import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
-import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from "../git.js";
+import {
+  getUncommittedOrUntrackedFilePaths,
+  gitignoreHasEntry,
+  isInGitRepo,
+} from "../git.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
@@ -786,7 +790,7 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
 
   try {
     const gitignoreContent = await promises.readFile(gitignorePath, "utf8");
-    if (gitignoreContent.split(/\r?\n/).includes(filename)) {
+    if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
         `${chalk.bold(".gitignore")} already has ${chalk.bold(
           filename,

@@ -26,6 +26,7 @@ import {
   sessionReplayOnErrorSampleRate,
 } from "./templates.js";
 import { featureSelectionPrompt } from "../utils/clack/index.js";
+import { gitignoreHasEntry } from "../utils/git.js";
 
 export function patchPubspec(
   pubspecFile: string | null,
@@ -142,10 +143,15 @@ export function addProperties(pubspecFile: string | null, authToken: string) {
     writeFileSync(sentryPropertiesFile, sentryPropertiesContent, "utf8");
 
     const gitignoreFile = path.join(pubspecDir, ".gitignore");
-    if (existsSync(gitignoreFile)) {
-      appendFileSync(gitignoreFile, `\n${sentryPropertiesFileName}\n`);
-    } else {
+    if (!existsSync(gitignoreFile)) {
       writeFileSync(gitignoreFile, `${sentryPropertiesFileName}\n`, "utf8");
+    } else if (
+      !gitignoreHasEntry(
+        readFileSync(gitignoreFile, "utf8"),
+        sentryPropertiesFileName,
+      )
+    ) {
+      appendFileSync(gitignoreFile, `\n${sentryPropertiesFileName}\n`);
     }
     return true;
   } catch (error) {

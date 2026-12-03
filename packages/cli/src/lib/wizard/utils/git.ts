@@ -1,5 +1,6 @@
 /**
- * Git checks the wizards run before they change a project's files.
+ * Git checks the wizards run before they change a project's files, and the
+ * `.gitignore` check they run before adding to it.
  */
 
 import { execSync } from "node:child_process";
@@ -72,4 +73,13 @@ export function getUncommittedOrUntrackedFilePaths(opts?: {
     debug(error);
     return [];
   }
+}
+
+/**
+ * Whether `.gitignore` content has a line that is exactly `entry`, ignoring
+ * whitespace around it. The wizards check this before appending, so a second
+ * run doesn't add the entry again.
+ */
+export function gitignoreHasEntry(content: string, entry: string): boolean {
+  return content.split(/\r?\n/).some((line) => line.trim() === entry);
 }

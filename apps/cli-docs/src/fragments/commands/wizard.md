@@ -34,7 +34,9 @@ When it reaches a question that nothing answered and its input has ended
 there with exit code 1 instead of finishing as if it had succeeded. Changes
 it made before that question stay. Every wizard ends by asking whether to add
 a project-scoped MCP server configuration, after all its changes are made, so
-pass `--no-mcp` to let such a run finish with exit code 0.
+pass `--no-mcp` to let such a run finish with exit code 0. The React Native
+wizard's closing question, whether the test event arrived, only confirms the
+setup, so it is skipped when stdin is not a terminal.
 
 It logs in with your `sentry auth login` account, or starts a login when you
 have none, on the Sentry instance the rest of the CLI uses: `SENTRY_URL`, or

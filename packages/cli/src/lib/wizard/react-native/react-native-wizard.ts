@@ -10,6 +10,7 @@ import chalk from "chalk";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isatty } from "node:tty";
 import { isRegularFile } from "../../fs-utils.js";
 
 import { Sentry } from "../telemetry.js";
@@ -381,7 +382,16 @@ Or setup using ${chalk.cyan(
 
   Sentry.setTag("user-confirmed-first-error", confirmedFirstException);
 
-  if (confirmedFirstException) {
+  if (confirmedFirstException === "skipped") {
+    clack.outro(
+      `${chalk.green("Sentry is set up!")} Send a test event with the snippet above, then check that it arrived in Sentry:
+   ${chalk.cyan(buildProjectIssuesUrl(orgSlug, projectId))}
+
+   ${chalk.dim(
+     "If you encounter any issues, let us know here: https://github.com/getsentry/sentry-react-native/issues",
+   )}`,
+    );
+  } else if (confirmedFirstException) {
     clack.outro(
       `${chalk.green("Everything is set up!")}
 
@@ -398,11 +408,16 @@ Or setup using ${chalk.cyan(
   }
 }
 
-/** Asks whether the test event arrived; Ctrl+C exits the wizard. */
+/**
+ * Shows how to send a test event, then asks whether it arrived; Ctrl+C exits
+ * the wizard. Returns `"skipped"` without asking when stdin is not a
+ * terminal (`< /dev/null`, CI, a coding agent's shell): the setup is already
+ * done, and the question only confirms it, so it doesn't stop the run.
+ */
 export async function confirmFirstSentryException(
   orgSlug: string,
   projectId: string,
-) {
+): Promise<boolean | "skipped"> {
   const issuesStreamUrl = buildProjectIssuesUrl(orgSlug, projectId);
 
   clack.log
@@ -419,6 +434,10 @@ ${chalk.cyan(issuesStreamUrl)}`);
 <Button title='Try!' onPress={ () => { Sentry.captureException(new Error('First error')) }}/>
 `),
   );
+
+  if (!isatty(0)) {
+    return "skipped";
+  }
 
   return await abortIfCancelled(
     clack.confirm({
@@ -737,20 +756,11 @@ export async function patchAndroidFiles(config: CliSetupConfigContent) {
 
 async function confirmPodInstall(): Promise<boolean> {
   return await traceStep("confirm-pod-install", async () => {
-    const continueWithPodInstall = await abortIfCancelled(
-      clack.select({
-        message: "Do you want to run `pod install` now?",
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            hint: "Recommended for smaller projects, this might take several minutes",
-          },
-          { value: false, label: `No, I'll do it later` },
-        ],
-        initialValue: true,
-      }),
-    );
+    const continueWithPodInstall = await askFlagQuestion("pod-install", {
+      enabledHint:
+        "Recommended for smaller projects, this might take several minutes",
+      disabledHint: "I'll do it later",
+    });
     Sentry.setTag("continue-with-pod-install", continueWithPodInstall);
     return continueWithPodInstall;
   });

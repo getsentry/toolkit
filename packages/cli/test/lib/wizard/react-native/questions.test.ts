@@ -69,7 +69,8 @@ describe("runReactNativeWizardWithTelemetry questions", () => {
         keys: [{ dsn: { public: "https://key@o1.ingest.sentry.io/1" } }],
       },
     });
-    // Answers "Have you successfully sent a test event?" at the end.
+    // Answers "Have you successfully sent a test event?" at the end, which a
+    // run asks only when stdin is a terminal.
     vi.spyOn(clack, "confirm").mockResolvedValue(true);
     // An App.js for Sentry.init, and no ios/ or android/ folder, so the run
     // patches no native files.

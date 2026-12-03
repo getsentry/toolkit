@@ -53,4 +53,23 @@ describe("addExpoEnvLocal", () => {
       "#DO NOT COMMIT THIS\nSENTRY_AUTH_TOKEN=sntrys_new\nEXPO_PUBLIC_API_URL=https://example.com\n",
     );
   });
+
+  it("adds .env.local to .gitignore once when run twice", async () => {
+    writeFileSync(join(dir, ".gitignore"), "node_modules/\n");
+
+    await addExpoEnvLocal(config);
+    await addExpoEnvLocal(config);
+
+    const lines = readFileSync(join(dir, ".gitignore"), "utf-8").split("\n");
+    expect(lines.filter((line) => line === ".env.local")).toHaveLength(1);
+  });
+
+  it("counts a .env.local line with whitespace around it as listed", async () => {
+    const gitignore = "node_modules/\n  .env.local \n";
+    writeFileSync(join(dir, ".gitignore"), gitignore);
+
+    await addExpoEnvLocal(config);
+
+    expect(readFileSync(join(dir, ".gitignore"), "utf-8")).toBe(gitignore);
+  });
 });
