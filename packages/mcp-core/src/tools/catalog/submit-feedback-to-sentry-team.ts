@@ -1,51 +1,10 @@
-import { captureFeedback } from "@sentry/core";
+import { captureAgentFeedback } from "@sentry/mcp";
 import { z } from "zod";
 import { UserInputError } from "../../errors";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import { ALL_SKILLS } from "../../skills";
 import { scrubSensitiveText } from "../../telem/sentry";
-
-// Sentry rejects User Feedback messages longer than 4096 code points. Slicing
-// UTF-16 units keeps us at or under that.
-const MAX_FEEDBACK_MESSAGE_LENGTH = 4096;
-
-// Filler that agents have sent instead of a real report, compared after
-// lowercasing and dropping everything but letters and digits.
-const PLACEHOLDER_DESCRIPTIONS = new Set([
-  "",
-  "na",
-  "none",
-  "noop",
-  "null",
-  "placeholder",
-  "tbd",
-  "test",
-  "todo",
-  "undefined",
-]);
-
-function isPlaceholder(text: string): boolean {
-  return PLACEHOLDER_DESCRIPTIONS.has(
-    text.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""),
-  );
-}
-
-/**
- * Name shown on the feedback instead of "Anonymous User". Our telemetry
- * identifies people only by Sentry user ID, so name the agent and that ID
- * rather than the person's name or email.
- */
-function getFeedbackName({
-  clientFamily,
-  userId,
-}: {
-  clientFamily?: string | null;
-  userId?: string | null;
-}): string {
-  const agent = clientFamily ? `MCP agent (${clientFamily})` : "MCP agent";
-  return userId ? `${agent} for user ${userId}` : agent;
-}
 
 export const submitFeedbackToSentryTeamOutputSchema = z.object({
   feedbackId: z
@@ -99,34 +58,22 @@ export default defineTool({
     openWorldHint: true,
   },
   async handler(params, context) {
-    if (isPlaceholder(params.description)) {
-      throw new UserInputError(
-        "`description` is a placeholder. Describe what you tried and what went wrong, or skip this tool if there is nothing to report.",
-      );
+    // Rejects filler descriptions, scrubs tokens and emails, and names the
+    // agent and Sentry user ID on the report. @sentry/mcp 11.23.0 types its
+    // optional fields without `| undefined`, so unset ones are left out.
+    const { toolName, ...report } = params;
+    const result = captureAgentFeedback(
+      { ...report, ...(toolName ? { toolName } : {}) },
+      {
+        ...(context.clientFamily ? { clientName: context.clientFamily } : {}),
+        ...(context.userId ? { userId: context.userId } : {}),
+        scrub: scrubSensitiveText,
+      },
+    );
+    if (!result.ok) {
+      throw new UserInputError(result.error);
     }
 
-    const message = scrubSensitiveText(
-      [
-        `Task: ${params.task}`,
-        params.toolName ? `Tool: ${params.toolName}` : null,
-        "",
-        params.description,
-      ]
-        .filter((line): line is string => line !== null)
-        .join("\n"),
-    );
-
-    const feedbackId = captureFeedback({
-      source: "mcp_agent",
-      name: getFeedbackName(context),
-      message: message.slice(0, MAX_FEEDBACK_MESSAGE_LENGTH),
-      tags: {
-        "feedback.kind": params.kind,
-        "feedback.impact": params.impact,
-        ...(params.toolName ? { "feedback.tool": params.toolName } : {}),
-      },
-    });
-
-    return structuredResult({ feedbackId });
+    return structuredResult({ feedbackId: result.feedbackId });
   },
 });
