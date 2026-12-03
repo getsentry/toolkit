@@ -75,13 +75,15 @@
  * Scraps' dark backgrounds run lightest (primary) to darkest (tertiary), the
  * opposite of shadcn's dark model, where the page is darkest and each layer
  * above it is lighter. Reorder them so the page uses the darkest surface.
- * `muted` and `secondary` stay one step apart so their hover pairs still show.
+ * Popovers match cards, as in stock shadcn, so `bg-muted` highlights inside
+ * them still show. `muted` and `secondary` stay one step apart so their hover
+ * pairs still show.
  */
 :root[data-color-scheme="dark"] {
   --background: var(--scraps-background-tertiary);
   --card: var(--scraps-background-secondary);
   --sidebar: var(--scraps-background-secondary);
-  --popover: var(--scraps-background-primary);
+  --popover: var(--scraps-background-secondary);
   --muted: var(--scraps-background-primary);
   --secondary: var(--scraps-background-overlay);
   --accent: var(--scraps-background-overlay);
