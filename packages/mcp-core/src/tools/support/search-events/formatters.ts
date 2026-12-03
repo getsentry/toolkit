@@ -1020,7 +1020,7 @@ interface TimeSeriesSummary extends Omit<SeriesSummary, "points"> {
 // Fits the common periods whole at Sentry's default interval, as the Sentry
 // UI shows them: 24h of 5m buckets is 288, 14d of 1h is 336, 30d of 4h is
 // 180, and 90d of 1d is 91. Each bucket costs about 90 characters of JSON.
-const MAX_TIME_SERIES_ROWS = 360;
+export const MAX_TIME_SERIES_ROWS = 360;
 
 /**
  * Summarize one series: a metric bucketed over time.

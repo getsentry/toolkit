@@ -2690,6 +2690,11 @@ export const EventsTimeSeriesValueSchema = z
     value: z.union([z.number(), z.string()]).nullish(),
     incomplete: z.boolean(),
     incompleteReason: z.string().optional(),
+    filled: z.boolean().optional(),
+    smoothed: z.boolean().optional(),
+    comparisonValue: z.union([z.number(), z.string()]).nullish(),
+    comparisonFilled: z.boolean().optional(),
+    comparisonSmoothed: z.boolean().optional(),
   })
   .passthrough();
 
@@ -2724,6 +2729,7 @@ export const EventsTimeSeriesResponseSchema = z
               interval: z.number(),
               valueType: z.string().optional(),
               valueUnit: z.string().nullish(),
+              isOther: z.boolean().optional(),
             })
             .passthrough(),
         })
