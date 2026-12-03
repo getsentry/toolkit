@@ -11407,11 +11407,30 @@
                 "status": {
                   "type": ["string", "null"]
                 },
-                "autoApproved": {
-                  "type": "boolean"
+                "approvers": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": {
+                        "type": ["string", "null"]
+                      },
+                      "username": {
+                        "type": ["string", "null"]
+                      },
+                      "source": {
+                        "type": ["string", "null"]
+                      },
+                      "approvedAt": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["name", "username", "source", "approvedAt"],
+                    "additionalProperties": false
+                  }
                 }
               },
-              "required": ["status", "autoApproved"],
+              "required": ["status", "approvers"],
               "additionalProperties": false
             },
             {
