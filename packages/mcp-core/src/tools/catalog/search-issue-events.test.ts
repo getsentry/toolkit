@@ -668,7 +668,9 @@ describe("search_issue_events", () => {
     );
   });
 
-  it("keeps explicit filters the agent dropped or renamed", async () => {
+  it("runs a query written in Sentry syntax as written, without the agent", async () => {
+    // Regression: the agent dropped custom tags missing from the issue's tag
+    // list and renamed others, so the search silently broadened.
     mockGenerateText.mockResolvedValue(
       mockAIResponse("environment:production device:T-100"),
     );
@@ -699,12 +701,145 @@ describe("search_issue_events", () => {
       mockContext,
     );
 
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(queries).toEqual([
+      "environment:production store:853 terminal_id:T-100",
+    ]);
+    expect(sc(result).executedSearch.query).toBe(
+      "environment:production store:853 terminal_id:T-100",
+    );
+  });
+
+  it("keeps explicit filters the agent dropped or renamed in a mixed query", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("environment:production device:T-100"),
+    );
+
+    const queries: Array<string | null> = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/*/events/",
+        ({ request }) => {
+          queries.push(new URL(request.url).searchParams.get("query"));
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    const result = await searchIssueEvents.handler(
+      {
+        organizationSlug: "test-org",
+        issueId: "MCP-41",
+        query: "production events with store:853 terminal_id:T-100",
+        sort: "-timestamp",
+        period: "14d",
+        projectSlug: null,
+        regionUrl: null,
+        limit: 50,
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
     expect(queries).toEqual([
       "environment:production store:853 terminal_id:T-100",
     ]);
     expect(sc(result).notes).toContain(
       "**Note:** Kept `store:853`, `terminal_id:T-100` from the query; the query repair had dropped or changed them. Ran `environment:production store:853 terminal_id:T-100`.",
     );
+  });
+
+  it("repairs a query written in Sentry syntax only after Sentry rejects it", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("environment:production store:853"),
+    );
+
+    const queries: Array<string | null> = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/*/events/",
+        ({ request }) => {
+          const query = new URL(request.url).searchParams.get("query");
+          queries.push(query);
+          if (query?.includes("environment:[production")) {
+            return HttpResponse.json(
+              { detail: "Invalid query: unterminated list" },
+              { status: 400 },
+            );
+          }
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    const result = await searchIssueEvents.handler(
+      {
+        organizationSlug: "test-org",
+        issueId: "MCP-41",
+        query: "environment:[production store:853",
+        sort: "-timestamp",
+        period: "14d",
+        projectSlug: null,
+        regionUrl: null,
+        limit: 50,
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    expect(queries).toEqual([
+      "environment:[production store:853",
+      "environment:production store:853",
+    ]);
+    expect(sc(result).notes[0]).toMatch(
+      /^\*\*Note:\*\* Sentry rejected `environment:\[production store:853` \(.*unterminated list.*\), so the query was repaired\. Ran `environment:production store:853`/,
+    );
+  });
+
+  it("takes the time range from timestamp filters in a query run as written", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-13T19:00:00.000Z"));
+
+    let requestUrl: URL | undefined;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/*/events/",
+        ({ request }) => {
+          requestUrl = new URL(request.url);
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    try {
+      await searchIssueEvents.handler(
+        {
+          organizationSlug: "test-org",
+          issueId: "MCP-41",
+          query: "environment:production timestamp:>=2026-10-01T00:00:00Z",
+          sort: "-timestamp",
+          projectSlug: null,
+          regionUrl: null,
+          limit: 50,
+          includeExplanation: false,
+        },
+        mockContext,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(requestUrl?.searchParams.get("query")).toBe(
+      "environment:production timestamp:>=2026-10-01T00:00:00Z",
+    );
+    expect(requestUrl?.searchParams.get("start")).toBe(
+      "2026-10-01T00:00:00.000Z",
+    );
+    expect(requestUrl?.searchParams.get("end")).toBe(
+      "2026-11-13T19:00:00.000Z",
+    );
+    expect(requestUrl?.searchParams.get("statsPeriod")).toBeNull();
   });
 
   it("should handle time range with period", async () => {
@@ -845,7 +980,7 @@ describe("search_issue_events", () => {
         {
           organizationSlug: "test-org",
           issueId: "MCP-41",
-          query: "timestamp:>=2026-11-12T06:39:00Z",
+          query: "since 2026-11-12T06:39:00Z",
           sort: "-timestamp",
           projectSlug: null,
           regionUrl: null,

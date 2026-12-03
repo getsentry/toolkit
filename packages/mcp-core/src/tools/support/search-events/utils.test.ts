@@ -11,9 +11,11 @@ import {
   formatEventsValidationResults,
   formatEventValue,
   formatKnownUserValue,
+  isFullyStructuredQuery,
   isSemanticFilterDowngrade,
   looksLikeSentrySearchSyntax,
   normalizeNumericIssueFilters,
+  timeRangeFromTimestampFilters,
 } from "./utils";
 
 describe("validateSearch tool contract", () => {
@@ -704,6 +706,66 @@ describe("search query helpers", () => {
         "logs",
       ),
     ).toBe(true);
+  });
+});
+
+describe("isFullyStructuredQuery", () => {
+  it.each([
+    ["environment:production store:853 terminal_id:T-100", "errors"],
+    ["!server_name:web-1 (level:error OR level:fatal)", "errors"],
+    ['is:unresolved "connection reset"', "issues"],
+    ["timestamp:>=2026-01-01T00:00:00Z level:error", "errors"],
+    ["span.duration:>1s count():>10", "spans"],
+    ["message://^Timeout after \\d+ms//", "logs"],
+  ] as const)("runs %s as written", (query, dataset) => {
+    expect(isFullyStructuredQuery(query, dataset)).toBe(true);
+  });
+
+  it.each([
+    ["is:unresolved checkout failures", "issues"],
+    ["errors from yesterday", "errors"],
+    ["Note: show me errors", "errors"],
+    ["", "errors"],
+  ] as const)("translates %j", (query, dataset) => {
+    expect(isFullyStructuredQuery(query, dataset)).toBe(false);
+  });
+});
+
+describe("timeRangeFromTimestampFilters", () => {
+  it("uses the tightest absolute bounds", () => {
+    expect(
+      timeRangeFromTimestampFilters(
+        "level:error timestamp:>=2026-01-01T00:00:00Z timestamp:>2026-01-02T00:00:00Z timestamp:<2026-01-05T00:00:00Z",
+      ),
+    ).toEqual({
+      start: "2026-01-02T00:00:00.000Z",
+      end: "2026-01-05T00:00:00.000Z",
+    });
+  });
+
+  it("runs an open start until now", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-02-01T00:00:00.000Z"));
+    try {
+      expect(
+        timeRangeFromTimestampFilters("timestamp:>=2026-01-01T00:00:00Z"),
+      ).toEqual({
+        start: "2026-01-01T00:00:00.000Z",
+        end: "2026-02-01T00:00:00.000Z",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    "level:error",
+    "timestamp:-24h",
+    "timestamp:<2026-01-01T00:00:00Z",
+    "!timestamp:>=2026-01-01T00:00:00Z",
+    "(timestamp:>=2026-01-01T00:00:00Z OR level:error)",
+  ])("leaves %s to the default period", (query) => {
+    expect(timeRangeFromTimestampFilters(query)).toBeNull();
   });
 });
 

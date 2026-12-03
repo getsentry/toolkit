@@ -225,6 +225,117 @@ export function looksLikeSentrySearchSyntax(
   return false;
 }
 
+function isStructuredTokenList(
+  query: string,
+  tokens: readonly ParseResultToken[],
+  dataset?: SearchSyntaxDataset,
+): boolean {
+  return tokens.every((token) => {
+    switch (token.type) {
+      case Token.SPACES:
+      case Token.LOGIC_BOOLEAN:
+        return true;
+      case Token.LOGIC_GROUP:
+        return isStructuredTokenList(query, token.inner, dataset);
+      case Token.FILTER:
+        return isStructuredFilter(query, token, dataset);
+      case Token.FREE_TEXT:
+        // A quoted phrase is a deliberate full-text term, not prose.
+        return token.quoted || token.value.trim() === "";
+      default:
+        return false;
+    }
+  });
+}
+
+/**
+ * Whether the whole query is Sentry search syntax: filters, boolean
+ * operators, groups, and quoted phrases, with no unquoted words.
+ *
+ * Such a query runs as written. A query that mixes filters with unquoted
+ * words may be natural language, so it still goes through translation.
+ */
+export function isFullyStructuredQuery(
+  query?: string,
+  dataset?: SearchSyntaxDataset,
+): boolean {
+  const trimmedQuery = query?.trim().replace(LINE_BREAK_PATTERN, " ");
+  if (!trimmedQuery || !looksLikeSentrySearchSyntax(trimmedQuery, dataset)) {
+    return false;
+  }
+  const tokens = parseSearch(trimmedQuery, {
+    config: { allowRegex: dataset === "logs" },
+  });
+  return (
+    tokens !== null && isStructuredTokenList(trimmedQuery, tokens, dataset)
+  );
+}
+
+/**
+ * Time range that a query's absolute `timestamp` bounds ask for, such as
+ * `timestamp:>=2026-01-01T00:00:00Z`.
+ *
+ * A query that runs as written still gets the default `statsPeriod`, which
+ * would cut off a range that starts earlier. Only top-level, non-negated
+ * bounds count; a missing end means until now.
+ */
+export function timeRangeFromTimestampFilters(
+  query?: string,
+): { start: string; end: string } | null {
+  const trimmedQuery = query?.trim().replace(LINE_BREAK_PATTERN, " ");
+  const tokens = trimmedQuery ? parseSearch(trimmedQuery) : null;
+  if (!tokens) {
+    return null;
+  }
+  let start: number | undefined;
+  let end: number | undefined;
+  for (const token of tokens) {
+    if (
+      token.type !== Token.FILTER ||
+      token.negated ||
+      token.key.text !== "timestamp" ||
+      token.value.type !== Token.VALUE_ISO_8601_DATE
+    ) {
+      continue;
+    }
+    const time = Date.parse(token.value.text);
+    if (Number.isNaN(time)) {
+      continue;
+    }
+    if (
+      token.operator === TermOperator.GREATER_THAN ||
+      token.operator === TermOperator.GREATER_THAN_EQUAL
+    ) {
+      start = Math.max(start ?? time, time);
+    } else if (
+      token.operator === TermOperator.LESS_THAN ||
+      token.operator === TermOperator.LESS_THAN_EQUAL
+    ) {
+      end = Math.min(end ?? time, time);
+    }
+  }
+  if (start === undefined) {
+    return null;
+  }
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end ?? Date.now()).toISOString(),
+  };
+}
+
+/**
+ * Note for a query that Sentry rejected as written and that the repair agent
+ * changed, so the caller can see what actually ran.
+ */
+export function formatQueryRepairNote(params: {
+  originalQuery: string;
+  rejection: string;
+  query: string;
+}): string {
+  const reason = params.rejection.trim().split("\n")[0]?.trim();
+  return `**Note:** Sentry rejected \`${params.originalQuery.trim()}\`${reason ? ` (${reason})` : ""}, so the query was repaired. Ran \`${params.query}\`; check that it still matches what you meant.`;
+}
+
 /**
  * Note for an untranslated query that ran as literal text and matched nothing.
  *

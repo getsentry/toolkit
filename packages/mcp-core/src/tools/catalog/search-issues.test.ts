@@ -484,10 +484,12 @@ describe("search_issues", () => {
     ]);
   });
 
-  it("should preserve explicit query syntax through agent repair", async () => {
+  it("runs a query written in Sentry syntax as written, without the agent", async () => {
     const explicitQuery =
       "is:for_review release:latest assigned:me issue.priority:high";
-    mockGenerateText.mockResolvedValue(mockAIResponse(explicitQuery, "date"));
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("is:for_review assigned:me", "date"),
+    );
 
     mswServer.use(
       http.get(
@@ -533,11 +535,97 @@ describe("search_issues", () => {
       mockContext,
     );
 
-    expect(mockGenerateText).toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
     expect(result.executedSearch.query).toBe(explicitQuery);
     expect(result.issues.map(({ shortId, title }) => [shortId, title])).toEqual(
       [["PROJ-123", "Needs Review"]],
     );
+  });
+
+  it("repairs a query written in Sentry syntax only after Sentry rejects it", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("is:unresolved userCount:>100", "date"),
+    );
+
+    const queries: Array<string | null> = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/",
+        ({ request }) => {
+          const query = new URL(request.url).searchParams.get("query");
+          queries.push(query);
+          if (query === "is:unresolved userCount:>lots") {
+            return HttpResponse.json(
+              { detail: "Invalid number: lots" },
+              { status: 400 },
+            );
+          }
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    const result = await runSearch(
+      {
+        organizationSlug: "test-org",
+        query: "is:unresolved userCount:>lots",
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 10,
+        period: "30d",
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    expect(queries).toEqual([
+      "is:unresolved userCount:>lots",
+      "is:unresolved userCount:>100",
+    ]);
+    expect(mockGenerateText).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(mockGenerateText.mock.calls[0])).toContain(
+      "Sentry rejected this query as written",
+    );
+    expect(result.executedSearch.query).toBe("is:unresolved userCount:>100");
+    expect(result.notes[0]).toMatch(
+      /^\*\*Note:\*\* Sentry rejected `is:unresolved userCount:>lots` \(.*Invalid number: lots.*\), so the query was repaired\. Ran `is:unresolved userCount:>100`/,
+    );
+  });
+
+  it("reports Sentry's rejection when the repair also fails", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("is:unresolved userCount:>many", "date"),
+    );
+
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/",
+        ({ request }) =>
+          HttpResponse.json(
+            {
+              detail: `Invalid number: ${new URL(request.url).searchParams.get("query")}`,
+            },
+            { status: 400 },
+          ),
+      ),
+    );
+
+    await expect(
+      runSearch(
+        {
+          organizationSlug: "test-org",
+          query: "is:unresolved userCount:>lots",
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: "30d",
+          includeExplanation: false,
+        },
+        mockContext,
+      ),
+    ).rejects.toThrow("Invalid number: is:unresolved userCount:>lots");
   });
 
   it("puts back explicit filters the agent dropped", async () => {

@@ -92,8 +92,8 @@ export interface BuildIssueEventResultsParams {
   timeRange: { statsPeriod?: string; start?: string; end?: string };
   sort: string;
   explanation?: string | undefined;
-  /** Set when explicit filters the query repair dropped or changed were put back. */
-  preservedFiltersNote?: string | null;
+  /** Notes on how the query was repaired or kept, shown before other notes. */
+  queryNotes?: readonly string[];
   experimentalMode?: boolean;
   availableToolNames?: ReadonlySet<string> | undefined;
   directToolNames?: ReadonlySet<string> | undefined;
@@ -216,7 +216,7 @@ export function buildIssueEventResults(
     issueUrl: params.issueUrl,
     presentationHint: PRESENTATION_HINT,
     notes: [
-      ...(params.preservedFiltersNote ? [params.preservedFiltersNote] : []),
+      ...(params.queryNotes ?? []),
       ...(params.sort === DEFAULT_SORT ? [] : [SORT_NOTE]),
       ...(events.length === 0 ? [EMPTY_NOTE] : []),
     ],

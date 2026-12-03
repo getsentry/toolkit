@@ -1,5 +1,6 @@
 import { getActiveSpan } from "@sentry/core";
 import { z } from "zod";
+import { ApiValidationError } from "../../api-client";
 import { UserInputError } from "../../errors";
 import { hasAgentProvider } from "../../internal/agents/provider-factory";
 import { withProviderFallback } from "../../internal/agents/provider-fallback";
@@ -24,15 +25,27 @@ import {
   buildIssueEventResults,
   searchIssueEventsOutputSchema,
 } from "../support/search-issue-events/results";
+import {
+  formatQueryRepairNote,
+  isFullyStructuredQuery,
+  timeRangeFromTimestampFilters,
+} from "../support/search-events/utils";
 import { parseIssueParams } from "../support/search-issue-events/utils";
 
 function buildIssueEventSearchRepairPrompt(params: {
   query?: string | undefined;
   sort?: string | undefined;
   statsPeriod?: string | undefined;
+  rejection?: string | undefined;
 }): string {
   return [
     "Fix this Sentry issue event search request.",
+    ...(params.rejection
+      ? [
+          `Sentry rejected this query as written: ${params.rejection}`,
+          "Change only what the rejection names. Keep every other filter exactly as written.",
+        ]
+      : []),
     "The query may be natural language, Sentry event search syntax, or a mix of both.",
     "Explicit Sentry search terms are authoritative. Keep every field:value filter, negation, and OR exactly as written, even when its key is not in the issue's tag list.",
     "Do not remove, rename, broaden, or simplify explicit filters. Only translate natural-language words around them.",
@@ -151,18 +164,20 @@ export default defineTool({
       }
     }
 
-    let query: string;
-    let fields: string[];
-    let sortParam: string;
-    let timeParams: { statsPeriod?: string; start?: string; end?: string };
-    let explanation: string | undefined;
+    type SearchPlan = {
+      query: string;
+      fields: string[];
+      sortParam: string;
+      timeParams: { statsPeriod?: string; start?: string; end?: string };
+      explanation?: string | undefined;
+    };
     // Set when explicit filters the agent dropped or changed were put back.
     let preservedFiltersNote: string | null = null;
+    // Set when Sentry rejected the query as written and the repair ran.
+    let repairNote: string | null = null;
 
-    if (hasAgentProvider()) {
-      // Agent mode: repair either natural language or already-structured params.
-      // If the optional AI provider is unavailable, execute the direct request.
-      const parsed = await withProviderFallback<
+    const translateWithAgent = (rejection?: string) =>
+      withProviderFallback<
         Awaited<ReturnType<typeof searchIssueEventsAgent>>["result"]
       >({
         operation: "search_issue_events.rewrite",
@@ -181,6 +196,7 @@ export default defineTool({
                 query: params.query,
                 sort: params.sort,
                 statsPeriod: params.period,
+                rejection,
               }),
               organizationSlug,
               apiService,
@@ -189,27 +205,16 @@ export default defineTool({
           ).result,
       });
 
+    const planFromAgent = (
+      parsed: Awaited<ReturnType<typeof translateWithAgent>>,
+      agentQuery: string,
+    ): SearchPlan => {
       if (!parsed.sort) {
         throw new UserInputError(
           `Search Issue Events Agent response missing required 'sort' parameter. Received: ${JSON.stringify(parsed, null, 2)}. The agent must specify how to sort results (e.g., '-timestamp' for newest first).`,
         );
       }
-
-      const preserved = preserveExplicitFilters({
-        originalQuery: params.query ?? "",
-        repairedQuery: parsed.query || "",
-        dataset: "errors",
-        allowKeyRenames: false,
-      });
-      query = preserved.query;
-      preservedFiltersNote = formatPreservedFiltersNote(preserved);
-      sortParam = parsed.sort;
-      explanation = parsed.explanation;
-
-      const requestedFields = parsed.fields;
-      fields =
-        requestedFields.length > 0 ? requestedFields : RECOMMENDED_FIELDS;
-
+      let timeParams: SearchPlan["timeParams"];
       if (!parsed.timeRange) {
         timeParams = { statsPeriod: "14d" };
       } else if ("start" in parsed.timeRange) {
@@ -221,23 +226,91 @@ export default defineTool({
       } else {
         timeParams = { ...parsed.timeRange };
       }
+      return {
+        query: agentQuery,
+        fields: parsed.fields.length > 0 ? parsed.fields : RECOMMENDED_FIELDS,
+        sortParam: parsed.sort,
+        timeParams,
+        explanation: parsed.explanation,
+      };
+    };
+
+    // A query written entirely in Sentry syntax runs as written, so the
+    // caller's filters are never changed when Sentry would accept them. Only
+    // a query that Sentry rejects goes to the repair agent.
+    const runAsWritten = isFullyStructuredQuery(params.query, "errors");
+
+    let plan: SearchPlan;
+    if (!runAsWritten && hasAgentProvider()) {
+      // Agent mode: translate natural language, keeping the explicit filters
+      // of a mixed query. If the optional AI provider is unavailable, execute
+      // the direct request.
+      const parsed = await translateWithAgent();
+      const preserved = preserveExplicitFilters({
+        originalQuery: params.query ?? "",
+        repairedQuery: parsed.query || "",
+        dataset: "errors",
+        allowKeyRenames: false,
+      });
+      plan = planFromAgent(parsed, preserved.query);
+      preservedFiltersNote = formatPreservedFiltersNote(preserved);
     } else {
-      // Direct mode: use provided params as-is
-      query = params.query ?? "";
-      fields = RECOMMENDED_FIELDS;
-      // Empty string is allowed by the schema; treat it like missing.
-      sortParam = params.sort || "-timestamp";
-      timeParams = { statsPeriod: params.period ?? "14d" };
+      // Run the provided params as-is.
+      const query = params.query ?? "";
+      plan = {
+        query,
+        fields: RECOMMENDED_FIELDS,
+        // Empty string is allowed by the schema; treat it like missing.
+        sortParam: params.sort || "-timestamp",
+        timeParams:
+          params.period !== undefined
+            ? { statsPeriod: params.period }
+            : (timeRangeFromTimestampFilters(query) ?? { statsPeriod: "14d" }),
+      };
     }
 
-    // Execute search using issue-specific endpoint
-    const eventsResponse = await apiService.listEventsForIssue({
-      organizationSlug,
-      issueId,
-      query,
-      limit: params.limit,
-      ...timeParams,
-    });
+    const listEvents = (search: SearchPlan) =>
+      apiService.listEventsForIssue({
+        organizationSlug,
+        issueId,
+        query: search.query,
+        limit: params.limit,
+        ...search.timeParams,
+      });
+
+    let eventsResponse: Awaited<ReturnType<typeof listEvents>>;
+    try {
+      eventsResponse = await listEvents(plan);
+    } catch (error) {
+      if (
+        !runAsWritten ||
+        !hasAgentProvider() ||
+        !(error instanceof ApiValidationError)
+      ) {
+        throw error;
+      }
+      const rejection = error.toUserMessage();
+      const repaired = await translateWithAgent(rejection);
+      const repairedQuery = repaired.query.trim();
+      if (!repairedQuery || repairedQuery === plan.query.trim()) {
+        throw error;
+      }
+      try {
+        const repairedPlan = planFromAgent(repaired, repairedQuery);
+        eventsResponse = await listEvents(repairedPlan);
+        plan = repairedPlan;
+      } catch {
+        // The repair did not help; report what Sentry said about the query
+        // the caller wrote.
+        throw error;
+      }
+      repairNote = formatQueryRepairNote({
+        originalQuery: params.query ?? "",
+        rejection,
+        query: plan.query,
+      });
+    }
+    const { query, fields, sortParam, timeParams, explanation } = plan;
 
     // Generate explorer URL (include issue: prefix for the explorer)
     const explorerQuery = query
@@ -293,7 +366,9 @@ export default defineTool({
       timeRange: timeParams,
       sort: sortParam,
       explanation: params.includeExplanation ? explanation : undefined,
-      preservedFiltersNote,
+      queryNotes: [repairNote, preservedFiltersNote].filter(
+        (note): note is string => note !== null,
+      ),
       experimentalMode: context.experimentalMode ?? false,
       availableToolNames: context.availableToolNames,
       directToolNames: context.directToolNames,

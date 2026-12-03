@@ -131,6 +131,8 @@ describe("search_events", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // Drop queued one-off responses a test left unused.
+    mockGenerateText.mockReset();
     process.env["OPENAI_API_KEY"] = "test-key";
     process.env["OPENROUTER_API_KEY"] = "";
     mockGenerateText.mockResolvedValue(mockAIResponse("errors"));
@@ -203,7 +205,7 @@ describe("search_events", () => {
         regionUrl: null,
         projectSlug: null,
         dataset: "errors",
-        query: "level:error",
+        query: "errors from checkout",
         fields: null,
         sort: null,
         period: "24h",
@@ -1250,7 +1252,7 @@ describe("search_events", () => {
     expect(mockGenerateText).toHaveBeenCalled();
   });
 
-  it("should preserve structured query filters and explicit fields after agent repair", async () => {
+  it("runs structured trace queries with explicit fields as written", async () => {
     const query =
       'transaction:"VPN connections" tags[type]:Unified tags[country]:CN';
     const fields = ["tags[type]", "tags[sequence]", "count()"];
@@ -1314,7 +1316,7 @@ describe("search_events", () => {
       },
     );
 
-    expect(mockGenerateText).toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
     expect(result).toContain('"tags[type]": "Unified"');
     expect(result).toContain('"tags[sequence]": "42"');
   });
@@ -1474,16 +1476,16 @@ describe("search_events", () => {
     ]);
   });
 
-  it("should not duplicate environment filters after agent repair", async () => {
+  it("adds the environment filter once to a structured trace query", async () => {
     const query =
       'transaction:"VPN connections" tags[type]:Unified tags[country]:CN';
-    const repairedQuery = `${query} environment:production has:span.status`;
+    const expectedQuery = `${query} environment:production`;
     const fields = ["tags[type]", "count()"];
 
     mockGenerateText.mockResolvedValueOnce(
       mockAIResponse(
         "spans",
-        repairedQuery,
+        `${expectedQuery} has:span.status`,
         ["span.status", "count()"],
         undefined,
         "-count()",
@@ -1497,7 +1499,7 @@ describe("search_events", () => {
         ({ request }) => {
           const url = new URL(request.url);
           expect(url.searchParams.get("dataset")).toBe("spans");
-          expect(url.searchParams.get("query")).toBe(repairedQuery);
+          expect(url.searchParams.get("query")).toBe(expectedQuery);
           expect(url.searchParams.getAll("field")).toEqual(fields);
 
           return HttpResponse.json({
@@ -1537,10 +1539,10 @@ describe("search_events", () => {
       },
     );
 
-    expect(mockGenerateText).toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
   });
 
-  it("should accept repaired structured trace queries that preserve the original filters", async () => {
+  it("ignores filters the agent would add to a structured trace query", async () => {
     const query =
       'transaction:"VPN connections" tags[type]:Unified tags[country]:CN';
     const repairedQuery = `${query} has:span.status`;
@@ -1563,7 +1565,7 @@ describe("search_events", () => {
         ({ request }) => {
           const url = new URL(request.url);
           expect(url.searchParams.get("dataset")).toBe("spans");
-          expect(url.searchParams.get("query")).toBe(repairedQuery);
+          expect(url.searchParams.get("query")).toBe(query);
           expect(url.searchParams.getAll("field")).toEqual(fields);
 
           return HttpResponse.json({
@@ -1603,10 +1605,10 @@ describe("search_events", () => {
       },
     );
 
-    expect(mockGenerateText).toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
   });
 
-  it("should reject repaired structured trace queries with modified filter tokens", async () => {
+  it("keeps filter values in a structured trace query the agent would change", async () => {
     const query = "tags[sequence]:2 tags[type]:Unified";
     const fields = ["tags[type]", "tags[sequence]", "count()"];
 
@@ -1667,10 +1669,10 @@ describe("search_events", () => {
       },
     );
 
-    expect(mockGenerateText).toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
   });
 
-  it("should reject repaired structured trace queries with modified quoted filter values", async () => {
+  it("keeps quoted filter values in a structured trace query the agent would change", async () => {
     const query =
       'transaction:"VPN connections" tags[type]:Unified tags[country]:CN';
     const fields = ["tags[type]", "tags[sequence]", "count()"];
@@ -1732,7 +1734,7 @@ describe("search_events", () => {
       },
     );
 
-    expect(mockGenerateText).toHaveBeenCalled();
+    expect(mockGenerateText).not.toHaveBeenCalled();
   });
 
   it("should handle metrics dataset queries", async () => {
@@ -2866,7 +2868,7 @@ describe("search_events", () => {
     expect(result).not.toContain("Log URL");
   });
 
-  it("should repair direct search params with the agent when available", async () => {
+  it("runs explicit search params as written when Sentry accepts them", async () => {
     let eventsRequestUrl: URL | undefined;
 
     mockGenerateText.mockResolvedValueOnce(
@@ -2921,15 +2923,14 @@ describe("search_events", () => {
     );
 
     // Assert behavior via Sentry API inputs + tool output, not agent prompt text.
-    expect(mockGenerateText).toHaveBeenCalledTimes(1);
+    expect(mockGenerateText).not.toHaveBeenCalled();
     expect(eventsRequestUrl).toBeDefined();
-    expect(eventsRequestUrl!.searchParams.get("dataset")).toBe("logs");
+    expect(eventsRequestUrl!.searchParams.get("dataset")).toBe("errors");
     expect(eventsRequestUrl!.searchParams.get("query")).toBe("severity:error");
     expect(eventsRequestUrl!.searchParams.getAll("field")).toEqual([
       "timestamp",
       "message",
-      "severity",
-      "id",
+      "level",
     ]);
     expect(result).toContain("Connection failed to database");
   });
@@ -3415,7 +3416,7 @@ describe("search_events", () => {
     expect(result).toContain("span1");
   });
 
-  it("fails complete structured requests honestly without an external repair loop", async () => {
+  it("tries one repair, then reports the original validation failure", async () => {
     let validateCalls = 0;
 
     mswServer.use(
@@ -3483,8 +3484,9 @@ describe("search_events", () => {
       ),
     ).rejects.toThrow(/Search validation failed/);
 
-    expect(validateCalls).toBe(1);
-    expect(mockGenerateText).not.toHaveBeenCalled();
+    // The original request, then the single repair.
+    expect(validateCalls).toBe(2);
+    expect(mockGenerateText).toHaveBeenCalledTimes(1);
   });
 
   it("rejects agent rewrites that downgrade structured filters to message full-text", async () => {
@@ -3659,7 +3661,7 @@ describe("search_events", () => {
     });
   });
 
-  it("puts back explicit error filters the agent dropped", async () => {
+  it("puts back explicit error filters the agent dropped from a mixed query", async () => {
     mockGenerateText.mockResolvedValueOnce(
       mockAIResponse(
         "errors",
@@ -3687,7 +3689,7 @@ describe("search_events", () => {
         projectSlug: null,
         dataset: "errors",
         query:
-          "environment:production server_name:web-1 timestamp:>=2026-01-01T00:00:00",
+          "production errors on server_name:web-1 timestamp:>=2026-01-01T00:00:00",
         period: "14d",
         limit: 10,
         includeExplanation: false,
@@ -3791,11 +3793,11 @@ describe("search_events", () => {
     expect(validatedQueries.at(-1)).not.toContain("message:");
   });
 
-  it("allows real attribute renames that are not full-text downgrades", async () => {
+  it("repairs an unknown attribute after Sentry rejects the query as written", async () => {
     let eventsRequestUrl: URL | undefined;
 
-    // errors is not a trusted structured-trace dataset, so the handler uses the
-    // downgrade guard only. A real rename must still execute.
+    // The query runs as written first. Only Sentry's rejection of the typo
+    // sends it to the agent, and a real rename is not a full-text downgrade.
     mockGenerateText.mockResolvedValueOnce(
       mockAIResponse(
         "errors",
@@ -3809,7 +3811,25 @@ describe("search_events", () => {
     mswServer.use(
       http.get(
         "https://sentry.io/api/0/organizations/test-org/events/validate/",
-        () => HttpResponse.json(validEventsValidationResponse),
+        ({ request }) =>
+          new URL(request.url).searchParams.get("query")?.includes("eror.type")
+            ? HttpResponse.json({
+                ...validEventsValidationResponse,
+                valid: false,
+                query: {
+                  valid: false,
+                  error: null,
+                  fields: [
+                    {
+                      name: "eror.type",
+                      valid: false,
+                      attrType: null,
+                      error: "Unknown attribute",
+                    },
+                  ],
+                },
+              })
+            : HttpResponse.json(validEventsValidationResponse),
       ),
       http.get(
         "https://sentry.io/api/0/organizations/test-org/events/",
@@ -3867,6 +3887,7 @@ describe("search_events", () => {
       "timestamp",
     ]);
     expect(result).toContain("TimeoutError");
+    expect(result).toContain("Sentry rejected `eror.type:TimeoutError`");
   });
 
   describe("with regex log queries", () => {
@@ -3922,7 +3943,7 @@ describe("search_events", () => {
       expect(queries).toEqual(["message://^Timeout after \\d+ms//"]);
     });
 
-    it("keeps the regex filter when the agent rewrites it into a wildcard", async () => {
+    it("runs a regex-only query as written without the agent when fields and sort are omitted", async () => {
       mockGenerateText.mockResolvedValueOnce(
         mockAIResponse("logs", 'message:"*Timeout after*"'),
       );
@@ -3933,30 +3954,8 @@ describe("search_events", () => {
         regexSearchContext,
       );
 
-      expect(mockGenerateText).toHaveBeenCalledTimes(1);
+      expect(mockGenerateText).not.toHaveBeenCalled();
       expect(queries).toEqual(["message://^Timeout after \\d+ms//"]);
-    });
-
-    it("accepts agent repairs that keep a regex value with spaces and apostrophes", async () => {
-      mockGenerateText.mockResolvedValueOnce(
-        mockAIResponse(
-          "logs",
-          "severity:error message://can't connect to \\w+// has:trace",
-        ),
-      );
-      const queries = captureEventsQueries();
-
-      await searchEvents.handler(
-        {
-          ...regexSearchParams,
-          query: "message://can't connect to \\w+// severity:error",
-        },
-        regexSearchContext,
-      );
-
-      expect(queries).toEqual([
-        "severity:error message://can't connect to \\w+// has:trace",
-      ]);
     });
 
     it("uses the agent's rewrite of regex syntax outside logs", async () => {
@@ -4013,7 +4012,7 @@ describe("search_events", () => {
         regionUrl: null,
         projectSlug: null,
         dataset: "spans",
-        query: "span.duration:>100",
+        query: "slow spans span.duration:>100",
         fields: ["span.duration"],
         sort: null,
         period: "24h",
@@ -4078,7 +4077,7 @@ describe("search_events", () => {
         regionUrl: null,
         projectSlug: null,
         dataset: "spans",
-        query: "span.duration:>100",
+        query: "span.duration:>100 in production",
         fields: null,
         sort: null,
         period: "24h",
@@ -4170,7 +4169,8 @@ describe("search_events", () => {
       ),
     ).rejects.toThrow(/Search validation failed/);
 
-    expect(validateCalls).toBe(1);
+    // The original request, then the single repair.
+    expect(validateCalls).toBe(2);
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
   });
 
@@ -5004,14 +5004,16 @@ describe("search_events", () => {
     });
 
     it.each([
-      ["a structured query", { query: "span.op:http.client" }],
+      // Structured queries run as written, so neither Seer nor the agent runs.
+      ["a structured query", { query: "span.op:http.client" }, false],
       [
         "a regex-only logs query",
         { dataset: "logs" as const, query: "message://^Timeout//" },
+        false,
       ],
-      ["explicit fields", { fields: ["span.description", "count()"] }],
-      ["an explicit sort", { sort: "-count()" }],
-    ])("should skip Seer for %s", async (_, overrides) => {
+      ["explicit fields", { fields: ["span.description", "count()"] }, true],
+      ["an explicit sort", { sort: "-count()" }, true],
+    ])("should skip Seer for %s", async (_, overrides, agentRuns) => {
       mockGenerateText.mockResolvedValueOnce(
         mockAIResponse("spans", "span.op:http.client"),
       );
@@ -5025,7 +5027,7 @@ describe("search_events", () => {
       await searchEvents.handler({ ...seerParams, ...overrides }, context);
 
       expect(mockSeerStart).not.toHaveBeenCalled();
-      expect(mockGenerateText).toHaveBeenCalled();
+      expect(mockGenerateText.mock.calls.length > 0).toBe(agentRuns);
     });
 
     it("should fall back to the agent when Seer is not enabled", async () => {
