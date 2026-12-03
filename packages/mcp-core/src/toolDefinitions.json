@@ -242,7 +242,7 @@
       "required": ["organizationSlug", "snapshotId", "url", "result"],
       "additionalProperties": false
     },
-    "requiredScopes": ["project:releases"],
+    "requiredScopes": ["project:write"],
     "skills": ["snapshots"],
     "surface": "direct"
   },
@@ -11800,7 +11800,7 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],
-    "skills": ["inspect"],
+    "skills": ["inspect", "snapshots"],
     "surface": "direct"
   },
   {

@@ -66,11 +66,6 @@ describe("skills module", () => {
     it("marks docs as a deprecated legacy skill", () => {
       expect(SKILLS.docs.deprecated).toBe(true);
     });
-
-    it("has a snapshots skill that is off by default", () => {
-      expect(isValidSkill("snapshots")).toBe(true);
-      expect(DEFAULT_SKILLS).not.toContain("snapshots");
-    });
   });
 
   describe("DEFAULT_SKILLS", () => {

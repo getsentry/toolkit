@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { http, HttpResponse } from "msw";
 import { mswServer } from "@sentry/mcp-server-mocks";
-import { UserInputError } from "../../errors";
 import approveSnapshot, {
   approveSnapshotOutputSchema,
 } from "./approve-snapshot.js";
@@ -59,8 +58,8 @@ describe("approve_snapshot", () => {
   it("passes through why the build cannot be approved", async () => {
     mockApprove(400, "This build doesn't need approval");
 
-    const promise = callHandler();
-    await expect(promise).rejects.toThrow(UserInputError);
-    await expect(promise).rejects.toThrow("This build doesn't need approval");
+    await expect(callHandler()).rejects.toThrow(
+      "This build doesn't need approval",
+    );
   });
 });

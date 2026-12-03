@@ -706,12 +706,12 @@
     "description": "Approve snapshot changes so their status check passes",
     "defaultEnabled": false,
     "order": 6,
-    "toolCount": 6,
+    "toolCount": 7,
     "tools": [
       {
         "name": "approve_snapshot",
         "description": "Approve a preprod snapshot's visual changes so its status check passes. Only call this when the user asks to approve a snapshot. Use get_snapshot first to check that approval.status is requires_approval.",
-        "requiredScopes": ["project:releases"]
+        "requiredScopes": ["project:write"]
       },
       {
         "name": "find_organizations",
@@ -727,6 +727,11 @@
         "name": "get_sentry_mcp_info",
         "description": "Get the version and details of the running Sentry MCP server, e.g. to check compatibility with a skill or integration.",
         "requiredScopes": []
+      },
+      {
+        "name": "get_snapshot",
+        "description": "Get a preprod snapshot comparison by ID, such as a failed visual regression or screenshot test from CI: its metadata, image counts, and changed images with the percent of pixels that differ. For an app's latest baseline screenshots, use get_latest_base_snapshot.",
+        "requiredScopes": ["project:read"]
       },
       {
         "name": "submit_feedback_to_sentry_team",
