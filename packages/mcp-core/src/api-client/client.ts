@@ -3276,6 +3276,7 @@ export class SentryApiService {
       organizationSlug,
       attributeName,
       attributeType,
+      attributeSource,
       projectId,
       statsPeriod,
       start,
@@ -3284,6 +3285,7 @@ export class SentryApiService {
       organizationSlug: string;
       attributeName: string;
       attributeType: TraceItemAttributeType;
+      attributeSource: TraceItemAttributeSource;
       projectId?: string | undefined;
       statsPeriod?: string | undefined;
       start?: string | undefined;
@@ -3294,6 +3296,7 @@ export class SentryApiService {
     const queryParams = new URLSearchParams();
     queryParams.set("attributeName", attributeName);
     queryParams.set("attributeType", attributeType);
+    queryParams.set("attributeSource", attributeSource.source_type);
     if (projectId) {
       queryParams.set("project", projectId);
     }

@@ -4,7 +4,6 @@ import {
   ApiNotFoundError,
   type TraceItemAttribute,
   type TraceItemAttributeDetails,
-  type TraceItemAttributeType,
 } from "../../../api-client";
 import { ConfigurationError, UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
@@ -202,19 +201,6 @@ export async function runSearchAttributes(
     );
   }
 
-  const fetchSingleAttributeDetails = async (
-    attributeName: string,
-    attributeType: TraceItemAttributeType,
-  ) => {
-    return await fetchAttributeDetails(
-      apiService,
-      organizationSlug,
-      { attributeName, attributeType },
-      projectId,
-      { statsPeriod: period },
-    );
-  };
-
   const matchedAttributeDetails: Map<string, TraceItemAttributeDetails> =
     new Map();
 
@@ -236,7 +222,17 @@ export async function runSearchAttributes(
       try {
         matchedAttributeDetails.set(
           attribute.key,
-          await fetchSingleAttributeDetails(attribute.name, attribute.type),
+          await fetchAttributeDetails(
+            apiService,
+            organizationSlug,
+            {
+              attributeName: attribute.name,
+              attributeType: attribute.type,
+              attributeSource: attribute.attributeSource,
+            },
+            projectId,
+            { statsPeriod: period },
+          ),
         );
         return false;
       } catch (error) {

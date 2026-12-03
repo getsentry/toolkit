@@ -1,6 +1,7 @@
 import type {
   SentryApiService,
   TraceItemAttributeDetails,
+  TraceItemAttributeSource,
   TraceItemAttributeType,
 } from "../../../api-client";
 import { logWarn } from "../../../telem/logging";
@@ -11,6 +12,7 @@ export async function fetchAttributeDetails(
   options: {
     attributeName: string;
     attributeType: TraceItemAttributeType;
+    attributeSource: TraceItemAttributeSource;
   },
   projectId?: string,
   timeParams?: { statsPeriod?: string; start?: string; end?: string },
@@ -19,6 +21,7 @@ export async function fetchAttributeDetails(
     organizationSlug,
     attributeName: options.attributeName,
     attributeType: options.attributeType,
+    attributeSource: options.attributeSource,
     projectId,
     statsPeriod: timeParams?.statsPeriod,
     start: timeParams?.start,
