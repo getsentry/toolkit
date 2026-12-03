@@ -668,6 +668,45 @@ describe("search_issue_events", () => {
     );
   });
 
+  it("keeps explicit filters the agent dropped or renamed", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("environment:production device:T-100"),
+    );
+
+    const queries: Array<string | null> = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/*/events/",
+        ({ request }) => {
+          queries.push(new URL(request.url).searchParams.get("query"));
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    const result = await searchIssueEvents.handler(
+      {
+        organizationSlug: "test-org",
+        issueId: "MCP-41",
+        query: "environment:production store:853 terminal_id:T-100",
+        sort: "-timestamp",
+        period: "14d",
+        projectSlug: null,
+        regionUrl: null,
+        limit: 50,
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    expect(queries).toEqual([
+      "environment:production store:853 terminal_id:T-100",
+    ]);
+    expect(sc(result).notes).toContain(
+      "**Note:** Kept `store:853`, `terminal_id:T-100` from the query; the query repair had dropped or changed them. Ran `environment:production store:853 terminal_id:T-100`.",
+    );
+  });
+
   it("should handle time range with period", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("", ["id", "timestamp", "title"], "-timestamp", {

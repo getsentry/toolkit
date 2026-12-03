@@ -18,6 +18,10 @@ import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { isNumericId, validateSlugOrId } from "../../utils/slug-validation";
+import {
+  formatPreservedFiltersNote,
+  preserveExplicitFilters,
+} from "../support/search-events/explicit-filters";
 import { translateIssuesWithSeer } from "../support/search-events/seer";
 import {
   formatUntranslatedQueryNote,
@@ -139,6 +143,8 @@ export default defineTool({
     let explanation: string | undefined;
     // Set only when the query ran as-is; shown when it then matches nothing.
     let untranslatedQueryNote: string | null = null;
+    // Set when explicit filters the agent dropped or changed were put back.
+    let preservedFiltersNote: string | null = null;
 
     let projectId: string | undefined;
     if (params.projectSlugOrId) {
@@ -203,7 +209,14 @@ export default defineTool({
           ).result,
       });
 
-      query = translatedQuery.query;
+      const preserved = preserveExplicitFilters({
+        originalQuery: params.query,
+        repairedQuery: translatedQuery.query,
+        dataset: "issues",
+        allowKeyRenames: false,
+      });
+      query = preserved.query;
+      preservedFiltersNote = formatPreservedFiltersNote(preserved);
       sort = translatedQuery.sort || params.sort;
       explanation = translatedQuery.explanation;
     } else {
@@ -244,6 +257,7 @@ export default defineTool({
       projectSlugOrId: params.projectSlugOrId ?? undefined,
       explanation: params.includeExplanation ? explanation : undefined,
       notes: [
+        ...(preservedFiltersNote ? [preservedFiltersNote] : []),
         ...(rewritten.notes.length > 0
           ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
           : []),

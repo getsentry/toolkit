@@ -3659,6 +3659,59 @@ describe("search_events", () => {
     });
   });
 
+  it("puts back explicit error filters the agent dropped", async () => {
+    mockGenerateText.mockResolvedValueOnce(
+      mockAIResponse(
+        "errors",
+        "environment:production",
+        ["issue", "title", "timestamp", "server_name"],
+        undefined,
+        "-timestamp",
+      ),
+    );
+    const queries: Array<string | null> = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          queries.push(new URL(request.url).searchParams.get("query"));
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+
+    const result = await runSearchEvents(
+      {
+        organizationSlug: "test-org",
+        regionUrl: null,
+        projectSlug: null,
+        dataset: "errors",
+        query:
+          "environment:production server_name:web-1 timestamp:>=2026-01-01T00:00:00",
+        period: "14d",
+        limit: 10,
+        includeExplanation: false,
+      },
+      {
+        constraints: {
+          organizationSlug: null,
+          regionUrl: null,
+          projectSlug: null,
+        },
+        accessToken: "test-token",
+        userId: "1",
+      },
+      { lockDataset: true },
+    );
+
+    expect(queries).toEqual([
+      "environment:production server_name:web-1 timestamp:>=2026-01-01T00:00:00",
+    ]);
+    expect(JSON.stringify(result)).toContain(
+      "Kept `server_name:web-1`, `timestamp:>=2026-01-01T00:00:00` from the query",
+    );
+  });
+
   it("rejects partial full-text downgrades when a duplicate structured key remains", async () => {
     // Set-based key comparison would miss this: custom remains present after
     // custom:foo is dropped into message full-text.

@@ -14,6 +14,10 @@ import {
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+import {
+  formatPreservedFiltersNote,
+  preserveExplicitFilters,
+} from "../support/search-events/explicit-filters";
 import { searchIssueEventsAgent } from "../support/search-issue-events/agent";
 import { RECOMMENDED_FIELDS } from "../support/search-issue-events/config";
 import {
@@ -150,6 +154,8 @@ export default defineTool({
     let sortParam: string;
     let timeParams: { statsPeriod?: string; start?: string; end?: string };
     let explanation: string | undefined;
+    // Set when explicit filters the agent dropped or changed were put back.
+    let preservedFiltersNote: string | null = null;
 
     if (hasAgentProvider()) {
       // Agent mode: repair either natural language or already-structured params.
@@ -187,7 +193,14 @@ export default defineTool({
         );
       }
 
-      query = parsed.query || "";
+      const preserved = preserveExplicitFilters({
+        originalQuery: params.query ?? "",
+        repairedQuery: parsed.query || "",
+        dataset: "errors",
+        allowKeyRenames: false,
+      });
+      query = preserved.query;
+      preservedFiltersNote = formatPreservedFiltersNote(preserved);
       sortParam = parsed.sort;
       explanation = parsed.explanation;
 
@@ -278,6 +291,7 @@ export default defineTool({
       timeRange: timeParams,
       sort: sortParam,
       explanation: params.includeExplanation ? explanation : undefined,
+      preservedFiltersNote,
       experimentalMode: context.experimentalMode ?? false,
       availableToolNames: context.availableToolNames,
       directToolNames: context.directToolNames,

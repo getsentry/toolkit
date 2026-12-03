@@ -540,6 +540,75 @@ describe("search_issues", () => {
     );
   });
 
+  it("puts back explicit filters the agent dropped", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("is:unresolved level:error", "date"),
+    );
+
+    const queries: Array<string | null> = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/",
+        ({ request }) => {
+          queries.push(new URL(request.url).searchParams.get("query"));
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    const result = await runSearch(
+      {
+        organizationSlug: "test-org",
+        query: "is:unresolved store:853 checkout errors",
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 10,
+        period: "30d",
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    expect(queries).toEqual(["is:unresolved level:error store:853"]);
+    expect(result.notes[0]).toBe(
+      "**Note:** Kept `store:853` from the query; the query repair had dropped or changed it. Ran `is:unresolved level:error store:853`.",
+    );
+  });
+
+  it("rejects OR terms instead of letting the agent turn them into AND", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("is:unresolved queue worker", "date"),
+    );
+
+    const listIssues = vi.fn(() => HttpResponse.json([]));
+    mswServer.use(
+      http.get("https://sentry.io/api/0/organizations/*/issues/", listIssues),
+    );
+
+    await expect(
+      searchIssues.handler(
+        {
+          organizationSlug: "test-org",
+          query: "is:unresolved (queue OR worker)",
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: "30d",
+          includeExplanation: false,
+        },
+        mockContext,
+      ),
+    ).rejects.toMatchObject({
+      name: "UserInputError",
+      message: expect.stringContaining(
+        "Sentry query: is:unresolved (queue OR worker)",
+      ),
+    });
+    expect(listIssues).not.toHaveBeenCalled();
+  });
+
   it("should handle project slug parameter", async () => {
     process.env["OPENAI_API_KEY"] = "";
     process.env["ANTHROPIC_API_KEY"] = "";

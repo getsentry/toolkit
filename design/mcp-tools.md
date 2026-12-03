@@ -47,6 +47,9 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
 - Server instructions stay under 1,500 characters, and name a tool only when
   the session has it.
 - The fallback gateway surface lists about 20 tools, and never more than 25.
+- A search tool runs every `key:value` filter and OR the caller wrote. Query
+  repair can translate the words around them, but never drops or changes
+  them; Sentry rejects a filter that is invalid.
 - Tools are not a raw proxy for the Sentry API. A tool exists for a question
   or task a user brings, and its result follows
   [MCP tool responses](./mcp-tool-responses.md).

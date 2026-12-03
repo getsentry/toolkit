@@ -122,7 +122,7 @@ export function isAggregateQuery(fields: readonly string[]): boolean {
   return fields.some(isAggregateFieldOrEquation);
 }
 
-type SearchSyntaxDataset = EventsDataset | "replays" | "issues";
+export type SearchSyntaxDataset = EventsDataset | "replays" | "issues";
 
 // Issue search keys are camelCase, unlike event attributes.
 const ISSUE_SEARCH_MIXED_CASE_KEYS = new Set([
@@ -151,7 +151,7 @@ function* filterTokens(
  * Whether a parsed filter is Sentry search syntax rather than prose that
  * happens to contain a colon, like `Note: ...`, `10:30`, or a URL.
  */
-function isStructuredFilter(
+export function isStructuredFilter(
   query: string,
   filter: FilterToken,
   dataset?: SearchSyntaxDataset,

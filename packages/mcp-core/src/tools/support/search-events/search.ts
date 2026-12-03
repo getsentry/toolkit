@@ -46,6 +46,10 @@ import {
   TRACE_METRICS_SAMPLE_IDENTITY_FIELDS,
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
+import {
+  formatPreservedFiltersNote,
+  preserveExplicitFilters,
+} from "./explicit-filters";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
   formatErrorResults,
@@ -857,6 +861,8 @@ async function executeSearchEvents(
   let timeSeries: TimeSeriesQuery | null = explicitTimeSeries ?? null;
   // Set only when the query ran as-is; shown when it then matches nothing.
   let untranslatedQueryNote: string | null = null;
+  // Set when explicit filters the agent dropped or changed were put back.
+  let preservedFiltersNote: string | null = null;
 
   const explicitSort = params.sort?.trim() || undefined;
   const hasExplicitDataset = params.dataset !== undefined;
@@ -1016,21 +1022,30 @@ async function executeSearchEvents(
       lockDataset || shouldTrustStructuredTraceSearch
         ? inputDataset
         : parsed.dataset;
-    sentryQuery = shouldTrustStructuredTraceSearch
-      ? choosePreservingRepairedQuery({
-          originalQuery: params.query ?? "",
-          repairedQuery: parsed.query,
-          filter: environmentFilter,
-          dataset,
-        })
-      : looksLikeSentrySearchSyntax(params.query, dataset) &&
-          isSemanticFilterDowngrade(
-            params.query ?? "",
-            parsed.query || "",
-            dataset,
-          )
-        ? (params.query ?? "")
-        : parsed.query || "";
+    if (shouldTrustStructuredTraceSearch) {
+      sentryQuery = choosePreservingRepairedQuery({
+        originalQuery: params.query ?? "",
+        repairedQuery: parsed.query,
+        filter: environmentFilter,
+        dataset,
+      });
+    } else if (
+      looksLikeSentrySearchSyntax(params.query, dataset) &&
+      isSemanticFilterDowngrade(params.query ?? "", parsed.query || "", dataset)
+    ) {
+      sentryQuery = params.query ?? "";
+    } else if (dataset === inputDataset) {
+      const preserved = preserveExplicitFilters({
+        originalQuery: params.query ?? "",
+        repairedQuery: parsed.query || "",
+        dataset,
+        allowKeyRenames: true,
+      });
+      sentryQuery = preserved.query;
+      preservedFiltersNote = formatPreservedFiltersNote(preserved);
+    } else {
+      sentryQuery = parsed.query || "";
+    }
     sortParam =
       shouldTrustExplicitSearchParams && explicitSort
         ? explicitSort
@@ -1106,6 +1121,7 @@ async function executeSearchEvents(
       : "";
   const leadingNotes = [
     seerTranslation?.warning,
+    preservedFiltersNote,
     environmentNote,
     projectSuggestionNote,
   ].filter((note): note is string => Boolean(note));
