@@ -368,7 +368,8 @@ describe("explicit transformed time-series searches", () => {
       context,
     );
     const output = searchLogsOutputSchema.parse(result.structuredContent);
-    expect(output.timeSeries).toMatchObject({
+    expect(output.timeSeries).toBeNull();
+    expect(output.transformedTimeSeries).toMatchObject({
       series: [
         { transformations: [], buckets: [{ value: null }] },
         {
