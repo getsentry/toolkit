@@ -447,10 +447,10 @@ describe("Nuxt code templates", () => {
           sentry: {
             org: "my-org",
             project: "my-project",
-            sourcemaps: { 
-              // This will delete all .map files in the build output after uploading them to Sentry. Modify as needed.
+            sourcemaps: {
+              // Remove the client and server source maps from the build output after the upload.
               // For more information, see: https://docs.sentry.io/platforms/javascript/guides/nuxt/sourcemaps/
-              filesToDeleteAfterUpload: ['.*/**/*.map'] 
+              delete: true,
             },
           },
           sourcemap: { client: "hidden" },"
@@ -471,10 +471,10 @@ describe("Nuxt code templates", () => {
             org: "my-org",
             project: "my-project",
             sentryUrl: "https://sentry.example.com",
-            sourcemaps: { 
-              // This will delete all .map files in the build output after uploading them to Sentry. Modify as needed.
+            sourcemaps: {
+              // Remove the client and server source maps from the build output after the upload.
               // For more information, see: https://docs.sentry.io/platforms/javascript/guides/nuxt/sourcemaps/
-              filesToDeleteAfterUpload: ['.*/**/*.map'] 
+              delete: true,
             },
           },
           sourcemap: { client: "hidden" },"
