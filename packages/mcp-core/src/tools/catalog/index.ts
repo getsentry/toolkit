@@ -69,6 +69,7 @@ import getProfile from "./get-profile";
 import getProfileDetails from "./get-profile-details";
 import getSentryResource from "./get-sentry-resource";
 import getSnapshot from "./get-snapshot";
+import approveSnapshot from "./approve-snapshot";
 import getSnapshotImage from "./get-snapshot-image";
 import getLatestBaseSnapshot from "./get-latest-base-snapshot";
 import getAgentConversationDetails from "./get-agent-conversation-details";
@@ -202,6 +203,7 @@ const catalogTools = withFreshReadInputs({
   get_sentry_mcp_info: getSentryMcpInfo,
   get_sentry_resource: getSentryResource,
   get_snapshot: getSnapshot,
+  approve_snapshot: approveSnapshot,
   get_snapshot_image: getSnapshotImage,
   get_latest_base_snapshot: getLatestBaseSnapshot,
   get_agent_conversation_details: getAgentConversationDetails,
