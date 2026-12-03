@@ -35,6 +35,7 @@ import {
 } from "../sixel.js";
 import { SERIES_PALETTE } from "./chart-core.js";
 import { COLORS, muted, terminalLink } from "./colors.js";
+import { formatDashboardTransformations } from "./dashboard-transformations.js";
 import { renderMarkdown } from "./markdown.js";
 import type { HumanRenderer } from "./output.js";
 import { textColorForBackground } from "./pixel-canvas.js";
@@ -1824,6 +1825,8 @@ function renderContentLines(opts: {
   const { data } = widget;
 
   switch (data.type) {
+    case "transformed_timeseries":
+      return ["Full transformed data follows below."];
     case "timeseries": {
       if (widget.displayType === "heatmap") {
         return renderHeatmapContent(data, { innerWidth, contentHeight });
@@ -2237,6 +2240,12 @@ export function formatDashboardWithData(data: DashboardViewData): string {
   const droppedData = formatDashboardDroppedData(data.droppedData);
   if (droppedData) {
     lines.push("", renderMarkdown(droppedData));
+  }
+
+  for (const widget of data.widgets) {
+    if (widget.data.type === "transformed_timeseries") {
+      lines.push("", formatDashboardTransformations(widget.title, widget.data));
+    }
   }
 
   const transformations = formatDashboardSavedTransformations(data.widgets);
