@@ -21,6 +21,7 @@ import type { Scope } from "../../../permissions";
 import type { Skill } from "../../../skills";
 import type { ServerContext } from "../../../types";
 import type { StructuredToolOutput } from "../../types";
+import { formatInterval } from "../chart/series";
 import {
   isMetricsDataset,
   normalizeEventsDataset,
@@ -28,6 +29,10 @@ import {
   type PublicEventsDataset,
 } from "../../../utils/events-datasets";
 import { extractConversationIdFromSearchQuery } from "../../../utils/url-utils";
+import {
+  transformedTimeSeriesParam,
+  type TimeSeriesQuery,
+} from "../../../utils/time-series";
 import {
   fetchEnvironmentNames,
   searchEventsAgent,
@@ -58,9 +63,10 @@ import {
 import {
   buildStructuredEventsResult,
   buildStructuredTimeSeriesResult,
+  buildStructuredTransformedTimeSeriesResult,
   type DatasetSearchStructuredContent,
-  type SearchEventsStructuredContent,
   type StructuredSearchDataset,
+  type TraceItemSearchStructuredContent,
 } from "./structured";
 import {
   isSeerSearchDataset,
@@ -478,6 +484,7 @@ export interface SearchEventsParams {
   regionUrl: string | null;
   limit: number;
   includeExplanation: boolean;
+  timeSeries?: z.output<typeof transformedTimeSeriesParam>;
 }
 
 export interface MarkdownSearchEventsOptions {
@@ -504,7 +511,7 @@ export type RunSearchEventsOptions =
   | StructuredSearchEventsOptions;
 
 type StructuredSearchEventsOutput =
-  | StructuredToolOutput<SearchEventsStructuredContent>
+  | StructuredToolOutput<TraceItemSearchStructuredContent>
   | StructuredToolOutput<SearchReplaysStructuredContent>;
 
 const searchLimitParam = z
@@ -605,6 +612,13 @@ export function buildDatasetSearchInputSchema() {
     regionUrl: ParamRegionUrl.nullable().default(null),
     limit: searchLimitParam,
     includeExplanation: includeExplanationParam,
+  };
+}
+
+export function buildTraceItemSearchInputSchema() {
+  return {
+    ...buildDatasetSearchInputSchema(),
+    timeSeries: transformedTimeSeriesParam,
   };
 }
 
@@ -763,7 +777,7 @@ export async function runSearchEvents(
   params: SearchEventsParams,
   context: ServerContext,
   options: RunSearchEventsOptions = {},
-): Promise<string | StructuredSearchEventsOutput> {
+): Promise<string | StructuredToolOutput> {
   // Any failure after Seer translates the query counts as `error_on_load`.
   const seerOutcome: SeerOutcomeState = { translation: null, tracked: false };
   try {
@@ -790,6 +804,20 @@ async function executeSearchEvents(
   setTargetTagsAndAttributes(params);
 
   const inputDataset = params.dataset ?? "errors";
+  const explicitTimeSeries = params.timeSeries;
+  if (
+    explicitTimeSeries &&
+    (!structured || (inputDataset !== "spans" && inputDataset !== "logs"))
+  ) {
+    throw new UserInputError(
+      "Use search_traces or search_logs for transformed time series.",
+    );
+  }
+  if (explicitTimeSeries && (hasFields(params.fields) || params.sort?.trim())) {
+    throw new UserInputError(
+      "Omit fields and sort when using timeSeries. Put the aggregates in timeSeries.axes.",
+    );
+  }
   const hasStructuredQuery = looksLikeSentrySearchSyntax(
     params.query,
     inputDataset,
@@ -818,7 +846,7 @@ async function executeSearchEvents(
   let timeParams: { statsPeriod?: string; start?: string; end?: string };
   let explanation: string | undefined;
   let environment: string | string[] | null | undefined = params.environment;
-  let timeSeries: { yAxis: string; interval: string | null } | null = null;
+  let timeSeries: TimeSeriesQuery | null = explicitTimeSeries ?? null;
   // Set only when the query ran as-is; shown when it then matches nothing.
   let untranslatedQueryNote: string | null = null;
 
@@ -835,7 +863,8 @@ async function executeSearchEvents(
     ? appendSearchFilter(params.query ?? "", environmentFilter)
     : (params.query ?? "");
   const canRunWithoutAgent =
-    shouldTrustStructuredTraceSearch && hasExplicitFields && hasExplicitSort;
+    explicitTimeSeries !== undefined ||
+    (shouldTrustStructuredTraceSearch && hasExplicitFields && hasExplicitSort);
 
   // Fetch the org's real environments once: used to ground the agent prompt
   // (below) and to flag any requested environment that doesn't exist. Skipped
@@ -848,6 +877,7 @@ async function executeSearchEvents(
   // afterwards.
   const seerTranslation =
     params.query &&
+    !explicitTimeSeries &&
     isSeerSearchDataset(params.dataset) &&
     !hasStructuredQuery &&
     !hasExplicitFields &&
@@ -910,7 +940,10 @@ async function executeSearchEvents(
         ? { statsPeriod: params.period }
         : seerTranslation.timeParams;
     explanation = seerTranslation.explanation;
-    timeSeries = seerTranslation.timeSeries;
+    if (seerTranslation.timeSeries) {
+      const { yAxis, interval } = seerTranslation.timeSeries;
+      timeSeries = { axes: [{ yAxis }], interval };
+    }
   } else if (willRunAgent) {
     queryTranslated = true;
     const parsed = await withProviderFallback<SearchEventsAgentResult>({
@@ -954,7 +987,10 @@ async function executeSearchEvents(
       shouldTrustStructuredTraceSearch ||
       (hasStructuredQuery && (lockDataset || parsed.dataset === inputDataset));
 
-    timeSeries = parsed.timeSeries ?? null;
+    if (parsed.timeSeries) {
+      const { yAxis, interval } = parsed.timeSeries;
+      timeSeries = { axes: [{ yAxis }], interval };
+    }
 
     // Time series requests use yAxis/interval, so sort is not required.
     if (
@@ -1021,11 +1057,13 @@ async function executeSearchEvents(
       dataset === "replays"
         ? []
         : (params.fields ?? defaultFieldsForDataset(dataset));
-    const untranslatedNote = formatUntranslatedQueryNote(
-      params.query,
-      untranslatedQuerySyntaxExample(dataset),
-      dataset,
-    );
+    const untranslatedNote = explicitTimeSeries
+      ? null
+      : formatUntranslatedQueryNote(
+          params.query,
+          untranslatedQuerySyntaxExample(dataset),
+          dataset,
+        );
     untranslatedQueryNote = untranslatedNote
       ? `**Note:** ${untranslatedNote}`
       : null;
@@ -1169,6 +1207,13 @@ async function executeSearchEvents(
       sentryQuery,
       environment,
     );
+    const [firstAxis, ...otherAxes] = timeSeries.axes;
+    if (!firstAxis) {
+      throw new UserInputError("Specify at least one axis in timeSeries.axes.");
+    }
+    const { yAxis } = firstAxis;
+    const yAxes = timeSeries.axes.map((axis) => axis.yAxis);
+    const interval = timeSeries.interval ?? null;
     // No validateEventsSearch here: it validates the /events/ (discover)
     // request shape — fields + orderby — which is not what a timeseries
     // sends (yAxis + interval, no fields/sort). events-timeseries validates
@@ -1180,8 +1225,8 @@ async function executeSearchEvents(
       apiService.getEventsTimeSeries({
         organizationSlug,
         query: timeSeriesQuery,
-        yAxis: timeSeries.yAxis,
-        interval: timeSeries.interval ?? undefined,
+        axes: [firstAxis, ...otherAxes],
+        interval: interval ?? undefined,
         projectId,
         dataset,
         ...timeParams,
@@ -1191,7 +1236,7 @@ async function executeSearchEvents(
         organizationSlug,
         projectId,
         dataset: dataset,
-        interval: timeSeries.interval,
+        interval,
         timeParams,
         toolAvailable:
           context.availableToolNames?.has("find_dropped_events") ?? false,
@@ -1202,25 +1247,47 @@ async function executeSearchEvents(
       .flatMap((s) => s.values)
       .filter((point) => point.value != null && point.value !== 0).length;
     trackSeerOutcome(seerOutcome, params, pointsWithData);
+    const returnedInterval = series.timeSeries[0]?.meta.interval;
     const statsUrl = apiService.getEventsExplorerUrl(
       organizationSlug,
       timeSeriesQuery,
       projectId,
       dataset,
-      [timeSeries.yAxis],
-      `-${timeSeries.yAxis}`,
-      [timeSeries.yAxis],
+      yAxes,
+      `-${yAxis}`,
+      yAxes,
       [],
       timeParams.statsPeriod,
       timeParams.start,
       timeParams.end,
+      undefined,
+      explicitTimeSeries && {
+        axes: explicitTimeSeries.axes,
+        interval: returnedInterval
+          ? formatInterval(returnedInterval)
+          : interval,
+      },
     );
+    if (explicitTimeSeries) {
+      return buildStructuredTransformedTimeSeriesResult({
+        dataset,
+        response: series,
+        timeSeries: explicitTimeSeries,
+        query: timeSeriesQuery,
+        timeRange: timeParams,
+        url: statsUrl,
+        notes: [
+          ...notesFor(pointsWithData),
+          ...(droppedEventsNote ? [droppedEventsNote] : []),
+        ],
+      });
+    }
     if (structured) {
       return buildStructuredTimeSeriesResult({
         dataset,
         series,
-        yAxis: timeSeries.yAxis,
-        interval: timeSeries.interval,
+        yAxis,
+        interval,
         inputQuery: params.query || timeSeriesQuery,
         includeExplanation: params.includeExplanation,
         explanation,
@@ -1243,8 +1310,8 @@ async function executeSearchEvents(
     }
     const timeSeriesOutput = formatTimeSeriesResults({
       series,
-      yAxis: timeSeries.yAxis,
-      interval: timeSeries.interval,
+      yAxis,
+      interval,
       inputQuery: params.query || timeSeriesQuery,
       includeExplanation: params.includeExplanation,
       explanation,

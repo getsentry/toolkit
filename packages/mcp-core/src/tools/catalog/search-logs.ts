@@ -1,7 +1,7 @@
 import { defineTool } from "../../internal/tool-helpers/define";
 import type { ServerContext } from "../../types";
 import {
-  buildDatasetSearchInputSchema,
+  buildTraceItemSearchInputSchema,
   runSearchEvents,
   searchToolBase,
 } from "../support/search-events/search";
@@ -9,7 +9,7 @@ import { buildSearchEventsOutputSchema } from "../support/search-events/structur
 
 export const searchLogsOutputSchema = buildSearchEventsOutputSchema("logs");
 
-const datasetSearchInputSchema = buildDatasetSearchInputSchema();
+const datasetSearchInputSchema = buildTraceItemSearchInputSchema();
 
 export default defineTool({
   ...searchToolBase("search_logs"),
