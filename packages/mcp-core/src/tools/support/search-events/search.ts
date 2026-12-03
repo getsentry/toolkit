@@ -455,6 +455,7 @@ function buildAgentPrompt(params: {
     "For spans, logs, and metrics, use datasetAttributes to discover likely fields with substringMatch, query, and attributeTypes before dropping or renaming explicit fields.",
     "A broad datasetAttributes result may be truncated, so absence from that preview does not prove an explicit field is invalid.",
     "For non-replay datasets, call validateSearch on the candidate request and fix failures in this same pass before returning.",
+    "Preserve requested transformations during any corrections.",
     "For non-replay datasets, convert environment parameters into query filters. For replays, keep environment in the separate environment parameter.",
     "",
     `User query: ${params.query || "(empty)"}`,
@@ -791,6 +792,29 @@ export async function runSearchEvents(
   }
 }
 
+function validateTransformedTimeSeries(
+  timeSeries: TimeSeriesQuery,
+  dataset: SearchEventsDataset,
+  structured: boolean,
+  params: SearchEventsParams,
+) {
+  if (!structured || !isTraceItemDataset(dataset)) {
+    throw new UserInputError(
+      "Use search_traces, search_logs, or search_metrics for transformed time series.",
+    );
+  }
+  if (hasFields(params.fields) || params.sort?.trim()) {
+    throw new UserInputError(
+      "Omit fields and sort when using timeSeries. Put the aggregates in timeSeries.axes.",
+    );
+  }
+  if (dataset === "metrics") {
+    for (const { yAxis } of timeSeries.axes) {
+      getTransformedMetricIdentity(yAxis);
+    }
+  }
+}
+
 async function executeSearchEvents(
   params: SearchEventsParams,
   context: ServerContext,
@@ -808,23 +832,13 @@ async function executeSearchEvents(
 
   const inputDataset = params.dataset ?? "errors";
   const explicitTimeSeries = params.timeSeries;
-  if (
-    explicitTimeSeries &&
-    (!structured || !isTraceItemDataset(inputDataset))
-  ) {
-    throw new UserInputError(
-      "Use search_traces, search_logs, or search_metrics for transformed time series.",
+  if (explicitTimeSeries) {
+    validateTransformedTimeSeries(
+      explicitTimeSeries,
+      inputDataset,
+      structured,
+      params,
     );
-  }
-  if (explicitTimeSeries && (hasFields(params.fields) || params.sort?.trim())) {
-    throw new UserInputError(
-      "Omit fields and sort when using timeSeries. Put the aggregates in timeSeries.axes.",
-    );
-  }
-  if (explicitTimeSeries && inputDataset === "metrics") {
-    for (const { yAxis } of explicitTimeSeries.axes) {
-      getTransformedMetricIdentity(yAxis);
-    }
   }
   const hasStructuredQuery = looksLikeSentrySearchSyntax(
     params.query,
@@ -995,9 +1009,23 @@ async function executeSearchEvents(
       shouldTrustStructuredTraceSearch ||
       (hasStructuredQuery && (lockDataset || parsed.dataset === inputDataset));
 
-    if (parsed.timeSeries) {
-      const { yAxis, interval } = parsed.timeSeries;
-      timeSeries = { axes: [{ yAxis }], interval };
+    dataset =
+      lockDataset || shouldTrustStructuredTraceSearch
+        ? inputDataset
+        : parsed.dataset;
+    const plannedSeries = parsed.timeSeries;
+    if (plannedSeries && "unsupportedTransformation" in plannedSeries) {
+      throw new UserInputError(plannedSeries.unsupportedTransformation);
+    }
+    const hasPlannedTransformations = plannedSeries && "axes" in plannedSeries;
+    if (hasPlannedTransformations) {
+      validateTransformedTimeSeries(plannedSeries, dataset, structured, params);
+      timeSeries = plannedSeries;
+    } else if (plannedSeries) {
+      timeSeries = {
+        axes: [{ yAxis: plannedSeries.yAxis }],
+        interval: plannedSeries.interval,
+      };
     }
 
     // Time series requests use yAxis/interval, so sort is not required.
@@ -1011,11 +1039,6 @@ async function executeSearchEvents(
       );
     }
 
-    // Dataset-specific tools never switch datasets, even if the agent asks.
-    dataset =
-      lockDataset || shouldTrustStructuredTraceSearch
-        ? inputDataset
-        : parsed.dataset;
     sentryQuery = shouldTrustStructuredTraceSearch
       ? choosePreservingRepairedQuery({
           originalQuery: params.query ?? "",
@@ -1040,9 +1063,11 @@ async function executeSearchEvents(
 
     const agentTimeRange = parseAgentTimeRange(parsed.timeRange);
     timeParams =
-      shouldTrustExplicitSearchParams && params.period !== undefined
-        ? narrowPeriodToAgentRange(params.period, agentTimeRange)
-        : (agentTimeRange ?? { statsPeriod: "14d" });
+      hasPlannedTransformations && params.period !== undefined
+        ? { statsPeriod: params.period }
+        : shouldTrustExplicitSearchParams && params.period !== undefined
+          ? narrowPeriodToAgentRange(params.period, agentTimeRange)
+          : (agentTimeRange ?? { statsPeriod: "14d" });
 
     if (dataset === "replays") {
       fields = [];
@@ -1222,6 +1247,9 @@ async function executeSearchEvents(
     const { yAxis } = firstAxis;
     const yAxes = timeSeries.axes.map((axis) => axis.yAxis);
     const interval = timeSeries.interval ?? null;
+    const transformed = timeSeries.axes.some(
+      (axis) => axis.transformations?.length,
+    );
     // No validateEventsSearch here: it validates the /events/ (discover)
     // request shape — fields + orderby — which is not what a timeseries
     // sends (yAxis + interval, no fields/sort). events-timeseries validates
@@ -1269,18 +1297,20 @@ async function executeSearchEvents(
       timeParams.start,
       timeParams.end,
       undefined,
-      explicitTimeSeries && {
-        axes: explicitTimeSeries.axes,
-        interval: returnedInterval
-          ? formatInterval(returnedInterval)
-          : interval,
-      },
+      transformed
+        ? {
+            axes: timeSeries.axes,
+            interval: returnedInterval
+              ? formatInterval(returnedInterval)
+              : interval,
+          }
+        : undefined,
     );
-    if (explicitTimeSeries) {
+    if (transformed) {
       return buildStructuredTransformedTimeSeriesResult({
         dataset,
         response: series,
-        timeSeries: explicitTimeSeries,
+        timeSeries,
         query: timeSeriesQuery,
         timeRange: timeParams,
         url: statsUrl,

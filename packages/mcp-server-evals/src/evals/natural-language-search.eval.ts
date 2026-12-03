@@ -80,6 +80,62 @@ describeEval("natural-language-search-events", {
         timeRange: { statsPeriod: "24h" },
       },
     },
+    {
+      input:
+        "Compare raw hourly error log counts with the same series after zero-filling gaps and applying a three-hour EMA with the default smoothing factor",
+      expectedTools: [],
+      expected: {
+        dataset: "logs",
+        timeSeries: {
+          interval: "1h",
+          axes: [
+            {
+              yAxis: "count()",
+              transformations: (value: unknown) =>
+                value === undefined ||
+                (Array.isArray(value) && value.length === 0),
+            },
+            {
+              yAxis: "count()",
+              transformations: ["fill(zero)", "smooth(ema,3)"],
+            },
+          ],
+        },
+      },
+    },
+    {
+      input:
+        "Plot five-minute p90 span duration with ASAP smoothing and let ASAP pick its window without a cap",
+      expectedTools: [],
+      expected: {
+        dataset: "spans",
+        timeSeries: {
+          interval: "5m",
+          axes: [
+            { yAxis: "p90(span.duration)", transformations: ["smooth(asap)"] },
+          ],
+        },
+      },
+    },
+    {
+      input:
+        "Compute a rolling p90 of individual span durations across each moving one-hour window. Each p90 should use the actual spans in that window.",
+      expectedTools: [],
+      expected: {
+        timeSeries: {
+          unsupportedTransformation: /rolling|underlying|raw|individual/i,
+        },
+      },
+    },
+    {
+      input:
+        "Show five-minute p90 span duration from the past day so I can find when latency first spiked",
+      expectedTools: [],
+      expected: {
+        dataset: "spans",
+        timeSeries: { yAxis: "p90(span.duration)", interval: "5m" },
+      },
+    },
   ],
   task: async (input) => {
     const apiService = new SentryApiService({ accessToken: "test-token" });
