@@ -289,7 +289,8 @@ and unit so the Explore link can identify the metric. Supported metric types are
 `counter`, `gauge`, and `distribution`. For example, use
 `sum(value,request.count,counter,none)`.
 
-The result keeps each series's bucket values, unit, and transformation flags.
+The `transformedTimeSeries` result contains the bucket values, unit, and
+transformation flags for each series.
 The maximum bucket identifies whether its value came from a transformed series.
 
 ## Common Pitfalls

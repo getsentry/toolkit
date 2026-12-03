@@ -301,7 +301,6 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
                     incomplete: false,
                     filled: true,
                     smoothed: false,
-                    comparisonValue: null,
                   },
                 ],
               },
@@ -378,7 +377,8 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
         "resultType": "timeSeries",
         "results": [],
         "suggestedActions": [],
-        "timeSeries": {
+        "timeSeries": null,
+        "transformedTimeSeries": {
           "ingestion": null,
           "requestedInterval": null,
           "series": [
@@ -386,7 +386,6 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
               "bucketCount": 1,
               "buckets": [
                 {
-                  "comparisonValue": null,
                   "filled": true,
                   "incomplete": false,
                   "smoothed": false,
@@ -434,7 +433,6 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
                     incomplete: false,
                     filled: true,
                     smoothed: false,
-                    comparisonValue: null,
                   },
                 ],
               },
@@ -512,7 +510,8 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
         "resultType": "timeSeries",
         "results": [],
         "suggestedActions": [],
-        "timeSeries": {
+        "timeSeries": null,
+        "transformedTimeSeries": {
           "ingestion": null,
           "requestedInterval": null,
           "series": [
@@ -520,7 +519,6 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
               "bucketCount": 1,
               "buckets": [
                 {
-                  "comparisonValue": null,
                   "filled": true,
                   "incomplete": false,
                   "smoothed": false,

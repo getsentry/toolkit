@@ -168,9 +168,9 @@ describe("explicit transformed time-series searches", () => {
       }
 
       expect(output.resultType).toBe("timeSeries");
-      const timeSeries = output.timeSeries;
-      if (!timeSeries || !("series" in timeSeries))
-        throw new Error("Expected transformed series");
+      expect(output.timeSeries).toBeNull();
+      const timeSeries = output.transformedTimeSeries;
+      if (!timeSeries) throw new Error("Expected transformed series");
       const [raw, transformed, reversed] = timeSeries.series;
       expect(raw?.buckets[0]?.value).toBe(0);
       expect(transformed).toMatchObject({
@@ -335,9 +335,9 @@ describe("explicit transformed time-series searches", () => {
         expect.arrayContaining([endpoint, droppedEndpoint]),
       );
       const output = searchLogsOutputSchema.parse(result.structuredContent);
-      const timeSeries = output.timeSeries;
-      if (!timeSeries || !("series" in timeSeries))
-        throw new Error("Expected transformed series");
+      expect(output.timeSeries).toBeNull();
+      const timeSeries = output.transformedTimeSeries;
+      if (!timeSeries) throw new Error("Expected transformed series");
       expect(timeSeries.series).toHaveLength(2);
       for (const entry of timeSeries.series) {
         expect(entry.buckets).toHaveLength(180);
@@ -366,11 +366,12 @@ describe("explicit transformed time-series searches", () => {
       context,
     );
     expect(
-      searchLogsOutputSchema.parse(result.structuredContent).timeSeries,
+      searchLogsOutputSchema.parse(result.structuredContent)
+        .transformedTimeSeries,
     ).toMatchObject({ series: [] });
   });
 
-  it("retains comparison values and flags when Sentry returns them", async () => {
+  it("preserves null buckets and transformation flags in JSON-safe output", async () => {
     mswServer.use(
       http.get(endpoint, () =>
         HttpResponse.json({
@@ -382,17 +383,11 @@ describe("explicit transformed time-series searches", () => {
                 {
                   ...bucket,
                   value: null,
-                  comparisonValue: 6,
-                  comparisonFilled: true,
-                  comparisonSmoothed: false,
                 },
                 {
                   ...bucket,
                   timestamp: timestamp + 3_600_000,
                   value: 4,
-                  comparisonValue: null,
-                  comparisonFilled: false,
-                  comparisonSmoothed: false,
                 },
               ],
             },
@@ -413,22 +408,21 @@ describe("explicit transformed time-series searches", () => {
     );
     const output = searchTracesOutputSchema.parse(result.structuredContent);
     expect(new URL(output.url).searchParams.get("interval")).toBe("1h");
-    expect(output.timeSeries).toMatchObject({
+    expect(output.timeSeries).toBeNull();
+    expect(output.transformedTimeSeries).toMatchObject({
       requestedInterval: null,
       series: [
         {
           buckets: [
             {
               value: null,
-              comparisonValue: 6,
-              comparisonFilled: true,
-              comparisonSmoothed: false,
+              filled: false,
+              smoothed: false,
             },
             {
               value: 4,
-              comparisonValue: null,
-              comparisonFilled: false,
-              comparisonSmoothed: false,
+              filled: false,
+              smoothed: false,
             },
           ],
         },
@@ -500,8 +494,9 @@ describe("explicit transformed time-series searches", () => {
       message: /without transformation flags/,
     },
   ])(
-    "surfaces an actionable error ($message)",
+    "reports a failed transformed search ($message)",
     async ({ axes, response, message }) => {
+      const name = response.status === 400 ? "ApiValidationError" : "Error";
       mswServer.use(http.get(endpoint, () => response));
       const args = searchArgs("count()");
       args.timeSeries.axes = axes ?? [{ yAxis: "count()", transformations }];
@@ -510,7 +505,10 @@ describe("explicit transformed time-series searches", () => {
           z.object(searchLogs.inputSchema).parse(args),
           context,
         ),
-      ).rejects.toThrow(message);
+      ).rejects.toMatchObject({
+        name,
+        message: expect.stringMatching(message),
+      });
     },
   );
 });

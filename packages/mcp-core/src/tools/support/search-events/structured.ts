@@ -9,7 +9,6 @@
 import { z } from "zod";
 import type { SentryApiService } from "../../../api-client";
 import type { EventsTimeSeriesResponse } from "../../../api-client/schema";
-import { UserInputError } from "../../../errors";
 import type { TimeSeriesQuery } from "../../../utils/time-series";
 import {
   buildSuggestedToolAction,
@@ -120,28 +119,22 @@ const transformedTimeSeriesSchema = z.object({
           incompleteReason: z.string().optional(),
           filled: z.boolean().optional(),
           smoothed: z.boolean().optional(),
-          comparisonValue: bucketValueSchema.optional(),
-          comparisonFilled: z.boolean().optional(),
-          comparisonSmoothed: z.boolean().optional(),
         }),
       ),
     }),
   ),
 });
 
-const singleTimeSeriesOutputSchema = timeSeriesSchema.nullable();
-const traceItemTimeSeriesOutputSchema = z.union([
-  timeSeriesSchema,
-  transformedTimeSeriesSchema,
-  z.null(),
-]);
+const transformedTimeSeriesFields = z.object({
+  transformedTimeSeries: transformedTimeSeriesSchema.nullable().optional(),
+});
 
-const TIME_SERIES_OUTPUT_SCHEMAS = {
-  errors: singleTimeSeriesOutputSchema,
-  profiles: singleTimeSeriesOutputSchema,
-  logs: traceItemTimeSeriesOutputSchema,
-  spans: traceItemTimeSeriesOutputSchema,
-  metrics: traceItemTimeSeriesOutputSchema,
+const TRANSFORMED_TIME_SERIES_FIELDS = {
+  errors: {},
+  profiles: {},
+  logs: transformedTimeSeriesFields.shape,
+  spans: transformedTimeSeriesFields.shape,
+  metrics: transformedTimeSeriesFields.shape,
 };
 
 const SEARCH_RESULT_TYPES = ["samples", "aggregates", "timeSeries"] as const;
@@ -154,8 +147,7 @@ const SEARCH_RESULT_TYPES = ["samples", "aggregates", "timeSeries"] as const;
 export type SearchEventsStructuredContent = z.output<
   ReturnType<
     typeof searchEventsOutputSchema<
-      z.ZodRecord<z.ZodString, z.ZodNullable<z.ZodString>>,
-      typeof singleTimeSeriesOutputSchema
+      z.ZodRecord<z.ZodString, z.ZodNullable<z.ZodString>>
     >
   >
 >;
@@ -367,9 +359,7 @@ export type StructuredSearchDataset = keyof typeof STRUCTURED_DATASETS;
 
 function searchEventsOutputSchema<
   TLinks extends z.ZodType<Record<string, string | null>>,
-  TTimeSeries extends
-    (typeof TIME_SERIES_OUTPUT_SCHEMAS)[keyof typeof TIME_SERIES_OUTPUT_SCHEMAS],
->(links: TLinks, timeSeries: TTimeSeries) {
+>(links: TLinks) {
   return z.object({
     query: z.string(),
     explanation: z.string().nullable(),
@@ -386,7 +376,7 @@ function searchEventsOutputSchema<
         links,
       }),
     ),
-    timeSeries,
+    timeSeries: timeSeriesSchema.nullable(),
     suggestedActions: z.array(suggestedToolActionSchema),
   });
 }
@@ -397,16 +387,11 @@ export function buildSearchEventsOutputSchema<
 >(dataset: TDataset) {
   return searchEventsOutputSchema(
     z.object(STRUCTURED_DATASETS[dataset].links),
-    TIME_SERIES_OUTPUT_SCHEMAS[dataset],
-  );
+  ).extend(TRANSFORMED_TIME_SERIES_FIELDS[dataset]);
 }
 
-export type TraceItemSearchStructuredContent = Omit<
-  SearchEventsStructuredContent,
-  "timeSeries"
-> & {
-  timeSeries: z.output<typeof traceItemTimeSeriesOutputSchema>;
-};
+export type TraceItemSearchStructuredContent = SearchEventsStructuredContent &
+  z.output<typeof transformedTimeSeriesFields>;
 
 /** The payload of the dataset search tool that searches `TDataset`. */
 export type DatasetSearchStructuredContent<
@@ -612,8 +597,8 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
   const { axes } = params.timeSeries;
   const returned = params.response.timeSeries;
   if (returned.length !== 0 && returned.length !== axes.length) {
-    throw new UserInputError(
-      "Sentry returned a different number of series than requested. Retry with one ungrouped axis.",
+    throw new Error(
+      "Sentry returned a different number of series than requested.",
     );
   }
 
@@ -626,9 +611,7 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
       entry.groupBy?.length ||
       entry.meta.isOther
     ) {
-      throw new UserInputError(
-        "Sentry returned grouped or mismatched axes. Retry with ungrouped aggregates in timeSeries.axes.",
-      );
+      throw new Error("Sentry returned grouped or mismatched axes.");
     }
     const transformations = axis.transformations ?? [];
     const transformed = transformations.length > 0;
@@ -640,8 +623,8 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
         transformed &&
         (bucket.filled === undefined || bucket.smoothed === undefined)
       ) {
-        throw new UserInputError(
-          "Sentry returned buckets without transformation flags. Check that this organization supports time series transformations, or omit timeSeries to search without transformations.",
+        throw new Error(
+          "Sentry returned buckets without transformation flags.",
         );
       }
       if (
@@ -674,9 +657,6 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
             incompleteReason,
             filled,
             smoothed,
-            comparisonValue,
-            comparisonFilled,
-            comparisonSmoothed,
           }) =>
             omitUndefined({
               time: new Date(timestamp).toISOString(),
@@ -685,9 +665,6 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
               incompleteReason,
               filled,
               smoothed,
-              comparisonValue,
-              comparisonFilled,
-              comparisonSmoothed,
             }),
         ),
     };
@@ -716,7 +693,8 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
     ],
     resultType: "timeSeries",
     results: [],
-    timeSeries: {
+    timeSeries: null,
+    transformedTimeSeries: {
       requestedInterval: params.timeSeries.interval ?? null,
       ingestion: toStructuredIngestion(params.response.meta?.ingestion),
       series,
