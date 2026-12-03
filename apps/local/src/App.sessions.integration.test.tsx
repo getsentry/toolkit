@@ -252,7 +252,7 @@ test("hosted viewer switches live sessions without mixing events and replays ret
     ).toHaveLength(2);
     expect(daemon.plane.sessionStore.resolve(api.id).state).toBe("open");
     cleanup();
-    renderSession({ streamUrl: worker.streamUrl });
+    renderSession(worker);
     await screen.findByRole("combobox", { name: "Session" });
     await screen.findAllByText("/worker-job");
   } finally {
@@ -530,17 +530,13 @@ test.each([1, 2])(
   15_000,
 );
 
-test("a CLI viewer query link discovers both runs and does not override the selected session after reload", async () => {
+test("a CLI viewer query link discovers both runs and switches between them", async () => {
   const daemon = await startDaemon();
   try {
     const web = await daemon.create("web");
     const worker = await daemon.create("worker");
     await daemon.ingest(web, "/link-web");
     await daemon.ingest(worker, "/link-worker");
-    window.localStorage.setItem(
-      "sentry.local.stream-url",
-      "http://127.0.0.1:1/stream",
-    );
     renderSession(
       { streamUrl: new URL("/stream", web.streamUrl).toString() },
       true,
@@ -550,10 +546,6 @@ test("a CLI viewer query link discovers both runs and does not override the sele
     await selectSession("worker");
     await screen.findAllByText("/link-worker");
     expect(window.location.search).toBe("");
-    cleanup();
-    renderViewer();
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    await screen.findAllByText("/link-worker");
     expect(screen.queryByText("/link-web")).toBeNull();
     await waitFor(() =>
       expect(
@@ -748,13 +740,6 @@ test("close, archive replay, clear and disconnect keep the viewer lifecycle stab
       name: "Capture a local session",
     });
     expect(screen.queryByText("/archived-web")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    await screen.findAllByText("/archived-web");
-    await waitFor(() =>
-      expect(
-        screen.getByRole("status", { name: "Capture state" }).textContent,
-      ).toBe("Saved capture"),
-    );
     expect(screen.queryByRole("alert")).toBeNull();
   } finally {
     cleanup();

@@ -1,15 +1,8 @@
-import { Check, Copy, History, LoaderCircle, Radio, X } from "lucide-react";
+import { Check, Copy, LoaderCircle, Radio } from "lucide-react";
 import { type FormEvent, useId } from "react";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
-import { connectionLabel } from "../lib/connection-history.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "./ui/tooltip.tsx";
 
 export type ConnectionFormProps = {
   endpoint: string;
@@ -17,21 +10,15 @@ export type ConnectionFormProps = {
   isConnecting: boolean;
   onConnect: () => void;
   onEndpointChange: (value: string) => void;
-  recentConnections: string[];
-  onReconnect: (url: string) => void;
-  onForget: (url: string) => void;
 };
 
-/** Shared receiver entry and recent connections for the landing and modal. */
+/** Shared receiver entry for the landing and modal. */
 export function ConnectionForm({
   endpoint,
   error,
   isConnecting,
   onConnect,
   onEndpointChange,
-  recentConnections,
-  onReconnect,
-  onForget,
 }: ConnectionFormProps) {
   const inputId = useId();
   const errorId = useId();
@@ -86,59 +73,6 @@ export function ConnectionForm({
           Paste a local /stream address or an HTTPS stream URL.
         </p>
       </form>
-      {recentConnections.length ? (
-        <section
-          aria-label="Past connections"
-          className="space-y-2 border-t pt-4"
-        >
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            <History
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            Past connections
-          </h3>
-          <TooltipProvider delayDuration={300}>
-            <ul className="max-h-40 space-y-0.5 overflow-y-auto">
-              {recentConnections.map((url) => (
-                <li
-                  key={url}
-                  className="flex min-w-0 items-center gap-1 rounded-md hover:bg-muted/60"
-                >
-                  <Button
-                    variant="ghost"
-                    disabled={isConnecting}
-                    className="min-w-0 flex-1 justify-start px-2 font-mono text-xs"
-                    aria-label={`Reconnect to ${connectionLabel(url)}`}
-                    onClick={() => onReconnect(url)}
-                  >
-                    <Radio
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{connectionLabel(url)}</span>
-                  </Button>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 shrink-0 text-muted-foreground"
-                        aria-label={`Forget ${connectionLabel(url)}`}
-                        onClick={() => onForget(url)}
-                      >
-                        <X className="size-3.5" aria-hidden="true" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Forget connection</TooltipContent>
-                  </Tooltip>
-                </li>
-              ))}
-            </ul>
-          </TooltipProvider>
-        </section>
-      ) : null}
     </div>
   );
 }

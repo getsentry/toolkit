@@ -13,12 +13,10 @@ import {
   DEFAULT_STREAM_URL,
   decodeEnvelope,
   parseStreamEndpoint,
-  getPreferredStreamUrl,
   resolveInitialStreamUrl,
   getStreamUrlFromHash,
   getSessionIdFromQuery,
   getStreamUrlFromQuery,
-  getStreamUrlFromStorage,
 } from "./spotlight.js";
 
 describe("getStreamUrlFromHash", () => {
@@ -94,33 +92,12 @@ describe("getStreamUrlFromHash", () => {
     ).toBeUndefined();
   });
 
-  test("restores a valid saved loopback stream URL", () => {
-    expect(getStreamUrlFromStorage("http://127.0.0.1:8969/stream")).toBe(
-      "http://127.0.0.1:8969/stream",
-    );
-  });
-
-  test("rejects a saved non-loopback stream URL", () => {
-    expect(
-      getStreamUrlFromStorage("http://example.com/stream"),
-    ).toBeUndefined();
-  });
-
-  test("prefers a fresh CLI fragment over a saved stream URL", () => {
-    expect(
-      getPreferredStreamUrl(
-        "#stream=http%3A%2F%2Flocalhost%3A9000%2Fstream",
-        "http://127.0.0.1:8969/stream",
-      ),
-    ).toBe("http://localhost:9000/stream");
-  });
-
-  test("accepts a plain loopback url query over saved connections without accepting credentials or remote targets", () => {
+  test("accepts a plain loopback url query without accepting credentials or remote targets", () => {
     const query = `?${new URLSearchParams({ url: "http://localhost:9012/stream" })}`;
     expect(getStreamUrlFromQuery(query)).toBe("http://localhost:9012/stream");
-    expect(
-      resolveInitialStreamUrl("", "http://localhost:8969/stream", null, query),
-    ).toBe("http://localhost:9012/stream");
+    expect(resolveInitialStreamUrl("", query)).toBe(
+      "http://localhost:9012/stream",
+    );
     for (const target of [
       "https://evil.example/stream",
       "http://user:password@localhost:9012/stream",
@@ -149,51 +126,16 @@ describe("getStreamUrlFromHash", () => {
     expect(getSessionIdFromQuery("?session=web")).toBeUndefined();
   });
 
-  test("restores this tab's remote choice ahead of the browser-wide local receiver", () => {
-    expect(
-      resolveInitialStreamUrl(
-        "",
-        "http://127.0.0.1:8970/stream",
-        "https://receiver.example/stream?token=tab-choice",
-      ),
-    ).toBe("https://receiver.example/stream?token=tab-choice");
-  });
-
-  test("explicit startup links override both stored remote and local choices", () => {
-    const local = "http://127.0.0.1:8970/stream";
-    const remote = "https://receiver.example/stream?token=tab-choice";
+  test("uses the CLI fragment, then the url query, then the default", () => {
     const fragment = `#${new URLSearchParams({ stream: "http://localhost:9000/stream" })}`;
     const query = `?${new URLSearchParams({ url: "http://localhost:9012/stream" })}`;
-    expect(resolveInitialStreamUrl(fragment, local, remote, query)).toBe(
+    expect(resolveInitialStreamUrl(fragment, query)).toBe(
       "http://localhost:9000/stream",
     );
-    expect(resolveInitialStreamUrl("", local, remote, query)).toBe(
+    expect(resolveInitialStreamUrl("", query)).toBe(
       "http://localhost:9012/stream",
     );
-  });
-
-  test("falls back to the saved local receiver when the tab's remote choice is invalid", () => {
-    expect(
-      resolveInitialStreamUrl(
-        "",
-        "http://127.0.0.1:8970/stream",
-        "http://receiver.example/stream?token=unsafe",
-      ),
-    ).toBe("http://127.0.0.1:8970/stream");
-  });
-
-  test("uses CLI pairing, saved endpoints, then the default in priority order", () => {
-    expect(
-      resolveInitialStreamUrl(
-        "#stream=http%3A%2F%2Flocalhost%3A9000%2Fstream",
-        null,
-        null,
-      ),
-    ).toBe("http://localhost:9000/stream");
-    expect(
-      resolveInitialStreamUrl("", "http://127.0.0.1:8970/stream", null),
-    ).toBe("http://127.0.0.1:8970/stream");
-    expect(resolveInitialStreamUrl("", null, null)).toBe(DEFAULT_STREAM_URL);
+    expect(resolveInitialStreamUrl("")).toBe(DEFAULT_STREAM_URL);
   });
 });
 
