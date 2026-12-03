@@ -413,6 +413,140 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     `);
   });
 
+  it("advertises the metric identity format and returns a transformed series", async () => {
+    const org = "test-org";
+    const yAxis = "sum(value,requests,counter,none)";
+    const interval = 3_600_000;
+    const timestamp = Date.UTC(2025, 0, 15);
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-timeseries/`,
+        () =>
+          HttpResponse.json({
+            timeSeries: [
+              {
+                yAxis,
+                meta: { interval },
+                values: [
+                  {
+                    timestamp,
+                    value: 7,
+                    incomplete: false,
+                    filled: true,
+                    smoothed: false,
+                    comparisonValue: null,
+                  },
+                ],
+              },
+            ],
+          }),
+      ),
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-dropped/`,
+        () =>
+          HttpResponse.json({
+            meta: {
+              dataset: "tracemetrics",
+              start: timestamp,
+              end: timestamp + interval,
+              interval,
+            },
+            droppedEvents: [],
+            acceptedEvents: [],
+          }),
+      ),
+    );
+
+    const result = await withClient(getContext(), async (client) => {
+      const { tools: listed } = await client.listTools();
+      const metrics = listed.find((tool) => tool.name === "search_metrics");
+      expect(metrics?.inputSchema).toMatchObject({
+        properties: {
+          timeSeries: {
+            properties: {
+              axes: {
+                items: {
+                  properties: {
+                    yAxis: {
+                      description: expect.stringContaining(
+                        "sum(value,request.count,counter,none)",
+                      ),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      return await client.callTool({
+        name: "search_metrics",
+        arguments: {
+          organizationSlug: org,
+          period: "24h",
+          timeSeries: { axes: [{ yAxis, transformations: ["fill(locf)"] }] },
+        },
+      });
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchInlineSnapshot(`
+      {
+        "executedSearch": {
+          "dataset": "metrics",
+          "fields": [
+            "sum(value,requests,counter,none)",
+          ],
+          "query": "",
+          "sort": null,
+          "timeRange": {
+            "end": null,
+            "start": null,
+            "statsPeriod": "24h",
+          },
+        },
+        "explanation": null,
+        "notes": [],
+        "presentationHint": "Please tell the user this dashboard link is available if they want to open the results in Sentry.",
+        "query": "",
+        "resultType": "timeSeries",
+        "results": [],
+        "suggestedActions": [],
+        "timeSeries": {
+          "ingestion": null,
+          "requestedInterval": null,
+          "series": [
+            {
+              "bucketCount": 1,
+              "buckets": [
+                {
+                  "comparisonValue": null,
+                  "filled": true,
+                  "incomplete": false,
+                  "smoothed": false,
+                  "time": "2025-01-15T00:00:00.000Z",
+                  "value": 7,
+                },
+              ],
+              "intervalMs": 3600000,
+              "maximumBucket": {
+                "derivedFromTransformedValues": true,
+                "time": "2025-01-15T00:00:00.000Z",
+                "value": 7,
+              },
+              "transformations": [
+                "fill(locf)",
+              ],
+              "valueUnit": null,
+              "yAxis": "sum(value,requests,counter,none)",
+            },
+          ],
+        },
+        "url": "https://test-org.sentry.io/explore/metrics/?project=-1&statsPeriod=24h&interval=1h&metric=%7B%22metric%22%3A%7B%22name%22%3A%22requests%22%2C%22type%22%3A%22counter%22%2C%22unit%22%3A%22none%22%7D%2C%22query%22%3A%22%22%2C%22aggregateFields%22%3A%5B%7B%22yAxes%22%3A%5B%22sum%28value%2Crequests%2Ccounter%2Cnone%29%22%5D%2C%22transformations%22%3A%5B%22fill%28locf%29%22%5D%7D%5D%2C%22aggregateSortBys%22%3A%5B%5D%2C%22mode%22%3A%22aggregate%22%7D",
+      }
+    `);
+  });
+
   it("tells clients that the gateway tools were removed", async () => {
     const error = await withClient(getContext(), (client) =>
       client.callTool({

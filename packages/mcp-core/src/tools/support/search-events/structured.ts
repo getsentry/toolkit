@@ -141,7 +141,7 @@ const TIME_SERIES_OUTPUT_SCHEMAS = {
   profiles: singleTimeSeriesOutputSchema,
   logs: traceItemTimeSeriesOutputSchema,
   spans: traceItemTimeSeriesOutputSchema,
-  metrics: singleTimeSeriesOutputSchema,
+  metrics: traceItemTimeSeriesOutputSchema,
 };
 
 const SEARCH_RESULT_TYPES = ["samples", "aggregates", "timeSeries"] as const;

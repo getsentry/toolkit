@@ -1,9 +1,10 @@
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, projectFixture } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { getServerContext } from "../../test-setup";
 import searchLogs, { searchLogsOutputSchema } from "./search-logs";
+import searchMetrics, { searchMetricsOutputSchema } from "./search-metrics";
 import searchTraces, { searchTracesOutputSchema } from "./search-traces";
 
 const endpoint =
@@ -84,6 +85,16 @@ describe("explicit transformed time-series searches", () => {
       yAxis: "count()",
       unit: null,
       query: "timeout waiting for upstream",
+    },
+    {
+      tool: searchMetrics,
+      outputSchema: searchMetricsOutputSchema,
+      dataset: "tracemetrics",
+      page: "metrics",
+      yAxis:
+        "count_unique_if(`environment:[production,staging] AND (region:us OR region:eu)`,user.id,requests,counter,none)",
+      unit: null,
+      query: "",
     },
   ])(
     "runs $tool.name without a provider and preserves positional axes",
@@ -193,9 +204,24 @@ describe("explicit transformed time-series searches", () => {
       expect(url.searchParams.get("interval")).toBe("1h");
       expect(url.searchParams.get("project")).toBe("-1");
       expect(url.searchParams.get("statsPeriod")).toBe("24h");
-      const visualizes = url.searchParams
-        .getAll("aggregateField")
+      const metricQueries = url.searchParams
+        .getAll("metric")
         .map((value) => JSON.parse(value));
+      if (page === "metrics") {
+        expect(metricQueries.map(({ metric }) => metric)).toEqual(
+          Array.from({ length: 3 }, () => ({
+            name: "requests",
+            type: "counter",
+            unit: "none",
+          })),
+        );
+      }
+      const visualizes =
+        page === "metrics"
+          ? metricQueries.flatMap(({ aggregateFields }) => aggregateFields)
+          : url.searchParams
+              .getAll("aggregateField")
+              .map((value) => JSON.parse(value));
       expect(visualizes).toEqual([
         { yAxes: [yAxis] },
         { yAxes: [yAxis], transformations },
@@ -203,6 +229,44 @@ describe("explicit transformed time-series searches", () => {
       ]);
     },
   );
+
+  it.each([
+    "sum(value)",
+    "sum(value,requests,counter,none,extra)",
+    "sum_if(foo,value,requests,counter,none)",
+    "sum(value,requests,counter,none) + count()",
+    "sum(value,requests,typo,none)",
+    "equation|sum(value,requests,counter,none) / 60",
+  ])("rejects metric axis %s before making a request", async (yAxis) => {
+    mswServer.use(
+      http.get("https://sentry.io/api/0/projects/test-org/test-project/", () =>
+        HttpResponse.json(projectFixture),
+      ),
+      http.get(endpoint, () => HttpResponse.json({ timeSeries: [] })),
+    );
+    const onRequest = vi.fn();
+    mswServer.events.on("request:start", onRequest);
+    try {
+      const args = {
+        ...searchArgs("sum(value,requests,counter,none)"),
+        query: "metric.name:requests metric.type:counter",
+        projectSlug: "test-project",
+      };
+      args.timeSeries.axes = [
+        { yAxis: "sum(value,requests,counter,none)" },
+        { yAxis, transformations },
+      ];
+      await expect(
+        searchMetrics.handler(
+          z.object(searchMetrics.inputSchema).parse(args),
+          context,
+        ),
+      ).rejects.toThrow(/include the metric name, type, and unit/);
+      expect(onRequest).not.toHaveBeenCalled();
+    } finally {
+      mswServer.events.removeListener("request:start", onRequest);
+    }
+  });
 
   it.each([{ fields: ["severity"] }, { sort: "-count()" }])(
     "rejects incompatible table parameters %j",
