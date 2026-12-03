@@ -66,7 +66,7 @@ export default function Integration() {
             <Button
               key={id}
               variant={transport === id ? "default" : "secondary"}
-              size="xs"
+              size="sm"
               onClick={() => {
                 updateParams({ transport: id });
                 document
@@ -75,7 +75,7 @@ export default function Integration() {
               }}
               className={`${
                 transport === id && "shadow-sm"
-              } rounded-lg !pr-3 !pl-2 focus-visible:z-30`}
+              } h-7 rounded-lg !pr-3 !pl-2 focus-visible:z-30`}
             >
               {icon}
               {label}
