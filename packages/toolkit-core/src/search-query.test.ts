@@ -46,6 +46,7 @@ describe("hasBooleanOr", () => {
     ["level:error OR level:warning", true],
     ['environment:prod ("auth required" OR "session unavailable")', true],
     ['message:"cache OR db" level:error', false],
+    ["errors or warnings is:unresolved", false],
   ])("%s → %s", (query, expected) => {
     expect(hasBooleanOr(query)).toBe(expected);
   });

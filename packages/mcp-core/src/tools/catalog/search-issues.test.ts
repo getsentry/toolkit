@@ -1082,6 +1082,42 @@ describe("search_issues", () => {
     expect(result.notes[0]).toContain("Rewrote OR using in-list syntax");
   });
 
+  it("leaves a lowercase prose or next to filters to the agent", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("level:[error,warning] is:unresolved", "date"),
+    );
+
+    let sentQuery: string | null = null;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/",
+        ({ request }) => {
+          sentQuery = new URL(request.url).searchParams.get("query");
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    await runSearch(
+      {
+        organizationSlug: "test-org",
+        query: "errors or warnings is:unresolved",
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 10,
+        period: "30d",
+        includeExplanation: false,
+      },
+      mockContext,
+    );
+
+    expect(JSON.stringify(mockGenerateText.mock.calls[0])).toContain(
+      "User query: errors or warnings is:unresolved",
+    );
+    expect(sentQuery).toBe("level:[error,warning] is:unresolved");
+  });
+
   it("should validate project slug format", async () => {
     await expect(
       searchIssues.handler(

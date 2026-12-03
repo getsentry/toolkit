@@ -942,14 +942,25 @@ function collectUnscopedCountKeys(
 }
 
 /**
- * Check whether a query uses the boolean `OR` operator, at any depth.
+ * Check whether a query uses an uppercase `OR` operator, at any depth.
  *
- * An `OR` inside a quoted value is text, not an operator, and doesn't count.
- * Returns `false` when the query can't be parsed.
+ * The grammar also reads a lowercase `or` as the operator, but in a query
+ * that mixes prose with filters it is usually a word, so it doesn't count.
+ * Neither does an `OR` inside a quoted value. Returns `false` when the query
+ * can't be parsed.
  */
 export function hasBooleanOr(query: string): boolean {
-  const nodes = parseSearchNodes(normalizeQuery(query));
-  return nodes !== null && hasOrInNodes(nodes);
+  const normalized = normalizeQuery(query);
+  const tokens = parseSearch(normalized, { config: { allowRegex: true } });
+  return tokens !== null && hasUppercaseOr(normalized, tokens);
+}
+
+function hasUppercaseOr(query: string, tokens: ParseResultToken[]): boolean {
+  return tokens.some(
+    (token) =>
+      (token.type === Token.LOGIC_BOOLEAN && sourceOf(query, token) === "OR") ||
+      (token.type === Token.LOGIC_GROUP && hasUppercaseOr(query, token.inner)),
+  );
 }
 
 /**
