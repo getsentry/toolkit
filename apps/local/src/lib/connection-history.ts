@@ -66,25 +66,14 @@ export function saveConnectionHistory(history: string[]): void {
   }
 }
 
-const DISCONNECTED_KEY = "sentry.local.disconnected";
-/** An explicit link or user Connect overrides a tab's disconnected landing. */
-export function getInitialDisconnected(): boolean {
-  if (
+/**
+ * Only a receiver link in the page URL connects on load. A plain visit shows
+ * the landing with the last receiver filled in, so a stale saved address does
+ * not fail before the user asks to connect.
+ */
+export function hasStartupConnectionLink(): boolean {
+  return Boolean(
     getStreamUrlFromHash(window.location.hash) ??
-    getStreamUrlFromQuery(window.location.search)
-  )
-    return false;
-  try {
-    return window.sessionStorage.getItem(DISCONNECTED_KEY) === "1";
-  } catch {
-    return false;
-  }
-}
-export function saveDisconnected(disconnected: boolean): void {
-  try {
-    if (disconnected) window.sessionStorage.setItem(DISCONNECTED_KEY, "1");
-    else window.sessionStorage.removeItem(DISCONNECTED_KEY);
-  } catch {
-    /* The current tab still works when storage is disabled. */
-  }
+    getStreamUrlFromQuery(window.location.search),
+  );
 }

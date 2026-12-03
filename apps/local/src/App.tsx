@@ -20,8 +20,7 @@ import {
   rememberConnection,
   saveConnectionHistory,
   receiverAddress,
-  getInitialDisconnected,
-  saveDisconnected,
+  hasStartupConnectionLink,
 } from "./lib/connection-history.ts";
 import { SessionSwitcher } from "./components/session-switcher.tsx";
 import {
@@ -309,7 +308,9 @@ export default function App() {
       window.location.search,
     ),
   );
-  const [isDisconnected, setIsDisconnected] = useState(getInitialDisconnected);
+  const [isDisconnected, setIsDisconnected] = useState(
+    () => !hasStartupConnectionLink(),
+  );
   const [hasEstablishedConnection, setHasEstablishedConnection] =
     useState(false);
   const [isClearing, setIsClearing] = useState(false);
@@ -533,7 +534,6 @@ export default function App() {
     setIsConnecting(false);
     setHasEstablishedConnection(false);
     setIsDisconnected(true);
-    saveDisconnected(true);
     setConnection("missing");
     setClosedSessionUrl(undefined);
     setConnectionError(undefined);
@@ -680,7 +680,6 @@ export default function App() {
     setLinkedSessionNotice(undefined);
     setIsViewCleared(false);
     setIsDisconnected(false);
-    saveDisconnected(false);
     setIsClearing(false);
     clearingGeneration.current = undefined;
     connectionGeneration.current += 1;
@@ -993,9 +992,6 @@ export default function App() {
       window.clearTimeout(timeoutId);
       setIsConnecting(false);
       setHasEstablishedConnection(true);
-      // A successfully opened explicit CLI link also replaces the tab's prior
-      // Disconnect choice after its URL fragment has been removed.
-      saveDisconnected(false);
       const endpoint = parseStreamEndpoint(streamUrl);
       if (endpoint?.kind === "loopback") {
         saveStreamUrl(endpoint.url);

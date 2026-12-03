@@ -220,6 +220,12 @@ browser. Narrow workspaces keep the stacked layout to preserve readable inspecto
 
 ### Receiver connections
 
+The viewer connects on load only when its URL carries a connection link, such
+as the `?url=` link that `local run` prints or the fragment that `--open` uses.
+A plain visit or reload shows the connection screen with the last successful
+receiver filled in, and waits for **Connect**, so a stale saved address does
+not show a connection error on its own.
+
 **Switch receiver** opens a modal over the current feed. Close it with its close
 button, Escape, or an outside click; focus returns to its trigger. The background
 is blocked while Switch receiver or Settings is open. Both dialogs scroll within
@@ -267,9 +273,9 @@ The **Capture actions** menu labels each action by its scope:
   not resume capture. Duplicate stop requests are guarded and requests time out
   if the receiver does not respond.
 - **Disconnect viewer** returns to the connection screen without stopping capture
-  or deleting receiver data. This tab stays disconnected after a reload; use
-  Connect, past connections, or an accepted connection link to resume. Ignored
-  or unsupported URL parameters do not reconnect a saved receiver.
+  or deleting receiver data. Use Connect, past connections, or an accepted
+  connection link to resume. Ignored or unsupported URL parameters do not
+  reconnect a saved receiver.
 
 The workspace stays readable after capture stops or the receiver disconnects,
 including empty saved captures. Empty states distinguish waiting for an app event,
@@ -302,8 +308,8 @@ capability. The viewer's host can see the session ID, since query strings reach
 it, but the ID is not a credential: reading the session still needs its
 capability, which the viewer gets from the daemon directory. A session stream URL with its `?cap=` is refused in the query;
 session capabilities still use the existing fragment connection flow. The
-viewer consumes both parameters at startup so reloading keeps the selected
-session. JSON and NDJSON output stay unchanged.
+viewer consumes both parameters at startup. After a reload, **Connect** returns
+to the selected session. JSON and NDJSON output stay unchanged.
 
 Connect to the daemon's plain `http://127.0.0.1:8969/stream` endpoint (using its
 actual host and port) to discover running sessions automatically. The viewer

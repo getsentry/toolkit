@@ -542,6 +542,7 @@ test("a CLI viewer query link discovers both runs and does not override the sele
     expect(window.location.search).toBe("");
     cleanup();
     renderViewer();
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await screen.findAllByText("/link-worker");
     expect(screen.queryByText("/link-web")).toBeNull();
     await waitFor(() =>

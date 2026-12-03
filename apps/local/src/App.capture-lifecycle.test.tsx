@@ -423,6 +423,7 @@ test("a successful remote connection survives page reload despite an older saved
   expect(window.location.hash).toBe("");
   cleanup();
   renderViewer();
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   const restored = await openSource();
   expect(restored.url).toBe(REMOTE_STREAM);
   expect(

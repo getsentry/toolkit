@@ -1,8 +1,7 @@
 import { afterEach, expect, test } from "vitest";
 import {
   CONNECTION_HISTORY_KEY,
-  getInitialDisconnected,
-  saveDisconnected,
+  hasStartupConnectionLink,
   connectionLabel,
   readConnectionHistory,
   rememberConnection,
@@ -60,19 +59,15 @@ test("history rejects malformed storage and unsafe endpoints", () => {
   expect(readConnectionHistory()).toEqual(["http://localhost:9000/stream"]);
 });
 
-test("disconnect survives reload but an explicit receiver link overrides it", () => {
-  saveDisconnected(true);
-  expect(getInitialDisconnected()).toBe(true);
+test("only a receiver link in the page URL connects on load", () => {
+  window.history.replaceState(null, "", "/");
+  expect(hasStartupConnectionLink()).toBe(false);
   window.history.replaceState(
     null,
     "",
     "/?url=" + encodeURIComponent("http://127.0.0.1:8969/stream"),
   );
-  expect(getInitialDisconnected()).toBe(false);
-  window.history.replaceState(null, "", "/");
-  expect(getInitialDisconnected()).toBe(true);
-  saveDisconnected(false);
-  expect(getInitialDisconnected()).toBe(false);
+  expect(hasStartupConnectionLink()).toBe(true);
 });
 
 test("reconnecting promotes a receiver and adding a sixth discards the least recent", () => {
@@ -118,16 +113,14 @@ test.each([
     hash: "#stream=" + encodeURIComponent("https://remote.example/stream"),
   },
 ])(
-  "ignored connection links preserve a disconnected tab: $search $hash",
+  "ignored connection links do not connect on load: $search $hash",
   ({ search, hash }) => {
-    saveDisconnected(true);
     window.history.replaceState(null, "", "/" + search + hash);
-    expect(getInitialDisconnected()).toBe(true);
+    expect(hasStartupConnectionLink()).toBe(false);
   },
 );
 
 test("startup applies a valid query when an invalid fragment is ignored", () => {
-  saveDisconnected(true);
   window.history.replaceState(
     null,
     "",
@@ -135,11 +128,10 @@ test("startup applies a valid query when an invalid fragment is ignored", () => 
       encodeURIComponent("http://127.0.0.1:8969/stream") +
       "#stream=invalid",
   );
-  expect(getInitialDisconnected()).toBe(false);
+  expect(hasStartupConnectionLink()).toBe(true);
 });
 
-test("an applied scoped CLI fragment can reconnect a disconnected tab", () => {
-  saveDisconnected(true);
+test("a scoped CLI fragment connects on load", () => {
   window.history.replaceState(
     null,
     "",
@@ -148,5 +140,5 @@ test("an applied scoped CLI fragment can reconnect a disconnected tab", () => {
         "http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=read",
       ),
   );
-  expect(getInitialDisconnected()).toBe(false);
+  expect(hasStartupConnectionLink()).toBe(true);
 });
