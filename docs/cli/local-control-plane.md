@@ -222,9 +222,10 @@ browser. Narrow workspaces keep the stacked layout to preserve readable inspecto
 
 The viewer connects on load only when its URL carries a connection link, such
 as the `?url=` link that `local run` prints or the fragment that `--open` uses.
-A plain visit or reload shows the connection screen with the last successful
-receiver filled in, and waits for **Connect**, so a stale saved address does
-not show a connection error on its own.
+A plain visit or reload shows the connection screen with the saved receiver
+filled in, or `http://localhost:8969/stream` when none is saved, and waits for
+**Connect**. When the saved receiver is a session that no longer exists,
+Connect falls back to the address the screen shows.
 
 **Switch receiver** opens a modal over the current feed. Close it with its close
 button, Escape, or an outside click; focus returns to its trigger. The background
