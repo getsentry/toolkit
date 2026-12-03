@@ -297,6 +297,7 @@ describe("search_attributes", () => {
           ["http.request.method", "http.method"].map((attributeName) => ({
             attributeName,
             attributeType: "string",
+            attributeSource: "sentry",
             project: "4509109104082945",
             statsPeriod: "7d",
           })),
@@ -467,7 +468,7 @@ describe("search_attributes", () => {
       });
 
       expect(attributesParams).not.toHaveProperty("project");
-      expect(organizationRequests).toEqual([]);
+      expect(organizationRequests).toHaveLength(1);
       expect(detailsRequests).toEqual([]);
       expect(output.best).toMatchObject({
         key: "http.request.method",
@@ -475,7 +476,7 @@ describe("search_attributes", () => {
       });
       expect(output.notes).toEqual([
         "Use a key with `search_traces` to query its values.",
-        "Pass `projectSlug` to also look up each match's last seen time and changelog.",
+        "Pass `projectSlug` to also look up additional details for each match.",
       ]);
     });
 

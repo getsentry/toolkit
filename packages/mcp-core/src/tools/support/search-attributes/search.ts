@@ -207,10 +207,14 @@ export async function runSearchAttributes(
   const matchedAttributes = matches.best
     ? [matches.best, ...matches.candidates]
     : matches.candidates;
+  const hasAttributeDetailsFlag = await hasAttributeDetailsFeature(
+    apiService,
+    organizationSlug,
+  );
   const attributeDetailsEnabled =
     projectId !== undefined &&
     matchedAttributes.length > 0 &&
-    (await hasAttributeDetailsFeature(apiService, organizationSlug));
+    hasAttributeDetailsFlag;
   const attributesToGetDetailsFor = attributeDetailsEnabled
     ? matchedAttributes
     : [];
@@ -262,7 +266,7 @@ export async function runSearchAttributes(
     ? ["Some additional attribute details are unavailable."]
     : [];
   // The details need a project, so say how to get them.
-  if (!projectId && matchedAttributes.length > 0) {
+  if (hasAttributeDetailsFlag && projectId === undefined) {
     apiNotes.push(
       "Pass `projectSlug` to also look up additional details for each match.",
     );
