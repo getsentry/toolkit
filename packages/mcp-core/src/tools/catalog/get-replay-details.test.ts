@@ -569,7 +569,7 @@ describe("get_replay_details", () => {
         getServerContext(),
       ),
     ).rejects.toThrowErrorMatchingInlineSnapshot(
-      `[UserInputError: Replay \`0123456789abcdef0123456789abcdef\` is not available in organization \`sentry-mcp-evals\`. An event can name a replay that Sentry never stored, such as one that was sampled out or buffered and never sent. Replays also expire after 90 days, and replays in projects you cannot access are not found. Use search_replays to find the replays that exist.]`,
+      `[UserInputError: Replay \`0123456789abcdef0123456789abcdef\` not found: it was never stored or is over 90 days old. Try search_replays.]`,
     );
   });
 

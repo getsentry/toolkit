@@ -284,10 +284,7 @@ export default defineTool({
         // is sent, so a replay that was sampled out or never sent has an ID but no replay.
         if (error instanceof ApiNotFoundError) {
           throw new UserInputError(
-            `Replay \`${resolved.replayId}\` is not available in organization \`${resolved.organizationSlug}\`. ` +
-              "An event can name a replay that Sentry never stored, such as one that was sampled out or buffered and never sent. " +
-              "Replays also expire after 90 days, and replays in projects you cannot access are not found. " +
-              "Use search_replays to find the replays that exist.",
+            `Replay \`${resolved.replayId}\` not found: it was never stored or is over 90 days old. Try search_replays.`,
             { cause: error },
           );
         }

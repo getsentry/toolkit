@@ -196,9 +196,7 @@ export const getIssueDetailsOutputSchema = z.object({
       attachedNotFound: z
         .string()
         .nullable()
-        .describe(
-          "Replay ID the event names that Sentry has no replay for, so get_replay_details cannot load it: the replay was never sent (sampled out or buffered), was dropped, or expired.",
-        ),
+        .describe("Event replay ID that Sentry never stored."),
       related: z.array(z.string()),
       // the full count, since `related` is capped
       relatedCount: z.number(),
@@ -324,13 +322,18 @@ function buildRelatedIssues({
   };
 }
 
-function issueDetailsResult(
+async function issueDetailsResult(
   args: IssueDetailsArgs,
-): StructuredToolOutput<GetIssueDetailsPayload> {
+): Promise<StructuredToolOutput<GetIssueDetailsPayload>> {
   if (!isSupportedEventType(args.event)) {
     reportUnsupportedEventType(args);
   }
-  return structuredResult(buildIssueDetailsPayload(args));
+  return structuredResult(
+    buildIssueDetailsPayload({
+      ...args,
+      attachedReplayMissing: await isAttachedReplayMissing(args),
+    }),
+  );
 }
 
 /**
@@ -752,7 +755,7 @@ export default defineTool({
         }),
       ]);
 
-      return issueDetailsResult({
+      return await issueDetailsResult({
         packageNames: params.packageNames,
         organizationSlug: orgSlug,
         issue,
@@ -762,12 +765,6 @@ export default defineTool({
         performanceTrace,
         externalIssues,
         relatedReplayIds,
-        attachedReplayMissing: await isAttachedReplayMissing({
-          apiService,
-          organizationSlug: orgSlug,
-          event,
-          relatedReplayIds,
-        }),
         relatedIssues,
         projectSlug: context.constraints.projectSlug,
         aiConversations,
@@ -856,7 +853,7 @@ export default defineTool({
       }),
     ]);
 
-    return issueDetailsResult({
+    return await issueDetailsResult({
       organizationSlug: orgSlug,
       issue,
       event,
@@ -865,12 +862,6 @@ export default defineTool({
       performanceTrace,
       externalIssues,
       relatedReplayIds,
-      attachedReplayMissing: await isAttachedReplayMissing({
-        apiService,
-        organizationSlug: orgSlug,
-        event,
-        relatedReplayIds,
-      }),
       relatedIssues,
       projectSlug: context.constraints.projectSlug,
       aiConversations,
@@ -1275,12 +1266,7 @@ async function isAttachedReplayMissing({
   organizationSlug,
   event,
   relatedReplayIds,
-}: {
-  apiService: SentryApiService;
-  organizationSlug: string;
-  event: Event;
-  relatedReplayIds: string[] | undefined;
-}): Promise<boolean> {
+}: IssueDetailsArgs): Promise<boolean> {
   const replayId = getReplayIdFromEvent(event);
   if (!replayId || dedupeReplayIds(relatedReplayIds ?? []).includes(replayId)) {
     return false;
