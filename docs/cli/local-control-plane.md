@@ -288,9 +288,11 @@ View events at https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstr
 
 Session create/view and daemon start/status summaries include the same link.
 It opens the hosted viewer and connects to the plain receiver address, so named
-sessions appear in the picker automatically. Output for one session (`run
---session`, `serve --session`, and session create/view) also adds that
-session's ID, so the viewer opens it instead of the first session:
+sessions appear in the picker automatically. Opening a receiver or daemon
+address such as <http://localhost:8969/> in a browser redirects to the same
+link. Output for one session (`run --session`, `serve --session`, and session
+create/view) also adds that session's ID, so the viewer opens it instead of the
+first session:
 
 ```text
 View events at https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstream&session=<id>
