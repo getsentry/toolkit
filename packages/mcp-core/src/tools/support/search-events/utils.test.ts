@@ -10,8 +10,8 @@ import {
   fetchCustomAttributes,
   formatEventsValidationResults,
   formatEventValue,
+  formatSearchSuggestion,
   formatKnownUserValue,
-  isFullyStructuredQuery,
   isSemanticFilterDowngrade,
   looksLikeSentrySearchSyntax,
   normalizeNumericIssueFilters,
@@ -709,25 +709,38 @@ describe("search query helpers", () => {
   });
 });
 
-describe("isFullyStructuredQuery", () => {
-  it.each([
-    ["environment:production store:853 terminal_id:T-100", "errors"],
-    ["!server_name:web-1 (level:error OR level:fatal)", "errors"],
-    ['is:unresolved "connection reset"', "issues"],
-    ["timestamp:>=2026-01-01T00:00:00Z level:error", "errors"],
-    ["span.duration:>1s count():>10", "spans"],
-    ["message://^Timeout after \\d+ms//", "logs"],
-  ] as const)("runs %s as written", (query, dataset) => {
-    expect(isFullyStructuredQuery(query, dataset)).toBe(true);
+describe("formatSearchSuggestion", () => {
+  const ran = {
+    query: "spon.duration:>1s",
+    fields: ["spon.duration"],
+    sort: "-spon.duration",
+  };
+
+  it("names only what the suggestion changes", () => {
+    expect(
+      formatSearchSuggestion({
+        ran,
+        suggestion: {
+          query: "span.duration:>1s",
+          fields: ["span.duration"],
+          sort: "-spon.duration",
+        },
+        dataset: "spans",
+      }),
+    ).toBe(
+      "Suggested request, not run: query `span.duration:>1s`, fields `span.duration`. Check that it matches what you meant before you retry with it.",
+    );
   });
 
   it.each([
-    ["is:unresolved checkout failures", "issues"],
-    ["errors from yesterday", "errors"],
-    ["Note: show me errors", "errors"],
-    ["", "errors"],
-  ] as const)("translates %j", (query, dataset) => {
-    expect(isFullyStructuredQuery(query, dataset)).toBe(false);
+    ["no suggestion", null],
+    ["the same request", ran],
+    ["an empty query", { query: "" }],
+    ["a full-text downgrade", { query: 'message:"*1s*"' }],
+  ])("returns null for %s", (_, suggestion) => {
+    expect(
+      formatSearchSuggestion({ ran, suggestion, dataset: "spans" }),
+    ).toBeNull();
   });
 });
 

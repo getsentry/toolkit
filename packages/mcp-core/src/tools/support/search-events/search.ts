@@ -49,10 +49,6 @@ import {
   TRACE_METRICS_SAMPLE_IDENTITY_FIELDS,
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
-import {
-  findChangedExplicitFilters,
-  formatRanAsWrittenNote,
-} from "./explicit-filters";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
   formatErrorResults,
@@ -86,15 +82,16 @@ import {
 } from "./seer";
 import {
   formatEventsValidationResults,
-  formatQueryRepairNote,
+  formatSearchSuggestion,
   formatUntranslatedQueryNote,
   isAggregateQuery,
-  isFullyStructuredQuery,
   isSemanticFilterDowngrade,
   looksLikeSentrySearchSyntax,
   normalizeNumericIssueFilters,
   readRegexFilterValue,
   recordEventsSearchValidationTelemetry,
+  type SearchSuggestion,
+  suggestWithAgent,
   timeRangeFromTimestampFilters,
   validateEventsSearch,
 } from "./utils";
@@ -151,6 +148,9 @@ function resolveEventFields({
   }
   if (agentFields && agentFields.length > 0) {
     return agentFields;
+  }
+  if (explicitFields && explicitFields.length > 0) {
+    return explicitFields;
   }
   return defaultFieldsForDataset(dataset);
 }
@@ -423,40 +423,6 @@ function tokenizeSearchQuery(query: string): string[] {
   return tokens;
 }
 
-function containsSearchToken(query: string, token: string): boolean {
-  const escapedToken = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  return new RegExp(`(^|\\s)${escapedToken}(?=\\s|$)`).test(query);
-}
-
-function preservesSearchTokens(originalQuery: string, repairedQuery: string) {
-  return tokenizeSearchQuery(originalQuery).every((token) =>
-    containsSearchToken(repairedQuery, token),
-  );
-}
-
-function choosePreservingRepairedQuery(params: {
-  originalQuery: string;
-  repairedQuery?: string | null;
-  filter?: string | undefined;
-  dataset: PublicEventsDataset | "replays";
-}): string {
-  const originalQuery = params.originalQuery.trim();
-  const repairedQuery = params.repairedQuery?.trim();
-  if (!repairedQuery) {
-    return appendSearchFilter(originalQuery, params.filter);
-  }
-
-  if (isSemanticFilterDowngrade(originalQuery, repairedQuery, params.dataset)) {
-    return appendSearchFilter(originalQuery, params.filter);
-  }
-
-  if (!originalQuery || preservesSearchTokens(originalQuery, repairedQuery)) {
-    return appendSearchFilter(repairedQuery, params.filter);
-  }
-
-  return appendSearchFilter(originalQuery, params.filter);
-}
-
 function buildAgentPrompt(params: {
   query?: string | undefined;
   dataset: PublicEventsDataset | "replays";
@@ -465,17 +431,19 @@ function buildAgentPrompt(params: {
   sort?: string | null | undefined;
   statsPeriod?: string | undefined;
   environment?: string | string[] | null | undefined;
-  rejection?: string | undefined;
+  problem?: string | undefined;
 }): string {
   return [
-    "Translate this Sentry event search request.",
-    "The query may be natural language or already-valid Sentry search syntax.",
-    ...(params.rejection
+    ...(params.problem
       ? [
-          `Sentry rejected this request as written: ${params.rejection}`,
-          "Change only what the rejection names. Keep every other filter, field, and sort exactly as written.",
+          "Suggest a fix for this Sentry event search request. The suggestion is shown to the caller and is not run.",
+          params.problem,
+          "Change only what would fix that. Keep every other filter, field, and sort exactly as written.",
         ]
-      : []),
+      : [
+          "Translate this Sentry event search request.",
+          "The query may be natural language or already-valid Sentry search syntax.",
+        ]),
     params.lockDataset
       ? `The dataset is fixed to ${params.dataset} by the calling tool. Keep dataset=${params.dataset} and build the query, fields, and sort for it. Preserve valid explicit parameters, but correct query syntax, fields, sort, and time range when they conflict or would fail.`
       : "Preserve valid explicit parameters, but correct dataset, query syntax, fields, sort, and time range when they conflict or would fail.",
@@ -820,20 +788,11 @@ export async function runSearchEvents(
   }
 }
 
-/** A request that Sentry rejected as written, retried through the agent. */
-type QueryRepair = {
-  /** Sentry's reason, passed to the agent and shown in the result note. */
-  rejection: string;
-  /** Thrown if the repaired request fails too. */
-  error: unknown;
-};
-
 async function executeSearchEvents(
   params: SearchEventsParams,
   context: ServerContext,
   options: RunSearchEventsOptions,
   seerOutcome: SeerOutcomeState,
-  repair?: QueryRepair,
 ): Promise<string | StructuredSearchEventsOutput> {
   const lockDataset = options.lockDataset === true;
   const structured = options.output === "structured";
@@ -901,9 +860,6 @@ async function executeSearchEvents(
   let timeSeries: TimeSeriesQuery | null = explicitTimeSeries ?? null;
   // Set only when the query ran as-is; shown when it then matches nothing.
   let untranslatedQueryNote: string | null = null;
-  // Set when a mixed query ran as written because its translation changed
-  // the caller's explicit filters.
-  let ranAsWrittenNote: string | null = null;
 
   const explicitSort = params.sort?.trim() || undefined;
   const hasExplicitDataset = params.dataset !== undefined;
@@ -917,18 +873,14 @@ async function executeSearchEvents(
   const explicitStructuredTraceQuery = shouldTrustStructuredTraceSearch
     ? appendSearchFilter(params.query ?? "", environmentFilter)
     : (params.query ?? "");
-  // A query written entirely in Sentry syntax for a known dataset runs as
-  // written, so the caller's filters are never changed when Sentry would
-  // accept them. Only a request that Sentry rejects goes to the agent.
+  // A query that uses Sentry syntax for a known dataset runs as written and
+  // is never rewritten. When Sentry rejects it or it matches nothing, the
+  // agent only suggests a fix, which the caller can choose to run.
   const runAsWritten =
-    repair === undefined &&
     inputDataset !== "replays" &&
     (hasExplicitDataset || lockDataset) &&
-    isFullyStructuredQuery(params.query, inputDataset);
-  const canRunWithoutAgent =
-    explicitTimeSeries !== undefined ||
-    runAsWritten ||
-    (shouldTrustStructuredTraceSearch && hasExplicitFields && hasExplicitSort);
+    hasStructuredQuery;
+  const canRunWithoutAgent = explicitTimeSeries !== undefined || runAsWritten;
 
   // Fetch the org's real environments once: used to ground the agent prompt
   // (below) and to flag any requested environment that doesn't exist. Skipped
@@ -975,9 +927,7 @@ async function executeSearchEvents(
   }
 
   const willRunAgent =
-    hasAgentProvider() &&
-    !seerTranslation &&
-    (repair !== undefined || !canRunWithoutAgent);
+    hasAgentProvider() && !canRunWithoutAgent && !seerTranslation;
   const inputReferencesEnvironment =
     params.environment != null ||
     collectRequestedEnvironments(null, params.query ?? "").length > 0;
@@ -1041,7 +991,6 @@ async function executeSearchEvents(
               sort: params.sort,
               statsPeriod: params.period,
               environment: params.environment,
-              rejection: repair?.rejection,
             }),
             organizationSlug,
             apiService,
@@ -1050,12 +999,8 @@ async function executeSearchEvents(
           })
         ).result,
     });
-    // A repair may change whatever Sentry rejected, including fields and sort.
     const shouldTrustExplicitSearchParams =
-      repair === undefined &&
-      (shouldTrustStructuredTraceSearch ||
-        (hasStructuredQuery &&
-          (lockDataset || parsed.dataset === inputDataset)));
+      hasStructuredQuery && (lockDataset || parsed.dataset === inputDataset);
 
     if (parsed.timeSeries) {
       const { yAxis, interval } = parsed.timeSeries;
@@ -1074,56 +1019,14 @@ async function executeSearchEvents(
     }
 
     // Dataset-specific tools never switch datasets, even if the agent asks.
-    dataset =
-      repair || lockDataset || shouldTrustStructuredTraceSearch
-        ? inputDataset
-        : parsed.dataset;
-    if (repair) {
-      // A repair never trades a structured filter for full-text matching.
-      // It also never drops the whole query, which would run unfiltered. The
-      // query may stay the same when the repair fixes only fields or sort.
-      const repairedQuery = parsed.query.trim();
-      if (
-        (!repairedQuery && (params.query ?? "").trim() !== "") ||
-        isSemanticFilterDowngrade(params.query ?? "", repairedQuery, dataset)
-      ) {
-        throw repair.error;
-      }
-      sentryQuery = repairedQuery;
-    } else if (shouldTrustStructuredTraceSearch) {
-      sentryQuery = choosePreservingRepairedQuery({
-        originalQuery: params.query ?? "",
-        repairedQuery: parsed.query,
-        filter: environmentFilter,
-        dataset,
-      });
-    } else if (
-      looksLikeSentrySearchSyntax(params.query, dataset) &&
+    dataset = lockDataset ? inputDataset : parsed.dataset;
+    // A query in Sentry syntax keeps its filters even when the agent would
+    // trade them for full-text matching.
+    sentryQuery =
+      hasStructuredQuery &&
       isSemanticFilterDowngrade(params.query ?? "", parsed.query || "", dataset)
-    ) {
-      sentryQuery = params.query ?? "";
-    } else {
-      sentryQuery = parsed.query || "";
-      // The caller's explicit filters are authoritative: if the translation
-      // changed them, run the caller's query instead of patching the agent's.
-      const changed =
-        dataset === inputDataset
-          ? findChangedExplicitFilters({
-              originalQuery: params.query ?? "",
-              translatedQuery: sentryQuery,
-              dataset,
-              allowKeyRenames: true,
-            })
-          : null;
-      if (changed) {
-        ranAsWrittenNote = formatRanAsWrittenNote({
-          query: params.query ?? "",
-          translatedQuery: sentryQuery,
-          changed,
-        });
-        sentryQuery = params.query ?? "";
-      }
-    }
+        ? (params.query ?? "")
+        : parsed.query || "";
     sortParam =
       shouldTrustExplicitSearchParams && explicitSort
         ? explicitSort
@@ -1198,17 +1101,8 @@ async function executeSearchEvents(
     suggestedProjectIds.length > 0
       ? `**Note:** Seer suggested also searching project IDs ${suggestedProjectIds.join(", ")}, for example other services in the same trace. Omit \`projectSlug\` to search all accessible projects.`
       : "";
-  const repairNote = repair
-    ? formatQueryRepairNote({
-        originalQuery: params.query ?? "",
-        rejection: repair.rejection,
-        query: sentryQuery,
-      })
-    : null;
   const leadingNotes = [
-    repairNote,
     seerTranslation?.warning,
-    ranAsWrittenNote,
     environmentNote,
     projectSuggestionNote,
   ].filter((note): note is string => Boolean(note));
@@ -1221,12 +1115,16 @@ async function executeSearchEvents(
           context,
         )
       : null;
+  // Set when a request that ran as written matched nothing and the agent
+  // suggested a fix.
+  let emptySuggestionNote: string | null = null;
   const notesFor = (resultCount: number): string[] => {
     if (resultCount > 0) {
       return leadingNotes;
     }
     return [
       ...leadingNotes,
+      ...(emptySuggestionNote ? [emptySuggestionNote] : []),
       ...(untranslatedQueryNote ? [untranslatedQueryNote] : []),
       ...(emptyTranslationFeedbackNote ? [emptyTranslationFeedbackNote] : []),
     ];
@@ -1469,24 +1367,63 @@ async function executeSearchEvents(
     validation: lastValidation,
   });
 
-  // Retry a request that ran as written through the agent once, with
-  // Sentry's reason. If the repair fails too, report the original rejection.
-  const repairOrThrow = (rejection: string, error: unknown) => {
-    if (repair) {
-      throw repair.error;
-    }
+  // When a request that ran as written is rejected or matches nothing, the
+  // agent suggests a fix for the caller. The suggestion never runs.
+  const suggestFix = async (problem: string): Promise<string | null> => {
     if (!runAsWritten || !hasAgentProvider()) {
+      return null;
+    }
+    const ran: SearchSuggestion = {
+      query: sentryQuery,
+      fields,
+      sort: sortParam,
+    };
+    const suggestion = await suggestWithAgent(
+      "search_events.suggest",
+      async () =>
+        (
+          await searchEventsAgent({
+            query: buildAgentPrompt({
+              query: sentryQuery,
+              dataset,
+              lockDataset: true,
+              fields,
+              sort: sortParam,
+              statsPeriod: params.period,
+              environment: params.environment,
+              problem,
+            }),
+            organizationSlug,
+            apiService,
+            projectId,
+            environmentNames,
+          })
+        ).result,
+    );
+    return formatSearchSuggestion({ ran, suggestion, dataset });
+  };
+  const rejectWithSuggestion = async (
+    rejection: string,
+    error: UserInputError | ApiValidationError,
+  ): Promise<never> => {
+    const suggestion = await suggestFix(
+      `Sentry rejected it as written: ${rejection}`,
+    );
+    if (!suggestion) {
       throw error;
     }
-    return executeSearchEvents(params, context, options, seerOutcome, {
-      rejection,
-      error,
+    const message =
+      error instanceof ApiValidationError
+        ? error.toUserMessage()
+        : error.message;
+    throw new UserInputError(appendHints(message, [suggestion]), {
+      cause: error,
     });
   };
 
   if (!lastValidation.valid) {
     const formatted = formatEventsValidationResults(lastValidation);
-    return await repairOrThrow(
+    return await rejectWithSuggestion(
       formatted || "Search validation failed.",
       new UserInputError(
         formatted
@@ -1536,7 +1473,7 @@ async function executeSearchEvents(
       sort: sortParam,
       detail: error.message,
     });
-    return await repairOrThrow(
+    return await rejectWithSuggestion(
       error.toUserMessage(),
       hints.length === 0
         ? error
@@ -1576,6 +1513,14 @@ async function executeSearchEvents(
     eventData.length,
   );
   trackSeerOutcome(seerOutcome, params, eventData.length);
+  if (eventData.length === 0) {
+    const suggestion = await suggestFix(
+      "It ran as written and matched nothing. If a filter key or value looks wrong for this dataset, such as a misspelled or nonexistent attribute, suggest a corrected request. Otherwise return the request unchanged.",
+    );
+    emptySuggestionNote = suggestion
+      ? `**Note:** Nothing matched the request as written. ${suggestion}`
+      : null;
+  }
 
   const conversationId = extractConversationIdFromSearchQuery(sentryQuery);
   const explorerUrl = conversationId

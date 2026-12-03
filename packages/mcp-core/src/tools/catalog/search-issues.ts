@@ -19,16 +19,12 @@ import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { isNumericId, validateSlugOrId } from "../../utils/slug-validation";
-import {
-  findChangedExplicitFilters,
-  formatRanAsWrittenNote,
-} from "../support/search-events/explicit-filters";
 import { translateIssuesWithSeer } from "../support/search-events/seer";
 import {
-  formatQueryRepairNote,
+  formatSearchSuggestion,
   formatUntranslatedQueryNote,
-  isFullyStructuredQuery,
   looksLikeSentrySearchSyntax,
+  suggestWithAgent,
 } from "../support/search-events/utils";
 import { searchIssuesAgent } from "../support/search-issues/agent";
 import {
@@ -70,16 +66,16 @@ function rewriteIssueQuery(query: string): RewrittenSearchQuery {
 function buildIssueSearchRepairPrompt(params: {
   query: string;
   sort: IssueSort;
-  rejection?: string | undefined;
+  problem?: string | undefined;
 }): string {
   return [
-    "Fix this Sentry issue search request.",
-    ...(params.rejection
+    ...(params.problem
       ? [
-          `Sentry rejected this query as written: ${params.rejection}`,
-          "Change only what the rejection names. Keep every other filter exactly as written.",
+          "Suggest a fix for this Sentry issue search request. The suggestion is shown to the caller and is not run.",
+          params.problem,
+          "Change only what would fix that. Keep every other filter exactly as written.",
         ]
-      : []),
+      : ["Fix this Sentry issue search request."]),
     "The query may be natural language, Sentry issue search syntax, or a mix of both.",
     "Explicit Sentry search terms are authoritative. A token in field:value syntax must be preserved exactly unless Sentry would reject that specific token.",
     "Magic values in explicit syntax, such as me and latest, are valid and must be preserved.",
@@ -153,9 +149,6 @@ export default defineTool({
     let explanation: string | undefined;
     // Set only when the query ran as-is; shown when it then matches nothing.
     let untranslatedQueryNote: string | null = null;
-    // Set when a mixed query ran as written because its translation changed
-    // the caller's explicit filters.
-    let ranAsWrittenNote: string | null = null;
 
     let projectId: string | undefined;
     if (params.projectSlugOrId) {
@@ -173,39 +166,44 @@ export default defineTool({
       }
     }
 
-    const translateWithAgent = (rejection?: string) =>
-      withProviderFallback<
-        Awaited<ReturnType<typeof searchIssuesAgent>>["result"]
-      >({
-        operation: "search_issues.rewrite",
-        fallback: () => ({
-          query: params.query,
-          sort: params.sort,
-          explanation: "",
-        }),
-        run: async () =>
-          (
-            await searchIssuesAgent({
-              query: buildIssueSearchRepairPrompt({
-                query: params.query,
-                sort: params.sort,
-                rejection,
-              }),
-              organizationSlug: params.organizationSlug,
-              apiService,
-              projectId,
-            })
-          ).result,
-      });
+    const runAgent = async (problem?: string) =>
+      (
+        await searchIssuesAgent({
+          query: buildIssueSearchRepairPrompt({
+            query: params.query,
+            sort: params.sort,
+            problem,
+          }),
+          organizationSlug: params.organizationSlug,
+          apiService,
+          projectId,
+        })
+      ).result;
 
-    // A query written entirely in Sentry syntax runs as written, so the
-    // caller's filters are never changed when Sentry would accept them. Only
-    // a query that Sentry rejects goes to the repair agent.
-    const runAsWritten = isFullyStructuredQuery(params.query, "issues");
+    // A query that uses Sentry syntax runs as written and is never
+    // rewritten. When Sentry rejects it or it matches nothing, the agent only
+    // suggests a fix, which the caller can choose to run.
+    const runAsWritten = looksLikeSentrySearchSyntax(params.query, "issues");
+    const suggestFix = async (problem: string): Promise<string | null> => {
+      if (!runAsWritten || !hasAgentProvider()) {
+        return null;
+      }
+      const suggestion = await suggestWithAgent("search_issues.suggest", () =>
+        runAgent(problem),
+      );
+      return formatSearchSuggestion({
+        ran: { query, sort },
+        suggestion: suggestion && {
+          query: suggestion.query,
+          sort: suggestion.sort ?? undefined,
+        },
+        dataset: "issues",
+      });
+    };
 
     // Seer only sees the natural language query, so skip it for Sentry syntax.
     const seerTranslation =
-      !params.query || looksLikeSentrySearchSyntax(params.query, "issues")
+      !params.query || runAsWritten
         ? null
         : await translateIssuesWithSeer({
             apiService,
@@ -228,25 +226,20 @@ export default defineTool({
       }
       explanation = seerTranslation.explanation;
     } else if (hasAgentProvider()) {
-      // Agent mode: translate natural language. A mixed query whose
-      // translation changed its explicit filters runs as written. If the
-      // optional AI provider is unavailable, preserve the original query and
-      // continue.
-      const translatedQuery = await translateWithAgent();
-      const changed = findChangedExplicitFilters({
-        originalQuery: params.query,
-        translatedQuery: translatedQuery.query,
-        dataset: "issues",
-        allowKeyRenames: false,
+      // Agent mode: translate natural language. If the optional AI provider
+      // is unavailable, preserve the original query and continue.
+      const translatedQuery = await withProviderFallback<
+        Awaited<ReturnType<typeof runAgent>>
+      >({
+        operation: "search_issues.rewrite",
+        fallback: () => ({
+          query: params.query,
+          sort: params.sort,
+          explanation: "",
+        }),
+        run: () => runAgent(),
       });
-      query = changed ? params.query : translatedQuery.query;
-      ranAsWrittenNote = changed
-        ? formatRanAsWrittenNote({
-            query: params.query,
-            translatedQuery: translatedQuery.query,
-            changed,
-          })
-        : null;
+      query = translatedQuery.query;
       sort = translatedQuery.sort || params.sort;
       explanation = translatedQuery.explanation;
     } else {
@@ -260,13 +253,12 @@ export default defineTool({
       );
     }
 
-    let rewritten = rewriteIssueQuery(query);
+    const rewritten = rewriteIssueQuery(query);
     query = rewritten.query;
-    // Set when Sentry rejected the query as written and the repair ran.
-    let repairNote: string | null = null;
 
-    const listIssues = () =>
-      apiService.listIssues({
+    let issues: Awaited<ReturnType<typeof apiService.listIssues>>;
+    try {
+      issues = await apiService.listIssues({
         organizationSlug: params.organizationSlug,
         projectId,
         query,
@@ -274,41 +266,26 @@ export default defineTool({
         limit: params.limit,
         statsPeriod: period,
       });
-
-    let issues: Awaited<ReturnType<typeof listIssues>>;
-    try {
-      issues = await listIssues();
     } catch (error) {
-      if (
-        !runAsWritten ||
-        !hasAgentProvider() ||
-        !(error instanceof ApiValidationError)
-      ) {
+      if (!(error instanceof ApiValidationError)) {
         throw error;
       }
-      const rejection = error.toUserMessage();
-      const repaired = await translateWithAgent(rejection);
-      const repairedQuery = repaired.query.trim();
-      if (!repairedQuery || repairedQuery === params.query.trim()) {
+      const suggestion = await suggestFix(
+        `Sentry rejected it as written: ${error.toUserMessage()}`,
+      );
+      if (!suggestion) {
         throw error;
       }
-      try {
-        rewritten = rewriteIssueQuery(repairedQuery);
-        query = rewritten.query;
-        sort = repaired.sort || params.sort;
-        explanation = repaired.explanation;
-        issues = await listIssues();
-      } catch {
-        // The repair did not help; report what Sentry said about the query
-        // the caller wrote.
-        throw error;
-      }
-      repairNote = formatQueryRepairNote({
-        originalQuery: params.query,
-        rejection,
-        query,
+      throw new UserInputError(`${error.toUserMessage()}\n\n${suggestion}`, {
+        cause: error,
       });
     }
+    const emptySuggestion =
+      issues.length === 0
+        ? await suggestFix(
+            "It ran as written and matched no issues. If a filter key or value looks wrong for issue search, such as a misspelled key or a value in the wrong format, suggest a corrected query. Otherwise return the query unchanged.",
+          )
+        : null;
 
     getActiveSpan()?.setAttribute(
       "gen_ai.tool.call.result.count",
@@ -325,8 +302,11 @@ export default defineTool({
       projectSlugOrId: params.projectSlugOrId ?? undefined,
       explanation: params.includeExplanation ? explanation : undefined,
       notes: [
-        ...(repairNote ? [repairNote] : []),
-        ...(ranAsWrittenNote ? [ranAsWrittenNote] : []),
+        ...(emptySuggestion
+          ? [
+              `**Note:** Nothing matched the query as written. ${emptySuggestion}`,
+            ]
+          : []),
         ...(rewritten.notes.length > 0
           ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
           : []),

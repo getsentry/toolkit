@@ -542,7 +542,7 @@ describe("search_issues", () => {
     );
   });
 
-  it("repairs a query written in Sentry syntax only after Sentry rejects it", async () => {
+  it("suggests a fix, without running it, after Sentry rejects a query", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("is:unresolved userCount:>100", "date"),
     );
@@ -565,35 +565,32 @@ describe("search_issues", () => {
       ),
     );
 
-    const result = await runSearch(
-      {
-        organizationSlug: "test-org",
-        query: "is:unresolved userCount:>lots",
-        sort: "date",
-        projectSlugOrId: null,
-        regionUrl: null,
-        limit: 10,
-        period: "30d",
-        includeExplanation: false,
-      },
-      mockContext,
+    await expect(
+      runSearch(
+        {
+          organizationSlug: "test-org",
+          query: "is:unresolved userCount:>lots",
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: "30d",
+          includeExplanation: false,
+        },
+        mockContext,
+      ),
+    ).rejects.toThrow(
+      /Invalid number: lots[\s\S]*Suggested request, not run: query `is:unresolved userCount:>100`/,
     );
 
-    expect(queries).toEqual([
-      "is:unresolved userCount:>lots",
-      "is:unresolved userCount:>100",
-    ]);
+    expect(queries).toEqual(["is:unresolved userCount:>lots"]);
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(mockGenerateText.mock.calls[0])).toContain(
-      "Sentry rejected this query as written",
-    );
-    expect(result.executedSearch.query).toBe("is:unresolved userCount:>100");
-    expect(result.notes[0]).toMatch(
-      /^\*\*Note:\*\* Sentry rejected `is:unresolved userCount:>lots` \(.*Invalid number: lots.*\), so the query was repaired\. Ran `is:unresolved userCount:>100`/,
+      "Sentry rejected it as written",
     );
   });
 
-  it("reports Sentry's rejection when the repair also fails", async () => {
+  it("keeps Sentry's rejection of the query as written next to the suggestion", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("is:unresolved userCount:>many", "date"),
     );
@@ -628,7 +625,7 @@ describe("search_issues", () => {
     ).rejects.toThrow("Invalid number: is:unresolved userCount:>lots");
   });
 
-  it("runs a mixed query as written when the agent dropped an explicit filter", async () => {
+  it("runs a mixed query as written and suggests a fix when nothing matched", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("is:unresolved level:error", "date"),
     );
@@ -659,8 +656,9 @@ describe("search_issues", () => {
     );
 
     expect(queries).toEqual(["is:unresolved store:853 checkout errors"]);
+    expect(mockGenerateText).toHaveBeenCalledTimes(1);
     expect(result.notes[0]).toBe(
-      "**Note:** Ran `is:unresolved store:853 checkout errors` as written. Translating its natural-language words gave `is:unresolved level:error`, which dropped or changed `store:853`, so it did not run. Unquoted words are matched as text; to search by them, write them as `key:value` filters next to the filters you wrote.",
+      "**Note:** Nothing matched the query as written. Suggested request, not run: query `is:unresolved level:error`. Check that it matches what you meant before you retry with it.",
     );
   });
 

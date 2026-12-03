@@ -1042,7 +1042,7 @@ describe("search_events", () => {
           ]),
       ),
       http.get("https://sentry.io/api/0/organizations/test-org/events/", () =>
-        HttpResponse.json({ data: [] }),
+        HttpResponse.json({ data: [{ id: "1" }] }),
       ),
     );
 
@@ -1391,7 +1391,7 @@ describe("search_events", () => {
           const url = new URL(request.url);
           capturedFields = url.searchParams.getAll("field");
           capturedSort = url.searchParams.get("sort");
-          return HttpResponse.json({ data: [] });
+          return HttpResponse.json({ data: [{ id: "1" }] });
         },
       ),
     );
@@ -1438,7 +1438,7 @@ describe("search_events", () => {
           const url = new URL(request.url);
           capturedFields = url.searchParams.getAll("field");
           capturedSort = url.searchParams.get("sort");
-          return HttpResponse.json({ data: [] });
+          return HttpResponse.json({ data: [{ id: "1" }] });
         },
       ),
     );
@@ -2942,7 +2942,7 @@ describe("search_events", () => {
         "https://sentry.io/api/0/organizations/test-org/events/",
         ({ request }) => {
           eventsRequestUrl = new URL(request.url);
-          return HttpResponse.json({ data: [] });
+          return HttpResponse.json({ data: [{ id: "1" }] });
         },
       ),
     );
@@ -3458,7 +3458,7 @@ describe("search_events", () => {
     expect(result).toContain("span1");
   });
 
-  it("tries one repair, then reports the original validation failure", async () => {
+  it("asks the agent for one suggestion after a validation failure and never runs it", async () => {
     let validateCalls = 0;
 
     mswServer.use(
@@ -3526,8 +3526,8 @@ describe("search_events", () => {
       ),
     ).rejects.toThrow(/Search validation failed/);
 
-    // The original request, then the single repair.
-    expect(validateCalls).toBe(2);
+    // Only the caller's request is validated; the suggestion never runs.
+    expect(validateCalls).toBe(1);
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
   });
 
@@ -3616,7 +3616,8 @@ describe("search_events", () => {
 
     const runWithAgentRange = async (range: { start: string; end: string }) => {
       // The query names a fixed window in prose next to structured filters,
-      // and the caller also sends `period` as an outer guard.
+      // and the caller also sends `period` as an outer guard. No dataset is
+      // given, so the agent picks one and the query does not run as written.
       mockGenerateText.mockResolvedValueOnce(
         mockAIResponse(
           "errors",
@@ -3643,7 +3644,6 @@ describe("search_events", () => {
           organizationSlug: "test-org",
           regionUrl: null,
           projectSlug: null,
-          dataset: "errors",
           query: `Between ${range.start} and ${range.end}, environment:production is:unresolved, count() and count_unique(user.id)`,
           period: "3d",
           limit: 10,
@@ -3658,7 +3658,6 @@ describe("search_events", () => {
           accessToken: "test-token",
           userId: "1",
         },
-        { lockDataset: true },
       );
 
       expect(requests).toHaveLength(1);
@@ -3703,7 +3702,7 @@ describe("search_events", () => {
     });
   });
 
-  it("runs a mixed error query as written when the agent dropped explicit filters", async () => {
+  it("runs a mixed error query as written and only suggests a fix when nothing matched", async () => {
     mockGenerateText.mockResolvedValueOnce(
       mockAIResponse(
         "errors",
@@ -3751,8 +3750,9 @@ describe("search_events", () => {
     expect(queries).toEqual([
       "production errors on server_name:web-1 timestamp:>=2026-01-01T00:00:00",
     ]);
+    expect(mockGenerateText).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(result)).toContain(
-      "which dropped or changed `server_name:web-1`, `timestamp:>=2026-01-01T00:00:00`, so it did not run",
+      "Nothing matched the request as written. Suggested request, not run: query `environment:production`",
     );
   });
 
@@ -3835,11 +3835,9 @@ describe("search_events", () => {
     expect(validatedQueries.at(-1)).not.toContain("message:");
   });
 
-  it("repairs an unknown attribute after Sentry rejects the query as written", async () => {
-    let eventsRequestUrl: URL | undefined;
-
-    // The query runs as written first. Only Sentry's rejection of the typo
-    // sends it to the agent, and a real rename is not a full-text downgrade.
+  it("suggests a fix for an unknown attribute after Sentry rejects the query, without running it", async () => {
+    // The query runs as written. Only Sentry's rejection of the typo sends it
+    // to the agent, whose fix is shown to the caller and never runs.
     mockGenerateText.mockResolvedValueOnce(
       mockAIResponse(
         "errors",
@@ -3873,63 +3871,40 @@ describe("search_events", () => {
               })
             : HttpResponse.json(validEventsValidationResponse),
       ),
-      http.get(
-        "https://sentry.io/api/0/organizations/test-org/events/",
-        ({ request }) => {
-          eventsRequestUrl = new URL(request.url);
-          return HttpResponse.json({
-            data: [
-              {
-                id: "err1",
-                issue: "PROJ-1",
-                title: "TimeoutError",
-                "error.type": "TimeoutError",
-                timestamp: "2024-01-15T10:30:00Z",
-              },
-            ],
-          });
-        },
-      ),
+      http.get("https://sentry.io/api/0/organizations/test-org/events/", () => {
+        throw new Error("searchEvents should not be called");
+      }),
     );
 
-    const result = await searchEvents.handler(
-      {
-        organizationSlug: "test-org",
-        regionUrl: null,
-        projectSlug: null,
-        dataset: "errors",
-        query: "eror.type:TimeoutError",
-        fields: null,
-        sort: null,
-        period: "24h",
-        limit: 10,
-        includeExplanation: false,
-      },
-      {
-        constraints: {
-          organizationSlug: null,
+    await expect(
+      searchEvents.handler(
+        {
+          organizationSlug: "test-org",
           regionUrl: null,
           projectSlug: null,
+          dataset: "errors",
+          query: "eror.type:TimeoutError",
+          fields: null,
+          sort: null,
+          period: "24h",
+          limit: 10,
+          includeExplanation: false,
         },
-        accessToken: "test-token",
-        userId: "1",
-      },
+        {
+          constraints: {
+            organizationSlug: null,
+            regionUrl: null,
+            projectSlug: null,
+          },
+          accessToken: "test-token",
+          userId: "1",
+        },
+      ),
+    ).rejects.toThrow(
+      /Suggested request, not run: query `error\.type:TimeoutError`/,
     );
 
     expect(mockGenerateText).toHaveBeenCalledTimes(1);
-    expect(eventsRequestUrl).toBeDefined();
-    expect(eventsRequestUrl!.searchParams.get("dataset")).toBe("errors");
-    expect(eventsRequestUrl!.searchParams.get("query")).toBe(
-      "error.type:TimeoutError",
-    );
-    expect(eventsRequestUrl!.searchParams.getAll("field")).toEqual([
-      "issue",
-      "title",
-      "error.type",
-      "timestamp",
-    ]);
-    expect(result).toContain("TimeoutError");
-    expect(result).toContain("Sentry rejected `eror.type:TimeoutError`");
   });
 
   describe("with regex log queries", () => {
@@ -3961,7 +3936,9 @@ describe("search_events", () => {
           "https://sentry.io/api/0/organizations/test-org/events/",
           ({ request }) => {
             queries.push(new URL(request.url).searchParams.get("query"));
-            return HttpResponse.json({ data: [] });
+            return HttpResponse.json({
+              data: [{ id: "log1", message: "Timeout after 5ms" }],
+            });
           },
         ),
       );
@@ -4054,7 +4031,7 @@ describe("search_events", () => {
         regionUrl: null,
         projectSlug: null,
         dataset: "spans",
-        query: "slow spans span.duration:>100",
+        query: "slow spans over 100ms",
         fields: ["span.duration"],
         sort: null,
         period: "24h",
@@ -4119,7 +4096,7 @@ describe("search_events", () => {
         regionUrl: null,
         projectSlug: null,
         dataset: "spans",
-        query: "span.duration:>100 in production",
+        query: "slow spans over 100ms in production",
         fields: null,
         sort: null,
         period: "24h",
@@ -4146,9 +4123,8 @@ describe("search_events", () => {
     );
   });
 
-  it("runs a repair that fixes only the fields and keeps the query", async () => {
+  it("suggests a fix that changes only the fields and sort", async () => {
     const validatedFields: string[][] = [];
-    let eventsRequestUrl: URL | undefined;
 
     mockGenerateText.mockResolvedValue(
       mockAIResponse(
@@ -4187,59 +4163,52 @@ describe("search_events", () => {
           });
         },
       ),
-      http.get(
-        "https://sentry.io/api/0/organizations/test-org/events/",
-        ({ request }) => {
-          eventsRequestUrl = new URL(request.url);
-          return HttpResponse.json({ data: [] });
-        },
-      ),
+      http.get("https://sentry.io/api/0/organizations/test-org/events/", () => {
+        throw new Error("searchEvents should not be called");
+      }),
     );
 
-    await searchEvents.handler(
-      {
-        organizationSlug: "test-org",
-        regionUrl: null,
-        projectSlug: null,
-        dataset: "spans",
-        query: "span.op:db",
-        fields: ["spon.duration"],
-        sort: "-spon.duration",
-        period: "24h",
-        limit: 10,
-        includeExplanation: false,
-      },
-      {
-        constraints: {
-          organizationSlug: null,
+    await expect(
+      searchEvents.handler(
+        {
+          organizationSlug: "test-org",
           regionUrl: null,
           projectSlug: null,
+          dataset: "spans",
+          query: "span.op:db",
+          fields: ["spon.duration"],
+          sort: "-spon.duration",
+          period: "24h",
+          limit: 10,
+          includeExplanation: false,
         },
-        accessToken: "test-token",
-        userId: "1",
-      },
+        {
+          constraints: {
+            organizationSlug: null,
+            regionUrl: null,
+            projectSlug: null,
+          },
+          accessToken: "test-token",
+          userId: "1",
+        },
+      ),
+    ).rejects.toThrow(
+      "Suggested request, not run: fields `span.duration`, sort `-span.duration`.",
     );
 
-    expect(validatedFields).toHaveLength(2);
-    expect(eventsRequestUrl?.searchParams.get("query")).toBe("span.op:db");
-    expect(eventsRequestUrl?.searchParams.getAll("field")).toContain(
-      "span.duration",
-    );
-    expect(eventsRequestUrl?.searchParams.get("sort")).toBe("-span.duration");
+    expect(validatedFields).toEqual([["spon.duration"]]);
   });
 
   it.each([
-    // The repair runs and fails again, so the original rejection comes back.
-    ["the same query", "tags[missing]:true", 2],
-    // An empty repair never runs, not even unfiltered.
-    ["an empty query", "", 1],
+    ["the same query", "tags[missing]:true"],
+    ["an empty query", ""],
   ])(
-    "reports the rejection when the repair returns %s",
-    async (_, repaired, expectedValidateCalls) => {
+    "reports only the rejection when the suggestion is %s",
+    async (_, repaired) => {
       let validateCalls = 0;
 
       mockGenerateText.mockResolvedValue(
-        mockAIResponse("spans", repaired, ["span.duration"]),
+        mockAIResponse("spans", repaired, [], undefined, "-timestamp"),
       );
 
       mswServer.use(
@@ -4301,9 +4270,11 @@ describe("search_events", () => {
             userId: "1",
           },
         ),
-      ).rejects.toThrow(/Search validation failed/);
+      ).rejects.toThrow(
+        /^(?![\s\S]*Suggested request)Search validation failed/,
+      );
 
-      expect(validateCalls).toBe(expectedValidateCalls);
+      expect(validateCalls).toBe(1);
       expect(mockGenerateText).toHaveBeenCalledTimes(1);
     },
   );
@@ -5154,7 +5125,7 @@ describe("search_events", () => {
       mswServer.use(
         mockOrganization(["mcp-search-events-seer-translate"]),
         http.get("https://sentry.io/api/0/organizations/test-org/events/", () =>
-          HttpResponse.json({ data: [] }),
+          HttpResponse.json({ data: [{ id: "span1" }] }),
         ),
       );
 

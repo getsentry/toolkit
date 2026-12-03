@@ -18,6 +18,7 @@ import type {
   TraceItemType,
 } from "../../../api-client";
 import { UserInputError } from "../../../errors";
+import { withProviderFallback } from "../../../internal/agents/provider-fallback";
 import {
   agentTool,
   recordAgentToolResultCount,
@@ -122,7 +123,7 @@ export function isAggregateQuery(fields: readonly string[]): boolean {
   return fields.some(isAggregateFieldOrEquation);
 }
 
-export type SearchSyntaxDataset = EventsDataset | "replays" | "issues";
+type SearchSyntaxDataset = EventsDataset | "replays" | "issues";
 
 // Issue search keys are camelCase, unlike event attributes.
 const ISSUE_SEARCH_MIXED_CASE_KEYS = new Set([
@@ -151,7 +152,7 @@ function* filterTokens(
  * Whether a parsed filter is Sentry search syntax rather than prose that
  * happens to contain a colon, like `Note: ...`, `10:30`, or a URL.
  */
-export function isStructuredFilter(
+function isStructuredFilter(
   query: string,
   filter: FilterToken,
   dataset?: SearchSyntaxDataset,
@@ -225,52 +226,6 @@ export function looksLikeSentrySearchSyntax(
   return false;
 }
 
-function isStructuredTokenList(
-  query: string,
-  tokens: readonly ParseResultToken[],
-  dataset?: SearchSyntaxDataset,
-): boolean {
-  return tokens.every((token) => {
-    switch (token.type) {
-      case Token.SPACES:
-      case Token.LOGIC_BOOLEAN:
-        return true;
-      case Token.LOGIC_GROUP:
-        return isStructuredTokenList(query, token.inner, dataset);
-      case Token.FILTER:
-        return isStructuredFilter(query, token, dataset);
-      case Token.FREE_TEXT:
-        // A quoted phrase is a deliberate full-text term, not prose.
-        return token.quoted || token.value.trim() === "";
-      default:
-        return false;
-    }
-  });
-}
-
-/**
- * Whether the whole query is Sentry search syntax: filters, boolean
- * operators, groups, and quoted phrases, with no unquoted words.
- *
- * Such a query runs as written. A query that mixes filters with unquoted
- * words may be natural language, so it still goes through translation.
- */
-export function isFullyStructuredQuery(
-  query?: string,
-  dataset?: SearchSyntaxDataset,
-): boolean {
-  const trimmedQuery = query?.trim().replace(LINE_BREAK_PATTERN, " ");
-  if (!trimmedQuery || !looksLikeSentrySearchSyntax(trimmedQuery, dataset)) {
-    return false;
-  }
-  const tokens = parseSearch(trimmedQuery, {
-    config: { allowRegex: dataset === "logs" },
-  });
-  return (
-    tokens !== null && isStructuredTokenList(trimmedQuery, tokens, dataset)
-  );
-}
-
 /**
  * Time range that a query's absolute `timestamp` bounds ask for, such as
  * `timestamp:>=2026-01-01T00:00:00Z`.
@@ -323,17 +278,75 @@ export function timeRangeFromTimestampFilters(
   };
 }
 
-/**
- * Note for a query that Sentry rejected as written and that the repair agent
- * changed, so the caller can see what actually ran.
- */
-export function formatQueryRepairNote(params: {
-  originalQuery: string;
-  rejection: string;
+/** A request the search agent suggests. It is shown to the caller, never run. */
+export type SearchSuggestion = {
   query: string;
-}): string {
-  const reason = params.rejection.trim().split("\n")[0]?.trim();
-  return `**Note:** Sentry rejected \`${params.originalQuery.trim()}\`${reason ? ` (${reason})` : ""}, so the query was repaired. Ran \`${params.query}\`; check that it still matches what you meant.`;
+  fields?: readonly string[] | undefined;
+  sort?: string | undefined;
+};
+
+const sameList = (left?: readonly string[], right?: readonly string[]) =>
+  (left ?? []).join("\n") === (right ?? []).join("\n");
+
+/**
+ * Hint that names the agent's suggested request, or null when it would not
+ * help: it changes nothing that ran, drops the whole query, or trades a
+ * structured filter for full-text matching.
+ */
+export function formatSearchSuggestion(params: {
+  ran: SearchSuggestion;
+  suggestion: SearchSuggestion | null;
+  dataset: SearchSyntaxDataset;
+}): string | null {
+  const { ran, suggestion, dataset } = params;
+  if (!suggestion) {
+    return null;
+  }
+  const query = suggestion.query.trim();
+  if (
+    (!query && ran.query.trim() !== "") ||
+    isSemanticFilterDowngrade(ran.query, query, dataset)
+  ) {
+    return null;
+  }
+  const parts = [
+    ...(query !== ran.query.trim() ? [`query \`${query}\``] : []),
+    ...(suggestion.fields?.length && !sameList(suggestion.fields, ran.fields)
+      ? [
+          `fields ${suggestion.fields.map((field) => `\`${field}\``).join(", ")}`,
+        ]
+      : []),
+    ...(suggestion.sort?.trim() && suggestion.sort.trim() !== ran.sort?.trim()
+      ? [`sort \`${suggestion.sort.trim()}\``]
+      : []),
+  ];
+  if (parts.length === 0) {
+    return null;
+  }
+  return `Suggested request, not run: ${parts.join(", ")}. Check that it matches what you meant before you retry with it.`;
+}
+
+/**
+ * Ask a search agent for a suggestion. A suggestion is optional, so a provider
+ * outage or an agent that can't answer gives null instead of failing the
+ * search.
+ */
+export async function suggestWithAgent<T>(
+  operation: string,
+  run: () => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await withProviderFallback<T | null>({
+      operation,
+      fallback: () => null,
+      run,
+    });
+  } catch (error) {
+    if (error instanceof UserInputError) {
+      return null;
+    }
+    throw error;
+  }
 }
 
 /**

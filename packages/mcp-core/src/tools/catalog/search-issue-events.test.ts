@@ -681,7 +681,9 @@ describe("search_issue_events", () => {
         "https://sentry.io/api/0/organizations/*/issues/*/events/",
         ({ request }) => {
           queries.push(new URL(request.url).searchParams.get("query"));
-          return HttpResponse.json([]);
+          return HttpResponse.json([
+            { id: "evt1", timestamp: "2026-11-01T00:00:00Z" },
+          ]);
         },
       ),
     );
@@ -710,7 +712,7 @@ describe("search_issue_events", () => {
     );
   });
 
-  it("runs a mixed query as written when the agent dropped or renamed an explicit filter", async () => {
+  it("runs a mixed query as written and suggests a fix when nothing matched", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("environment:production device:T-100"),
     );
@@ -744,12 +746,13 @@ describe("search_issue_events", () => {
     expect(queries).toEqual([
       "production events with store:853 terminal_id:T-100",
     ]);
+    expect(mockGenerateText).toHaveBeenCalledTimes(1);
     expect(sc(result).notes).toContain(
-      "**Note:** Ran `production events with store:853 terminal_id:T-100` as written. Translating its natural-language words gave `environment:production device:T-100`, which dropped or changed `store:853`, `terminal_id:T-100`, so it did not run. Unquoted words are matched as text; to search by them, write them as `key:value` filters next to the filters you wrote.",
+      "**Note:** Nothing matched the query as written. Suggested request, not run: query `environment:production device:T-100`. Check that it matches what you meant before you retry with it.",
     );
   });
 
-  it("repairs a query written in Sentry syntax only after Sentry rejects it", async () => {
+  it("suggests a fix, without running it, after Sentry rejects a query", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("environment:production store:853"),
     );
@@ -772,28 +775,26 @@ describe("search_issue_events", () => {
       ),
     );
 
-    const result = await searchIssueEvents.handler(
-      {
-        organizationSlug: "test-org",
-        issueId: "MCP-41",
-        query: "environment:[production store:853",
-        sort: "-timestamp",
-        period: "14d",
-        projectSlug: null,
-        regionUrl: null,
-        limit: 50,
-        includeExplanation: false,
-      },
-      mockContext,
+    await expect(
+      searchIssueEvents.handler(
+        {
+          organizationSlug: "test-org",
+          issueId: "MCP-41",
+          query: "environment:[production store:853",
+          sort: "-timestamp",
+          period: "14d",
+          projectSlug: null,
+          regionUrl: null,
+          limit: 50,
+          includeExplanation: false,
+        },
+        mockContext,
+      ),
+    ).rejects.toThrow(
+      /unterminated list[\s\S]*Suggested request, not run: query `environment:production store:853`/,
     );
 
-    expect(queries).toEqual([
-      "environment:[production store:853",
-      "environment:production store:853",
-    ]);
-    expect(sc(result).notes[0]).toMatch(
-      /^\*\*Note:\*\* Sentry rejected `environment:\[production store:853` \(.*unterminated list.*\), so the query was repaired\. Ran `environment:production store:853`/,
-    );
+    expect(queries).toEqual(["environment:[production store:853"]);
   });
 
   it("takes the time range from timestamp filters in a query run as written", async () => {
@@ -806,7 +807,9 @@ describe("search_issue_events", () => {
         "https://sentry.io/api/0/organizations/*/issues/*/events/",
         ({ request }) => {
           requestUrl = new URL(request.url);
-          return HttpResponse.json([]);
+          return HttpResponse.json([
+            { id: "evt1", timestamp: "2026-11-01T00:00:00Z" },
+          ]);
         },
       ),
     );
@@ -840,58 +843,6 @@ describe("search_issue_events", () => {
       "2026-11-13T19:00:00.000Z",
     );
     expect(requestUrl?.searchParams.get("statsPeriod")).toBeNull();
-  });
-
-  it("keeps the timestamp bounds when a repair returns no time range", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-13T19:00:00.000Z"));
-    mockGenerateText.mockResolvedValue(
-      mockAIResponse("environment:production timestamp:>=2026-10-01T00:00:00Z"),
-    );
-
-    const requests: URL[] = [];
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/organizations/*/issues/*/events/",
-        ({ request }) => {
-          const url = new URL(request.url);
-          requests.push(url);
-          if (url.searchParams.get("query")?.includes("[production")) {
-            return HttpResponse.json(
-              { detail: "Invalid query: unterminated list" },
-              { status: 400 },
-            );
-          }
-          return HttpResponse.json([]);
-        },
-      ),
-    );
-
-    try {
-      await searchIssueEvents.handler(
-        {
-          organizationSlug: "test-org",
-          issueId: "MCP-41",
-          query: "environment:[production timestamp:>=2026-10-01T00:00:00Z",
-          sort: "-timestamp",
-          projectSlug: null,
-          regionUrl: null,
-          limit: 50,
-          includeExplanation: false,
-        },
-        mockContext,
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(requests).toHaveLength(2);
-    const repaired = requests[1]!.searchParams;
-    expect(repaired.get("query")).toBe(
-      "environment:production timestamp:>=2026-10-01T00:00:00Z",
-    );
-    expect(repaired.get("start")).toBe("2026-10-01T00:00:00.000Z");
-    expect(repaired.get("statsPeriod")).toBeNull();
   });
 
   it("should handle time range with period", async () => {
