@@ -291,6 +291,91 @@ describe("linkAppIssue", () => {
     expect(searches).toBe(1);
   });
 
+  it("links to the App install page when the App is not installed", async () => {
+    mockDiscovery();
+    mswServer.use(
+      http.get(`${base}/organizations/example/sentry-app-installations/`, () =>
+        HttpResponse.json([]),
+      ),
+    );
+    await expect(linkAppIssue(api, params)).rejects.toThrow(
+      "The 'linear' Sentry App is not installed in organization 'example', so Sentry cannot link this issue. Someone who can manage integrations in the organization can install it at https://example.sentry.io/settings/sentry-apps/linear/. Retrying will fail until it is installed.",
+    );
+  });
+
+  it.each([
+    "https://linear.app/example/issue/eng-123",
+    "https://linear.app/example/issue/ENG-123/",
+  ])(
+    "rejects identifier-only Linear URL %s before invoking the App",
+    async (externalIssueUrl) => {
+      mockDiscovery();
+      const requests: string[] = [];
+      mswServer.use(
+        http.all(`${base}/sentry-app-installations/*`, ({ request }) => {
+          requests.push(request.url);
+          return HttpResponse.json({}, { status: 500 });
+        }),
+      );
+      await expect(
+        linkAppIssue(api, { ...params, externalIssueUrl }),
+      ).rejects.toThrow(
+        "Linear links need the issue's full URL, including its title slug: https://linear.app/example/issue/ENG-123/<title-slug>.",
+      );
+      expect(requests).toEqual([]);
+    },
+  );
+
+  it("guards an identifier-only Linear URL with an equivalent stored link", async () => {
+    mockDiscovery({ links: [association] });
+    mswServer.use(
+      http.get(
+        `${base}/sentry-app-installations/installation/external-requests/`,
+        () =>
+          HttpResponse.json({
+            choices: [["issue-id", "ENG-123 Fix the error"]],
+          }),
+      ),
+      http.post(
+        `${base}/sentry-app-installations/installation/external-issue-actions/`,
+        ({ request }) => {
+          expect(
+            new URL(request.url).searchParams.get("expectedExternalIssueUrl"),
+          ).toBe(url);
+          return HttpResponse.json(association, { status: 200 });
+        },
+      ),
+    );
+    await expect(
+      linkAppIssue(api, {
+        ...params,
+        externalIssueUrl: "https://linear.app/example/issue/ENG-123",
+      }),
+    ).resolves.toMatchObject({ status: "already_linked", url });
+  });
+
+  it("reports an App issue search with no matching issue", async () => {
+    mockDiscovery();
+    let actions = 0;
+    mswServer.use(
+      http.get(
+        `${base}/sentry-app-installations/installation/external-requests/`,
+        () => HttpResponse.json({ choices: [] }),
+      ),
+      http.post(
+        `${base}/sentry-app-installations/installation/external-issue-actions/`,
+        () => {
+          actions++;
+          return HttpResponse.json(association, { status: 201 });
+        },
+      ),
+    );
+    await expect(linkAppIssue(api, params)).rejects.toThrow(
+      "The installed App's issue search found no issue matching 'ENG-123'. Check that the issue exists and that the App's installation is connected to the workspace that owns it. Repeating this call will not help.",
+    );
+    expect(actions).toBe(0);
+  });
+
   it("requires a valid installed callback even for an existing association", async () => {
     mockDiscovery({
       links: [association],

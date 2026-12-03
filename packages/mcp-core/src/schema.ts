@@ -92,7 +92,7 @@ export const ParamExternalIssueUrl = z
   .url()
   .trim()
   .describe(
-    "URL of the existing external ticket or GitHub pull request. For Sentry Apps, the canonical issue URL from the provider.",
+    "URL of the existing external ticket or GitHub pull request. For Sentry Apps such as Linear, the provider's full canonical issue URL, including its title slug.",
   );
 
 export const ParamReplayId = z

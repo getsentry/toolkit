@@ -279,6 +279,39 @@ describe("linkExternalIssue", () => {
   );
 
   it.each([
+    {
+      integrations: [],
+      url: "https://acme.atlassian.net/browse/ENG-42",
+      message:
+        "Organization 'example' has no Jira integration that can link issues, so Sentry cannot link this URL. Someone who can manage integrations in the organization can install it at https://example.sentry.io/settings/integrations/jira/. Retrying will fail until it is installed.",
+    },
+    {
+      integrations: [
+        integration({ name: "other", domainName: "github.com/other" }),
+      ],
+      url: "https://github.com/acme/repo/pull/42",
+      message:
+        "No active GitHub integration covers this URL. The organization's GitHub integrations: 1 (other, github). Install or reconnect GitHub for the account that owns this URL at https://example.sentry.io/settings/integrations/github/. Retrying will fail until one covers it.",
+    },
+    {
+      integrations: [integration()],
+      url: "https://tracker.example.com/tickets/42",
+      message:
+        "No active issue integration matches this URL. Use a GitHub, Jira, GitLab, Bitbucket, or Azure DevOps issue or pull request URL, or provide appSlug for a Sentry App.",
+    },
+  ])(
+    "says which integration to install when none matches $url",
+    async ({ integrations, url, message }) => {
+      useIntegrations(integrations);
+      const writes = usePut();
+      await expect(
+        linkExternalIssue(api, { ...params, externalIssueUrl: url }),
+      ).rejects.toThrow(new UserInputError(message));
+      expect(writes).toEqual([]);
+    },
+  );
+
+  it.each([
     "file:///acme/repo/issues/42",
     "javascript:alert(1)",
     "https://user:secret@github.com/acme/repo/issues/42",
