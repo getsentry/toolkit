@@ -1,14 +1,19 @@
 @import "tailwindcss";
 @import "tw-animate-css";
-@import "@sentry/scraps/theme.css" layer(base);
+@import "@sentry/scraps/fonts.css" layer(base);
+@import "@sentry/scraps/variables.css" layer(base);
 
 @custom-variant dark (&:is(.dark *));
 @plugin "@tailwindcss/typography";
 
 /*
  * shadcn/ui tokens from the Sentry Scraps theme
- * (`shadcn add getsentry/sentry/scraps`). Scraps switches its own variables
- * on `data-color-scheme`, so light and dark share one set of mappings.
+ * (`shadcn add getsentry/sentry/scraps`). Only the Scraps fonts and variables
+ * are imported, not its reset, so the rest of the styling is stock shadcn.
+ * Borders use the translucent neutral token instead of the registry's
+ * `--scraps-border-primary`, which is near-black in dark mode.
+ * Scraps switches its own variables on `data-color-scheme`, so light and dark
+ * share one set of mappings.
  */
 :root {
   --radius: var(--scraps-radius-lg);
@@ -32,8 +37,8 @@
   --destructive-foreground: var(
     --scraps-interactive-chonky-embossed-danger-content
   );
-  --border: var(--scraps-border-primary);
-  --input: var(--scraps-border-primary);
+  --border: var(--scraps-border-transparent-neutral-muted);
+  --input: var(--scraps-border-transparent-neutral-muted);
   --ring: var(--scraps-focus-default);
   --chart-1: var(--scraps-dataviz-categorical-series5-1);
   --chart-2: var(--scraps-dataviz-categorical-series5-2);
@@ -50,7 +55,7 @@
   );
   --sidebar-accent: var(--scraps-background-tertiary);
   --sidebar-accent-foreground: var(--scraps-content-primary);
-  --sidebar-border: var(--scraps-border-primary);
+  --sidebar-border: var(--scraps-border-transparent-neutral-muted);
   --sidebar-ring: var(--scraps-focus-default);
   --success: var(--scraps-interactive-chonky-embossed-success-background);
   --success-foreground: var(
@@ -156,9 +161,8 @@
     scroll-padding-top: 6rem;
   }
 
-  /* Scraps' reset sets a 14px body; this page is laid out for 16px. */
   body {
-    @apply bg-background text-foreground font-sans text-base overflow-x-clip;
+    @apply bg-background text-foreground font-sans overflow-x-clip;
     min-height: 100vh;
   }
 
