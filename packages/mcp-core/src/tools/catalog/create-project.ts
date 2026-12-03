@@ -1,5 +1,9 @@
 import { z } from "zod";
-import type { ClientKey, SentryApiService } from "../../api-client/index";
+import {
+  ApiPermissionError,
+  type ClientKey,
+  type SentryApiService,
+} from "../../api-client/index";
 import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
@@ -45,6 +49,15 @@ export const createProjectOutputSchema = z.object({
   suggestedActions: z.array(suggestedToolActionSchema),
 });
 
+// DISABLED_FEATURE_ERROR_STRING, which Sentry's team projects endpoint returns
+// when disable_member_project_creation is set and the token holds neither
+// org:write nor team:admin (sentry/core/endpoints/team_projects.py).
+const MEMBER_PROJECT_CREATION_DISABLED =
+  "Your organization has disabled this feature for members.";
+
+const MEMBER_PROJECT_CREATION_DISABLED_HINT =
+  'This organization turned off "Let Members Create Projects". Creating a project then needs the org:write scope or the Team Admin role on the team (team:admin scope). The hosted Sentry MCP connection does not request either scope, so this fails even for Owners and Managers. Retrying will not help: create the project in Sentry and continue with it, or ask an organization Owner or Manager to turn on "Let Members Create Projects" in Organization Settings.';
+
 type RepositoryMatch = {
   name: string;
   provider: {
@@ -77,7 +90,7 @@ function findRepositoryMatch(
   const [match] = matches;
   if (!match) {
     throw new UserInputError(
-      `Could not find repository "${repository}" in the organization. Make sure it is connected through a VCS integration before creating the project.`,
+      `Could not find repository "${repository}" in the organization. Make sure it is connected through a VCS integration before creating the project, or create the project without \`repository\`.`,
     );
   }
 
@@ -216,13 +229,23 @@ export default defineTool({
         )
       : null;
 
-    const project = await apiService.createProject({
-      organizationSlug,
-      teamSlug: params.teamSlug,
-      name: params.name,
-      slug: params.slug,
-      platform: params.platform,
-    });
+    const project = await apiService
+      .createProject({
+        organizationSlug,
+        teamSlug: params.teamSlug,
+        name: params.name,
+        slug: params.slug,
+        platform: params.platform,
+      })
+      .catch((error: unknown) => {
+        if (
+          error instanceof ApiPermissionError &&
+          error.message === MEMBER_PROJECT_CREATION_DISABLED
+        ) {
+          error.message += `\n${MEMBER_PROJECT_CREATION_DISABLED_HINT}`;
+        }
+        throw error;
+      });
 
     let repositoryLinked = false;
     if (repositoryMatch) {
