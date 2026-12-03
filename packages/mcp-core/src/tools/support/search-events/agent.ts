@@ -64,7 +64,7 @@ export const searchEventsAgentOutputSchema = z
             .nullable()
             .default(null)
             .describe(
-              "Bucket size like '1h' or '1d'. Set ONLY when the user names a granularity (e.g. 'per hour' -> '1h'); otherwise null so Sentry picks a sensible bucket for the time range.",
+              "Bucket size like '1h' or '1d'. Set ONLY when the user names a granularity (e.g. 'per hour' -> '1h'); otherwise null so Sentry picks a sensible bucket for the time range. The interval is decided here, never required from the caller.",
             ),
         }),
         buildTransformedTimeSeriesParam().unwrap(),
@@ -81,7 +81,7 @@ export const searchEventsAgentOutputSchema = z
       .nullable()
       .default(null)
       .describe(
-        "Set ONLY when the user wants a metric OVER TIME (e.g. 'per hour', 'per day', 'trend', 'over time'). Otherwise leave null and return a normal query. The interval is decided here, never required from the caller. Use yAxis for an ordinary time series, axes for a requested transformed time series, or unsupportedTransformation for a transformation that cannot be planned.",
+        "Set ONLY when the user wants a metric OVER TIME (e.g. 'per hour', 'per day', 'trend', 'over time'). Otherwise leave null and return a normal query. Use yAxis for an ordinary time series, axes for a requested transformed time series, or unsupportedTransformation for a transformation that cannot be planned.",
       ),
     timeRange: z
       .union([

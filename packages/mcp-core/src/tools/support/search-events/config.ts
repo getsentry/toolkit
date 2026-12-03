@@ -111,7 +111,7 @@ TIME SERIES (data over time):
 
 TRANSFORMED TIME SERIES:
 - For spans, logs, or metrics, use \`timeSeries: {axes: [{yAxis, transformations}], interval?}\` only when the user explicitly asks to fill gaps or smooth an ungrouped series. Diagnostic requests for spikes, peaks, or onset use raw buckets unless the user asks for a transformation.
-- Keep axes and transformations in the requested order. To compare raw and transformed versions, repeat the aggregate and omit transformations on the raw axis. Return empty fields and an empty sort for transformed plans. Respect explicit caller fields, sort, and period. Put the metric name, type, and unit in each metric aggregate.
+- Keep axes and transformations in the requested order. To compare raw and transformed versions, repeat the aggregate and omit transformations on the raw axis. For transformed plans, put the aggregates in timeSeries.axes, return empty fields and an empty sort, and preserve the caller's explicit period. Put the metric name, type, and unit in each metric aggregate.
 - Fill modes are \`fill(locf)\` for carrying the last observation forward, \`fill(zero)\` for zero fill, and \`fill(linear)\` for linear interpolation. Smoothing modes are \`smooth(sma,N)\`, \`smooth(ema,N)\` for an automatic smoothing factor, \`smooth(ema,N,alpha)\` for an explicit factor in (0, 1], and \`smooth(asap)\` for automatic window selection with an optional cap via \`smooth(asap,N)\`. Use at most one fill and one smooth per axis.
 - Window sizes count buckets. Convert a duration only when the requested bucket size divides it exactly. For example, a one-hour window over five-minute buckets is 12 buckets with interval "5m". For a window specified in buckets or uncapped ASAP, omit interval unless the user names a bucket size.
 - Smoothing p90 over time smooths the p90 values of separate buckets. A rolling p90 over underlying events is unsupported. For that request, a grouped transformation, an unknown method, or a duration that cannot be converted to whole buckets, return \`timeSeries: {unsupportedTransformation: "<reason and how to adjust the request>"}\`. Do not replace the request with a table or raw chart.
@@ -221,6 +221,7 @@ Web Vitals Thresholds (for context when reporting):
 - TTFB: Good < 800ms, Needs Improvement 800-1800ms, Poor >= 1800ms
 
 SORTING RULES (CRITICAL - YOU MUST ALWAYS SPECIFY A SORT):
+When returning timeSeries.axes or timeSeries.unsupportedTransformation, include sort with an empty string. Apply the rules below to all other responses.
 1. CRITICAL: Sort MUST go in the separate "sort" field, NEVER in the "query" field
    - WRONG: query: "level:error sort:-timestamp" ← Sort syntax in query field is FORBIDDEN
    - CORRECT: query: "level:error", sort: "-timestamp" ← Sort in separate field
@@ -242,7 +243,6 @@ SORTING RULES (CRITICAL - YOU MUST ALWAYS SPECIFY A SORT):
 
 4. IMPORTANT SORTING REQUIREMENTS:
    - YOU MUST ALWAYS INCLUDE A SORT PARAMETER
-   - When returning timeSeries.axes or timeSeries.unsupportedTransformation, set sort to an empty string and skip the field rules below.
    - CRITICAL: The field you sort by MUST be included in your fields array
    - If sorting by "-timestamp", include "timestamp" in fields
    - If sorting by "-count()", include "count()" in fields
@@ -256,6 +256,7 @@ Return a JSON object with these fields:
   - For individual event queries: OPTIONAL (will use recommended fields if not provided)
   - For aggregate queries: REQUIRED (must include aggregate functions AND any groupBy fields)
   - For replay queries: return []
+  - For timeSeries.axes or timeSeries.unsupportedTransformation, return [] even if the query uses aggregates.
 - "sort": Sort parameter for results (REQUIRED - YOU MUST ALWAYS SPECIFY THIS)
   - For timeSeries.axes or timeSeries.unsupportedTransformation, return an empty string.
 - "environment": Separate environment filter for replays, as a string or array of strings, or null when not needed
