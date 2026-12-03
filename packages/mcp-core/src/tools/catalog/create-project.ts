@@ -56,7 +56,7 @@ const MEMBER_PROJECT_CREATION_DISABLED =
   "Your organization has disabled this feature for members.";
 
 const MEMBER_PROJECT_CREATION_DISABLED_HINT =
-  'This organization turned off "Let Members Create Projects". Creating a project then needs the org:write scope or the Team Admin role on the team (team:admin scope). The hosted Sentry MCP connection does not request either scope, so this fails even for Owners and Managers. Retrying will not help: create the project in Sentry and continue with it, or ask an organization Owner or Manager to turn on "Let Members Create Projects" in Organization Settings.';
+  '"Let Members Create Projects" is off in this organization, so creating a project needs org:write or team:admin. The hosted Sentry MCP connection requests neither, so retrying will not help: create the project in Sentry, or ask an Owner or Manager to turn the setting on.';
 
 type RepositoryMatch = {
   name: string;
