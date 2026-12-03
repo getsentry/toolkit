@@ -264,7 +264,9 @@ describeEval("search-events-agent", {
               "environment:production",
               "server_name:web-1",
               "timestamp:>=2026-01-01T00:00:00",
-            ].every((token) => value.includes(token)),
+            ].every((token) => value.includes(token)) &&
+            !/\bmessage\s*:/i.test(value) &&
+            !/\blog\.body\s*:/i.test(value),
           sort: "-timestamp",
         },
       },
@@ -279,7 +281,9 @@ describeEval("search-events-agent", {
             value.includes("release:1.2.3") &&
             /level:error\s+OR\s+level:fatal|level:\[error,\s*fatal\]/.test(
               value,
-            ),
+            ) &&
+            !/\bmessage\s*:/i.test(value) &&
+            !/\blog\.body\s*:/i.test(value),
         },
       },
     ];

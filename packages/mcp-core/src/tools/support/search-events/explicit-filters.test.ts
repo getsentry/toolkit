@@ -110,6 +110,14 @@ describe("preserveExplicitFilters", () => {
     ).toEqual([]);
   });
 
+  it("replaces a renamed key that names something else", () => {
+    expect(lenient("environment:production", "release:production")).toEqual({
+      query: "environment:production",
+      restoredFilters: ["environment:production"],
+      ranAsWritten: false,
+    });
+  });
+
   it("keeps natural-language translation around explicit filters", () => {
     expect(
       strict("store:853 receipts failing to print", "message:*receipt*").query,
@@ -140,6 +148,29 @@ describe("preserveExplicitFilters", () => {
       strict("level:error (store:1 OR store:2)", "level:error OR store:2"),
     ).toEqual({
       query: "level:error (store:1 OR store:2)",
+      restoredFilters: [],
+      ranAsWritten: true,
+    });
+  });
+
+  it("runs the query as written instead of appending a filter after OR", () => {
+    expect(
+      strict(
+        "store:853 (environment:production OR environment:staging)",
+        "environment:production OR environment:staging",
+      ),
+    ).toEqual({
+      query: "store:853 (environment:production OR environment:staging)",
+      restoredFilters: [],
+      ranAsWritten: true,
+    });
+  });
+
+  it("runs the query as written when the repair changed an OR operand", () => {
+    expect(
+      strict("level:error OR level:warning", "level:fatal OR level:warning"),
+    ).toEqual({
+      query: "level:error OR level:warning",
       restoredFilters: [],
       ranAsWritten: true,
     });
@@ -177,7 +208,7 @@ describe("formatPreservedFiltersNote", () => {
         strict("level:error (a:1 OR a:2)", "level:error a:1 a:2"),
       ),
     ).toBe(
-      "**Note:** Ran the query as written, because the query repair changed its OR logic or grouping. Ran `level:error (a:1 OR a:2)`.",
+      "**Note:** Ran the query as written, because the query repair changed a query that uses OR or grouping. Ran `level:error (a:1 OR a:2)`.",
     );
   });
 });

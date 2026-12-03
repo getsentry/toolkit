@@ -106,6 +106,17 @@ function countOrOperators(tokens: readonly ParseResultToken[]): number {
 const sameFilter = (left: ExplicitFilter, right: ExplicitFilter) =>
   left.key === right.key && left.condition === right.condition;
 
+// A rename keeps the caller's filter only when the keys share a word, as in
+// `http.status` to `http.response.status_code`, so `environment:production`
+// cannot become `release:production`.
+const keyWords = (key: string) =>
+  key.split(/[^a-z0-9]+/).filter((word) => word.length >= 3);
+
+const isRelatedKey = (left: string, right: string) => {
+  const words = new Set(keyWords(left));
+  return keyWords(right).some((word) => words.has(word));
+};
+
 /**
  * Keep the caller's explicit `key:value` filters through the query repair.
  *
@@ -115,7 +126,7 @@ const sameFilter = (left: ExplicitFilter, right: ExplicitFilter) =>
  * Sentry rejects it if it is invalid. When the repair changed the OR logic or
  * dropped a filter inside parentheses, the caller's query runs as written.
  *
- * `allowKeyRenames` accepts the same condition under another key, for event
+ * `allowKeyRenames` accepts the same condition under a related key, for event
  * datasets where the repair maps guessed names to real attributes.
  */
 export function preserveExplicitFilters(params: {
@@ -164,7 +175,11 @@ export function preserveExplicitFilters(params: {
   if (params.allowKeyRenames) {
     missing = missing.filter(
       (filter) =>
-        !takeMatch((repaired) => repaired.condition === filter.condition),
+        !takeMatch(
+          (repaired) =>
+            repaired.condition === filter.condition &&
+            isRelatedKey(repaired.key, filter.key),
+        ),
     );
   }
 
@@ -179,19 +194,25 @@ export function preserveExplicitFilters(params: {
   if (missing.length === 0) {
     return unchanged;
   }
-  if (missing.some((filter) => filter.inGroup)) {
+  // Sentry binds implicit AND tighter than OR, so an appended filter would
+  // constrain only the last OR branch, and removing an operand can leave a
+  // dangling OR. Run the caller's query instead of editing around an OR.
+  if (
+    missing.some((filter) => filter.inGroup) ||
+    countOrOperators(repairedTokens) > 0
+  ) {
     return ranAsWritten;
   }
 
   // Drop the repair's version of each changed filter: the same key with a new
-  // value or, without renames, the same condition under a new key.
+  // value, or the same condition under an unrelated key.
   const replaced = unmatchedRepaired.filter(
     (repaired) =>
       !repaired.inGroup &&
       missing.some(
         (filter) =>
           filter.key === repaired.key ||
-          (!params.allowKeyRenames && filter.condition === repaired.condition),
+          filter.condition === repaired.condition,
       ),
   );
   let query = repairedQuery;
@@ -215,7 +236,7 @@ export function formatPreservedFiltersNote(
   preserved: PreservedFilters,
 ): string | null {
   if (preserved.ranAsWritten) {
-    return `**Note:** Ran the query as written, because the query repair changed its OR logic or grouping. Ran \`${preserved.query}\`.`;
+    return `**Note:** Ran the query as written, because the query repair changed a query that uses OR or grouping. Ran \`${preserved.query}\`.`;
   }
   if (preserved.restoredFilters.length === 0) {
     return null;
