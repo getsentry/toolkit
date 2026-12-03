@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import path from "node:path";
+import { lt, valid } from "semver";
 import { abortIfCancelled, askForItemSelection } from "../utils/clack/index.js";
 import {
   plugin,
@@ -29,6 +30,7 @@ import { fetchSdkVersion } from "../utils/release-registry.js";
 import { isRegularFile } from "../../fs-utils.js";
 import {
   normalizeCatalogAlias,
+  readCatalogLibraries,
   readCatalogPluginIds,
 } from "./version-catalog.js";
 
@@ -65,6 +67,26 @@ const DEFAULT_CONFIG_RE = /\bdefaultConfig\s*\{/g;
 const APPLICATION_ID_RE = /\bapplicationId\b[ \t]*(?:=|\(|["'\w$])/;
 
 /**
+ * The root project's `gradle/libs.versions.toml`, or `undefined` when there
+ * is none or it can't be read.
+ */
+async function readVersionCatalog(
+  projectDir: string,
+): Promise<string | undefined> {
+  const catalogFile = path.join(projectDir, "gradle", "libs.versions.toml");
+  if (!(await isRegularFile(catalogFile, "readVersionCatalog"))) {
+    return undefined;
+  }
+  try {
+    return readFileSync(catalogFile, "utf8");
+  } catch (error) {
+    // Callers treat an unreadable catalog like a missing one.
+    debug(error);
+    return undefined;
+  }
+}
+
+/**
  * The normalized catalog aliases ({@link normalizeCatalogAlias}) whose plugin
  * is `com.android.application`, from the root project's
  * `gradle/libs.versions.toml`. Empty when there is no catalog.
@@ -72,16 +94,9 @@ const APPLICATION_ID_RE = /\bapplicationId\b[ \t]*(?:=|\(|["'\w$])/;
 async function androidApplicationAliases(
   projectDir: string,
 ): Promise<Set<string>> {
-  const catalogFile = path.join(projectDir, "gradle", "libs.versions.toml");
-  if (!(await isRegularFile(catalogFile, "readVersionCatalog"))) {
-    return new Set();
-  }
-  let catalog: string;
-  try {
-    catalog = readFileSync(catalogFile, "utf8");
-  } catch (error) {
+  const catalog = await readVersionCatalog(projectDir);
+  if (catalog === undefined) {
     // Without the catalog, only the other checks can find the app module.
-    debug(error);
     return new Set();
   }
   const aliases = new Set<string>();
@@ -224,11 +239,17 @@ export async function selectAppFile(
  * What {@link addGradlePlugin} did. `gradleCheck` is how the `./gradlew` run
  * that verifies the edited build went: `skipped` when the wizard did not run
  * it, because the plugin was already there or could not be added.
+ * `addedVersion` is the plugin version the wizard wrote in this run:
+ * `undefined` when it wrote none, because the project already had the plugin
+ * (whose version the wizard doesn't read) or the file can't be written, and
+ * when the release registry couldn't be reached and the template's default
+ * version was written.
  */
-export type GradlePluginResult =
+export type GradlePluginResult = { addedVersion: string | undefined } & (
   | { pluginAdded: false; gradleCheck: "skipped" }
   | { pluginAdded: true; gradleCheck: "passed" | "skipped" }
-  | { pluginAdded: true; gradleCheck: "failed"; gradleOutput: string };
+  | { pluginAdded: true; gradleCheck: "failed"; gradleOutput: string }
+);
 
 /**
  * Patches a build.gradle(.kts) file that contains `com.android.application` plugin.
@@ -277,7 +298,11 @@ export async function addGradlePlugin(
       ),
     );
     maybeAddSourceContextConfig(appFile, gradleScript, orgSlug, projectSlug);
-    return { pluginAdded: true, gradleCheck: "skipped" };
+    return {
+      pluginAdded: true,
+      gradleCheck: "skipped",
+      addedVersion: undefined,
+    };
   }
 
   const pluginVersion = await fetchSdkVersion(
@@ -329,7 +354,11 @@ export async function addGradlePlugin(
       throw error;
     }
     debug(error);
-    return { pluginAdded: false, gradleCheck: "skipped" };
+    return {
+      pluginAdded: false,
+      gradleCheck: "skipped",
+      addedVersion: undefined,
+    };
   }
 
   maybeAddSourceContextConfig(appFile, newGradleScript, orgSlug, projectSlug);
@@ -359,10 +388,15 @@ export async function addGradlePlugin(
       pluginAdded: true,
       gradleCheck: "failed",
       gradleOutput: gradleErrorOutput(error),
+      addedVersion: pluginVersion,
     };
   }
 
-  return { pluginAdded: true, gradleCheck: "passed" };
+  return {
+    pluginAdded: true,
+    gradleCheck: "passed",
+    addedVersion: pluginVersion,
+  };
 }
 
 /** How many lines of Gradle's error output the wizard shows. */
@@ -407,6 +441,124 @@ export function getNamespace(appFile: string): string | undefined {
 
   const namespace = namespaceMatch[1];
   return namespace;
+}
+
+/**
+ * First Sentry Android Gradle plugin release that installs sentry-android
+ * 8.58.0 or later.
+ */
+const FIRST_DATA_COLLECTION_PLUGIN_VERSION = "6.23.0";
+
+/** First sentry-android release that reads the `io.sentry.data-collection.*` manifest keys. */
+const FIRST_DATA_COLLECTION_SDK_VERSION = "8.58.0";
+
+/** The group of the Sentry SDK artifacts. */
+const SDK_GROUP = "io.sentry";
+
+/**
+ * SDK artifacts that set the app's sentry-android version when it declares
+ * one. The plugin doesn't install the SDK then.
+ */
+const SDK_ARTIFACTS = ["sentry-android", "sentry-android-core", "sentry-bom"];
+
+const SDK_ARTIFACT_PATTERN = SDK_ARTIFACTS.join("|");
+
+/** `io.sentry:<artifact>` with an optional `:<version>`, in quotes. */
+const SDK_COORDINATE_RE = new RegExp(
+  `["']io\\.sentry:(${SDK_ARTIFACT_PATTERN})(?::([^"']*))?["']`,
+  "g",
+);
+
+/** An SDK artifact name alone in quotes, as in Gradle's map notation (`name: 'sentry-android'`). */
+const SDK_ARTIFACT_NAME_RE = new RegExp(`["'](${SDK_ARTIFACT_PATTERN})["']`);
+
+/** An SDK artifact that the app declares. */
+type DeclaredSdk = {
+  artifact: string;
+  /**
+   * The version as written. `undefined` when none is written, so a BOM sets
+   * it. `null` when it can't be read, such as a rich catalog version or map
+   * notation.
+   */
+  version: string | null | undefined;
+};
+
+/**
+ * Whether the sentry-android SDK that the app builds with is known to read
+ * the `io.sentry.data-collection.*` manifest keys (8.58.0 and later). Older
+ * SDKs ignore those keys, so the wizard writes them only when this holds:
+ *
+ * - The wizard added the plugin in this run. The version of a plugin the
+ *   project already had is unknown.
+ * - The app declares no SDK artifact itself and the added plugin is 6.23.0 or
+ *   later, so the plugin installs an SDK that reads the keys; or every SDK
+ *   artifact it declares, in its build script or in
+ *   `gradle/libs.versions.toml`, has a readable version of 8.58.0 or later.
+ *
+ * A catalog entry counts whether or not the app uses it.
+ *
+ * @param appFile the app's build.gradle(.kts)
+ * @param projectDir the root project, which holds `gradle/libs.versions.toml`
+ * @param addedPluginVersion {@link GradlePluginResult.addedVersion}
+ */
+export async function sdkReadsDataCollection(
+  appFile: string,
+  projectDir: string,
+  addedPluginVersion: string | undefined,
+): Promise<boolean> {
+  if (!addedPluginVersion) {
+    return false;
+  }
+  const declared = [
+    ...buildScriptSdks(readFileSync(appFile, "utf8")),
+    ...(await catalogSdks(projectDir)),
+  ];
+  if (declared.length === 0) {
+    return isAtLeast(addedPluginVersion, FIRST_DATA_COLLECTION_PLUGIN_VERSION);
+  }
+  const bomSetsVersion = declared.some(
+    (sdk) => sdk.artifact === "sentry-bom" && sdk.version !== undefined,
+  );
+  return declared.every((sdk) =>
+    sdk.version === undefined
+      ? bomSetsVersion
+      : isAtLeast(sdk.version, FIRST_DATA_COLLECTION_SDK_VERSION),
+  );
+}
+
+/** Whether `version` is a readable version at or above `minimum`. */
+function isAtLeast(version: string | null, minimum: string): boolean {
+  return version !== null && valid(version) !== null && !lt(version, minimum);
+}
+
+/**
+ * SDK artifacts that a build script declares as `group:name[:version]`
+ * strings. A version that isn't a plain version, such as `$sentryVersion`,
+ * fails {@link isAtLeast}. Map notation counts as unreadable.
+ */
+function buildScriptSdks(script: string): DeclaredSdk[] {
+  const sdks: DeclaredSdk[] = [...script.matchAll(SDK_COORDINATE_RE)].map(
+    ([, artifact = "", version]) => ({ artifact, version }),
+  );
+  const named = SDK_ARTIFACT_NAME_RE.exec(script)?.[1];
+  if (named) {
+    sdks.push({ artifact: named, version: null });
+  }
+  return sdks;
+}
+
+/** SDK artifacts in the `[libraries]` of the root project's version catalog. */
+async function catalogSdks(projectDir: string): Promise<DeclaredSdk[]> {
+  const catalog = await readVersionCatalog(projectDir);
+  if (catalog === undefined) {
+    return [];
+  }
+  return readCatalogLibraries(catalog).flatMap(({ module, version }) => {
+    const [group, artifact = ""] = module.split(":");
+    return group === SDK_GROUP && SDK_ARTIFACTS.includes(artifact)
+      ? [{ artifact, version }]
+      : [];
+  });
 }
 
 /**

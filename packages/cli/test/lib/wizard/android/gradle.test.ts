@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   addGradlePlugin,
   getNamespace,
+  sdkReadsDataCollection,
   selectAppFile,
 } from "../../../../src/lib/wizard/android/gradle.js";
 import {
@@ -291,7 +292,11 @@ android {
 
       await expect(
         addGradlePlugin(file, "my-org", "my-app"),
-      ).resolves.toStrictEqual({ pluginAdded: true, gradleCheck: "passed" });
+      ).resolves.toStrictEqual({
+        pluginAdded: true,
+        gradleCheck: "passed",
+        addedVersion: "5.0.0",
+      });
 
       const insertAt = original.indexOf("}");
       expect(readFileSync(file, "utf8")).toBe(
@@ -368,7 +373,11 @@ sentry {
 
       await expect(
         addGradlePlugin(file, "my-org", "my-app"),
-      ).resolves.toStrictEqual({ pluginAdded: true, gradleCheck: "skipped" });
+      ).resolves.toStrictEqual({
+        pluginAdded: true,
+        gradleCheck: "skipped",
+        addedVersion: undefined,
+      });
 
       expect(readFileSync(file, "utf8")).toBe(original);
       expect(execute).not.toHaveBeenCalled();
@@ -399,6 +408,7 @@ sentry {
         pluginAdded: true,
         gradleCheck: "failed",
         gradleOutput: stderr.split("\n").slice(-20).join("\n"),
+        addedVersion: "5.0.0",
       });
       expect(readFileSync(file, "utf8")).toContain("io.sentry.android.gradle");
     });
@@ -430,9 +440,165 @@ sentry {
 
       await expect(
         addGradlePlugin(file, "my-org", "my-app"),
-      ).resolves.toStrictEqual({ pluginAdded: false, gradleCheck: "skipped" });
+      ).resolves.toStrictEqual({
+        pluginAdded: false,
+        gradleCheck: "skipped",
+        addedVersion: undefined,
+      });
       expect(readFileSync(file, "utf8")).toBe(original);
       expect(execute).not.toHaveBeenCalled();
     });
+  });
+
+  describe("sdkReadsDataCollection", () => {
+    const appScript = `plugins {
+    id("com.android.application")
+    id("io.sentry.android.gradle") version "6.28.0"
+}
+`;
+
+    function writeCatalog(content: string): void {
+      mkdirSync(path.join(tmpDir, "gradle"));
+      writeFileSync(path.join(tmpDir, "gradle", "libs.versions.toml"), content);
+    }
+
+    /** Whether the SDK reads the keys after the wizard added plugin 6.28.0 to an app with `dependencies`. */
+    function readsDataCollection(dependencies: string): Promise<boolean> {
+      const file = writeGradle(
+        "build.gradle.kts",
+        `${appScript}\ndependencies {\n${dependencies}\n}\n`,
+      );
+      return sdkReadsDataCollection(file, tmpDir, "6.28.0");
+    }
+
+    it("is true when the wizard added the plugin and the app declares no SDK", async () => {
+      await expect(readsDataCollection("")).resolves.toBe(true);
+    });
+
+    it("is false when the project already had the plugin", async () => {
+      const file = writeGradle("build.gradle.kts", appScript);
+
+      await expect(
+        sdkReadsDataCollection(file, tmpDir, undefined),
+      ).resolves.toBe(false);
+    });
+
+    it("is false when the added plugin installs an SDK before 8.58.0", async () => {
+      const file = writeGradle("build.gradle.kts", appScript);
+
+      await expect(
+        sdkReadsDataCollection(file, tmpDir, "6.22.0"),
+      ).resolves.toBe(false);
+    });
+
+    it.each([
+      ["8.40.0", false],
+      ["8.58.0", true],
+      ["8.60.0", true],
+    ])(
+      "reads a direct io.sentry:sentry-android:%s dependency",
+      async (version, expected) => {
+        await expect(
+          readsDataCollection(
+            `    implementation("io.sentry:sentry-android:${version}")`,
+          ),
+        ).resolves.toBe(expected);
+      },
+    );
+
+    it("reads a Groovy sentry-android-core dependency", async () => {
+      const file = writeGradle(
+        "build.gradle",
+        `dependencies {\n    implementation 'io.sentry:sentry-android-core:8.40.0'\n}\n`,
+      );
+
+      await expect(
+        sdkReadsDataCollection(file, tmpDir, "6.28.0"),
+      ).resolves.toBe(false);
+    });
+
+    it.each([
+      ["8.40.0", false],
+      ["8.60.0", true],
+    ])(
+      "takes the version of a versionless SDK from a sentry-bom %s",
+      async (version, expected) => {
+        await expect(
+          readsDataCollection(
+            `    implementation(platform("io.sentry:sentry-bom:${version}"))\n    implementation("io.sentry:sentry-android")`,
+          ),
+        ).resolves.toBe(expected);
+      },
+    );
+
+    it.each([
+      [
+        "a variable",
+        '    implementation("io.sentry:sentry-android:$sentryVersion")',
+      ],
+      [
+        "a BOM version from a property",
+        '    implementation(platform("io.sentry:sentry-bom:${property("sentryVersion")}"))\n    implementation("io.sentry:sentry-android")',
+      ],
+      [
+        "a versionless SDK without a BOM",
+        '    implementation("io.sentry:sentry-android")',
+      ],
+      [
+        "map notation",
+        '    implementation(group = "io.sentry", name = "sentry-android", version = "8.60.0")',
+      ],
+      [
+        "a dynamic version",
+        '    implementation("io.sentry:sentry-android:8.+")',
+      ],
+    ])("is false for %s", async (_label, dependencies) => {
+      await expect(readsDataCollection(dependencies)).resolves.toBe(false);
+    });
+
+    it("ignores other Sentry artifacts", async () => {
+      await expect(
+        readsDataCollection(
+          '    implementation("io.sentry:sentry-android-timber:7.0.0")',
+        ),
+      ).resolves.toBe(true);
+    });
+
+    it.each([
+      [
+        "a version.ref",
+        `[versions]\nsentry = "8.60.0"\n\n[libraries]\nsentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }\n`,
+        true,
+      ],
+      [
+        "an old version.ref",
+        `[libraries]\nsentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }\n\n[versions]\nsentry = "8.40.0"\n`,
+        false,
+      ],
+      [
+        "a BOM and a versionless SDK",
+        `[versions]\nsentry = "8.60.0"\n\n[libraries]\nsentry-bom = { module = "io.sentry:sentry-bom", version.ref = "sentry" }\nsentry-android = { module = "io.sentry:sentry-android" }\n`,
+        true,
+      ],
+      [
+        "a rich version",
+        `[libraries]\nsentry = { module = "io.sentry:sentry-android", version = { strictly = "8.60.0" } }\n`,
+        false,
+      ],
+      [
+        "only other libraries",
+        `[versions]\nsentry = "8.40.0"\n\n[libraries]\ntimber = { module = "io.sentry:sentry-android-timber", version.ref = "sentry" }\n`,
+        true,
+      ],
+    ])(
+      "reads the SDK version from a catalog with %s",
+      async (_label, catalog, expected) => {
+        writeCatalog(catalog);
+
+        await expect(
+          readsDataCollection("    implementation(libs.sentry.android)"),
+        ).resolves.toBe(expected);
+      },
+    );
   });
 });
