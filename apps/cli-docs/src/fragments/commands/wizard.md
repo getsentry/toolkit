@@ -87,3 +87,9 @@ builds, so those builds fail on machines without the file: set
 `SENTRY_AUTH_TOKEN` in CI, or create a `sentry.properties` on each machine.
 On self-hosted Sentry, the file also holds the server URL, so set `SENTRY_URL`
 in CI too.
+
+The React Native wizard writes the auth token to `.env.sentry-build-plugin` in
+the project root and adds that file to `.gitignore` (`@sentry/react-native`
+6.3.0 and later). `ios/sentry.properties` and `android/sentry.properties` hold
+only the org, project and, on self-hosted Sentry, URL, so commit them. In CI,
+set `SENTRY_AUTH_TOKEN`.
