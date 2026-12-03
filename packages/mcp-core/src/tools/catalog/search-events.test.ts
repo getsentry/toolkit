@@ -4146,12 +4146,96 @@ describe("search_events", () => {
     );
   });
 
+  it("runs a repair that fixes only the fields and keeps the query", async () => {
+    const validatedFields: string[][] = [];
+    let eventsRequestUrl: URL | undefined;
+
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse(
+        "spans",
+        "span.op:db",
+        ["span.duration"],
+        undefined,
+        "-span.duration",
+      ),
+    );
+
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/validate/",
+        ({ request }) => {
+          const fields = new URL(request.url).searchParams.getAll("field");
+          validatedFields.push(fields);
+          const valid = !fields.includes("spon.duration");
+          return HttpResponse.json({
+            valid,
+            projects: [],
+            dataset: [],
+            environment: [],
+            field: valid
+              ? []
+              : [
+                  {
+                    name: "spon.duration",
+                    valid: false,
+                    attrType: null,
+                    error: "Unknown attribute",
+                  },
+                ],
+            query: { valid: true, error: null, fields: [] },
+            orderby: [],
+          });
+        },
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          eventsRequestUrl = new URL(request.url);
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+
+    await searchEvents.handler(
+      {
+        organizationSlug: "test-org",
+        regionUrl: null,
+        projectSlug: null,
+        dataset: "spans",
+        query: "span.op:db",
+        fields: ["spon.duration"],
+        sort: "-spon.duration",
+        period: "24h",
+        limit: 10,
+        includeExplanation: false,
+      },
+      {
+        constraints: {
+          organizationSlug: null,
+          regionUrl: null,
+          projectSlug: null,
+        },
+        accessToken: "test-token",
+        userId: "1",
+      },
+    );
+
+    expect(validatedFields).toHaveLength(2);
+    expect(eventsRequestUrl?.searchParams.get("query")).toBe("span.op:db");
+    expect(eventsRequestUrl?.searchParams.getAll("field")).toContain(
+      "span.duration",
+    );
+    expect(eventsRequestUrl?.searchParams.get("sort")).toBe("-span.duration");
+  });
+
   it.each([
-    ["the same query", "tags[missing]:true"],
-    ["an empty query", ""],
+    // The repair runs and fails again, so the original rejection comes back.
+    ["the same query", "tags[missing]:true", 2],
+    // An empty repair never runs, not even unfiltered.
+    ["an empty query", "", 1],
   ])(
     "reports the rejection when the repair returns %s",
-    async (_, repaired) => {
+    async (_, repaired, expectedValidateCalls) => {
       let validateCalls = 0;
 
       mockGenerateText.mockResolvedValue(
@@ -4219,8 +4303,7 @@ describe("search_events", () => {
         ),
       ).rejects.toThrow(/Search validation failed/);
 
-      // The repair changed nothing, so it never runs, not even unfiltered.
-      expect(validateCalls).toBe(1);
+      expect(validateCalls).toBe(expectedValidateCalls);
       expect(mockGenerateText).toHaveBeenCalledTimes(1);
     },
   );

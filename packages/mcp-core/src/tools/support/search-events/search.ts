@@ -1080,11 +1080,11 @@ async function executeSearchEvents(
         : parsed.dataset;
     if (repair) {
       // A repair never trades a structured filter for full-text matching.
-      // It also never runs an empty or unchanged query.
+      // It also never drops the whole query, which would run unfiltered. The
+      // query may stay the same when the repair fixes only fields or sort.
       const repairedQuery = parsed.query.trim();
       if (
-        !repairedQuery ||
-        repairedQuery === (params.query ?? "").trim() ||
+        (!repairedQuery && (params.query ?? "").trim() !== "") ||
         isSemanticFilterDowngrade(params.query ?? "", repairedQuery, dataset)
       ) {
         throw repair.error;
