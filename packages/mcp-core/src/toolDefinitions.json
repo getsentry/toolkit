@@ -8591,6 +8591,10 @@
                 "attached": {
                   "type": ["string", "null"]
                 },
+                "attachedNotFound": {
+                  "description": "Replay ID the event names that Sentry has no replay for, so get_replay_details cannot load it: the replay was never sent (sampled out or buffered), was dropped, or expired.",
+                  "type": ["string", "null"]
+                },
                 "related": {
                   "type": "array",
                   "items": {
@@ -8601,7 +8605,12 @@
                   "type": "number"
                 }
               },
-              "required": ["attached", "related", "relatedCount"],
+              "required": [
+                "attached",
+                "attachedNotFound",
+                "related",
+                "relatedCount"
+              ],
               "additionalProperties": false
             },
             {

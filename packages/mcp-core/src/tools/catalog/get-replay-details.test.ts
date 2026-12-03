@@ -552,6 +552,27 @@ describe("get_replay_details", () => {
     );
   });
 
+  it("explains a replay ID that Sentry has no replay for", async () => {
+    // an event can carry the ID of a replay that was never sent
+    const missingReplayId = "0123456789abcdef0123456789abcdef";
+    mswServer.use(
+      http.get(
+        `https://us.sentry.io/api/0/organizations/sentry-mcp-evals/replays/${missingReplayId}/`,
+        () => new HttpResponse(null, { status: 404 }),
+        { once: true },
+      ),
+    );
+
+    await expect(
+      getReplayDetails.handler(
+        { ...directParams, replayId: missingReplayId },
+        getServerContext(),
+      ),
+    ).rejects.toThrowErrorMatchingInlineSnapshot(
+      `[UserInputError: Replay \`0123456789abcdef0123456789abcdef\` is not available in organization \`sentry-mcp-evals\`. An event can name a replay that Sentry never stored, such as one that was sampled out or buffered and never sent. Replays also expire after 90 days, and replays in projects you cannot access are not found. Use search_replays to find the replays that exist.]`,
+    );
+  });
+
   it("rejects replay URLs outside the active organization constraint", () => {
     expect(() =>
       resolveReplayParams({

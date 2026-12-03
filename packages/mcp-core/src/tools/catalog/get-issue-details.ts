@@ -193,6 +193,12 @@ export const getIssueDetailsOutputSchema = z.object({
   replays: z
     .object({
       attached: z.string().nullable(),
+      attachedNotFound: z
+        .string()
+        .nullable()
+        .describe(
+          "Replay ID the event names that Sentry has no replay for, so get_replay_details cannot load it: the replay was never sent (sampled out or buffered), was dropped, or expired.",
+        ),
       related: z.array(z.string()),
       // the full count, since `related` is capped
       relatedCount: z.number(),
@@ -231,17 +237,19 @@ export type GetIssueDetailsPayload = z.output<
 function buildReplays(
   event: Event,
   relatedReplayIds?: string[],
+  attachedReplayMissing?: boolean,
 ): GetIssueDetailsPayload["replays"] {
-  const attached = getReplayIdFromEvent(event);
+  const eventReplayId = getReplayIdFromEvent(event);
   const related = dedupeReplayIds(relatedReplayIds ?? []).filter(
-    (replayId) => replayId !== attached,
+    (replayId) => replayId !== eventReplayId,
   );
-  if (!attached && related.length === 0) {
+  if (!eventReplayId && related.length === 0) {
     return null;
   }
   // markdown shows a count plus the first few, not every id
   return {
-    attached,
+    attached: attachedReplayMissing ? null : eventReplayId,
+    attachedNotFound: attachedReplayMissing ? eventReplayId : null,
     related: related.slice(0, MAX_RELATED_REPLAYS),
     relatedCount: related.length,
   };
@@ -257,6 +265,7 @@ type IssueDetailsArgs = {
   performanceTrace?: Trace | undefined;
   externalIssues?: ExternalIssueList | undefined;
   relatedReplayIds?: string[] | undefined;
+  attachedReplayMissing?: boolean | undefined;
   relatedIssues?: RelatedIssues | undefined;
   projectSlug?: string | null | undefined;
   aiConversations?: AIConversationReference[] | undefined;
@@ -347,6 +356,7 @@ function buildIssueDetailsPayload({
   performanceTrace,
   externalIssues,
   relatedReplayIds,
+  attachedReplayMissing,
   relatedIssues,
   projectSlug,
   aiConversations,
@@ -434,7 +444,7 @@ function buildIssueDetailsPayload({
           url: codeLocation.url,
         }
       : null,
-    replays: buildReplays(event, relatedReplayIds),
+    replays: buildReplays(event, relatedReplayIds, attachedReplayMissing),
     suspectCommit: suspectCommit
       ? {
           id: suspectCommit.id,
@@ -752,6 +762,12 @@ export default defineTool({
         performanceTrace,
         externalIssues,
         relatedReplayIds,
+        attachedReplayMissing: await isAttachedReplayMissing({
+          apiService,
+          organizationSlug: orgSlug,
+          event,
+          relatedReplayIds,
+        }),
         relatedIssues,
         projectSlug: context.constraints.projectSlug,
         aiConversations,
@@ -849,6 +865,12 @@ export default defineTool({
       performanceTrace,
       externalIssues,
       relatedReplayIds,
+      attachedReplayMissing: await isAttachedReplayMissing({
+        apiService,
+        organizationSlug: orgSlug,
+        event,
+        relatedReplayIds,
+      }),
       relatedIssues,
       projectSlug: context.constraints.projectSlug,
       aiConversations,
@@ -1239,6 +1261,36 @@ function shouldFetchTraceForEvent(event: Event): { traceId: string } | null {
   }
 
   return { traceId };
+}
+
+/**
+ * Whether Sentry has no replay for the event's replay ID. SDKs set the ID on events before
+ * the replay is sent, so a replay that was sampled out, buffered and never sent, dropped, or
+ * expired leaves an ID that the replay details endpoint 404s on. The related list holds only
+ * stored replays, so the ID is looked up only when that list does not have it. A lookup
+ * that fails with anything but a 404 keeps the ID as attached.
+ */
+async function isAttachedReplayMissing({
+  apiService,
+  organizationSlug,
+  event,
+  relatedReplayIds,
+}: {
+  apiService: SentryApiService;
+  organizationSlug: string;
+  event: Event;
+  relatedReplayIds: string[] | undefined;
+}): Promise<boolean> {
+  const replayId = getReplayIdFromEvent(event);
+  if (!replayId || dedupeReplayIds(relatedReplayIds ?? []).includes(replayId)) {
+    return false;
+  }
+  try {
+    await apiService.getReplayDetails({ organizationSlug, replayId });
+    return false;
+  } catch (error) {
+    return error instanceof ApiNotFoundError;
+  }
 }
 
 function getReplayDataSource(issue: Issue): "errors" | "search_issues" {
