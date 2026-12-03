@@ -41,6 +41,8 @@ export function workspaceFromPath(pathname: string): WorkspaceView {
 export function isErrorEvent(item: LocalFeedItem) {
   const { level, statusCode } = getMetadata(item);
   return (
+    // Some SDKs, such as PHP, send exceptions without a level.
+    (item.type === "event" && eventKind(item.payload) === "Exception") ||
     level === "error" ||
     level === "fatal" ||
     (statusCode !== undefined && statusCode >= 500)
