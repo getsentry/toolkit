@@ -30,19 +30,18 @@ const b = recast.types.builders;
 export const sessionReplaySampleRate = 0.1;
 export const sessionReplayOnErrorSampleRate = 1.0;
 
-export async function addSentryInit({
-  dsn,
-  enableSessionReplay = false,
-  enableFeedbackWidget = false,
-  enableLogs = false,
-  enableTracing = false,
-}: {
+/** What `Sentry.init` sets up, from the wizard's answers. */
+type SentryInitOptions = {
   dsn: string;
   enableSessionReplay?: boolean | undefined;
   enableFeedbackWidget?: boolean | undefined;
   enableLogs?: boolean | undefined;
   enableTracing?: boolean | undefined;
-}) {
+  /** Adds `profilesSampleRate`; needs `enableTracing` */
+  enableProfiling?: boolean | undefined;
+};
+
+export async function addSentryInit(options: SentryInitOptions) {
   const jsPath = await getMainAppFilePath();
   Sentry.setTag("app-js-file-status", jsPath ? "found" : "not-found");
   if (!jsPath) {
@@ -52,13 +51,7 @@ export async function addSentryInit({
     reportCliError(new Error("Could not find main App file."));
     await showCopyPasteInstructions({
       filename: "App.js or _layout.tsx",
-      codeSnippet: getSentryInitColoredCodeSnippet(
-        dsn,
-        enableSessionReplay,
-        enableFeedbackWidget,
-        enableLogs,
-        enableTracing,
-      ),
+      codeSnippet: getSentryInitColoredCodeSnippet(options),
       hint: "This ensures the Sentry SDK is ready to capture errors.",
     });
     return;
@@ -79,13 +72,7 @@ export async function addSentryInit({
     return;
   }
 
-  const newContent = addSentryInitWithSdkImport(js, {
-    dsn,
-    enableSessionReplay,
-    enableFeedbackWidget,
-    enableLogs,
-    enableTracing,
-  });
+  const newContent = addSentryInitWithSdkImport(js, options);
   if (newContent === js) {
     Sentry.setTag("app-js-file-status", "no-import-found");
     clack.log.warn(
@@ -93,13 +80,7 @@ export async function addSentryInit({
     );
     await showCopyPasteInstructions({
       filename: jsRelativePath,
-      codeSnippet: getSentryInitColoredCodeSnippet(
-        dsn,
-        enableSessionReplay,
-        enableFeedbackWidget,
-        enableLogs,
-        enableTracing,
-      ),
+      codeSnippet: getSentryInitColoredCodeSnippet(options),
       hint: "This ensures the Sentry SDK is ready to capture errors.",
     });
     return;
@@ -130,32 +111,14 @@ export async function addSentryInit({
 
 export function addSentryInitWithSdkImport(
   js: string,
-  {
-    dsn,
-    enableSessionReplay = false,
-    enableFeedbackWidget = false,
-    enableLogs = false,
-    enableTracing = false,
-  }: {
-    dsn: string;
-    enableSessionReplay?: boolean | undefined;
-    enableFeedbackWidget?: boolean | undefined;
-    enableLogs?: boolean | undefined;
-    enableTracing?: boolean | undefined;
-  },
+  options: SentryInitOptions,
 ): string {
   return js.replace(
     // The last import statement: one ending in `;`, or a line-start import
     // whose module specifier ends the line (no semicolon).
     /^([^]*)(import\s+[^;]*?;$|^import\s(?:[^;]*?\sfrom\s*)?['"][^'"\n]+['"][ \t]*$)/m,
     (match: string) => `${match}
-${getSentryInitPlainTextSnippet(
-  dsn,
-  enableSessionReplay,
-  enableFeedbackWidget,
-  enableLogs,
-  enableTracing,
-)}`,
+${getSentryInitPlainTextSnippet(options)}`,
   );
 }
 
@@ -166,33 +129,20 @@ export function doesJsCodeIncludeSdkSentryImport(
   return !!js.match(sdkPackageName);
 }
 
-export function getSentryInitColoredCodeSnippet(
-  dsn: string,
-  enableSessionReplay = false,
-  enableFeedbackWidget = false,
-  enableLogs = false,
-  enableTracing = false,
-) {
+export function getSentryInitColoredCodeSnippet(options: SentryInitOptions) {
   return makeCodeSnippet(true, (_unchanged, plus, _minus) => {
-    return plus(
-      getSentryInitPlainTextSnippet(
-        dsn,
-        enableSessionReplay,
-        enableFeedbackWidget,
-        enableLogs,
-        enableTracing,
-      ),
-    );
+    return plus(getSentryInitPlainTextSnippet(options));
   });
 }
 
-export function getSentryInitPlainTextSnippet(
-  dsn: string,
+export function getSentryInitPlainTextSnippet({
+  dsn,
   enableSessionReplay = false,
   enableFeedbackWidget = false,
   enableLogs = false,
   enableTracing = false,
-) {
+  enableProfiling = false,
+}: SentryInitOptions) {
   return `import * as Sentry from '@sentry/react-native';
 
 Sentry.init({
@@ -206,7 +156,14 @@ ${
     ? `
   // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
   tracesSampleRate: 1.0,
+${
+  enableProfiling
+    ? `
+  // Profiles a share of sampled traces. Adjust this value in production.
+  profilesSampleRate: 1.0,
 `
+    : ""
+}`
     : ""
 }
   // Enable Logs

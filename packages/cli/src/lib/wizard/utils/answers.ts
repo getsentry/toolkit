@@ -54,6 +54,12 @@ export const WIZARD_ANSWER_FLAGS = {
     question:
       "Do you want to enable Profiling to track application performance in detail?",
   },
+  feedback: {
+    label: "User Feedback Widget",
+    question:
+      "Do you want to enable the User Feedback Widget to collect feedback from your users?",
+    only: "reactNative",
+  },
   "instrumentation-api": {
     label: "Instrumentation API",
     question:
