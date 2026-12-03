@@ -1,5 +1,11 @@
 import { getActiveSpan } from "@sentry/core";
-import { ApiClientError, type TraceItemAttribute } from "../../../api-client";
+import {
+  ApiClientError,
+  ApiNotFoundError,
+  type TraceItemAttribute,
+  type TraceItemAttributeDetails,
+  type TraceItemAttributeType,
+} from "../../../api-client";
 import { ConfigurationError, UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
 import { withProviderFallback } from "../../../internal/agents/provider-fallback";
@@ -20,6 +26,7 @@ import {
   getRecommendedKeysByDataset,
   type SearchAttributesOutput,
 } from "./format";
+import { fetchAttributeDetails } from "./utils";
 
 export interface SearchAttributesParams {
   organizationSlug: string;
@@ -195,14 +202,72 @@ export async function runSearchAttributes(
     );
   }
 
+  const fetchSingleAttributeDetails = async (
+    attributeName: string,
+    attributeType: TraceItemAttributeType,
+  ) => {
+    return await fetchAttributeDetails(
+      apiService,
+      organizationSlug,
+      { attributeName, attributeType },
+      projectId,
+      { statsPeriod: period },
+    );
+  };
+
+  const matchedAttributeDetails: Map<string, TraceItemAttributeDetails> =
+    new Map();
+
+  // Details only add to a match, so the requests run in parallel and a failed
+  // one leaves just its match without them. Each returns whether it got a 404.
+  const attributeDetailsNotFound = await Promise.all(
+    (matches.best
+      ? [matches.best, ...matches.candidates]
+      : matches.candidates
+    ).map(async (attribute) => {
+      try {
+        matchedAttributeDetails.set(
+          attribute.key,
+          await fetchSingleAttributeDetails(attribute.name, attribute.type),
+        );
+        return false;
+      } catch (error) {
+        // 4xx, config errors and aborted calls aren't ours to report.
+        if (
+          !apiService.signal?.aborted &&
+          !(error instanceof ApiClientError) &&
+          !(error instanceof ConfigurationError)
+        ) {
+          logIssue(error, {
+            loggerScope: ["tools", "search-attributes", "attribute-details"],
+            contexts: {
+              request: {
+                organizationSlug,
+                dataset,
+                attributeName: attribute.name,
+              },
+            },
+          });
+        }
+        return error instanceof ApiNotFoundError;
+      }
+    }),
+  );
+
+  const apiNotes = attributeDetailsNotFound.some(Boolean)
+    ? ["Some additional attribute details are unavailable."]
+    : [];
+
   return recordResult(
     buildFindResult({
       dataset,
       period,
       query,
       matches,
+      attributeDetails: matchedAttributeDetails,
       totalAttributes: rows.length,
       mayBeIncomplete: !allSearchHintCallsSuccessful && rowsReachesLimit,
+      apiNotes,
     }),
     { keyCapReached: rowsReachesLimit },
   );

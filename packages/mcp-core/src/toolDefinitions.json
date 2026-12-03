@@ -13492,16 +13492,8 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "projectSlug": {
-          "default": null,
-          "anyOf": [
-            {
-              "type": "string",
-              "description": "The project slug. In `org/project` notation, the part after the slash."
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "type": "string",
+          "description": "The project slug. In `org/project` notation, the part after the slash."
         },
         "query": {
           "description": "What attribute to find, in plain English or as part of a key. Omit to list the dataset's attributes.",
@@ -13540,7 +13532,7 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "dataset"]
+      "required": ["organizationSlug", "projectSlug", "dataset"]
     },
     "outputSchema": {
       "type": "object",
@@ -13569,6 +13561,10 @@
                   "type": "string",
                   "description": "The exact key to use with search_traces, search_logs, or search_metrics."
                 },
+                "name": {
+                  "type": "string",
+                  "description": "The user facing name of the attribute in the Sentry product"
+                },
                 "type": {
                   "type": "string",
                   "enum": ["string", "number", "boolean", "array"]
@@ -13594,20 +13590,84 @@
                 "deprecated": {
                   "type": "boolean"
                 },
+                "isInOtel": {
+                  "description": "True when this Sentry convention is also an OpenTelemetry semantic convention.",
+                  "type": ["boolean", "null"]
+                },
+                "hasCustomDescription": {
+                  "description": "True when someone in the organization wrote the description, rather than Sentry.",
+                  "type": ["boolean", "null"]
+                },
                 "replacementKey": {
                   "description": "The key that replaces this one, when it's deprecated.",
                   "type": ["string", "null"]
+                },
+                "changelog": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "string",
+                            "description": "The Sentry conventions release that made the change."
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "prs": {
+                            "description": "Pull request numbers in Sentry's conventions repository.",
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          }
+                        },
+                        "required": ["version"],
+                        "additionalProperties": false
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Changes to the attribute's Sentry convention, newest first. Null when unknown."
+                },
+                "lastSeen": {
+                  "description": "With matches, when the attribute was last seen within period, in any dataset.",
+                  "type": ["string", "null"]
+                },
+                "datasets": {
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "All datasets the attribute is used in"
                 }
               },
               "required": [
                 "key",
+                "name",
                 "type",
                 "addedBySentry",
                 "description",
                 "examples",
                 "aliases",
                 "deprecated",
-                "replacementKey"
+                "isInOtel",
+                "hasCustomDescription",
+                "replacementKey",
+                "changelog",
+                "lastSeen",
+                "datasets"
               ],
               "additionalProperties": false
             },
@@ -13625,6 +13685,10 @@
               "key": {
                 "type": "string",
                 "description": "The exact key to use with search_traces, search_logs, or search_metrics."
+              },
+              "name": {
+                "type": "string",
+                "description": "The user facing name of the attribute in the Sentry product"
               },
               "type": {
                 "type": "string",
@@ -13651,20 +13715,84 @@
               "deprecated": {
                 "type": "boolean"
               },
+              "isInOtel": {
+                "description": "True when this Sentry convention is also an OpenTelemetry semantic convention.",
+                "type": ["boolean", "null"]
+              },
+              "hasCustomDescription": {
+                "description": "True when someone in the organization wrote the description, rather than Sentry.",
+                "type": ["boolean", "null"]
+              },
               "replacementKey": {
                 "description": "The key that replaces this one, when it's deprecated.",
                 "type": ["string", "null"]
+              },
+              "changelog": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "version": {
+                          "type": "string",
+                          "description": "The Sentry conventions release that made the change."
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "prs": {
+                          "description": "Pull request numbers in Sentry's conventions repository.",
+                          "type": "array",
+                          "items": {
+                            "type": "number"
+                          }
+                        }
+                      },
+                      "required": ["version"],
+                      "additionalProperties": false
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "Changes to the attribute's Sentry convention, newest first. Null when unknown."
+              },
+              "lastSeen": {
+                "description": "With matches, when the attribute was last seen within period, in any dataset.",
+                "type": ["string", "null"]
+              },
+              "datasets": {
+                "anyOf": [
+                  {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "All datasets the attribute is used in"
               }
             },
             "required": [
               "key",
+              "name",
               "type",
               "addedBySentry",
               "description",
               "examples",
               "aliases",
               "deprecated",
-              "replacementKey"
+              "isInOtel",
+              "hasCustomDescription",
+              "replacementKey",
+              "changelog",
+              "lastSeen",
+              "datasets"
             ],
             "additionalProperties": false
           },
