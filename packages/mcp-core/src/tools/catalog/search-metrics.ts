@@ -1,7 +1,7 @@
 import { defineTool } from "../../internal/tool-helpers/define";
 import type { ServerContext } from "../../types";
 import {
-  buildDatasetSearchInputSchema,
+  buildTraceItemSearchInputSchema,
   runSearchEvents,
   searchToolBase,
 } from "../support/search-events/search";
@@ -16,7 +16,7 @@ export default defineTool({
   title: "Search Metrics",
   description:
     "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces.",
-  inputSchema: buildDatasetSearchInputSchema(),
+  inputSchema: buildTraceItemSearchInputSchema(),
   outputSchema: searchMetricsOutputSchema,
   async handler(params, context: ServerContext) {
     return await runSearchEvents({ ...params, dataset: "metrics" }, context, {
