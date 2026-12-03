@@ -2,10 +2,14 @@
  * Tests for interceptSubcommand in list-command.ts.
  */
 
+import { run } from "@stricli/core";
 import { describe, expect, test } from "vitest";
 // Registers the CLI route map that subcommand names are read from.
-import "../../src/app.js";
+import { app } from "../../src/app.js";
+import type { SentryContext } from "../../src/context.js";
+import { EXIT } from "../../src/lib/errors.js";
 import { interceptSubcommand } from "../../src/lib/list-command.js";
+import { useTestConfigDir } from "../helpers.js";
 
 function makeStderr(): { write(s: string): void; output: string } {
   let output = "";
@@ -51,20 +55,28 @@ describe("interceptSubcommand", () => {
     expect(stderr.output).toBe("");
   });
 
-  test("hint includes the route name and subcommand", () => {
+  test("treats the `ls` alias like `list`", () => {
     const stderr = makeStderr();
-    interceptSubcommand("view", stderr, "issue");
-    expect(stderr.output).toContain("sentry issue view");
+    expect(interceptSubcommand("ls", stderr, "release")).toBeUndefined();
+    expect(stderr.output).toContain("sentry release ls");
   });
 
-  test("handles 'explain' and 'plan' subcommands for issue route", () => {
-    const stderr1 = makeStderr();
-    expect(interceptSubcommand("explain", stderr1, "issue")).toBeUndefined();
-    expect(stderr1.output).toContain("sentry issue explain");
-
-    const stderr2 = makeStderr();
-    expect(interceptSubcommand("plan", stderr2, "issue")).toBeUndefined();
-    expect(stderr2.output).toContain("sentry issue plan");
+  test.each([
+    ["propose-version", "release"],
+    ["finalize", "release"],
+    // `new` is the standard alias of `create`
+    ["new", "release"],
+    ["view", "issue"],
+    ["explain", "issue"],
+  ])("rejects %s, a %s subcommand other than list", (name, route) => {
+    const stderr = makeStderr();
+    // The command prefix depends on how the CLI was started (`npx -y sentry`)
+    expect(() => interceptSubcommand(name, stderr, route)).toThrow(
+      new RegExp(
+        `^"${name}" is a subcommand of .*sentry ${route}; the plural alias only lists\\. Run: .*sentry ${route} ${name}$`,
+      ),
+    );
+    expect(stderr.output).toBe("");
   });
 
   test("does not intercept subcommands from unrelated routes", () => {
@@ -81,5 +93,29 @@ describe("interceptSubcommand", () => {
     const result = interceptSubcommand("login", stderr, "project");
     expect(result).toBe("login");
     expect(stderr.output).toBe("");
+  });
+});
+
+describe("plural alias with a subcommand", () => {
+  useTestConfigDir("route-subcommands-");
+
+  test("`releases propose-version` fails instead of listing releases", async () => {
+    let stdout = "";
+    let stderr = "";
+    const write = (data: string) => (stderr += data);
+    const context = {
+      process: { ...process, exitCode: undefined, stderr: { write } },
+      env: { ...process.env, SENTRY_AUTH_TOKEN: "sntrys_test" },
+      cwd: process.cwd(),
+      stdout: { write: (data: string) => (stdout += data) },
+      stderr: { write },
+      stdin: process.stdin,
+    } as unknown as SentryContext;
+
+    await run(app, ["releases", "propose-version"], context);
+
+    expect(context.process.exitCode).toBe(EXIT.VALIDATION);
+    expect(stdout).toBe("");
+    expect(stderr).toContain("sentry release propose-version");
   });
 });
