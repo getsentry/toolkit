@@ -1,4 +1,4 @@
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, organizationFixture } from "@sentry/mcp-server-mocks";
 import { APICallError, generateText } from "ai";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,6 +34,8 @@ vi.mock("ai", async (importOriginal) => {
 const ATTRIBUTES_URL =
   "https://sentry.io/api/0/organizations/sentry-mcp-evals/trace-items/attributes/";
 const DETAILS_URL = `${ATTRIBUTES_URL}details/`;
+const ORGANIZATION_URL =
+  "https://sentry.io/api/0/organizations/sentry-mcp-evals/";
 
 const mockGenerateText = vi.mocked(generateText);
 
@@ -177,6 +179,18 @@ function serveAttributeDetails(
   return requests;
 }
 
+/** Serve the organization with these features and record each request's query params. */
+function serveOrganizationFeatures(features: string[]) {
+  const requests: Record<string, string>[] = [];
+  mswServer.use(
+    http.get(ORGANIZATION_URL, ({ request }) => {
+      requests.push(Object.fromEntries(new URL(request.url).searchParams));
+      return HttpResponse.json({ ...organizationFixture, features });
+    }),
+  );
+  return requests;
+}
+
 async function search(params: Record<string, unknown>) {
   const result = await searchAttributes.handler(
     z.object(searchAttributes.inputSchema).parse({
@@ -201,6 +215,8 @@ describe("search_attributes", () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     vi.stubEnv("ANTHROPIC_API_KEY", "");
     vi.stubEnv("OPENROUTER_API_KEY", "");
+    // The details requests need this feature. Tests that check it override it.
+    serveOrganizationFeatures(["attribute-management"]);
   });
 
   afterEach(() => {
@@ -377,6 +393,53 @@ describe("search_attributes", () => {
         "Use a key with `search_traces` to query its values.",
         "Some additional attribute details are unavailable.",
       ]);
+    });
+
+    it("skips the details requests when the org lacks attribute management", async () => {
+      const organizationRequests = serveOrganizationFeatures([]);
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      const detailsRequests = serveAttributeDetails(bareDetails);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ best: "http.request.method", candidates: [] }),
+      );
+
+      const output = await search({ query: "HTTP method", dataset: "spans" });
+
+      // Sentry only lists features when asked for them.
+      expect(organizationRequests).toMatchObject([
+        { include_feature_flags: "1" },
+      ]);
+      expect(detailsRequests).toEqual([]);
+      expect(output.best).toMatchObject({
+        key: "http.request.method",
+        lastSeen: null,
+      });
+      expect(output.notes).toEqual([
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("skips the details requests when the feature check fails", async () => {
+      const logIssue = vi.spyOn(logging, "logIssue").mockReturnValue(undefined);
+      mswServer.use(
+        http.get(ORGANIZATION_URL, () =>
+          HttpResponse.json({ detail: "Forbidden" }, { status: 403 }),
+        ),
+      );
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      const detailsRequests = serveAttributeDetails(bareDetails);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ best: "http.request.method", candidates: [] }),
+      );
+
+      const output = await search({ query: "HTTP method", dataset: "spans" });
+
+      expect(detailsRequests).toEqual([]);
+      expect(output.best).toMatchObject({ key: "http.request.method" });
+      expect(output.notes).not.toContain(
+        "Some additional attribute details are unavailable.",
+      );
+      expect(logIssue).not.toHaveBeenCalled();
     });
 
     it("surfaces a 404 from the attributes API", async () => {

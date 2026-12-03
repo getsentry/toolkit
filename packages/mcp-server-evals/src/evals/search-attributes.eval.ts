@@ -2,7 +2,7 @@ import searchAttributes, {
   type SearchAttributesOutput,
 } from "@sentry/mcp-core/tools/search-attributes";
 import type { ServerContext } from "@sentry/mcp-core/types";
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, organizationFixture } from "@sentry/mcp-server-mocks";
 import { http, HttpResponse } from "msw";
 import { describeEval } from "vitest-evals/legacy";
 import { z } from "zod";
@@ -36,6 +36,16 @@ async function searchDatasetAttributes(
   );
   return result.structuredContent;
 }
+
+/** The details calls need the org's attribute-management feature. */
+const attributeManagementOrganization = http.get(
+  `https://sentry.io/api/0/organizations/${FIXTURES.organizationSlug}/`,
+  () =>
+    HttpResponse.json({
+      ...organizationFixture,
+      features: ["attribute-management"],
+    }),
+);
 
 /** The fields the expectations below check. */
 function summarize(output: SearchAttributesOutput) {
@@ -145,6 +155,8 @@ describeEval("search-attributes-spans", {
       },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "spans");
     return summarize(output);
@@ -187,6 +199,8 @@ describeEval("search-attributes-logs", {
       expected: { best: "custom.service" },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "logs");
     return summarize(output);
@@ -228,6 +242,8 @@ describeEval("search-attributes-metrics", {
       expected: { best: "retry.count" },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "metrics");
     return summarize(output);
@@ -278,7 +294,8 @@ describeEval("search-attributes-spans-large-org", {
       expected: { best: "payment.processor" },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "spans");
@@ -296,7 +313,8 @@ describeEval("search-attributes-logs-large-org", {
       expected: { best: "job.queue_name" },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "logs");
@@ -314,7 +332,8 @@ describeEval("search-attributes-metrics-large-org", {
       expected: { best: "deployment.color" },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "metrics");

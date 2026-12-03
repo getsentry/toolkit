@@ -26,7 +26,7 @@ import {
   getRecommendedKeysByDataset,
   type SearchAttributesOutput,
 } from "./format";
-import { fetchAttributeDetails } from "./utils";
+import { fetchAttributeDetails, hasAttributeDetailsFeature } from "./utils";
 
 export interface SearchAttributesParams {
   organizationSlug: string;
@@ -218,13 +218,21 @@ export async function runSearchAttributes(
   const matchedAttributeDetails: Map<string, TraceItemAttributeDetails> =
     new Map();
 
+  const matchedAttributes = matches.best
+    ? [matches.best, ...matches.candidates]
+    : matches.candidates;
+  // The details endpoint 404s without the feature, so skip the requests.
+  const attributeDetailsEnabled =
+    matchedAttributes.length > 0 &&
+    (await hasAttributeDetailsFeature(apiService, organizationSlug));
+  const attributesToGetDetailsFor = attributeDetailsEnabled
+    ? matchedAttributes
+    : [];
+
   // Details only add to a match, so the requests run in parallel and a failed
   // one leaves just its match without them. Each returns whether it got a 404.
   const attributeDetailsNotFound = await Promise.all(
-    (matches.best
-      ? [matches.best, ...matches.candidates]
-      : matches.candidates
-    ).map(async (attribute) => {
+    attributesToGetDetailsFor.map(async (attribute) => {
       try {
         matchedAttributeDetails.set(
           attribute.key,

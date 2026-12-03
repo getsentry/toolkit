@@ -3,6 +3,7 @@ import type {
   TraceItemAttributeDetails,
   TraceItemAttributeType,
 } from "../../../api-client";
+import { logWarn } from "../../../telem/logging";
 
 export async function fetchAttributeDetails(
   apiService: SentryApiService,
@@ -25,4 +26,27 @@ export async function fetchAttributeDetails(
   });
 
   return attributeDetails;
+}
+
+/**
+ * Whether the organization/user has `organizations:attribute-management`,
+ * which the details endpoint needs.
+ */
+export async function hasAttributeDetailsFeature(
+  apiService: SentryApiService,
+  organizationSlug: string,
+): Promise<boolean> {
+  try {
+    const organization = await apiService.getOrganization(organizationSlug, {
+      includeFeatureFlags: true,
+      detailed: false,
+    });
+    return organization.features?.includes("attribute-management") ?? false;
+  } catch (error) {
+    logWarn(error, {
+      loggerScope: ["tools", "search-attributes", "attribute-details"],
+      extra: { action: "get_organization_features" },
+    });
+    return false;
+  }
 }
