@@ -286,6 +286,27 @@ import type {
 
 const SENTRY_MCP_SEARCH_EVENTS_REFERRER = "api.mcp.search-events";
 
+/**
+ * Filters on other events in the same trace, e.g. spans whose trace also has a
+ * matching log. Sentry reads them in get_additional_queries for the events and
+ * events-timeseries endpoints.
+ */
+export type CrossEventQueries = {
+  spanQuery?: string | undefined;
+  logQuery?: string | undefined;
+  metricQuery?: string | undefined;
+};
+
+function applyCrossEventQueries(
+  queryParams: URLSearchParams,
+  crossEventQueries: CrossEventQueries | undefined,
+): void {
+  const { spanQuery, logQuery, metricQuery } = crossEventQueries ?? {};
+  if (spanQuery) queryParams.set("spanQuery", spanQuery);
+  if (logQuery) queryParams.set("logQuery", logQuery);
+  if (metricQuery) queryParams.set("metricQuery", metricQuery);
+}
+
 type ExplorerAggregateParams = {
   fields?: string[] | undefined;
   aggregateFunctions?: string[] | undefined;
@@ -4396,6 +4417,7 @@ export class SentryApiService {
     start?: string | undefined;
     end?: string | undefined;
     sort: string;
+    crossEventQueries?: CrossEventQueries | undefined;
   }): URLSearchParams {
     const queryParams = new URLSearchParams();
 
@@ -4414,6 +4436,8 @@ export class SentryApiService {
     if (params.dataset === "spans") {
       queryParams.set("sampling", "NORMAL");
     }
+
+    applyCrossEventQueries(queryParams, params.crossEventQueries);
 
     queryParams.set("sort", params.sort);
 
@@ -4447,6 +4471,7 @@ export class SentryApiService {
       start,
       end,
       sort = "-timestamp",
+      crossEventQueries,
     }: {
       organizationSlug: string;
       query: string;
@@ -4458,6 +4483,7 @@ export class SentryApiService {
       start?: string;
       end?: string;
       sort?: string;
+      crossEventQueries?: CrossEventQueries | undefined;
     },
     opts?: RequestOptions,
   ) {
@@ -4493,6 +4519,7 @@ export class SentryApiService {
         start,
         end,
         sort,
+        crossEventQueries,
       });
     }
 
@@ -4524,6 +4551,7 @@ export class SentryApiService {
       start,
       end,
       topEvents,
+      crossEventQueries,
     }: {
       organizationSlug: string;
       query: string;
@@ -4545,6 +4573,7 @@ export class SentryApiService {
       topEvents?:
         | { groupBy: string; limit: number; rankBy?: string | undefined }
         | undefined;
+      crossEventQueries?: CrossEventQueries | undefined;
     } & (
       | { yAxis: string | readonly [string, ...string[]]; axes?: never }
       | {
@@ -4583,6 +4612,7 @@ export class SentryApiService {
     if (interval) {
       queryParams.set("interval", interval);
     }
+    applyCrossEventQueries(queryParams, crossEventQueries);
     applyTimeParams(queryParams, statsPeriod, start, end);
     if (projectId) {
       queryParams.set("project", projectId);

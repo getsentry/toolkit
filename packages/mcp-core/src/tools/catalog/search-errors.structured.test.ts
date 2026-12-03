@@ -26,7 +26,6 @@ const baseParams: Omit<SearchErrorsParams, "query"> = {
   sort: null,
   period: "24h",
   limit: 10,
-  includeExplanation: false,
 };
 
 function mockEventsValidation() {
@@ -119,7 +118,6 @@ describe("search_errors structured output", () => {
             "statsPeriod": "24h",
           },
         },
-        "explanation": null,
         "notes": [],
         "presentationHint": "Useful details to surface include severity, event IDs, and links. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "level:error",
@@ -153,7 +151,6 @@ describe("search_errors structured output", () => {
             "type": "tool_call",
           },
         ],
-        "timeSeries": null,
         "url": "https://test-org.sentry.io/explore/discover/homepage/?dataset=errors&queryDataset=error-events&query=level%3Aerror&project=-1&field=issue&field=title&field=project&field=timestamp&field=level&field=message&field=error.type&field=culprit&field=user.email&field=user.id&sort=-timestamp&statsPeriod=24h&yAxis=count%28%29",
       }
     `);

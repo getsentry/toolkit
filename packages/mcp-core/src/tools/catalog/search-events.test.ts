@@ -2,6 +2,7 @@ import { mswServer } from "@sentry/mcp-server-mocks";
 import { APICallError, generateText } from "ai";
 import { HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 import { ApiValidationError } from "../../api-client";
 import { UserInputError } from "../../errors";
 import { runSearchEvents } from "../support/search-events/search";
@@ -165,7 +166,6 @@ describe("search_events", () => {
         sort: null,
         period: "24h",
         limit: 10,
-        includeExplanation: false,
       },
       {
         accessToken: "test-token",
@@ -213,7 +213,6 @@ describe("search_events", () => {
         sort: null,
         period: "24h",
         limit: 10,
-        includeExplanation: false,
       },
       {
         accessToken: "test-token",
@@ -263,7 +262,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -327,7 +325,6 @@ describe("search_events", () => {
         sort: "-count()",
         period: "7d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -377,7 +374,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "24h",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -433,7 +429,6 @@ describe("search_events", () => {
         sort: "-span.duration",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -492,7 +487,6 @@ describe("search_events", () => {
         period: "7d",
         environment: "production",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -559,7 +553,6 @@ describe("search_events", () => {
         sort: null,
         period: "7d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -616,7 +609,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -663,7 +655,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "7d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -710,7 +701,6 @@ describe("search_events", () => {
         sort: "-count_unique(user.id)",
         period: "7d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -782,7 +772,6 @@ describe("search_events", () => {
         period: "7d",
         environment: "production",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -848,7 +837,6 @@ describe("search_events", () => {
         sort: null,
         period: "7d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -912,7 +900,6 @@ describe("search_events", () => {
         sort: null,
         period: "7d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -977,7 +964,6 @@ describe("search_events", () => {
         sort: null,
         period: "7d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1030,7 +1016,6 @@ describe("search_events", () => {
         projectSlug: null,
         query: "",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1123,7 +1108,6 @@ describe("search_events", () => {
         projectSlug: null,
         query: "",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1203,7 +1187,6 @@ describe("search_events", () => {
         projectSlug: null,
         query: "transaction:/api/users",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1267,7 +1250,6 @@ describe("search_events", () => {
         projectSlug: null,
         query: "transaction:/api/users",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1330,7 +1312,6 @@ describe("search_events", () => {
         projectSlug: null,
         query: "transaction:/api/users",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1378,7 +1359,6 @@ describe("search_events", () => {
         projectSlug: null,
         query: "",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1444,7 +1424,6 @@ describe("search_events", () => {
         projectSlug: null,
         query: "transaction:/api/users",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1511,7 +1490,6 @@ describe("search_events", () => {
         environment: ["production", "staging"],
         period: "24h",
         limit: 10,
-        includeExplanation: true,
       },
       {
         constraints: {
@@ -1526,7 +1504,6 @@ describe("search_events", () => {
 
     expect(result).toContain("https://test-org.sentry.io/explore/replays/");
     expect(result).toContain("environment=production&environment=staging");
-    expect(result).toContain("Environment: production, staging");
     expect(result).toContain("- **User**: Jane Doe (id `user-42`)");
     expect(result).toContain("2 errors");
   });
@@ -1573,7 +1550,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1629,7 +1605,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1695,7 +1670,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1747,9 +1721,9 @@ describe("search_events", () => {
         organizationSlug: "test-org",
         regionUrl: null,
         projectSlug: null,
+        dataset: "errors",
         query: "recent errors with geo-only user data",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1798,7 +1772,6 @@ describe("search_events", () => {
         projectSlug: null,
         query: "user logs",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1855,9 +1828,9 @@ describe("search_events", () => {
         organizationSlug: "test-org",
         regionUrl: null,
         projectSlug: null,
+        dataset: "spans",
         query: "spans with user geo",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1912,7 +1885,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -1957,7 +1929,6 @@ describe("search_events", () => {
         sort: "-count()",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -2018,7 +1989,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -2067,7 +2037,6 @@ describe("search_events", () => {
         sort: null,
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -2114,7 +2083,6 @@ describe("search_events", () => {
           sort: "-timestamp",
           period: "14d",
           limit: 10,
-          includeExplanation: false,
         },
         {
           constraints: {
@@ -2178,7 +2146,6 @@ describe("search_events", () => {
         sort: "-count()",
         period: "24h",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -2236,7 +2203,6 @@ describe("search_events", () => {
         sort: "-timestamp",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -2308,7 +2274,6 @@ describe("search_events", () => {
           sort: "-spon.duration",
           period: "24h",
           limit: 10,
-          includeExplanation: false,
         },
         {
           constraints: {
@@ -2387,7 +2352,6 @@ describe("search_events", () => {
           sort: null,
           period: "24h",
           limit: 10,
-          includeExplanation: false,
         },
         {
           constraints: {
@@ -2438,7 +2402,6 @@ describe("search_events", () => {
           "production errors on server_name:web-1 timestamp:>=2026-01-01T00:00:00",
         period: "14d",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {
@@ -2520,7 +2483,6 @@ describe("search_events", () => {
           sort: null,
           period: "24h",
           limit: 10,
-          includeExplanation: false,
         },
         {
           constraints: {
@@ -2592,7 +2554,6 @@ describe("search_events", () => {
           sort: null,
           period: "24h",
           limit: 10,
-          includeExplanation: false,
         },
         {
           constraints: {
@@ -2621,7 +2582,6 @@ describe("search_events", () => {
       sort: null,
       period: "24h",
       limit: 10,
-      includeExplanation: false,
     };
     const regexSearchContext = {
       constraints: {
@@ -2739,7 +2699,6 @@ describe("search_events", () => {
           sort: "-spon.duration",
           period: "24h",
           limit: 10,
-          includeExplanation: false,
         },
         {
           constraints: {
@@ -2817,7 +2776,6 @@ describe("search_events", () => {
             sort: null,
             period: "24h",
             limit: 10,
-            includeExplanation: false,
           },
           {
             constraints: {
@@ -2892,7 +2850,6 @@ describe("search_events", () => {
           sort: "-spon.duration",
           period: "24h",
           limit: 10,
-          includeExplanation: false,
         },
         {
           constraints: {
@@ -2925,7 +2882,6 @@ describe("search_events", () => {
       projectSlug: null,
       period: "24h",
       limit: 10,
-      includeExplanation: false,
     };
 
     beforeEach(() => {
@@ -3030,6 +2986,20 @@ describe("search_events", () => {
     });
   });
 
+  it("requires a dataset", () => {
+    const schema = z.object(searchEvents.inputSchema);
+    expect(() =>
+      schema.parse({ organizationSlug: "test-org", query: "level:error" }),
+    ).toThrow();
+    expect(
+      schema.parse({
+        organizationSlug: "test-org",
+        dataset: "logs",
+        query: "severity:error",
+      }).dataset,
+    ).toBe("logs");
+  });
+
   it("never switches the caller's dataset", async () => {
     mockGenerateText.mockResolvedValueOnce(
       mockAIResponse("logs", "level:error"),
@@ -3055,7 +3025,6 @@ describe("search_events", () => {
         dataset: "errors",
         query: "how many errors today",
         limit: 10,
-        includeExplanation: false,
       },
       {
         constraints: {

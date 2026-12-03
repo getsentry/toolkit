@@ -27,7 +27,6 @@ it("search_logs runs the shared handler locked to logs", async () => {
         "period",
         "regionUrl",
         "limit",
-        "includeExplanation",
         "timeSeries",
       ],
       "options": {

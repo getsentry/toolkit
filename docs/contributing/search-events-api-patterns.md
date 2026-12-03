@@ -257,12 +257,14 @@ Sort: -timestamp
 Dataset: spans
 ```
 
-## Explicit transformed time series
+## Explicit time series
 
-`search_traces`, `search_logs`, and `search_metrics` accept `timeSeries` for
-ungrouped searches. Pass filters in Sentry search syntax as `query`. The tools
-send the query directly to Sentry and work without an AI provider. Put the
-aggregates in `timeSeries.axes` and omit `fields` and `sort`.
+`search_errors`, `search_traces`, `search_logs`, and `search_metrics` accept
+`timeSeries` for ungrouped searches. Pass filters in Sentry search syntax as
+`query`. The tools send the query directly to Sentry and work without an AI
+provider. Put the aggregates in `timeSeries.axes` and omit `fields` and `sort`.
+Transformations are optional, and the errors dataset doesn't accept them:
+Sentry runs fill and smooth only on the spans, logs, and metrics datasets.
 
 ```json
 {
@@ -292,6 +294,21 @@ and unit so the Explore link can identify the metric. Supported metric types are
 The `transformedTimeSeries` result contains the bucket values, unit, and
 transformation flags for each series.
 The maximum bucket identifies whether its value came from a transformed series.
+
+## Cross-event filters
+
+`search_traces` accepts `crossEventQueries` to keep only spans whose trace also
+has a matching span, log, or metric. Each of `spanQuery`, `logQuery`, and
+`metricQuery` uses that dataset's search syntax and runs as written. They apply
+to row searches and to `timeSeries`.
+
+```json
+{
+  "organizationSlug": "my-org",
+  "query": "span.op:http.server",
+  "crossEventQueries": { "logQuery": "severity:error" }
+}
+```
 
 ## Common Pitfalls
 

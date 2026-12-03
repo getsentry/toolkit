@@ -74,12 +74,6 @@ export default defineTool({
       .max(100)
       .default(50)
       .describe("Maximum events to return."),
-    includeExplanation: z
-      .boolean()
-      .default(false)
-      .describe(
-        "No effect. Queries run as written, so there is nothing to explain.",
-      ),
   },
   outputSchema: searchIssueEventsOutputSchema,
   annotations: {

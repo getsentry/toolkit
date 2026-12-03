@@ -26,7 +26,6 @@ const baseParams: Omit<SearchParams, "query"> = {
   sort: null,
   period: "24h",
   limit: 10,
-  includeExplanation: false,
 };
 
 function mockEvents(data: Record<string, unknown>[]) {
@@ -123,7 +122,6 @@ describe("search_profiles structured output", () => {
             "statsPeriod": "24h",
           },
         },
-        "explanation": null,
         "notes": [
           "transaction.duration values are in nanoseconds.",
         ],
@@ -172,7 +170,6 @@ describe("search_profiles structured output", () => {
             "type": "tool_call",
           },
         ],
-        "timeSeries": null,
         "url": "https://test-org.sentry.io/explore/profiling/?query=transaction%3A%2Fapi%2Fusers&project=-1&sort=-timestamp&field=project&field=profile.id&field=profiler.id&field=thread.id&field=timestamp&field=transaction&field=transaction.duration&field=release&field=environment&field=trace&field=precise.start_ts&field=precise.finish_ts&statsPeriod=24h",
       }
     `);

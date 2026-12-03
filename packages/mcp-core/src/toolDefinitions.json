@@ -14052,7 +14052,7 @@
   {
     "name": "search_errors",
     "title": "Search Errors",
-    "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, and aggregates; for trends over time, use render_sentry_chart; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+    "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -14118,10 +14118,36 @@
           "minimum": 1,
           "maximum": 100
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
+        "timeSeries": {
+          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.",
+          "type": "object",
+          "properties": {
+            "axes": {
+              "minItems": 1,
+              "maxItems": 8,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "yAxis": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "Aggregate such as count() or count_unique(user)."
+                  }
+                },
+                "required": ["yAxis"],
+                "additionalProperties": false
+              },
+              "description": "Axes in request order."
+            },
+            "interval": {
+              "description": "Bucket size such as 5m or 1h. Omit to let Sentry choose.",
+              "type": "string",
+              "pattern": "^[1-9]\\d*[smhdw]$"
+            }
+          },
+          "required": ["axes"],
+          "additionalProperties": false
         },
         "fresh": {
           "description": "Bypass cached reads.",
@@ -14135,9 +14161,6 @@
       "properties": {
         "query": {
           "type": "string"
-        },
-        "explanation": {
-          "type": ["string", "null"]
         },
         "executedSearch": {
           "type": "object",
@@ -14222,120 +14245,6 @@
             "additionalProperties": false
           }
         },
-        "timeSeries": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "yAxis": {
-                  "type": "string"
-                },
-                "interval": {
-                  "description": "Bucket size; null when Sentry chose it for the range.",
-                  "type": ["string", "null"]
-                },
-                "total": {
-                  "description": "Sum of all buckets; null for non-additive aggregates.",
-                  "type": ["number", "null"]
-                },
-                "totalIncludesIncompleteBuckets": {
-                  "type": "boolean"
-                },
-                "peak": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "time": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": ["number", "string"]
-                        }
-                      },
-                      "required": ["time", "value"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "Highest bucket that is no longer receiving data."
-                },
-                "ingestion": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string"
-                        },
-                        "delaySeconds": {
-                          "type": ["number", "null"]
-                        },
-                        "completeThrough": {
-                          "type": ["string", "null"]
-                        }
-                      },
-                      "required": ["status", "delaySeconds", "completeThrough"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "bucketCount": {
-                  "type": "number"
-                },
-                "buckets": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "time": {
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": ["number", "string"]
-                      },
-                      "incomplete": {
-                        "type": "boolean",
-                        "description": "Data is still arriving, so the value may rise."
-                      },
-                      "outsideRetention": {
-                        "type": "boolean",
-                        "description": "Starts before the retention window, so older data is missing and the value will not change."
-                      }
-                    },
-                    "required": [
-                      "time",
-                      "value",
-                      "incomplete",
-                      "outsideRetention"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "description": "The most recent buckets, oldest first."
-                }
-              },
-              "required": [
-                "yAxis",
-                "interval",
-                "total",
-                "totalIncludesIncompleteBuckets",
-                "peak",
-                "ingestion",
-                "bucketCount",
-                "buckets"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "suggestedActions": {
           "type": "array",
           "items": {
@@ -14362,18 +14271,149 @@
             "required": ["type", "toolName", "arguments", "reason"],
             "additionalProperties": false
           }
+        },
+        "transformedTimeSeries": {
+          "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "requestedInterval": {
+                  "type": ["string", "null"]
+                },
+                "ingestion": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "status": {
+                          "type": "string"
+                        },
+                        "delaySeconds": {
+                          "type": ["number", "null"]
+                        },
+                        "completeThrough": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": ["status", "delaySeconds", "completeThrough"],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "series": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "yAxis": {
+                        "type": "string"
+                      },
+                      "transformations": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "intervalMs": {
+                        "type": "number"
+                      },
+                      "valueUnit": {
+                        "type": ["string", "null"]
+                      },
+                      "maximumBucket": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "time": {
+                                "type": "string"
+                              },
+                              "value": {
+                                "type": "number"
+                              },
+                              "derivedFromTransformedValues": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "time",
+                              "value",
+                              "derivedFromTransformedValues"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Highest numeric bucket that is no longer receiving data, across the whole range."
+                      },
+                      "bucketCount": {
+                        "type": "number"
+                      },
+                      "buckets": {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "time": {
+                              "type": "string"
+                            },
+                            "value": {
+                              "type": ["number", "string", "null"]
+                            },
+                            "incomplete": {
+                              "type": "boolean"
+                            },
+                            "incompleteReason": {
+                              "type": "string"
+                            },
+                            "filled": {
+                              "type": "boolean"
+                            },
+                            "smoothed": {
+                              "type": "boolean"
+                            }
+                          },
+                          "required": ["time", "value", "incomplete"],
+                          "additionalProperties": false
+                        }
+                      }
+                    },
+                    "required": [
+                      "yAxis",
+                      "transformations",
+                      "intervalMs",
+                      "valueUnit",
+                      "maximumBucket",
+                      "bucketCount",
+                      "buckets"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["requestedInterval", "ingestion", "series"],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
       "required": [
         "query",
-        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "timeSeries",
         "suggestedActions"
       ],
       "additionalProperties": false
@@ -14394,9 +14434,9 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "dataset": {
-          "description": "Dataset to search; defaults to errors. The search never switches datasets.",
           "type": "string",
-          "enum": ["spans", "errors", "logs", "metrics", "profiles", "replays"]
+          "enum": ["spans", "errors", "logs", "metrics", "profiles", "replays"],
+          "description": "Dataset to search. The search never switches datasets."
         },
         "query": {
           "description": "Sentry search syntax for the dataset, run as written. A rejected or empty search returns a suggested query.",
@@ -14473,17 +14513,12 @@
           "minimum": 1,
           "maximum": 100
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
-        },
         "fresh": {
           "description": "Bypass cached reads.",
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug"]
+      "required": ["organizationSlug", "dataset"]
     },
     "requiredScopes": ["event:read"],
     "skills": ["inspect", "triage", "seer"],
@@ -14573,11 +14608,6 @@
           "minimum": 1,
           "maximum": 100
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
-        },
         "fresh": {
           "description": "Bypass cached reads.",
           "type": "boolean"
@@ -14589,9 +14619,6 @@
       "properties": {
         "query": {
           "type": "string"
-        },
-        "explanation": {
-          "type": ["string", "null"]
         },
         "executedSearch": {
           "type": "object",
@@ -14793,7 +14820,6 @@
       },
       "required": [
         "query",
-        "explanation",
         "executedSearch",
         "url",
         "issueUrl",
@@ -14860,11 +14886,6 @@
           "type": "string",
           "enum": ["1h", "24h", "7d", "14d", "30d", "90d"]
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
-        },
         "fresh": {
           "description": "Bypass cached reads.",
           "type": "boolean"
@@ -14877,9 +14898,6 @@
       "properties": {
         "query": {
           "type": "string"
-        },
-        "explanation": {
-          "type": ["string", "null"]
         },
         "executedSearch": {
           "type": "object",
@@ -15037,7 +15055,6 @@
       },
       "required": [
         "query",
-        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
@@ -15054,7 +15071,7 @@
   {
     "name": "search_logs",
     "title": "Search Logs",
-    "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, and aggregates; for trends over time, use render_sentry_chart; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
+    "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -15120,13 +15137,8 @@
           "minimum": 1,
           "maximum": 100
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
-        },
         "timeSeries": {
-          "description": "Run an ungrouped transformed time series using Sentry search syntax in query. Omit fields and sort.",
+          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.",
           "type": "object",
           "properties": {
             "axes": {
@@ -15154,7 +15166,7 @@
                 "required": ["yAxis"],
                 "additionalProperties": false
               },
-              "description": "Axes in request order. Repeat an aggregate to apply different transformations. At least one axis must specify transformations."
+              "description": "Axes in request order. Repeat an aggregate to apply different transformations."
             },
             "interval": {
               "description": "Bucket size such as 5m or 1h. Omit to let Sentry choose.",
@@ -15177,9 +15189,6 @@
       "properties": {
         "query": {
           "type": "string"
-        },
-        "explanation": {
-          "type": ["string", "null"]
         },
         "executedSearch": {
           "type": "object",
@@ -15267,120 +15276,6 @@
             "additionalProperties": false
           }
         },
-        "timeSeries": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "yAxis": {
-                  "type": "string"
-                },
-                "interval": {
-                  "description": "Bucket size; null when Sentry chose it for the range.",
-                  "type": ["string", "null"]
-                },
-                "total": {
-                  "description": "Sum of all buckets; null for non-additive aggregates.",
-                  "type": ["number", "null"]
-                },
-                "totalIncludesIncompleteBuckets": {
-                  "type": "boolean"
-                },
-                "peak": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "time": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": ["number", "string"]
-                        }
-                      },
-                      "required": ["time", "value"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "Highest bucket that is no longer receiving data."
-                },
-                "ingestion": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string"
-                        },
-                        "delaySeconds": {
-                          "type": ["number", "null"]
-                        },
-                        "completeThrough": {
-                          "type": ["string", "null"]
-                        }
-                      },
-                      "required": ["status", "delaySeconds", "completeThrough"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "bucketCount": {
-                  "type": "number"
-                },
-                "buckets": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "time": {
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": ["number", "string"]
-                      },
-                      "incomplete": {
-                        "type": "boolean",
-                        "description": "Data is still arriving, so the value may rise."
-                      },
-                      "outsideRetention": {
-                        "type": "boolean",
-                        "description": "Starts before the retention window, so older data is missing and the value will not change."
-                      }
-                    },
-                    "required": [
-                      "time",
-                      "value",
-                      "incomplete",
-                      "outsideRetention"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "description": "The most recent buckets, oldest first."
-                }
-              },
-              "required": [
-                "yAxis",
-                "interval",
-                "total",
-                "totalIncludesIncompleteBuckets",
-                "peak",
-                "ingestion",
-                "bucketCount",
-                "buckets"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "suggestedActions": {
           "type": "array",
           "items": {
@@ -15409,6 +15304,7 @@
           }
         },
         "transformedTimeSeries": {
+          "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
               "type": "object",
@@ -15543,14 +15439,12 @@
       },
       "required": [
         "query",
-        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "timeSeries",
         "suggestedActions"
       ],
       "additionalProperties": false
@@ -15628,13 +15522,8 @@
           "minimum": 1,
           "maximum": 100
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
-        },
         "timeSeries": {
-          "description": "Run an ungrouped transformed time series using Sentry search syntax in query. Omit fields and sort.",
+          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.",
           "type": "object",
           "properties": {
             "axes": {
@@ -15662,7 +15551,7 @@
                 "required": ["yAxis"],
                 "additionalProperties": false
               },
-              "description": "Axes in request order. Repeat an aggregate to apply different transformations. At least one axis must specify transformations."
+              "description": "Axes in request order. Repeat an aggregate to apply different transformations."
             },
             "interval": {
               "description": "Bucket size such as 5m or 1h. Omit to let Sentry choose.",
@@ -15685,9 +15574,6 @@
       "properties": {
         "query": {
           "type": "string"
-        },
-        "explanation": {
-          "type": ["string", "null"]
         },
         "executedSearch": {
           "type": "object",
@@ -15772,120 +15658,6 @@
             "additionalProperties": false
           }
         },
-        "timeSeries": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "yAxis": {
-                  "type": "string"
-                },
-                "interval": {
-                  "description": "Bucket size; null when Sentry chose it for the range.",
-                  "type": ["string", "null"]
-                },
-                "total": {
-                  "description": "Sum of all buckets; null for non-additive aggregates.",
-                  "type": ["number", "null"]
-                },
-                "totalIncludesIncompleteBuckets": {
-                  "type": "boolean"
-                },
-                "peak": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "time": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": ["number", "string"]
-                        }
-                      },
-                      "required": ["time", "value"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "Highest bucket that is no longer receiving data."
-                },
-                "ingestion": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string"
-                        },
-                        "delaySeconds": {
-                          "type": ["number", "null"]
-                        },
-                        "completeThrough": {
-                          "type": ["string", "null"]
-                        }
-                      },
-                      "required": ["status", "delaySeconds", "completeThrough"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "bucketCount": {
-                  "type": "number"
-                },
-                "buckets": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "time": {
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": ["number", "string"]
-                      },
-                      "incomplete": {
-                        "type": "boolean",
-                        "description": "Data is still arriving, so the value may rise."
-                      },
-                      "outsideRetention": {
-                        "type": "boolean",
-                        "description": "Starts before the retention window, so older data is missing and the value will not change."
-                      }
-                    },
-                    "required": [
-                      "time",
-                      "value",
-                      "incomplete",
-                      "outsideRetention"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "description": "The most recent buckets, oldest first."
-                }
-              },
-              "required": [
-                "yAxis",
-                "interval",
-                "total",
-                "totalIncludesIncompleteBuckets",
-                "peak",
-                "ingestion",
-                "bucketCount",
-                "buckets"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "suggestedActions": {
           "type": "array",
           "items": {
@@ -15914,6 +15686,7 @@
           }
         },
         "transformedTimeSeries": {
+          "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
               "type": "object",
@@ -16048,14 +15821,12 @@
       },
       "required": [
         "query",
-        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "timeSeries",
         "suggestedActions"
       ],
       "additionalProperties": false
@@ -16133,11 +15904,6 @@
           "minimum": 1,
           "maximum": 100
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
-        },
         "fresh": {
           "description": "Bypass cached reads.",
           "type": "boolean"
@@ -16150,9 +15916,6 @@
       "properties": {
         "query": {
           "type": "string"
-        },
-        "explanation": {
-          "type": ["string", "null"]
         },
         "executedSearch": {
           "type": "object",
@@ -16240,120 +16003,6 @@
             "additionalProperties": false
           }
         },
-        "timeSeries": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "yAxis": {
-                  "type": "string"
-                },
-                "interval": {
-                  "description": "Bucket size; null when Sentry chose it for the range.",
-                  "type": ["string", "null"]
-                },
-                "total": {
-                  "description": "Sum of all buckets; null for non-additive aggregates.",
-                  "type": ["number", "null"]
-                },
-                "totalIncludesIncompleteBuckets": {
-                  "type": "boolean"
-                },
-                "peak": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "time": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": ["number", "string"]
-                        }
-                      },
-                      "required": ["time", "value"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "Highest bucket that is no longer receiving data."
-                },
-                "ingestion": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string"
-                        },
-                        "delaySeconds": {
-                          "type": ["number", "null"]
-                        },
-                        "completeThrough": {
-                          "type": ["string", "null"]
-                        }
-                      },
-                      "required": ["status", "delaySeconds", "completeThrough"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "bucketCount": {
-                  "type": "number"
-                },
-                "buckets": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "time": {
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": ["number", "string"]
-                      },
-                      "incomplete": {
-                        "type": "boolean",
-                        "description": "Data is still arriving, so the value may rise."
-                      },
-                      "outsideRetention": {
-                        "type": "boolean",
-                        "description": "Starts before the retention window, so older data is missing and the value will not change."
-                      }
-                    },
-                    "required": [
-                      "time",
-                      "value",
-                      "incomplete",
-                      "outsideRetention"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "description": "The most recent buckets, oldest first."
-                }
-              },
-              "required": [
-                "yAxis",
-                "interval",
-                "total",
-                "totalIncludesIncompleteBuckets",
-                "peak",
-                "ingestion",
-                "bucketCount",
-                "buckets"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "suggestedActions": {
           "type": "array",
           "items": {
@@ -16384,14 +16033,12 @@
       },
       "required": [
         "query",
-        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "timeSeries",
         "suggestedActions"
       ],
       "additionalProperties": false
@@ -16472,11 +16119,6 @@
           "minimum": 1,
           "maximum": 100
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
-        },
         "fresh": {
           "description": "Bypass cached reads.",
           "type": "boolean"
@@ -16489,9 +16131,6 @@
       "properties": {
         "query": {
           "type": "string"
-        },
-        "explanation": {
-          "type": ["string", "null"]
         },
         "executedSearch": {
           "type": "object",
@@ -16696,7 +16335,6 @@
       },
       "required": [
         "query",
-        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
@@ -16713,7 +16351,7 @@
   {
     "name": "search_traces",
     "title": "Search Traces",
-    "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+    "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Returns individual events, counts, aggregates, or a time series, optionally limited to traces that also have a matching log, metric, or other span. For grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -16779,13 +16417,8 @@
           "minimum": 1,
           "maximum": 100
         },
-        "includeExplanation": {
-          "default": false,
-          "description": "No effect. Queries run as written, so there is nothing to explain.",
-          "type": "boolean"
-        },
         "timeSeries": {
-          "description": "Run an ungrouped transformed time series using Sentry search syntax in query. Omit fields and sort.",
+          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.",
           "type": "object",
           "properties": {
             "axes": {
@@ -16813,7 +16446,7 @@
                 "required": ["yAxis"],
                 "additionalProperties": false
               },
-              "description": "Axes in request order. Repeat an aggregate to apply different transformations. At least one axis must specify transformations."
+              "description": "Axes in request order. Repeat an aggregate to apply different transformations."
             },
             "interval": {
               "description": "Bucket size such as 5m or 1h. Omit to let Sentry choose.",
@@ -16822,6 +16455,28 @@
             }
           },
           "required": ["axes"],
+          "additionalProperties": false
+        },
+        "crossEventQueries": {
+          "description": "Only return spans whose trace also has a matching span, log, or metric, such as logQuery `severity:error`. Applies to rows and timeSeries.",
+          "type": "object",
+          "properties": {
+            "spanQuery": {
+              "description": "Span search syntax, run as written.",
+              "type": "string",
+              "minLength": 1
+            },
+            "logQuery": {
+              "description": "Log search syntax, run as written.",
+              "type": "string",
+              "minLength": 1
+            },
+            "metricQuery": {
+              "description": "Metric search syntax, run as written.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
           "additionalProperties": false
         },
         "fresh": {
@@ -16836,9 +16491,6 @@
       "properties": {
         "query": {
           "type": "string"
-        },
-        "explanation": {
-          "type": ["string", "null"]
         },
         "executedSearch": {
           "type": "object",
@@ -16923,120 +16575,6 @@
             "additionalProperties": false
           }
         },
-        "timeSeries": {
-          "anyOf": [
-            {
-              "type": "object",
-              "properties": {
-                "yAxis": {
-                  "type": "string"
-                },
-                "interval": {
-                  "description": "Bucket size; null when Sentry chose it for the range.",
-                  "type": ["string", "null"]
-                },
-                "total": {
-                  "description": "Sum of all buckets; null for non-additive aggregates.",
-                  "type": ["number", "null"]
-                },
-                "totalIncludesIncompleteBuckets": {
-                  "type": "boolean"
-                },
-                "peak": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "time": {
-                          "type": "string"
-                        },
-                        "value": {
-                          "type": ["number", "string"]
-                        }
-                      },
-                      "required": ["time", "value"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ],
-                  "description": "Highest bucket that is no longer receiving data."
-                },
-                "ingestion": {
-                  "anyOf": [
-                    {
-                      "type": "object",
-                      "properties": {
-                        "status": {
-                          "type": "string"
-                        },
-                        "delaySeconds": {
-                          "type": ["number", "null"]
-                        },
-                        "completeThrough": {
-                          "type": ["string", "null"]
-                        }
-                      },
-                      "required": ["status", "delaySeconds", "completeThrough"],
-                      "additionalProperties": false
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "bucketCount": {
-                  "type": "number"
-                },
-                "buckets": {
-                  "type": "array",
-                  "items": {
-                    "type": "object",
-                    "properties": {
-                      "time": {
-                        "type": "string"
-                      },
-                      "value": {
-                        "type": ["number", "string"]
-                      },
-                      "incomplete": {
-                        "type": "boolean",
-                        "description": "Data is still arriving, so the value may rise."
-                      },
-                      "outsideRetention": {
-                        "type": "boolean",
-                        "description": "Starts before the retention window, so older data is missing and the value will not change."
-                      }
-                    },
-                    "required": [
-                      "time",
-                      "value",
-                      "incomplete",
-                      "outsideRetention"
-                    ],
-                    "additionalProperties": false
-                  },
-                  "description": "The most recent buckets, oldest first."
-                }
-              },
-              "required": [
-                "yAxis",
-                "interval",
-                "total",
-                "totalIncludesIncompleteBuckets",
-                "peak",
-                "ingestion",
-                "bucketCount",
-                "buckets"
-              ],
-              "additionalProperties": false
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "suggestedActions": {
           "type": "array",
           "items": {
@@ -17065,6 +16603,7 @@
           }
         },
         "transformedTimeSeries": {
+          "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
               "type": "object",
@@ -17199,14 +16738,12 @@
       },
       "required": [
         "query",
-        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "timeSeries",
         "suggestedActions"
       ],
       "additionalProperties": false

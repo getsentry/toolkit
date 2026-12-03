@@ -26,7 +26,6 @@ const nullableString = z.string().nullable();
  */
 export const searchIssueEventsOutputSchema = z.object({
   query: z.string(),
-  explanation: nullableString,
   executedSearch: z.object({
     issueId: z.string(),
     query: z.string(),
@@ -91,7 +90,6 @@ export interface BuildIssueEventResultsParams {
   query: string;
   timeRange: { statsPeriod?: string; start?: string; end?: string };
   sort: string;
-  explanation?: string | undefined;
   /** Notes on how the query was repaired or kept, shown before other notes. */
   queryNotes?: readonly string[];
   experimentalMode?: boolean;
@@ -202,7 +200,6 @@ export function buildIssueEventResults(
 
   return structuredResult({
     query: params.inputQuery,
-    explanation: params.explanation || null,
     executedSearch: {
       issueId: params.issueId,
       query: params.query,

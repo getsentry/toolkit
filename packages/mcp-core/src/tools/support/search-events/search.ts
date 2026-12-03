@@ -5,7 +5,10 @@ import {
   resolveEventsSort,
 } from "@sentry/toolkit-core/events-sort";
 import { z } from "zod";
-import { ApiValidationError } from "../../../api-client";
+import {
+  ApiValidationError,
+  type CrossEventQueries,
+} from "../../../api-client";
 import { setTargetTagsAndAttributes } from "../../../telem/scope";
 import { UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
@@ -33,7 +36,11 @@ import {
   extractConversationIdFromSearchQuery,
   getTransformedMetricIdentity,
 } from "../../../utils/url-utils";
-import { buildTransformedTimeSeriesParam } from "../../../utils/time-series";
+import {
+  buildTimeSeriesParam,
+  buildTransformedTimeSeriesParam,
+  type TimeSeriesQuery,
+} from "../../../utils/time-series";
 import { fetchEnvironmentNames, suggestSearchEventsFix } from "./agent";
 import {
   RECOMMENDED_FIELDS,
@@ -307,7 +314,7 @@ export type SearchEventsDataset = (typeof SEARCH_EVENTS_DATASETS)[number];
 
 export interface SearchEventsParams {
   organizationSlug: string;
-  dataset?: SearchEventsDataset | undefined;
+  dataset: SearchEventsDataset;
   query?: string | undefined;
   fields?: string[] | null | undefined;
   sort?: string | null | undefined;
@@ -316,8 +323,8 @@ export interface SearchEventsParams {
   period?: string | undefined;
   regionUrl: string | null;
   limit: number;
-  includeExplanation: boolean;
-  timeSeries?: z.output<ReturnType<typeof buildTransformedTimeSeriesParam>>;
+  timeSeries?: TimeSeriesQuery | undefined;
+  crossEventQueries?: CrossEventQueries | undefined;
 }
 
 export interface MarkdownSearchEventsOptions {
@@ -343,13 +350,6 @@ const searchLimitParam = z
   .default(10)
   .describe("Maximum number of results to return.");
 
-const includeExplanationParam = z
-  .boolean()
-  .default(false)
-  .describe(
-    "No effect. Queries run as written, so there is nothing to explain.",
-  );
-
 const environmentParam = (description: string) =>
   z
     .union([z.string().trim().min(1), z.array(z.string().trim().min(1)).min(1)])
@@ -366,10 +366,7 @@ export function buildSearchEventsInputSchema() {
     organizationSlug: ParamOrganizationSlug,
     dataset: z
       .enum(SEARCH_EVENTS_DATASETS)
-      .optional()
-      .describe(
-        "Dataset to search; defaults to errors. The search never switches datasets.",
-      ),
+      .describe("Dataset to search. The search never switches datasets."),
     query: z
       .string()
       .trim()
@@ -399,7 +396,6 @@ export function buildSearchEventsInputSchema() {
     period: ParamPeriod.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
     limit: searchLimitParam,
-    includeExplanation: includeExplanationParam,
   };
 }
 
@@ -437,7 +433,6 @@ export function buildDatasetSearchInputSchema() {
     period: ParamPeriod.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
     limit: searchLimitParam,
-    includeExplanation: includeExplanationParam,
   };
 }
 
@@ -447,6 +442,36 @@ export function buildTraceItemSearchInputSchema(yAxisDescription?: string) {
     timeSeries: buildTransformedTimeSeriesParam(yAxisDescription),
   };
 }
+
+/** Input schema for search_errors: no transformations on the errors dataset. */
+export function buildErrorSearchInputSchema() {
+  return {
+    ...buildDatasetSearchInputSchema(),
+    timeSeries: buildTimeSeriesParam(
+      "Aggregate such as count() or count_unique(user).",
+    ),
+  };
+}
+
+const crossEventQueryParam = (dataset: string) =>
+  z
+    .string()
+    .trim()
+    .min(1)
+    .optional()
+    .describe(`${dataset} search syntax, run as written.`);
+
+/** Trace filters on other events, for search_traces. */
+export const crossEventQueriesParam = z
+  .strictObject({
+    spanQuery: crossEventQueryParam("Span"),
+    logQuery: crossEventQueryParam("Log"),
+    metricQuery: crossEventQueryParam("Metric"),
+  })
+  .optional()
+  .describe(
+    "Only return spans whose trace also has a matching span, log, or metric, such as logQuery `severity:error`. Applies to rows and timeSeries.",
+  );
 
 /**
  * Input schema for search_replays. Replays return lists only, so there are no
@@ -475,7 +500,6 @@ export function buildReplaySearchInputSchema() {
     period: ParamPeriod.optional(),
     regionUrl: ParamRegionUrl.nullable().default(null),
     limit: searchLimitParam,
-    includeExplanation: includeExplanationParam,
   };
 }
 
@@ -573,14 +597,15 @@ export async function runSearchEvents(
 
   setTargetTagsAndAttributes(params);
 
-  const inputDataset = params.dataset ?? "errors";
+  const inputDataset = params.dataset;
   const explicitTimeSeries = params.timeSeries;
   if (
     explicitTimeSeries &&
-    (!structured || !isTraceItemDataset(inputDataset))
+    (!structured ||
+      !(isTraceItemDataset(inputDataset) || inputDataset === "errors"))
   ) {
     throw new UserInputError(
-      "Use search_traces, search_logs, or search_metrics for transformed time series.",
+      "Use search_errors, search_traces, search_logs, or search_metrics for time series.",
     );
   }
   if (explicitTimeSeries && (hasFields(params.fields) || params.sort?.trim())) {
@@ -761,7 +786,6 @@ export async function runSearchEvents(
     const replayParams = {
       replays,
       inputQuery: params.query || sentryQuery || "recent replays",
-      includeExplanation: params.includeExplanation,
       organizationSlug,
       apiService,
       searchUrl: replaySearchUrl,
@@ -817,6 +841,7 @@ export async function runSearchEvents(
         interval: interval ?? undefined,
         projectId,
         dataset,
+        crossEventQueries: params.crossEventQueries,
         ...timeParams,
       }),
       buildDroppedEventsNote({
@@ -953,6 +978,7 @@ export async function runSearchEvents(
       projectId,
       dataset,
       sort: sortParam,
+      crossEventQueries: params.crossEventQueries,
       ...timeParams,
     });
   } catch (error) {
@@ -1031,7 +1057,6 @@ export async function runSearchEvents(
   const formatParams = {
     eventData,
     inputQuery: params.query || sentryQuery || `${dataset} events`,
-    includeExplanation: params.includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
@@ -1054,7 +1079,6 @@ export async function runSearchEvents(
       dataset,
       eventData,
       inputQuery: formatParams.inputQuery,
-      includeExplanation: params.includeExplanation,
       explorerUrl,
       sentryQuery,
       fields,

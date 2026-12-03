@@ -50,7 +50,8 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
 - A search tool runs every query as written, and never rewrites or
   translates it. When Sentry rejects the query or it matches nothing, the
   search agent may suggest a fix, which the result shows as a hint that did
-  not run.
+  not run. What the agent used to infer, such as the dataset, a time series,
+  or cross-event filters, is an explicit parameter that also runs as written.
 - Tools are not a raw proxy for the Sentry API. A tool exists for a question
   or task a user brings, and its result follows
   [MCP tool responses](./mcp-tool-responses.md).

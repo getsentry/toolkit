@@ -165,7 +165,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -225,7 +224,6 @@ describe("search_issue_events", () => {
             "statsPeriod": "14d",
           },
         },
-        "explanation": null,
         "issueUrl": "https://test-org.sentry.io/issues/MCP-41",
         "notes": [],
         "presentationHint": "Useful details to surface include severity, event IDs, and links. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
@@ -290,7 +288,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -341,7 +338,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -384,7 +380,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -423,7 +418,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -466,7 +460,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -509,7 +502,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -557,7 +549,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -598,7 +589,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -616,7 +606,6 @@ describe("search_issue_events", () => {
           projectSlug: null,
           regionUrl: null,
           limit: 50,
-          includeExplanation: false,
         },
         {
           ...mockContext,
@@ -662,7 +651,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -698,7 +686,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -738,7 +725,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -786,7 +772,6 @@ describe("search_issue_events", () => {
           projectSlug: null,
           regionUrl: null,
           limit: 50,
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -824,7 +809,6 @@ describe("search_issue_events", () => {
           projectSlug: null,
           regionUrl: null,
           limit: 50,
-          includeExplanation: false,
         },
         mockContext,
       );
@@ -873,7 +857,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -905,7 +888,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -943,7 +925,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -973,7 +954,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -995,7 +975,6 @@ describe("search_issue_events", () => {
           projectSlug: null,
           regionUrl: null,
           limit: 50,
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -1014,7 +993,6 @@ describe("search_issue_events", () => {
           projectSlug: null,
           regionUrl: null,
           limit: 50,
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -1033,7 +1011,6 @@ describe("search_issue_events", () => {
           projectSlug: null,
           regionUrl: null,
           limit: 50,
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -1064,7 +1041,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 25,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -1096,7 +1072,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -1142,7 +1117,6 @@ describe("search_issue_events", () => {
         projectSlug: null,
         regionUrl: null,
         limit: 50,
-        includeExplanation: false,
       },
       mockContext,
     );

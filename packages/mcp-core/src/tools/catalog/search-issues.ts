@@ -77,12 +77,6 @@ export default defineTool({
       .enum(SEARCH_ISSUES_PERIOD_VALUES)
       .default("30d")
       .describe("Only issues with activity in this window."),
-    includeExplanation: z
-      .boolean()
-      .default(false)
-      .describe(
-        "No effect. Queries run as written, so there is nothing to explain.",
-      ),
   },
   outputSchema: searchIssuesOutputSchema,
   annotations: {

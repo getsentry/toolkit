@@ -27,7 +27,6 @@ it("search_profiles runs the shared handler locked to profiles", async () => {
         "period",
         "regionUrl",
         "limit",
-        "includeExplanation",
       ],
       "options": {
         "output": "structured",

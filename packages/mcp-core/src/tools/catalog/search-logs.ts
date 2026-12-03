@@ -16,7 +16,7 @@ export default defineTool({
   name: "search_logs",
   title: "Search Logs",
   description:
-    "Search Sentry logs: application log lines at any severity. Returns individual events, counts, and aggregates; for trends over time, use render_sentry_chart; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
+    "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
   inputSchema: {
     ...datasetSearchInputSchema,
     query: datasetSearchInputSchema.query.describe(

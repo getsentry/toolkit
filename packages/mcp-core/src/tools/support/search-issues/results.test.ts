@@ -64,7 +64,6 @@ describe("buildIssueResults", () => {
           "query": "is:unresolved",
           "sort": "date",
         },
-        "explanation": null,
         "issues": [
           {
             "assignedTo": null,

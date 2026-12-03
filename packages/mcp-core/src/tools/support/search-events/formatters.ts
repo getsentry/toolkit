@@ -12,13 +12,6 @@ import {
   isAggregateQuery,
 } from "./utils";
 
-/**
- * Format an explanation for how the input query was translated
- */
-export function formatExplanation(explanation: string): string {
-  return `## How I interpreted your query\n\n${explanation}`;
-}
-
 interface SearchTimeRange {
   statsPeriod?: string;
   start?: string;
@@ -143,13 +136,11 @@ export const LOG_RESULT_HINTS: SearchResultHints = {
 export interface FormatEventResultsParams {
   eventData: FlexibleEventData[];
   inputQuery: string;
-  includeExplanation?: boolean;
   apiService: SentryApiService;
   organizationSlug: string;
   explorerUrl: string;
   sentryQuery: string;
   fields: string[];
-  explanation?: string | undefined;
   executedSearch?: ExecutedSearch;
   experimentalMode?: boolean;
   availableToolNames?: ReadonlySet<string> | undefined;
@@ -185,13 +176,11 @@ export function formatErrorResults(params: FormatEventResultsParams): string {
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -201,11 +190,6 @@ export function formatErrorResults(params: FormatEventResultsParams): string {
       ? ERROR_RESULT_HINTS.aggregates
       : ERROR_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -318,13 +302,11 @@ export function formatLogResults(params: FormatEventResultsParams): string {
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -334,11 +316,6 @@ export function formatLogResults(params: FormatEventResultsParams): string {
       ? LOG_RESULT_HINTS.aggregates
       : LOG_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -476,13 +453,11 @@ export function formatSpanResults(params: FormatEventResultsParams): string {
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -492,11 +467,6 @@ export function formatSpanResults(params: FormatEventResultsParams): string {
       ? SPAN_RESULT_HINTS.aggregates
       : SPAN_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -664,13 +634,11 @@ export function formatProfileResults(params: FormatEventResultsParams): string {
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -680,11 +648,6 @@ export function formatProfileResults(params: FormatEventResultsParams): string {
       ? PROFILE_RESULT_HINTS.aggregates
       : PROFILE_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -826,13 +789,11 @@ export function formatTraceMetricsResults(
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -842,11 +803,6 @@ export function formatTraceMetricsResults(
       ? METRIC_RESULT_HINTS.aggregates
       : METRIC_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 

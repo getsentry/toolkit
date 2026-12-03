@@ -49,44 +49,6 @@ const executedSearchSchema = z.object({
   timeRange: timeRangeSchema,
 });
 
-const timeSeriesSchema = z.object({
-  yAxis: z.string(),
-  interval: z
-    .string()
-    .nullable()
-    .describe("Bucket size; null when Sentry chose it for the range."),
-  total: z
-    .number()
-    .nullable()
-    .describe("Sum of all buckets; null for non-additive aggregates."),
-  totalIncludesIncompleteBuckets: z.boolean(),
-  peak: z
-    .object({
-      time: z.string(),
-      value: z.union([z.number(), z.string()]),
-    })
-    .nullable()
-    .describe("Highest bucket that is no longer receiving data."),
-  ingestion: ingestionSchema,
-  bucketCount: z.number(),
-  buckets: z
-    .array(
-      z.object({
-        time: z.string(),
-        value: z.union([z.number(), z.string()]),
-        incomplete: z
-          .boolean()
-          .describe("Data is still arriving, so the value may rise."),
-        outsideRetention: z
-          .boolean()
-          .describe(
-            "Starts before the retention window, so older data is missing and the value will not change.",
-          ),
-      }),
-    )
-    .describe("The most recent buckets, oldest first."),
-});
-
 const bucketValueSchema = z.union([z.number(), z.string()]).nullable();
 
 const transformedTimeSeriesSchema = z.object({
@@ -124,11 +86,16 @@ const transformedTimeSeriesSchema = z.object({
 });
 
 const transformedTimeSeriesFields = z.object({
-  transformedTimeSeries: transformedTimeSeriesSchema.nullable().optional(),
+  transformedTimeSeries: transformedTimeSeriesSchema
+    .nullable()
+    .optional()
+    .describe(
+      "The series a timeSeries request returned; an axis without transformations has an empty list.",
+    ),
 });
 
 const TRANSFORMED_TIME_SERIES_FIELDS = {
-  errors: {},
+  errors: transformedTimeSeriesFields.shape,
   profiles: {},
   logs: transformedTimeSeriesFields.shape,
   spans: transformedTimeSeriesFields.shape,
@@ -360,7 +327,6 @@ function searchEventsOutputSchema<
 >(links: TLinks) {
   return z.object({
     query: z.string(),
-    explanation: z.string().nullable(),
     executedSearch: executedSearchSchema,
     url: z.string().describe("Opens these results in Sentry."),
     presentationHint: z.string(),
@@ -374,7 +340,6 @@ function searchEventsOutputSchema<
         links,
       }),
     ),
-    timeSeries: timeSeriesSchema.nullable(),
     suggestedActions: z.array(suggestedToolActionSchema),
   });
 }
@@ -437,8 +402,6 @@ export function buildStructuredEventsResult(params: {
   dataset: PublicEventsDataset;
   eventData: FlexibleEventData[];
   inputQuery: string;
-  includeExplanation: boolean;
-  explanation?: string | undefined;
   explorerUrl: string;
   sentryQuery: string;
   fields: string[];
@@ -469,10 +432,6 @@ export function buildStructuredEventsResult(params: {
 
   return structuredResult({
     query: params.inputQuery,
-    explanation:
-      params.includeExplanation && params.explanation
-        ? params.explanation
-        : null,
     executedSearch: toExecutedSearch(params.executedSearch),
     url: params.explorerUrl,
     presentationHint: `${isAggregate ? config.hints.aggregates : config.hints.samples} ${DASHBOARD_LINK_HINT}`,
@@ -487,7 +446,6 @@ export function buildStructuredEventsResult(params: {
           ],
     resultType: isAggregate ? "aggregates" : "samples",
     results,
-    timeSeries: null,
     suggestedActions: config.suggestedActions(results, session),
   });
 }
@@ -579,7 +537,6 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
 
   return structuredResult({
     query: params.query,
-    explanation: null,
     executedSearch: toExecutedSearch({
       dataset: params.dataset,
       query: params.query,
@@ -600,7 +557,6 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
     ],
     resultType: "timeSeries",
     results: [],
-    timeSeries: null,
     transformedTimeSeries: {
       requestedInterval: params.timeSeries.interval ?? null,
       ingestion: toStructuredIngestion(params.response.meta?.ingestion),

@@ -117,7 +117,6 @@ describe("search_issues", () => {
           regionUrl,
           limit: 1,
           period: "24h",
-          includeExplanation: false,
         },
         { ...mockContext, sentryHost: "tenant.my.sentry.io" },
       );
@@ -183,7 +182,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -197,7 +195,6 @@ describe("search_issues", () => {
           "query": "is:unresolved",
           "sort": "date",
         },
-        "explanation": null,
         "issues": [
           {
             "assignedTo": null,
@@ -270,7 +267,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -316,7 +312,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -371,7 +366,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -426,7 +420,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       {
         ...mockContext,
@@ -503,7 +496,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -548,7 +540,6 @@ describe("search_issues", () => {
           regionUrl: null,
           limit: 10,
           period: "30d",
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -591,7 +582,6 @@ describe("search_issues", () => {
           regionUrl: null,
           limit: 10,
           period: "30d",
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -623,7 +613,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -655,7 +644,6 @@ describe("search_issues", () => {
           regionUrl: null,
           limit: 10,
           period: "30d",
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -706,7 +694,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       context: mockContext,
     }) as Parameters<typeof searchIssues.handler>[0];
@@ -742,7 +729,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -772,7 +758,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -802,7 +787,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -832,7 +816,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 25,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -856,7 +839,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -898,7 +880,6 @@ describe("search_issues", () => {
           regionUrl: null,
           limit: 10,
           period: "30d",
-          includeExplanation: false,
         },
         mockContext,
       );
@@ -937,7 +918,6 @@ describe("search_issues", () => {
           regionUrl: null,
           limit: 10,
           period: "30d",
-          includeExplanation: false,
         },
         mockContext,
       );
@@ -981,7 +961,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -1023,7 +1002,6 @@ describe("search_issues", () => {
         regionUrl: null,
         limit: 10,
         period: "30d",
-        includeExplanation: false,
       },
       mockContext,
     );
@@ -1054,7 +1032,6 @@ describe("search_issues", () => {
           regionUrl: null,
           limit: 10,
           period: "30d",
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -1078,7 +1055,6 @@ describe("search_issues", () => {
           regionUrl: null,
           limit: 10,
           period: "30d",
-          includeExplanation: false,
         },
         mockContext,
       ),
@@ -1107,7 +1083,6 @@ describe("search_issues", () => {
           regionUrl: null,
           limit: 10,
           period: "30d",
-          includeExplanation: false,
         },
         mockContext,
       ),
