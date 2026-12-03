@@ -285,7 +285,8 @@ aggregates in `timeSeries.axes` and omit `fields` and `sort`.
 Sentry applies each axis's transformations in list order. Repeated aggregates
 remain separate series. Omit `interval` to let Sentry choose the bucket size.
 
-The result keeps each series's bucket values, unit, and transformation flags.
+The `transformedTimeSeries` result contains the bucket values, unit, and
+transformation flags for each series.
 The maximum bucket identifies whether its value came from a transformed series.
 
 ## Common Pitfalls

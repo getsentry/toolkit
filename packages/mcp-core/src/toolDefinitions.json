@@ -15269,6 +15269,40 @@
               "additionalProperties": false
             },
             {
+              "type": "null"
+            }
+          ]
+        },
+        "suggestedActions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "tool_call"
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": ["type", "toolName", "arguments", "reason"],
+            "additionalProperties": false
+          }
+        },
+        "transformedTimeSeries": {
+          "anyOf": [
+            {
               "type": "object",
               "properties": {
                 "requestedInterval": {
@@ -15370,15 +15404,6 @@
                             },
                             "smoothed": {
                               "type": "boolean"
-                            },
-                            "comparisonValue": {
-                              "type": ["number", "string", "null"]
-                            },
-                            "comparisonFilled": {
-                              "type": "boolean"
-                            },
-                            "comparisonSmoothed": {
-                              "type": "boolean"
                             }
                           },
                           "required": ["time", "value", "incomplete"],
@@ -15406,33 +15431,6 @@
               "type": "null"
             }
           ]
-        },
-        "suggestedActions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "tool_call"
-              },
-              "toolName": {
-                "type": "string"
-              },
-              "arguments": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {}
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": ["type", "toolName", "arguments", "reason"],
-            "additionalProperties": false
-          }
         }
       },
       "required": [
@@ -16755,6 +16753,40 @@
               "additionalProperties": false
             },
             {
+              "type": "null"
+            }
+          ]
+        },
+        "suggestedActions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "const": "tool_call"
+              },
+              "toolName": {
+                "type": "string"
+              },
+              "arguments": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {}
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": ["type", "toolName", "arguments", "reason"],
+            "additionalProperties": false
+          }
+        },
+        "transformedTimeSeries": {
+          "anyOf": [
+            {
               "type": "object",
               "properties": {
                 "requestedInterval": {
@@ -16856,15 +16888,6 @@
                             },
                             "smoothed": {
                               "type": "boolean"
-                            },
-                            "comparisonValue": {
-                              "type": ["number", "string", "null"]
-                            },
-                            "comparisonFilled": {
-                              "type": "boolean"
-                            },
-                            "comparisonSmoothed": {
-                              "type": "boolean"
                             }
                           },
                           "required": ["time", "value", "incomplete"],
@@ -16892,33 +16915,6 @@
               "type": "null"
             }
           ]
-        },
-        "suggestedActions": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "type": {
-                "type": "string",
-                "const": "tool_call"
-              },
-              "toolName": {
-                "type": "string"
-              },
-              "arguments": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {}
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": ["type", "toolName", "arguments", "reason"],
-            "additionalProperties": false
-          }
         }
       },
       "required": [

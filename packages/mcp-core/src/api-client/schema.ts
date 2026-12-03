@@ -2692,9 +2692,6 @@ export const EventsTimeSeriesValueSchema = z
     incompleteReason: z.string().optional(),
     filled: z.boolean().optional(),
     smoothed: z.boolean().optional(),
-    comparisonValue: z.union([z.number(), z.string()]).nullish(),
-    comparisonFilled: z.boolean().optional(),
-    comparisonSmoothed: z.boolean().optional(),
   })
   .passthrough();
 
