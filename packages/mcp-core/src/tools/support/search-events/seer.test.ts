@@ -186,4 +186,27 @@ describe("Seer time series translation", () => {
       "do not support cross-event filters",
     );
   });
+
+  it("rethrows a cancelled poll instead of falling back", async () => {
+    const controller = new AbortController();
+    mockTranslation([]);
+    mswServer.use(
+      http.get(`${baseUrl}/search-agent/state/run-uuid/`, () => {
+        controller.abort(new Error("tool call cancelled"));
+        return HttpResponse.json({ session: { status: "processing" } });
+      }),
+    );
+
+    await expect(
+      translateWithSeer({
+        apiService: new SentryApiService({
+          accessToken: "test-token",
+          signal: controller.signal,
+        }),
+        organizationSlug: "test-org",
+        dataset: "spans",
+        query: "requests per hour",
+      }),
+    ).rejects.toThrow("tool call cancelled");
+  });
 });

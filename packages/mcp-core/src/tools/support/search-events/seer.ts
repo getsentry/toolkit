@@ -463,6 +463,8 @@ export async function translateWithSeer({
       timeSeriesOverride,
     );
   } catch (error) {
+    // A cancelled call must not fall back to the embedded agent.
+    apiService.signal?.throwIfAborted();
     if (
       !timeSeriesOverride &&
       error instanceof ZodError &&
