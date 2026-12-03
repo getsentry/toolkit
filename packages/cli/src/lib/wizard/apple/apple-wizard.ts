@@ -37,7 +37,11 @@ import {
   SENTRY_COCOA_REPOSITORY_URL,
   sentrySwiftPackageSpec,
 } from "./sentry-swift-package.js";
-import { getRunScriptTemplate, scriptInputFile } from "./templates.js";
+import {
+  getRunScriptTemplate,
+  scriptInputFile,
+  SESSION_REPLAY_DOCS_URL,
+} from "./templates.js";
 import { abortIfSpotlightNotSupported } from "../utils/abort-if-sportlight-not-supported.js";
 
 export async function runAppleWizard(
@@ -148,9 +152,19 @@ async function runAppleWizardWithTelementry(
       "Profiling: no (it only runs during traces, so it needs Tracing)",
     );
   }
+
+  // Session Replay doesn't need tracing, so it's asked either way.
+  const { replay: enableReplay } = await featureSelectionPrompt([
+    {
+      id: "replay",
+      flag: "replay",
+      enabledHint: `See ${SESSION_REPLAY_DOCS_URL}`,
+    },
+  ] as const);
   Sentry.setTag("enable-tracing", enableTracing);
   Sentry.setTag("enable-profiling", enableProfiling);
   Sentry.setTag("enable-logs", enableLogs);
+  Sentry.setTag("enable-session-replay", enableReplay);
 
   // Step - Add Code Snippet
   injectCodeSnippet({
@@ -160,6 +174,7 @@ async function runAppleWizardWithTelementry(
     enableLogs,
     enableTracing,
     enableProfiling,
+    enableReplay,
   });
 
   // Step - Fastlane Configuration
