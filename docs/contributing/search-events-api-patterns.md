@@ -293,6 +293,13 @@ The `transformedTimeSeries` result contains the bucket values, unit, and
 transformation flags for each series.
 The maximum bucket identifies whether its value came from a transformed series.
 
+When the embedded planner handles a natural-language query, it uses the same
+`timeSeries` configuration for requested transformations. For example, ask for
+hourly error log counts with gaps filled with zero and a three-bucket EMA. To
+use a smoothing window expressed as a duration, specify a bucket size that
+divides the window evenly. A smoothed p90 chart applies smoothing to the p90 of
+each bucket. Rolling percentiles over individual events are unsupported.
+
 ## Common Pitfalls
 
 1. **Mixing aggregate and non-aggregate fields**: Don't include fields like `timestamp` or `id` in aggregate queries

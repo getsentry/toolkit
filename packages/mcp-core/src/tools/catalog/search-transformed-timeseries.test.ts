@@ -40,6 +40,46 @@ function searchArgs(yAxis: string) {
   };
 }
 
+function mockLogSearchPlan(timeSeries: unknown) {
+  vi.stubEnv("EMBEDDED_AGENT_PROVIDER", "openai");
+  vi.stubEnv("OPENAI_API_KEY", "test-provider-key");
+  mswServer.use(
+    http.get("https://sentry.io/api/0/organizations/test-org/", () =>
+      HttpResponse.json({ id: "1", slug: "test-org", name: "Test Org" }),
+    ),
+    http.get(
+      "https://sentry.io/api/0/organizations/test-org/environments/",
+      () => HttpResponse.json([]),
+    ),
+    http.post("https://api.openai.com/v1/responses", () =>
+      HttpResponse.json({
+        created_at: timestamp / 1000,
+        output: [
+          {
+            id: "msg_test",
+            type: "message",
+            role: "assistant",
+            content: [
+              {
+                type: "output_text",
+                annotations: [],
+                text: JSON.stringify({
+                  dataset: "logs",
+                  query: "severity:error",
+                  fields: [],
+                  sort: "",
+                  timeRange: { statsPeriod: "7d" },
+                  timeSeries,
+                }),
+              },
+            ],
+          },
+        ],
+      }),
+    ),
+  );
+}
+
 describe("explicit transformed time-series searches", () => {
   beforeEach(() => {
     for (const key of [
@@ -287,6 +327,77 @@ describe("explicit transformed time-series searches", () => {
     expect(() => z.object(searchLogs.inputSchema).parse(args)).toThrow(
       /Specify at least one transformation/,
     );
+  });
+
+  it("executes a planner's ordered transformations at the caller's period", async () => {
+    const yAxis = "count()";
+    const transforms = ["fill(zero)", "smooth(ema,3)"];
+    mockLogSearchPlan({
+      interval: "1h",
+      axes: [{ yAxis }, { yAxis, transformations: transforms }],
+    });
+
+    mswServer.use(
+      http.get(endpoint, ({ request }) => {
+        const params = new URL(request.url).searchParams;
+        expect(params.get("query")).toBe("severity:error");
+        expect(params.get("statsPeriod")).toBe("24h");
+        expect(params.get("interval")).toBe("1h");
+        expect(params.getAll("yAxis")).toEqual([yAxis, yAxis]);
+        expect(params.has("transformations[0]")).toBe(false);
+        expect(params.getAll("transformations[1]")).toEqual(transforms);
+        return HttpResponse.json({
+          timeSeries: [
+            { ...emptyCountSeries, values: [{ ...bucket, value: null }] },
+            {
+              ...emptyCountSeries,
+              values: [{ ...bucket, value: 2, filled: true, smoothed: true }],
+            },
+          ],
+        });
+      }),
+    );
+
+    const result = await searchLogs.handler(
+      z.object(searchLogs.inputSchema).parse({
+        organizationSlug: "test-org",
+        period: "24h",
+        query:
+          "Compare raw hourly error log counts with zero fill then a three-bucket EMA",
+      }),
+      context,
+    );
+    const output = searchLogsOutputSchema.parse(result.structuredContent);
+    expect(output.timeSeries).toMatchObject({
+      series: [
+        { transformations: [], buckets: [{ value: null }] },
+        {
+          transformations: transforms,
+          buckets: [{ value: 2, filled: true, smoothed: true }],
+        },
+      ],
+    });
+    expect(new URL(output.url).searchParams.getAll("aggregateField")).toEqual([
+      JSON.stringify({ yAxes: [yAxis] }),
+      JSON.stringify({ yAxes: [yAxis], transformations: transforms }),
+    ]);
+  });
+
+  it("reports an unsupported transformation without running a different search", async () => {
+    const reason =
+      "A rolling percentile over raw events is unsupported. Ask to smooth the percentile of each bucket instead.";
+    mockLogSearchPlan({ unsupportedTransformation: reason });
+
+    await expect(
+      searchLogs.handler(
+        z.object(searchLogs.inputSchema).parse({
+          organizationSlug: "test-org",
+          query:
+            "Compute a rolling p90 across the original log events in each moving window",
+        }),
+        context,
+      ),
+    ).rejects.toThrow(reason);
   });
 
   it("caps returned buckets across axes and retains earlier maxima with a provider configured", async () => {

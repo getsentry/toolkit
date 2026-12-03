@@ -8,6 +8,7 @@ import { createDatasetFieldsTool } from "../../../internal/agents/tools/dataset-
 import { createOtelLookupTool } from "../../../internal/agents/tools/otel-semantics";
 import { createWhoamiTool } from "../../../internal/agents/tools/whoami";
 import { PUBLIC_EVENTS_DATASETS } from "../../../utils/events-datasets";
+import { buildTransformedTimeSeriesParam } from "../../../utils/time-series";
 import { systemPrompt } from "./config";
 import {
   createDatasetAttributesTool,
@@ -51,24 +52,26 @@ export const searchEventsAgentOutputSchema = z
         "Environment filter for replays only, when requested. Otherwise null; non-replay filters belong in query.",
       ),
     timeSeries: z
-      .object({
-        yAxis: z
-          .string()
-          .describe(
-            "The aggregate to plot over time, e.g. 'count()', 'count_unique(user)', 'sum(span.duration)'.",
-          ),
-        interval: z
-          .string()
-          .nullable()
-          .default(null)
-          .describe(
-            "Bucket size like '1h' or '1d'. Set ONLY when the user names a granularity (e.g. 'per hour' -> '1h'); otherwise null so Sentry picks a sensible bucket for the time range.",
-          ),
-      })
+      .union([
+        z.strictObject({
+          yAxis: z.string().describe("Aggregate for an untransformed chart."),
+          interval: z.string().nullable().default(null),
+        }),
+        buildTransformedTimeSeriesParam().unwrap(),
+        z.strictObject({
+          unsupportedTransformation: z
+            .string()
+            .trim()
+            .min(1)
+            .describe(
+              "Explain why the requested transformation cannot run and what the caller can change.",
+            ),
+        }),
+      ])
       .nullable()
       .default(null)
       .describe(
-        "Set ONLY when the user wants a metric OVER TIME (e.g. 'per hour', 'per day', 'trend', 'over time'). Otherwise leave null and return a normal query. The interval is decided here, never required from the caller.",
+        "Use yAxis for an ordinary time series, axes for a requested transformed time series, or unsupportedTransformation for a transformation that cannot be planned. Use null for table searches.",
       ),
     timeRange: z
       .union([
@@ -97,7 +100,6 @@ export const searchEventsAgentOutputSchema = z
         return true;
       }
 
-      // Timeseries requests use yAxis/interval, not sort-in-fields.
       if (data.timeSeries) {
         return true;
       }
