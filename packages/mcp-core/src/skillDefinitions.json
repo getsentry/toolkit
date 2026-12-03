@@ -690,7 +690,7 @@
       },
       {
         "name": "update_uptime_monitor",
-        "description": "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields stay unchanged.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
+        "description": "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields other than status stay unchanged.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
         "requiredScopes": ["project:write"]
       },
       {

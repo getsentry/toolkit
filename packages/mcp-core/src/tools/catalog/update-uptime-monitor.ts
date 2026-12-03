@@ -21,6 +21,7 @@ import {
   ParamUptimeTimeoutMs,
   toUptimeHeaderPairs,
   toUptimeMonitorSummary,
+  UPTIME_SEAT_REMEDY,
   uptimeMonitorSummarySchema,
 } from "./support/uptime-monitors";
 import { omitUndefined } from "../../internal/type-guards";
@@ -56,7 +57,7 @@ export default defineTool({
   skills: ["project-management"],
   requiredScopes: ["project:write"],
   description: [
-    "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields stay unchanged.",
+    "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields other than status stay unchanged.",
     "Scheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
   ].join("\n"),
   inputSchema: {
@@ -79,7 +80,9 @@ export default defineTool({
       .nullable()
       .optional()
       .describe("Request body. Null clears it."),
-    status: ParamUptimeMonitorStatus.optional(),
+    status: ParamUptimeMonitorStatus.optional().describe(
+      "Monitor status. `disabled` stops checks and does not count against quota. When omitted, Sentry enables a disabled monitor; pass `disabled` to edit one and keep it off.",
+    ),
     owner: ParamUptimeOwner.nullable()
       .optional()
       .describe("Owner as `user:ID` or `team:ID`. Null clears it."),
@@ -162,10 +165,17 @@ export default defineTool({
         }),
       )
       .catch((error: unknown) => {
-        const reason = params.status === "active" && getSeatErrorReason(error);
+        const reason = getSeatErrorReason(error);
+        if (reason && params.status === "active") {
+          throw new UserInputError(
+            `Could not enable this uptime monitor: ${reason}. The monitor is still disabled. Do not retry until ${UPTIME_SEAT_REMEDY}.`,
+            { cause: error },
+          );
+        }
+        // Sentry re-enables a disabled monitor on any update that omits status.
         if (reason) {
           throw new UserInputError(
-            `Could not enable this uptime monitor: ${reason}. The monitor is still disabled. Do not retry until a billing admin raises the organization's pay-as-you-go budget in Sentry's billing settings, or another uptime monitor is disabled.`,
+            `Could not update this uptime monitor: ${reason}. The monitor is disabled, and Sentry tries to enable it on an update that omits \`status\`. To keep it disabled, retry with the same changes and \`status: "disabled"\`.`,
             { cause: error },
           );
         }
