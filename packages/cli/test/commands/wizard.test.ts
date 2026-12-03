@@ -327,6 +327,7 @@ describe("sentry wizard", () => {
       "instrumentation-api": "asked",
       "example-page": false,
       "example-component": "asked",
+      "pod-install": "asked",
       mcp: "asked",
     });
   });

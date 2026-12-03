@@ -18,11 +18,16 @@ export async function addExpoEnvLocal(
 ): Promise<boolean> {
   const newContent = `#DO NOT COMMIT THIS\nSENTRY_AUTH_TOKEN=${options.authToken}\n`;
 
-  const added = await addToGitignore(EXPO_ENV_LOCAL_FILE);
-  if (added) {
+  const gitignore = await addToGitignore(EXPO_ENV_LOCAL_FILE);
+  if (gitignore === "added") {
     Sentry.setTag("expo-env-local", "added-to-gitignore");
     clack.log.success(
       `Added ${chalk.cyan(EXPO_ENV_LOCAL_FILE)} to .gitignore.`,
+    );
+  } else if (gitignore === "already-listed") {
+    Sentry.setTag("expo-env-local", "already-in-gitignore");
+    clack.log.info(
+      `${chalk.cyan(EXPO_ENV_LOCAL_FILE)} is already in .gitignore.`,
     );
   } else {
     Sentry.setTag("expo-env-local", "add-to-gitignore-error");

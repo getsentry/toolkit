@@ -193,6 +193,17 @@ sentry:
       );
     });
 
+    it("adds sentry.properties to .gitignore once when run twice", () => {
+      writeFileSync(path.join(tmpDir, ".gitignore"), "build/\n");
+
+      addProperties(pubspecFile, "sntrys_token");
+      addProperties(pubspecFile, "sntrys_token");
+
+      expect(readFileSync(path.join(tmpDir, ".gitignore"), "utf8")).toBe(
+        "build/\n\nsentry.properties\n",
+      );
+    });
+
     it("creates .gitignore when there is none", () => {
       addProperties(pubspecFile, "sntrys_token");
 
