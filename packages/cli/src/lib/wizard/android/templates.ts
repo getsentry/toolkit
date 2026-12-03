@@ -46,7 +46,12 @@ export type ManifestOptions = {
    * tracing: without `enableTracing`, the profiling options are left out.
    */
   enableProfiling: boolean;
+  enableReplay: boolean;
 };
+
+/** Session Replay sample rates, the same as the React Native and Flutter wizards set. */
+export const replaySessionSampleRate = "0.1";
+export const replayOnErrorSampleRate = "1.0";
 
 const userInteractionTracingLines = `    <!-- enable automatic transactions for user interactions (clicks, swipes, scrolls) -->
     <meta-data android:name="io.sentry.traces.user-interaction.enable" android:value="true" />
@@ -63,6 +68,12 @@ const profilingLines = `    <!-- Enables Profiling while sampled traces are acti
     <meta-data android:name="io.sentry.traces.profiling.lifecycle" android:value="trace" />
 `;
 
+const replayLines = `    <!-- Session Replay: session-sample-rate is the share of all sessions recorded, on-error-sample-rate the share of sessions with an error. -->
+    <!-- Text and images are masked by default. Adjust the sample rates in production. -->
+    <meta-data android:name="io.sentry.session-replay.session-sample-rate" android:value="${replaySessionSampleRate}" />
+    <meta-data android:name="io.sentry.session-replay.on-error-sample-rate" android:value="${replayOnErrorSampleRate}" />
+`;
+
 const logsLines = `    <!-- enable Sentry Logs -->
     <meta-data android:name="io.sentry.logs.enabled" android:value="true" />`;
 
@@ -72,6 +83,7 @@ export const manifest = ({
   enableLogs,
   enableTracing,
   enableProfiling,
+  enableReplay,
 }: ManifestOptions) => `
     <!-- Required: set your sentry.io project identifier (DSN) -->
     <meta-data android:name="io.sentry.dsn" android:value="${dsn}" />
@@ -84,7 +96,7 @@ ${enableTracing ? userInteractionTracingLines : ""}    <!-- enable screenshot fo
     <meta-data android:name="io.sentry.attach-view-hierarchy" android:value="true" />
 ${enableTracing ? tracingLines : ""}${
   enableTracing && enableProfiling ? profilingLines : ""
-}${enableLogs ? logsLines : ""}
+}${enableReplay ? replayLines : ""}${enableLogs ? logsLines : ""}
 `;
 
 export const sentryImport = `import io.sentry.Sentry;\n`;

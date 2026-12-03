@@ -39,6 +39,10 @@ import {
   selectAppFile,
 } from "./gradle.js";
 import { addManifestSnippet, getMainActivity } from "./manifest.js";
+import {
+  replayOnErrorSampleRate,
+  replaySessionSampleRate,
+} from "./templates.js";
 
 const GRADLE_PLUGIN_DOCS = "https://docs.sentry.io/platforms/android/#install";
 /** Env var that gives the Gradle plugin an auth token where `sentry.properties` has none. */
@@ -131,6 +135,21 @@ async function runAndroidWizardWithTelemetry(
   Sentry.setTag("enable-profiling", enableProfiling);
   Sentry.setTag("enable-logs", enableLogs);
 
+  // Session Replay doesn't need tracing, so it's asked either way.
+  const enableReplay = await askFlagQuestion("replay", {
+    enabledHint: "See https://docs.sentry.io/platforms/android/session-replay/",
+  });
+  Sentry.setTag("enable-session-replay", enableReplay);
+
+  if (enableReplay) {
+    clack.log.info(
+      `Session Replay will be enabled with default settings (session-sample-rate: ${replaySessionSampleRate}, on-error-sample-rate: ${replayOnErrorSampleRate}).`,
+    );
+    clack.log.message(
+      "By default, all text content and images will be masked for privacy. You can customize this later.",
+    );
+  }
+
   // ======== STEP 1. Add Sentry Gradle Plugin to build.gradle(.kts) ============
   clack.log.step(
     `Adding ${chalk.bold("Sentry Gradle plugin")} to your app's ${chalk.cyan(
@@ -177,6 +196,7 @@ async function runAndroidWizardWithTelemetry(
       enableLogs,
       enableTracing,
       enableProfiling,
+      enableReplay,
     }),
   );
   if (!manifestUpdated) {

@@ -99,7 +99,12 @@ describe("runAndroidWizard", () => {
     );
     projectDir = mkdtempSync(path.join(tmpdir(), "android-wizard-test-"));
     process.chdir(projectDir);
-    setWizardAnswers({ logs: false, tracing: true, profiling: true });
+    setWizardAnswers({
+      logs: false,
+      tracing: true,
+      profiling: true,
+      replay: false,
+    });
   });
 
   afterEach(() => {
@@ -446,9 +451,13 @@ describe("runAndroidWizard", () => {
     });
   });
 
-  describe("tracing and profiling questions", () => {
+  describe("feature questions", () => {
     const PROFILING_SKIPPED =
       "Profiling: no (it only runs during traces, so it needs Tracing)";
+    const SESSION_SAMPLE_RATE =
+      '<meta-data android:name="io.sentry.session-replay.session-sample-rate" android:value="0.1" />';
+    const ON_ERROR_SAMPLE_RATE =
+      '<meta-data android:name="io.sentry.session-replay.on-error-sample-rate" android:value="1.0" />';
     let setTag: ReturnType<typeof vi.spyOn>;
 
     beforeEach(() => {
@@ -463,13 +472,15 @@ describe("runAndroidWizard", () => {
       );
     }
 
+    const FLAGS = ["tracing", "logs", "profiling", "replay"] as const;
+
     /** Answer the asked questions with `answers`, keyed by flag; return the flags asked, in order. */
     function answerQuestions(
-      answers: Partial<Record<"tracing" | "logs" | "profiling", boolean>>,
+      answers: Partial<Record<(typeof FLAGS)[number], boolean>>,
     ): string[] {
       const asked: string[] = [];
       vi.spyOn(clack, "select").mockImplementation(({ message }) => {
-        const flag = (["tracing", "logs", "profiling"] as const).find(
+        const flag = FLAGS.find(
           (candidate) => message === answerFlagQuestion(candidate),
         );
         if (!flag) {
@@ -482,10 +493,18 @@ describe("runAndroidWizard", () => {
     }
 
     it.each([
-      { flags: "--no-tracing", answers: { logs: false, tracing: false } },
+      {
+        flags: "--no-tracing",
+        answers: { logs: false, tracing: false, replay: false },
+      },
       {
         flags: "--no-tracing --profiling",
-        answers: { logs: false, tracing: false, profiling: true },
+        answers: {
+          logs: false,
+          tracing: false,
+          profiling: true,
+          replay: false,
+        },
       },
     ])("$flags skips the Profiling question", async ({ answers }) => {
       setWizardAnswers(answers);
@@ -502,7 +521,12 @@ describe("runAndroidWizard", () => {
     });
 
     it("--tracing --no-profiling writes tracing without profiling", async () => {
-      setWizardAnswers({ logs: false, tracing: true, profiling: false });
+      setWizardAnswers({
+        logs: false,
+        tracing: true,
+        profiling: false,
+        replay: false,
+      });
 
       await runAndroidWizard(OPTIONS);
 
@@ -518,14 +542,14 @@ describe("runAndroidWizard", () => {
       expect(setTag).toHaveBeenCalledWith("enable-profiling", false);
     });
 
-    it("asks Tracing, Logs, then Profiling when no flags are given", async () => {
+    it("asks Tracing, Logs, Profiling, then Session Replay when no flags are given", async () => {
       setWizardAnswers({});
       const asked = answerQuestions({});
 
       await runAndroidWizard(OPTIONS);
 
-      expect(asked).toEqual(["tracing", "logs", "profiling"]);
-      // Yes to everything gives today's setup plus profiling.
+      expect(asked).toEqual(["tracing", "logs", "profiling", "replay"]);
+      // Yes to everything gives today's setup plus profiling and Session Replay.
       expect(readManifest()).toContain("io.sentry.traces.sample-rate");
       expect(readManifest()).toContain(
         "io.sentry.traces.user-interaction.enable",
@@ -536,21 +560,43 @@ describe("runAndroidWizard", () => {
       expect(readManifest()).toContain(
         '<meta-data android:name="io.sentry.traces.profiling.lifecycle" android:value="trace" />',
       );
+      expect(readManifest()).toContain(SESSION_SAMPLE_RATE);
+      expect(readManifest()).toContain(ON_ERROR_SAMPLE_RATE);
       expect(readManifest()).toContain("io.sentry.logs.enabled");
+      expect(output()).toContain(
+        "Session Replay will be enabled with default settings (session-sample-rate: 0.1, on-error-sample-rate: 1.0).",
+      );
+      expect(output()).toContain("all text content and images will be masked");
       expect(setTag).toHaveBeenCalledWith("enable-tracing", true);
       expect(setTag).toHaveBeenCalledWith("enable-profiling", true);
       expect(setTag).toHaveBeenCalledWith("enable-logs", true);
+      expect(setTag).toHaveBeenCalledWith("enable-session-replay", true);
     });
 
-    it("doesn't ask Profiling when Tracing is answered no", async () => {
+    it("doesn't ask Profiling when Tracing is answered no, but still asks Session Replay", async () => {
       setWizardAnswers({});
       const asked = answerQuestions({ tracing: false });
 
       await runAndroidWizard(OPTIONS);
 
-      expect(asked).toEqual(["tracing", "logs"]);
+      expect(asked).toEqual(["tracing", "logs", "replay"]);
       expect(output()).toContain(PROFILING_SKIPPED);
       expect(readManifest()).not.toContain("io.sentry.traces.");
+      expect(readManifest()).toContain(SESSION_SAMPLE_RATE);
+      expect(readManifest()).toContain(ON_ERROR_SAMPLE_RATE);
+    });
+
+    it("--no-replay writes no Session Replay keys", async () => {
+      setWizardAnswers({ replay: false });
+      const asked = answerQuestions({});
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual(["tracing", "logs", "profiling"]);
+      expect(readManifest()).toContain("io.sentry.dsn");
+      expect(readManifest()).not.toContain("io.sentry.session-replay.");
+      expect(output()).not.toContain("Session Replay will be enabled");
+      expect(setTag).toHaveBeenCalledWith("enable-session-replay", false);
     });
   });
 });
