@@ -180,6 +180,46 @@ describe("patchNativeFiles", () => {
     expect(warnings[0]).toContain("rotate the token");
   });
 
+  it("warns that .env.sentry-build-plugin holds the placeholder token", async () => {
+    await patchNativeFiles({
+      cliConfig: { ...saasConfig, authToken: "_YOUR_SENTRY_AUTH_TOKEN_" },
+      sdkVersion: "8.37.0",
+      rnVersion: "0.80.0",
+      selfHosted: false,
+    });
+
+    expect(read(DOT_ENV)).toContain(
+      "SENTRY_AUTH_TOKEN=_YOUR_SENTRY_AUTH_TOKEN_",
+    );
+    expect(Sentry.setTag).toHaveBeenCalledWith("auth-token-placeholder", true);
+    const warning = messages(mocks.warn).find((m) =>
+      m.includes("placeholder auth token"),
+    );
+    expect(warning).toContain(DOT_ENV);
+    expect(warning).toContain("Release builds fail at the Sentry upload");
+    expect(warning).toContain(
+      "https://org-slug.sentry.io/settings/auth-tokens/",
+    );
+    expect(
+      messages(mocks.info).some((m) => m.includes("put the auth token")),
+    ).toBe(false);
+  });
+
+  it("does not warn about the placeholder when .env.sentry-build-plugin keeps a real token", async () => {
+    writeFileSync(DOT_ENV, "SENTRY_AUTH_TOKEN=sntrys_existing\n");
+
+    await patchNativeFiles({
+      cliConfig: { ...saasConfig, authToken: "_YOUR_SENTRY_AUTH_TOKEN_" },
+      sdkVersion: "8.37.0",
+      rnVersion: "0.80.0",
+      selfHosted: false,
+    });
+
+    expect(read(DOT_ENV)).toBe("SENTRY_AUTH_TOKEN=sntrys_existing\n");
+    expect(Sentry.setTag).toHaveBeenCalledWith("auth-token-placeholder", false);
+    expect(messages(mocks.warn).join("\n")).not.toContain("placeholder");
+  });
+
   it("keeps Expo's .env.local token next to .env.sentry-build-plugin", async () => {
     // Expo projects with committed native folders run both steps.
     await addExpoEnvLocal(saasConfig);

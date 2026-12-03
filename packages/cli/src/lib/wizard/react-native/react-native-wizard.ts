@@ -8,7 +8,9 @@ import { buildProjectIssuesUrl } from "../../sentry-web-urls.js";
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
 import { existsSync, readFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { isRegularFile } from "../../fs-utils.js";
 
 import { Sentry } from "../telemetry.js";
 import { platform } from "node:os";
@@ -43,7 +45,10 @@ import {
   getPackageVersion,
   hasPackageInstalled,
 } from "../utils/package-json.js";
-import { buildAuthTokenSettingsUrl } from "../utils/project-data.js";
+import {
+  buildAuthTokenSettingsUrl,
+  DUMMY_AUTH_TOKEN,
+} from "../utils/project-data.js";
 import { fulfillsVersionRange } from "../utils/semver.js";
 import {
   isExpoCNG,
@@ -450,9 +455,12 @@ export async function patchNativeFiles({
 
   let propertiesConfig: CliSetupConfigContent = cliConfig;
   let filesWithEarlierToken: string[] = [];
+  let placeholderToken = false;
   if (tokenInDotEnv) {
     filesWithEarlierToken = propertiesFiles.filter(hasAuthTokenLine);
     await addDotEnvSentryBuildPluginFile(cliConfig.authToken);
+    placeholderToken = await dotEnvHasPlaceholderToken(cliConfig.authToken);
+    Sentry.setTag("auth-token-placeholder", placeholderToken);
     propertiesConfig = {
       org: cliConfig.org,
       project: cliConfig.project,
@@ -490,14 +498,36 @@ export async function patchNativeFiles({
     return;
   }
 
-  clack.log.info(
-    `The wizard put the auth token in ${dotEnvFile}, which is gitignored, and only the ${propertiesConfig.url ? "org, project and server URL" : "org and project"} in ${files}, so commit ${several ? "those" : "that"}. In CI, set ${envVar} to a token from:\n${settingsUrl}`,
-  );
+  const propertiesNote = `The wizard put only the ${propertiesConfig.url ? "org, project and server URL" : "org and project"} in ${files}, so commit ${several ? "those" : "that"}.`;
+  if (placeholderToken) {
+    clack.log.warn(
+      `${dotEnvFile} holds a placeholder auth token (${chalk.cyan(`"${DUMMY_AUTH_TOKEN}"`)}), so Release builds fail at the Sentry upload until you replace it with a token from:\n${settingsUrl}\n${dotEnvFile} is gitignored. ${propertiesNote} In CI, set ${envVar}.`,
+    );
+  } else {
+    clack.log.info(
+      `The wizard put the auth token in ${dotEnvFile}, which is gitignored. ${propertiesNote} In CI, set ${envVar} to a token from:\n${settingsUrl}`,
+    );
+  }
   for (const file of filesWithEarlierToken) {
     clack.log.warn(
       `${chalk.cyan(file)} already has an ${chalk.cyan("auth.token")} line from an earlier setup, so the file may already be committed with the token. The wizard didn't change it. Remove the line, since builds now read the token from ${dotEnvFile}, and if the file was pushed, rotate the token at:\n${settingsUrl}`,
     );
   }
+}
+
+/**
+ * Whether `.env.sentry-build-plugin` ends up with the placeholder token. The
+ * file keeps a token it already had, so that one counts, not this run's
+ * `authToken`. When the file can't be read, `authToken` decides.
+ */
+async function dotEnvHasPlaceholderToken(authToken: string): Promise<boolean> {
+  const file = path.join(process.cwd(), SENTRY_DOT_ENV_FILE);
+  if (!(await isRegularFile(file))) {
+    return authToken === DUMMY_AUTH_TOKEN;
+  }
+  const contents = await readFile(file, "utf8");
+  const token = /^\s*SENTRY_AUTH_TOKEN\s*=(.*)$/m.exec(contents)?.[1]?.trim();
+  return token === DUMMY_AUTH_TOKEN;
 }
 
 /** Whether `file`, relative to the cwd, has an `auth.token` line. */
