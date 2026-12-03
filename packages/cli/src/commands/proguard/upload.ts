@@ -19,7 +19,10 @@ import { mapBounded } from "../../lib/fan-out.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
-import { computeProguardUuid } from "../../lib/proguard.js";
+import {
+  computeProguardUuid,
+  writeProguardUuidsProperty,
+} from "../../lib/proguard.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
 import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -217,7 +220,15 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: false,
       },
+      "write-properties": {
+        kind: "parsed",
+        parse: parseFilePath,
+        brief:
+          "Write the mapping UUIDs to this Java properties file as io.sentry.ProguardUuids",
+        optional: true,
+      },
     },
+    aliases: { u: "uuid" },
   },
   async *func(
     this: SentryContext,
@@ -225,6 +236,7 @@ export const uploadCommand = buildCommand({
       uuid?: string;
       "no-upload"?: boolean;
       "require-one"?: boolean;
+      "write-properties"?: string;
     },
     ...paths: string[]
   ) {
@@ -265,6 +277,13 @@ export const uploadCommand = buildCommand({
 
     // 5. Deduplicate mappings with identical content (same UUID = same content)
     const uniqueMappings = deduplicateMappings(mappings);
+
+    if (flags["write-properties"]) {
+      await writeProguardUuidsProperty(
+        flags["write-properties"],
+        uniqueMappings.map((m) => m.uuid),
+      );
+    }
 
     // 6. --no-upload: just print UUIDs and return (no auth needed)
     if (flags["no-upload"]) {

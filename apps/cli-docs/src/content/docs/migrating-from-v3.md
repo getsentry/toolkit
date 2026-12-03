@@ -430,11 +430,7 @@ Global flags work before or after the command. Use the long forms: v4 has no
 `-o` (`--org`) or `-V` (`--version`). `-p` means `--project` only on
 `release create` and `alert metrics create`/`edit`, and `--platform` on
 `project list` and `event send`. `-r` (`--release`) is left only on
-`event send` and `bash-hook`. Where v3 took `-p` more than once, v4 takes one
-comma-separated value: `sentry release create 1.0.0 -p proj-a,proj-b`.
-
-`--log-level` accepts only lowercase `error`, `warn`, `log`, `info`, `debug`,
-or `trace`.
+`event send` and `bash-hook`.
 
 ### Replaced by environment variables
 
@@ -465,7 +461,6 @@ credentials as it did in v3.
   - or handle the failure yourself, e.g. `sentry sourcemap upload ./dist || true`.
 - `SENTRY_API_KEY` (the v3 `apiKey` option) and `SENTRY_VCS_REMOTE` (the
   `vcsRemote` option) are no longer honored — use `SENTRY_AUTH_TOKEN` for auth.
-- `SENTRY_DISABLE_UPDATE_CHECK` is ignored; set `SENTRY_CLI_NO_UPDATE_CHECK=1`.
 - `SENTRY_CUSTOM_HEADERS` only applies to self-hosted Sentry; custom headers are
   ignored for `sentry.io`.
 
@@ -478,20 +473,15 @@ don't exist in v4 yet. A few notable ones:
   environment, and optional name (`[<org>/]<version> <environment> [name]`),
   not `--env`/`--name`.
 - `sourcemap upload`/`inject` drop several flags (see [Sourcemaps](#sourcemaps)).
-- `--ext` and `--ignore` take one comma-separated value
-  (`--ext .js,.mjs`), not a repeated flag.
 - `sourcemap resolve` scans a directory and reports how each JavaScript file's
   sourcemap resolves. It no longer maps a line and column to the original
   source.
-- `proguard upload` drops `--write-properties` and the `-u` short form of
-  `--uuid`.
 - `debug-files upload` and `react-native xcode` drop `--force-foreground`.
 - `release list` drops `--raw`, `--delimiter`, and `--show-projects`; use
   `--json` (see [Output and scripting](#output-and-scripting)).
-- `debug-files check --json` prints a different object: `path`, `fileFormat`,
-  `objects` (each with `debugId`, `codeId`, `arch`, and feature flags such as
-  `hasDebugInfo`), and `usable`, instead of v3's `type`, `variants`,
-  `features`, and `is_usable`.
+- `debug-files check --json` prints v3's keys (`type`, `variants`, `features`,
+  `is_usable`, `problem`) next to the new `fileFormat`, `objects`, and
+  `usable`, but not `note`.
 
 Before relying on a flag, confirm it with `sentry <command> --help` — that's the
 authoritative list for v4. If a flag you depend on is missing, please

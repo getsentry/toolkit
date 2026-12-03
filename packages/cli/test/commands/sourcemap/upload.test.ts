@@ -24,7 +24,7 @@ import type { Writer } from "../../../src/types/index.js";
 import { mockFetch, useTestConfigDir } from "../../helpers.js";
 
 type InjectFuncArgs = {
-  ext?: string;
+  ext?: string[];
   "dry-run"?: boolean;
   "allow-empty"?: boolean;
 };
@@ -32,8 +32,8 @@ type UploadFuncArgs = {
   release?: string;
   dist?: string;
   "url-prefix"?: string;
-  ext?: string;
-  ignore?: string;
+  ext?: string[];
+  ignore?: string[];
   "ignore-file"?: string[];
   "strip-prefix"?: string[];
   "strip-common-prefix"?: boolean;
@@ -799,7 +799,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       .mockResolvedValue(undefined);
     try {
       const ctx = makeContext();
-      await func.call(ctx, { ext: ".ts" }, dir);
+      await func.call(ctx, { ext: [".ts"] }, dir);
       expect(uploadSpy).toHaveBeenCalledTimes(1);
       const callArgs = uploadSpy.mock.calls[0]?.[0];
       expect(callArgs?.files).toHaveLength(2);
@@ -831,7 +831,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
       .mockResolvedValue(undefined);
     try {
       const ctx = makeContext();
-      await func.call(ctx, { ignore: "vendor/**" }, dir);
+      await func.call(ctx, { ignore: ["dist/**", "vendor/**"] }, dir);
       expect(uploadSpy).toHaveBeenCalledTimes(1);
       const callArgs = uploadSpy.mock.calls[0]?.[0];
       // Only app.js pair should be uploaded (2 files: .js + .map)
