@@ -50,7 +50,9 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
 - A search tool runs a query written entirely in Sentry syntax as written.
   Only when Sentry rejects it does query repair change it, once, and the
   result says what ran. In a query that mixes filters with natural language,
-  translation keeps every `key:value` filter and OR the caller wrote.
+  translation must keep every `key:value` filter and OR the caller wrote;
+  if it doesn't, the caller's query runs as written and the result says why.
+  The tools never edit filters into or out of an agent's query.
 - Tools are not a raw proxy for the Sentry API. A tool exists for a question
   or task a user brings, and its result follows
   [MCP tool responses](./mcp-tool-responses.md).

@@ -628,7 +628,7 @@ describe("search_issues", () => {
     ).rejects.toThrow("Invalid number: is:unresolved userCount:>lots");
   });
 
-  it("puts back explicit filters the agent dropped", async () => {
+  it("runs a mixed query as written when the agent dropped an explicit filter", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("is:unresolved level:error", "date"),
     );
@@ -658,9 +658,9 @@ describe("search_issues", () => {
       mockContext,
     );
 
-    expect(queries).toEqual(["is:unresolved level:error store:853"]);
+    expect(queries).toEqual(["is:unresolved store:853 checkout errors"]);
     expect(result.notes[0]).toBe(
-      "**Note:** Kept `store:853` from the query; the query repair had dropped or changed it. Ran `is:unresolved level:error store:853`.",
+      "**Note:** Ran `is:unresolved store:853 checkout errors` as written. Translating its natural-language words gave `is:unresolved level:error`, which dropped or changed `store:853`, so it did not run. Unquoted words are matched as text; to search by them, write them as `key:value` filters next to the filters you wrote.",
     );
   });
 

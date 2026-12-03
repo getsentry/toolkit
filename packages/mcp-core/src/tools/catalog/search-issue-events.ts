@@ -16,8 +16,8 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import {
-  formatPreservedFiltersNote,
-  preserveExplicitFilters,
+  findChangedExplicitFilters,
+  formatRanAsWrittenNote,
 } from "../support/search-events/explicit-filters";
 import { searchIssueEventsAgent } from "../support/search-issue-events/agent";
 import { RECOMMENDED_FIELDS } from "../support/search-issue-events/config";
@@ -171,8 +171,9 @@ export default defineTool({
       timeParams: { statsPeriod?: string; start?: string; end?: string };
       explanation?: string | undefined;
     };
-    // Set when explicit filters the agent dropped or changed were put back.
-    let preservedFiltersNote: string | null = null;
+    // Set when a mixed query ran as written because its translation changed
+    // the caller's explicit filters.
+    let ranAsWrittenNote: string | null = null;
     // Set when Sentry rejected the query as written and the repair ran.
     let repairNote: string | null = null;
 
@@ -205,6 +206,15 @@ export default defineTool({
           ).result,
       });
 
+    // The time range as written: `period`, else the bounds of absolute
+    // `timestamp:` filters, so the 14d default doesn't cut them off.
+    const writtenTimeParams: SearchPlan["timeParams"] =
+      params.period !== undefined
+        ? { statsPeriod: params.period }
+        : (timeRangeFromTimestampFilters(params.query) ?? {
+            statsPeriod: "14d",
+          });
+
     const planFromAgent = (
       parsed: Awaited<ReturnType<typeof translateWithAgent>>,
       agentQuery: string,
@@ -216,7 +226,7 @@ export default defineTool({
       }
       let timeParams: SearchPlan["timeParams"];
       if (!parsed.timeRange) {
-        timeParams = { statsPeriod: "14d" };
+        timeParams = writtenTimeParams;
       } else if ("start" in parsed.timeRange) {
         // "since X" ranges have no end; run them until now.
         timeParams = {
@@ -242,30 +252,36 @@ export default defineTool({
 
     let plan: SearchPlan;
     if (!runAsWritten && hasAgentProvider()) {
-      // Agent mode: translate natural language, keeping the explicit filters
-      // of a mixed query. If the optional AI provider is unavailable, execute
-      // the direct request.
+      // Agent mode: translate natural language. A mixed query whose
+      // translation changed its explicit filters runs as written. If the
+      // optional AI provider is unavailable, execute the direct request.
       const parsed = await translateWithAgent();
-      const preserved = preserveExplicitFilters({
+      const translatedQuery = parsed.query || "";
+      const changed = findChangedExplicitFilters({
         originalQuery: params.query ?? "",
-        repairedQuery: parsed.query || "",
+        translatedQuery,
         dataset: "errors",
         allowKeyRenames: false,
       });
-      plan = planFromAgent(parsed, preserved.query);
-      preservedFiltersNote = formatPreservedFiltersNote(preserved);
+      plan = planFromAgent(
+        parsed,
+        changed ? (params.query ?? "") : translatedQuery,
+      );
+      ranAsWrittenNote = changed
+        ? formatRanAsWrittenNote({
+            query: params.query ?? "",
+            translatedQuery,
+            changed,
+          })
+        : null;
     } else {
       // Run the provided params as-is.
-      const query = params.query ?? "";
       plan = {
-        query,
+        query: params.query ?? "",
         fields: RECOMMENDED_FIELDS,
         // Empty string is allowed by the schema; treat it like missing.
         sortParam: params.sort || "-timestamp",
-        timeParams:
-          params.period !== undefined
-            ? { statsPeriod: params.period }
-            : (timeRangeFromTimestampFilters(query) ?? { statsPeriod: "14d" }),
+        timeParams: writtenTimeParams,
       };
     }
 
@@ -366,7 +382,7 @@ export default defineTool({
       timeRange: timeParams,
       sort: sortParam,
       explanation: params.includeExplanation ? explanation : undefined,
-      queryNotes: [repairNote, preservedFiltersNote].filter(
+      queryNotes: [repairNote, ranAsWrittenNote].filter(
         (note): note is string => note !== null,
       ),
       experimentalMode: context.experimentalMode ?? false,

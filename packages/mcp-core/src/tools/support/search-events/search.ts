@@ -1,6 +1,9 @@
 import { getColumnsAndAggregates } from "@sentry/toolkit-core/events-fields";
 import { getActiveSpan } from "@sentry/core";
-import { ensureSortInFields } from "@sentry/toolkit-core/events-sort";
+import {
+  ensureSortInFields,
+  resolveEventsSort,
+} from "@sentry/toolkit-core/events-sort";
 import { z } from "zod";
 import { ApiValidationError } from "../../../api-client";
 import { setTargetTagsAndAttributes } from "../../../telem/scope";
@@ -47,8 +50,8 @@ import {
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
 import {
-  formatPreservedFiltersNote,
-  preserveExplicitFilters,
+  findChangedExplicitFilters,
+  formatRanAsWrittenNote,
 } from "./explicit-filters";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
@@ -109,18 +112,15 @@ function defaultSortForDataset(dataset: PublicEventsDataset | "replays") {
 }
 
 /**
- * Default sort for a request run without the agent: the first aggregate,
- * descending, when the fields aggregate. Sorting an aggregate request by
- * `timestamp` would add it as a group-by column.
+ * Default sort for a request run without the agent: the first aggregate or
+ * equation, descending, when the fields aggregate. Sorting an aggregate
+ * request by `timestamp` would add it as a group-by column.
  */
 function defaultSortForFields(
   dataset: PublicEventsDataset | "replays",
   fields: readonly string[],
 ): string {
-  const aggregate = fields.find(
-    (field) => isAggregateQuery([field]) && !field.startsWith("equation|"),
-  );
-  return aggregate ? `-${aggregate}` : defaultSortForDataset(dataset);
+  return resolveEventsSort({ fields }).sort ?? defaultSortForDataset(dataset);
 }
 
 function untranslatedQuerySyntaxExample(
@@ -890,13 +890,20 @@ async function executeSearchEvents(
   let fields: string[];
   let sortParam: string;
   let timeParams: { statsPeriod?: string; start?: string; end?: string };
+  // The time range of the request as written: `period`, else the bounds of
+  // absolute `timestamp:` filters, so the 14d default doesn't cut them off.
+  const writtenTimeParams =
+    params.period !== undefined
+      ? { statsPeriod: params.period }
+      : (timeRangeFromTimestampFilters(params.query) ?? { statsPeriod: "14d" });
   let explanation: string | undefined;
   let environment: string | string[] | null | undefined = params.environment;
   let timeSeries: TimeSeriesQuery | null = explicitTimeSeries ?? null;
   // Set only when the query ran as-is; shown when it then matches nothing.
   let untranslatedQueryNote: string | null = null;
-  // Set when explicit filters the agent dropped or changed were put back.
-  let preservedFiltersNote: string | null = null;
+  // Set when a mixed query ran as written because its translation changed
+  // the caller's explicit filters.
+  let ranAsWrittenNote: string | null = null;
 
   const explicitSort = params.sort?.trim() || undefined;
   const hasExplicitDataset = params.dataset !== undefined;
@@ -1073,16 +1080,16 @@ async function executeSearchEvents(
         : parsed.dataset;
     if (repair) {
       // A repair never trades a structured filter for full-text matching.
+      // It also never runs an empty or unchanged query.
+      const repairedQuery = parsed.query.trim();
       if (
-        isSemanticFilterDowngrade(
-          params.query ?? "",
-          parsed.query || "",
-          dataset,
-        )
+        !repairedQuery ||
+        repairedQuery === (params.query ?? "").trim() ||
+        isSemanticFilterDowngrade(params.query ?? "", repairedQuery, dataset)
       ) {
         throw repair.error;
       }
-      sentryQuery = parsed.query || "";
+      sentryQuery = repairedQuery;
     } else if (shouldTrustStructuredTraceSearch) {
       sentryQuery = choosePreservingRepairedQuery({
         originalQuery: params.query ?? "",
@@ -1095,17 +1102,27 @@ async function executeSearchEvents(
       isSemanticFilterDowngrade(params.query ?? "", parsed.query || "", dataset)
     ) {
       sentryQuery = params.query ?? "";
-    } else if (dataset === inputDataset) {
-      const preserved = preserveExplicitFilters({
-        originalQuery: params.query ?? "",
-        repairedQuery: parsed.query || "",
-        dataset,
-        allowKeyRenames: true,
-      });
-      sentryQuery = preserved.query;
-      preservedFiltersNote = formatPreservedFiltersNote(preserved);
     } else {
       sentryQuery = parsed.query || "";
+      // The caller's explicit filters are authoritative: if the translation
+      // changed them, run the caller's query instead of patching the agent's.
+      const changed =
+        dataset === inputDataset
+          ? findChangedExplicitFilters({
+              originalQuery: params.query ?? "",
+              translatedQuery: sentryQuery,
+              dataset,
+              allowKeyRenames: true,
+            })
+          : null;
+      if (changed) {
+        ranAsWrittenNote = formatRanAsWrittenNote({
+          query: params.query ?? "",
+          translatedQuery: sentryQuery,
+          changed,
+        });
+        sentryQuery = params.query ?? "";
+      }
     }
     sortParam =
       shouldTrustExplicitSearchParams && explicitSort
@@ -1115,10 +1132,11 @@ async function executeSearchEvents(
     environment = params.environment ?? parsed.environment;
 
     const agentTimeRange = parseAgentTimeRange(parsed.timeRange);
+    // With no time range from the agent, keep the time range as written.
     timeParams =
       shouldTrustExplicitSearchParams && params.period !== undefined
         ? narrowPeriodToAgentRange(params.period, agentTimeRange)
-        : (agentTimeRange ?? { statsPeriod: "14d" });
+        : (agentTimeRange ?? writtenTimeParams);
 
     if (dataset === "replays") {
       fields = [];
@@ -1135,12 +1153,7 @@ async function executeSearchEvents(
     sentryQuery = shouldTrustStructuredTraceSearch
       ? explicitStructuredTraceQuery
       : (params.query ?? "");
-    timeParams =
-      params.period !== undefined
-        ? { statsPeriod: params.period }
-        : (timeRangeFromTimestampFilters(params.query) ?? {
-            statsPeriod: "14d",
-          });
+    timeParams = writtenTimeParams;
     fields =
       dataset === "replays"
         ? []
@@ -1195,7 +1208,7 @@ async function executeSearchEvents(
   const leadingNotes = [
     repairNote,
     seerTranslation?.warning,
-    preservedFiltersNote,
+    ranAsWrittenNote,
     environmentNote,
     projectSuggestionNote,
   ].filter((note): note is string => Boolean(note));

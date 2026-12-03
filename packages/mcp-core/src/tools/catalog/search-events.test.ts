@@ -2935,6 +2935,48 @@ describe("search_events", () => {
     expect(result).toContain("Connection failed to database");
   });
 
+  it("sorts an equation-only request run as written by its equation", async () => {
+    let eventsRequestUrl: URL | undefined;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          eventsRequestUrl = new URL(request.url);
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+
+    await searchEvents.handler(
+      {
+        organizationSlug: "test-org",
+        regionUrl: null,
+        projectSlug: null,
+        query: "level:error",
+        dataset: "errors",
+        fields: ["equation|count() / 60"],
+        sort: null,
+        period: "14d",
+        limit: 10,
+        includeExplanation: false,
+      },
+      {
+        constraints: {
+          organizationSlug: null,
+          regionUrl: null,
+          projectSlug: null,
+        },
+        accessToken: "test-token",
+        userId: "1",
+      },
+    );
+
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(eventsRequestUrl?.searchParams.get("sort")).toBe(
+      "-equation|count() / 60",
+    );
+  });
+
   it("should handle AI agent errors gracefully", async () => {
     // Mock AI response with error
     mockGenerateText.mockResolvedValueOnce(
@@ -3661,7 +3703,7 @@ describe("search_events", () => {
     });
   });
 
-  it("puts back explicit error filters the agent dropped from a mixed query", async () => {
+  it("runs a mixed error query as written when the agent dropped explicit filters", async () => {
     mockGenerateText.mockResolvedValueOnce(
       mockAIResponse(
         "errors",
@@ -3707,10 +3749,10 @@ describe("search_events", () => {
     );
 
     expect(queries).toEqual([
-      "environment:production server_name:web-1 timestamp:>=2026-01-01T00:00:00",
+      "production errors on server_name:web-1 timestamp:>=2026-01-01T00:00:00",
     ]);
     expect(JSON.stringify(result)).toContain(
-      "Kept `server_name:web-1`, `timestamp:>=2026-01-01T00:00:00` from the query",
+      "which dropped or changed `server_name:web-1`, `timestamp:>=2026-01-01T00:00:00`, so it did not run",
     );
   });
 
@@ -4104,75 +4146,84 @@ describe("search_events", () => {
     );
   });
 
-  it("does not call events when final validation fails", async () => {
-    let validateCalls = 0;
+  it.each([
+    ["the same query", "tags[missing]:true"],
+    ["an empty query", ""],
+  ])(
+    "reports the rejection when the repair returns %s",
+    async (_, repaired) => {
+      let validateCalls = 0;
 
-    mockGenerateText.mockResolvedValue(
-      mockAIResponse("spans", "tags[missing]:true", ["span.duration"]),
-    );
+      mockGenerateText.mockResolvedValue(
+        mockAIResponse("spans", repaired, ["span.duration"]),
+      );
 
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/organizations/test-org/events/validate/",
-        () => {
-          validateCalls += 1;
-          return HttpResponse.json({
-            valid: false,
-            projects: [],
-            dataset: [],
-            environment: [],
-            field: [],
-            query: {
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/test-org/events/validate/",
+          () => {
+            validateCalls += 1;
+            return HttpResponse.json({
               valid: false,
-              error: "Invalid syntax",
-              fields: [
-                {
-                  name: "tags[missing]",
-                  valid: false,
-                  attrType: null,
-                  error: "Unknown attribute",
-                },
-              ],
-            },
-            orderby: [],
-          });
-        },
-      ),
-      http.get("https://sentry.io/api/0/organizations/test-org/events/", () => {
-        throw new Error("searchEvents should not be called");
-      }),
-    );
+              projects: [],
+              dataset: [],
+              environment: [],
+              field: [],
+              query: {
+                valid: false,
+                error: "Invalid syntax",
+                fields: [
+                  {
+                    name: "tags[missing]",
+                    valid: false,
+                    attrType: null,
+                    error: "Unknown attribute",
+                  },
+                ],
+              },
+              orderby: [],
+            });
+          },
+        ),
+        http.get(
+          "https://sentry.io/api/0/organizations/test-org/events/",
+          () => {
+            throw new Error("searchEvents should not be called");
+          },
+        ),
+      );
 
-    await expect(
-      searchEvents.handler(
-        {
-          organizationSlug: "test-org",
-          regionUrl: null,
-          projectSlug: null,
-          dataset: "spans",
-          query: "tags[missing]:true",
-          fields: null,
-          sort: null,
-          period: "24h",
-          limit: 10,
-          includeExplanation: false,
-        },
-        {
-          constraints: {
-            organizationSlug: null,
+      await expect(
+        searchEvents.handler(
+          {
+            organizationSlug: "test-org",
             regionUrl: null,
             projectSlug: null,
+            dataset: "spans",
+            query: "tags[missing]:true",
+            fields: null,
+            sort: null,
+            period: "24h",
+            limit: 10,
+            includeExplanation: false,
           },
-          accessToken: "test-token",
-          userId: "1",
-        },
-      ),
-    ).rejects.toThrow(/Search validation failed/);
+          {
+            constraints: {
+              organizationSlug: null,
+              regionUrl: null,
+              projectSlug: null,
+            },
+            accessToken: "test-token",
+            userId: "1",
+          },
+        ),
+      ).rejects.toThrow(/Search validation failed/);
 
-    // The original request, then the single repair.
-    expect(validateCalls).toBe(2);
-    expect(mockGenerateText).toHaveBeenCalledTimes(1);
-  });
+      // The repair changed nothing, so it never runs, not even unfiltered.
+      expect(validateCalls).toBe(1);
+      expect(mockGenerateText).toHaveBeenCalledTimes(1);
+    },
+  );
 
   it("rejects search immediately when validation fails without an agent provider", async () => {
     process.env["OPENAI_API_KEY"] = "";

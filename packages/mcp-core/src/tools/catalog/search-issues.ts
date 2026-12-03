@@ -20,8 +20,8 @@ import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { isNumericId, validateSlugOrId } from "../../utils/slug-validation";
 import {
-  formatPreservedFiltersNote,
-  preserveExplicitFilters,
+  findChangedExplicitFilters,
+  formatRanAsWrittenNote,
 } from "../support/search-events/explicit-filters";
 import { translateIssuesWithSeer } from "../support/search-events/seer";
 import {
@@ -153,8 +153,9 @@ export default defineTool({
     let explanation: string | undefined;
     // Set only when the query ran as-is; shown when it then matches nothing.
     let untranslatedQueryNote: string | null = null;
-    // Set when explicit filters the agent dropped or changed were put back.
-    let preservedFiltersNote: string | null = null;
+    // Set when a mixed query ran as written because its translation changed
+    // the caller's explicit filters.
+    let ranAsWrittenNote: string | null = null;
 
     let projectId: string | undefined;
     if (params.projectSlugOrId) {
@@ -227,18 +228,25 @@ export default defineTool({
       }
       explanation = seerTranslation.explanation;
     } else if (hasAgentProvider()) {
-      // Agent mode: translate natural language, keeping the explicit filters
-      // of a mixed query. If the optional AI provider is unavailable, preserve
-      // the original query and continue.
+      // Agent mode: translate natural language. A mixed query whose
+      // translation changed its explicit filters runs as written. If the
+      // optional AI provider is unavailable, preserve the original query and
+      // continue.
       const translatedQuery = await translateWithAgent();
-      const preserved = preserveExplicitFilters({
+      const changed = findChangedExplicitFilters({
         originalQuery: params.query,
-        repairedQuery: translatedQuery.query,
+        translatedQuery: translatedQuery.query,
         dataset: "issues",
         allowKeyRenames: false,
       });
-      query = preserved.query;
-      preservedFiltersNote = formatPreservedFiltersNote(preserved);
+      query = changed ? params.query : translatedQuery.query;
+      ranAsWrittenNote = changed
+        ? formatRanAsWrittenNote({
+            query: params.query,
+            translatedQuery: translatedQuery.query,
+            changed,
+          })
+        : null;
       sort = translatedQuery.sort || params.sort;
       explanation = translatedQuery.explanation;
     } else {
@@ -318,7 +326,7 @@ export default defineTool({
       explanation: params.includeExplanation ? explanation : undefined,
       notes: [
         ...(repairNote ? [repairNote] : []),
-        ...(preservedFiltersNote ? [preservedFiltersNote] : []),
+        ...(ranAsWrittenNote ? [ranAsWrittenNote] : []),
         ...(rewritten.notes.length > 0
           ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
           : []),
