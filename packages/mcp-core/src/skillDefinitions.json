@@ -418,15 +418,20 @@
   {
     "id": "triage",
     "name": "Triage Issues",
-    "description": "Resolve, assign, and update issues",
+    "description": "Resolve, assign, and update issues, and approve snapshots",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 28,
+    "toolCount": 29,
     "tools": [
       {
         "name": "add_issue_note",
         "description": "Add a comment (note) to a Sentry issue's activity feed, visible to the whole team. Use it to record findings or decisions; never post secrets or credentials.",
         "requiredScopes": ["event:write"]
+      },
+      {
+        "name": "approve_snapshot",
+        "description": "Approve a preprod snapshot's visual changes so its status check passes. Only call this when the user asks to approve a snapshot. Use get_snapshot first to check that approval.status is requires_approval.",
+        "requiredScopes": ["project:releases"]
       },
       {
         "name": "find_organizations",

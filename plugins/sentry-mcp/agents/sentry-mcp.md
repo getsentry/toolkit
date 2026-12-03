@@ -13,6 +13,7 @@ allowedTools:
   - add_issue_note
   - add_team_to_project
   - analyze_issue_with_seer
+  - approve_snapshot
   - create_alert_rule
   - create_dsn
   - create_metric_monitor

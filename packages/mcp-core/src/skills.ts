@@ -53,7 +53,7 @@ export const SKILLS: Record<Skill, SkillDefinition> = {
   triage: {
     id: "triage",
     name: "Triage Issues",
-    description: "Resolve, assign, and update issues",
+    description: "Resolve, assign, and update issues, and approve snapshots",
     defaultEnabled: false,
     order: 4,
   },

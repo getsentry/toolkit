@@ -192,6 +192,61 @@
     "surface": "direct"
   },
   {
+    "name": "approve_snapshot",
+    "title": "Approve Snapshot",
+    "description": "Approve a preprod snapshot's visual changes so its status check passes. Only call this when the user asks to approve a snapshot. Use get_snapshot first to check that approval.status is requires_approval.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "snapshotId": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Numeric snapshot artifact ID."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": ["organizationSlug", "snapshotId"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string"
+        },
+        "snapshotId": {
+          "type": "string"
+        },
+        "url": {
+          "type": "string"
+        },
+        "result": {
+          "type": "string",
+          "enum": ["approved", "already_approved"]
+        }
+      },
+      "required": ["organizationSlug", "snapshotId", "url", "result"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["project:releases"],
+    "skills": ["triage"],
+    "surface": "direct"
+  },
+  {
     "name": "create_alert_rule",
     "title": "Create Alert Rule",
     "description": "Create a Sentry Alert (notification workflow) that sends Slack, email, PagerDuty, or other notifications when its connected issue streams or monitors trigger.\nget_alert_options lists valid actions, conditions, and sources; update_alert_rule adds sources to an existing Alert.\nMonitors are separate tools: find_metric_monitors (metric thresholds), find_monitors (cron jobs), find_uptime_monitors (URL checks).\nAfter a timeout or error, search for the Alert before retrying: it may already exist.",

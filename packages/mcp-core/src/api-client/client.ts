@@ -5130,6 +5130,24 @@ export class SentryApiService {
     return await getSnapshot(this.target(), params);
   }
 
+  async approveSnapshot(
+    {
+      organizationSlug,
+      snapshotId,
+    }: { organizationSlug: string; snapshotId: string },
+    opts?: RequestOptions,
+  ): Promise<string> {
+    const body = await this.requestJSON(
+      apiPath`/organizations/${organizationSlug}/preprodartifacts/${snapshotId}/approve/`,
+      {
+        method: "POST",
+        body: JSON.stringify({ feature_type: "snapshots" }),
+      },
+      opts,
+    );
+    return z.object({ detail: z.string() }).parse(body).detail;
+  }
+
   async getSnapshotImageDetail(params: {
     organizationSlug: string;
     snapshotId: string;
