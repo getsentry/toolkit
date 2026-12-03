@@ -39,6 +39,10 @@ export function workspaceFromPath(pathname: string): WorkspaceView {
 }
 
 export function isErrorEvent(item: LocalFeedItem) {
+  // Error-level logs belong in Logs, not Errors.
+  if (item.type === "log") {
+    return false;
+  }
   const { level, statusCode } = getMetadata(item);
   return (
     // Some SDKs, such as PHP, send exceptions without a level.

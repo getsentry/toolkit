@@ -48,7 +48,11 @@ describe("LocalTelemetryStore", () => {
         type: "event",
         metadata: { title: "Checkout failed", level: "error" },
       }),
-      item({ id: "log:0", type: "log" }),
+      item({
+        id: "log:0",
+        type: "log",
+        metadata: { title: "Payment declined", level: "error" },
+      }),
       item({ id: "feedback:0", type: "user_report" }),
     ];
     for (const entry of entries)
