@@ -253,6 +253,20 @@ Or setup using ${chalk.cyan(
     );
   }
 
+  // profilesSampleRate profiles a share of the sampled traces, so profiling
+  // does nothing without tracing.
+  let enableProfiling = false;
+  if (enableTracing) {
+    enableProfiling = await askFlagQuestion("profiling", {
+      enabledHint: "recommended",
+    });
+  } else {
+    clack.log.info(
+      "Profiling: no (it only runs during traces, so it needs Tracing)",
+    );
+  }
+  Sentry.setTag("enable-profiling", enableProfiling);
+
   // Ask if user wants to enable Logs
   const enableLogs = await askFlagQuestion("logs", {
     enabledHint: "See https://docs.sentry.io/platforms/react-native/logs/",
@@ -282,12 +296,10 @@ Or setup using ${chalk.cyan(
   }
 
   // Ask if user wants to enable the User Feedback Widget
-  const enableFeedbackWidget = await abortIfCancelled(
-    clack.confirm({
-      message:
-        "Do you want to enable the User Feedback Widget to collect feedback from your users? (See https://docs.sentry.io/platforms/react-native/user-feedback/)",
-    }),
-  );
+  const enableFeedbackWidget = await askFlagQuestion("feedback", {
+    enabledHint:
+      "See https://docs.sentry.io/platforms/react-native/user-feedback/",
+  });
   Sentry.setTag("enable-feedback-widget", enableFeedbackWidget);
 
   if (enableFeedbackWidget) {
@@ -303,6 +315,7 @@ Or setup using ${chalk.cyan(
       enableFeedbackWidget,
       enableLogs,
       enableTracing,
+      enableProfiling,
     }),
   );
 

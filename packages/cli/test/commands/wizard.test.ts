@@ -323,6 +323,7 @@ describe("sentry wizard", () => {
       replay: true,
       logs: false,
       profiling: "asked",
+      feedback: "asked",
       "instrumentation-api": "asked",
       "example-page": false,
       "example-component": "asked",
