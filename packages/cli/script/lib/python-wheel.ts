@@ -21,7 +21,7 @@ type WheelTarget = {
 };
 
 /**
- * One wheel per binary target except linux-x64-musl. That binary needs
+ * One wheel per binary target except the musl ones. Those binaries need
  * libstdc++ and libatomic from the system, which a wheel can't declare, so
  * there is no musllinux wheel. The glibc binaries embed Node's official builds
  * and need glibc 2.28. macOS ones need 13.5, but pip only matches `_0` tags

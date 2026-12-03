@@ -241,11 +241,9 @@ detect_platform() {
   esac
 
   # The standalone binary is a Node.js SEA, so it exists only where Node.js
-  # publishes an official build. Its only musl build is for x64.
+  # publishes a build. musl has one for x64 and arm64.
   if [[ "$os" == "linux" ]] && is_musl; then
     libc_variant="musl"
-    [[ "$arch" == "x64" ]] \
-      || die "Unsupported: linux-${arch}-musl (the musl binary is x64 only). ${npm_fallback}" "detect-libc"
     require_musl_libraries
   fi
 
