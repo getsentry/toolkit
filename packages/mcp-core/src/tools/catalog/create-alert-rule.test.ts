@@ -156,17 +156,71 @@ describe("create_alert_rule", () => {
     `);
   });
 
+  // Sentry only creates triggers with any-short; "any" and a one-condition
+  // "all" match the same events.
+  it.each([
+    [{ conditions: [triggerCondition] }],
+    [{ logicType: "any", conditions: [triggerCondition] }],
+    [{ logicType: "all", conditions: [triggerCondition] }],
+  ])("saves equivalent trigger logic as any-short %j", async (triggers) => {
+    const writes = useCreateHandler();
+    await createRule({ detectorIds: [], triggers });
+
+    expect(writes[0]?.["triggers"]).toEqual({
+      logicType: "any-short",
+      conditions: [triggerCondition],
+    });
+  });
+
+  it("sends legacy numeric action target types as workflow names", async () => {
+    const writes = useCreateHandler();
+    const action = {
+      type: "email",
+      data: {},
+      config: { targetIdentifier: "7" },
+    };
+    await createRule({
+      detectorIds: [],
+      actionFilters: [
+        {
+          logicType: "all",
+          conditions: [],
+          actions: [
+            { ...action, config: { ...action.config, targetType: 2 } },
+            { ...action, config: { targetType: "4" } },
+            { ...action, config: { ...action.config, targetType: "user" } },
+          ],
+        },
+      ],
+    });
+
+    expect(writes[0]?.["actionFilters"]).toEqual([
+      {
+        logicType: "all",
+        conditions: [],
+        actions: [
+          { ...action, config: { ...action.config, targetType: "team" } },
+          { ...action, config: { targetType: "issue_owners" } },
+          { ...action, config: { ...action.config, targetType: "user" } },
+        ],
+      },
+    ]);
+  });
+
   it.each([
     [{}, "Specify projectSlugs or detectorIds"],
     [
       {
         detectorIds: [],
         triggers: {
-          logicType: "any",
-          conditions: [triggerCondition],
+          logicType: "all",
+          conditions: [
+            triggerCondition,
+            { ...triggerCondition, type: "regression_event" },
+          ],
         },
       },
-      "any-short",
+      "logicType='any-short'",
     ],
   ])(
     "rejects incomplete or invalid creation arguments %j",
