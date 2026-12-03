@@ -13,9 +13,23 @@ import { addExpoEnvLocal } from "../../../../src/lib/wizard/react-native/expo-en
 import { patchNativeFiles } from "../../../../src/lib/wizard/react-native/react-native-wizard.js";
 import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
 
-const mocks = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn() }));
+const mocks = vi.hoisted(() => ({
+  info: vi.fn(),
+  warn: vi.fn(),
+  select: vi.fn(),
+}));
+
+// Run as on macOS on every host, so patchXcodeFiles asks whether to run
+// `pod install`; the mocked prompt answers no.
+vi.mock("node:os", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("node:os")>();
+  return { ...actual, platform: () => "darwin" };
+});
 
 vi.mock("@clack/prompts", () => ({
+  select: mocks.select,
+  isCancel: (value: unknown) => typeof value === "symbol",
+  cancel: vi.fn(),
   log: {
     step: vi.fn(),
     info: mocks.info,
@@ -54,6 +68,7 @@ describe("patchNativeFiles", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    mocks.select.mockResolvedValue(false);
     vi.spyOn(Sentry, "setTag");
     dir = mkdtempSync(join(tmpdir(), "rn-wizard-native-"));
     process.chdir(dir);
@@ -89,6 +104,10 @@ describe("patchNativeFiles", () => {
       expect(read(".gitignore")).not.toContain(file);
     }
     expect(Sentry.setTag).toHaveBeenCalledWith("auth-token-location", DOT_ENV);
+    expect(Sentry.setTag).toHaveBeenCalledWith(
+      "continue-with-pod-install",
+      false,
+    );
     const info = messages(mocks.info).find((m) => m.includes(DOT_ENV));
     expect(info).toContain("gitignored");
     expect(info).toContain("SENTRY_AUTH_TOKEN");
