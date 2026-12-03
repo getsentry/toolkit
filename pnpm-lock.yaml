@@ -786,8 +786,8 @@ importers:
         specifier: ^0.8.3
         version: 0.8.3
       fossilize:
-        specifier: ^0.12.0
-        version: 0.12.0
+        specifier: ^0.13.0
+        version: 0.13.0
       hono:
         specifier: 'catalog:'
         version: 4.13.18
@@ -6336,8 +6336,8 @@ packages:
     resolution: {integrity: sha512-buRG0fpBtRHSTCOASe6hD258tEubFoRLb4ZNA6NxMVHNw2gOcwHo9wyablzMzOA5z9xA9L1KNjk/Nt6MT9aYow==}
     engines: {node: '>= 0.6'}
 
-  fossilize@0.12.0:
-    resolution: {integrity: sha512-CvTvGooGSLlQgvYyMzlneAvaHXTPoPNrHFZ0qdWcuB9JvpLKh38LPyltsDHeliG38xFLp7BQVBiwQPIecvLMkA==}
+  fossilize@0.13.0:
+    resolution: {integrity: sha512-m08Ilqo27dnr3U+xk2cPPuKpxXbJm6tIL8TlF+ttr1N/ssG/T5nX/Tx77kooJLHE1txhI0tTke0+JyfvkHbdlw==}
     engines: {node: '>=18'}
     hasBin: true
 
@@ -13434,7 +13434,7 @@ snapshots:
 
   forwarded@0.2.0: {}
 
-  fossilize@0.12.0:
+  fossilize@0.13.0:
     dependencies:
       '@stricli/auto-complete': 1.3.0
       '@stricli/core': 1.2.8(patch_hash=e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1)
