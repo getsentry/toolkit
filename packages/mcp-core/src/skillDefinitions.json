@@ -214,7 +214,7 @@
       },
       {
         "name": "search_errors",
-        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -224,22 +224,22 @@
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `has:key`; terms are ANDed, with no OR or parentheses. A rejected or empty search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_logs",
-        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_metrics",
-        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces.",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots.",
+        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -249,7 +249,7 @@
       },
       {
         "name": "search_traces",
-        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Returns individual events, counts, aggregates, or a time series, optionally limited to traces that also have a matching log, metric, or other span. For grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -324,27 +324,27 @@
       },
       {
         "name": "search_errors",
-        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `has:key`; terms are ANDed, with no OR or parentheses. A rejected or empty search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_logs",
-        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_metrics",
-        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces.",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots.",
+        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -354,7 +354,7 @@
       },
       {
         "name": "search_traces",
-        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Returns individual events, counts, aggregates, or a time series, optionally limited to traces that also have a matching log, metric, or other span. For grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -505,7 +505,7 @@
       },
       {
         "name": "search_errors",
-        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -515,22 +515,22 @@
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `has:key`; terms are ANDed, with no OR or parentheses. A rejected or empty search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_logs",
-        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_metrics",
-        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces.",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots.",
+        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -540,7 +540,7 @@
       },
       {
         "name": "search_traces",
-        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Returns individual events, counts, aggregates, or a time series, optionally limited to traces that also have a matching log, metric, or other span. For grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {

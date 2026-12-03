@@ -13,6 +13,7 @@ import {
   type PublicEventsDataset,
 } from "../../../utils/events-datasets";
 import { systemPrompt } from "./config";
+import { EVENT_QUERY_DESCRIPTIONS, EVENT_SEARCH_SYNTAX } from "./search-syntax";
 import {
   createDatasetAttributesTool,
   createValidateEventsSearchTool,
@@ -273,6 +274,11 @@ export function buildSearchEventsSuggestionPrompt({
     problem,
     "Change only what would fix that. Keep every other filter, field, and sort exactly as written.",
     `The dataset is fixed to ${dataset}. Keep dataset=${dataset}.`,
+    ...(dataset === "replays"
+      ? []
+      : [
+          `Write the query in the syntax the tool teaches callers. ${EVENT_SEARCH_SYNTAX} ${EVENT_QUERY_DESCRIPTIONS[dataset]}`,
+        ]),
     "Treat the query's filters as authoritative unless validateSearch proves a field is invalid.",
     "Never replace a structured field filter with message/log.body/full-text matching. If no valid attribute exists for an explicit field:value filter, keep the field and let validation fail.",
     "For spans, logs, and metrics, use datasetAttributes to discover likely fields with substringMatch, query, and attributeTypes before dropping or renaming explicit fields.",

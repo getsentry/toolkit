@@ -19,6 +19,7 @@ import {
   buildIssueEventResults,
   searchIssueEventsOutputSchema,
 } from "../support/search-issue-events/results";
+import { ISSUE_EVENT_QUERY_DESCRIPTION } from "../support/search-events/search-syntax";
 import { timeRangeFromTimestampFilters } from "../support/search-events/utils";
 import { parseIssueParams } from "../support/search-issue-events/utils";
 
@@ -44,13 +45,7 @@ export default defineTool({
       ),
     issueUrl: z.string().url().optional().describe("The Sentry issue URL."),
 
-    query: z
-      .string()
-      .trim()
-      .optional()
-      .describe(
-        "Sentry event search syntax, run as written, e.g. `environment:production release:1.0.0 user.email:alice@example.com trace:<id>`.",
-      ),
+    query: z.string().trim().optional().describe(ISSUE_EVENT_QUERY_DESCRIPTION),
     sort: z
       .string()
       .optional()

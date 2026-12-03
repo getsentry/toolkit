@@ -1166,6 +1166,9 @@ importers:
       '@sentry/mcp-server-mocks':
         specifier: workspace:*
         version: link:../mcp-server-mocks
+      '@sentry/search-syntax':
+        specifier: 'catalog:'
+        version: 1.0.0
       ai:
         specifier: 'catalog:'
         version: 6.0.64(zod@4.6.7)

@@ -47,6 +47,10 @@ import {
   TRACE_METRICS_SAMPLE_IDENTITY_FIELDS,
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
+import {
+  EVENT_QUERY_DESCRIPTIONS,
+  MULTI_DATASET_QUERY_DESCRIPTION,
+} from "./search-syntax";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
   formatErrorResults,
@@ -371,9 +375,7 @@ export function buildSearchEventsInputSchema() {
       .string()
       .trim()
       .optional()
-      .describe(
-        "Sentry search syntax for the dataset, run as written. A rejected or empty search returns a suggested query.",
-      ),
+      .describe(MULTI_DATASET_QUERY_DESCRIPTION),
     fields: z
       .array(z.string())
       .nullable()
@@ -404,16 +406,14 @@ export function buildSearchEventsInputSchema() {
  * search_traces, search_metrics, search_profiles). The dataset comes from the
  * tool, so there is no `dataset` parameter. Environment goes in the query.
  */
-export function buildDatasetSearchInputSchema() {
+export function buildDatasetSearchInputSchema(dataset: PublicEventsDataset) {
   return {
     organizationSlug: ParamOrganizationSlug,
     query: z
       .string()
       .trim()
       .optional()
-      .describe(
-        "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
-      ),
+      .describe(EVENT_QUERY_DESCRIPTIONS[dataset]),
     fields: z
       .array(z.string())
       .nullable()
@@ -436,9 +436,12 @@ export function buildDatasetSearchInputSchema() {
   };
 }
 
-export function buildTraceItemSearchInputSchema(yAxisDescription?: string) {
+export function buildTraceItemSearchInputSchema(
+  dataset: "logs" | "spans" | "metrics",
+  yAxisDescription?: string,
+) {
   return {
-    ...buildDatasetSearchInputSchema(),
+    ...buildDatasetSearchInputSchema(dataset),
     timeSeries: buildTransformedTimeSeriesParam(yAxisDescription),
   };
 }
@@ -446,7 +449,7 @@ export function buildTraceItemSearchInputSchema(yAxisDescription?: string) {
 /** Input schema for search_errors: no transformations on the errors dataset. */
 export function buildErrorSearchInputSchema() {
   return {
-    ...buildDatasetSearchInputSchema(),
+    ...buildDatasetSearchInputSchema("errors"),
     timeSeries: buildTimeSeriesParam(
       "Aggregate such as count() or count_unique(user).",
     ),

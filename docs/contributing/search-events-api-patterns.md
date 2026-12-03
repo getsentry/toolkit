@@ -582,9 +582,14 @@ This graceful degradation ensures queries still work even if custom attributes c
 
 The search_events tool handles the complexity of multiple API patterns:
 
-1. **AI Translation Layer**
-   - Uses OpenAI GPT-5 to translate natural language to Sentry query syntax
-   - Maintains dataset-specific system prompts with examples
+1. **Run as written**
+   - The query, fields, and sort run exactly as the caller wrote them; nothing
+     translates them first
+   - The tool and `query` param descriptions teach the syntax. The shared text
+     lives in `tools/support/search-events/search-syntax.ts`, which the
+     suggestion agent prompt reuses
+   - When Sentry rejects the query or it matches nothing, the search agent
+     suggests a fix that the result shows as a hint and never runs
    - Aggregate functions and groupBy fields are derived from the fields array
 
 2. **Field Handling**

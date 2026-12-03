@@ -52,6 +52,10 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
   search agent may suggest a fix, which the result shows as a hint that did
   not run. What the agent used to infer, such as the dataset, a time series,
   or cross-event filters, is an explicit parameter that also runs as written.
+- A search tool's description and `query` param teach the search syntax an
+  agent needs to write a valid query on the first try: the operators, what
+  bare words match in that dataset, how to bound time, a few examples with
+  common keys, and where to look up unknown keys.
 - Tools are not a raw proxy for the Sentry API. A tool exists for a question
   or task a user brings, and its result follows
   [MCP tool responses](./mcp-tool-responses.md).

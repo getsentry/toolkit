@@ -14052,7 +14052,7 @@
   {
     "name": "search_errors",
     "title": "Search Errors",
-    "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+    "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -14061,7 +14061,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
+          "description": "Bare words match the error message. `period` sets relative time; `timestamp:>=2025-01-01` sets absolute bounds. E.g. `level:error environment:production`, `error.type:TypeError release:1.2.3`, `transaction:/api/checkout`.",
           "type": "string"
         },
         "fields": {
@@ -14439,7 +14439,7 @@
           "description": "Dataset to search. The search never switches datasets."
         },
         "query": {
-          "description": "Sentry search syntax for the dataset, run as written. A rejected or empty search returns a suggested query.",
+          "description": "Sentry search syntax for the dataset, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `has:key`, `(a OR b)`. `period` sets relative time; `timestamp:>=2025-01-01` sets absolute bounds. E.g. `span.op:db span.duration:>500ms`.",
           "type": "string"
         },
         "fields": {
@@ -14564,7 +14564,7 @@
           "format": "uri"
         },
         "query": {
-          "description": "Sentry event search syntax, run as written, e.g. `environment:production release:1.0.0 user.email:alice@example.com trace:<id>`.",
+          "description": "Sentry event search syntax, run as written: `key:value`, `!key:value`, `key:[a,b]`, `has:key`, `(a OR b)`. Bare words match the event message. E.g. `environment:production release:1.0.0`, `user.email:alice@example.com`, `trace:<id>`.",
           "type": "string"
         },
         "sort": {
@@ -14837,7 +14837,7 @@
   {
     "name": "search_issues",
     "title": "Search Issues",
-    "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+    "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `has:key`; terms are ANDed, with no OR or parentheses. A rejected or empty search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -14847,7 +14847,7 @@
         },
         "query": {
           "default": "is:unresolved",
-          "description": "Sentry issue search syntax, run as written, e.g. `is:unresolved level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
+          "description": "Bare words match issue text like the title. `period` is the activity window; for first or last seen use `firstSeen:-24h` or `lastSeen:>=2025-01-01`. E.g. `is:unresolved level:error assigned:me`, `release:latest userCount:>100`, `issue.category:feedback`.",
           "type": "string"
         },
         "sort": {
@@ -15071,7 +15071,7 @@
   {
     "name": "search_logs",
     "title": "Search Logs",
-    "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
+    "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -15080,7 +15080,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Sentry search syntax, run as written. Put environment and release filters here. A rejected or empty search returns a suggested query. Regex filters are unquoted RE2: `message://timeout \\d+ms//`.",
+          "description": "Bare words match the log message. `period` sets relative time; `timestamp:>=2025-01-01` sets absolute bounds. Look up keys with search_attributes. E.g. `severity:[error,fatal]`, `message:\"*timeout*\"`, regex `message://took \\d+ms//`.",
           "type": "string"
         },
         "fields": {
@@ -15456,7 +15456,7 @@
   {
     "name": "search_metrics",
     "title": "Search Metrics",
-    "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces.",
+    "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -15465,7 +15465,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
+          "description": "Metrics have no free text; filter by key. `period` sets relative time; `timestamp:>=2025-01-01` sets absolute bounds. Look up keys with search_attributes. E.g. `metric.name:http.request.duration`, `environment:production release:1.2.3`.",
           "type": "string"
         },
         "fields": {
@@ -15838,7 +15838,7 @@
   {
     "name": "search_profiles",
     "title": "Search Profiles",
-    "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots.",
+    "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -15847,7 +15847,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
+          "description": "Bare words match the transaction name. `period` sets relative time; `timestamp:>=2025-01-01` sets absolute bounds. E.g. `transaction:/api/checkout release:1.2.3`, `environment:production platform.name:python`.",
           "type": "string"
         },
         "fields": {
@@ -16351,7 +16351,7 @@
   {
     "name": "search_traces",
     "title": "Search Traces",
-    "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Returns individual events, counts, aggregates, or a time series, optionally limited to traces that also have a matching log, metric, or other span. For grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+    "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. Queries use Sentry search syntax, run as written: `key:value`, `!key:value`, `key:>10`, `key:[a,b]`, `key:*part*`, `\"phrase\"`, `has:key`, `(a OR b)`. A rejected or empty search suggests a fix.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -16360,7 +16360,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
+          "description": "Bare words match the span description. `period` sets relative time; `timestamp:>=2025-01-01` sets absolute bounds. Look up keys with search_attributes. E.g. `span.op:db span.duration:>500ms`, `transaction:\"GET /api/users\"`, `has:gen_ai.request.model`.",
           "type": "string"
         },
         "fields": {

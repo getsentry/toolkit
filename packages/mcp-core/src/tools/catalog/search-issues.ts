@@ -14,6 +14,10 @@ import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { isNumericId, validateSlugOrId } from "../../utils/slug-validation";
+import {
+  ISSUE_QUERY_DESCRIPTION,
+  ISSUE_SEARCH_SYNTAX,
+} from "../support/search-events/search-syntax";
 import { formatLiteralTextQueryNote } from "../support/search-events/utils";
 import { suggestSearchIssuesFix } from "../support/search-issues/agent";
 import {
@@ -46,17 +50,14 @@ export default defineTool({
   title: "Search Issues",
   skills: ["inspect", "triage", "seer"], // Available in inspect, triage, and seer skills
   requiredScopes: ["event:read"],
-  description:
-    "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+  description: `Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. ${ISSUE_SEARCH_SYNTAX} For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.`,
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     query: z
       .string()
       .trim()
       .default("is:unresolved")
-      .describe(
-        "Sentry issue search syntax, run as written, e.g. `is:unresolved level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
-      ),
+      .describe(ISSUE_QUERY_DESCRIPTION),
     sort: z
       .enum(["date", "freq", "new", "user", "recommended"])
       .default("date")
