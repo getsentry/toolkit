@@ -25,7 +25,7 @@ import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
 import { stringifyUnknown } from "../../lib/errors.js";
 import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
-import { formatLocalServerUrl } from "./ui.js";
+import { formatLocalServerUrl, getLocalUiConnectionUrl } from "./ui.js";
 import {
   AMBIGUOUS_EVENT_CODE,
   envelopeLookupId,
@@ -308,6 +308,12 @@ export function createLocalControlPlane({
   app.get("/health", (c) => {
     c.header("X-Sentry-Local-Mode", "daemon");
     return c.text("OK");
+  });
+
+  // Same link as `daemon status`: the viewer lists the daemon's sessions.
+  app.get("/", (c) => {
+    const viewerUrl = getLocalUiConnectionUrl(c.req.url);
+    return viewerUrl ? c.redirect(viewerUrl) : c.notFound();
   });
 
   app.use(`${CONTROL_PLANE_PREFIX}/*`, async (c, next) => {
