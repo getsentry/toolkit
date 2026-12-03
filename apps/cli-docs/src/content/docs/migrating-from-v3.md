@@ -669,6 +669,24 @@ Two behavioral differences to be aware of:
 
 See [`sourcemap`](/commands/sourcemap/) for details.
 
+## Proxies
+
+v4 sends its API requests and uploads through the proxy that `HTTPS_PROXY` or
+`HTTP_PROXY` names, and skips it for the hosts in `NO_PROXY`. The lowercase
+forms also work and win when both are set. What changed from v3:
+
+- **`https://` requests read only `HTTPS_PROXY`.** v3 sent every request
+  through `http_proxy` when it was set, so set `HTTPS_PROXY` for `sentry.io`
+  and other `https://` servers.
+- **`.sentryclirc` `[http]` proxy options are not read.** Replace
+  `proxy_url`, `proxy_username`, and `proxy_password` with a URL that carries
+  the credentials: `HTTPS_PROXY=http://user:password@proxy.example.com:3128`.
+  Percent-encode special characters in them.
+
+The standalone binary and the npm package on Node.js 24.14+ honor these
+variables by default. On older Node.js, also set `NODE_USE_ENV_PROXY=1`
+(Node.js 22.21+); the CLI warns when it can't apply the proxy.
+
 ## Configuration
 
 Configuration precedence is unchanged in spirit and fully backward compatible:
