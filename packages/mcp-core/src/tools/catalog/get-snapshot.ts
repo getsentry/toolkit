@@ -14,7 +14,7 @@ import {
 export default defineTool({
   name: "get_snapshot",
   title: "Get Snapshot",
-  skills: ["inspect"],
+  skills: ["inspect", "snapshots"],
   requiredScopes: ["project:read"],
   description: ({ availableToolNames }) =>
     [
