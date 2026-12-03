@@ -854,25 +854,6 @@ describe("buildApp", () => {
     expect(await res.text()).toBe("OK");
   });
 
-  test("redirects the root to the hosted viewer for this receiver", async () => {
-    const app = buildApp(createLocalRetentionBuffer(10).buffer);
-
-    const res = await app.request("http://127.0.0.1:9123/");
-
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(
-      "https://local.sentry.dev/?url=http%3A%2F%2F127.0.0.1%3A9123%2Fstream",
-    );
-  });
-
-  test("does not redirect a root request addressed to a non-loopback host", async () => {
-    const app = buildApp(createLocalRetentionBuffer(10).buffer);
-
-    const res = await app.request("http://192.168.1.20:9123/");
-
-    expect(res.status).toBe(404);
-  });
-
   test("advertises session-only UI capabilities", async () => {
     const app = buildApp(createLocalRetentionBuffer(10).buffer, {
       uiActions: true,

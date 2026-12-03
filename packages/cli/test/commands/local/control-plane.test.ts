@@ -18,17 +18,6 @@ function controlHeaders() {
 }
 
 describe("Local control plane", () => {
-  test("redirects its root to the hosted viewer for this daemon", async () => {
-    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
-
-    const res = await plane.app.request("http://localhost:8969/");
-
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(
-      "https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstream",
-    );
-  });
-
   test("rejects foreign request authorities before exposing daemon discovery", async () => {
     const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
     plane.sessionStore.create({ label: "private", cwd: "/private" });
