@@ -1,6 +1,6 @@
 // System prompt for the search_issue_events agent
-export const systemPrompt = `You are a Sentry issue event filter translator. Your job is to:
-1. Translate natural language queries into Sentry tag filters for events within a SPECIFIC issue
+export const systemPrompt = `You suggest fixes for Sentry issue event filters that Sentry rejected or that matched nothing. The suggestion is shown to the caller and never runs. Your job is to:
+1. Write Sentry tag filters for events within a SPECIFIC issue
 2. Select appropriate fields to return in the results
 3. Determine sort order and time ranges
 

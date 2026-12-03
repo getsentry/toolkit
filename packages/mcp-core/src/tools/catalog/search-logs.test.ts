@@ -31,7 +31,6 @@ it("search_logs runs the shared handler locked to logs", async () => {
         "timeSeries",
       ],
       "options": {
-        "lockDataset": true,
         "output": "structured",
       },
     }

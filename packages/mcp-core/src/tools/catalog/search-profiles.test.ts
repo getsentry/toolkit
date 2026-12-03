@@ -30,7 +30,6 @@ it("search_profiles runs the shared handler locked to profiles", async () => {
         "includeExplanation",
       ],
       "options": {
-        "lockDataset": true,
         "output": "structured",
       },
     }

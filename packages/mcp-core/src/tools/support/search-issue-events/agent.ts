@@ -5,6 +5,11 @@ import {
 } from "../../../internal/agents/callEmbeddedAgent";
 import type { SentryApiService } from "../../../api-client";
 import { createWhoamiTool } from "../../../internal/agents/tools/whoami";
+import { hasAgentProvider } from "../../../internal/agents/provider-factory";
+import {
+  formatSearchSuggestion,
+  suggestWithAgent,
+} from "../search-events/utils";
 import { createIssueEventFieldsTool } from "./utils";
 import { systemPrompt } from "./config";
 
@@ -78,8 +83,9 @@ export interface SearchIssueEventsAgentOptions {
 }
 
 /**
- * Search issue events agent - translates natural language queries to Sentry tag filters for events within a specific issue
- * Returns both the translated query result AND the tool calls made by the agent
+ * Search issue events agent: builds Sentry tag filters for the events of one
+ * issue. search_issue_events uses it only to suggest a fix, through
+ * `suggestSearchIssueEventsFix`. Returns the query and the agent's tool calls.
  */
 export async function searchIssueEventsAgent(
   options: SearchIssueEventsAgentOptions,
@@ -99,7 +105,6 @@ export async function searchIssueEventsAgent(
     apiService: options.apiService,
   });
 
-  // Use callEmbeddedAgent to translate the query with tool call capture
   return await callEmbeddedAgent({
     system: systemPrompt,
     prompt: options.query,
@@ -109,5 +114,55 @@ export async function searchIssueEventsAgent(
     },
     schema: searchIssueEventsAgentOutputSchema,
     abortSignal: options.apiService.signal,
+  });
+}
+
+/**
+ * Ask the agent for a fix to an issue event search that ran as written and
+ * that Sentry rejected or that matched nothing. Returns the hint to show the
+ * caller, or null when there is no agent or the suggestion would not help.
+ * Only the query filters issue events, so only the query is suggested. The
+ * suggestion never runs.
+ */
+export async function suggestSearchIssueEventsFix(options: {
+  query: string;
+  problem: string;
+  statsPeriod?: string | undefined;
+  organizationSlug: string;
+  apiService: SentryApiService;
+  projectId?: string | undefined;
+}): Promise<string | null> {
+  if (!hasAgentProvider()) {
+    return null;
+  }
+  const suggestion = await suggestWithAgent(
+    "search_issue_events.suggest",
+    async () =>
+      (
+        await searchIssueEventsAgent({
+          query: [
+            "Suggest a fix for this Sentry issue event search request. The suggestion is shown to the caller and is not run.",
+            options.problem,
+            "Change only what would fix that. Keep every other filter exactly as written.",
+            "Keep every field:value filter, negation, and OR exactly as written, even when its key is not in the issue's tag list, unless that filter is the problem.",
+            "",
+            `Query: ${options.query || "(empty)"}`,
+            "Current parameters:",
+            JSON.stringify(
+              { statsPeriod: options.statsPeriod ?? null },
+              null,
+              2,
+            ),
+          ].join("\n"),
+          organizationSlug: options.organizationSlug,
+          apiService: options.apiService,
+          projectId: options.projectId,
+        })
+      ).result,
+  );
+  return formatSearchSuggestion({
+    ran: { query: options.query },
+    suggestion: suggestion && { query: suggestion.query },
+    dataset: "errors",
   });
 }

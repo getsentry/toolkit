@@ -2,8 +2,6 @@ import { getActiveSpan } from "@sentry/core";
 import { z } from "zod";
 import { ApiValidationError } from "../../api-client";
 import { UserInputError } from "../../errors";
-import { hasAgentProvider } from "../../internal/agents/provider-factory";
-import { withProviderFallback } from "../../internal/agents/provider-fallback";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { ensureIssueWithinProjectConstraint } from "../../internal/tool-helpers/issue";
@@ -15,51 +13,14 @@ import {
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
-import { searchIssueEventsAgent } from "../support/search-issue-events/agent";
+import { suggestSearchIssueEventsFix } from "../support/search-issue-events/agent";
 import { RECOMMENDED_FIELDS } from "../support/search-issue-events/config";
 import {
   buildIssueEventResults,
   searchIssueEventsOutputSchema,
 } from "../support/search-issue-events/results";
-import {
-  formatSearchSuggestion,
-  looksLikeSentrySearchSyntax,
-  suggestWithAgent,
-  timeRangeFromTimestampFilters,
-} from "../support/search-events/utils";
+import { timeRangeFromTimestampFilters } from "../support/search-events/utils";
 import { parseIssueParams } from "../support/search-issue-events/utils";
-
-function buildIssueEventSearchRepairPrompt(params: {
-  query?: string | undefined;
-  sort?: string | undefined;
-  statsPeriod?: string | undefined;
-  problem?: string | undefined;
-}): string {
-  return [
-    ...(params.problem
-      ? [
-          "Suggest a fix for this Sentry issue event search request. The suggestion is shown to the caller and is not run.",
-          params.problem,
-          "Change only what would fix that. Keep every other filter exactly as written.",
-        ]
-      : ["Fix this Sentry issue event search request."]),
-    "The query may be natural language, Sentry event search syntax, or a mix of both.",
-    "Explicit Sentry search terms are authoritative. Keep every field:value filter, negation, and OR exactly as written, even when its key is not in the issue's tag list.",
-    "Do not remove, rename, broaden, or simplify explicit filters. Only translate natural-language words around them.",
-    "Correct fields, sort, and time range when they conflict or would fail.",
-    "",
-    `User query: ${params.query || "(empty)"}`,
-    "Current parameters:",
-    JSON.stringify(
-      {
-        sort: params.sort ?? null,
-        statsPeriod: params.statsPeriod ?? null,
-      },
-      null,
-      2,
-    ),
-  ].join("\n");
-}
 
 export default defineTool({
   name: "search_issue_events",
@@ -67,7 +28,7 @@ export default defineTool({
   skills: ["inspect", "triage"], // Available in inspect and triage skills
   requiredScopes: ["event:read"],
   description:
-    "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. Accepts natural language or Sentry event search syntax. Use search_issues to search across issues.",
+    "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. The query uses Sentry event search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. Use search_issues to search across issues.",
   inputSchema: {
     // Issue identification - one method required
     organizationSlug: ParamOrganizationSlug.nullable()
@@ -88,7 +49,7 @@ export default defineTool({
       .trim()
       .optional()
       .describe(
-        "Natural language or Sentry event search syntax, e.g. `environment:production release:1.0.0 user.email:alice@example.com trace:<id>`.",
+        "Sentry event search syntax, run as written, e.g. `environment:production release:1.0.0 user.email:alice@example.com trace:<id>`.",
       ),
     sort: z
       .string()
@@ -101,7 +62,9 @@ export default defineTool({
     // Optional context parameters
     projectSlug: ParamProjectSlug.nullable()
       .default(null)
-      .describe("The project slug. Helps translate project-specific tags."),
+      .describe(
+        "The project slug. Helps suggest fixes that use project-specific tags.",
+      ),
     regionUrl: ParamRegionUrl.nullable().default(null),
 
     // Output control
@@ -114,7 +77,9 @@ export default defineTool({
     includeExplanation: z
       .boolean()
       .default(false)
-      .describe("Return how the query was translated or repaired."),
+      .describe(
+        "No effect. Queries run as written, so there is nothing to explain.",
+      ),
   },
   outputSchema: searchIssueEventsOutputSchema,
   annotations: {
@@ -146,7 +111,7 @@ export default defineTool({
       projectSlug: context.constraints.projectSlug,
     });
 
-    // Resolve project ID if project slug provided (for better tag discovery in NL mode)
+    // Resolve the project ID, if given, so suggestions see its tags.
     let projectId: string | undefined;
     if (params.projectSlug) {
       try {
@@ -161,117 +126,30 @@ export default defineTool({
       }
     }
 
-    type SearchPlan = {
-      query: string;
-      fields: string[];
-      sortParam: string;
-      timeParams: { statsPeriod?: string; start?: string; end?: string };
-      explanation?: string | undefined;
-    };
-    const runAgent = async (problem?: string) =>
-      (
-        await searchIssueEventsAgent({
-          query: buildIssueEventSearchRepairPrompt({
-            query: params.query,
-            sort: params.sort,
-            statsPeriod: params.period,
-            problem,
-          }),
-          organizationSlug,
-          apiService,
-          projectId,
-        })
-      ).result;
-
-    // The time range as written: `period`, else the bounds of absolute
-    // `timestamp:` filters, so the 14d default doesn't cut them off.
-    const writtenTimeParams: SearchPlan["timeParams"] =
+    // The query runs as written. When Sentry rejects it or it matches
+    // nothing, the agent only suggests a fix, which the caller can choose to
+    // run.
+    const query = params.query ?? "";
+    const fields = RECOMMENDED_FIELDS;
+    // Empty string is allowed by the schema; treat it like missing.
+    const sortParam = params.sort || "-timestamp";
+    // `period`, else the bounds of absolute `timestamp:` filters, so the 14d
+    // default doesn't cut them off.
+    const timeParams: { statsPeriod?: string; start?: string; end?: string } =
       params.period !== undefined
         ? { statsPeriod: params.period }
         : (timeRangeFromTimestampFilters(params.query) ?? {
             statsPeriod: "14d",
           });
-
-    const planFromAgent = (
-      parsed: Awaited<ReturnType<typeof runAgent>>,
-      agentQuery: string,
-    ): SearchPlan => {
-      if (!parsed.sort) {
-        throw new UserInputError(
-          `Search Issue Events Agent response missing required 'sort' parameter. Received: ${JSON.stringify(parsed, null, 2)}. The agent must specify how to sort results (e.g., '-timestamp' for newest first).`,
-        );
-      }
-      let timeParams: SearchPlan["timeParams"];
-      if (!parsed.timeRange) {
-        timeParams = writtenTimeParams;
-      } else if ("start" in parsed.timeRange) {
-        // "since X" ranges have no end; run them until now.
-        timeParams = {
-          start: parsed.timeRange.start,
-          end: parsed.timeRange.end ?? new Date().toISOString(),
-        };
-      } else {
-        timeParams = { ...parsed.timeRange };
-      }
-      return {
-        query: agentQuery,
-        fields: parsed.fields.length > 0 ? parsed.fields : RECOMMENDED_FIELDS,
-        sortParam: parsed.sort,
-        timeParams,
-        explanation: parsed.explanation,
-      };
-    };
-
-    // A query that uses Sentry syntax runs as written and is never
-    // rewritten. When Sentry rejects it or it matches nothing, the agent only
-    // suggests a fix, which the caller can choose to run.
-    const runAsWritten = looksLikeSentrySearchSyntax(params.query, "errors");
-
-    let plan: SearchPlan;
-    if (!runAsWritten && hasAgentProvider()) {
-      // Agent mode: translate natural language. If the optional AI provider
-      // is unavailable, execute the direct request.
-      const parsed = await withProviderFallback<
-        Awaited<ReturnType<typeof runAgent>>
-      >({
-        operation: "search_issue_events.rewrite",
-        fallback: () => ({
-          query: params.query ?? "",
-          fields: RECOMMENDED_FIELDS,
-          // Treat empty string like missing so fallback matches direct mode.
-          sort: params.sort || "-timestamp",
-          timeRange: { statsPeriod: params.period ?? "14d" },
-          explanation: "",
-        }),
-        run: () => runAgent(),
+    const suggestFix = (problem: string) =>
+      suggestSearchIssueEventsFix({
+        query,
+        problem,
+        statsPeriod: params.period,
+        organizationSlug,
+        apiService,
+        projectId,
       });
-      plan = planFromAgent(parsed, parsed.query || "");
-    } else {
-      // Run the provided params as-is.
-      plan = {
-        query: params.query ?? "",
-        fields: RECOMMENDED_FIELDS,
-        // Empty string is allowed by the schema; treat it like missing.
-        sortParam: params.sort || "-timestamp",
-        timeParams: writtenTimeParams,
-      };
-    }
-
-    // Only the query filters issue events; fields and sort shape the link.
-    const suggestFix = async (problem: string): Promise<string | null> => {
-      if (!runAsWritten || !hasAgentProvider()) {
-        return null;
-      }
-      const suggestion = await suggestWithAgent(
-        "search_issue_events.suggest",
-        () => runAgent(problem),
-      );
-      return formatSearchSuggestion({
-        ran: { query: plan.query },
-        suggestion: suggestion && { query: suggestion.query },
-        dataset: "errors",
-      });
-    };
 
     let eventsResponse: Awaited<
       ReturnType<typeof apiService.listEventsForIssue>
@@ -280,9 +158,9 @@ export default defineTool({
       eventsResponse = await apiService.listEventsForIssue({
         organizationSlug,
         issueId,
-        query: plan.query,
+        query,
         limit: params.limit,
-        ...plan.timeParams,
+        ...timeParams,
       });
     } catch (error) {
       if (!(error instanceof ApiValidationError)) {
@@ -298,7 +176,6 @@ export default defineTool({
         cause: error,
       });
     }
-    const { query, fields, sortParam, timeParams, explanation } = plan;
 
     // Generate explorer URL (include issue: prefix for the explorer)
     const explorerQuery = query
@@ -359,7 +236,6 @@ export default defineTool({
       query,
       timeRange: timeParams,
       sort: sortParam,
-      explanation: params.includeExplanation ? explanation : undefined,
       queryNotes: emptySuggestion
         ? [`**Note:** Nothing matched the query as written. ${emptySuggestion}`]
         : [],

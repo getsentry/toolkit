@@ -14052,7 +14052,7 @@
   {
     "name": "search_errors",
     "title": "Search Errors",
-    "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+    "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, and aggregates; for trends over time, use render_sentry_chart; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -14061,7 +14061,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "What to find, in natural language or Sentry search syntax. Put environment, release, and other filters here.",
+          "description": "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
           "type": "string"
         },
         "fields": {
@@ -14120,7 +14120,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Explain how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "fresh": {
@@ -14394,12 +14394,12 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "dataset": {
-          "description": "Dataset to search. Always pass it, even for a natural language query; it may be corrected.",
+          "description": "Dataset to search; defaults to errors. The search never switches datasets.",
           "type": "string",
           "enum": ["spans", "errors", "logs", "metrics", "profiles", "replays"]
         },
         "query": {
-          "description": "What to find, in natural language or Sentry search syntax.",
+          "description": "Sentry search syntax for the dataset, run as written. A rejected or empty search returns a suggested query.",
           "type": "string"
         },
         "fields": {
@@ -14475,7 +14475,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Explain how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "fresh": {
@@ -14502,7 +14502,7 @@
   {
     "name": "search_issue_events",
     "title": "Search Issue Events",
-    "description": "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. Accepts natural language or Sentry event search syntax. Use search_issues to search across issues.",
+    "description": "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. The query uses Sentry event search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. Use search_issues to search across issues.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -14529,7 +14529,7 @@
           "format": "uri"
         },
         "query": {
-          "description": "Natural language or Sentry event search syntax, e.g. `environment:production release:1.0.0 user.email:alice@example.com trace:<id>`.",
+          "description": "Sentry event search syntax, run as written, e.g. `environment:production release:1.0.0 user.email:alice@example.com trace:<id>`.",
           "type": "string"
         },
         "sort": {
@@ -14543,7 +14543,7 @@
         },
         "projectSlug": {
           "default": null,
-          "description": "The project slug. Helps translate project-specific tags.",
+          "description": "The project slug. Helps suggest fixes that use project-specific tags.",
           "anyOf": [
             {
               "type": "string",
@@ -14575,7 +14575,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Return how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "fresh": {
@@ -14811,7 +14811,7 @@
   {
     "name": "search_issues",
     "title": "Search Issues",
-    "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. Accepts natural language or Sentry issue search syntax. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+    "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -14821,7 +14821,7 @@
         },
         "query": {
           "default": "is:unresolved",
-          "description": "Natural language or Sentry issue search syntax, e.g. `is:unresolved level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
+          "description": "Sentry issue search syntax, run as written, e.g. `is:unresolved level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
           "type": "string"
         },
         "sort": {
@@ -14862,7 +14862,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Return how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "fresh": {
@@ -15054,7 +15054,7 @@
   {
     "name": "search_logs",
     "title": "Search Logs",
-    "description": "Search Sentry logs: application log lines at any severity, including trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors; for requests whose trace has a matching log, use search_traces.",
+    "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, and aggregates; for trends over time, use render_sentry_chart; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -15063,7 +15063,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "What to find, in natural language or Sentry search syntax. Put environment and release filters here. Regex filters are unquoted RE2: `message://timeout \\d+ms//`.",
+          "description": "Sentry search syntax, run as written. Put environment and release filters here. A rejected or empty search returns a suggested query. Regex filters are unquoted RE2: `message://timeout \\d+ms//`.",
           "type": "string"
         },
         "fields": {
@@ -15122,7 +15122,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Explain how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "timeSeries": {
@@ -15571,7 +15571,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "What to find, in natural language or Sentry search syntax. Put environment, release, and other filters here.",
+          "description": "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
           "type": "string"
         },
         "fields": {
@@ -15630,7 +15630,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Explain how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "timeSeries": {
@@ -16076,7 +16076,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "What to find, in natural language or Sentry search syntax. Put environment, release, and other filters here.",
+          "description": "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
           "type": "string"
         },
         "fields": {
@@ -16135,7 +16135,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Explain how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "fresh": {
@@ -16412,7 +16412,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "What to find, in natural language or replay search syntax such as count_errors:>0 or url:*checkout*.",
+          "description": "Replay search syntax, run as written, such as count_errors:>0 or url:*checkout*. An empty search returns a suggested query.",
           "type": "string"
         },
         "sort": {
@@ -16474,7 +16474,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Explain how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "fresh": {
@@ -16713,7 +16713,7 @@
   {
     "name": "search_traces",
     "title": "Search Traces",
-    "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Also finds spans whose trace has a matching log, metric, or span. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+    "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -16722,7 +16722,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "What to find, in natural language or Sentry search syntax. Put environment, release, and other filters here.",
+          "description": "Sentry search syntax, run as written. Put environment, release, and other filters here. A rejected or empty search returns a suggested query.",
           "type": "string"
         },
         "fields": {
@@ -16781,7 +16781,7 @@
         },
         "includeExplanation": {
           "default": false,
-          "description": "Explain how the query was translated or repaired.",
+          "description": "No effect. Queries run as written, so there is nothing to explain.",
           "type": "boolean"
         },
         "timeSeries": {

@@ -185,8 +185,6 @@ import {
   ReplayListResponseSchema,
   ReplayRecordingSegmentPageSchema,
   RepositoryListSchema,
-  SearchAgentStartSchema,
-  SearchAgentStateSchema,
   SentryAppComponentListSchema,
   SentryAppExternalRequestOptionsSchema,
   SentryAppInstallationListSchema,
@@ -263,8 +261,6 @@ import type {
   ReleaseList,
   ReplayDetails,
   ReplayList,
-  SearchAgentStart,
-  SearchAgentState,
   SentryAppComponentList,
   SentryAppExternalRequestOptions,
   SentryAppInstallationList,
@@ -289,16 +285,6 @@ import type {
 // import { logger } from "@sentry/node";
 
 const SENTRY_MCP_SEARCH_EVENTS_REFERRER = "api.mcp.search-events";
-
-/**
- * Filters on other events in the same trace, e.g. spans whose trace also has a
- * matching log. Only the spans and logs datasets support them.
- */
-export type CrossEventQueries = {
-  spanQuery?: string;
-  logQuery?: string;
-  metricQuery?: string;
-};
 
 type ExplorerAggregateParams = {
   fields?: string[] | undefined;
@@ -4410,7 +4396,6 @@ export class SentryApiService {
     start?: string | undefined;
     end?: string | undefined;
     sort: string;
-    crossEventQueries?: CrossEventQueries | undefined;
   }): URLSearchParams {
     const queryParams = new URLSearchParams();
 
@@ -4429,11 +4414,6 @@ export class SentryApiService {
     if (params.dataset === "spans") {
       queryParams.set("sampling", "NORMAL");
     }
-
-    const { spanQuery, logQuery, metricQuery } = params.crossEventQueries ?? {};
-    if (spanQuery) queryParams.set("spanQuery", spanQuery);
-    if (logQuery) queryParams.set("logQuery", logQuery);
-    if (metricQuery) queryParams.set("metricQuery", metricQuery);
 
     queryParams.set("sort", params.sort);
 
@@ -4467,7 +4447,6 @@ export class SentryApiService {
       start,
       end,
       sort = "-timestamp",
-      crossEventQueries,
     }: {
       organizationSlug: string;
       query: string;
@@ -4479,7 +4458,6 @@ export class SentryApiService {
       start?: string;
       end?: string;
       sort?: string;
-      crossEventQueries?: CrossEventQueries | undefined;
     },
     opts?: RequestOptions,
   ) {
@@ -4515,7 +4493,6 @@ export class SentryApiService {
         start,
         end,
         sort,
-        crossEventQueries,
       });
     }
 
@@ -4713,55 +4690,6 @@ export class SentryApiService {
       throwOnError: true,
     });
     return AutofixRunStateSchema.parse(data);
-  }
-
-  // POST https://us.sentry.io/api/0/organizations/my-org/search-agent/start/
-  async startSearchAgent(
-    {
-      organizationSlug,
-      projectIds,
-      naturalLanguageQuery,
-      strategy,
-    }: {
-      organizationSlug: string;
-      projectIds: number[];
-      naturalLanguageQuery: string;
-      strategy: "Traces" | "Issues" | "Logs" | "Errors" | "Metrics";
-    },
-    opts?: RequestOptions,
-  ): Promise<SearchAgentStart> {
-    const body = await this.requestJSON(
-      apiPath`/organizations/${organizationSlug}/search-agent/start/`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          project_ids: projectIds,
-          natural_language_query: naturalLanguageQuery,
-          strategy,
-        }),
-      },
-      opts,
-    );
-    return SearchAgentStartSchema.parse(body);
-  }
-
-  // GET https://us.sentry.io/api/0/organizations/my-org/search-agent/state/{runId}/
-  async getSearchAgentState(
-    {
-      organizationSlug,
-      runId,
-    }: {
-      organizationSlug: string;
-      runId: string;
-    },
-    opts?: RequestOptions,
-  ): Promise<SearchAgentState> {
-    const body = await this.requestJSON(
-      apiPath`/organizations/${organizationSlug}/search-agent/state/${runId}/`,
-      undefined,
-      opts,
-    );
-    return SearchAgentStateSchema.parse(body);
   }
 
   /**

@@ -2,7 +2,7 @@
  * Configuration for the search-issues agent
  */
 
-export const systemPrompt = `You translate or repair Sentry issue search requests.
+export const systemPrompt = `You suggest fixes for Sentry issue search requests that Sentry rejected or that matched nothing. The suggestion is shown to the caller and never runs.
 
 PRIMARY INVARIANT:
 Preserve every valid explicit Sentry search token exactly as written.

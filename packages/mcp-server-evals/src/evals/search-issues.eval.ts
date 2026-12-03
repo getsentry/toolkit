@@ -2,7 +2,8 @@ import { describeEval } from "vitest-evals/legacy";
 import { FIXTURES, NoOpTaskRunner, ToolPredictionScorer } from "./utils";
 
 // Note: This eval requires OPENROUTER_API_KEY to be set in the environment
-// The search_issues tool uses the AI SDK to translate natural language queries
+// The search_issues tool runs the query as written, so the caller writes Sentry
+// issue search syntax
 describeEval("search-issues", {
   data: async () => {
     return [
@@ -18,12 +19,12 @@ describeEval("search-issues", {
             name: "search_issues",
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
-              query: "unresolved issues",
+              query: "is:unresolved",
             },
           },
         ],
       },
-      // Core test: Search with 'me' reference (tests whoami integration)
+      // Core test: Search with 'me' reference (Sentry resolves `me`)
       {
         input: `Find issues assigned to me in ${FIXTURES.organizationSlug}`,
         expectedTools: [
@@ -32,14 +33,10 @@ describeEval("search-issues", {
             arguments: {},
           },
           {
-            name: "whoami",
-            arguments: {},
-          },
-          {
             name: "search_issues",
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
-              query: "issues assigned to me",
+              query: "assigned:me",
             },
           },
         ],
@@ -57,12 +54,12 @@ describeEval("search-issues", {
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
               projectSlugOrId: FIXTURES.projectSlug,
-              query: "database errors",
+              query: "database",
             },
           },
         ],
       },
-      // Core test: Complex natural language query
+      // Core test: Several filters in one query
       {
         input: `Find critical production errors affecting more than 100 users in ${FIXTURES.organizationSlug}`,
         expectedTools: [
@@ -74,7 +71,7 @@ describeEval("search-issues", {
             name: "search_issues",
             arguments: {
               organizationSlug: FIXTURES.organizationSlug,
-              query: "critical production errors affecting more than 100 users",
+              query: "level:fatal environment:production userCount:>100",
             },
           },
         ],

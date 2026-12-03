@@ -17,7 +17,6 @@ import {
 } from "../../../internal/tool-helpers/suggested-actions";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import { omitUndefined } from "../../../internal/type-guards";
-import { filtersToIssues } from "../chart/series";
 import { logInfo } from "../../../telem/logging";
 import type { StructuredToolOutput } from "../../types";
 import type { PublicEventsDataset } from "../../../utils/events-datasets";
@@ -32,7 +31,6 @@ import {
   LOG_RESULT_HINTS,
   MAX_TIME_SERIES_ROWS,
   type SearchResultHints,
-  summarizeTimeSeries,
 } from "./formatters";
 import { ingestionSchema, toStructuredIngestion } from "../ingestion";
 import { type FlexibleEventData, isAggregateQuery } from "./utils";
@@ -491,97 +489,6 @@ export function buildStructuredEventsResult(params: {
     results,
     timeSeries: null,
     suggestedActions: config.suggestedActions(results, session),
-  });
-}
-
-export function buildStructuredTimeSeriesResult(params: {
-  dataset: PublicEventsDataset;
-  series: EventsTimeSeriesResponse;
-  yAxis: string;
-  interval: string | null;
-  inputQuery: string;
-  includeExplanation: boolean;
-  explanation?: string | undefined;
-  query: string;
-  timeRange: { statsPeriod?: string; start?: string; end?: string };
-  url: string;
-  notes: string[];
-  session: StructuredSearchSession;
-  projectSlug: string | null;
-  regionUrl: string | null;
-}): StructuredToolOutput<SearchEventsStructuredContent> {
-  const { bucketCount, shown, total, hasFilling, peak, ingestion } =
-    summarizeTimeSeries(params.series, params.yAxis);
-  const { session, timeRange } = params;
-  const chartAction = buildSuggestedToolAction({
-    toolName: "render_sentry_chart",
-    arguments: {
-      organizationSlug: session.organizationSlug,
-      dataset: params.dataset,
-      query: params.query,
-      yAxis: params.yAxis,
-      ...(timeRange.start && timeRange.end
-        ? { start: timeRange.start, end: timeRange.end }
-        : timeRange.statsPeriod
-          ? { period: timeRange.statsPeriod }
-          : {}),
-      ...(params.projectSlug && { projectSlug: params.projectSlug }),
-      ...(params.regionUrl && { regionUrl: params.regionUrl }),
-    },
-    reason: "Chart every bucket of this series.",
-    experimentalMode: session.experimentalMode,
-    availableToolNames: session.availableToolNames,
-    directToolNames: session.directToolNames,
-  });
-
-  // render_sentry_chart rejects issue filters; render_issue_chart charts an issue
-  const suggestedActions =
-    chartAction && !filtersToIssues(params.query) ? [chartAction] : [];
-
-  // Only the newest buckets are returned, so say when older ones were cut.
-  const notes =
-    bucketCount > shown.length
-      ? [
-          ...params.notes,
-          `**Note:** Only the most recent ${shown.length} of ${bucketCount} buckets are returned; the total and peak cover the whole range. To get the older buckets, ${suggestedActions.length > 0 ? "call `render_sentry_chart`, which returns every bucket, or " : ""}ask for a coarser interval in the query, such as "per day".`,
-        ]
-      : params.notes;
-
-  return structuredResult({
-    query: params.inputQuery,
-    explanation:
-      params.includeExplanation && params.explanation
-        ? params.explanation
-        : null,
-    executedSearch: toExecutedSearch({
-      dataset: params.dataset,
-      query: params.query,
-      fields: [params.yAxis],
-      timeRange: params.timeRange,
-    }),
-    url: params.url,
-    presentationHint: DASHBOARD_LINK_HINT,
-    notes,
-    resultType: "timeSeries",
-    results: [],
-    timeSeries: {
-      yAxis: params.yAxis,
-      interval: params.interval,
-      total,
-      totalIncludesIncompleteBuckets: total !== null && hasFilling,
-      peak: peak
-        ? { time: new Date(peak.timestamp).toISOString(), value: peak.rawValue }
-        : null,
-      ingestion: toStructuredIngestion(ingestion),
-      bucketCount,
-      buckets: shown.map((point) => ({
-        time: new Date(point.timestamp).toISOString(),
-        value: point.rawValue,
-        incomplete: point.filling,
-        outsideRetention: point.outsideRetention,
-      })),
-    },
-    suggestedActions,
   });
 }
 

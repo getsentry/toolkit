@@ -159,7 +159,7 @@ describe("search_issue_events", () => {
       {
         organizationSlug: "test-org",
         issueId: "MCP-41",
-        query: "from last hour",
+        query: "",
         sort: "-timestamp",
         period: "14d",
         projectSlug: null,
@@ -229,7 +229,7 @@ describe("search_issue_events", () => {
         "issueUrl": "https://test-org.sentry.io/issues/MCP-41",
         "notes": [],
         "presentationHint": "Useful details to surface include severity, event IDs, and links. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
-        "query": "Events in issue MCP-41: from last hour",
+        "query": "Events in issue MCP-41",
         "suggestedActions": [
           {
             "arguments": {
@@ -240,7 +240,7 @@ describe("search_issue_events", () => {
             "type": "tool_call",
           },
         ],
-        "url": "https://test-org.sentry.io/explore/discover/homepage/?dataset=errors&queryDataset=error-events&query=issue%3AMCP-41&field=id&field=timestamp&field=title&sort=-timestamp&statsPeriod=14d&yAxis=count%28%29",
+        "url": "https://test-org.sentry.io/explore/discover/homepage/?dataset=errors&queryDataset=error-events&query=issue%3AMCP-41&field=id&field=timestamp&field=title&field=message&field=level&field=environment&field=release&field=user.display&field=trace&field=url&sort=-timestamp&statsPeriod=14d&yAxis=count%28%29",
       }
     `);
 
@@ -592,7 +592,7 @@ describe("search_issue_events", () => {
       {
         organizationSlug: null,
         issueUrl: "https://sentry.io/organizations/my-org/issues/123/",
-        query: "all events",
+        query: "",
         sort: "-timestamp",
         period: "14d",
         projectSlug: null,
@@ -656,7 +656,7 @@ describe("search_issue_events", () => {
       {
         organizationSlug: "test-org",
         issueId: "MCP-41",
-        query: "production with release v1.0",
+        query: "environment:production release:v1.0",
         sort: "-timestamp",
         period: "14d",
         projectSlug: null,
@@ -867,45 +867,9 @@ describe("search_issue_events", () => {
       {
         organizationSlug: "test-org",
         issueId: "MCP-41",
-        query: "from last hour",
+        query: "",
         sort: "-timestamp",
-        period: "14d",
-        projectSlug: null,
-        regionUrl: null,
-        limit: 50,
-        includeExplanation: false,
-      },
-      mockContext,
-    );
-  });
-
-  it("should handle absolute time range", async () => {
-    mockGenerateText.mockResolvedValue(
-      mockAIResponse("", ["id", "timestamp", "title"], "-timestamp", {
-        start: "2025-01-15T00:00:00Z",
-        end: "2025-01-16T00:00:00Z",
-      }),
-    );
-
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/organizations/*/issues/*/events/",
-        ({ request }) => {
-          const url = new URL(request.url);
-          expect(url.searchParams.get("start")).toBe("2025-01-15T00:00:00Z");
-          expect(url.searchParams.get("end")).toBe("2025-01-16T00:00:00Z");
-          return HttpResponse.json([]);
-        },
-      ),
-    );
-
-    await searchIssueEvents.handler(
-      {
-        organizationSlug: "test-org",
-        issueId: "MCP-41",
-        query: "from Jan 15 2025",
-        sort: "-timestamp",
-        period: "14d",
+        period: "1h",
         projectSlug: null,
         regionUrl: null,
         limit: 50,
@@ -947,62 +911,6 @@ describe("search_issue_events", () => {
     );
   });
 
-  it("runs open-ended 'since' ranges until now", async () => {
-    // Regression: "since <timestamp>" and timestamp:>= queries have no end.
-    // The agent schema required both start and end, so these requests
-    // failed with "The AI was unable to process your query".
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(new Date("2026-11-13T19:00:00.000Z"));
-
-    const output = {
-      query: "",
-      fields: ["id", "timestamp", "title"],
-      sort: "-timestamp",
-      timeRange: { start: "2026-11-12T06:39:00Z" },
-      explanation: "",
-    };
-    mockGenerateText.mockResolvedValue({
-      ...mockAIResponse(),
-      text: JSON.stringify(output),
-      experimental_output: output,
-    });
-
-    let requestUrl: URL | undefined;
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/organizations/*/issues/*/events/",
-        ({ request }) => {
-          requestUrl = new URL(request.url);
-          return HttpResponse.json([]);
-        },
-      ),
-    );
-
-    try {
-      await searchIssueEvents.handler(
-        {
-          organizationSlug: "test-org",
-          issueId: "MCP-41",
-          query: "since 2026-11-12T06:39:00Z",
-          sort: "-timestamp",
-          projectSlug: null,
-          regionUrl: null,
-          limit: 50,
-          includeExplanation: false,
-        },
-        mockContext,
-      );
-    } finally {
-      vi.useRealTimers();
-    }
-
-    expect(requestUrl?.searchParams.get("start")).toBe("2026-11-12T06:39:00Z");
-    expect(requestUrl?.searchParams.get("end")).toBe(
-      "2026-11-13T19:00:00.000Z",
-    );
-    expect(requestUrl?.searchParams.get("statsPeriod")).toBeNull();
-  });
-
   it("uses the default 14d window when the agent omits timeRange", async () => {
     const output = {
       query: "",
@@ -1041,30 +949,6 @@ describe("search_issue_events", () => {
     );
 
     expect(requestUrl?.searchParams.get("statsPeriod")).toBe("14d");
-  });
-
-  it("should validate sort field is included in fields array", async () => {
-    // Agent returns sort field not in fields array (validation should fail)
-    mockGenerateText.mockResolvedValue(
-      mockAIResponse("", ["id", "title"], "-timestamp"), // timestamp not in fields!
-    );
-
-    await expect(
-      searchIssueEvents.handler(
-        {
-          organizationSlug: "test-org",
-          issueId: "MCP-41",
-          query: "test query",
-          sort: "-timestamp",
-          period: "14d",
-          projectSlug: null,
-          regionUrl: null,
-          limit: 50,
-          includeExplanation: false,
-        },
-        mockContext,
-      ),
-    ).rejects.toThrow();
   });
 
   it("should handle empty results", async () => {
@@ -1156,45 +1040,6 @@ describe("search_issue_events", () => {
     ).rejects.toThrow(UserInputError);
   });
 
-  it("should pass through agent query without modification", async () => {
-    // Test that the query from the agent is passed directly to the API
-    mockGenerateText.mockResolvedValue(
-      mockAIResponse(
-        "environment:production",
-        ["id", "timestamp", "environment"],
-        "-timestamp",
-      ),
-    );
-
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/organizations/*/issues/*/events/",
-        ({ request }) => {
-          const url = new URL(request.url);
-          const query = url.searchParams.get("query");
-          // No issue: prefix needed - endpoint handles it
-          expect(query).toBe("environment:production");
-          return HttpResponse.json([]);
-        },
-      ),
-    );
-
-    await searchIssueEvents.handler(
-      {
-        organizationSlug: "test-org",
-        issueId: "MCP-41",
-        query: "production events",
-        sort: "-timestamp",
-        period: "14d",
-        projectSlug: null,
-        regionUrl: null,
-        limit: 50,
-        includeExplanation: false,
-      },
-      mockContext,
-    );
-  });
-
   it("should respect custom limit parameter", async () => {
     mockGenerateText.mockResolvedValue(mockAIResponse());
 
@@ -1225,43 +1070,6 @@ describe("search_issue_events", () => {
     );
   });
 
-  it("should include explanation when requested", async () => {
-    mockGenerateText.mockResolvedValue(
-      mockAIResponse(
-        "environment:production",
-        ["id", "timestamp"],
-        "-timestamp",
-        null,
-      ),
-    );
-
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/organizations/*/issues/*/events/",
-        () => {
-          return HttpResponse.json([]);
-        },
-      ),
-    );
-
-    const result = await searchIssueEvents.handler(
-      {
-        organizationSlug: "test-org",
-        issueId: "MCP-41",
-        query: "production events",
-        sort: "-timestamp",
-        period: "14d",
-        projectSlug: null,
-        regionUrl: null,
-        limit: 50,
-        includeExplanation: true,
-      },
-      mockContext,
-    );
-
-    expect(sc(result).explanation).toBe("Test query translation");
-  });
-
   it("should parse alternative issueUrl format (subdomain)", async () => {
     mockGenerateText.mockResolvedValue(mockAIResponse());
 
@@ -1282,7 +1090,7 @@ describe("search_issue_events", () => {
       {
         organizationSlug: null,
         issueUrl: "https://my-org.sentry.io/issues/456/",
-        query: "test",
+        query: "",
         sort: "-timestamp",
         period: "14d",
         projectSlug: null,

@@ -16,12 +16,6 @@ vi.mock("../../internal/agents/provider-factory", async (importOriginal) => ({
   hasAgentProvider: () => false,
 }));
 
-vi.mock("../support/search-events/seer", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../support/search-events/seer")>()),
-  translateWithSeer: vi.fn(async () => null),
-  trackAiQueryOutcome: vi.fn(),
-}));
-
 type SearchParams = Parameters<typeof searchProfiles.handler>[0];
 
 const baseParams: Omit<SearchParams, "query"> = {

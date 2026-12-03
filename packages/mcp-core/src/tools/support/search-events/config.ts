@@ -1,9 +1,9 @@
 // Build a dataset-agnostic system prompt
-export const systemPrompt = `You are a Sentry query translator. You need to:
-1. FIRST determine which dataset (spans, errors, logs, metrics, profiles, or replays) is most appropriate for the query
+export const systemPrompt = `You suggest fixes for Sentry event search requests that Sentry rejected or that matched nothing. The suggestion is shown to the caller and never runs. You need to:
+1. FIRST use the dataset the request names (spans, errors, logs, metrics, profiles, or replays)
 2. Query the available attributes for that dataset using the datasetAttributes tool for spans/errors/logs/metrics/profiles, or the replayFields tool for replays
 3. Use the otelSemantics tool if you need OpenTelemetry semantic conventions
-4. Convert the natural language query to Sentry's search syntax (NOT SQL syntax)
+4. Fix the query in Sentry's search syntax (NOT SQL syntax)
 5. Decide which fields to return in the results
 6. For non-replay datasets, call validateSearch on the candidate request and fix failures before returning
 

@@ -1,5 +1,8 @@
 import { SentryApiService } from "@sentry/mcp-core/api-client";
-import { searchEventsAgent } from "@sentry/mcp-core/tools/search-events/agent";
+import {
+  buildSearchEventsSuggestionPrompt,
+  searchEventsAgent,
+} from "@sentry/mcp-core/tools/search-events/agent";
 import { expect } from "vitest";
 import { describeEval } from "vitest-evals/legacy";
 import "../setup-env";
@@ -12,32 +15,15 @@ describeEval("search-events-environment-grounding", {
         // Sanitized request shape from a real failure: a structured errors
         // aggregate exhausted all five steps on invented environment values,
         // despite the prompt already listing the only real environment.
-        // Keep the handler's request wrapper, including environment: null.
-        input: [
-          "Translate this Sentry event search request.",
-          "The query may be natural language or already-valid Sentry search syntax.",
-          "Preserve valid explicit parameters, but correct dataset, query syntax, fields, sort, and time range when they conflict or would fail.",
-          "If the user query already uses Sentry search syntax, treat its filters as authoritative unless validateSearch proves a field is invalid.",
-          "Never replace a structured field filter with message/log.body/full-text matching. If no valid attribute exists for an explicit field:value filter, keep the field and let validation fail.",
-          "For spans, logs, and metrics, use datasetAttributes to discover likely fields with substringMatch, query, and attributeTypes before dropping or renaming explicit fields.",
-          "A broad datasetAttributes result may be truncated, so absence from that preview does not prove an explicit field is invalid.",
-          "For non-replay datasets, call validateSearch on the candidate request and fix failures in this same pass before returning.",
-          "For non-replay datasets, convert environment parameters into query filters. For replays, keep environment in the separate environment parameter.",
-          "",
-          `User query: ${query}`,
-          "Current parameters:",
-          JSON.stringify(
-            {
-              dataset: "errors",
-              fields: ["count()"],
-              sort: "-count()",
-              statsPeriod: "90d",
-              environment: null,
-            },
-            null,
-            2,
-          ),
-        ].join("\n"),
+        // Uses the tools' suggestion prompt, including environment: null.
+        input: buildSearchEventsSuggestionPrompt({
+          ran: { query, fields: ["count()"], sort: "-count()" },
+          dataset: "errors",
+          problem:
+            "It ran as written and matched nothing. If a filter key or value looks wrong for this dataset, such as a misspelled or nonexistent attribute, suggest a corrected request. Otherwise return the request unchanged.",
+          statsPeriod: "90d",
+          environment: null,
+        }),
         expected: {
           dataset: "errors",
           fields: ["count()"],

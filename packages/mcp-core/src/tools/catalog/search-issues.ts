@@ -5,50 +5,28 @@ import {
   SearchQueryError,
 } from "@sentry/toolkit-core/search-query";
 import { z } from "zod";
-import {
-  SEARCH_ISSUES_PERIOD_VALUES,
-  type SearchIssuesPeriodValue,
-} from "../../constants";
+import { SEARCH_ISSUES_PERIOD_VALUES } from "../../constants";
 import { ApiValidationError } from "../../api-client";
 import { UserInputError } from "../../errors";
-import { hasAgentProvider } from "../../internal/agents/provider-factory";
-import { withProviderFallback } from "../../internal/agents/provider-fallback";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { isNumericId, validateSlugOrId } from "../../utils/slug-validation";
-import { translateIssuesWithSeer } from "../support/search-events/seer";
-import {
-  formatSearchSuggestion,
-  formatUntranslatedQueryNote,
-  looksLikeSentrySearchSyntax,
-  suggestWithAgent,
-} from "../support/search-events/utils";
-import { searchIssuesAgent } from "../support/search-issues/agent";
+import { formatLiteralTextQueryNote } from "../support/search-events/utils";
+import { suggestSearchIssuesFix } from "../support/search-issues/agent";
 import {
   buildIssueResults,
-  ISSUE_SORTS,
-  type IssueSort,
   searchIssuesOutputSchema,
 } from "../support/search-issues/results";
 
 const ProjectSlugOrIdSchema = z.string().trim().superRefine(validateSlugOrId);
 
-function isIssueSort(value: string): value is IssueSort {
-  return (ISSUE_SORTS as readonly string[]).includes(value);
-}
-
-function isSearchIssuesPeriod(value: string): value is SearchIssuesPeriodValue {
-  return (SEARCH_ISSUES_PERIOD_VALUES as readonly string[]).includes(value);
-}
-
 /**
  * Rewrite a query into syntax the issues endpoint accepts.
  *
- * The endpoint rejects AND/OR and has no grouping. Runs after the optional
- * agent repair, so it also covers sessions without an agent provider.
+ * The endpoint rejects AND/OR and has no grouping.
  */
 function rewriteIssueQuery(query: string): RewrittenSearchQuery {
   try {
@@ -63,39 +41,13 @@ function rewriteIssueQuery(query: string): RewrittenSearchQuery {
   }
 }
 
-function buildIssueSearchRepairPrompt(params: {
-  query: string;
-  sort: IssueSort;
-  problem?: string | undefined;
-}): string {
-  return [
-    ...(params.problem
-      ? [
-          "Suggest a fix for this Sentry issue search request. The suggestion is shown to the caller and is not run.",
-          params.problem,
-          "Change only what would fix that. Keep every other filter exactly as written.",
-        ]
-      : ["Fix this Sentry issue search request."]),
-    "The query may be natural language, Sentry issue search syntax, or a mix of both.",
-    "Explicit Sentry search terms are authoritative. A token in field:value syntax must be preserved exactly unless Sentry would reject that specific token.",
-    "Magic values in explicit syntax, such as me and latest, are valid and must be preserved.",
-    "Do not remove, replace, broaden, simplify, or canonicalize valid explicit filters.",
-    "Only translate natural-language words around explicit filters, add missing filters that are clearly requested, or correct syntax that would fail.",
-    "Sort may be corrected when the requested sort conflicts with the user's intent, but sort must stay out of the query string.",
-    "",
-    `User query: ${params.query}`,
-    "Current parameters:",
-    JSON.stringify({ sort: params.sort }, null, 2),
-  ].join("\n");
-}
-
 export default defineTool({
   name: "search_issues",
   title: "Search Issues",
   skills: ["inspect", "triage", "seer"], // Available in inspect, triage, and seer skills
   requiredScopes: ["event:read"],
   description:
-    "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. Accepts natural language or Sentry issue search syntax. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+    "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     query: z
@@ -103,7 +55,7 @@ export default defineTool({
       .trim()
       .default("is:unresolved")
       .describe(
-        "Natural language or Sentry issue search syntax, e.g. `is:unresolved level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
+        "Sentry issue search syntax, run as written, e.g. `is:unresolved level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
       ),
     sort: z
       .enum(["date", "freq", "new", "user", "recommended"])
@@ -128,7 +80,9 @@ export default defineTool({
     includeExplanation: z
       .boolean()
       .default(false)
-      .describe("Return how the query was translated or repaired."),
+      .describe(
+        "No effect. Queries run as written, so there is nothing to explain.",
+      ),
   },
   outputSchema: searchIssuesOutputSchema,
   annotations: {
@@ -142,13 +96,6 @@ export default defineTool({
     });
 
     setTargetTagsAndAttributes(params);
-
-    let query: string;
-    let sort: IssueSort;
-    let period = params.period;
-    let explanation: string | undefined;
-    // Set only when the query ran as-is; shown when it then matches nothing.
-    let untranslatedQueryNote: string | null = null;
 
     let projectId: string | undefined;
     if (params.projectSlugOrId) {
@@ -166,95 +113,22 @@ export default defineTool({
       }
     }
 
-    const runAgent = async (problem?: string) =>
-      (
-        await searchIssuesAgent({
-          query: buildIssueSearchRepairPrompt({
-            query: params.query,
-            sort: params.sort,
-            problem,
-          }),
-          organizationSlug: params.organizationSlug,
-          apiService,
-          projectId,
-        })
-      ).result;
-
-    // A query that uses Sentry syntax runs as written and is never
-    // rewritten. When Sentry rejects it or it matches nothing, the agent only
-    // suggests a fix, which the caller can choose to run.
-    const runAsWritten = looksLikeSentrySearchSyntax(params.query, "issues");
-    const suggestFix = async (problem: string): Promise<string | null> => {
-      if (!runAsWritten || !hasAgentProvider()) {
-        return null;
-      }
-      const suggestion = await suggestWithAgent("search_issues.suggest", () =>
-        runAgent(problem),
-      );
-      return formatSearchSuggestion({
-        ran: { query, sort },
-        suggestion: suggestion && {
-          query: suggestion.query,
-          sort: suggestion.sort ?? undefined,
-        },
-        dataset: "issues",
+    // The query runs as written. When Sentry rejects it or it matches
+    // nothing, the agent only suggests a fix, which the caller can choose to
+    // run.
+    const { sort, period } = params;
+    const suggestFix = (problem: string) =>
+      suggestSearchIssuesFix({
+        query: params.query,
+        sort,
+        problem,
+        organizationSlug: params.organizationSlug,
+        apiService,
+        projectId,
       });
-    };
 
-    // Seer only sees the natural language query, so skip it for Sentry syntax.
-    const seerTranslation =
-      !params.query || runAsWritten
-        ? null
-        : await translateIssuesWithSeer({
-            apiService,
-            organizationSlug: params.organizationSlug,
-            projectId,
-            query: params.query,
-          });
-
-    if (runAsWritten) {
-      query = params.query;
-      sort = params.sort;
-    } else if (seerTranslation) {
-      query = seerTranslation.query;
-      sort = isIssueSort(seerTranslation.sort)
-        ? seerTranslation.sort
-        : params.sort;
-      // Seer sets a period only when the query asks for one.
-      if (isSearchIssuesPeriod(seerTranslation.statsPeriod)) {
-        period = seerTranslation.statsPeriod;
-      }
-      explanation = seerTranslation.explanation;
-    } else if (hasAgentProvider()) {
-      // Agent mode: translate natural language. If the optional AI provider
-      // is unavailable, preserve the original query and continue.
-      const translatedQuery = await withProviderFallback<
-        Awaited<ReturnType<typeof runAgent>>
-      >({
-        operation: "search_issues.rewrite",
-        fallback: () => ({
-          query: params.query,
-          sort: params.sort,
-          explanation: "",
-        }),
-        run: () => runAgent(),
-      });
-      query = translatedQuery.query;
-      sort = translatedQuery.sort || params.sort;
-      explanation = translatedQuery.explanation;
-    } else {
-      // Direct mode: use Sentry query syntax params as-is
-      query = params.query;
-      sort = params.sort;
-      untranslatedQueryNote = formatUntranslatedQueryNote(
-        params.query,
-        "is:unresolved level:error",
-        "issues",
-      );
-    }
-
-    const rewritten = rewriteIssueQuery(query);
-    query = rewritten.query;
+    const rewritten = rewriteIssueQuery(params.query);
+    const query = rewritten.query;
 
     let issues: Awaited<ReturnType<typeof apiService.listIssues>>;
     try {
@@ -291,6 +165,14 @@ export default defineTool({
       "gen_ai.tool.call.result.count",
       issues.length,
     );
+    const literalTextNote =
+      issues.length === 0 && !emptySuggestion
+        ? formatLiteralTextQueryNote(
+            params.query,
+            "is:unresolved level:error",
+            "issues",
+          )
+        : null;
 
     return buildIssueResults({
       issues,
@@ -300,7 +182,6 @@ export default defineTool({
       sort,
       period,
       projectSlugOrId: params.projectSlugOrId ?? undefined,
-      explanation: params.includeExplanation ? explanation : undefined,
       notes: [
         ...(emptySuggestion
           ? [
@@ -310,9 +191,7 @@ export default defineTool({
         ...(rewritten.notes.length > 0
           ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
           : []),
-        ...(issues.length === 0 && untranslatedQueryNote
-          ? [untranslatedQueryNote]
-          : []),
+        ...(literalTextNote ? [literalTextNote] : []),
       ],
       regionUrl: params.regionUrl ?? undefined,
       host: context.sentryHost,

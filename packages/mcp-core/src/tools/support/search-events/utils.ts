@@ -350,12 +350,13 @@ export async function suggestWithAgent<T>(
 }
 
 /**
- * Note for an untranslated query that ran as literal text and matched nothing.
+ * Note for a query of plain words that ran as literal text and matched
+ * nothing, when the agent gave no suggestion.
  *
  * Only multi-word queries without Sentry filters or quotes get the note, so
  * single terms, quoted phrases, and structured searches stay unchanged.
  */
-export function formatUntranslatedQueryNote(
+export function formatLiteralTextQueryNote(
   query: string | undefined,
   syntaxExample: string,
   dataset?: SearchSyntaxDataset,
@@ -368,7 +369,7 @@ export function formatUntranslatedQueryNote(
   ) {
     return null;
   }
-  return `\`query\` was not translated from natural language because no embedded agent or Seer translation was available, so Sentry searched for it as literal text and found nothing. Retry with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
+  return `\`query\` ran as written, so Sentry searched for its words as literal text and found nothing. Retry with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
 }
 
 export function readRegexFilterValue(

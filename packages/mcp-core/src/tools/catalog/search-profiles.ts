@@ -20,7 +20,6 @@ export default defineTool({
   outputSchema: searchProfilesOutputSchema,
   async handler(params, context: ServerContext) {
     return await runSearchEvents({ ...params, dataset: "profiles" }, context, {
-      lockDataset: true,
       output: "structured",
     });
   },

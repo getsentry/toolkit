@@ -31,7 +31,6 @@ it("search_traces runs the shared handler locked to spans", async () => {
         "timeSeries",
       ],
       "options": {
-        "lockDataset": true,
         "output": "structured",
       },
     }

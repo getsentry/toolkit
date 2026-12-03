@@ -22,7 +22,6 @@ export default defineTool({
   outputSchema: searchMetricsOutputSchema,
   async handler(params, context: ServerContext) {
     return await runSearchEvents({ ...params, dataset: "metrics" }, context, {
-      lockDataset: true,
       output: "structured",
     });
   },

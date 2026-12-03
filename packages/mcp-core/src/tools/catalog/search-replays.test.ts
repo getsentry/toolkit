@@ -30,7 +30,6 @@ it("search_replays runs the shared handler locked to replays", async () => {
         "includeExplanation",
       ],
       "options": {
-        "lockDataset": true,
         "output": "structured",
       },
     }
