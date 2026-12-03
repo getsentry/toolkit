@@ -42,7 +42,7 @@ export function SlidingPanel({
 
       {/* Panel */}
       <div
-        className={`fixed xl:hidden inset-y-0 right-0 w-full max-w-2xl bg-secondary border-l border-border z-50 shadow-2xl flex flex-col ease-out motion-safe:duration-300 ${
+        className={`fixed xl:hidden inset-y-0 right-0 w-full max-w-2xl bg-sidebar border-l border-border z-50 shadow-2xl flex flex-col ease-out motion-safe:duration-300 ${
           isOpen
             ? "translate-x-0 pointer-events-auto"
             : "translate-x-full pointer-events-none"
@@ -51,7 +51,7 @@ export function SlidingPanel({
         {children}
       </div>
       <div
-        className={`fixed hidden xl:flex inset-y-0 right-0 w-full max-w-1/2 bg-muted flex-col ease-out ${
+        className={`fixed hidden xl:flex inset-y-0 right-0 w-full max-w-1/2 bg-sidebar flex-col ease-out ${
           isOpen
             ? "translate-x-0 scale-100 opacity-100 pointer-events-auto motion-safe:duration-300 delay-150 transition-[opacity,filter,scale]"
             : "translate-x-full motion-safe:scale-90 opacity-0 pointer-events-none duration-0"

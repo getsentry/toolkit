@@ -13,7 +13,7 @@
  * Borders use the translucent neutral token instead of the registry's
  * `--scraps-border-primary`, which is near-black in dark mode.
  * Scraps switches its own variables on `data-color-scheme`, so light and dark
- * share one set of mappings.
+ * share these mappings except for the dark surface order below.
  */
 :root {
   --radius: var(--scraps-radius-lg);
@@ -69,6 +69,23 @@
   --promotion-foreground: var(
     --scraps-interactive-chonky-embossed-promotion-content
   );
+}
+
+/*
+ * Scraps' dark backgrounds run lightest (primary) to darkest (tertiary), the
+ * opposite of shadcn's dark model, where the page is darkest and each layer
+ * above it is lighter. Reorder them so the page uses the darkest surface.
+ * `muted` and `secondary` stay one step apart so their hover pairs still show.
+ */
+:root[data-color-scheme="dark"] {
+  --background: var(--scraps-background-tertiary);
+  --card: var(--scraps-background-secondary);
+  --sidebar: var(--scraps-background-secondary);
+  --popover: var(--scraps-background-primary);
+  --muted: var(--scraps-background-primary);
+  --secondary: var(--scraps-background-overlay);
+  --accent: var(--scraps-background-overlay);
+  --sidebar-accent: var(--scraps-background-overlay);
 }
 
 @theme inline {
