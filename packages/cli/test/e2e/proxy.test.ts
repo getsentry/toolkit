@@ -27,15 +27,30 @@ let mockServer: MockServer;
 let ctx: E2EContext;
 let proxy: http.Server;
 let proxyUrl: string;
-const tunnels: string[] = [];
+/** Hosts the proxy received requests for. */
+const proxied: string[] = [];
 
 beforeAll(async () => {
   mockServer = createSentryMockServer();
   await mockServer.start();
-  // A CONNECT proxy, which is how undici sends every proxied request
-  proxy = http.createServer();
+  // Depending on its version, undici forwards plain-HTTP requests to the
+  // proxy or opens a CONNECT tunnel for them, so the proxy handles both.
+  proxy = http.createServer((req, res) => {
+    const target = new URL(req.url ?? "");
+    proxied.push(target.host);
+    const upstream = http.request(
+      target,
+      { method: req.method, headers: req.headers },
+      (upstreamRes) => {
+        res.writeHead(upstreamRes.statusCode ?? 502, upstreamRes.headers);
+        upstreamRes.pipe(res);
+      },
+    );
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  });
   proxy.on("connect", (req, socket, head) => {
-    tunnels.push(req.url ?? "");
+    proxied.push(req.url ?? "");
     const [host, port] = (req.url ?? "").split(":");
     const upstream = net.connect(Number(port), host, () => {
       socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
@@ -56,7 +71,7 @@ afterAll(() => {
 });
 
 beforeEach(async () => {
-  tunnels.length = 0;
+  proxied.length = 0;
   testConfigDir = await createTestConfigDir("e2e-proxy-");
   ctx = createE2EContext(testConfigDir, mockServer.url);
 });
@@ -93,7 +108,7 @@ describe.skipIf(!canProxy)("HTTP_PROXY", () => {
 
       expect(result.exitCode).toBe(0);
       expect(JSON.parse(result.stdout).length).toBeGreaterThan(0);
-      expect(tunnels).toContain(new URL(mockServer.url).host);
+      expect(proxied).toContain(new URL(mockServer.url).host);
     },
   );
 });

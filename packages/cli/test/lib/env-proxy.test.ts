@@ -95,11 +95,15 @@ describe.skipIf(
 
   test("sends fetch requests through the proxy, except NO_PROXY hosts", async () => {
     const target = http.createServer((_req, res) => res.end("ok"));
-    const tunnels: string[] = [];
-    // undici tunnels every proxied request with CONNECT
-    const proxy = http.createServer();
+    // Depending on its version, undici forwards plain-HTTP requests to the
+    // proxy or opens a CONNECT tunnel for them. The proxy refuses both.
+    const proxied: string[] = [];
+    const proxy = http.createServer((req, res) => {
+      proxied.push(new URL(req.url ?? "").host);
+      res.writeHead(502).end();
+    });
     proxy.on("connect", (req, socket) => {
-      tunnels.push(req.url ?? "");
+      proxied.push(req.url ?? "");
       socket.end("HTTP/1.1 502 Bad Gateway\r\n\r\n");
     });
     const targetUrl = await listen(target);
@@ -107,8 +111,8 @@ describe.skipIf(
 
     const restore = withEnv({ HTTP_PROXY: proxyUrl }, () => applyEnvProxy());
     try {
-      await expect(realFetch(targetUrl)).rejects.toThrow();
-      expect(tunnels).toEqual([new URL(targetUrl).host]);
+      await realFetch(targetUrl).catch(() => undefined);
+      expect(proxied).toEqual([new URL(targetUrl).host]);
     } finally {
       restore?.();
     }
@@ -119,7 +123,7 @@ describe.skipIf(
     );
     try {
       expect(await (await realFetch(targetUrl)).text()).toBe("ok");
-      expect(tunnels).toHaveLength(1);
+      expect(proxied).toHaveLength(1);
     } finally {
       bypass?.();
       target.close();
