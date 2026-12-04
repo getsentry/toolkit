@@ -13,10 +13,10 @@ import {
   extractTraceId,
   formatAttributeTable,
   formatEnvelopeLines,
-  formatEnvelopeLinesJson,
+  formatEnvelopeRecords,
   formatErrorItem,
   formatItem,
-  formatItemJson,
+  formatItemRecords,
   formatLocalControlResult,
   formatSingleLog,
   formatSingleSpan,
@@ -877,7 +877,7 @@ describe("inferSource", () => {
   });
 });
 
-describe("formatItemJson", () => {
+describe("formatItemRecords", () => {
   const serverHeader = { sdk: { name: "sentry.node" } };
   const browserHeader = { sdk: { name: "sentry.javascript.browser" } };
 
@@ -904,7 +904,7 @@ describe("formatItemJson", () => {
         ],
       },
     };
-    const lines = formatItemJson("error", event, serverHeader);
+    const lines = formatItemRecords("error", event, serverHeader);
     expect(lines).toHaveLength(1);
     const parsed = JSON.parse(at(lines, 0));
     expect(parsed.type).toBe("error");
@@ -919,7 +919,10 @@ describe("formatItemJson", () => {
 
   test("formats a sentry-go exception list", () => {
     const parsed = JSON.parse(
-      at(formatItemJson("event", goPanicEvent, { sdk: goPanicEvent.sdk }), 0),
+      at(
+        formatItemRecords("event", goPanicEvent, { sdk: goPanicEvent.sdk }),
+        0,
+      ),
     );
     expect(parsed).toMatchObject({
       error_type: "*errors.errorString",
@@ -931,7 +934,7 @@ describe("formatItemJson", () => {
   });
 
   test("adds the versioned observation schema to JSON records", () => {
-    const lines = formatItemJson(
+    const lines = formatItemRecords(
       "error",
       { timestamp: 1_700_000_000, message: "boom" },
       serverHeader,
@@ -941,7 +944,7 @@ describe("formatItemJson", () => {
   });
 
   test("preserves event and envelope identities for agent correlation", () => {
-    const lines = formatItemJson(
+    const lines = formatItemRecords(
       "error",
       {
         event_id: "event-123",
@@ -966,7 +969,7 @@ describe("formatItemJson", () => {
       timestamp: 1_700_000_000,
       message: "Something went wrong",
     };
-    const lines = formatItemJson("error", event, serverHeader);
+    const lines = formatItemRecords("error", event, serverHeader);
     const parsed = JSON.parse(at(lines, 0));
     expect(parsed.type).toBe("message");
     expect(parsed.level).toBe("error");
@@ -980,14 +983,14 @@ describe("formatItemJson", () => {
       timestamp: 1_700_000_000,
       exception: { values: [{ type: "TypeError", value: "boom" }] },
     };
-    const lines = formatItemJson("event", event, serverHeader);
+    const lines = formatItemRecords("event", event, serverHeader);
     const parsed = JSON.parse(at(lines, 0));
     expect(parsed.type).toBe("error");
   });
 
   test("includes trace_id for errors and transactions", () => {
     const traceId = "1a2b3c4d5e6f70819a2b3c4d5e6f7081";
-    const errorLines = formatItemJson(
+    const errorLines = formatItemRecords(
       "error",
       {
         timestamp: 1_700_000_000,
@@ -998,7 +1001,7 @@ describe("formatItemJson", () => {
     );
     expect(JSON.parse(at(errorLines, 0)).trace_id).toBe(traceId);
 
-    const txnLines = formatItemJson(
+    const txnLines = formatItemRecords(
       "transaction",
       {
         timestamp: 1_700_000_001,
@@ -1013,7 +1016,7 @@ describe("formatItemJson", () => {
 
   test("includes trace_id for logs from sentry.trace.trace_id attribute", () => {
     const traceId = "abcdef0123456789abcdef0123456789";
-    const lines = formatItemJson(
+    const lines = formatItemRecords(
       "log",
       {
         items: [
@@ -1047,7 +1050,7 @@ describe("formatItemJson", () => {
       },
       spans: [{}, {}, {}],
     };
-    const lines = formatItemJson("transaction", event, serverHeader);
+    const lines = formatItemRecords("transaction", event, serverHeader);
     expect(lines).toHaveLength(1);
     const parsed = JSON.parse(at(lines, 0));
     expect(parsed.type).toBe("transaction");
@@ -1065,7 +1068,7 @@ describe("formatItemJson", () => {
       transaction: "GET /api/users",
       contexts: { trace: { op: "http.server" } },
     };
-    const lines = formatItemJson("transaction", event, serverHeader);
+    const lines = formatItemRecords("transaction", event, serverHeader);
     const parsed = JSON.parse(at(lines, 0));
     expect(parsed.label).toBe("GET /api/users");
     expect(parsed.op).toBe("http.server");
@@ -1086,7 +1089,7 @@ describe("formatItemJson", () => {
         { level: "debug", body: "Cache hit" },
       ],
     };
-    const lines = formatItemJson("log", event, serverHeader);
+    const lines = formatItemRecords("log", event, serverHeader);
     expect(lines).toHaveLength(2);
 
     const first = JSON.parse(at(lines, 0));
@@ -1102,20 +1105,20 @@ describe("formatItemJson", () => {
   });
 
   test("returns empty for log with no items", () => {
-    const lines = formatItemJson("log", { items: [] }, serverHeader);
+    const lines = formatItemRecords("log", { items: [] }, serverHeader);
     expect(lines).toHaveLength(0);
   });
 
   test("formats unknown item types", () => {
     const event = { timestamp: 1_700_000_000 };
-    const lines = formatItemJson("attachment", event, serverHeader);
+    const lines = formatItemRecords("attachment", event, serverHeader);
     expect(lines).toHaveLength(1);
     const parsed = JSON.parse(at(lines, 0));
     expect(parsed.type).toBe("attachment");
   });
 
   test("strips terminal controls from every JSON observation field", () => {
-    const lines = formatItemJson(
+    const lines = formatItemRecords(
       "attachment\u202e",
       { timestamp: "2026-09-08\u009b", event_id: "event\u202e-123" },
       serverHeader,
@@ -1129,7 +1132,7 @@ describe("formatItemJson", () => {
     // Timestamps are emitted as epoch seconds, so an unparseable one is dropped.
     expect(parsed).not.toHaveProperty("timestamp");
 
-    const logLines = formatItemJson(
+    const logLines = formatItemRecords(
       "log",
       {
         items: [
@@ -1150,7 +1153,7 @@ describe("formatItemJson", () => {
 
   test("detects browser source in JSON", () => {
     const event = { timestamp: 1_700_000_000, message: "error" };
-    const lines = formatItemJson("error", event, browserHeader);
+    const lines = formatItemRecords("error", event, browserHeader);
     const parsed = JSON.parse(at(lines, 0));
     expect(parsed.source).toBe("browser");
   });
@@ -1161,13 +1164,107 @@ describe("formatItemJson", () => {
       contexts: { trace: { op: "http.server", data: { "order.id": "42" } } },
     };
     const without = JSON.parse(
-      at(formatItemJson("transaction", event, serverHeader), 0),
+      at(formatItemRecords("transaction", event, serverHeader), 0),
     );
     expect(without.attributes).toBeUndefined();
     const withAttrs = JSON.parse(
-      at(formatItemJson("transaction", event, serverHeader, true), 0),
+      at(
+        formatItemRecords("transaction", event, serverHeader, {
+          showAttributes: true,
+        }),
+        0,
+      ),
     );
     expect(withAttrs.attributes.user).toEqual({ "order.id": "42" });
+  });
+});
+
+describe("formatItemRecords logfmt", () => {
+  const serverHeader = { sdk: { name: "sentry.node" } };
+
+  test("writes the JSON record's fields as key=value pairs", () => {
+    const event = {
+      event_id: "abc123",
+      timestamp: 1_700_000_000,
+      exception: {
+        values: [
+          {
+            type: "TypeError",
+            value: "x is not a function",
+            stacktrace: {
+              frames: [
+                { filename: "src/handler.ts", lineno: 42, in_app: true },
+              ],
+            },
+          },
+        ],
+      },
+    };
+    const [line] = formatItemRecords("error", event, serverHeader, {
+      format: "logfmt",
+    });
+    expect(line).toBe(
+      'schema_version=1 event_id=abc123 type=error timestamp=1700000000 level=error error_type=TypeError message="x is not a function" filename=src/handler.ts lineno=42 source=server',
+    );
+  });
+
+  test("flattens attributes into dotted keys, one line per log", () => {
+    const lines = formatItemRecords(
+      "log",
+      {
+        items: [
+          {
+            timestamp: 1_700_000_001,
+            level: "info",
+            body: "User logged in",
+            attributes: { user_id: { value: 1234, type: "integer" } },
+          },
+          { timestamp: 1_700_000_002, level: "warn", body: "slow" },
+        ],
+      },
+      serverHeader,
+      { format: "logfmt" },
+    );
+    expect(lines).toEqual([
+      'schema_version=1 type=log timestamp=1700000001 level=info message="User logged in" attributes.user_id=1234 source=server',
+      "schema_version=1 type=log timestamp=1700000002 level=warn message=slow source=server",
+    ]);
+  });
+
+  test("quotes and escapes values so a record stays on one line", () => {
+    const [line] = formatItemRecords(
+      "error",
+      {
+        timestamp: 1_700_000_000,
+        message: 'line one\nkey="spoofed" \\ \u001b[31mred',
+      },
+      serverHeader,
+      { format: "logfmt" },
+    );
+    expect(line).not.toContain("\n");
+    expect(line).not.toContain("\u001b");
+    expect(line).toContain(
+      String.raw`message="line one\nkey=\"spoofed\" \\ red"`,
+    );
+  });
+
+  test("replaces characters a key cannot hold", () => {
+    const [line] = formatItemRecords(
+      "log",
+      {
+        items: [
+          {
+            timestamp: 1_700_000_001,
+            level: "info",
+            body: "hi",
+            attributes: { "bad key=x": { value: "v", type: "string" } },
+          },
+        ],
+      },
+      serverHeader,
+      { format: "logfmt" },
+    );
+    expect(line).toContain("attributes.bad_key_x=v");
   });
 });
 
@@ -1346,10 +1443,10 @@ describe("standalone span support", () => {
     });
   });
 
-  describe("formatItemJson routes span type", () => {
+  describe("formatItemRecords routes span type", () => {
     test("produces structured JSON for standalone spans", () => {
       const payload = { items: [aiSpan] };
-      const lines = formatItemJson("span", payload, cfHeader);
+      const lines = formatItemRecords("span", payload, cfHeader);
       expect(lines).toHaveLength(1);
       const parsed = JSON.parse(at(lines, 0));
       expect(parsed.type).toBe("span");
@@ -1514,7 +1611,7 @@ describe("sentry-python ISO 8601 timestamps", () => {
 
   test("reports duration and epoch timestamps in JSON output", () => {
     const parsed = JSON.parse(
-      formatItemJson("transaction", pythonTransaction, pythonHeader)[0]!,
+      formatItemRecords("transaction", pythonTransaction, pythonHeader)[0]!,
     );
     expect(parsed.duration_ms).toBe(72);
     expect(parsed.timestamp).toBeCloseTo(
@@ -1525,7 +1622,7 @@ describe("sentry-python ISO 8601 timestamps", () => {
 
   test("reports error timestamps in JSON output as epoch seconds", () => {
     const parsed = JSON.parse(
-      formatItemJson(
+      formatItemRecords(
         "event",
         { timestamp: "2026-11-17T20:25:06.497301Z", message: "boom" },
         pythonHeader,
@@ -1547,7 +1644,7 @@ test("an event item that is not JSON never shows as an error", () => {
   const [line] = formatEnvelopeLines(container, new Set());
   expect(stripAnsi(line ?? "")).not.toMatch(/ERROR|Unknown error/);
   expect(stripAnsi(line ?? "")).toContain("[INVALID]");
-  const [json] = formatEnvelopeLinesJson(container, new Set());
+  const [json] = formatEnvelopeRecords(container, new Set());
   expect(JSON.parse(json ?? "{}")).toMatchObject({ type: "invalid" });
   expect(summarizeEnvelope(parsed)).toMatchObject({ type: "invalid" });
   // The tail keeps it under -f error.

@@ -12,6 +12,13 @@ import {
 } from "./viewer-protocol.js";
 export { isHostedUiOrigin } from "./viewer-protocol.js";
 import { isLoopbackHost } from "./loopback.js";
+import {
+  ALLOWED_ORIGIN_FLAG,
+  createAllowedOrigins,
+  isAllowedOrigin,
+  validateAllowedOriginsScope,
+  warnAllowedOriginsIgnored,
+} from "./allowed-origins.js";
 /**
  * sentry local serve
  *
@@ -65,9 +72,9 @@ import {
   printLocalViewerHint,
   createReplayTracker,
   formatEnvelopeLines,
-  formatEnvelopeLinesJson,
+  formatEnvelopeRecords,
   formatItem,
-  formatItemJson,
+  formatItemRecords,
   isItemIncluded,
   SENTRY_CONTENT_TYPE,
 } from "../../lib/formatters/local.js";
@@ -175,7 +182,7 @@ function createOversizedEnvelopeWarning(): OversizedEnvelopeWarning {
 
 /**
  * Parse and validate a `--format` value.
- * Accepts: human, json.
+ * Accepts: human, json, logfmt.
  */
 export function parseFormat(value: string): FormatValue {
   const lower = value.toLowerCase();
@@ -213,6 +220,7 @@ type LocalFlags = {
   readonly open: boolean;
   readonly session?: string;
   readonly "max-envelopes"?: number;
+  readonly "allowed-origin"?: readonly string[];
 };
 
 /**
@@ -255,6 +263,8 @@ type LocalReceiverOptions = {
   /** Enables stateful UI routes only when the receiver itself is loopback-bound. */
   uiActions?: boolean;
   retention?: LocalRetentionBuffer;
+  /** `--allowed-origin` values, trusted like loopback origins. */
+  allowedOrigins?: readonly string[] | undefined;
 };
 
 function isHostedUiStreamRequest(request: {
@@ -279,9 +289,10 @@ function isHostedUiStreamRequest(request: {
 /**
  * Build the Hono application.
  *
- * CORS is restricted to localhost origins and the production/current-preview
- * Sentry Local UIs. Dev stacks send from arbitrary `localhost:*` ports (Vite,
- * Next, Astro, etc.). Remote origins may read only the SSE envelope stream.
+ * CORS is restricted to localhost origins, the origins the user listed with
+ * `--allowed-origin`, and the production/current-preview Sentry Local UIs.
+ * Dev stacks send from arbitrary `localhost:*` ports (Vite, Next, Astro,
+ * etc.). The hosted UIs may read only the SSE envelope stream.
  */
 
 /**
@@ -341,9 +352,12 @@ export function buildSSEHandler(
 
 export function buildApp(
   buffer: ReceiverBuffer,
-  { uiActions = false, retention }: LocalReceiverOptions = {},
+  { uiActions = false, retention, allowedOrigins }: LocalReceiverOptions = {},
 ): Hono {
   const app = new Hono();
+  const allowed = createAllowedOrigins(allowedOrigins);
+  const isTrustedOrigin = (origin: string) =>
+    LOCALHOST_ORIGIN_RE.test(origin) || isAllowedOrigin(allowed, origin);
 
   const hostedRetentionCors = cors({
     origin: (origin) => (isHostedUiOrigin(origin) ? origin : null),
@@ -357,7 +371,7 @@ export function buildApp(
   });
 
   const localhostCors = cors({
-    origin: (origin) => (LOCALHOST_ORIGIN_RE.test(origin) ? origin : null),
+    origin: (origin) => (isTrustedOrigin(origin) ? origin : null),
     allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowHeaders: [
       "Content-Type",
@@ -392,6 +406,15 @@ export function buildApp(
     }
 
     if (!hostedStreamRequest && !hostedRetentionRequest) {
+      // A listed origin can be a tunnel or LAN host, which Chrome treats as
+      // less private than loopback and preflights with this header.
+      if (
+        c.req.method === "OPTIONS" &&
+        c.req.header("access-control-request-private-network") === "true" &&
+        isAllowedOrigin(allowed, requestOrigin)
+      ) {
+        c.header("Access-Control-Allow-Private-Network", "true");
+      }
       return await localhostCors(c, next);
     }
 
@@ -455,7 +478,7 @@ export function buildApp(
     if (
       !uiActions ||
       !retention ||
-      (origin && !LOCALHOST_ORIGIN_RE.test(origin) && !isHostedUiOrigin(origin))
+      (origin && !isTrustedOrigin(origin) && !isHostedUiOrigin(origin))
     )
       return c.body(null, 403);
     const input: unknown = await c.req.json().catch(() => undefined);
@@ -880,7 +903,7 @@ export type ConsumeSSEOptions = {
   activeFilters: ReadonlySet<FilterValue>;
   signal: AbortSignal;
   quiet?: boolean;
-  useJson?: boolean;
+  format?: FormatValue;
   showAttributes?: boolean;
 };
 
@@ -983,7 +1006,7 @@ async function consumeSSEWithWarning(
     activeFilters,
     signal,
     quiet = false,
-    useJson = false,
+    format = "human",
     showAttributes = false,
   } = opts;
   let lastEventId: string | undefined;
@@ -1001,7 +1024,7 @@ async function consumeSSEWithWarning(
       activeFilters,
       signal,
       quiet,
-      useJson,
+      format,
       showAttributes,
       replays,
       lastEventId,
@@ -1109,7 +1132,7 @@ type ConsumeSSEOnceOptions = {
   activeFilters: ReadonlySet<FilterValue>;
   signal: AbortSignal;
   quiet: boolean;
-  useJson: boolean;
+  format: FormatValue;
   showAttributes: boolean;
   /** The replays this tail has printed, kept across reconnects. */
   replays: ReplayTracker;
@@ -1136,7 +1159,7 @@ async function consumeSSEOnce(
     activeFilters,
     signal,
     quiet,
-    useJson,
+    format,
     showAttributes,
     replays,
     lastEventId,
@@ -1192,7 +1215,7 @@ async function consumeSSEOnce(
     } else if (type === LOCAL_OVERSIZED_EVENT) {
       onOversized();
     } else if (!quiet && type === SENTRY_CONTENT_TYPE) {
-      processSSEEvent(data, activeFilters, useJson, showAttributes, replays);
+      processSSEEvent(data, activeFilters, format, showAttributes, replays);
     }
   };
 
@@ -1217,7 +1240,7 @@ async function consumeSSEOnce(
 function processSSEEvent(
   data: string,
   activeFilters: ReadonlySet<FilterValue>,
-  useJson: boolean,
+  format: FormatValue,
   showAttributes: boolean,
   replays: ReplayTracker,
 ): void {
@@ -1232,23 +1255,22 @@ function processSSEEvent(
       if (!isItemIncluded(itemHeader.type, activeFilters, payload)) {
         continue;
       }
-      const lines = useJson
-        ? formatItemJson(
-            itemHeader.type,
-            payload,
-            header,
-            showAttributes,
-            itemHeader,
-          )
-        : formatItem(
-            itemHeader.type,
-            payload,
-            header,
-            itemHeader.type ?? "envelope",
-            { showAttributes, replays },
-          );
+      const lines =
+        format === "human"
+          ? formatItem(
+              itemHeader.type,
+              payload,
+              header,
+              itemHeader.type ?? "envelope",
+              { showAttributes, replays },
+            )
+          : formatItemRecords(itemHeader.type, payload, header, {
+              showAttributes,
+              itemHeader,
+              format,
+            });
       for (const line of lines) {
-        printLocalEventLine(line, useJson);
+        printLocalEventLine(line, format);
       }
     }
   } catch (err) {
@@ -1258,12 +1280,12 @@ function processSSEEvent(
   }
 }
 
-/** Route human event tails to stderr and JSON observations to stdout. */
-function printLocalEventLine(line: string, useJson: boolean): void {
-  if (useJson) {
-    printJsonLine(line);
-  } else {
+/** Route human event tails to stderr and JSON or logfmt records to stdout. */
+export function printLocalEventLine(line: string, format: FormatValue): void {
+  if (format === "human") {
     printLine(line);
+  } else {
+    printJsonLine(line);
   }
 }
 
@@ -1305,6 +1327,14 @@ export const serverCommand = buildCommand({
         run: "local --format json",
       },
       {
+        description: "Stream logfmt records for log tools",
+        run: "local -F logfmt",
+      },
+      {
+        description: "Let a browser app on a custom dev origin send events",
+        run: "local -A https://myapp.local",
+      },
+      {
         description: "Start the server and open the Sentry Local UI",
         run: "local --open",
       },
@@ -1340,7 +1370,8 @@ export const serverCommand = buildCommand({
       format: {
         kind: "parsed",
         parse: choiceParser(FORMAT_VALUES, parseFormat),
-        brief: "Output format: human (default) or json (NDJSON on stdout)",
+        brief:
+          "Output format: human (default), json (NDJSON on stdout), or logfmt (on stdout)",
         default: "human",
       },
       attributes: {
@@ -1355,6 +1386,7 @@ export const serverCommand = buildCommand({
         default: false,
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
+      "allowed-origin": ALLOWED_ORIGIN_FLAG,
       session: {
         kind: "parsed",
         parse: parseText,
@@ -1370,12 +1402,14 @@ export const serverCommand = buildCommand({
       F: "format",
       a: "attributes",
       o: "open",
+      A: "allowed-origin",
     },
   },
   auth: false,
   // oxlint-disable-next-line require-yield -- The command contract requires an async generator even when it yields no output.
   async *func(this: SentryContext, flags: LocalFlags) {
     validateOpenHost(flags.open, flags.host);
+    validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     const activeFilters = new Set(flags.filter);
     const url = formatLocalServerUrl(flags.host, flags.port);
 
@@ -1402,7 +1436,7 @@ export const serverCommand = buildCommand({
           : "Sentry Local telemetry session",
       );
       warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
-      printLocalViewerHint(session.streamUrl, flags.format === "json");
+      printLocalViewerHint(session.streamUrl, flags.format);
       logger.info(`  Session: ${bold(session.id)} (${session.label})`);
       logger.info("Press Ctrl-C to stop.");
       await openLocalUiIfRequested(flags.open, session.streamUrl);
@@ -1419,7 +1453,7 @@ export const serverCommand = buildCommand({
           signal: controller.signal,
           streamUrl: leasedStreamUrl(session),
           url: new URL(session.streamUrl).origin,
-          useJson: flags.format === "json",
+          format: flags.format,
         });
       } finally {
         process.removeListener("SIGINT", stop);
@@ -1432,7 +1466,8 @@ export const serverCommand = buildCommand({
     if (await isServerRunning(url)) {
       await configureExistingRetention(url, flags["max-envelopes"]);
       logger.info(`Connected to existing server at ${bold(url)}`);
-      printLocalViewerHint(url, flags.format === "json");
+      warnAllowedOriginsIgnored(flags["allowed-origin"], url);
+      printLocalViewerHint(url, flags.format);
       await openLocalUiIfRequested(flags.open, url);
       if (activeFilters.size > 0) {
         logger.info(`Filtering: ${[...activeFilters].join(", ")}`);
@@ -1450,7 +1485,7 @@ export const serverCommand = buildCommand({
           activeFilters,
           signal: ac.signal,
           quiet: flags.quiet,
-          useJson: flags.format === "json",
+          format: flags.format,
           showAttributes: flags.attributes,
         });
       } catch (err: unknown) {
@@ -1467,26 +1502,28 @@ export const serverCommand = buildCommand({
 
     const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
     const buffer = retention.buffer;
-    const useJson = flags.format === "json";
+    const { format } = flags;
 
     if (!flags.quiet) {
       const replays = createReplayTracker();
       buffer.subscribe((container) => {
         try {
-          const lines = useJson
-            ? formatEnvelopeLinesJson(
-                container,
-                activeFilters,
-                flags.attributes,
-              )
-            : formatEnvelopeLines(
-                container,
-                activeFilters,
-                flags.attributes,
-                replays,
-              );
+          const lines =
+            format === "human"
+              ? formatEnvelopeLines(
+                  container,
+                  activeFilters,
+                  flags.attributes,
+                  replays,
+                )
+              : formatEnvelopeRecords(
+                  container,
+                  activeFilters,
+                  flags.attributes,
+                  format,
+                );
           for (const line of lines) {
-            printLocalEventLine(line, useJson);
+            printLocalEventLine(line, format);
           }
         } catch (err) {
           logger.debug(
@@ -1499,6 +1536,7 @@ export const serverCommand = buildCommand({
     const app = buildApp(buffer, {
       uiActions: isLoopbackHost(flags.host),
       retention,
+      allowedOrigins: flags["allowed-origin"],
     });
 
     const { server, port: boundPort } = await tryListen(
@@ -1509,7 +1547,7 @@ export const serverCommand = buildCommand({
 
     const listenUrl = formatLocalServerUrl(flags.host, boundPort);
     logger.info("Sentry Local Dev Server");
-    printLocalViewerHint(listenUrl, useJson);
+    printLocalViewerHint(listenUrl, format);
     logger.info(`  Ingest: ${bold(`${listenUrl}/stream`)}`);
     logger.info(`  Events: ${bold(`${listenUrl}/stream`)} (SSE)`);
     logger.info("");
@@ -1522,8 +1560,13 @@ export const serverCommand = buildCommand({
     if (activeFilters.size > 0) {
       logger.info(`  Filtering: ${[...activeFilters].join(", ")}`);
     }
-    if (useJson) {
-      logger.info("  Output: JSON (NDJSON)");
+    if (flags["allowed-origin"]?.length) {
+      logger.info(`  Allowed origins: ${flags["allowed-origin"].join(", ")}`);
+    }
+    if (format !== "human") {
+      logger.info(
+        `  Output: ${format === "json" ? "JSON (NDJSON)" : "logfmt"} on stdout`,
+      );
     }
     logger.info("");
     logger.info("Press Ctrl-C to stop.");

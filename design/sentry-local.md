@@ -36,6 +36,11 @@ account.
 - Session ingest, stream, and directory URLs carry no key. Any process on the
   machine can read or send to a session; browser pages can reach the daemon
   only from loopback origins and the hosted viewer.
+- Browser pages can reach a receiver that `local serve` or `local run` starts
+  from loopback origins and the hosted viewer, and also from the origins and
+  hostnames the user lists with `--allowed-origin`. The hosted viewer can only
+  read the stream and change retention, even when listed. The daemon takes no
+  listed origins.
 - A closed session stays queryable for three hours, and every session ends
   when the daemon stops (`sentry-local#session-retained`,
   `sentry-local#stop-clears`).

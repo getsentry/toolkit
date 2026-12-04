@@ -54,12 +54,12 @@ import {
   createReplayTracker,
   envelopeHasTelemetry,
   formatEnvelopeLines,
-  formatEnvelopeLinesJson,
+  formatEnvelopeRecords,
   type FormatValue,
   printLocalViewerHint,
   sanitize,
 } from "../../lib/formatters/local.js";
-import { logger, printJsonLine, printLine } from "../../lib/logger.js";
+import { logger } from "../../lib/logger.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand, windowsEnvKey } from "../../lib/windows-spawn.js";
 import {
@@ -84,8 +84,14 @@ import {
   parseFilter,
   parseFormat,
   parsePort,
+  printLocalEventLine,
   tryListen,
 } from "./server.js";
+import {
+  ALLOWED_ORIGIN_FLAG,
+  validateAllowedOriginsScope,
+  warnAllowedOriginsIgnored,
+} from "./allowed-origins.js";
 import {
   formatLocalServerUrl,
   openLocalUiIfRequested,
@@ -109,6 +115,7 @@ type RunFlags = {
   readonly open: boolean;
   readonly session?: string;
   readonly "max-envelopes"?: number;
+  readonly "allowed-origin"?: readonly string[];
 };
 
 /**
@@ -262,19 +269,21 @@ type EventTailOptions = {
   freePortIfHeld?: boolean;
   host: string;
   activeFilters: ReadonlySet<FilterValue>;
-  useJson: boolean;
+  format: FormatValue;
   showAttributes: boolean;
   maxEnvelopes?: number | undefined;
+  /** `--allowed-origin` values, for a receiver this run starts. */
+  allowedOrigins?: readonly string[] | undefined;
 };
 
-/** Keep stdout exclusively for NDJSON when an agent requests JSON output. */
-function childStdio(useJson: boolean): StdioOptions {
-  return useJson ? ["inherit", "pipe", "pipe"] : "inherit";
+/** Keep stdout exclusively for JSON or logfmt records when the run asks for them. */
+function childStdio(format: FormatValue): StdioOptions {
+  return format === "human" ? "inherit" : ["inherit", "pipe", "pipe"];
 }
 
-/** Forward the wrapped app's console output without contaminating NDJSON. */
-function forwardChildOutput(child: ChildProcess, useJson: boolean): void {
-  if (!useJson) {
+/** Forward the wrapped app's console output without contaminating the records. */
+function forwardChildOutput(child: ChildProcess, format: FormatValue): void {
+  if (format === "human") {
     return;
   }
   child.stdout?.pipe(process.stderr, { end: false });
@@ -295,13 +304,13 @@ function attachToExistingServer({
   showAttributes,
   streamUrl,
   url,
-  useJson,
+  format,
 }: {
   activeFilters: ReadonlySet<FilterValue>;
   showAttributes: boolean;
   streamUrl?: string;
   url: string;
-  useJson: boolean;
+  format: FormatValue;
 }): EventTail {
   const ac = new AbortController();
   const tail = consumeSSE({
@@ -309,7 +318,7 @@ function attachToExistingServer({
     streamUrl,
     activeFilters,
     signal: ac.signal,
-    useJson,
+    format,
     showAttributes,
   }).catch((err: unknown) => {
     if (!ac.signal.aborted) {
@@ -336,33 +345,40 @@ async function startBackgroundServer({
   port,
   host,
   activeFilters,
-  useJson,
+  format,
   showAttributes,
   maxEnvelopes,
+  allowedOrigins,
 }: EventTailOptions): Promise<EventTail> {
   const retention = createLocalRetentionBuffer(maxEnvelopes);
   const buffer = retention.buffer;
-  const app = buildApp(buffer, { uiActions: isLoopbackHost(host), retention });
+  const app = buildApp(buffer, {
+    uiActions: isLoopbackHost(host),
+    retention,
+    allowedOrigins,
+  });
   const { server, port: boundPort } = await tryListen(app, port, host);
   const url = formatLocalServerUrl(host, boundPort);
 
   const replays = createReplayTracker();
   const subscriptionId = buffer.subscribe((container) => {
     try {
-      const formatLines = useJson
-        ? formatEnvelopeLinesJson(container, activeFilters, showAttributes)
-        : formatEnvelopeLines(
-            container,
-            activeFilters,
-            showAttributes,
-            replays,
-          );
+      const formatLines =
+        format === "human"
+          ? formatEnvelopeLines(
+              container,
+              activeFilters,
+              showAttributes,
+              replays,
+            )
+          : formatEnvelopeRecords(
+              container,
+              activeFilters,
+              showAttributes,
+              format,
+            );
       for (const line of formatLines) {
-        if (useJson) {
-          printJsonLine(line);
-        } else {
-          printLine(line);
-        }
+        printLocalEventLine(line, format);
       }
     } catch (err) {
       logger.debug(
@@ -410,9 +426,10 @@ async function openEventTail({
   freePortIfHeld = false,
   host,
   activeFilters,
-  useJson,
+  format,
   showAttributes,
   maxEnvelopes,
+  allowedOrigins,
 }: EventTailOptions): Promise<EventTail> {
   const url = formatLocalServerUrl(host, port);
 
@@ -451,11 +468,12 @@ async function openEventTail({
 
   const attach = async (): Promise<EventTail> => {
     await configureExistingRetention(url, maxEnvelopes);
+    warnAllowedOriginsIgnored(allowedOrigins, url);
     return attachToExistingServer({
       activeFilters,
       showAttributes,
       url,
-      useJson,
+      format,
     });
   };
 
@@ -467,8 +485,9 @@ async function openEventTail({
       port: heldNotice ? 0 : port,
       host,
       activeFilters,
-      useJson,
+      format,
       showAttributes,
+      allowedOrigins,
     });
     if (heldNotice) {
       logger.info(heldNotice(Number(new URL(bg.url).port)));
@@ -631,7 +650,10 @@ export const runCommand = buildCommand({
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n\n" +
       "Use --format json to stream versioned NDJSON observations to stdout\n" +
-      "for agents. Use --open to launch the Sentry Local UI.",
+      "for agents, or --format logfmt for the same records as logfmt.\n" +
+      "Use -A <origin> to let a browser app on a custom dev origin, such as\n" +
+      "https://myapp.local, send to the server. Use --open to launch the\n" +
+      "Sentry Local UI.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -662,6 +684,10 @@ export const runCommand = buildCommand({
       {
         description: "Run your app and open the Sentry Local UI",
         run: "local run --open -- npm run dev",
+      },
+      {
+        description: "Let a browser app on a custom dev origin send events",
+        run: "local run -A https://myapp.local -- npm run dev",
       },
       {
         description:
@@ -716,7 +742,8 @@ export const runCommand = buildCommand({
       format: {
         kind: "parsed",
         parse: choiceParser(FORMAT_VALUES, parseFormat),
-        brief: "Output format: human (default) or json (NDJSON on stdout)",
+        brief:
+          "Output format: human (default), json (NDJSON on stdout), or logfmt (on stdout)",
         default: "human",
       },
       attributes: {
@@ -731,6 +758,7 @@ export const runCommand = buildCommand({
         default: false,
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
+      "allowed-origin": ALLOWED_ORIGIN_FLAG,
       session: {
         kind: "parsed",
         parse: parseText,
@@ -747,6 +775,7 @@ export const runCommand = buildCommand({
       F: "format",
       a: "attributes",
       o: "open",
+      A: "allowed-origin",
     },
   },
   auth: false,
@@ -760,6 +789,7 @@ export const runCommand = buildCommand({
         "session",
       );
     }
+    validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     validateOpenHost(flags.open, flags.host);
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
@@ -781,7 +811,7 @@ export const runCommand = buildCommand({
     let daemonStreamUrl: string | undefined;
     let daemonDsn: string | undefined;
 
-    const useJson = flags.format === "json";
+    const { format } = flags;
     const activeFilters = new Set(flags.filter);
     // Gives back the run's lease. With discardIfEmpty, an empty session that
     // this run created is removed instead of retained. A failure here must not
@@ -824,7 +854,7 @@ export const runCommand = buildCommand({
               showAttributes: flags.attributes,
               streamUrl: leasedStreamUrl(session),
               url: new URL(session.streamUrl).origin,
-              useJson,
+              format,
             });
           } catch (err) {
             await releaseSession(true);
@@ -837,15 +867,16 @@ export const runCommand = buildCommand({
           freePortIfHeld: flags.port === undefined,
           host: flags.host,
           activeFilters,
-          useJson,
+          format,
           showAttributes: flags.attributes,
+          allowedOrigins: flags["allowed-origin"],
         });
     let wrangler: Awaited<ReturnType<typeof injectWranglerSpotlightBinding>>;
     let childEnv: ReturnType<typeof buildChildEnv>;
     try {
       url = tail.url;
       const viewerStreamUrl = daemonStreamUrl ?? url;
-      printLocalViewerHint(viewerStreamUrl, useJson);
+      printLocalViewerHint(viewerStreamUrl, format);
 
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
@@ -899,10 +930,10 @@ export const runCommand = buildCommand({
         cwd: this.cwd,
         resolveCwd: this.cwd,
         env: childEnv,
-        stdio: childStdio(useJson),
+        stdio: childStdio(format),
         detached: ownGroup,
       });
-      forwardChildOutput(child, useJson);
+      forwardChildOutput(child, format);
     } catch (err) {
       await tail.cleanup();
       await releaseSession(true);
@@ -1214,6 +1245,7 @@ async function* runWithVerify(
   const app = buildApp(buffer, {
     uiActions: isLoopbackHost(flags.host),
     retention,
+    allowedOrigins: flags["allowed-origin"],
   });
   const {
     server,
@@ -1267,7 +1299,7 @@ async function* runWithVerify(
   }
 
   let child: ChildProcess;
-  const useJson = flags.format === "json";
+  const { format } = flags;
   const ownGroup = startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = wrangler.args;
@@ -1275,10 +1307,10 @@ async function* runWithVerify(
       cwd,
       resolveCwd: cwd,
       env: childEnv,
-      stdio: childStdio(useJson),
+      stdio: childStdio(format),
       detached: ownGroup,
     });
-    forwardChildOutput(child, useJson);
+    forwardChildOutput(child, format);
   } catch (err) {
     await shutdownServer(server);
     throw spawnFailureError(wrangler.args[0] ?? "", err, cwd);

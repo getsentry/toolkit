@@ -9,7 +9,7 @@ import { describe, expect, test } from "vitest";
 import {
   formatAttributeTable,
   formatItem,
-  formatItemJson,
+  formatItemRecords,
 } from "../../../src/lib/formatters/local.js";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
 
@@ -30,7 +30,7 @@ function json(
   payload: Record<string, unknown>,
   header: Record<string, unknown>,
 ): Record<string, unknown> {
-  const lines = formatItemJson("event", payload, header);
+  const lines = formatItemRecords("event", payload, header);
   expect(lines).toHaveLength(1);
   return JSON.parse(lines[0] ?? "{}") as Record<string, unknown>;
 }
@@ -535,7 +535,9 @@ describe("log attributes", () => {
 
   /** JSON records for the werkzeug log, with or without `-a`. */
   function logJson(showAttributes: boolean): Record<string, unknown> {
-    const lines = formatItemJson("log", werkzeugLog, header, showAttributes);
+    const lines = formatItemRecords("log", werkzeugLog, header, {
+      showAttributes,
+    });
     expect(lines).toHaveLength(1);
     return JSON.parse(lines[0] ?? "{}") as Record<string, unknown>;
   }
@@ -664,7 +666,9 @@ describe("SDK log attributes stay log-only", () => {
       contexts: { trace: { op: "http.server", data } },
     };
     const header = { sdk: { name: "sentry.python.flask", version: "2.42.0" } };
-    const [line] = formatItemJson("transaction", event, header, true);
+    const [line] = formatItemRecords("transaction", event, header, {
+      showAttributes: true,
+    });
     const record = JSON.parse(line ?? "{}") as {
       attributes: Record<string, Record<string, string>>;
     };
@@ -706,7 +710,7 @@ describe("colored log text", () => {
   const header = { sdk: { name: "sentry.python.fastapi", version: "2.42.0" } };
 
   test("JSON log records have no ANSI escapes", () => {
-    const [line] = formatItemJson("log", uvicornLog, header);
+    const [line] = formatItemRecords("log", uvicornLog, header);
     expect(line).not.toContain("\\u001b");
     const record = JSON.parse(line ?? "{}") as Record<string, unknown>;
     expect(record["message"]).toBe("GET /boom HTTP/1.1 500");

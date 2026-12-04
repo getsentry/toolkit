@@ -135,6 +135,10 @@ Sentry.init({
 });
 ```
 
+**Custom dev origins.** The local server accepts browser requests from `localhost`, `127.0.0.1`, and `[::1]` on any port, and from the hosted viewer. A browser app served from another origin, such as `https://myapp.local` or a tunnel, needs `--allowed-origin` (`-A`), as in `sentry local run -A https://myapp.local -- npm run dev`.
+
+A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin can send envelopes and read the event stream, as a `localhost` page can. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
+
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
 ## Browser UI
@@ -240,6 +244,17 @@ get the attributes the SDK adds (except `sentry.*`). `level` is the value the
 SDK sent, so logs use `warn` and events use `warning`. In `local run --format
 json`, the wrapped app's standard output is also forwarded to standard error,
 leaving standard output exclusively for NDJSON observations.
+
+### logfmt output
+
+`--format logfmt` (`-F logfmt`) prints the same records as `key=value` lines on standard output, for tools that read logfmt:
+
+```text
+schema_version=1 type=error timestamp=1700000002 level=error error_type=RateLimitError message="API quota exceeded" source=server
+schema_version=1 type=log timestamp=1700000003 level=info message="User logged in" attributes.user_id=1234 source=server
+```
+
+The keys and their order match the JSON record. Nested fields flatten into dotted keys, such as `attributes.user_id`, and fields the record leaves out don't appear. Values with spaces, quotes, `=`, or control characters are quoted and escaped as JSON strings, so each record stays on one line. Standard output and standard error work as they do for JSON.
 
 ## Agent-debugging fixture
 

@@ -395,6 +395,7 @@ describe("sentry local run", () => {
           host: "127.0.0.1",
           verify: false,
           timeout: 0,
+          format: "human",
           session: "web",
         },
         fakeWrangler,
