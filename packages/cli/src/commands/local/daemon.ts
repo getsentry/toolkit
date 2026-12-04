@@ -67,15 +67,13 @@ export type LocalDaemonState = {
   readonly version: number;
 };
 
-/** Session identifiers and explicitly returned SDK/viewer capabilities. */
+/** Session identifiers and the URLs that SDKs and viewers connect to. */
 export type LocalDaemonSession = {
   readonly cwd: string;
   readonly id: string;
   readonly ingestUrl: string;
   readonly label: string;
   readonly streamUrl: string;
-  /** Older daemon versions do not advertise browser discovery. */
-  readonly directoryUrl?: string;
   /** DSN for SDKs without Spotlight support; older daemons omit it. */
   readonly dsn?: string;
   /** Set when `reuse` joined a session that was already open. */
@@ -776,7 +774,7 @@ export function requestLocalDaemon(
   });
 }
 
-/** Create a session and return its separate ingestion and read capabilities. */
+/** Create a session and return its ingest and stream URLs. */
 export async function createLocalDaemonSession({
   clientId,
   cwd,

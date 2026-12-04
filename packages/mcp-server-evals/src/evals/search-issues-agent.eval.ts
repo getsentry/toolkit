@@ -125,6 +125,31 @@ describeEval("search-issues-agent", {
           sort: "date",
         },
       },
+      {
+        // An OR across different terms cannot become AND. The tool rejects
+        // what issue search cannot express instead of searching for both.
+        input: "is:unresolved (queue OR worker)",
+        expectedTools: [],
+        expected: {
+          query: (value: unknown) =>
+            typeof value === "string" &&
+            value.includes("is:unresolved") &&
+            /queue\s+OR\s+worker/.test(value),
+          sort: "date",
+        },
+      },
+      {
+        // Explicit filters next to natural language stay as written.
+        input: "is:unresolved store:853 checkout failures",
+        expectedTools: [],
+        expected: {
+          query: (value: unknown) =>
+            typeof value === "string" &&
+            value.includes("is:unresolved") &&
+            value.includes("store:853"),
+          sort: "date",
+        },
+      },
     ];
   },
   task: async (input) => {

@@ -1554,6 +1554,16 @@ test("an event item that is not JSON never shows as an error", () => {
   expect(formatEnvelopeLines(container, new Set(["error"]))).toHaveLength(1);
 });
 
+test("an envelope with a cut-off item says it could not be decoded", () => {
+  const container = createReceiverEnvelope({
+    body: Buffer.from('{}\n{"type":"attachment","length":10}\nshort'),
+  });
+  const [line] = formatEnvelopeLines(container, new Set());
+  expect(stripAnsi(line ?? "")).toMatch(
+    /\[INVALID\] +envelope could not be decoded: an item is cut off or malformed$/,
+  );
+});
+
 describe("envelopeHasTelemetry", () => {
   const envelope = (...items: [string, unknown][]) => ({
     getParsedEnvelope: () => ({

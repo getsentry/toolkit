@@ -15,20 +15,12 @@ import { SdkInventory } from "./components/sdk-inventory.tsx";
 import { CliLogo } from "./components/cli-logo.tsx";
 import { useReceiverProbe } from "./lib/use-receiver-probe.ts";
 import { ReceiverDialog } from "./components/receiver-dialog.tsx";
-import {
-  readConnectionHistory,
-  rememberConnection,
-  saveConnectionHistory,
-  receiverAddress,
-  getInitialDisconnected,
-  saveDisconnected,
-} from "./lib/connection-history.ts";
+import { receiverAddress, hasStartupConnectionLink } from "./lib/connection.ts";
 import { SessionSwitcher } from "./components/session-switcher.tsx";
 import {
   type ViewerSession,
   getInitialSessionDirectory,
   parseSessionDirectoryUrl,
-  saveSessionDirectory,
 } from "./lib/session-directory.ts";
 import { LocalSettings } from "./components/local-settings.tsx";
 import {
@@ -61,6 +53,8 @@ import {
 import { ReceiverControls } from "@/components/receiver-controls.tsx";
 import { TraceWorkspace } from "@/components/trace-workspace.tsx";
 import { EventDetail } from "@/components/event-detail.tsx";
+import { LogLevelBadge } from "@/components/log-level-badge.tsx";
+import { logLevelTone } from "@/lib/log-level.ts";
 import { ResizableWorkspace } from "@/components/resizable-workspace.tsx";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar.tsx";
 import { CaptureHeader } from "@/components/capture-header.tsx";
@@ -95,10 +89,8 @@ import {
   readConnectionLink,
   parseStreamEndpoint,
   isLoopbackHost,
-  REMOTE_STREAM_STORAGE_KEY,
   resolveInitialStreamUrl,
   SENTRY_ENVELOPE_EVENT,
-  STREAM_STORAGE_KEY,
   type EventMetadata,
   type LocalFeedItem,
 } from "@/lib/spotlight.ts";
@@ -157,43 +149,6 @@ function getStatusClass(statusCode: number | undefined): string {
   return "text-emerald-600 dark:text-emerald-400";
 }
 
-function getSavedStream(): string | null {
-  try {
-    return window.localStorage.getItem(STREAM_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function getSavedRemoteStream(): string | null {
-  try {
-    return window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveStreamUrl(streamUrl: string): void {
-  try {
-    window.localStorage.setItem(STREAM_STORAGE_KEY, streamUrl);
-  } catch {
-    // Private browsing or browser policy can disable storage; the current tab still works.
-  }
-  try {
-    window.sessionStorage.removeItem(REMOTE_STREAM_STORAGE_KEY);
-  } catch {
-    // A successful local choice must supersede this tab's older remote preference when possible.
-  }
-}
-
-function saveRemoteStreamUrl(streamUrl: string): void {
-  try {
-    window.sessionStorage.setItem(REMOTE_STREAM_STORAGE_KEY, streamUrl);
-  } catch {
-    // Browser policies can disable storage; the active tab still works.
-  }
-}
-
 const MAX_LABEL_TITLE = 100;
 
 /** Keep row labels short; the full title stays visible in the row. */
@@ -214,6 +169,14 @@ function EventEntry({
   const duration = formatDuration(metadata.durationMs);
   const isError = isErrorEvent(item);
   const label = eventListLabel(item);
+  const logLevel = item.type === "log" ? metadata.level : undefined;
+  const levelTone = logLevelTone(logLevel);
+  const accent =
+    levelTone === "danger"
+      ? "before:bg-destructive"
+      : levelTone === "warning"
+        ? "before:bg-amber-500"
+        : "";
 
   return (
     <li>
@@ -221,19 +184,25 @@ function EventEntry({
         type="button"
         aria-label={`View ${item.type.replaceAll("_", " ")}: ${shortLabel(label.title)}`}
         aria-current={isSelected ? "true" : undefined}
-        className={`flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+        className={`relative flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
           isSelected ? "bg-muted text-foreground" : "hover:bg-muted/60"
-        }`}
+        } ${accent ? `before:absolute before:inset-y-0 before:left-0 before:w-0.5 ${accent}` : ""}`}
         onClick={() => onSelect(item.id)}
       >
         <div className="min-w-0 space-y-1">
           <div className="flex min-w-0 items-center gap-2">
-            {showTypeBadge && columns.includes("type") ? (
+            {logLevel && columns.includes("level") ? (
+              <LogLevelBadge level={logLevel} />
+            ) : showTypeBadge && columns.includes("type") ? (
               <Badge variant={isError ? "destructive" : "default"}>
                 {label.badge}
               </Badge>
             ) : null}
-            <span className="line-clamp-2 min-w-0 break-words text-sm [overflow-wrap:anywhere]">
+            <span
+              className={`line-clamp-2 min-w-0 break-words text-sm [overflow-wrap:anywhere] ${
+                levelTone === "muted" ? "text-muted-foreground" : ""
+              }`}
+            >
               {label.title}
             </span>
           </div>
@@ -248,11 +217,6 @@ function EventEntry({
             ) : null}
             {isError && item.type === "transaction" ? (
               <span className="font-sans text-destructive">Failed request</span>
-            ) : null}
-            {item.type === "log" &&
-            metadata.level &&
-            columns.includes("level") ? (
-              <span className="font-sans">{metadata.level}</span>
             ) : null}
           </div>
         </div>
@@ -302,14 +266,11 @@ export default function App() {
   } = useLocalWorkspaceRoute();
   const [commandSearchQuery, setCommandSearchQuery] = useState("");
   const [streamUrl, setStreamUrl] = useState(() =>
-    resolveInitialStreamUrl(
-      window.location.hash,
-      getSavedStream(),
-      getSavedRemoteStream(),
-      window.location.search,
-    ),
+    resolveInitialStreamUrl(window.location.hash, window.location.search),
   );
-  const [isDisconnected, setIsDisconnected] = useState(getInitialDisconnected);
+  const [isDisconnected, setIsDisconnected] = useState(
+    () => !hasStartupConnectionLink(),
+  );
   const [hasEstablishedConnection, setHasEstablishedConnection] =
     useState(false);
   const [isClearing, setIsClearing] = useState(false);
@@ -345,9 +306,6 @@ export default function App() {
     receiverAddress(streamUrl),
   );
   const receiverEndpointEdited = useRef(false);
-  const [recentConnections, setRecentConnections] = useState(
-    readConnectionHistory,
-  );
   const [receiverError, setReceiverError] = useState<string>();
   const {
     isPending: isAddingReceiver,
@@ -405,10 +363,6 @@ export default function App() {
     receiverEndpointEdited.current = false;
     setReceiverDialogOpen(true);
   };
-  useEffect(
-    () => saveConnectionHistory(recentConnections),
-    [recentConnections],
-  );
   const traces = useMemo(() => buildTraceGroups(items), [items]);
   const searchQuery = workspaceQuery.query;
   const filterKey = `${workspaceView}:${streamUrl}`;
@@ -533,7 +487,6 @@ export default function App() {
     setIsConnecting(false);
     setHasEstablishedConnection(false);
     setIsDisconnected(true);
-    saveDisconnected(true);
     setConnection("missing");
     setClosedSessionUrl(undefined);
     setConnectionError(undefined);
@@ -680,7 +633,6 @@ export default function App() {
     setLinkedSessionNotice(undefined);
     setIsViewCleared(false);
     setIsDisconnected(false);
-    saveDisconnected(false);
     setIsClearing(false);
     clearingGeneration.current = undefined;
     connectionGeneration.current += 1;
@@ -742,13 +694,10 @@ export default function App() {
           link.directory,
           linkedStreamUrl,
         );
-        if (directory) {
-          saveSessionDirectory(directory);
-          setDirectoryUrl(directory);
-        }
+        if (directory) setDirectoryUrl(directory);
       }
-      // The link carries capabilities, even a refused one; keep them out of
-      // the address bar.
+      // Older CLIs put keys in this link, even a refused one; keep them out
+      // of the address bar.
       void navigate(
         { pathname: window.location.pathname, search: window.location.search },
         { replace: true },
@@ -803,19 +752,13 @@ export default function App() {
     },
     onConnect: () =>
       connectReceiver(
-        // The form hides local session capabilities. Retrying its unchanged
-        // address must keep the selected run rather than rediscovering one.
+        // The form shows the daemon address, not the session stream. Retrying
+        // its unchanged address must keep the selected run, not rediscover one.
         // An explicitly edited address can re-pair after a daemon restart.
         !receiverEndpointEdited.current &&
           draftEndpoint === receiverAddress(streamUrl)
           ? streamUrl
           : draftEndpoint,
-      ),
-    recentConnections,
-    onReconnect: connectReceiver,
-    onForget: (url: string) =>
-      setRecentConnections((history) =>
-        history.filter((entry) => entry !== url),
       ),
   };
 
@@ -873,10 +816,7 @@ export default function App() {
             value.directoryUrl,
             streamUrl,
           );
-          if (directory) {
-            saveSessionDirectory(directory);
-            setDirectoryUrl(directory);
-          }
+          if (directory) setDirectoryUrl(directory);
         }
       } catch {
         /* Optional metadata from legacy/external receivers may be malformed. */
@@ -993,16 +933,6 @@ export default function App() {
       window.clearTimeout(timeoutId);
       setIsConnecting(false);
       setHasEstablishedConnection(true);
-      // A successfully opened explicit CLI link also replaces the tab's prior
-      // Disconnect choice after its URL fragment has been removed.
-      saveDisconnected(false);
-      const endpoint = parseStreamEndpoint(streamUrl);
-      if (endpoint?.kind === "loopback") {
-        saveStreamUrl(endpoint.url);
-      } else if (endpoint?.kind === "remote") {
-        saveRemoteStreamUrl(endpoint.url);
-      }
-      setRecentConnections((history) => rememberConnection(history, streamUrl));
       setConnection("connected");
       setConnectionError(undefined);
       setMessage(undefined);
@@ -1019,7 +949,7 @@ export default function App() {
       setConnection("failed");
       setConnectionError(
         streamUrl === DEFAULT_STREAM_URL
-          ? "Could not connect to the default receiver. Start it with the command below or enter another endpoint."
+          ? "Could not connect to localhost:8969. Make sure sentry local is running, then try again."
           : "Could not connect to this receiver. Check the endpoint and try again.",
       );
     };

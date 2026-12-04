@@ -7,7 +7,7 @@
  */
 
 import { type SpawnSyncOptions, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -224,5 +224,70 @@ describe("react-native xcode", () => {
     );
     await runXcode({ CONFIGURATION: "Release" });
     expect(sourcemaps.uploadSourcemaps).not.toHaveBeenCalled();
+  });
+
+  describe("build script selection", () => {
+    // The Xcode build phase runs in ios/, next to ../node_modules.
+    let ios: string;
+    let defaultScript: string;
+
+    function writeExecutable(path: string): void {
+      writeFileSync(path, "#!/bin/sh\ntrue\n", { mode: 0o755 });
+    }
+
+    beforeEach(() => {
+      ios = join(dir, "ios");
+      mkdirSync(ios);
+      const scripts = join(dir, "node_modules/react-native/scripts");
+      mkdirSync(scripts, { recursive: true });
+      defaultScript = join(scripts, "react-native-xcode.sh");
+      writeExecutable(defaultScript);
+    });
+
+    async function runDebug(
+      flags: { "build-script"?: string },
+      ...args: string[]
+    ) {
+      const ctx = { ...createContext({ CONFIGURATION: "Debug" }), cwd: ios };
+      const func = await loadCommand(xcodeCommand);
+      await func.call(ctx, flags, ...args);
+      return at(spawnMock.mock.calls, 0);
+    }
+
+    test("v3 form: takes a leading executable positional as the script", async () => {
+      const custom = join(ios, "custom-build.sh");
+      writeExecutable(custom);
+      const [cmd, args] = await runDebug({}, "custom-build.sh", "extra");
+      expect(cmd).toBe(custom);
+      expect(args).toEqual(["extra"]);
+    });
+
+    test("v4 form: --build-script, with positionals passed to the script", async () => {
+      const [cmd, args] = await runDebug(
+        { "build-script": script },
+        "index.js",
+        "extra",
+      );
+      expect(cmd).toBe(script);
+      expect(args).toEqual(["index.js", "extra"]);
+    });
+
+    test("--build-script wins over a leading executable positional", async () => {
+      writeExecutable(join(ios, "custom-build.sh"));
+      const [cmd, args] = await runDebug(
+        { "build-script": script },
+        "custom-build.sh",
+      );
+      expect(cmd).toBe(script);
+      expect(args).toEqual(["custom-build.sh"]);
+    });
+
+    test("passes a non-executable file through to the default script", async () => {
+      // An entry file, which RN's script takes as its first argument.
+      writeFileSync(join(ios, "index.js"), "");
+      const [cmd, args] = await runDebug({}, "index.js");
+      expect(cmd).toBe(defaultScript);
+      expect(args).toEqual(["index.js"]);
+    });
   });
 });

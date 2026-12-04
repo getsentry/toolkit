@@ -23,11 +23,11 @@ const CLI_ROOT = resolve(PACKAGE_ROOT, "../cli");
 const OUTFILE = resolve(PACKAGE_ROOT, "dist/sentry-mcp.cjs");
 
 /**
- * Output is about 3.76 MiB once help's image banner is left out,
+ * Output is 3,954,128 bytes (3.77 MiB) once help's image banner is left out,
  * 17 KB of it the inlined render_sentry_chart MCP Apps view. The budget
  * leaves about 5 to 10 KB, so a heavy dependency or view cannot slip in unnoticed.
  */
-const MAX_BUNDLE_BYTES = 3.77 * 1024 * 1024;
+const MAX_BUNDLE_BYTES = 3.78 * 1024 * 1024;
 
 /**
  * Inputs that serve the CLI but not this package: commands other than `mcp`,

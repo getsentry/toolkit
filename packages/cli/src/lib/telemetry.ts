@@ -959,6 +959,13 @@ export function setOrgProjectContext(orgs: string[], projects: string[]): void {
   if (orgs.length > 0) {
     Sentry.setTag("sentry.org", orgs.join(","));
   }
+  // `organization.slug` is the key `sentry mcp` tool calls send (mcp-core's
+  // `setTargetTagsAndAttributes`), so CLI and MCP spans share one org field.
+  // It names a single org, so multi-org commands keep only `sentry.org`.
+  const [org] = orgs;
+  if (orgs.length === 1 && org) {
+    Sentry.setTag("organization.slug", org);
+  }
   if (projects.length > 0) {
     Sentry.setTag("sentry.project", projects.join(","));
   }

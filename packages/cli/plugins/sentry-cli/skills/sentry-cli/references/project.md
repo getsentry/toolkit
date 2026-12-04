@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-project
-version: 0.52.0-dev.0
+version: 4.1.0-dev.0
 description: Work with Sentry projects
 requires:
   bins: ["sentry"]

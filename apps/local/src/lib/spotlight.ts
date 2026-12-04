@@ -10,8 +10,6 @@ import {
 export { isLoopbackHost } from "../../../../packages/cli/src/commands/local/loopback.ts";
 
 export const SENTRY_ENVELOPE_EVENT = "application/x-sentry-envelope";
-export const STREAM_STORAGE_KEY = "sentry.local.stream-url";
-export const REMOTE_STREAM_STORAGE_KEY = "sentry.local.remote-stream-url";
 export const DEFAULT_STREAM_URL = "http://localhost:8969/stream";
 
 export type StreamEndpointKind = "loopback" | "remote";
@@ -274,8 +272,7 @@ export function parseStreamEndpoint(
     if (isLoopbackHost(url.hostname)) {
       if (
         (url.protocol !== "http:" && url.protocol !== "https:") ||
-        (!daemonStream && url.search) ||
-        (daemonStream && !url.searchParams.get("cap"))
+        (!daemonStream && url.search)
       ) {
         return undefined;
       }
@@ -295,11 +292,6 @@ function normalizeLoopbackStreamUrl(stream: string | null): string | undefined {
   return endpoint?.kind === "loopback" ? endpoint.url : undefined;
 }
 
-function normalizeRemoteStreamUrl(stream: string | null): string | undefined {
-  const endpoint = parseStreamEndpoint(stream);
-  return endpoint?.kind === "remote" ? endpoint.url : undefined;
-}
-
 /**
  * When to show and sort an item by: its SDK time, else when it was received.
  * Trace timing reads only `timestamp`, so a late receive time cannot stretch a
@@ -310,9 +302,10 @@ export function itemTime(item: LocalFeedItem): number | string | undefined {
 }
 
 /**
- * The raw `stream` and `directory` a CLI link carries in the URL fragment.
- * `present` is true when either is there, so callers clear both even when a
- * value fails validation.
+ * The raw `stream` and `directory` that an older CLI's `--open` link carries
+ * in the URL fragment. Current CLIs open the `?url=` link. `present` is true
+ * when either is there, so callers clear both even when a value fails
+ * validation.
  */
 export function readConnectionLink(hash: string): {
   present: boolean;
@@ -340,49 +333,17 @@ export function getStreamUrlFromQuery(search: string): string | undefined {
   return url.pathname === "/stream" && !url.search ? endpoint.url : undefined;
 }
 
-/**
- * The session a public viewer link asks to open. It is only an ID, never a
- * capability, and counts only alongside an accepted `url`.
- */
+/** The session a viewer link asks to open; it counts only next to an accepted `url`. */
 export function getSessionIdFromQuery(search: string): string | undefined {
   if (!getStreamUrlFromQuery(search)) return;
   return new URLSearchParams(search).get("session") || undefined;
 }
 
-/** Validate a stream endpoint saved by an earlier CLI-launched tab. */
-export function getStreamUrlFromStorage(
-  stream: string | null,
-): string | undefined {
-  return normalizeLoopbackStreamUrl(stream);
-}
-
-/** Validate an explicit remote stream saved for the current browser session. */
-export function getRemoteStreamUrlFromStorage(
-  stream: string | null,
-): string | undefined {
-  return normalizeRemoteStreamUrl(stream);
-}
-
-/** Prefer a newly supplied CLI endpoint over a previously saved one. */
-export function getPreferredStreamUrl(
-  hash: string,
-  savedStream: string | null,
-): string | undefined {
-  return getStreamUrlFromHash(hash) ?? getStreamUrlFromStorage(savedStream);
-}
-
-/** Explicit startup links precede this tab's remote choice and the shared local default. */
-export function resolveInitialStreamUrl(
-  hash: string,
-  savedLoopbackStream: string | null,
-  savedRemoteStream: string | null,
-  search = "",
-): string {
+/** A startup link selects the receiver; otherwise the default local one. */
+export function resolveInitialStreamUrl(hash: string, search = ""): string {
   return (
     getStreamUrlFromHash(hash) ??
     getStreamUrlFromQuery(search) ??
-    getRemoteStreamUrlFromStorage(savedRemoteStream) ??
-    getStreamUrlFromStorage(savedLoopbackStream) ??
     DEFAULT_STREAM_URL
   );
 }

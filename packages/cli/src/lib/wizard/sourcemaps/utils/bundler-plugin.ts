@@ -3,7 +3,8 @@
  * from an installed SDK that ships it or from `@sentry/bundler-plugins`.
  */
 
-import { minVersion, satisfies } from "semver";
+import chalk from "chalk";
+import { lt, minVersion, satisfies } from "semver";
 
 import { Sentry } from "../../telemetry.js";
 import {
@@ -11,7 +12,9 @@ import {
   installPackage,
   printSdkV11MigrationGuideIfOutdated,
 } from "../../utils/clack/index.js";
+import { clack } from "../../utils/clack/prompts.js";
 import { debug } from "../../utils/debug.js";
+import { safeMinVersion } from "../../utils/semver.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
@@ -21,26 +24,30 @@ export type Bundler = "vite" | "webpack" | "rollup" | "esbuild";
 
 const BUNDLER_PLUGINS_PACKAGE = "@sentry/bundler-plugins";
 
+/**
+ * The first version whose plugins turn on source maps when the bundler's
+ * setting is unset, and remove them after the upload: 11.12.0 for Rollup,
+ * Vite and webpack, 11.13.0 for esbuild. The wizard's config changes leave the
+ * setting unset, so older plugins would generate no source maps at all.
+ */
+const MIN_PLUGIN_VERSION = "11.13.0";
+
 type SdkWithBundlerPlugins = {
   name: string;
   bundlers: Bundler[];
-  // First SDK version that exports the plugin subpaths.
-  minVersion: string;
 };
 
 // SDKs that depend on @sentry/node come first so that we pick the
 // top-level SDK when both are listed in package.json.
 const SDKS_WITH_BUNDLER_PLUGINS: SdkWithBundlerPlugins[] = [
-  { name: "@sentry/nestjs", bundlers: ["webpack"], minVersion: "11.10.0" },
+  { name: "@sentry/nestjs", bundlers: ["webpack"] },
   {
     name: "@sentry/aws-serverless",
     bundlers: ["esbuild"],
-    minVersion: "11.10.0",
   },
   {
     name: "@sentry/node",
     bundlers: ["vite", "webpack", "rollup", "esbuild"],
-    minVersion: "11.0.0",
   },
 ];
 
@@ -48,9 +55,10 @@ const SDKS_WITH_BUNDLER_PLUGINS: SdkWithBundlerPlugins[] = [
  * Makes sure the Sentry bundler plugin for @param bundler is available in
  * the user's project and returns the module path to import it from.
  *
- * If an installed SDK ships the plugin, the SDK is updated to v11 and the
- * plugin is imported from the SDK. Otherwise, or if the user declines the
- * SDK update, `@sentry/bundler-plugins` is installed as a dev dependency.
+ * If an installed SDK ships the plugin, the SDK is updated to the latest v11
+ * and the plugin is imported from the SDK. Otherwise, or if the user declines
+ * the update and keeps a version older than `MIN_PLUGIN_VERSION`,
+ * `@sentry/bundler-plugins` is installed as a dev dependency.
  * @param forceInstall is passed to the package manager for both installs.
  */
 export async function ensureBundlerPlugin(
@@ -82,7 +90,7 @@ export async function ensureBundlerPlugin(
       await getPackageDotJson(),
     );
 
-    if (sdkShipsBundlerPlugins(installedRange, sdk.minVersion)) {
+    if (isAtLeast(installedRange, MIN_PLUGIN_VERSION)) {
       Sentry.setTag("bundler-plugin-source", "sdk");
       return `${sdk.name}/${bundler}`;
     }
@@ -97,10 +105,34 @@ export async function ensureBundlerPlugin(
   });
 
   Sentry.setTag("bundler-plugin-source", "bundler-plugins");
+  warnIfPluginGeneratesNoSourceMaps(
+    getPackageVersion(BUNDLER_PLUGINS_PACKAGE, await getPackageDotJson()),
+  );
   return `${BUNDLER_PLUGINS_PACKAGE}/${bundler}`;
 }
 
-function sdkShipsBundlerPlugins(
+/**
+ * Warn when the user kept a `@sentry/bundler-plugins` version that doesn't
+ * turn on source maps, because the build then uploads none.
+ */
+function warnIfPluginGeneratesNoSourceMaps(installedRange: string | undefined) {
+  // Unparseable specifiers such as `latest` or `workspace:*` get no warning.
+  const installedVersion = installedRange
+    ? safeMinVersion(installedRange)
+    : undefined;
+  if (!installedVersion || !lt(installedVersion, MIN_PLUGIN_VERSION)) {
+    return;
+  }
+
+  Sentry.setTag("bundler-plugin-generates-source-maps", false);
+  clack.log.warn(
+    `${chalk.cyan(BUNDLER_PLUGINS_PACKAGE)} ${installedRange} doesn't turn on source maps, so your build uploads none. Update it to ${MIN_PLUGIN_VERSION} or later, or turn on hidden source maps in your bundler config and set ${chalk.cyan(
+      "sourcemaps: { delete: true }",
+    )} in the plugin options.`,
+  );
+}
+
+function isAtLeast(
   installedRange: string | undefined,
   requiredVersion: string,
 ): boolean {

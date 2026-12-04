@@ -20,12 +20,6 @@ vi.mock("../../internal/agents/provider-factory", async (importOriginal) => ({
   hasAgentProvider: () => false,
 }));
 
-vi.mock("../support/search-events/seer", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../support/search-events/seer")>()),
-  translateWithSeer: vi.fn(async () => null),
-  trackAiQueryOutcome: vi.fn(),
-}));
-
 type SearchParams = Parameters<typeof searchProfiles.handler>[0];
 
 const baseParams: Omit<SearchParams, "query"> = {
@@ -36,7 +30,6 @@ const baseParams: Omit<SearchParams, "query"> = {
   sort: null,
   period: "24h",
   limit: 10,
-  includeExplanation: false,
 };
 
 // Columns of Sentry's profiles dataset (src/sentry/search/events/datasets/
@@ -172,7 +165,6 @@ describe("search_profiles structured output", () => {
             "statsPeriod": "24h",
           },
         },
-        "explanation": null,
         "notes": [
           "transaction.duration values are in nanoseconds.",
         ],
@@ -217,7 +209,6 @@ describe("search_profiles structured output", () => {
             "type": "tool_call",
           },
         ],
-        "timeSeries": null,
         "url": "https://test-org.sentry.io/explore/profiling/?query=transaction%3A%2Fapi%2Fusers&project=-1&sort=-timestamp&field=project&field=profile.id&field=timestamp&field=transaction&field=transaction.duration&field=release&field=environment&field=trace&statsPeriod=24h",
       }
     `);

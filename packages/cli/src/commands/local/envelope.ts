@@ -430,8 +430,8 @@ export function withoutOwnDeliveries(
 
 /**
  * Go, Ruby and PHP copy their DSN into every envelope header. Under a session
- * that DSN holds the ingest capability, and session envelopes reach holders of
- * the read capability, so drop the key. Only the header line is rewritten.
+ * it only points back at the daemon, so drop it. Only the header line is
+ * rewritten.
  */
 export function withoutDsnHeader(
   body: Buffer,

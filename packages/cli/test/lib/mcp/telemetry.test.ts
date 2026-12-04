@@ -93,6 +93,15 @@ async function openStore() {
   };
 }
 
+/** Store a logged-in account with `user`, the way `sentry auth login` does. */
+async function storeUser(user: { userId: string; email: string }) {
+  const { setAuthToken } = await import("../../../src/lib/db/auth.js");
+  const { setUserInfo } = await import("../../../src/lib/db/user.js");
+  await openStore();
+  setAuthToken("token");
+  setUserInfo(user);
+}
+
 /** The transport the server's `Sentry.init` options build for `url`. */
 function buildTransport(options: NodeOptions, url: string) {
   if (!options.transport) {
@@ -139,6 +148,19 @@ describe("initMcpTelemetry", () => {
     process.env["SENTRY_RELEASE"] = "spoofed";
     const options = await initOptions();
     expect(options.release).toBe(CLI_VERSION);
+  });
+
+  test("reports the stored account's user", async () => {
+    await storeUser({ userId: "12345", email: "user@example.com" });
+    const options = await initOptions();
+    expect(options.initialScope).toMatchObject({
+      user: { id: "12345", email: "user@example.com" },
+    });
+  });
+
+  test("reports no user without a stored account", async () => {
+    const options = await initOptions();
+    expect(options.initialScope).not.toHaveProperty("user");
   });
 
   test("tags @sentry/mcp-server installs", async () => {
