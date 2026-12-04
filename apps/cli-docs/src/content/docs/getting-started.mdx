@@ -178,7 +178,8 @@ on Alpine Linux. The `sentry` PyPI package (self-hosted Sentry) also installs a
 Each release's binaries are attached to its
 [GitHub release](https://github.com/getsentry/toolkit/releases) and served
 from `https://downloads.sentry-cdn.com/sentry-cli/<version>/`, as
-`sentry-<os>-<arch>` (`.exe` on Windows) and gzipped as `.gz`. For example:
+`sentry-<os>-<arch>` (`.exe` on Windows) and gzipped as `.gz`. Musl-based Linux,
+such as Alpine, uses `sentry-linux-<arch>-musl`. For example:
 
 ```bash
 curl -fsSL https://downloads.sentry-cdn.com/sentry-cli/latest/sentry-linux-x64.gz | gunzip > sentry
