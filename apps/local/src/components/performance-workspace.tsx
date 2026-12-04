@@ -1,4 +1,11 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  CircleCheck,
+  CircleX,
+  type LucideIcon,
+  TriangleAlert,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import type { LocalFeedItem } from "@/lib/spotlight.ts";
 import type { TraceGroup } from "@/lib/trace-model.ts";
@@ -6,10 +13,42 @@ import {
   spanInsights,
   webVitalPages,
   VITALS,
+  type VitalMeasurement,
   type VitalName,
 } from "@/lib/performance.ts";
 import { ResizableWorkspace } from "./resizable-workspace.tsx";
 import { pluralize } from "@/lib/presentation.ts";
+
+const RATINGS: Record<
+  VitalMeasurement["rating"],
+  { icon: LucideIcon; text: string; bar: string }
+> = {
+  Good: {
+    icon: CircleCheck,
+    text: "text-emerald-600 dark:text-emerald-400",
+    bar: "bg-emerald-500",
+  },
+  "Needs improvement": {
+    icon: TriangleAlert,
+    text: "text-amber-600 dark:text-amber-400",
+    bar: "bg-amber-500",
+  },
+  Poor: {
+    icon: CircleX,
+    text: "text-red-600 dark:text-red-400",
+    bar: "bg-red-500",
+  },
+};
+
+function RatingLabel({ rating }: { rating: VitalMeasurement["rating"] }) {
+  const { icon: Icon, text } = RATINGS[rating];
+  return (
+    <span className={`flex items-center gap-1 font-medium ${text}`}>
+      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+      {rating}
+    </span>
+  );
+}
 function ms(value?: number) {
   return value === undefined ? "—" : `${value.toFixed(1)} ms`;
 }
@@ -227,12 +266,33 @@ export function WebVitalsWorkspace({
     ? chosenMetric
     : (available[0] ?? chosenMetric);
   const config = VITALS[metric];
+  // Leave room past the poor threshold so the red band always shows, and share
+  // the scale between the threshold strip and the visit bars so they line up.
   const max = Math.max(
-    config.poor,
+    config.poor * 1.25,
     ...selected.visits.map((visit) => visit.metrics[metric]?.value ?? 0),
   );
+  const numberLabel = (value: number) =>
+    value.toFixed(metric === "cls" ? 3 : 0);
   const valueLabel = (value: number) =>
-    `${value.toFixed(metric === "cls" ? 3 : 0)}${config.unit ? ` ${config.unit}` : ""}`;
+    `${numberLabel(value)}${config.unit ? ` ${config.unit}` : ""}`;
+  const bands = [
+    {
+      rating: "Good",
+      range: `up to ${valueLabel(config.good)}`,
+      size: config.good,
+    },
+    {
+      rating: "Needs improvement",
+      range: `${numberLabel(config.good)}–${valueLabel(config.poor)}`,
+      size: config.poor - config.good,
+    },
+    {
+      rating: "Poor",
+      range: `above ${valueLabel(config.poor)}`,
+      size: max - config.poor,
+    },
+  ] as const;
   return (
     <ResizableWorkspace
       storageKey="sentry.local.vitals-width"
@@ -289,10 +349,36 @@ export function WebVitalsWorkspace({
             ))}
           </select>
         </label>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Good up to {valueLabel(config.good)} · Poor above{" "}
-          {valueLabel(config.poor)}
-        </p>
+        <dl
+          aria-label={`${config.label} thresholds`}
+          className="mb-4 overflow-hidden rounded-md border border-border bg-muted/30"
+        >
+          <div aria-hidden="true" className="flex h-1.5">
+            {bands.map((band) => (
+              <div
+                key={band.rating}
+                className={RATINGS[band.rating].bar}
+                style={{ width: `${(band.size / max) * 100}%` }}
+              />
+            ))}
+          </div>
+          <div className="flex">
+            {bands.map((band) => (
+              <div
+                key={band.rating}
+                className="min-w-0 px-2.5 py-2 text-xs not-first:border-l not-first:border-border"
+                style={{ width: `${(band.size / max) * 100}%` }}
+              >
+                <dt>
+                  <RatingLabel rating={band.rating} />
+                </dt>
+                <dd className="mt-0.5 font-mono break-words text-muted-foreground">
+                  {band.range}
+                </dd>
+              </div>
+            ))}
+          </div>
+        </dl>
         <ol className="space-y-3">
           {selected.visits.map((visit, index) => {
             const measurement = visit.metrics[metric];
@@ -308,7 +394,7 @@ export function WebVitalsWorkspace({
                 {measurement ? (
                   <>
                     <div className="flex justify-between gap-2 text-xs">
-                      <span>{measurement.rating}</span>
+                      <RatingLabel rating={measurement.rating} />
                       <span className="font-mono">
                         {valueLabel(measurement.value)}
                       </span>
@@ -320,7 +406,7 @@ export function WebVitalsWorkspace({
                       className="mt-1 h-3 bg-muted"
                     >
                       <div
-                        className={`h-full ${measurement.rating === "Good" ? "bg-emerald-500" : measurement.rating === "Poor" ? "bg-red-500" : "bg-amber-500"}`}
+                        className={`h-full ${RATINGS[measurement.rating].bar}`}
                         style={{
                           width: `${Math.max(0.5, (measurement.value / max) * 100)}%`,
                         }}
