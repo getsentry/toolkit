@@ -8708,7 +8708,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "Linked external issues from Sentry Apps and native integrations. Empty array means confirmed none linked; null means lookup failed."
         },
         "aiConversations": {
           "anyOf": [
@@ -14821,7 +14822,7 @@
         },
         "query": {
           "default": "is:unresolved",
-          "description": "Natural language or Sentry issue search syntax, e.g. `is:unresolved level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
+          "description": "Natural language or Sentry issue search syntax, e.g. `is:unresolved is:unlinked is:linked level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
           "type": "string"
         },
         "sort": {

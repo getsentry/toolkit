@@ -12,7 +12,6 @@ import type {
   DefaultEvent,
   ErrorEvent,
   Event,
-  ExternalIssueList,
   Issue,
   RelatedIssues,
   RelatedIssueType,
@@ -206,7 +205,10 @@ export const getIssueDetailsOutputSchema = z.object({
         webUrl: z.string(),
       }),
     )
-    .nullable(),
+    .nullable()
+    .describe(
+      "Linked external issues from Sentry Apps and native integrations. Empty array means confirmed none linked; null means lookup failed.",
+    ),
   aiConversations: z
     .array(
       z.object({
@@ -247,6 +249,12 @@ function buildReplays(
   };
 }
 
+type IssueExternalLink = {
+  serviceType: string;
+  displayName: string;
+  webUrl: string;
+};
+
 type IssueDetailsArgs = {
   packageNames?: string[] | undefined;
   organizationSlug: string;
@@ -255,7 +263,7 @@ type IssueDetailsArgs = {
   apiService: SentryApiService;
   autofixState?: AutofixRunState | undefined;
   performanceTrace?: Trace | undefined;
-  externalIssues?: ExternalIssueList | undefined;
+  externalIssues?: IssueExternalLink[] | undefined;
   relatedReplayIds?: string[] | undefined;
   relatedIssues?: RelatedIssues | undefined;
   projectSlug?: string | null | undefined;
@@ -444,8 +452,9 @@ function buildIssueDetailsPayload({
         }
       : null,
     // mapped field by field, not handed through: several upstream schemas are passthrough, and
-    // the link's own ids and the Sentry group id are integration plumbing, not follow-up handles
-    externalIssues: externalIssues?.length
+    // the link's own ids and the Sentry group id are integration plumbing, not follow-up handles.
+    // Keep `[]` distinct from `null` so callers can tell "confirmed none linked" from "lookup failed".
+    externalIssues: externalIssues
       ? externalIssues.map((externalIssue) => ({
           serviceType: externalIssue.serviceType,
           displayName: externalIssue.displayName,
@@ -960,6 +969,69 @@ async function maybeFetchCommitters({
 }
 
 /**
+ * Fetches external issue links from both Sentry Apps (`/external-issues/`) and
+ * native integrations (`/integrations/`). Returns `[]` when both succeed with
+ * no links, the discovered links when at least one source returns them, or
+ * `undefined` (serialized as `null`) when missing links cannot be confirmed
+ * because a lookup failed.
+ */
+async function fetchIssueExternalIssues({
+  apiService,
+  organizationSlug,
+  issueId,
+}: {
+  apiService: SentryApiService;
+  organizationSlug: string;
+  issueId: string;
+}): Promise<IssueExternalLink[] | undefined> {
+  const [appLinks, integrations] = await Promise.all([
+    apiService
+      .getIssueExternalLinks({ organizationSlug, issueId })
+      .catch(() => undefined),
+    apiService
+      .listIssueIntegrations({ organizationSlug, issueId })
+      .catch(() => undefined),
+  ]);
+
+  const combined: IssueExternalLink[] = [];
+  const seenUrls = new Set<string>();
+  const addLink = (link: IssueExternalLink): void => {
+    if (link.webUrl) {
+      if (seenUrls.has(link.webUrl)) {
+        return;
+      }
+      seenUrls.add(link.webUrl);
+    }
+    combined.push(link);
+  };
+
+  for (const link of appLinks ?? []) {
+    addLink({
+      serviceType: link.serviceType,
+      displayName: link.displayName,
+      webUrl: link.webUrl,
+    });
+  }
+
+  for (const integration of integrations ?? []) {
+    const serviceType = integration.provider.slug || integration.provider.key;
+    for (const issue of integration.externalIssues) {
+      addLink({
+        serviceType,
+        displayName: issue.displayName || issue.key,
+        webUrl: issue.url ?? "",
+      });
+    }
+  }
+
+  if (combined.length > 0) {
+    return combined;
+  }
+
+  return appLinks !== undefined && integrations !== undefined ? [] : undefined;
+}
+
+/**
  * Fetches supplementary data for an issue in parallel: Seer analysis, external links, replays
  * and related issues. All calls are non-blocking -- failures are caught so they never
  * prevent the primary issue details from being returned. Seer analysis is
@@ -980,7 +1052,7 @@ async function fetchIssueEnrichmentData({
   eventId?: string;
 }): Promise<{
   autofixState: AutofixRunState | undefined;
-  externalIssues: ExternalIssueList | undefined;
+  externalIssues: IssueExternalLink[] | undefined;
   relatedReplayIds: string[] | undefined;
   relatedIssues: RelatedIssues | undefined;
 }> {
@@ -993,9 +1065,7 @@ async function fetchIssueEnrichmentData({
         issue,
         seerEnabled,
       }),
-      apiService
-        .getIssueExternalLinks({ organizationSlug, issueId })
-        .catch(() => undefined),
+      fetchIssueExternalIssues({ apiService, organizationSlug, issueId }),
       apiService
         .listReplayIdsForIssue({
           organizationSlug,

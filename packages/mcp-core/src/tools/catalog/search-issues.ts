@@ -93,7 +93,7 @@ export default defineTool({
       .trim()
       .default("is:unresolved")
       .describe(
-        "Natural language or Sentry issue search syntax, e.g. `is:unresolved level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
+        "Natural language or Sentry issue search syntax, e.g. `is:unresolved is:unlinked is:linked level:error firstSeen:-24h assigned:me release:latest environment:production issue.priority:high issue.category:feedback userCount:>100`.",
       ),
     sort: z
       .enum(["date", "freq", "new", "user", "recommended"])
