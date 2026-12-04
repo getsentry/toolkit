@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-span
-version: 4.0.1
+version: 4.1.0-dev.0
 description: List and view spans in projects or traces
 requires:
   bins: ["sentry"]

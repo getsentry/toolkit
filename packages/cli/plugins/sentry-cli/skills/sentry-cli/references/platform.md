@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-platform
-version: 4.0.1
+version: 4.1.0-dev.0
 description: List valid Sentry platform identifiers
 requires:
   bins: ["sentry"]

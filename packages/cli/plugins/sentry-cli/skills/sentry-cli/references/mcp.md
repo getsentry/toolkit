@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-mcp
-version: 4.0.1
+version: 4.1.0-dev.0
 description: Start a local Sentry MCP server
 requires:
   bins: ["sentry"]
