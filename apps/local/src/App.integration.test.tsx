@@ -2633,12 +2633,17 @@ describe("local receiver to viewer integration", () => {
         expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2);
       });
       const events = screen.getAllByLabelText(/^View transaction:/);
+      const selectedEvent = () =>
+        new URLSearchParams(window.location.search).get("event");
+      fireEvent.click(events[0]!);
+      const firstEventId = await waitFor(() => {
+        expect(selectedEvent()).not.toBeNull();
+        return selectedEvent();
+      });
       fireEvent.click(events[1]!);
       const selectedEventId = await waitFor(() => {
-        const eventId = new URLSearchParams(window.location.search).get(
-          "event",
-        );
-        expect(eventId).not.toBeNull();
+        const eventId = selectedEvent();
+        expect(eventId).not.toBe(firstEventId);
         return eventId!;
       });
       expect(new URLSearchParams(window.location.search).get("event")).toBe(
@@ -2913,6 +2918,80 @@ describe("local receiver to viewer integration", () => {
       expect(screen.getByTestId("event-detail").textContent).toContain(
         "GET /request",
       );
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("using the detail of the default pick keeps it open", async () => {
+    const { server, port } = await startReceiver();
+
+    try {
+      renderViewer(port);
+      await screen.findByText("Connected to local receiver");
+      await sendEnvelope(port, "GET /request");
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "GET /request",
+        );
+      });
+
+      const json = screen.getByRole("tab", { name: "JSON" });
+      fireEvent.pointerDown(json);
+      fireEvent.click(json);
+      await sendEnvelope(port, "POST /error", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /error");
+
+      expect(screen.getByTestId("event-detail").textContent).toContain(
+        "GET /request",
+      );
+      expect(screen.getByTestId("highlighted-json")).not.toBeNull();
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("the default pick does not go stale outside Events", async () => {
+    const { server, port } = await startReceiver();
+    const detail = () => screen.getByTestId("event-detail").textContent;
+
+    try {
+      renderViewer(port);
+      await screen.findByText("Connected to local receiver");
+      await sendEnvelope(port, "POST /first", {
+        type: "event",
+        level: "error",
+      });
+      await waitFor(() => expect(detail()).toContain("POST /first"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Open errors view" }));
+      await screen.findByRole("heading", { name: "Errors" });
+      await sendEnvelope(port, "POST /second", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /second");
+      fireEvent.click(screen.getByRole("button", { name: "Open events view" }));
+      await waitFor(() => expect(detail()).toContain("POST /second"));
+
+      // Back from a clicked event opens the newest error, not an older pick.
+      await sendEnvelope(port, "POST /third", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /third");
+      expect(detail()).toContain("POST /second");
+      fireEvent.click(screen.getByLabelText("View event: POST /first"));
+      await waitFor(() => expect(detail()).toContain("POST /first"));
+      await act(async () => {
+        window.history.back();
+      });
+      await waitFor(() => expect(detail()).toContain("POST /third"));
     } finally {
       cleanup();
       await stopReceiver(server);
