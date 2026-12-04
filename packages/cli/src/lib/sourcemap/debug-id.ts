@@ -219,6 +219,17 @@ export function getDebugIdSnippet(debugId: string): string {
 const BUN_PRAGMA = "// @bun";
 
 /**
+ * A file that opens with `"use strict";`, after any comments and blank lines.
+ *
+ * Only this exact, semicolon-terminated form counts, which is what compilers
+ * and minifiers emit. It is always a directive, so a match can never turn
+ * strict mode on for a file that did not have it. Rarer spellings (no
+ * semicolon, or a second directive in the prologue) are not recognized.
+ */
+const USE_STRICT_RE =
+  /^(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r\u2028\u2029]*(?:[\n\r\u2028\u2029]|$))*(["'])use strict\1\s*;/;
+
+/**
  * Length of the line starting at `start`, including its newline. A final line
  * without a newline extends to the end of the content.
  */
@@ -256,6 +267,11 @@ function countHeaderLines(jsContent: string): number {
  * The snippet must run before any other code but after those header lines,
  * which must remain first for the file to stay executable.
  *
+ * `"use strict"` only takes effect ahead of every other statement, so a file
+ * that declares it gets the directive repeated in front of the snippet. The
+ * original stays where it is, which keeps the snippet at one added line and
+ * every existing column in place.
+ *
  * @param jsContent - Original JS file content
  * @param snippet - The IIFE snippet from {@link getDebugIdSnippet}
  * @returns The JS content with the snippet prepended
@@ -272,7 +288,9 @@ export function prependDebugIdSnippet(
   const header = jsContent.slice(0, splitAt);
   // Handle a header without a trailing newline (the whole file is headers).
   const sep = header && !header.endsWith("\n") ? "\n" : "";
-  return `${header}${sep}${snippet}\n${jsContent.slice(splitAt)}`;
+  const body = jsContent.slice(splitAt);
+  const directive = USE_STRICT_RE.test(body) ? '"use strict"' : "";
+  return `${header}${sep}${directive}${snippet}\n${body}`;
 }
 
 /**

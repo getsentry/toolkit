@@ -1078,6 +1078,79 @@ describe("injectDirectory — Bun bundles", () => {
   });
 });
 
+describe("injectDirectory — use directives", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "sentry-inject-directive-"));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const MAPPINGS = "AAAA;AACA";
+  /** Throws a TypeError in strict mode and is a silent no-op otherwise. */
+  const STRICT_PROBE = "Object.freeze(module.exports).x = 1;";
+
+  /** Write `app.js` with an external map, inject, and return the result. */
+  async function inject(source: string) {
+    const jsPath = join(dir, "app.js");
+    writeFileSync(jsPath, `${source}\n//# sourceMappingURL=app.js.map\n`);
+    writeFileSync(
+      `${jsPath}.map`,
+      JSON.stringify({ version: 3, sources: ["app.ts"], mappings: MAPPINGS }),
+    );
+    const results = await injectDirectory(dir);
+    const js = readFileSync(jsPath, "utf-8");
+    const hashbang = js.startsWith("#!")
+      ? js.slice(0, js.indexOf("\n") + 1)
+      : "";
+    return {
+      js,
+      hashbang,
+      snippet: getDebugIdSnippet(results[0]?.debugId ?? ""),
+      mappings: JSON.parse(readFileSync(`${jsPath}.map`, "utf-8")).mappings,
+      run: () =>
+        runInNewContext(js.slice(hashbang.length), { module: { exports: {} } }),
+    };
+  }
+
+  test.each([
+    ["on its own line", `"use strict";\n${STRICT_PROBE}`],
+    ["single-quoted", `'use strict';\n${STRICT_PROBE}`],
+    ["sharing a line with code", `"use strict";${STRICT_PROBE}\n`],
+    ["after comments", `/* banner */\n// more\n"use strict";\n${STRICT_PROBE}`],
+    ["after a hashbang", `#!/usr/bin/env node\n"use strict";\n${STRICT_PROBE}`],
+  ])("keeps strict mode for a directive %s", async (_, source) => {
+    const { js, hashbang, snippet, mappings, run } = await inject(source);
+
+    // The original is untouched below one added line.
+    const body = source.slice(hashbang.length);
+    expect(js.startsWith(`${hashbang}"use strict"${snippet}\n${body}\n`)).toBe(
+      true,
+    );
+    expect(run).toThrow("not extensible");
+    expect(mappings).toBe(hashbang ? "AAAA;;AACA" : ";AAAA;AACA");
+  });
+
+  test.each([
+    ["no directive", "var a = 1;"],
+    ["a string assigned to a variable", 'var s = "use strict";'],
+    ["a string that starts an expression", '"use strict".length;'],
+    ["a string continued on the next line", '"use strict"\n.length;'],
+    ["a directive after the first statement", 'var a = 1;\n"use strict";'],
+    ["a commented-out directive", '// "use strict";'],
+    ["an escaped spelling", '"use\\x20strict";'],
+  ])("leaves a file sloppy with %s", async (_, opening) => {
+    const source = `${opening}\n${STRICT_PROBE}`;
+    const { js, snippet, run } = await inject(source);
+
+    expect(js.startsWith(`${snippet}\n${source}\n`)).toBe(true);
+    expect(run).not.toThrow();
+  });
+});
+
 describe("injectDirectory — index maps", () => {
   let dir: string;
 
