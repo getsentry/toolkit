@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { ConnectionLanding } from "./connection-landing.tsx";
 import { ReceiverDialog } from "./receiver-dialog.tsx";
+import * as loopback from "@/lib/loopback-permission.ts";
 
 afterEach(() => {
   cleanup();
@@ -54,4 +55,30 @@ test("switching receivers preserves the current feed and does not show onboardin
   expect(
     screen.queryByRole("button", { name: "Copy local run command" }),
   ).toBeNull();
+});
+
+test.each([
+  ["prompt", "Allow access to localhost", "Allow access"],
+  ["denied", "Your browser is blocking localhost", "Reload page"],
+] as const)(
+  "the hosted viewer asks for local network access when it is %s",
+  (permission, title, action) => {
+    vi.spyOn(loopback, "useLoopbackPermission").mockReturnValue(permission);
+    const request = vi
+      .spyOn(loopback, "requestLoopbackAccess")
+      .mockImplementation(() => {});
+    render(<ConnectionLanding {...form} phase="editing" />);
+    expect(screen.getByRole("heading", { name: title })).not.toBeNull();
+    const button = screen.getByRole("button", { name: action });
+    if (permission === "prompt") {
+      fireEvent.click(button);
+      expect(request).toHaveBeenCalledWith(form.endpoint);
+    }
+  },
+);
+
+test("no permission card once access is allowed", () => {
+  vi.spyOn(loopback, "useLoopbackPermission").mockReturnValue("granted");
+  render(<ConnectionLanding {...form} phase="editing" />);
+  expect(screen.queryByText(/local network access/)).toBeNull();
 });
