@@ -229,6 +229,8 @@ function confirmDeleteCapturedEvents() {
 }
 
 describe("local receiver to viewer integration", () => {
+  let wideWindow = false;
+
   beforeEach(() => {
     // Nuqs shares pending URL updates across mounts. Reset them between tests
     // while keeping the real browser adapter for history integration coverage.
@@ -240,9 +242,12 @@ describe("local receiver to viewer integration", () => {
       value: vi.fn(() => true),
     });
     vi.stubGlobal("EventSource", NodeEventSource);
-    // A desktop-width window with a light color scheme.
+    // A light color scheme. Windows count as narrow unless a test needs the
+    // resizable split: it is slow to mount in jsdom and would time out tests
+    // that switch views often.
+    wideWindow = false;
     vi.stubGlobal("matchMedia", (media: string) => ({
-      matches: media.includes("min-width"),
+      matches: wideWindow && media.includes("min-width"),
       media,
       onchange: null,
       addListener: () => undefined,
@@ -2969,6 +2974,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("groups trace records into one trace investigation", async () => {
+    wideWindow = true;
     const { server, port } = await startReceiver();
 
     try {
