@@ -69,7 +69,7 @@ import {
 } from "./replays";
 import {
   buildStructuredEventsResult,
-  buildStructuredTransformedTimeSeriesResult,
+  buildStructuredTimeSeriesResult,
   type DatasetSearchStructuredContent,
   type StructuredSearchDataset,
 } from "./structured";
@@ -883,7 +883,7 @@ export async function runSearchEvents(
           : interval,
       },
     );
-    return buildStructuredTransformedTimeSeriesResult({
+    return buildStructuredTimeSeriesResult({
       dataset,
       response: series,
       timeSeries: explicitTimeSeries,

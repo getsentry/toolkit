@@ -13,7 +13,7 @@ import {
 import { createIssueEventFieldsTool } from "./utils";
 import { systemPrompt } from "./config";
 
-// .default("") on explanation is safe because structuredOutputs: false is set via providerOptions.
+// .default() is safe because structuredOutputs: false is set via providerOptions.
 // If structuredOutputs is re-enabled, remove .default() calls (OpenAI requires all fields in 'required').
 // Tracking: https://github.com/getsentry/sentry-mcp/issues/623
 export const searchIssueEventsAgentOutputSchema = z
@@ -49,10 +49,6 @@ export const searchIssueEventsAgentOutputSchema = z
       .describe(
         "Time range for filtering events. Use either statsPeriod for relative time or start (and optional end) for absolute time. Use null for default 14-day window.",
       ),
-    explanation: z
-      .string()
-      .default("")
-      .describe("Brief explanation of how you translated this query"),
   })
   .refine(
     (data) => {

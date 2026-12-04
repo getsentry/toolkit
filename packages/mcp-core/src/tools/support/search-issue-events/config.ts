@@ -112,7 +112,6 @@ Return a JSON object with:
   - Absolute: {"start": "2025-01-01T00:00:00Z", "end": "2025-01-02T00:00:00Z"}
   - Open-ended: {"start": "2025-01-01T00:00:00Z"} (until now)
   - null for default 14-day window
-- "explanation": Brief explanation of how you translated the query
 
 CORRECT QUERY EXAMPLES:
 1. "events from last hour"
@@ -120,8 +119,7 @@ CORRECT QUERY EXAMPLES:
        "query": "",
        "fields": ["id", "timestamp", "title", "message", "level"],
        "sort": "-timestamp",
-       "timeRange": {"statsPeriod": "1h"},
-       "explanation": "Filtering to events from last hour, sorted newest first"
+       "timeRange": {"statsPeriod": "1h"}
      }
 
 2. "production events with release v1.0.5"
@@ -129,8 +127,7 @@ CORRECT QUERY EXAMPLES:
        "query": "environment:production release:v1.0.5",
        "fields": ["id", "timestamp", "title", "environment", "release"],
        "sort": "-timestamp",
-       "timeRange": {"statsPeriod": "14d"},
-       "explanation": "Filtering to production environment with specific release"
+       "timeRange": {"statsPeriod": "14d"}
      }
 
 3. "errors affecting user alice@example.com"
@@ -138,8 +135,7 @@ CORRECT QUERY EXAMPLES:
        "query": "user.email:alice@example.com",
        "fields": ["id", "timestamp", "title", "user.display", "message"],
        "sort": "-timestamp",
-       "timeRange": {"statsPeriod": "14d"},
-       "explanation": "Filtering to events affecting specific user"
+       "timeRange": {"statsPeriod": "14d"}
      }
 
 4. "events with trace ID abc123"
@@ -147,8 +143,7 @@ CORRECT QUERY EXAMPLES:
        "query": "trace:abc123",
        "fields": ["id", "timestamp", "title", "trace", "url", "transaction"],
        "sort": "-timestamp",
-       "timeRange": {"statsPeriod": "14d"},
-       "explanation": "Filtering to events with specific trace ID"
+       "timeRange": {"statsPeriod": "14d"}
      }
 
 PROCESS:
@@ -159,7 +154,7 @@ PROCESS:
 5. Select appropriate fields
 6. Determine sort order (default: "-timestamp")
 7. Determine time range (if applicable)
-8. Return JSON response with explanation
+8. Return the JSON response
 
 COMMON ERRORS TO AVOID:
 - Including "issue:" in query (handler adds this automatically)

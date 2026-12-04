@@ -376,7 +376,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
         "resultType": "timeSeries",
         "results": [],
         "suggestedActions": [],
-        "transformedTimeSeries": {
+        "timeSeries": {
           "ingestion": null,
           "requestedInterval": null,
           "series": [
@@ -507,7 +507,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
         "resultType": "timeSeries",
         "results": [],
         "suggestedActions": [],
-        "transformedTimeSeries": {
+        "timeSeries": {
           "ingestion": null,
           "requestedInterval": null,
           "series": [

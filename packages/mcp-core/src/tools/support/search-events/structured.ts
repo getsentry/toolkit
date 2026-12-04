@@ -51,7 +51,7 @@ const executedSearchSchema = z.object({
 
 const bucketValueSchema = z.union([z.number(), z.string()]).nullable();
 
-const transformedTimeSeriesSchema = z.object({
+const timeSeriesSchema = z.object({
   requestedInterval: z.string().nullable(),
   ingestion: ingestionSchema,
   series: z.array(
@@ -85,8 +85,8 @@ const transformedTimeSeriesSchema = z.object({
   ),
 });
 
-const transformedTimeSeriesFields = z.object({
-  transformedTimeSeries: transformedTimeSeriesSchema
+const timeSeriesFields = z.object({
+  timeSeries: timeSeriesSchema
     .nullable()
     .optional()
     .describe(
@@ -94,12 +94,12 @@ const transformedTimeSeriesFields = z.object({
     ),
 });
 
-const TRANSFORMED_TIME_SERIES_FIELDS = {
-  errors: transformedTimeSeriesFields.shape,
+const TIME_SERIES_FIELDS = {
+  errors: timeSeriesFields.shape,
   profiles: {},
-  logs: transformedTimeSeriesFields.shape,
-  spans: transformedTimeSeriesFields.shape,
-  metrics: transformedTimeSeriesFields.shape,
+  logs: timeSeriesFields.shape,
+  spans: timeSeriesFields.shape,
+  metrics: timeSeriesFields.shape,
 };
 
 const SEARCH_RESULT_TYPES = ["samples", "aggregates", "timeSeries"] as const;
@@ -350,11 +350,11 @@ export function buildSearchEventsOutputSchema<
 >(dataset: TDataset) {
   return searchEventsOutputSchema(
     z.object(STRUCTURED_DATASETS[dataset].links),
-  ).extend(TRANSFORMED_TIME_SERIES_FIELDS[dataset]);
+  ).extend(TIME_SERIES_FIELDS[dataset]);
 }
 
 export type TraceItemSearchStructuredContent = SearchEventsStructuredContent &
-  z.output<typeof transformedTimeSeriesFields>;
+  z.output<typeof timeSeriesFields>;
 
 /** The payload of the dataset search tool that searches `TDataset`. */
 export type DatasetSearchStructuredContent<
@@ -450,7 +450,7 @@ export function buildStructuredEventsResult(params: {
   });
 }
 
-export function buildStructuredTransformedTimeSeriesResult(params: {
+export function buildStructuredTimeSeriesResult(params: {
   dataset: PublicEventsDataset;
   response: EventsTimeSeriesResponse;
   timeSeries: TimeSeriesQuery;
@@ -481,7 +481,7 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
     const transformations = axis.transformations ?? [];
     const transformed = transformations.length > 0;
     let maximumBucket: z.output<
-      typeof transformedTimeSeriesSchema
+      typeof timeSeriesSchema
     >["series"][number]["maximumBucket"] = null;
     for (const bucket of entry.values) {
       if (
@@ -557,7 +557,7 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
     ],
     resultType: "timeSeries",
     results: [],
-    transformedTimeSeries: {
+    timeSeries: {
       requestedInterval: params.timeSeries.interval ?? null,
       ingestion: toStructuredIngestion(params.response.meta?.ingestion),
       series,

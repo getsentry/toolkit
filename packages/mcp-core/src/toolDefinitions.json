@@ -14272,7 +14272,7 @@
             "additionalProperties": false
           }
         },
-        "transformedTimeSeries": {
+        "timeSeries": {
           "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
@@ -15303,7 +15303,7 @@
             "additionalProperties": false
           }
         },
-        "transformedTimeSeries": {
+        "timeSeries": {
           "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
@@ -15685,7 +15685,7 @@
             "additionalProperties": false
           }
         },
-        "transformedTimeSeries": {
+        "timeSeries": {
           "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
@@ -16602,7 +16602,7 @@
             "additionalProperties": false
           }
         },
-        "transformedTimeSeries": {
+        "timeSeries": {
           "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {

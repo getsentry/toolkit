@@ -69,7 +69,6 @@ describe("search_issues", () => {
       : {
           query,
           sort,
-          explanation: "Test query translation",
         };
 
     return {

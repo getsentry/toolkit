@@ -14,19 +14,12 @@ import {
 import { systemPrompt } from "./config";
 import type { IssueSort } from "./results";
 
-// .default("") on explanation is safe because structuredOutputs: false is set via providerOptions.
-// If structuredOutputs is re-enabled, remove .default() calls (OpenAI requires all fields in 'required').
-// Tracking: https://github.com/getsentry/sentry-mcp/issues/623
 export const searchIssuesAgentOutputSchema = z.object({
   query: z.string().describe("The Sentry issue search query"),
   sort: z
     .enum(["date", "freq", "new", "user", "recommended"])
     .nullable()
     .describe("How to sort the results"),
-  explanation: z
-    .string()
-    .default("")
-    .describe("Brief explanation of how you translated this query."),
 });
 
 export interface SearchIssuesAgentOptions {

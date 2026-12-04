@@ -90,7 +90,6 @@ describe("search_events", () => {
           sort: sort ?? defaultSorts[dataset],
           environment: environment ?? null,
           timeRange: timeRange ?? null,
-          explanation: "Test query translation",
         };
 
     return {

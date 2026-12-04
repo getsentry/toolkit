@@ -169,7 +169,7 @@ describe("explicit time-series searches", () => {
       }
 
       expect(output.resultType).toBe("timeSeries");
-      const timeSeries = output.transformedTimeSeries;
+      const timeSeries = output.timeSeries;
       if (!timeSeries) throw new Error("Expected transformed series");
       const [raw, transformed, reversed] = timeSeries.series;
       expect(raw?.buckets[0]?.value).toBe(0);
@@ -339,7 +339,7 @@ describe("explicit time-series searches", () => {
         (result as { structuredContent: unknown }).structuredContent,
       );
       expect(output.resultType).toBe("timeSeries");
-      const [series] = output.transformedTimeSeries?.series ?? [];
+      const [series] = output.timeSeries?.series ?? [];
       expect(series?.transformations).toEqual([]);
       expect(series?.maximumBucket).toEqual({
         time: new Date(timestamp + hour).toISOString(),
@@ -428,7 +428,7 @@ describe("explicit time-series searches", () => {
         expect.arrayContaining([endpoint, droppedEndpoint]),
       );
       const output = searchLogsOutputSchema.parse(result.structuredContent);
-      const timeSeries = output.transformedTimeSeries;
+      const timeSeries = output.timeSeries;
       if (!timeSeries) throw new Error("Expected transformed series");
       expect(timeSeries.series).toHaveLength(2);
       for (const entry of timeSeries.series) {
@@ -458,8 +458,7 @@ describe("explicit time-series searches", () => {
       context,
     );
     expect(
-      searchLogsOutputSchema.parse(result.structuredContent)
-        .transformedTimeSeries,
+      searchLogsOutputSchema.parse(result.structuredContent).timeSeries,
     ).toMatchObject({ series: [] });
   });
 
@@ -500,7 +499,7 @@ describe("explicit time-series searches", () => {
     );
     const output = searchTracesOutputSchema.parse(result.structuredContent);
     expect(new URL(output.url).searchParams.get("interval")).toBe("1h");
-    expect(output.transformedTimeSeries).toMatchObject({
+    expect(output.timeSeries).toMatchObject({
       requestedInterval: null,
       series: [
         {

@@ -38,7 +38,7 @@ export function hasSuccessfulSearchValidation(
   );
 }
 
-// .default("") on explanation is safe because structuredOutputs: false is set via providerOptions.
+// .default() is safe because structuredOutputs: false is set via providerOptions.
 // If structuredOutputs is re-enabled, remove .default() calls (OpenAI requires all fields in 'required').
 // Tracking: https://github.com/getsentry/sentry-mcp/issues/623
 export const searchEventsAgentOutputSchema = z
@@ -94,10 +94,6 @@ export const searchEventsAgentOutputSchema = z
       .describe(
         "Time range for filtering events. Use either statsPeriod for relative time or start/end for absolute time.",
       ),
-    explanation: z
-      .string()
-      .default("")
-      .describe("Brief explanation of how you translated this query."),
   })
   .refine(
     (data) => {

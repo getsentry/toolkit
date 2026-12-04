@@ -110,7 +110,6 @@ describe("search_issue_events", () => {
           fields: fields || defaultFields,
           sort,
           timeRange: timeRange ?? null,
-          explanation: "Test query translation",
         };
 
     return {
