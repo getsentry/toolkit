@@ -537,6 +537,20 @@ describe("classifySilenced", () => {
     });
   });
 
+  test("silences a 501 ApiError on self-hosted (CLI-5W8)", () => {
+    withSentryUrl("http://localhost:8000", () => {
+      expect(
+        classifySilenced(new ApiError("Unsupported method ('PUT')", 501)),
+      ).toBe("unexpected_response_self_hosted");
+    });
+  });
+
+  test("does NOT silence a 501 ApiError when SENTRY_URL points at SaaS", () => {
+    withSentryUrl("https://sentry.io", () => {
+      expect(classifySilenced(new ApiError("Not Implemented", 501))).toBeNull();
+    });
+  });
+
   test("does NOT silence a 5xx ApiError on self-hosted", () => {
     withSentryUrl("http://localhost:8000", () => {
       expect(classifySilenced(new ApiError("Server error", 500))).toBeNull();

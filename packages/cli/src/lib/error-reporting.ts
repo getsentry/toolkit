@@ -231,11 +231,13 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   // that is a mock server, proxy, or non-Sentry endpoint: the user's setup,
   // not a CLI bug. Nearly all of CLI-3DE is CI runs against such a URL. On
   // SaaS it stays captured, since there it means the CLI's view of the API is
-  // wrong. The metric keeps the self-hosted volume, split by `api_status`.
+  // wrong. A 501 is the same case: Sentry answers no CLI route with 501, but a
+  // stub server (such as Python's `http.server`) or proxy does for a method it
+  // lacks (CLI-5W8, CLI-38E, CLI-38F). The metric keeps the self-hosted
+  // volume, split by `api_status`.
   if (
     error instanceof ApiError &&
-    error.status >= 200 &&
-    error.status < 300 &&
+    ((error.status >= 200 && error.status < 300) || error.status === 501) &&
     !isSaaS()
   ) {
     return "unexpected_response_self_hosted";
