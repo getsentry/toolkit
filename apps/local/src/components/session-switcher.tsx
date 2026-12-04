@@ -11,6 +11,7 @@ import {
   CommandList,
 } from "./ui/command.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
+import { shortPath } from "../lib/presentation.ts";
 import {
   parseViewerSessions,
   type ViewerSession,
@@ -179,6 +180,7 @@ export function SessionSwitcher({
                         key={session.id}
                         aria-label={`${session.label} · ${state === "open" ? "Capturing" : "Saved"} · ${session.cwd} · ${session.id.slice(-8)}`}
                         value={`${session.id} ${session.label} ${session.cwd}`}
+                        title={`${session.cwd}\nSession ${session.id}`}
                         className="min-w-0 gap-3 px-2.5 py-2.5"
                         onSelect={() => {
                           if (session.streamUrl !== streamUrl)
@@ -194,16 +196,10 @@ export function SessionSwitcher({
                           <div className="truncate font-medium">
                             {session.label}
                           </div>
-                          <div
-                            className="truncate font-mono text-xs text-muted-foreground"
-                            title={session.cwd}
-                          >
-                            {session.cwd}
+                          <div className="truncate font-mono text-xs text-muted-foreground">
+                            {shortPath(session.cwd)}
                           </div>
                         </div>
-                        <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
-                          {session.id.slice(-8)}
-                        </span>
                         <Check
                           className={`size-4 shrink-0 ${current?.id === session.id ? "text-primary opacity-100" : "opacity-0"}`}
                           aria-hidden="true"

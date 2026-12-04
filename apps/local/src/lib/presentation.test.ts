@@ -6,6 +6,7 @@ import {
   getConnectionPresentation,
   getWorkspaceEmptyState,
   pluralize,
+  shortPath,
 } from "./presentation.ts";
 import { workspaceViews, type WorkspaceView } from "./workspace.ts";
 
@@ -162,4 +163,15 @@ test.each([
   ["C:\\", "C:\\"],
 ])("folderName(%s) is %s", (path, name) => {
   expect(folderName(path)).toBe(name);
+});
+
+test.each([
+  ["/vercel/sandbox/repos/toolkit/packages/cli", "\u2026/toolkit/packages/cli"],
+  ["/home/me/src/acme-worker/packages/cli/", "\u2026/acme-worker/packages/cli"],
+  ["C:\\Users\\me\\src\\acme\\cli", "\u2026\\src\\acme\\cli"],
+  ["/toolkit/packages/cli", "/toolkit/packages/cli"],
+  ["C:\\acme\\cli", "C:\\acme\\cli"],
+  ["/", "/"],
+])("shortPath(%s) is %s", (path, short) => {
+  expect(shortPath(path)).toBe(short);
 });

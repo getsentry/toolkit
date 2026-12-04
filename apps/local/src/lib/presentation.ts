@@ -108,6 +108,24 @@ export function folderName(path: string): string {
   return name && !name.endsWith(":") ? name : path;
 }
 
+/**
+ * The last three folders of a POSIX or Windows path after "…", such as
+ * `…/toolkit/packages/cli`, so runs from same-named folders stay apart.
+ * Shorter paths stay whole.
+ */
+export function shortPath(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  let start = trimmed.length;
+  for (let folders = 0; folders < 3; folders++) {
+    start = Math.max(
+      trimmed.lastIndexOf("/", start - 1),
+      trimmed.lastIndexOf("\\", start - 1),
+    );
+    if (start <= 0) return path;
+  }
+  return `\u2026${trimmed.slice(start)}`;
+}
+
 /** A count with its noun, such as "1 span" or "3 spans". */
 export function pluralize(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
