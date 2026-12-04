@@ -779,10 +779,26 @@ SENTRY_AUTH_TOKEN=${authToken}
   await addCliConfigFileToGitIgnore(SENTRY_DOT_ENV_FILE);
 }
 
+/**
+ * Adds `filename` to the project's `.gitignore`, creating the file when it does
+ * not exist, so the auth token in `filename` is not committed.
+ */
 async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
   const gitignorePath = join(process.cwd(), ".gitignore");
+  const entry = `# Sentry Config File\n${filename}\n`;
 
   try {
+    if (!existsSync(gitignorePath)) {
+      await promises.writeFile(gitignorePath, entry, {
+        encoding: "utf8",
+        flag: "wx",
+      });
+      clack.log.success(
+        `Created ${chalk.cyan(".gitignore")} with ${chalk.cyan(filename)}.`,
+      );
+      return;
+    }
+
     const gitignoreContent = await promises.readFile(gitignorePath, "utf8");
     if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
@@ -793,11 +809,9 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
       return;
     }
 
-    await promises.appendFile(
-      gitignorePath,
-      `\n# Sentry Config File\n${filename}\n`,
-      { encoding: "utf8" },
-    );
+    await promises.appendFile(gitignorePath, `\n${entry}`, {
+      encoding: "utf8",
+    });
     clack.log.success(
       `Added ${chalk.cyan(filename)} to ${chalk.cyan(".gitignore")}.`,
     );
