@@ -26,13 +26,13 @@ import { reportCliError } from "../../../error-reporting.js";
 import { WizardExitError } from "../../../errors.js";
 import {
   getUncommittedOrUntrackedFilePaths,
+  gitignoreHasEntry,
   isInsideGitWorkTree,
 } from "../../../git.js";
 import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
-import { gitignoreHasEntry } from "../git.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
