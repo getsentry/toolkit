@@ -7,7 +7,6 @@ import {
 const stream = "http://127.0.0.1:8969/_local/v1/sessions/web/stream";
 const directory = "http://127.0.0.1:8969/_local/v1/ui/sessions";
 beforeEach(() => {
-  window.sessionStorage.clear();
   window.history.replaceState(null, "", "/");
 });
 test("discovery stays on the connected loopback daemon", () => {
