@@ -1085,6 +1085,9 @@ async function executeSearchEvents(
   // Flag any requested environment that doesn't exist (checking both the
   // separate field and `environment:` tokens in the query) so the caller can
   // retry with a valid name instead of silently getting zero results.
+  // Sentry's environment list only holds environments seen on errors,
+  // transactions, spans, crons and feedback, not on logs, so it can miss an
+  // environment that has data. The note is only added when nothing matched.
   const unknownEnvironments =
     knownEnvironments.size > 0
       ? collectRequestedEnvironments(environment, sentryQuery).filter(
@@ -1104,11 +1107,12 @@ async function executeSearchEvents(
     suggestedProjectIds.length > 0
       ? `**Note:** Seer suggested also searching project IDs ${suggestedProjectIds.join(", ")}, for example other services in the same trace. Omit \`projectSlug\` to search all accessible projects.`
       : "";
-  const leadingNotes = [
-    seerTranslation?.warning,
-    environmentNote,
-    projectSuggestionNote,
-  ].filter((note): note is string => Boolean(note));
+  const leadingNotesFor = (resultCount: number): string[] =>
+    [
+      seerTranslation?.warning,
+      resultCount > 0 ? null : environmentNote,
+      projectSuggestionNote,
+    ].filter((note): note is string => Boolean(note));
   // An empty result after Seer or the embedded agent translated the query may
   // be a bad translation. An unknown environment already explains it.
   const emptyTranslationFeedbackNote =
@@ -1120,10 +1124,10 @@ async function executeSearchEvents(
       : null;
   const notesFor = (resultCount: number): string[] => {
     if (resultCount > 0) {
-      return leadingNotes;
+      return leadingNotesFor(resultCount);
     }
     return [
-      ...leadingNotes,
+      ...leadingNotesFor(resultCount),
       ...(untranslatedQueryNote ? [untranslatedQueryNote] : []),
       ...(emptyTranslationFeedbackNote ? [emptyTranslationFeedbackNote] : []),
     ];

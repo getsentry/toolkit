@@ -1075,6 +1075,55 @@ describe("search_events", () => {
     expect(result).toContain("`production`");
   });
 
+  it("doesn't call an environment unknown when the search returns rows in it", async () => {
+    // Sentry's environment list doesn't record environments seen only on logs.
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/environments/",
+        () => HttpResponse.json([{ id: "1", name: "development" }]),
+      ),
+      http.get("https://sentry.io/api/0/organizations/test-org/events/", () =>
+        HttpResponse.json({
+          data: [
+            {
+              id: "log1",
+              timestamp: "2025-01-01T00:00:00Z",
+              message: "request served",
+              environment: "production",
+            },
+          ],
+        }),
+      ),
+    );
+
+    const result = await searchEvents.handler(
+      {
+        organizationSlug: "test-org",
+        regionUrl: null,
+        projectSlug: null,
+        query: "environment:production",
+        dataset: "logs",
+        fields: ["id", "timestamp", "message", "environment"],
+        sort: "-timestamp",
+        period: "24h",
+        limit: 10,
+        includeExplanation: false,
+      },
+      {
+        constraints: {
+          organizationSlug: null,
+          regionUrl: null,
+          projectSlug: null,
+        },
+        accessToken: "test-token",
+        userId: "1",
+      },
+    );
+
+    expect(result).toContain("request served");
+    expect(result).not.toContain("not found in this organization");
+  });
+
   it("should link directly to AI conversation details for a single conversation id filter", async () => {
     const query = 'gen_ai.conversation.id:"14365297"';
 
