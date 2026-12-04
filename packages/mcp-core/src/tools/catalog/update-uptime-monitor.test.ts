@@ -100,6 +100,45 @@ describe("update_uptime_monitor", () => {
     expect((error as Error).message).toContain("Do not retry");
   });
 
+  it("explains how to keep a disabled monitor off when an edit omits status", async () => {
+    let requestBody: Record<string, unknown> | null = null;
+    mswServer.use(
+      http.put(
+        "https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/uptime/4509100000001001/",
+        async ({ request }) => {
+          requestBody = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(
+            {
+              status: [
+                "You don't have enough pay-as-you-go available to create a new seat",
+              ],
+            },
+            { status: 400 },
+          );
+        },
+      ),
+    );
+
+    const error = await updateUptimeMonitor
+      .handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          projectSlug: "cloudflare-mcp",
+          uptimeMonitorId: "4509100000001001",
+          intervalSeconds: 300,
+        },
+        context,
+      )
+      .catch((e: unknown) => e);
+
+    expect(requestBody).toEqual({ intervalSeconds: 300 });
+    expect(error).toBeInstanceOf(UserInputError);
+    expect((error as Error).message).toMatchInlineSnapshot(
+      `"Could not update this uptime monitor: You don't have enough pay-as-you-go available to create a new seat. It is disabled, and an update without \`status\` tries to enable it. Retry with \`status: "disabled"\` to keep it off."`,
+    );
+  });
+
   it("does not treat other validation errors as seat errors", async () => {
     mswServer.use(
       http.put(

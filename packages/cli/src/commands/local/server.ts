@@ -74,6 +74,7 @@ import {
 import { logger, printJsonLine, printLine } from "../../lib/logger.js";
 import {
   formatLocalServerUrl,
+  getLocalUiConnectionUrl,
   openLocalUiIfRequested,
   validateOpenHost,
 } from "./ui.js";
@@ -428,6 +429,13 @@ export function buildApp(
   });
 
   app.get("/health", (c) => c.text("OK"));
+
+  // The receiver serves no UI. Send a browser that opens it to the hosted
+  // viewer, connected to this receiver, as the "View events at" link does.
+  app.get("/", (c) => {
+    const viewerUrl = getLocalUiConnectionUrl(c.req.url);
+    return viewerUrl ? c.redirect(viewerUrl) : c.notFound();
+  });
 
   // These endpoints deliberately describe and manage only the in-memory
   // receiver session. Only validated retention updates are available to the
@@ -1361,6 +1369,7 @@ export const serverCommand = buildCommand({
       f: "filter",
       F: "format",
       a: "attributes",
+      o: "open",
     },
   },
   auth: false,

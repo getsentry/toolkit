@@ -1704,6 +1704,12 @@
             "timeoutMs"
           ],
           "additionalProperties": false
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": ["monitor"],
@@ -18754,7 +18760,7 @@
   {
     "name": "update_uptime_monitor",
     "title": "Update Uptime Monitor",
-    "description": "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields stay unchanged.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
+    "description": "Update a Sentry uptime monitor: URL, interval, timeout, HTTP method, headers, body, status, owner, environment, or failure thresholds. Omitted fields other than status stay unchanged.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -18827,9 +18833,9 @@
           "type": ["string", "null"]
         },
         "status": {
+          "description": "`disabled` stops checks and frees its seat. Omitting it enables a disabled monitor; pass `disabled` to keep one off.",
           "type": "string",
-          "enum": ["active", "disabled"],
-          "description": "Monitor status. `disabled` stops checks and does not count against quota."
+          "enum": ["active", "disabled"]
         },
         "owner": {
           "description": "Owner as `user:ID` or `team:ID`. Null clears it.",
