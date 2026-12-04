@@ -1721,6 +1721,8 @@ setInterval(() => {}, 1000);
             "--port",
             String(receiver.port),
             ...(explicit ? ["--max-envelopes", "1000"] : []),
+            // The app's output would add a log envelope to the receiver.
+            "--no-capture-output",
             "--",
             process.execPath,
             script,
