@@ -47,6 +47,43 @@ test("resource groups sort and open the selected execution in its trace", () => 
   fireEvent.click(screen.getByRole("button", { name: /Page.*two.*100.0 ms/ }));
   expect(onSelect).toHaveBeenCalledWith("t", "two");
 });
+
+test("the sort direction button draws an icon instead of a font glyph", () => {
+  const traces = buildTraceGroups([
+    item("transaction", {
+      transaction: "Page",
+      contexts: { trace: { trace_id: "t", span_id: "root" } },
+      spans: [
+        {
+          span_id: "one",
+          op: "db.query",
+          description: "SELECT 1",
+          start_timestamp: 1,
+          timestamp: 1.2,
+        },
+      ],
+    }),
+  ]);
+  render(
+    <SpanAnalysis
+      kind="queries"
+      traces={traces}
+      query=""
+      onSelectSpan={vi.fn()}
+    />,
+  );
+  const toggle = screen.getByRole("button", { name: "Sort ascending" });
+  // Arrow characters depend on the font and can render as an empty box.
+  expect(toggle.textContent).toBe("");
+  expect(toggle.querySelector("svg")).not.toBeNull();
+  fireEvent.click(toggle);
+  expect(
+    screen
+      .getByRole("button", { name: "Sort descending" })
+      .querySelector("svg"),
+  ).not.toBeNull();
+});
+
 test("Web Vitals metric switching displays captured INP without fabricating missing visits", () => {
   render(
     <WebVitalsWorkspace
