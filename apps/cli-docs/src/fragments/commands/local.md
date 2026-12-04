@@ -143,6 +143,8 @@ Use `--open` with `sentry local` or `sentry local run` to launch the Sentry Loca
 
 The `--open` flag requires a loopback `--host` (localhost, 127.0.0.1, or ::1). The hosted UI reads the SSE stream without changing retained receiver data. A loopback-served viewer can clear a receiver and reset or close a scoped daemon session. Session data stays in memory for the duration of the server; nothing is sent to sentry.io unless a DSN is configured.
 
+Chrome asks before a public site like local.sentry.dev can reach localhost. If the UI can't connect, allow **Local network access** when Chrome prompts. The UI shows an **Allow access** button while the permission is unanswered, and steps to turn it back on in site settings if you blocked it.
+
 ## Endpoints
 
 | Method | Path                            | Description                                        |
