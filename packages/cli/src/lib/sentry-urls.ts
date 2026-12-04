@@ -208,6 +208,26 @@ export function buildProjectUrl(orgSlug: string, projectSlug: string): string {
 }
 
 /**
+ * Build URL to an attribute's page in project settings.
+ *
+ * @param orgSlug - Organization slug
+ * @param projectSlug - Project slug
+ * @param attributeType - Attribute type, e.g. "string"
+ * @param attributeName - Attribute display name (URI-encoded; may contain `/`)
+ * @param source - `sentry` or `user`, to pick between same-named attributes
+ * @returns Full URL to the attribute details page
+ */
+export function buildAttributeDetailsUrl(
+  orgSlug: string,
+  projectSlug: string,
+  attributeType: string,
+  attributeName: string,
+  source: string,
+): string {
+  return `${buildProjectUrl(orgSlug, projectSlug)}attributes/${attributeType}/${encodeURIComponent(attributeName)}/?source=${source}`;
+}
+
+/**
  * Build URL to view an issue in Sentry.
  *
  * @param orgSlug - Organization slug

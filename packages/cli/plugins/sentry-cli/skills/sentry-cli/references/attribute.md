@@ -76,4 +76,50 @@ sentry explore my-org/ --dataset metrics -m llm.token_usage -F gen_ai.request.mo
 sentry attribute list my-org/ --json --fields key,type,source
 ```
 
+### `sentry attribute view <attribute...>`
+
+View an attribute's details
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<attribute...>` | [&lt;org&gt;/&lt;project&gt;] &lt;attribute name or typed key&gt; |
+
+**Flags:**
+- `--type <value> - Attribute type: string, number, boolean, array (string when omitted)`
+- `-d, --dataset <value> - Only look in one dataset (spans, logs, metrics)`
+- `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "7d")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `name` | string | Attribute display name |
+| `key` | string | Exact key for --query and --fields |
+| `type` | string | string, number, boolean, or array |
+| `source` | string | sentry (built in) or user (custom) |
+| `aliases` | array | Other names for the attribute |
+| `datasets` | array | Datasets the attribute was found in |
+| `context` | object | Description, examples, unit, and deprecation |
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+
+**Examples:**
+
+```bash
+# View a span attribute in a project
+sentry attribute view my-org/my-project http.request.method
+
+# View a custom numeric attribute by its typed key
+sentry attribute view my-org/my-project 'tags[cart.total,number]'
+
+# View a custom numeric attribute by name
+sentry attribute view my-org/my-project cart.total --type number
+
+# Select fields as JSON
+sentry attribute view my-org/my-project http.request.method --json --fields name,type,source
+```
+
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

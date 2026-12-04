@@ -8,25 +8,25 @@
 import { describe, expect, test } from "vitest";
 import {
   parseAttributeFilter,
-  parseAttributeTypes,
+  parseAttributeTypeList,
 } from "../../src/lib/attribute-search.js";
 import { ValidationError } from "../../src/lib/errors.js";
 
-describe("parseAttributeTypes", () => {
+describe("parseAttributeTypeList", () => {
   test("accepts repeated and comma-separated values, deduplicated", () => {
     expect(
-      parseAttributeTypes(["string,number", "NUMBER", " boolean "]),
+      parseAttributeTypeList(["string,number", "NUMBER", " boolean "]),
     ).toEqual(["string", "number", "boolean"]);
   });
 
   test("returns undefined when no types are given", () => {
-    expect(parseAttributeTypes(undefined)).toBeUndefined();
-    expect(parseAttributeTypes([])).toBeUndefined();
-    expect(parseAttributeTypes([","])).toBeUndefined();
+    expect(parseAttributeTypeList(undefined)).toBeUndefined();
+    expect(parseAttributeTypeList([])).toBeUndefined();
+    expect(parseAttributeTypeList([","])).toBeUndefined();
   });
 
   test("rejects unknown types", () => {
-    expect(() => parseAttributeTypes(["string,float"])).toThrow(
+    expect(() => parseAttributeTypeList(["string,float"])).toThrow(
       ValidationError,
     );
   });
