@@ -205,6 +205,13 @@ with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
 with `=`, because `--wait 600` reads `600` as a positional argument. Like
 `sourcemap upload`, they now wait by default in CI; pass `--no-wait` to skip it.
 
+`react-native xcode` takes the build script as `--build-script <path>` and
+passes its positional arguments to the script. v3's form, with the script as
+the first positional argument, still works: without `--build-script`, a first
+argument that is an executable file is taken as the script. When both are
+given, `--build-script` wins. v3 took extra arguments only after `--` and never
+passed them on; v4 passes them to the script.
+
 `sentry-cli send-envelope` also has no direct v4 equivalent. To send an existing
 envelope file, use `sentry event send ./envelope-file --raw` and update any v3
 flags in the call. The shim below cannot translate `send-envelope` for you.
