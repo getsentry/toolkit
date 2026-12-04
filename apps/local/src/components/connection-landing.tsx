@@ -1,8 +1,19 @@
-import { Check, Copy, LoaderCircle, Radio } from "lucide-react";
+import {
+  Check,
+  Copy,
+  LoaderCircle,
+  Radio,
+  RotateCw,
+  ShieldAlert,
+} from "lucide-react";
 import { type FormEvent, useId } from "react";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
+import {
+  requestLoopbackAccess,
+  useLoopbackPermission,
+} from "@/lib/loopback-permission.ts";
 
 export type ConnectionFormProps = {
   endpoint: string;
@@ -77,6 +88,56 @@ export function ConnectionForm({
   );
 }
 
+/**
+ * Ask for Chrome's local network permission when this page can't reach
+ * localhost yet. Shown until the user allows it, including after a "Block".
+ */
+export function LoopbackPermissionCard({ endpoint }: { endpoint: string }) {
+  const titleId = useId();
+  const permission = useLoopbackPermission();
+  if (permission !== "prompt" && permission !== "denied") return null;
+  const denied = permission === "denied";
+  return (
+    <section
+      aria-labelledby={titleId}
+      className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4"
+    >
+      <div className="flex items-start gap-3">
+        <ShieldAlert
+          className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400"
+          aria-hidden="true"
+        />
+        <div className="space-y-1">
+          <h3 id={titleId} className="text-sm font-semibold">
+            {denied
+              ? "Your browser is blocking localhost"
+              : "Allow access to localhost"}
+          </h3>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {denied
+              ? "This page needs local network access to read events from your receiver. Click the icon left of the address bar, turn on Local network access, then reload."
+              : "Your browser asks before a website can reach your computer. Allow local network access so this page can read events from your receiver."}
+          </p>
+        </div>
+      </div>
+      <Button
+        type="button"
+        className="w-full"
+        onClick={() =>
+          denied ? window.location.reload() : requestLoopbackAccess(endpoint)
+        }
+      >
+        {denied ? (
+          <RotateCw className="size-4" aria-hidden="true" />
+        ) : (
+          <ShieldAlert className="size-4" aria-hidden="true" />
+        )}
+        {denied ? "Reload page" : "Allow access"}
+      </Button>
+    </section>
+  );
+}
+
 export type ConnectionLandingProps = ConnectionFormProps & {
   phase: "probing" | "failed" | "editing";
 };
@@ -93,6 +154,7 @@ export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
       className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-muted/10 px-4 py-8 sm:p-8"
     >
       <div className="my-auto w-full max-w-lg space-y-6 rounded-xl border bg-card p-5 shadow-sm sm:p-7">
+        <LoopbackPermissionCard endpoint={form.endpoint} />
         <div className="flex items-start gap-3">
           <div
             role={isProbing ? "status" : undefined}

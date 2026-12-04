@@ -303,7 +303,12 @@ selects the session a link's `session` names when the directory lists it, and
 otherwise the first running session, and fills the Session picker. When the
 named session is not listed, it shows "Session not found, showing <label>". If no sessions
 exist yet, it waits and discovers them as they start. This works in the local
-development viewer and on <https://local.sentry.dev/>. Alternatively, run either
+development viewer and on <https://local.sentry.dev/>. Chrome gates the hosted
+viewer's requests to localhost behind its `loopback-network` permission. While
+that permission is unanswered, the landing shows an **Allow access** card whose
+button sends one request to the receiver's `/health` to raise Chrome's prompt.
+After a block, the card explains how to turn it back on in site settings. A
+viewer served from localhost never needs it. Alternatively, run either
 command with `--session <name> --open` to start on that specific session.
 The picker groups sessions as **Capturing** and **Saved**, including sessions
 created after the viewer opens. It refreshes every five seconds; Refresh sessions
