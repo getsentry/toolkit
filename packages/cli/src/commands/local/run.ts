@@ -747,6 +747,7 @@ export const runCommand = buildCommand({
       t: "timeout",
       F: "format",
       a: "attributes",
+      o: "open",
     },
   },
   auth: false,
