@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { Issue } from "../../../api-client";
 import { getSeerActionabilityLabel } from "../../../internal/formatting";
+import { retiredOutputField } from "../../../internal/tool-helpers/output-schema";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import {
   buildSuggestedToolAction,
@@ -61,6 +62,7 @@ export type IssueSummary = z.infer<typeof issueSummarySchema>;
 /** The search_issues payload. */
 export const searchIssuesOutputSchema = z.object({
   query: z.string(),
+  explanation: retiredOutputField(),
   executedSearch: z.object({
     query: z.string(),
     sort: z.enum(ISSUE_SORTS),
@@ -173,6 +175,7 @@ export function buildIssueResults(
 
   return structuredResult({
     query: params.inputQuery,
+    explanation: null,
     executedSearch: {
       query,
       sort: params.sort,

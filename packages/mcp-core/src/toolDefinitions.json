@@ -14162,6 +14162,10 @@
         "query": {
           "type": "string"
         },
+        "explanation": {
+          "type": "null",
+          "description": "Retired; always null."
+        },
         "executedSearch": {
           "type": "object",
           "properties": {
@@ -14273,7 +14277,6 @@
           }
         },
         "timeSeries": {
-          "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
               "type": "object",
@@ -14403,18 +14406,21 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The series a timeSeries request returned; an axis without transformations has an empty list."
         }
       },
       "required": [
         "query",
+        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "suggestedActions"
+        "suggestedActions",
+        "timeSeries"
       ],
       "additionalProperties": false
     },
@@ -14620,6 +14626,10 @@
         "query": {
           "type": "string"
         },
+        "explanation": {
+          "type": "null",
+          "description": "Retired; always null."
+        },
         "executedSearch": {
           "type": "object",
           "properties": {
@@ -14820,6 +14830,7 @@
       },
       "required": [
         "query",
+        "explanation",
         "executedSearch",
         "url",
         "issueUrl",
@@ -14898,6 +14909,10 @@
       "properties": {
         "query": {
           "type": "string"
+        },
+        "explanation": {
+          "type": "null",
+          "description": "Retired; always null."
         },
         "executedSearch": {
           "type": "object",
@@ -15055,6 +15070,7 @@
       },
       "required": [
         "query",
+        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
@@ -15190,6 +15206,10 @@
         "query": {
           "type": "string"
         },
+        "explanation": {
+          "type": "null",
+          "description": "Retired; always null."
+        },
         "executedSearch": {
           "type": "object",
           "properties": {
@@ -15304,7 +15324,6 @@
           }
         },
         "timeSeries": {
-          "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
               "type": "object",
@@ -15434,18 +15453,21 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The series a timeSeries request returned; an axis without transformations has an empty list."
         }
       },
       "required": [
         "query",
+        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "suggestedActions"
+        "suggestedActions",
+        "timeSeries"
       ],
       "additionalProperties": false
     },
@@ -15575,6 +15597,10 @@
         "query": {
           "type": "string"
         },
+        "explanation": {
+          "type": "null",
+          "description": "Retired; always null."
+        },
         "executedSearch": {
           "type": "object",
           "properties": {
@@ -15686,7 +15712,6 @@
           }
         },
         "timeSeries": {
-          "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
               "type": "object",
@@ -15816,18 +15841,21 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The series a timeSeries request returned; an axis without transformations has an empty list."
         }
       },
       "required": [
         "query",
+        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "suggestedActions"
+        "suggestedActions",
+        "timeSeries"
       ],
       "additionalProperties": false
     },
@@ -15916,6 +15944,10 @@
       "properties": {
         "query": {
           "type": "string"
+        },
+        "explanation": {
+          "type": "null",
+          "description": "Retired; always null."
         },
         "executedSearch": {
           "type": "object",
@@ -16029,17 +16061,23 @@
             "required": ["type", "toolName", "arguments", "reason"],
             "additionalProperties": false
           }
+        },
+        "timeSeries": {
+          "type": "null",
+          "description": "Retired; always null."
         }
       },
       "required": [
         "query",
+        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "suggestedActions"
+        "suggestedActions",
+        "timeSeries"
       ],
       "additionalProperties": false
     },
@@ -16131,6 +16169,10 @@
       "properties": {
         "query": {
           "type": "string"
+        },
+        "explanation": {
+          "type": "null",
+          "description": "Retired; always null."
         },
         "executedSearch": {
           "type": "object",
@@ -16335,6 +16377,7 @@
       },
       "required": [
         "query",
+        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
@@ -16492,6 +16535,10 @@
         "query": {
           "type": "string"
         },
+        "explanation": {
+          "type": "null",
+          "description": "Retired; always null."
+        },
         "executedSearch": {
           "type": "object",
           "properties": {
@@ -16603,7 +16650,6 @@
           }
         },
         "timeSeries": {
-          "description": "The series a timeSeries request returned; an axis without transformations has an empty list.",
           "anyOf": [
             {
               "type": "object",
@@ -16733,18 +16779,21 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "The series a timeSeries request returned; an axis without transformations has an empty list."
         }
       },
       "required": [
         "query",
+        "explanation",
         "executedSearch",
         "url",
         "presentationHint",
         "notes",
         "resultType",
         "results",
-        "suggestedActions"
+        "suggestedActions",
+        "timeSeries"
       ],
       "additionalProperties": false
     },
