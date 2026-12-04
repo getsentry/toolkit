@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { attributeFields } from "./inspector-data.ts";
 import { DetailFields } from "./span-detail.tsx";
+import { OpenInEditor } from "./open-in-editor.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import {
   formatExceptionTitle,
@@ -33,12 +34,6 @@ function position(frame: ExceptionFrame): string {
   return frame.line === undefined
     ? ""
     : `:${frame.line}${frame.column === undefined ? "" : `:${frame.column}`}`;
-}
-
-function editorHref(frame: ExceptionFrame): string | undefined {
-  const path = frame.editorPath ?? frame.filename;
-  if (!path.startsWith("/")) return undefined;
-  return `vscode://file${encodeURI(path).replace(/[#?]/g, encodeURIComponent)}${position(frame)}`;
 }
 
 function SourceContext({ lines }: { lines: SourceLine[] }) {
@@ -74,7 +69,6 @@ function StackFrame({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const canExpand = expandable(frame);
-  const href = editorHref(frame);
   const library = frame.inApp === false;
   const heading = (
     <span className="min-w-0 space-y-0.5 text-left">
@@ -119,11 +113,11 @@ function StackFrame({
             {heading}
           </div>
         )}
-        {href ? (
-          <a className="shrink-0 text-xs text-primary underline" href={href}>
-            Open in VS Code
-          </a>
-        ) : null}
+        <OpenInEditor
+          path={frame.editorPath ?? frame.filename}
+          line={frame.line}
+          column={frame.column}
+        />
       </div>
       {canExpand && open ? (
         <div className="space-y-2 px-3 pb-3">
