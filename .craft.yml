@@ -75,7 +75,7 @@ workspaces:
       # v3: the v3 releases' files, and the 3.x files left in latest/.
       - name: gcs
         bucket: sentry-sdk-assets
-        includeNames: &cdn-binaries '/^sentry-(darwin|linux|windows)-(arm64|x64)(\.exe)?(\.gz)?$/'
+        includeNames: &cdn-binaries '/^sentry-(darwin|linux|windows)-(arm64|x64)(-musl)?(\.exe)?(\.gz)?$/'
         paths:
           - path: /sentry-cli/{{version}}/
             metadata:
