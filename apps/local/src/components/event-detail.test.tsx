@@ -464,3 +464,37 @@ test("log attribute values hide terminal colour codes while JSON keeps them", ()
   fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
   expect(screen.getByRole("tabpanel").textContent).toContain("[36m");
 });
+
+test("log attributes list the developer's own first and fold SDK ones away", () => {
+  render(
+    <EventDetail
+      item={item("log", {
+        body: "Order placed",
+        level: "info",
+        attributes: {
+          "sentry.sdk.name": {
+            type: "string",
+            value: "sentry.javascript.node",
+          },
+          "order.id": { type: "string", value: "ord_123" },
+          "server.address": { type: "string", value: "dev-laptop" },
+          "sentry.message.template": { type: "string", value: "Order %s" },
+        },
+      })}
+    />,
+  );
+  const own = screen.getByRole("table", { name: "Log attributes" });
+  expect(own.textContent).toContain("ord_123");
+  expect(own.textContent).not.toContain("sentry.sdk.name");
+  expect(own.textContent).not.toContain("dev-laptop");
+  expect(
+    screen.queryByRole("table", { name: "Log SDK attributes" }),
+  ).toBeNull();
+  const toggle = screen.getByRole("button", { name: "SDK attributes (3)" });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  const sdk = screen.getByRole("table", { name: "Log SDK attributes" });
+  expect(sdk.textContent).toContain("sentry.javascript.node");
+  expect(sdk.textContent).toContain("dev-laptop");
+});
