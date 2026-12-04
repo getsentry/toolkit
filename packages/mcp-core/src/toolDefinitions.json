@@ -7573,6 +7573,14 @@
             "lastSeen": {
               "type": ["string", "null"]
             },
+            "firstRelease": {
+              "description": "Version of the release where this issue was first seen. Null when Sentry has no release for it.",
+              "type": ["string", "null"]
+            },
+            "lastRelease": {
+              "description": "Version of the release where this issue was most recently seen. Null when Sentry has no release for it.",
+              "type": ["string", "null"]
+            },
             "occurrences": {
               "type": ["number", "null"]
             },
@@ -7619,6 +7627,8 @@
             "culprit",
             "firstSeen",
             "lastSeen",
+            "firstRelease",
+            "lastRelease",
             "occurrences",
             "usersImpacted",
             "status",

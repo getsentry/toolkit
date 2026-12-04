@@ -291,6 +291,48 @@ describe("IssueSchema", () => {
     expect(result.lastSeen).toBeNull();
   });
 
+  it("keeps a release version and accepts a deleted release", () => {
+    // Issue details include firstRelease/lastRelease unless collapse=release.
+    // A release row that no longer exists serializes to only { version }.
+    const withRelease = {
+      id: "776",
+      shortId: "TEST-76",
+      title: "Test Issue",
+      firstSeen: "2025-01-01T00:00:00Z",
+      lastSeen: "2025-01-02T00:00:00Z",
+      count: 1,
+      userCount: 1,
+      permalink: "https://sentry.io/issues/776/",
+      project: {
+        id: "5",
+        name: "test",
+        slug: "test",
+        platform: "node",
+      },
+      status: "unresolved",
+      culprit: "test.js",
+      type: "error",
+      firstRelease: {
+        id: 42,
+        version: "frontend@1.2.3",
+        shortVersion: "1.2.3",
+      },
+      lastRelease: { version: "backend@2.0.0" },
+    };
+
+    const result = IssueSchema.parse(withRelease);
+    expect(result.firstRelease?.version).toBe("frontend@1.2.3");
+    expect(result.lastRelease).toEqual({ version: "backend@2.0.0" });
+
+    const withoutRelease = IssueSchema.parse({
+      ...withRelease,
+      firstRelease: null,
+      lastRelease: null,
+    });
+    expect(withoutRelease.firstRelease).toBeNull();
+    expect(withoutRelease.lastRelease).toBeNull();
+  });
+
   it("should handle issues with null culprit", () => {
     const result = IssueSchema.parse(issueNullCulpritFixture);
     expect(result.culprit).toBeNull();
