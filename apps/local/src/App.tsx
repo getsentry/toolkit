@@ -104,6 +104,7 @@ import {
   eventListLabel,
   isErrorEvent,
   matchesSearch,
+  pickDefaultSelection,
   type WorkspaceView,
   workspaceForItem,
 } from "@/lib/workspace.ts";
@@ -112,6 +113,8 @@ import { useLocalWorkspaceRoute } from "@/routes/local-workspace-context.ts";
 type EventEntryProps = {
   item: LocalFeedItem;
   isSelected: boolean;
+  /** Scroll this row into view, for selections the viewer made itself. */
+  reveal?: boolean;
   showTypeBadge: boolean;
   columns?: EventColumn[];
   onSelect: (id: string) => void;
@@ -161,10 +164,15 @@ function shortLabel(title: string): string {
 function EventEntry({
   item,
   isSelected,
+  reveal = false,
   showTypeBadge,
   columns = defaultEventFilters.columns,
   onSelect,
 }: EventEntryProps) {
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (reveal) rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [reveal]);
   const metadata = getMetadata(item);
   const duration = formatDuration(metadata.durationMs);
   const isError = isErrorEvent(item);
@@ -179,7 +187,7 @@ function EventEntry({
         : "";
 
   return (
-    <li>
+    <li ref={rowRef}>
       <button
         type="button"
         aria-label={`View ${item.type.replaceAll("_", " ")}: ${shortLabel(label.title)}`}
@@ -280,6 +288,8 @@ export default function App() {
   const [currentSession, setCurrentSession] = useState<ViewerSession>();
   const [sessionExpiresAt, setSessionExpiresAt] = useState<number>();
   const [latestEventTime, setLatestEventTime] = useState<number>();
+  // When the current stream connected. Envelopes received before it are replays.
+  const [streamOpenedAt, setStreamOpenedAt] = useState<number>();
   const [isViewCleared, setIsViewCleared] = useState(false);
   const clearingGeneration = useRef<number | undefined>(undefined);
   const [directoryUrl, setDirectoryUrl] = useState(() =>
@@ -410,9 +420,37 @@ export default function App() {
             ? "saved"
             : "capturing",
   });
+  const visibleItemIds = new Set(searchedItems.map((item) => item.id));
+  const linkedItem = searchedItems.find(
+    (item) => item.id === workspaceQuery.eventId,
+  );
+  // With no selection in the URL, Events opens the newest error, else the
+  // newest request or log, and keeps that pick as more events stream in.
+  const [autoSelection, setAutoSelection] = useState<{
+    key: string;
+    id: string | undefined;
+  }>({ key: "", id: undefined });
+  let autoSelectedItem: LocalFeedItem | undefined;
+  if (workspaceView === "live" && !linkedItem) {
+    const pinned =
+      autoSelection.key === filterKey
+        ? searchedItems.find((item) => item.id === autoSelection.id)
+        : undefined;
+    autoSelectedItem = pickDefaultSelection(
+      workspaceItems.filter((item) => visibleItemIds.has(item.id)),
+      pinned,
+      streamOpenedAt,
+    );
+    if (
+      autoSelection.key !== filterKey ||
+      autoSelection.id !== autoSelectedItem?.id
+    ) {
+      setAutoSelection({ key: filterKey, id: autoSelectedItem?.id });
+    }
+  }
   const selectedItem =
-    searchedItems.find((item) => item.id === workspaceQuery.eventId) ??
-    searchedItems[0];
+    linkedItem ??
+    (workspaceView === "live" ? autoSelectedItem : searchedItems[0]);
   const selectedEventTrace = selectedItem?.metadata?.traceId
     ? traces.find((trace) => trace.id === selectedItem.metadata?.traceId)
     : undefined;
@@ -426,7 +464,6 @@ export default function App() {
       : lastViewedIndex === -1
         ? workspaceItems
         : workspaceItems.slice(lastViewedIndex + 1);
-  const visibleItemIds = new Set(searchedItems.map((item) => item.id));
   const newItems = unseenItems.filter((item) => visibleItemIds.has(item.id));
   const newItemCount = newItems.length;
 
@@ -931,6 +968,7 @@ export default function App() {
         return;
       }
       window.clearTimeout(timeoutId);
+      setStreamOpenedAt(Date.now());
       setIsConnecting(false);
       setHasEstablishedConnection(true);
       setConnection("connected");
@@ -1498,6 +1536,7 @@ export default function App() {
                               key={item.id}
                               item={item}
                               isSelected={item.id === selectedItem?.id}
+                              reveal={item.id === autoSelectedItem?.id}
                               showTypeBadge={workspaceView !== "envelopes"}
                               columns={eventFilters.columns}
                               onSelect={selectItem}
@@ -1523,7 +1562,12 @@ export default function App() {
                         onSelectSpan={selectSpan}
                         onSelectRelatedItem={selectCommandItem}
                       />
-                    ) : null}
+                    ) : (
+                      <WorkspaceEmptyState
+                        title="Select an event"
+                        description="Pick one from the list to inspect it."
+                      />
+                    )}
                   </ResizableWorkspace>
                 </>
               )}

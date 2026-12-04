@@ -2868,6 +2868,84 @@ describe("local receiver to viewer integration", () => {
     }
   });
 
+  test("opens the newest useful event instead of the SDK session", async () => {
+    const { server, port } = await startReceiver();
+
+    try {
+      renderViewer(port);
+      await screen.findByText("Connected to local receiver");
+      await sendEnvelope(port, "session", { type: "session" });
+      await screen.findByRole("heading", { name: "Select an event" });
+      expect(screen.queryByTestId("event-detail")).toBeNull();
+
+      await sendEnvelope(port, "GET /request");
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "GET /request",
+        );
+      });
+
+      // The first error outranks the request; later errors do not move it.
+      await sendEnvelope(port, "POST /first-error", {
+        type: "event",
+        level: "error",
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "POST /first-error",
+        );
+      });
+      await sendEnvelope(port, "POST /second-error", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /second-error");
+      expect(screen.getByTestId("event-detail").textContent).toContain(
+        "POST /first-error",
+      );
+
+      fireEvent.click(screen.getByLabelText(/^View transaction:/));
+      await sendEnvelope(port, "POST /third-error", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /third-error");
+      expect(screen.getByTestId("event-detail").textContent).toContain(
+        "GET /request",
+      );
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("opens the newest retained error when the viewer connects", async () => {
+    const { server, port } = await startReceiver();
+
+    try {
+      await sendEnvelope(port, "session", { type: "session" });
+      await sendEnvelope(port, "POST /older-error", {
+        type: "event",
+        level: "error",
+      });
+      await sendEnvelope(port, "GET /request");
+      await sendEnvelope(port, "POST /newest-error", {
+        type: "event",
+        level: "error",
+      });
+      renderViewer(port);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "POST /newest-error",
+        );
+      });
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
   test("keeps the event overview to non-repeated diagnostic details", async () => {
     const { server, port } = await startReceiver();
 
