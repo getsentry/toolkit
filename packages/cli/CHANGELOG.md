@@ -3,6 +3,37 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.0.1
+
+Linux distribution and local viewing gain broader access and clearer workflows, while repository safeguards and script compatibility reduce setup friction.
+
+### New Features ✨
+
+Linux musl binaries expand CLI distribution; Local pane sizing preserves resizing, saved widths, and one-time format migration.
+
+- (cli) Publish the Linux musl binaries to the CDN and app:sentry-cli by @BYK with @sentry-junior in [#2900](https://github.com/getsentry/toolkit/pull/2900)
+- (local) Size list panes to the window by default by @MathurAditya724 with @sentry-junior in [#2893](https://github.com/getsentry/toolkit/pull/2893)
+
+### Bug Fixes 🐛
+
+CLI repository, PATH, DSN, and wizard fixes accompany React Native Xcode script compatibility and argument forwarding.
+
+#### CLI
+
+CLI fixes improve repository matching, Windows PATH status parsing, .env DSN extraction, and wizard token-file protection. React Native Xcode now accepts a v3-style executable build-script positional argument when --build-script is absent; use --build-script when specifying the v4 form, and it takes precedence if both are provided. Remaining arguments are passed to the selected script.
+
+- Fall back to case-insensitive origin matching and log git remote errors in resolveCommitSpec by @Pybsama in [#2754](https://github.com/getsentry/toolkit/pull/2754)
+- Strip CRLF error lines and trim final status token in addToWindowsUserPath by @Pybsama in [#2753](https://github.com/getsentry/toolkit/pull/2753)
+- Accept v3's build script positional in react-native xcode by @BYK with @sentry-junior in [#2899](https://github.com/getsentry/toolkit/pull/2899)
+- Handle empty/exported .env DSN assignments and log non-ENOENT scan errors by @Pybsama in [#2762](https://github.com/getsentry/toolkit/pull/2762)
+- Create .gitignore for the wizard's auth token file by @msonnb with @claude in [#2796](https://github.com/getsentry/toolkit/pull/2796)
+
+### Documentation 📚
+
+Local viewer guidance clarifies flags, connection flows, redirects, and hosted-viewer access.
+
+- (local) Document the viewer's connect links and root redirect by @MathurAditya724 with @sentry-junior in [#2894](https://github.com/getsentry/toolkit/pull/2894)
+
 ## 4.0.0
 
 The release tightens CLI security and targeting, changes authentication and upload workflows, expands documentation, and updates transport and upgrade behavior.

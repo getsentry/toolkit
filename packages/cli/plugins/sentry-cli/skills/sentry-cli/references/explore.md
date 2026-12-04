@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-explore
-version: 4.1.0-dev.0
+version: 4.0.1
 description: Query aggregate event data (Explore)
 requires:
   bins: ["sentry"]
