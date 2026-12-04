@@ -49,6 +49,18 @@ test("logs display their message, severity, and structured attributes", () => {
   expect(screen.getByRole("button", { name: "Copy Message" })).toBeDefined();
 });
 
+test("log headers lead with the log level instead of the type", () => {
+  render(
+    <EventDetail
+      item={item("log", { body: "Disk almost full", level: "warning" })}
+    />,
+  );
+  expect(
+    screen.getByRole("heading", { level: 2 }).previousElementSibling
+      ?.textContent,
+  ).toBe("warning");
+});
+
 test("raw-only SDK payloads default to JSON and reset on a different item", () => {
   const { rerender } = render(
     <EventDetail item={item("log", { body: "first" })} />,
