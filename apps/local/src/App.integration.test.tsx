@@ -737,7 +737,7 @@ describe("local receiver to viewer integration", () => {
     expect(connectButton.disabled).toBe(false);
     expect(connectButton.getAttribute("aria-busy")).toBe("false");
     expect(
-      screen.getByText("Paste a local /stream address or an HTTPS stream URL."),
+      screen.getByRole("heading", { name: "Connect to a running app" }),
     ).not.toBeNull();
     expect(
       screen.getByRole("button", { name: "Copy local run command" }),
@@ -1200,7 +1200,7 @@ describe("local receiver to viewer integration", () => {
     });
     await screen.findByText("Connection lost", { exact: true });
     const error =
-      "Could not connect to the default receiver. Start it with the command below or enter another endpoint.";
+      "Could not connect to localhost:8969. Make sure sentry local is running, then try again.";
     expect(screen.getByText(error)).not.toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
     fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
