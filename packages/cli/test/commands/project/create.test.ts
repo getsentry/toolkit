@@ -609,6 +609,83 @@ describe("project create", () => {
     });
   });
 
+  test("sends default_rules: false when --no-default-rules is set", async () => {
+    const { context } = createMockContext();
+    await run(
+      app,
+      ["project", "create", "my-app:node", "--no-default-rules"],
+      context,
+    );
+
+    expect(createProjectWithDsnSpy).toHaveBeenCalledWith(
+      "acme-corp",
+      "engineering",
+      {
+        name: "my-app",
+        platform: "node",
+        default_rules: false,
+      },
+    );
+  });
+
+  test("sends default_rules: false for every project in a batch", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    await func.call(
+      context,
+      { json: false, "default-rules": false },
+      "web:javascript",
+      "api:node",
+    );
+
+    expect(createProjectWithDsnSpy).toHaveBeenNthCalledWith(
+      1,
+      "acme-corp",
+      "engineering",
+      {
+        name: "web",
+        platform: "javascript",
+        default_rules: false,
+      },
+    );
+    expect(createProjectWithDsnSpy).toHaveBeenNthCalledWith(
+      2,
+      "acme-corp",
+      "engineering",
+      {
+        name: "api",
+        platform: "node",
+        default_rules: false,
+      },
+    );
+  });
+
+  test("sends default_rules: false on the org-scoped fallback when --no-default-rules is set", async () => {
+    createProjectWithDsnSpy.mockRejectedValue(
+      new ApiError("Forbidden", 403, "You do not have permission"),
+    );
+    createProjectWithAutoTeamSpy.mockResolvedValue({
+      project: sampleProject,
+      dsn: "https://abc@o123.ingest.us.sentry.io/999",
+      url: "https://sentry.io/organizations/acme-corp/projects/my-app/",
+      team_slug: "team-testuser",
+    });
+
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    await func.call(
+      context,
+      { json: false, "default-rules": false },
+      "my-app:node",
+    );
+
+    expect(createProjectWithAutoTeamSpy).toHaveBeenCalledWith("acme-corp", {
+      name: "my-app",
+      platform: "node",
+      default_rules: false,
+    });
+  });
+
   test("preserves unrelated API 400 errors for project names", async () => {
     createProjectWithDsnSpy.mockRejectedValue(
       new ApiError(
