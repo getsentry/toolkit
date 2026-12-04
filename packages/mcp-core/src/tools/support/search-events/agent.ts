@@ -273,7 +273,7 @@ export function buildSearchEventsSuggestionPrompt({
     ...(dataset === "replays"
       ? []
       : [
-          `Write the query in the syntax the tool teaches callers. ${EVENT_SEARCH_SYNTAX} ${EVENT_QUERY_DESCRIPTIONS[dataset]}`,
+          `Write the query in ${EVENT_SEARCH_SYNTAX} ${EVENT_QUERY_DESCRIPTIONS[dataset]}`,
         ]),
     "Treat the query's filters as authoritative unless validateSearch proves a field is invalid.",
     "Never replace a structured field filter with message/log.body/full-text matching. If no valid attribute exists for an explicit field:value filter, keep the field and let validation fail.",

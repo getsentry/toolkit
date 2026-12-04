@@ -44,7 +44,7 @@ it("accepts any successful validation among candidates checked in one step", () 
   expect(hasSuccessfulSearchValidation([failing, failing])).toBe(false);
 });
 
-it("teaches the suggestion agent the syntax the tool teaches callers", () => {
+it("teaches the suggestion agent the search syntax", () => {
   const prompt = (dataset: "logs" | "replays") =>
     buildSearchEventsSuggestionPrompt({
       ran: { query: "timeout" },

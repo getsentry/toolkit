@@ -6,7 +6,7 @@ import {
   runSearchEvents,
   searchToolBase,
 } from "../support/search-events/search";
-import { EVENT_SEARCH_SYNTAX } from "../support/search-events/search-syntax";
+import { EVENT_SEARCH_SYNTAX_POINTER } from "../support/search-events/search-syntax";
 import { buildSearchEventsOutputSchema } from "../support/search-events/structured";
 
 export const searchTracesOutputSchema = buildSearchEventsOutputSchema("spans");
@@ -15,9 +15,9 @@ export default defineTool({
   ...searchToolBase("search_traces"),
   name: "search_traces",
   title: "Search Traces",
-  description: `Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. ${EVENT_SEARCH_SYNTAX}`,
+  description: `Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. ${EVENT_SEARCH_SYNTAX_POINTER}`,
   inputSchema: {
-    ...buildTraceItemSearchInputSchema("spans"),
+    ...buildTraceItemSearchInputSchema(),
     crossEventQueries: crossEventQueriesParam,
   },
   outputSchema: searchTracesOutputSchema,

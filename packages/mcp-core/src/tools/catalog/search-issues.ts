@@ -16,7 +16,7 @@ import type { ServerContext } from "../../types";
 import { isNumericId, validateSlugOrId } from "../../utils/slug-validation";
 import {
   ISSUE_QUERY_DESCRIPTION,
-  ISSUE_SEARCH_SYNTAX,
+  ISSUE_SEARCH_SYNTAX_POINTER,
 } from "../support/search-events/search-syntax";
 import { formatLiteralTextQueryNote } from "../support/search-events/utils";
 import { suggestSearchIssuesFix } from "../support/search-issues/agent";
@@ -50,7 +50,7 @@ export default defineTool({
   title: "Search Issues",
   skills: ["inspect", "triage", "seer"], // Available in inspect, triage, and seer skills
   requiredScopes: ["event:read"],
-  description: `Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. ${ISSUE_SEARCH_SYNTAX} For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.`,
+  description: `Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. ${ISSUE_SEARCH_SYNTAX_POINTER} For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.`,
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     query: z

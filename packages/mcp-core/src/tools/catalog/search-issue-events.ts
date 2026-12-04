@@ -19,7 +19,10 @@ import {
   buildIssueEventResults,
   searchIssueEventsOutputSchema,
 } from "../support/search-issue-events/results";
-import { ISSUE_EVENT_QUERY_DESCRIPTION } from "../support/search-events/search-syntax";
+import {
+  EVENT_SEARCH_SYNTAX_POINTER,
+  ISSUE_EVENT_QUERY_DESCRIPTION,
+} from "../support/search-events/search-syntax";
 import { timeRangeFromTimestampFilters } from "../support/search-events/utils";
 import { parseIssueParams } from "../support/search-issue-events/utils";
 
@@ -28,8 +31,7 @@ export default defineTool({
   title: "Search Issue Events",
   skills: ["inspect", "triage"], // Available in inspect and triage skills
   requiredScopes: ["event:read"],
-  description:
-    "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. The query uses Sentry event search syntax and runs as written; when Sentry rejects it or nothing matches, the result suggests a corrected query. Use search_issues to search across issues.",
+  description: `Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. ${EVENT_SEARCH_SYNTAX_POINTER} Use search_issues to search across issues.`,
   inputSchema: {
     // Issue identification - one method required
     organizationSlug: ParamOrganizationSlug.nullable()

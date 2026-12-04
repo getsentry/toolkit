@@ -47,10 +47,7 @@ import {
   TRACE_METRICS_SAMPLE_IDENTITY_FIELDS,
 } from "./config";
 import { buildDroppedEventsNote } from "./dropped-events-note";
-import {
-  EVENT_QUERY_DESCRIPTIONS,
-  MULTI_DATASET_QUERY_DESCRIPTION,
-} from "./search-syntax";
+import { EVENT_QUERY_DESCRIPTION } from "./search-syntax";
 import { getFieldRecoveryHints } from "./field-hints";
 import {
   formatErrorResults,
@@ -371,11 +368,7 @@ export function buildSearchEventsInputSchema() {
     dataset: z
       .enum(SEARCH_EVENTS_DATASETS)
       .describe("Dataset to search. The search never switches datasets."),
-    query: z
-      .string()
-      .trim()
-      .optional()
-      .describe(MULTI_DATASET_QUERY_DESCRIPTION),
+    query: z.string().trim().optional().describe(EVENT_QUERY_DESCRIPTION),
     fields: z
       .array(z.string())
       .nullable()
@@ -406,14 +399,10 @@ export function buildSearchEventsInputSchema() {
  * search_traces, search_metrics, search_profiles). The dataset comes from the
  * tool, so there is no `dataset` parameter. Environment goes in the query.
  */
-export function buildDatasetSearchInputSchema(dataset: PublicEventsDataset) {
+export function buildDatasetSearchInputSchema() {
   return {
     organizationSlug: ParamOrganizationSlug,
-    query: z
-      .string()
-      .trim()
-      .optional()
-      .describe(EVENT_QUERY_DESCRIPTIONS[dataset]),
+    query: z.string().trim().optional().describe(EVENT_QUERY_DESCRIPTION),
     fields: z
       .array(z.string())
       .nullable()
@@ -436,12 +425,9 @@ export function buildDatasetSearchInputSchema(dataset: PublicEventsDataset) {
   };
 }
 
-export function buildTraceItemSearchInputSchema(
-  dataset: "logs" | "spans" | "metrics",
-  yAxisDescription?: string,
-) {
+export function buildTraceItemSearchInputSchema(yAxisDescription?: string) {
   return {
-    ...buildDatasetSearchInputSchema(dataset),
+    ...buildDatasetSearchInputSchema(),
     timeSeries: buildTransformedTimeSeriesParam(yAxisDescription),
   };
 }
@@ -449,7 +435,7 @@ export function buildTraceItemSearchInputSchema(
 /** Input schema for search_errors: no transformations on the errors dataset. */
 export function buildErrorSearchInputSchema() {
   return {
-    ...buildDatasetSearchInputSchema("errors"),
+    ...buildDatasetSearchInputSchema(),
     timeSeries: buildTimeSeriesParam(
       "Aggregate such as count() or count_unique(user).",
     ),

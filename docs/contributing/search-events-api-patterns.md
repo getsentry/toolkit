@@ -585,9 +585,10 @@ The search_events tool handles the complexity of multiple API patterns:
 1. **Run as written**
    - The query, fields, and sort run exactly as the caller wrote them; nothing
      translates them first
-   - The tool and `query` param descriptions teach the syntax. The shared text
-     lives in `tools/support/search-events/search-syntax.ts`, which the
-     suggestion agent prompt reuses
+   - The tool descriptions link the search syntax docs
+     (https://docs.sentry.io/concepts/search/) instead of teaching the syntax
+     inline. `tools/support/search-events/search-syntax.ts` holds that pointer
+     and the syntax text the suggestion agent prompt uses
    - When Sentry rejects the query or it matches nothing, the search agent
      suggests a fix that the result shows as a hint and never runs
    - Aggregate functions and groupBy fields are derived from the fields array
