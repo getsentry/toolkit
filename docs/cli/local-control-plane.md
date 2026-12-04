@@ -42,18 +42,19 @@ used, because an SDK that ignores `SENTRY_SPOTLIGHT` still sends to 8969. A busy
 `--port` that you pass fails right away. Verify prints no viewer link, because
 its receiver stops after the first envelope.
 
-`local session create <name> --json` returns distinct `ingestUrl`, `streamUrl`, and `directoryUrl`
-capabilities for SDK ingestion, single-session streaming, and browser session discovery. The ingest capability lives in
-the URL path so SDK transports that omit query parameters still deliver events.
+`local session create <name> --json` returns an `ingestUrl` for SDKs and a
+`streamUrl` for viewers, such as
+`http://127.0.0.1:8969/_local/v1/sessions/<id>/ingest` and
+`http://127.0.0.1:8969/_local/v1/sessions/<id>/stream`. They carry no key.
 The daemon also accepts `<ingestUrl>/stream`, which PHP's Spotlight transport
 posts to, and `<ingestUrl>/api/<project>/envelope/`, which Go, Rust, Ruby, and
 PHP build from a DSN such as
-`http://local@127.0.0.1:<port>/_local/v1/sessions/<id>/ingest/<cap>/0`.
+`http://local@127.0.0.1:<port>/_local/v1/sessions/<id>/ingest/0`.
 Node.js and Python post to `ingestUrl` as is. Ruby uses only the host and port
-from `SENTRY_SPOTLIGHT` and posts to `/stream`, so the session path and its key
-are lost, and Ruby needs the DSN form. Session create and view also return
+from `SENTRY_SPOTLIGHT` and posts to `/stream`, so the session path is lost,
+and Ruby needs the DSN form. Session create and view also return
 that DSN as `dsn`, on the IP address the daemon listens on, such as
-`http://key@127.0.0.1:<port>/_local/v1/sessions/<id>/ingest/<cap>/0`.
+`http://key@127.0.0.1:<port>/_local/v1/sessions/<id>/ingest/0`.
 `local run --session` sets `SENTRY_DSN` to it when `SENTRY_DSN` is unset and the
 app is a detected Ruby, Go, or Rust app, the command is a Go, Rust, Elixir, or
 Ruby tool (`go`, `cargo`, `mix`, `iex`, `elixir`, `ruby`, `bundle`, `rails`,
@@ -68,10 +69,11 @@ never reads `SENTRY_DSN`, take `dsn` from `local session view <name> --json`
 by hand. Those SDKs copy
 the DSN into each envelope header, so the daemon drops the header's `dsn` key
 before it stores or streams a session envelope.
-Treat those URLs as credentials. Terminal output redacts them, including the
-`Starting:` line of `local run --session`; the wrapped app still gets the real URL.
+Anything on the machine that can reach the daemon can read or send to any
+session. Browser pages can't: the daemon answers only loopback requests, and
+only loopback pages and the hosted viewer pass its origin checks.
 Use `--clientId <key>` to make session creation idempotent for retries. Once a
-retained session expires, reusing its key creates a fresh session with new capabilities.
+retained session expires, reusing its key creates a fresh session.
 A session ID resolves to exactly that session. For reads, a name resolves to its newest
 open session, or to its newest session when none is open. When several open sessions
 share the name, read responses carry an `X-Sentry-Local-Session-Choice` header, JSON
@@ -79,7 +81,7 @@ with the chosen `id`, up to five `others` (each `id` and `createdAt`), and a `mo
 count of the rest, and the CLI prints a one-line note to stderr. Close, reset, and
 retention changes refuse such a name with HTTP 409 `ambiguous_session`. For control
 clients it lists every match in `sessions` with its `id`, `state`, and `createdAt`;
-capability-scoped requests get the code only. The CLI reports it as a user error. Daemons from older CLIs answered every shared-name lookup with that 409.
+viewer and SDK requests get the code only. The CLI reports it as a user error. Daemons from older CLIs answered every shared-name lookup with that 409.
 Session lookup commands accept names quoted or as separate words. For `event view` and
 `envelope view`, the final argument is the telemetry ID; preceding arguments
 form the session name. Event lookup uses the Sentry event ID from the envelope
@@ -288,11 +290,7 @@ View events at https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstr
 ```
 
 The public `url` query accepts only credential-free loopback `/stream`
-addresses, and `session` is only an ID, so the link never carries a
-capability. The viewer's host can see the session ID, since query strings reach
-it, but the ID is not a credential: reading the session still needs its
-capability, which the viewer gets from the daemon directory. A session stream URL with its `?cap=` is refused in the query;
-session capabilities still use the existing fragment connection flow. The
+addresses, and `session` is a session ID. `--open` opens this same link. The
 viewer consumes both parameters at startup. JSON and NDJSON output stay unchanged.
 
 Connect to the daemon's plain `http://127.0.0.1:8969/stream` endpoint (using its
@@ -302,7 +300,7 @@ otherwise the first running session, and fills the Session picker. When the
 named session is not listed, it shows "Session not found, showing <label>". If no sessions
 exist yet, it waits and discovers them as they start. This works in the local
 development viewer and on <https://local.sentry.dev/>. Alternatively, run either
-command with `--session <name> --open` to start on that specific session.
+command with `--session <name> --open` to open that link on that session.
 The picker groups sessions as **Capturing** and **Saved**, including sessions
 created after the viewer opens. It refreshes every five seconds; Refresh sessions
 updates it immediately. Labels include the working directory and a short session ID
@@ -312,17 +310,15 @@ Switching back replays its retained envelopes. Retention follows the selected se
 A failed refresh leaves the current feed readable. Expired sessions leave the list;
 the viewer keeps already displayed telemetry and does not silently switch runs.
 
-The daemon-wide `/stream` emits discovery metadata to loopback viewers and the
-trusted hosted Local origins. Other browser origins cannot read it. Discovery
-uses a separate `directoryUrl` capability, also returned by session create and
-session view. `--open` passes it alongside the initial stream in the URL fragment,
-which is removed after startup and is never sent to the hosting server. Opening a
-new session link in a tab that is already open switches to that session and clears
-the link from the URL the same way. The directory
-is kept only in memory, so a reload drops the picker until the next Connect. The capability
-allows discovery of all sessions and their stream capabilities on this daemon; treat
-it as a credential. It does not grant ingestion or the CLI control API, and expires
-when the daemon stops. By themselves, existing scoped stream links do not grant sibling discovery.
+The daemon-wide `/stream` sends loopback viewers and the trusted hosted Local
+origins the address of the session list, `/_local/v1/ui/sessions`. Other
+browser origins cannot read either. The viewer keeps the list address only in
+memory, so a reload drops the picker until the next Connect. Older CLIs open the
+viewer with a `#stream=…&directory=…` fragment that carries keys; the viewer
+still accepts it and removes it from the URL after startup. Opening a new session
+link in a tab that is already open switches to that session and clears the link
+from the URL the same way. A session stream link on its own does not fill the
+picker.
 An older CLI/daemon or a plain receiver can still connect without a picker; reopen
 with an updated CLI and daemon to enable discovery. An already-running older daemon
 needs a restart after upgrading; restarting clears its in-memory telemetry. One picker
@@ -352,8 +348,7 @@ including `span` for waterfall drill-down, and work with browser history.
 
 A loopback-served viewer can delete captured events and stop its scoped capture. The hosted viewer
 can read the stream, update retention, and clear its own displayed feed; it cannot
-reset receiver data or close sessions. Scoped retention requests require the session
-stream capability. Standalone retention updates require UI actions to be enabled on
+reset receiver data or close sessions. Standalone retention updates require UI actions to be enabled on
 the loopback receiver. Other browser origins cannot change retention. Remote HTTPS streams stay read-only.
 
 Standalone spans and version 2 span containers populate trace waterfalls as they
@@ -452,7 +447,7 @@ accepted work before its final stream event.
 
 `pnpm --filter sentry test:e2e` builds the npm bundle and runs the CLI process
 suite. `test/e2e/local.test.ts` covers concurrent startup, session isolation,
-capability checks, hosted-origin session discovery and isolated stream switching, retained queries, scoped browser controls, wrapped applications,
+hosted-origin session discovery and isolated stream switching, retained queries, scoped browser controls, wrapped applications,
 real Sentry Node SDK ingestion, restart, and singleton ownership. The Local workflow repeats these tests against
 npm and native binaries on Linux, macOS, and Windows.
 

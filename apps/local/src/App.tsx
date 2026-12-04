@@ -685,8 +685,8 @@ export default function App() {
         );
         if (directory) setDirectoryUrl(directory);
       }
-      // The link carries capabilities, even a refused one; keep them out of
-      // the address bar.
+      // Older CLIs put keys in this link, even a refused one; keep them out
+      // of the address bar.
       void navigate(
         { pathname: window.location.pathname, search: window.location.search },
         { replace: true },
@@ -741,8 +741,8 @@ export default function App() {
     },
     onConnect: () =>
       connectReceiver(
-        // The form hides local session capabilities. Retrying its unchanged
-        // address must keep the selected run rather than rediscovering one.
+        // The form shows the daemon address, not the session stream. Retrying
+        // its unchanged address must keep the selected run, not rediscover one.
         // An explicitly edited address can re-pair after a daemon restart.
         !receiverEndpointEdited.current &&
           draftEndpoint === receiverAddress(streamUrl)

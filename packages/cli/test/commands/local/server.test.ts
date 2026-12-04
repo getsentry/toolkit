@@ -103,7 +103,7 @@ function interceptShutdownSignal() {
   };
 }
 
-test("reports the scoped SSE endpoint without leaking its capability on initial attach failure", async () => {
+test("reports the scoped SSE endpoint on initial attach failure", async () => {
   const savedFetch = globalThis.fetch;
   globalThis.fetch = vi
     .fn()
@@ -118,8 +118,7 @@ test("reports the scoped SSE endpoint without leaking its capability on initial 
   try {
     await consumeSSE({
       url: "http://127.0.0.1:8969",
-      streamUrl:
-        "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream?cap=fixture-secret",
+      streamUrl: "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream",
       activeFilters: new Set(),
       signal: new AbortController().signal,
     });
@@ -128,7 +127,6 @@ test("reports the scoped SSE endpoint without leaking its capability on initial 
     spy.mockRestore();
   }
   expect(writes.join("")).toContain("/_local/v1/sessions/session-id/stream");
-  expect(writes.join("")).not.toContain("fixture-secret");
 });
 
 test.each([
@@ -144,9 +142,8 @@ test.each([
       label: "saved",
       cwd: "/saved",
     });
-    const { ingest, stream } = plane.sessionStore.getCapabilities(session.id);
     const base = `http://localhost:8969/_local/v1/sessions/${session.id}`;
-    await plane.app.request(`${base}/ingest/${ingest}`, {
+    await plane.app.request(`${base}/ingest`, {
       method: "POST",
       headers: { "Content-Type": SENTRY_CONTENT_TYPE },
       body: '{"event_id":"saved"}\n{"type":"event"}\n{"message":"saved event"}',
@@ -173,7 +170,7 @@ test.each([
     try {
       await consumeSSE({
         url: "http://localhost:8969",
-        streamUrl: `${base}/stream?cap=${stream}`,
+        streamUrl: `${base}/stream`,
         activeFilters: new Set(),
         signal: AbortSignal.timeout(1200),
         useJson: true,
@@ -232,8 +229,7 @@ test.each([
     try {
       await consumeSSE({
         url: "http://127.0.0.1:8969",
-        streamUrl:
-          "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream?cap=fixture-secret",
+        streamUrl: "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream",
         activeFilters: new Set(),
         signal,
       });
@@ -340,7 +336,7 @@ describe("sentry local serve --open", () => {
     open: true,
   };
 
-  test("scoped serve opens the viewer with explicit session discovery", async () => {
+  test("scoped serve opens the same url link that it prints", async () => {
     const daemon = await import("../../../src/commands/local/daemon.js");
     const { server, port } = await tryListen(
       buildApp(createLocalRetentionBuffer(5).buffer),
@@ -348,7 +344,6 @@ describe("sentry local serve --open", () => {
       "127.0.0.1",
     );
     const streamUrl = `http://127.0.0.1:${port}/stream`;
-    const directoryUrl = `http://127.0.0.1:${port}/_local/v1/ui/sessions?cap=directory-secret`;
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
@@ -357,7 +352,6 @@ describe("sentry local serve --open", () => {
         label: "web",
         streamUrl,
         ingestUrl: streamUrl,
-        directoryUrl,
       });
     const retain = vi
       .spyOn(daemon, "retainLocalDaemonSession")
@@ -376,10 +370,8 @@ describe("sentry local serve --open", () => {
       await command;
       expectViewerHint();
       const url = new URL(at(opener.mock.calls, 0)[0]);
-      expect(new URLSearchParams(url.hash.slice(1)).get("directory")).toBe(
-        directoryUrl,
-      );
-      expect(url.search).toBe("");
+      expect(url.hash).toBe("");
+      expect(url.searchParams.get("url")).toBe(streamUrl);
     } finally {
       signal.restore();
       create.mockRestore();
@@ -450,14 +442,14 @@ describe("sentry local serve --open", () => {
     }
   });
 
-  test("scoped serve prints a viewer link to its session without the capability", async () => {
+  test("scoped serve prints a viewer link to its session", async () => {
     const daemon = await import("../../../src/commands/local/daemon.js");
     const { server, port } = await tryListen(
       buildApp(createLocalRetentionBuffer(5).buffer),
       0,
       "127.0.0.1",
     );
-    const streamUrl = `http://127.0.0.1:${port}/_local/v1/sessions/web-id/stream?cap=stream-secret`;
+    const streamUrl = `http://127.0.0.1:${port}/_local/v1/sessions/web-id/stream`;
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
@@ -489,7 +481,6 @@ describe("sentry local serve --open", () => {
         `http://127.0.0.1:${port}/stream`,
       );
       expect(url.searchParams.get("session")).toBe("web-id");
-      expect(url.toString()).not.toContain("stream-secret");
     } finally {
       signal.restore();
       create.mockRestore();
@@ -519,7 +510,7 @@ describe("sentry local serve --open", () => {
 
     expect(openBrowserMock).toHaveBeenCalledWith(
       expect.stringMatching(
-        /^http:\/\/localhost:5173\/#stream=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fstream$/,
+        /^http:\/\/localhost:5173\/\?url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fstream$/,
       ),
     );
   });
@@ -555,7 +546,7 @@ describe("sentry local serve --open", () => {
     }
 
     expect(openBrowserMock).toHaveBeenCalledWith(
-      `http://localhost:5173/#stream=http%3A%2F%2F127.0.0.1%3A${port}%2Fstream`,
+      `http://localhost:5173/?url=http%3A%2F%2F127.0.0.1%3A${port}%2Fstream`,
     );
   });
 });
@@ -1719,7 +1710,6 @@ describe("oversized envelopes", () => {
   test("a session tail warns when the daemon rejects an oversized envelope", async () => {
     const plane = createLocalControlPlane({ controlToken: "oversize-test" });
     const session = plane.sessionStore.create({ label: "web", cwd: "/web" });
-    const { ingest, stream } = plane.sessionStore.getCapabilities(session.id);
     const base = `http://localhost:8969/_local/v1/sessions/${session.id}`;
     const savedFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
@@ -1727,8 +1717,8 @@ describe("oversized envelopes", () => {
       const response = await plane.app.request(url, init);
       setTimeout(() => {
         void (async () => {
-          await postOversized(plane.app, `${base}/ingest/${ingest}`);
-          await postOversized(plane.app, `${base}/ingest/${ingest}`);
+          await postOversized(plane.app, `${base}/ingest`);
+          await postOversized(plane.app, `${base}/ingest`);
           plane.sessionStore.close(session.id);
         })();
       }, 50);
@@ -1738,7 +1728,7 @@ describe("oversized envelopes", () => {
     try {
       await consumeSSE({
         url: "http://localhost:8969",
-        streamUrl: `${base}/stream?cap=${stream}`,
+        streamUrl: `${base}/stream`,
         activeFilters: new Set(),
         signal: AbortSignal.timeout(3000),
       });

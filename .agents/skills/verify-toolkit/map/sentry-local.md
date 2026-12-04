@@ -12,7 +12,6 @@ credentials, and stopping the daemon ends every session. The goals are in
 - `verify-no-event` `sentry local run --verify` exits 64 with `Process exited before sending any events` when the app exits without sending one. Proof: `drive`.
 - `session-retained` Events that an app sent under `local run --session` stay listed by `local event list` after the app exits. Proof: `drive`.
 - `event-list-summary` Each `local event list --json` entry has `envelopeId`, `eventId`, `itemTypes`, and `type`, and an SDK error also has `level` and its message as `title`. Proof: `drive`.
-- `capability-redacted` `local run --session` never prints the session's ingest, stream, or directory capability. Proof: `drive`.
 - `missing-session-exit` A query for a session that does not exist exits 23, names the session, and suggests `sentry local session list`, with and without `--json`. Proof: `drive`.
 - `stop-clears` After `local daemon stop`, a new daemon has none of the old sessions. Proof: `drive`.
 
@@ -32,7 +31,7 @@ Preconditions:
 
 - **`verify-receives`: verify an app that sends.** Run `node .agents/skills/verify-toolkit/scripts/sentry-offline.mjs --out "$VERIFY_RUN/local-verify" -- local run --verify -- node "$PWD/.agents/skills/verify-toolkit/scripts/local-app.mjs"`. It prints `exit 0`. `stderr.txt` contains `SDK_EVENT:` and `Setup verified`.
 - **`verify-no-event`: verify an app that sends nothing.** Run `node .agents/skills/verify-toolkit/scripts/sentry-offline.mjs --out "$VERIFY_RUN/local-verify-none" -- local run --verify -- node "$PWD/.agents/skills/verify-toolkit/scripts/local-app.mjs" --none`. It prints `exit 64`. `stderr.txt` contains `Process exited before sending any events`.
-- **`session-retained`, `event-list-summary`, `capability-redacted`, `missing-session-exit`: capture a session and query it.** Run:
+- **`session-retained`, `event-list-summary`, `missing-session-exit`: capture a session and query it.** Run:
 
   ```bash
   node .agents/skills/verify-toolkit/scripts/local-session.mjs --out "$VERIFY_RUN/local-session" \
@@ -43,7 +42,7 @@ Preconditions:
     --step 'local event list nosuch'
   ```
 
-  It prints `exit 0` for steps 1 to 3, `exit 23` for steps 4 and 5, and `teardown: sentry local daemon stop: exit 0`. Run `node .agents/skills/verify-toolkit/scripts/check-results.mjs local "$VERIFY_RUN/local-session"`. It prints `PASS` for `session-retained`, `event-list-summary`, and `capability-redacted`. For `missing-session-exit`, `stderr.txt` in `step-4` and `step-5` contains `Local session "nosuch" not found.` and `sentry local session list`.
+  It prints `exit 0` for steps 1 to 3, `exit 23` for steps 4 and 5, and `teardown: sentry local daemon stop: exit 0`. Run `node .agents/skills/verify-toolkit/scripts/check-results.mjs local "$VERIFY_RUN/local-session"`. It prints `PASS` for `session-retained` and `event-list-summary`. For `missing-session-exit`, `stderr.txt` in `step-4` and `step-5` contains `Local session "nosuch" not found.` and `sentry local session list`.
 
 - **`stop-clears`: stop the daemon and start a new one.** Run:
 

@@ -181,7 +181,7 @@ export function ingestReceiverEnvelope(
     body: Buffer;
     contentType?: string;
     encoding?: string | undefined;
-    /** Drop the envelope header's `dsn`, which can carry a session capability. */
+    /** Drop the envelope header's `dsn`, which only points back at the session. */
     dropDsnHeader?: boolean;
     /** URL the delivery was posted to, which identifies the receiver's own routes. */
     receiverUrl?: string;

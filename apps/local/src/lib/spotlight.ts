@@ -272,8 +272,7 @@ export function parseStreamEndpoint(
     if (isLoopbackHost(url.hostname)) {
       if (
         (url.protocol !== "http:" && url.protocol !== "https:") ||
-        (!daemonStream && url.search) ||
-        (daemonStream && !url.searchParams.get("cap"))
+        (!daemonStream && url.search)
       ) {
         return undefined;
       }
@@ -303,9 +302,10 @@ export function itemTime(item: LocalFeedItem): number | string | undefined {
 }
 
 /**
- * The raw `stream` and `directory` a CLI link carries in the URL fragment.
- * `present` is true when either is there, so callers clear both even when a
- * value fails validation.
+ * The raw `stream` and `directory` that an older CLI's `--open` link carries
+ * in the URL fragment. Current CLIs open the `?url=` link. `present` is true
+ * when either is there, so callers clear both even when a value fails
+ * validation.
  */
 export function readConnectionLink(hash: string): {
   present: boolean;
@@ -333,10 +333,7 @@ export function getStreamUrlFromQuery(search: string): string | undefined {
   return url.pathname === "/stream" && !url.search ? endpoint.url : undefined;
 }
 
-/**
- * The session a public viewer link asks to open. It is only an ID, never a
- * capability, and counts only alongside an accepted `url`.
- */
+/** The session a viewer link asks to open; it counts only next to an accepted `url`. */
 export function getSessionIdFromQuery(search: string): string | undefined {
   if (!getStreamUrlFromQuery(search)) return;
   return new URLSearchParams(search).get("session") || undefined;

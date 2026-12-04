@@ -38,14 +38,10 @@ describe("Local session snapshot", () => {
   test("holds only IDs, labels, and states, in an owner-only file", async () => {
     const store = createLocalSessionStore();
     const session = store.create({ label: "web", cwd: "/work/web" });
-    const capabilities = store.getCapabilities(session.id);
-    // A caller passing the stored session still writes no capability
-    writeLocalSessionSnapshot(process.pid, [{ ...session, ...capabilities }]);
+    writeLocalSessionSnapshot(process.pid, [session]);
 
     const path = join(getConfigDir(), LOCAL_SESSION_SNAPSHOT_FILENAME);
     const text = await readFile(path, "utf8");
-    expect(text).not.toContain(capabilities.ingest);
-    expect(text).not.toContain(capabilities.stream);
     expect(text).not.toContain("/work/web");
     if (process.platform !== "win32") {
       // oxlint-disable-next-line no-bitwise -- verifying permission bits

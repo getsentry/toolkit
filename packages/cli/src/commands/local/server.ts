@@ -1025,7 +1025,7 @@ async function consumeSSEWithWarning(
       // be printed. Say so — `local run` keeps the child process going, and
       // without this it just looks like events stopped arriving.
       logger.warn(
-        `Could not attach to the event stream at ${redactCredentialText(streamUrl ?? `${url}/stream`)}`,
+        `Could not attach to the event stream at ${streamUrl ?? `${url}/stream`}`,
       );
       return;
     }
@@ -1395,15 +1395,8 @@ export const serverCommand = buildCommand({
       warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
       printLocalViewerHint(session.streamUrl, flags.format === "json");
       logger.info(`  Session: ${bold(session.id)} (${session.label})`);
-      logger.info(
-        `  Capabilities: ${sentry`local session view ${session.id} --json`}`,
-      );
       logger.info("Press Ctrl-C to stop.");
-      await openLocalUiIfRequested(
-        flags.open,
-        session.streamUrl,
-        session.directoryUrl,
-      );
+      await openLocalUiIfRequested(flags.open, session.streamUrl);
 
       const controller = new AbortController();
       const stop = () => controller.abort();

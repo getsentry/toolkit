@@ -1,4 +1,3 @@
-import { sentry } from "../../lib/app-identity.js";
 import { isLoopbackHost, normalizeLocalHostname } from "./loopback.js";
 import { openBrowser } from "../../lib/browser.js";
 import { getCliEnvironment } from "../../lib/constants.js";
@@ -48,45 +47,26 @@ export function getLocalUiBaseUrl(
   return environment === "development" ? DEVELOPMENT_UI_URL : PRODUCTION_UI_URL;
 }
 
-/** Build the browser URL without exposing the local stream to the UI host. */
-export function buildLocalUiUrl(
-  receiverUrl: string,
-  directoryUrl?: string,
-): string {
-  const receiver = new URL(receiverUrl);
-  assertLoopbackHostForUi(receiver.hostname);
-
-  const streamUrl = receiver.pathname.endsWith("/stream")
-    ? receiver.toString()
-    : new URL("/stream", receiver).toString();
-  const uiUrl = new URL(getLocalUiBaseUrl());
-  const fragment = new URLSearchParams({ stream: streamUrl });
-  if (directoryUrl) {
-    const directory = new URL(directoryUrl);
-    if (
-      directory.origin !== receiver.origin ||
-      directory.pathname !== "/_local/v1/ui/sessions" ||
-      !directory.searchParams.get("cap") ||
-      directory.username ||
-      directory.password ||
-      directory.hash
-    ) {
-      throw new ValidationError(
-        "Session discovery must use the same loopback receiver.",
-        "session.receiver_mismatch",
-      );
-    }
-    fragment.set("directory", directory.toString());
-  }
-  uiUrl.hash = fragment.toString();
-  return uiUrl.toString();
+/**
+ * The viewer link for a receiver: the daemon's plain `/stream` address, plus
+ * `session=<id>` for a session stream so the viewer opens that session.
+ */
+function viewerLink(base: string, receiver: URL): string {
+  const ui = new URL(base);
+  ui.searchParams.set("url", new URL("/stream", receiver).toString());
+  const session = sessionIdFromStreamPath(receiver.pathname);
+  if (session) ui.searchParams.set("session", session);
+  return ui.toString();
 }
 
-/**
- * A shareable hosted-viewer link contains only the daemon's plain address.
- * A session stream adds its ID as `session`, which the viewer uses to pick
- * that session; its capability never goes in the link.
- */
+/** Build the link that `--open` opens for this CLI build's viewer. */
+export function buildLocalUiUrl(receiverUrl: string): string {
+  const receiver = new URL(receiverUrl);
+  assertLoopbackHostForUi(receiver.hostname);
+  return viewerLink(getLocalUiBaseUrl(), receiver);
+}
+
+/** The hosted-viewer link that `local run` and `local serve` print. */
 export function getLocalUiConnectionUrl(
   receiverUrl: string,
 ): string | undefined {
@@ -99,11 +79,7 @@ export function getLocalUiConnectionUrl(
       !["http:", "https:"].includes(receiver.protocol)
     )
       return;
-    const ui = new URL(PRODUCTION_UI_URL);
-    ui.searchParams.set("url", new URL("/stream", receiver).toString());
-    const session = sessionIdFromStreamPath(receiver.pathname);
-    if (session) ui.searchParams.set("session", session);
-    return ui.toString();
+    return viewerLink(PRODUCTION_UI_URL, receiver);
   } catch {
     logger.debug(
       "Skipping Local viewer hint because the receiver URL is invalid.",
@@ -125,11 +101,8 @@ function sessionIdFromStreamPath(pathname: string): string | undefined {
 }
 
 /** Open the independently served local UI without affecting capture on failure. */
-export async function openLocalUi(
-  receiverUrl: string,
-  directoryUrl?: string,
-): Promise<void> {
-  const uiUrl = buildLocalUiUrl(receiverUrl, directoryUrl);
+export async function openLocalUi(receiverUrl: string): Promise<void> {
+  const uiUrl = buildLocalUiUrl(receiverUrl);
   let opened = false;
   try {
     opened = await openBrowser(uiUrl);
@@ -140,14 +113,6 @@ export async function openLocalUi(
     logger.info("Opening Sentry Local UI...");
     return;
   }
-  const streamUrl = new URL(receiverUrl);
-  if (streamUrl.searchParams.has("cap") || directoryUrl) {
-    const session = sessionIdFromStreamPath(streamUrl.pathname) ?? "<session>";
-    logger.warn(
-      `Could not open browser. Use ${sentry`local session view ${session} --json`} to retrieve its stream URL.`,
-    );
-    return;
-  }
   logger.warn(`Could not open browser. Visit ${uiUrl}`);
 }
 
@@ -155,9 +120,8 @@ export async function openLocalUi(
 export async function openLocalUiIfRequested(
   requested: boolean,
   receiverUrl: string,
-  directoryUrl?: string,
 ): Promise<void> {
   if (requested) {
-    await openLocalUi(receiverUrl, directoryUrl);
+    await openLocalUi(receiverUrl);
   }
 }

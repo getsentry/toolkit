@@ -268,21 +268,6 @@ function local() {
       problems.push(`event title is ${event.title}`);
   }
   check("sentry-local#event-list-summary", problems, list.name);
-  const session = JSON.parse(view.stdout);
-  const secrets = [
-    new URL(session.ingestUrl).pathname.split("/").at(-1),
-    new URL(session.streamUrl).searchParams.get("cap"),
-    new URL(session.directoryUrl).searchParams.get("cap"),
-  ].filter(Boolean);
-  check(
-    "sentry-local#capability-redacted",
-    secrets.length !== 3
-      ? [`${view.name} has ${secrets.length} of 3 capabilities`]
-      : secrets
-          .filter((secret) => `${run.stdout}${run.stderr}`.includes(secret))
-          .map(() => `${run.name} printed a session capability`),
-    run.name,
-  );
 }
 
 const modes = {

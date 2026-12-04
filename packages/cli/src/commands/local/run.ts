@@ -36,7 +36,6 @@ import {
   parseText,
   textParser,
 } from "../../lib/completion-target.js";
-import { redactCredentialText } from "../../lib/credential-redaction.js";
 import { detectDevCommand } from "../../lib/dev-script.js";
 import {
   CliError,
@@ -779,7 +778,6 @@ export const runCommand = buildCommand({
     let daemonSessionId: string | undefined;
     let daemonIngestUrl: string | undefined;
     let daemonStreamUrl: string | undefined;
-    let daemonDirectoryUrl: string | undefined;
     let daemonDsn: string | undefined;
 
     const useJson = flags.format === "json";
@@ -819,7 +817,6 @@ export const runCommand = buildCommand({
           daemonDsn = session.dsn;
           daemonIngestUrl = session.ingestUrl;
           daemonStreamUrl = session.streamUrl;
-          daemonDirectoryUrl = session.directoryUrl;
           try {
             return attachToExistingServer({
               activeFilters,
@@ -849,11 +846,7 @@ export const runCommand = buildCommand({
       const viewerStreamUrl = daemonStreamUrl ?? url;
       printLocalViewerHint(viewerStreamUrl, useJson);
 
-      await openLocalUiIfRequested(
-        flags.open,
-        viewerStreamUrl,
-        daemonDirectoryUrl,
-      );
+      await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
       const spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
       wrangler = await injectWranglerSpotlightBinding(
@@ -864,10 +857,7 @@ export const runCommand = buildCommand({
       if (wrangler.injected) {
         logger.info(wranglerInjectedMessage());
       }
-      // A session's Wrangler binding carries its ingest capability.
-      logger.info(
-        `Starting: ${bold(redactCredentialText(wrangler.args.join(" ")))}`,
-      );
+      logger.info(`Starting: ${bold(wrangler.args.join(" "))}`);
       // Only when the user set no DSN and the app reaches sessions only that way.
       const childDsn =
         daemonDsn &&

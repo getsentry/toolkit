@@ -60,12 +60,17 @@ async function startDaemon(now = Date.now, preferredPort = 0) {
         }),
       },
     );
-    return await (response.json() as Promise<{
+    const session = (await response.json()) as {
       id: string;
       streamUrl: string;
       ingestUrl: string;
-      directoryUrl: string;
-    }>);
+    };
+    // Older CLIs put the directory in the `--open` fragment; the viewer still
+    // accepts those links.
+    return {
+      ...session,
+      directoryUrl: new URL("/_local/v1/ui/sessions", session.streamUrl).href,
+    };
   };
   const ingest = async (
     session: { ingestUrl: string },
@@ -266,11 +271,19 @@ test("a discovery failure keeps the selected feed readable and can be retried", 
   try {
     const web = await daemon.create("web");
     await daemon.ingest(web, "/still-readable");
-    const directory = new URL(web.directoryUrl);
-    directory.searchParams.set("cap", "expired");
-    renderSession({ ...web, directoryUrl: directory.toString() });
+    const realFetch = globalThis.fetch;
+    const failDirectory = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) =>
+        String(input instanceof Request ? input.url : input) ===
+        web.directoryUrl
+          ? Promise.resolve(new Response(null, { status: 503 }))
+          : realFetch(input, init),
+      );
+    renderSession(web);
     await screen.findAllByText("/still-readable");
     await screen.findByText(/Could not refresh sessions/);
+    failDirectory.mockRestore();
     fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
     await waitFor(() =>
       expect(screen.getAllByText("/still-readable").length).toBeGreaterThan(0),

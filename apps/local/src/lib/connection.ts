@@ -4,7 +4,7 @@ import {
   parseStreamEndpoint,
 } from "./spotlight.ts";
 
-/** Re-pair daemon receivers through discovery, without retaining session capabilities. */
+/** The daemon address for a loopback stream, so Connect re-pairs through discovery. */
 export function receiverAddress(stream: string): string {
   const endpoint = parseStreamEndpoint(stream);
   return endpoint?.kind === "loopback"
