@@ -24,12 +24,18 @@ function vitalValue(name: VitalName, value: number) {
   return `${value.toFixed(name === "cls" ? 3 : 0)}${unit ? ` ${unit}` : ""}`;
 }
 
-/** Every vital's thresholds in one table, so the visit bars can rely on color. */
-function ThresholdsInfo({ selected }: { selected: VitalName }) {
+/** The selected vital's thresholds, so the visit bars can rely on color. */
+function ThresholdsInfo({ metric }: { metric: VitalName }) {
+  const { label, good, poor } = VITALS[metric];
+  const ranges: Record<VitalMeasurement["rating"], string> = {
+    Good: `up to ${vitalValue(metric, good)}`,
+    "Needs improvement": `${vitalValue(metric, good)} to ${vitalValue(metric, poor)}`,
+    Poor: `above ${vitalValue(metric, poor)}`,
+  };
   return (
     <Popover>
       <PopoverTrigger
-        aria-label="Web Vitals thresholds"
+        aria-label={`${label} thresholds`}
         className="rounded-full p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         <Info aria-hidden="true" className="size-4" />
@@ -37,20 +43,13 @@ function ThresholdsInfo({ selected }: { selected: VitalName }) {
       <PopoverContent align="start" className="p-3">
         <table className="text-xs">
           <caption className="mb-2 text-left font-medium">
-            Web Vitals thresholds
+            {label} thresholds
           </caption>
-          <thead className="text-muted-foreground">
-            <tr>
-              <th scope="col" className="pr-4 text-left font-normal">
-                Metric
-              </th>
-              {(Object.keys(RATING_BARS) as VitalMeasurement["rating"][]).map(
-                (rating) => (
-                  <th
-                    key={rating}
-                    scope="col"
-                    className="px-2 text-left font-normal"
-                  >
+          <tbody className="tabular-nums">
+            {(Object.keys(ranges) as VitalMeasurement["rating"][]).map(
+              (rating) => (
+                <tr key={rating}>
+                  <th scope="row" className="py-1 pr-4 text-left font-normal">
                     <span className="flex items-center gap-1.5 whitespace-nowrap">
                       <span
                         aria-hidden="true"
@@ -59,34 +58,10 @@ function ThresholdsInfo({ selected }: { selected: VitalName }) {
                       {rating}
                     </span>
                   </th>
-                ),
-              )}
-            </tr>
-          </thead>
-          <tbody className="tabular-nums">
-            {(Object.keys(VITALS) as VitalName[]).map((name) => {
-              const { label, good, poor } = VITALS[name];
-              return (
-                <tr
-                  key={name}
-                  aria-current={name === selected ? "true" : undefined}
-                  className="aria-current:bg-muted"
-                >
-                  <th scope="row" className="py-1 pr-4 text-left font-medium">
-                    {label}
-                  </th>
-                  <td className="px-2 py-1 whitespace-nowrap">
-                    up to {vitalValue(name, good)}
-                  </td>
-                  <td className="px-2 py-1 whitespace-nowrap">
-                    {vitalValue(name, good)} to {vitalValue(name, poor)}
-                  </td>
-                  <td className="px-2 py-1 whitespace-nowrap">
-                    above {vitalValue(name, poor)}
-                  </td>
+                  <td className="py-1 whitespace-nowrap">{ranges[rating]}</td>
                 </tr>
-              );
-            })}
+              ),
+            )}
           </tbody>
         </table>
       </PopoverContent>
@@ -373,7 +348,7 @@ export function WebVitalsWorkspace({
               ))}
             </select>
           </label>
-          <ThresholdsInfo selected={metric} />
+          <ThresholdsInfo metric={metric} />
         </div>
         <ol className="space-y-3">
           {selected.visits.map((visit, index) => {
