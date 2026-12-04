@@ -857,6 +857,22 @@ export const AssignedToSchema = z.union([
 ]);
 
 /**
+ * Release attached to an issue by the details endpoint.
+ *
+ * A release that still exists is a `ReleaseSerializerResponse`. One that no
+ * longer exists is only `{ version }`. Both always carry `version`.
+ *
+ * Upstream source of truth in getsentry/sentry:
+ * - `src/sentry/api/serializers/models/group.py` (`GroupDetailsResponseOptional`)
+ * - `src/sentry/api/helpers/group_index/index.py` (`serialize_releases`)
+ */
+const IssueReleaseSchema = z
+  .object({
+    version: z.string(),
+  })
+  .passthrough();
+
+/**
  * Local subset shared by issue list and issue details payloads.
  *
  * Upstream source of truth in getsentry/sentry:
@@ -864,7 +880,9 @@ export const AssignedToSchema = z.union([
  * - `src/sentry/api/serializers/models/group_stream.py` (`StreamGroupSerializerResponse`)
  * - `src/sentry/issues/endpoints/group_details.py`
  *
- * In particular, `culprit` is nullable upstream.
+ * In particular, `culprit` is nullable upstream. `firstRelease` and
+ * `lastRelease` are present on issue details unless `collapse=release`, and
+ * absent from some list responses, so they stay optional.
  */
 export const IssueSchema = z
   .object({
@@ -873,6 +891,8 @@ export const IssueSchema = z
     title: z.string(),
     firstSeen: z.string().datetime().nullable(),
     lastSeen: z.string().datetime().nullable(),
+    firstRelease: IssueReleaseSchema.nullable().optional(),
+    lastRelease: IssueReleaseSchema.nullable().optional(),
     count: z.union([z.string(), z.number()]),
     userCount: z.union([z.string(), z.number()]),
     permalink: z.string().url(),
