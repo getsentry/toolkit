@@ -1377,11 +1377,11 @@ export default function App() {
               ) : null}
               {!showConnectionLanding ? (
                 <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-                  <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
-                    <Search className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="shrink-0">
-                      Filter {activeWorkspace.label}
-                    </span>
+                  <div className="relative flex min-w-48 flex-1 items-center">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                     <input
                       type="search"
                       aria-label={`Filter ${activeWorkspace.label}`}
@@ -1389,14 +1389,14 @@ export default function App() {
                       onChange={(event) => {
                         void workspaceQuery.setSearchQuery(event.target.value);
                       }}
-                      placeholder={`Within ${activeWorkspace.label.toLowerCase()}`}
-                      className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder={`Filter ${activeWorkspace.label.toLowerCase()}…`}
+                      className="h-8 w-full min-w-0 rounded-md border bg-background pr-2 pl-8 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     />
-                  </label>
+                  </div>
                   {searchQuery.trim() ? (
                     <Button
                       variant="ghost"
-                      className="h-8 shrink-0 text-xs"
+                      className="h-8 shrink-0 px-2 text-xs"
                       onClick={() => {
                         void workspaceQuery.setSearchQuery("");
                       }}
@@ -1404,19 +1404,19 @@ export default function App() {
                       Clear filter
                     </Button>
                   ) : null}
+                  {supportsFacets && hasRetainedItems ? (
+                    <EventFilterControls
+                      items={workspaceItems}
+                      filters={eventFilters}
+                      showLogger={
+                        workspaceView === "logs" || workspaceView === "live"
+                      }
+                      onChange={(filters) =>
+                        setEventFilterState({ key: filterKey, filters })
+                      }
+                    />
+                  ) : null}
                 </div>
-              ) : null}
-              {!showConnectionLanding && supportsFacets && hasRetainedItems ? (
-                <EventFilterControls
-                  items={workspaceItems}
-                  filters={eventFilters}
-                  showLogger={
-                    workspaceView === "logs" || workspaceView === "live"
-                  }
-                  onChange={(filters) =>
-                    setEventFilterState({ key: filterKey, filters })
-                  }
-                />
               ) : null}
               {message ? (
                 <div
