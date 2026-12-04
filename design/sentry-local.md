@@ -33,9 +33,9 @@ account.
 - No `sentry local` command needs a login.
 - The daemon and receivers listen only on loopback addresses and answer only
   requests addressed to loopback.
-- A session's ingest, stream, and directory URLs are credentials, and the
-  terminal output of `local run` never prints them
-  (`sentry-local#capability-redacted`).
+- Session ingest, stream, and directory URLs carry no key. Any process on the
+  machine can read or send to a session; browser pages can reach the daemon
+  only from loopback origins and the hosted viewer.
 - A closed session stays queryable for three hours, and every session ends
   when the daemon stops (`sentry-local#session-retained`,
   `sentry-local#stop-clears`).

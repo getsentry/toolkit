@@ -412,22 +412,11 @@ describe("classifySilenced", () => {
     expect(classifySilenced(error)).toBe("user_input_error");
   });
 
-  test.each([
-    // The CLI built these UI URLs itself, so a failure is a CLI bug.
-    [
-      "a non-loopback receiver",
-      () => buildLocalUiUrl("http://10.1.2.3:8969/stream"),
-    ],
-    [
-      "a discovery URL on another receiver",
-      () =>
-        buildLocalUiUrl(
-          "http://localhost:8969/stream",
-          "http://localhost:9999/_local/v1/ui/sessions?cap=x",
-        ),
-    ],
-  ])("does NOT silence a Local UI URL with %s", (_label, build) => {
-    const error = thrownBy(build);
+  test("does NOT silence a Local UI URL with a non-loopback receiver", () => {
+    // The CLI built this UI URL itself, so a failure is a CLI bug.
+    const error = thrownBy(() =>
+      buildLocalUiUrl("http://10.1.2.3:8969/stream"),
+    );
     expect(error).toBeInstanceOf(ValidationError);
     expect(classifySilenced(error)).toBeNull();
   });

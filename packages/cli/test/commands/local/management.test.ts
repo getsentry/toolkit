@@ -80,9 +80,8 @@ async function ingestEvent(
   eventId: string,
   message: string,
 ): Promise<void> {
-  const { ingest } = plane.sessionStore.getCapabilities(sessionId);
   const response = await plane.app.request(
-    `${CONTROL_PLANE_PREFIX}/sessions/${sessionId}/ingest/${ingest}`,
+    `${CONTROL_PLANE_PREFIX}/sessions/${sessionId}/ingest`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-sentry-envelope" },
@@ -98,9 +97,8 @@ async function ingestReplaySegment(
   replayId: string,
   segmentId: number,
 ): Promise<void> {
-  const { ingest } = plane.sessionStore.getCapabilities(sessionId);
   const response = await plane.app.request(
-    `${CONTROL_PLANE_PREFIX}/sessions/${sessionId}/ingest/${ingest}`,
+    `${CONTROL_PLANE_PREFIX}/sessions/${sessionId}/ingest`,
     {
       method: "POST",
       body: [

@@ -28,7 +28,7 @@ import type { PackageManager } from "../../../../../src/lib/wizard/utils/package
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as PackageManagerUtils from "../../../../../src/lib/wizard/utils/package-manager.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as GitUtils from "../../../../../src/lib/wizard/utils/git.js";
+import * as GitUtils from "../../../../../src/lib/git.js";
 
 import {
   NPM,
@@ -85,8 +85,9 @@ vi.mock("@clack/prompts", () => ({
 }));
 const clackMock = clack as Mocked<typeof clack>;
 
-vi.mock("../../../../../src/lib/wizard/utils/git.js", () => ({
-  isInGitRepo: vi.fn(),
+vi.mock("../../../../../src/lib/git.js", async () => ({
+  ...(await vi.importActual("../../../../../src/lib/git.js")),
+  isInsideGitWorkTree: vi.fn(),
   getUncommittedOrUntrackedFilePaths: vi.fn(),
 }));
 
@@ -615,7 +616,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
 
   describe("non-interactive mode", () => {
     it("aborts without prompting when the project is not a git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(false);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(false);
 
       await expect(
         confirmContinueIfNoOrDirtyGitRepo({
@@ -635,7 +636,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("aborts without prompting when the repository has uncommitted or untracked files", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([
         "src/index.ts",
       ]);
@@ -666,7 +667,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
 
   describe("interactive mode (default)", () => {
     it("prompts to continue when the project is not a git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(false);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(false);
       mockUserResponse(clack.confirm as Mock, true);
 
       await confirmContinueIfNoOrDirtyGitRepo({
@@ -685,7 +686,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("prompts to continue when the repository has uncommitted or untracked files", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([
         "src/index.ts",
       ]);
@@ -714,7 +715,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("does not prompt or abort for a clean git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([]);
 
       await confirmContinueIfNoOrDirtyGitRepo({

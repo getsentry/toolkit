@@ -294,14 +294,14 @@ The **View events at** link that `run --session`, `serve --session`, and
 `session create` or `view` print opens that session in the viewer, for
 example
 `https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstream&session=<id>`.
-The link holds only the daemon address and the session ID, never a capability.
-The viewer's host can see the session ID, but the ID is not a credential and
-cannot read the session on its own. If the session is gone, the viewer says so
-and opens the first session instead.
+The link holds only the daemon address and the session ID, and `--open` opens
+the same link. If the session is gone, the viewer says so and opens the first
+session instead.
 
-`sentry local session create <name> --json` returns separate SDK ingest and
-viewer read capability URLs. Keep these URLs private. `--clientId <key>` makes
-retried session creation idempotent.
+`sentry local session create <name> --json` returns the session's SDK ingest
+URL and viewer stream URL. They carry no key: anything on your machine can
+read or send to a session, but other websites can't. `--clientId <key>` makes retried
+session creation idempotent.
 
 `local run --session <name>` joins the open session with that name, and
 creates one only when none is open, so two runs at the same time capture into
@@ -344,11 +344,11 @@ How an SDK reaches a session depends on its Spotlight support:
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
 
   Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
-  `/stream`, so the session path and its key are lost. Set
+  `/stream`, so the session path is lost. Set
   `config.spotlight = false` only if your app turns Spotlight on itself.
 
 The daemon removes the `dsn` from each envelope header it captures into a
-session, because that DSN holds the ingest capability.
+session, because that DSN only points back at the session.
 
 `sentry local session list`, `sentry local event list`, and
 `sentry local envelope list` print tables; add `--json` for the full records.
