@@ -216,7 +216,7 @@ export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
           className="flex items-center gap-3 text-xs text-muted-foreground"
         >
           <span className="h-px flex-1 bg-border" />
-          then
+          or
           <span className="h-px flex-1 bg-border" />
         </div>
         <LandingStep title="Connect to a running app">
