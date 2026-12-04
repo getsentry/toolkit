@@ -29,7 +29,7 @@ export const LEASE_GRACE_MS = 15 * 1000;
 /** Open lease or a closed session retained for later queries. */
 export type LocalSessionState = "open" | "retained";
 
-/** Public session metadata, excluding telemetry buffers and secret capabilities. */
+/** Public session metadata, excluding telemetry buffers and leases. */
 export type LocalSession = {
   readonly clientId?: string | undefined;
   readonly id: string;
@@ -45,8 +45,6 @@ export type LocalSession = {
 type StoredSession = LocalSession & {
   buffer: ReceiverBuffer;
   retention: LocalRetentionBuffer;
-  ingestCapability: string;
-  streamCapability: string;
   /**
    * Leases of the runs that joined through `acquire`, by lease ID, with the
    * run's open stream connections. A lease with none since `idleSince` for
@@ -130,10 +128,6 @@ export type LocalSessionStore = {
     reference: string,
     listener: (event: LocalSessionEvent) => void,
   ) => () => void;
-  getCapabilities: (reference: string) => {
-    ingest: string;
-    stream: string;
-  };
   getBuffer: (reference: string) => ReceiverBuffer;
   list: () => LocalSession[];
   pruneExpired: () => string[];
@@ -152,8 +146,6 @@ function toPublicSession(session: StoredSession): LocalSession {
   const {
     buffer: _buffer,
     retention: _retention,
-    ingestCapability: _ingestCapability,
-    streamCapability: _streamCapability,
     leases: _leases,
     closesWithLeases: _closesWithLeases,
     ...publicSession
@@ -245,8 +237,6 @@ export function createLocalSessionStore({
       buffer: retention.buffer,
       retention,
       maxEnvelopes,
-      ingestCapability: randomBytes(24).toString("base64url"),
-      streamCapability: randomBytes(24).toString("base64url"),
       leases: new Map(),
       closesWithLeases: leased,
     };
@@ -414,13 +404,6 @@ export function createLocalSessionStore({
     },
     getBuffer(reference) {
       return resolveStored(reference).buffer;
-    },
-    getCapabilities(reference) {
-      const session = resolveStored(reference);
-      return {
-        ingest: session.ingestCapability,
-        stream: session.streamCapability,
-      };
     },
     list,
     pruneExpired() {

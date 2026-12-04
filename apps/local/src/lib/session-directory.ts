@@ -29,8 +29,7 @@ export function parseSessionDirectoryUrl(
       directory.username ||
       directory.password ||
       directory.hash ||
-      directory.pathname !== "/_local/v1/ui/sessions" ||
-      !directory.searchParams.get("cap")
+      directory.pathname !== "/_local/v1/ui/sessions"
     )
       return;
     return directory.toString();

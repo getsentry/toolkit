@@ -19,13 +19,16 @@ import { afterEach, describe, expect, test } from "vitest";
 import { runCli } from "../fixture.js";
 import { at, must, useTestConfigDir } from "../helpers.js";
 
-/** Capability URLs returned explicitly by session creation. */
+/** URLs returned by session creation. */
 type Session = {
   id: string;
   ingestUrl: string;
   streamUrl: string;
-  directoryUrl: string;
 };
+
+/** The daemon's session list, next to a session's stream. */
+const directoryOf = (session: Session) =>
+  new URL("/_local/v1/ui/sessions", session.streamUrl).toString();
 
 const fetch = (globalThis as { __originalFetch: typeof globalThis.fetch })
   .__originalFetch;
@@ -169,9 +172,8 @@ describe("Local daemon E2E", () => {
       expect(url.searchParams.get("url")).toBe(
         `http://127.0.0.1:${port}/stream`,
       );
-      // Session summaries name their session; the link never carries a capability.
+      // Session summaries name their session.
       expect(url.searchParams.get("session")).toBe(session);
-      expect(link).not.toContain("cap");
     }
     const json = await cli("session", "view", "viewer-link");
     expect(json.stdout).not.toContain("View events at");
@@ -255,7 +257,7 @@ describe("Local daemon E2E", () => {
     } finally {
       await bootstrapReader.cancel();
     }
-    expect(directoryUrl).toBe(web.directoryUrl);
+    expect(directoryUrl).toBe(directoryOf(web));
     expect(
       (
         await fetch(`http://127.0.0.1:${port}/stream`, {
@@ -316,13 +318,7 @@ describe("Local daemon E2E", () => {
         await reader.cancel();
       }
     }
-    const wrong = new URL(web.directoryUrl);
-    wrong.searchParams.set(
-      "cap",
-      new URL(web.streamUrl).searchParams.get("cap")!,
-    );
-    expect((await fetch(wrong, { headers: origin })).status).toBe(401);
-    const preflight = await fetch(web.directoryUrl, {
+    const preflight = await fetch(directoryUrl, {
       method: "OPTIONS",
       headers: {
         ...origin,
@@ -336,18 +332,17 @@ describe("Local daemon E2E", () => {
     );
     expect(
       (
-        await fetch(web.directoryUrl, {
+        await fetch(directoryUrl, {
           headers: { Origin: "https://evil.example" },
         })
       ).status,
     ).toBe(403);
     expect(
-      (await fetch(web.directoryUrl, { method: "POST", headers: origin }))
-        .status,
+      (await fetch(directoryUrl, { method: "POST", headers: origin })).status,
     ).toBe(403);
     expect((await cli("session", "close", worker.id)).exitCode).toBe(0);
     const refreshed = (await (
-      await fetch(web.directoryUrl, { headers: origin })
+      await fetch(directoryUrl, { headers: origin })
     ).json()) as typeof directory;
     expect(refreshed.sessions.find((s) => s.id === worker.id)?.state).toBe(
       "retained",
@@ -387,7 +382,7 @@ describe("Local daemon E2E", () => {
     ).text();
     expect(empty).toContain('"state":"retained"');
     expect(empty).not.toContain("saved-before-close");
-    const directory = (await (await fetch(session.directoryUrl)).json()) as {
+    const directory = (await (await fetch(directoryOf(session))).json()) as {
       sessions: { id: string; state: string }[];
     };
     expect(
@@ -536,7 +531,7 @@ describe("Local daemon E2E", () => {
     });
   }, 30_000);
 
-  test("isolates sessions and capabilities, queries retained telemetry and clears only one session", async () => {
+  test("isolates sessions, queries retained telemetry and clears only one session", async () => {
     const port = await availablePort();
     const [web, worker] = await Promise.all([
       createSession("web", port),
@@ -556,14 +551,6 @@ describe("Local daemon E2E", () => {
     expect(status.stdout).not.toContain(state.token);
     const base = `http://${state.host}:${state.port}/_local/v1`;
     expect((await fetch(`${base}/sessions`)).status).toBe(401);
-    expect(
-      (await fetch(web.streamUrl, { method: "POST", body: "invalid" })).status,
-    ).toBe(401);
-    const wrongSession = new URL(web.ingestUrl);
-    wrongSession.pathname = wrongSession.pathname.replace(web.id, worker.id);
-    expect(
-      (await fetch(wrongSession, { method: "POST", body: "invalid" })).status,
-    ).toBe(401);
 
     await ingest(web, "a".repeat(32), "web event");
     await ingest(worker, "b".repeat(32), "worker event");
@@ -1074,14 +1061,8 @@ setInterval(() => {}, 1000);
     const eventId = result.stderr.match(/SDK_EVENT:([a-f0-9]{32})/)?.[1];
     expect(eventId, result.stderr).toBeDefined();
     expect(result.stdout).toContain("Local real SDK event");
-    const session = JSON.parse(
-      (await cli("session", "view", "sdk")).stdout,
-    ) as Session;
     expect(result.stderr).toContain("configured for session");
     expect(result.stderr).toContain("session view");
-    expect(result.stderr).not.toContain(
-      new URL(session.ingestUrl).pathname.split("/").at(-1),
-    );
     expect((await cli("event", "list", "sdk")).stdout).toContain(eventId);
     expect((await cli("event", "view", "sdk", eventId ?? "")).stdout).toContain(
       "Local real SDK event",
