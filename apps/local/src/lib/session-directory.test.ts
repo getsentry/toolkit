@@ -9,7 +9,6 @@ const stream =
 const directory =
   "http://127.0.0.1:8969/_local/v1/ui/sessions?cap=directory-secret";
 beforeEach(() => {
-  window.sessionStorage.clear();
   window.history.replaceState(null, "", "/");
 });
 test("discovery never sends its capability to a different receiver or remote host", () => {
