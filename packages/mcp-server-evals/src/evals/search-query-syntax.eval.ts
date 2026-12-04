@@ -150,6 +150,12 @@ describeEval("search-query-syntax", {
       ].join("\n\n"),
       prompt: `Organization: sentry-mcp-evals.\nTask: ${testCase.task}`,
     });
+    if (!validQuery(testCase)(object.query)) {
+      // The reporter shows only the score, so print what the model sent.
+      console.log(
+        `search-query-syntax: ${input} wrote ${JSON.stringify(object.query)}`,
+      );
+    }
     return { result: JSON.stringify({ query: object.query }) };
   },
   scorers: [StructuredOutputScorer({ match: "fuzzy" })],
