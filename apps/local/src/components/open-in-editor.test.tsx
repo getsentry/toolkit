@@ -13,10 +13,12 @@ function openMenu() {
   });
 }
 
-test("opens files in Cursor until another editor is picked, then remembers it", () => {
+test("opens files in Grok Build until another editor is picked, then remembers it", () => {
   render(<OpenInEditor path="/app/checkout.ts" line={42} column={7} />);
   expect(
-    screen.getByRole("link", { name: "Open in Cursor" }).getAttribute("href"),
+    screen
+      .getByRole("link", { name: "Open in Grok Build" })
+      .getAttribute("href"),
   ).toBe("cursor://file/app/checkout.ts:42:7");
 
   openMenu();
@@ -36,11 +38,13 @@ test("opens files in Cursor until another editor is picked, then remembers it", 
   ).toBe("zed://file/app/checkout.ts:42");
 });
 
-test("falls back to Cursor when storage holds an unknown editor", () => {
+test("falls back to Grok Build when storage holds an unknown editor", () => {
   window.localStorage.setItem("editor", '"notepad"');
   render(<OpenInEditor path="/app/checkout.ts" />);
   expect(
-    screen.getByRole("link", { name: "Open in Cursor" }).getAttribute("href"),
+    screen
+      .getByRole("link", { name: "Open in Grok Build" })
+      .getAttribute("href"),
   ).toBe("cursor://file/app/checkout.ts");
 });
 

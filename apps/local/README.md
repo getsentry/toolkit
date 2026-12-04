@@ -56,7 +56,7 @@ receiver's envelope retention limit when replaying a large corpus.
 - Errors include exception causes, captured source lines and local variables,
   level, handled state, environment, release, server name, user, breadcrumbs,
   request/context data, tags, modules, "Open in" links for absolute
-  local paths (Cursor by default; VS Code, Zed and Windsurf from the menu,
+  local paths (Grok Build by default; VS Code, Zed and Devin Desktop from the menu,
   and the last pick is remembered), a copyable Markdown summary for AI assistants, and the
   attachments the SDK sent for the event (collapsed until previewed).
 - AI inspection reads standard `gen_ai.*` and Vercel AI fields from both embedded

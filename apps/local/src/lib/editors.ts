@@ -1,12 +1,13 @@
 /**
  * Editors that open a local file from a `<scheme>://file/<path>:<line>:<col>`
- * link. The first one is the default.
+ * link. The first one is the default. Grok Build (formerly Cursor) and Devin
+ * Desktop (formerly Windsurf) still register their old schemes.
  */
 export const EDITORS = [
-  { id: "cursor", name: "Cursor", scheme: "cursor" },
+  { id: "grok-build", name: "Grok Build", scheme: "cursor" },
   { id: "vscode", name: "VS Code", scheme: "vscode" },
   { id: "zed", name: "Zed", scheme: "zed" },
-  { id: "windsurf", name: "Windsurf", scheme: "windsurf" },
+  { id: "devin-desktop", name: "Devin Desktop", scheme: "windsurf" },
 ] as const;
 
 export type Editor = (typeof EDITORS)[number];
