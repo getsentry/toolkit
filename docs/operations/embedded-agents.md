@@ -6,13 +6,11 @@ Configuration guide for embedded AI agents used by AI-powered search tools in Se
 
 Sentry MCP uses embedded AI agents for the following tools:
 
-- `search_errors`, `search_logs`, `search_traces`, `search_metrics`, `search_profiles`, `search_replays` - Natural language search over one dataset each (share one handler; `search_events` remains as a deprecated catalog alias)
-- `search_issues` - Natural language search across issues
+- `search_errors`, `search_logs`, `search_traces`, `search_metrics`, `search_profiles`, `search_replays` - Search over one dataset each (share one handler; `search_events` remains as a deprecated catalog alias)
+- `search_issues` - Search across issues
 - `search_issue_events` - Search events within a specific issue
 
-These tools require an LLM provider (OpenAI, Azure OpenAI, Anthropic, or OpenRouter) to be configured.
-
-`search_errors`, `search_logs`, `search_traces`, `search_metrics`, and `search_issues` first try Seer's search agent when the organization has the `mcp-search-events-seer-translate` rollout flag and has not hidden AI features. `search_issues` also needs `gen-ai-issues-search`, which Sentry requires for the `Issues` strategy. When Seer is unavailable or cannot translate the query, they fall back to the embedded agent.
+These tools run the caller's query exactly as written. The agent never rewrites a query before it runs. When Sentry rejects the query or nothing matches, the agent suggests a corrected request, which the result shows as a hint that did not run. Without an LLM provider (OpenAI, Azure OpenAI, Anthropic, or OpenRouter), the tools still search, but give no suggestions.
 
 ## Provider Selection
 

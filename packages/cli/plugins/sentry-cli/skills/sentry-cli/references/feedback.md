@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-feedback
-version: 0.52.0-dev.0
+version: 4.1.0-dev.0
 description: Manage User Feedback
 requires:
   bins: ["sentry"]

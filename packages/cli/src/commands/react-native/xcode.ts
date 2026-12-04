@@ -15,7 +15,15 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  accessSync,
+  constants,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
@@ -122,8 +130,38 @@ function shouldWrap(flags: XcodeFlags, env: NodeJS.ProcessEnv): boolean {
   return !configuration.includes("Debug");
 }
 
-/** Resolve the RN build script path (canonicalized). */
-function resolveScript(flags: XcodeFlags, cwd: string): string {
+/** Whether `path` is a file the current user can execute. */
+function isExecutableFile(path: string): boolean {
+  try {
+    accessSync(path, constants.X_OK);
+    return statSync(path).isFile();
+  } catch (error) {
+    log.debug(`Not an executable build script: ${path}`, error);
+    return false;
+  }
+}
+
+/**
+ * Resolve the RN build script path and the arguments to pass it.
+ *
+ * v3 took the script as the first positional (`react-native xcode <script>`).
+ * Without `--build-script`, a first positional that is an executable file is
+ * taken as the script, so v3 calls keep working. Every working v3 call named
+ * one, since v3 ran the script directly, while the arguments RN's own script
+ * takes, like an entry file, are not executable.
+ */
+function resolveScript(
+  flags: XcodeFlags,
+  positionals: string[],
+  cwd: string,
+): { script: string; scriptArgs: string[] } {
+  const [first, ...rest] = positionals;
+  if (flags["build-script"] === undefined && first !== undefined) {
+    const v3Script = resolve(cwd, first);
+    if (isExecutableFile(v3Script)) {
+      return { script: v3Script, scriptArgs: rest };
+    }
+  }
   const script = resolve(cwd, flags["build-script"] ?? DEFAULT_BUILD_SCRIPT);
   if (!existsSync(script)) {
     throw new ValidationError(
@@ -131,7 +169,7 @@ function resolveScript(flags: XcodeFlags, cwd: string): string {
       "build-script",
     );
   }
-  return script;
+  return { script, scriptArgs: positionals };
 }
 
 /** Run the build script directly, propagating its exit status. */
@@ -513,9 +551,13 @@ export const xcodeCommand = buildCommand({
       },
     },
   },
-  async *func(this: SentryContext, flags: XcodeFlags, ...scriptArgs: string[]) {
+  async *func(
+    this: SentryContext,
+    flags: XcodeFlags,
+    ...positionals: string[]
+  ) {
     const wrap = shouldWrap(flags, this.env);
-    const script = resolveScript(flags, this.cwd);
+    const { script, scriptArgs } = resolveScript(flags, positionals, this.cwd);
 
     const simulator = this.env["PLATFORM_NAME"]?.endsWith("simulator") ?? false;
     const fetchUrl =

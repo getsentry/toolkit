@@ -32,6 +32,17 @@ describe("workspace routes", () => {
     ).toBe("errors");
     expect(
       workspaceForItem({
+        id: "levelless-exception",
+        type: "event",
+        text: "{}",
+        payload: {
+          exception: { values: [{ type: "TypeError", value: "Broken" }] },
+        },
+        metadata: { title: "TypeError: Broken" },
+      }),
+    ).toBe("errors");
+    expect(
+      workspaceForItem({
         id: "ai",
         type: "span",
         text: "{}",

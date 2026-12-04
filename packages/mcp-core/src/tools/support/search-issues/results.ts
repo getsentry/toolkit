@@ -61,7 +61,6 @@ export type IssueSummary = z.infer<typeof issueSummarySchema>;
 /** The search_issues payload. */
 export const searchIssuesOutputSchema = z.object({
   query: z.string(),
-  explanation: z.string().nullable(),
   executedSearch: z.object({
     query: z.string(),
     sort: z.enum(ISSUE_SORTS),
@@ -87,7 +86,6 @@ export interface BuildIssueResultsParams {
   sort: IssueSort;
   period: string;
   projectSlugOrId?: string | undefined;
-  explanation?: string | undefined;
   notes: string[];
   regionUrl?: string | undefined;
   host?: string | undefined;
@@ -175,7 +173,6 @@ export function buildIssueResults(
 
   return structuredResult({
     query: params.inputQuery,
-    explanation: params.explanation || null,
     executedSearch: {
       query,
       sort: params.sort,

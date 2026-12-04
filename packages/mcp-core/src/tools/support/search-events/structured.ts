@@ -17,7 +17,6 @@ import {
 } from "../../../internal/tool-helpers/suggested-actions";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import { omitUndefined } from "../../../internal/type-guards";
-import { filtersToIssues } from "../chart/series";
 import { logInfo } from "../../../telem/logging";
 import type { StructuredToolOutput } from "../../types";
 import type { PublicEventsDataset } from "../../../utils/events-datasets";
@@ -32,7 +31,6 @@ import {
   LOG_RESULT_HINTS,
   MAX_TIME_SERIES_ROWS,
   type SearchResultHints,
-  summarizeTimeSeries,
 } from "./formatters";
 import { ingestionSchema, toStructuredIngestion } from "../ingestion";
 import { type FlexibleEventData, isAggregateQuery } from "./utils";
@@ -51,47 +49,9 @@ const executedSearchSchema = z.object({
   timeRange: timeRangeSchema,
 });
 
-const timeSeriesSchema = z.object({
-  yAxis: z.string(),
-  interval: z
-    .string()
-    .nullable()
-    .describe("Bucket size; null when Sentry chose it for the range."),
-  total: z
-    .number()
-    .nullable()
-    .describe("Sum of all buckets; null for non-additive aggregates."),
-  totalIncludesIncompleteBuckets: z.boolean(),
-  peak: z
-    .object({
-      time: z.string(),
-      value: z.union([z.number(), z.string()]),
-    })
-    .nullable()
-    .describe("Highest bucket that is no longer receiving data."),
-  ingestion: ingestionSchema,
-  bucketCount: z.number(),
-  buckets: z
-    .array(
-      z.object({
-        time: z.string(),
-        value: z.union([z.number(), z.string()]),
-        incomplete: z
-          .boolean()
-          .describe("Data is still arriving, so the value may rise."),
-        outsideRetention: z
-          .boolean()
-          .describe(
-            "Starts before the retention window, so older data is missing and the value will not change.",
-          ),
-      }),
-    )
-    .describe("The most recent buckets, oldest first."),
-});
-
 const bucketValueSchema = z.union([z.number(), z.string()]).nullable();
 
-const transformedTimeSeriesSchema = z.object({
+const timeSeriesSchema = z.object({
   requestedInterval: z.string().nullable(),
   ingestion: ingestionSchema,
   series: z.array(
@@ -125,16 +85,21 @@ const transformedTimeSeriesSchema = z.object({
   ),
 });
 
-const transformedTimeSeriesFields = z.object({
-  transformedTimeSeries: transformedTimeSeriesSchema.nullable().optional(),
+const timeSeriesFields = z.object({
+  timeSeries: timeSeriesSchema
+    .nullable()
+    .optional()
+    .describe(
+      "The series a timeSeries request returned; an axis without transformations has an empty list.",
+    ),
 });
 
-const TRANSFORMED_TIME_SERIES_FIELDS = {
-  errors: {},
+const TIME_SERIES_FIELDS = {
+  errors: timeSeriesFields.shape,
   profiles: {},
-  logs: transformedTimeSeriesFields.shape,
-  spans: transformedTimeSeriesFields.shape,
-  metrics: transformedTimeSeriesFields.shape,
+  logs: timeSeriesFields.shape,
+  spans: timeSeriesFields.shape,
+  metrics: timeSeriesFields.shape,
 };
 
 const SEARCH_RESULT_TYPES = ["samples", "aggregates", "timeSeries"] as const;
@@ -362,7 +327,6 @@ function searchEventsOutputSchema<
 >(links: TLinks) {
   return z.object({
     query: z.string(),
-    explanation: z.string().nullable(),
     executedSearch: executedSearchSchema,
     url: z.string().describe("Opens these results in Sentry."),
     presentationHint: z.string(),
@@ -376,7 +340,6 @@ function searchEventsOutputSchema<
         links,
       }),
     ),
-    timeSeries: timeSeriesSchema.nullable(),
     suggestedActions: z.array(suggestedToolActionSchema),
   });
 }
@@ -387,11 +350,11 @@ export function buildSearchEventsOutputSchema<
 >(dataset: TDataset) {
   return searchEventsOutputSchema(
     z.object(STRUCTURED_DATASETS[dataset].links),
-  ).extend(TRANSFORMED_TIME_SERIES_FIELDS[dataset]);
+  ).extend(TIME_SERIES_FIELDS[dataset]);
 }
 
 export type TraceItemSearchStructuredContent = SearchEventsStructuredContent &
-  z.output<typeof transformedTimeSeriesFields>;
+  z.output<typeof timeSeriesFields>;
 
 /** The payload of the dataset search tool that searches `TDataset`. */
 export type DatasetSearchStructuredContent<
@@ -439,8 +402,6 @@ export function buildStructuredEventsResult(params: {
   dataset: PublicEventsDataset;
   eventData: FlexibleEventData[];
   inputQuery: string;
-  includeExplanation: boolean;
-  explanation?: string | undefined;
   explorerUrl: string;
   sentryQuery: string;
   fields: string[];
@@ -471,10 +432,6 @@ export function buildStructuredEventsResult(params: {
 
   return structuredResult({
     query: params.inputQuery,
-    explanation:
-      params.includeExplanation && params.explanation
-        ? params.explanation
-        : null,
     executedSearch: toExecutedSearch(params.executedSearch),
     url: params.explorerUrl,
     presentationHint: `${isAggregate ? config.hints.aggregates : config.hints.samples} ${DASHBOARD_LINK_HINT}`,
@@ -489,103 +446,11 @@ export function buildStructuredEventsResult(params: {
           ],
     resultType: isAggregate ? "aggregates" : "samples",
     results,
-    timeSeries: null,
     suggestedActions: config.suggestedActions(results, session),
   });
 }
 
 export function buildStructuredTimeSeriesResult(params: {
-  dataset: PublicEventsDataset;
-  series: EventsTimeSeriesResponse;
-  yAxis: string;
-  interval: string | null;
-  inputQuery: string;
-  includeExplanation: boolean;
-  explanation?: string | undefined;
-  query: string;
-  timeRange: { statsPeriod?: string; start?: string; end?: string };
-  url: string;
-  notes: string[];
-  session: StructuredSearchSession;
-  projectSlug: string | null;
-  regionUrl: string | null;
-}): StructuredToolOutput<SearchEventsStructuredContent> {
-  const { bucketCount, shown, total, hasFilling, peak, ingestion } =
-    summarizeTimeSeries(params.series, params.yAxis);
-  const { session, timeRange } = params;
-  const chartAction = buildSuggestedToolAction({
-    toolName: "render_sentry_chart",
-    arguments: {
-      organizationSlug: session.organizationSlug,
-      dataset: params.dataset,
-      query: params.query,
-      yAxis: params.yAxis,
-      ...(timeRange.start && timeRange.end
-        ? { start: timeRange.start, end: timeRange.end }
-        : timeRange.statsPeriod
-          ? { period: timeRange.statsPeriod }
-          : {}),
-      ...(params.projectSlug && { projectSlug: params.projectSlug }),
-      ...(params.regionUrl && { regionUrl: params.regionUrl }),
-    },
-    reason: "Chart every bucket of this series.",
-    experimentalMode: session.experimentalMode,
-    availableToolNames: session.availableToolNames,
-    directToolNames: session.directToolNames,
-  });
-
-  // render_sentry_chart rejects issue filters; render_issue_chart charts an issue
-  const suggestedActions =
-    chartAction && !filtersToIssues(params.query) ? [chartAction] : [];
-
-  // Only the newest buckets are returned, so say when older ones were cut.
-  const notes =
-    bucketCount > shown.length
-      ? [
-          ...params.notes,
-          `**Note:** Only the most recent ${shown.length} of ${bucketCount} buckets are returned; the total and peak cover the whole range. To get the older buckets, ${suggestedActions.length > 0 ? "call `render_sentry_chart`, which returns every bucket, or " : ""}ask for a coarser interval in the query, such as "per day".`,
-        ]
-      : params.notes;
-
-  return structuredResult({
-    query: params.inputQuery,
-    explanation:
-      params.includeExplanation && params.explanation
-        ? params.explanation
-        : null,
-    executedSearch: toExecutedSearch({
-      dataset: params.dataset,
-      query: params.query,
-      fields: [params.yAxis],
-      timeRange: params.timeRange,
-    }),
-    url: params.url,
-    presentationHint: DASHBOARD_LINK_HINT,
-    notes,
-    resultType: "timeSeries",
-    results: [],
-    timeSeries: {
-      yAxis: params.yAxis,
-      interval: params.interval,
-      total,
-      totalIncludesIncompleteBuckets: total !== null && hasFilling,
-      peak: peak
-        ? { time: new Date(peak.timestamp).toISOString(), value: peak.rawValue }
-        : null,
-      ingestion: toStructuredIngestion(ingestion),
-      bucketCount,
-      buckets: shown.map((point) => ({
-        time: new Date(point.timestamp).toISOString(),
-        value: point.rawValue,
-        incomplete: point.filling,
-        outsideRetention: point.outsideRetention,
-      })),
-    },
-    suggestedActions,
-  });
-}
-
-export function buildStructuredTransformedTimeSeriesResult(params: {
   dataset: PublicEventsDataset;
   response: EventsTimeSeriesResponse;
   timeSeries: TimeSeriesQuery;
@@ -616,7 +481,7 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
     const transformations = axis.transformations ?? [];
     const transformed = transformations.length > 0;
     let maximumBucket: z.output<
-      typeof transformedTimeSeriesSchema
+      typeof timeSeriesSchema
     >["series"][number]["maximumBucket"] = null;
     for (const bucket of entry.values) {
       if (
@@ -672,7 +537,6 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
 
   return structuredResult({
     query: params.query,
-    explanation: null,
     executedSearch: toExecutedSearch({
       dataset: params.dataset,
       query: params.query,
@@ -693,8 +557,7 @@ export function buildStructuredTransformedTimeSeriesResult(params: {
     ],
     resultType: "timeSeries",
     results: [],
-    timeSeries: null,
-    transformedTimeSeries: {
+    timeSeries: {
       requestedInterval: params.timeSeries.interval ?? null,
       ingestion: toStructuredIngestion(params.response.meta?.ingestion),
       series,

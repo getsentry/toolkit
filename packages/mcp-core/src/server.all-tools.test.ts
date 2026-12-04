@@ -370,15 +370,13 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
             "statsPeriod": "24h",
           },
         },
-        "explanation": null,
         "notes": [],
         "presentationHint": "Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "",
         "resultType": "timeSeries",
         "results": [],
         "suggestedActions": [],
-        "timeSeries": null,
-        "transformedTimeSeries": {
+        "timeSeries": {
           "ingestion": null,
           "requestedInterval": null,
           "series": [
@@ -503,15 +501,13 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
             "statsPeriod": "24h",
           },
         },
-        "explanation": null,
         "notes": [],
         "presentationHint": "Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "",
         "resultType": "timeSeries",
         "results": [],
         "suggestedActions": [],
-        "timeSeries": null,
-        "transformedTimeSeries": {
+        "timeSeries": {
           "ingestion": null,
           "requestedInterval": null,
           "series": [

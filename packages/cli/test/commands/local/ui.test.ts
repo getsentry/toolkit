@@ -15,84 +15,41 @@ vi.mock("../../../src/lib/browser.js", () => ({
 }));
 
 describe("local UI URLs", () => {
-  test("builds a hosted connection link with the actual receiver port, the session ID, and no session capabilities", () => {
+  test("builds a hosted connection link with the actual receiver port and the session ID", () => {
     const url = new URL(
       getLocalUiConnectionUrl(
-        "http://127.0.0.1:9012/_local/v1/sessions/web/stream?cap=stream-secret",
+        "http://127.0.0.1:9012/_local/v1/sessions/web/stream",
       )!,
     );
     expect(url.origin).toBe("https://local.sentry.dev");
     expect(url.searchParams.get("url")).toBe("http://127.0.0.1:9012/stream");
     expect(url.searchParams.get("session")).toBe("web");
-    expect(url.toString()).not.toContain("stream-secret");
     const plain = new URL(getLocalUiConnectionUrl("http://[::1]:9012")!);
     expect(plain.searchParams.get("url")).toBe("http://[::1]:9012/stream");
     expect(plain.searchParams.has("session")).toBe(false);
     expect(getLocalUiConnectionUrl("http://0.0.0.0:9012")).toBeUndefined();
   });
-  test("never logs a directory capability when a browser launch fails", async () => {
-    vi.mocked(openBrowser).mockResolvedValueOnce(false);
-    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await openLocalUi(
-        "http://localhost:8969/stream",
-        "http://localhost:8969/_local/v1/ui/sessions?cap=directory-secret",
-      );
-      expect(
-        warn.mock.calls.map((call) => String(call[0])).join("\n"),
-      ).not.toContain("directory-secret");
-    } finally {
-      warn.mockRestore();
-    }
+
+  test("--open uses the same url and session link as the printed hint", () => {
+    const url = new URL(
+      buildLocalUiUrl("http://localhost:8969/_local/v1/sessions/web/stream"),
+    );
+    expect(url.hash).toBe("");
+    expect(url.searchParams.get("url")).toBe("http://localhost:8969/stream");
+    expect(url.searchParams.get("session")).toBe("web");
   });
 
-  test("names the session to view when a browser launch fails", async () => {
+  test("prints the viewer link when a browser launch fails", async () => {
     vi.mocked(openBrowser).mockResolvedValueOnce(false);
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      await openLocalUi(
-        "http://localhost:8969/_local/v1/sessions/session-1/stream?cap=stream-secret",
-        "http://localhost:8969/_local/v1/ui/sessions?cap=directory-secret",
-      );
+      await openLocalUi("http://localhost:8969/_local/v1/sessions/web/stream");
       const warned = warn.mock.calls.map((call) => String(call[0])).join("\n");
-      expect(warned).toContain("local session view session-1 --json");
-      expect(warned).not.toContain("<session>");
-      expect(warned).not.toContain("secret");
+      expect(warned).toContain("Could not open browser. Visit http");
+      expect(warned).toContain("session=web");
     } finally {
       warn.mockRestore();
     }
-  });
-
-  test("falls back to a placeholder when the session ID is malformed", async () => {
-    vi.mocked(openBrowser).mockResolvedValueOnce(false);
-    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
-    try {
-      await openLocalUi(
-        "http://localhost:8969/_local/v1/sessions/%E0%A4%A/stream?cap=stream-secret",
-      );
-      const warned = warn.mock.calls.map((call) => String(call[0])).join("\n");
-      expect(warned).toContain("local session view <session> --json");
-    } finally {
-      warn.mockRestore();
-    }
-  });
-
-  test("keeps browser session discovery in the fragment alongside its scoped stream", () => {
-    const stream =
-      "http://localhost:8969/_local/v1/sessions/web/stream?cap=stream-secret";
-    const directory =
-      "http://localhost:8969/_local/v1/ui/sessions?cap=directory-secret";
-    const url = new URL(buildLocalUiUrl(stream, directory));
-    expect(url.search).toBe("");
-    const fragment = new URLSearchParams(url.hash.slice(1));
-    expect(fragment.get("stream")).toBe(stream);
-    expect(fragment.get("directory")).toBe(directory);
-    expect(() =>
-      buildLocalUiUrl(
-        stream,
-        "http://localhost:9999/_local/v1/ui/sessions?cap=other",
-      ),
-    ).toThrow();
   });
 
   test("uses the Vite UI in development", () => {
@@ -107,7 +64,7 @@ describe("local UI URLs", () => {
   test("formats IPv6 loopback URLs correctly", () => {
     expect(formatLocalServerUrl("::1", 8969)).toBe("http://[::1]:8969");
     expect(buildLocalUiUrl("http://[::1]:8969")).toBe(
-      "http://localhost:5173/#stream=http%3A%2F%2F%5B%3A%3A1%5D%3A8969%2Fstream",
+      "http://localhost:5173/?url=http%3A%2F%2F%5B%3A%3A1%5D%3A8969%2Fstream",
     );
   });
 

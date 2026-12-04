@@ -385,135 +385,70 @@ pnpm eval your-tool
 
 ## Agent-in-Tool Pattern
 
-Some tools (the dataset search tools such as `search_errors`, plus `search_issue_events` and `search_issues`) embed
-AI agents to normalize search parameters before the handler calls Sentry. Treat
-the agent as a repair step for a structured request, not only as a natural
-language query translator. The agent may rewrite the query string, but it may
-also correct or fill related parameters such as dataset, fields, sort, and time
-range when the provided combination would fail or produce the wrong result.
+The search tools (the dataset search tools such as `search_errors`, plus
+`search_issue_events` and `search_issues`) embed an AI agent, but the agent
+never changes what runs. The handler runs the caller's parameters exactly as
+written. Only when Sentry rejects the request or it matches nothing does the
+handler ask the agent for a corrected request, and it shows that request as a
+hint that did not run. The calling agent decides whether to run it.
 
 ### When to Use This Pattern
 
-1. **Parameter repair** - Fixing mismatched or incomplete search parameters
-2. **Query normalization** - Converting natural language or loose syntax to
-   valid Sentry search syntax
-3. **Dynamic field discovery** - When available fields vary by project/context
-4. **Semantic understanding** - When the tool needs to understand intent across multiple parameters
+1. **Recovery hints** - Suggesting a fix after a request fails or finds nothing
+2. **Dynamic field discovery** - When available fields vary by project/context
 
 ### When NOT to Use This Pattern
 
-1. **Simple API calls** - Direct parameter mapping to API endpoints
-2. **Deterministic operations** - Operations with clear, unambiguous inputs
+1. **Before the request runs** - Never rewrite, translate, or drop the
+   caller's parameters. A rewrite can turn a correct search into a wrong one.
+2. **Simple API calls** - Direct parameter mapping to API endpoints
 3. **Performance-critical paths** - Embedded agents add latency and cost
 
 ### Architecture
 
 ```typescript
-// Tool handler delegates to embedded agent
 async handler(params, context) {
-  const request = hasAgentProvider()
-    ? await repairSearchParams({
-        query: params.query,
-        dataset: params.dataset,
-        fields: params.fields,
-        sort: params.sort,
-        statsPeriod: params.period,
-      })
-    : {
-        query: params.query,
-        dataset: params.dataset,
-        fields: params.fields,
-        sort: params.sort,
-        statsPeriod: params.period,
-      };
-
-  // Tool executes either the repaired request or the direct parameters.
-  const results = await apiService.searchEvents({
-    query: request.query,
-    dataset: request.dataset,
-    fields: request.fields,
-    sort: request.sort,
-    statsPeriod: request.statsPeriod,
-  });
-
-  return formatResults(results);
+  try {
+    const results = await apiService.searchEvents(params);
+    if (results.length > 0) return formatResults(results);
+    // Nothing matched: a suggestion is optional and never runs.
+    const hint = await suggestSearchEventsFix({ ran: params, problem: "..." });
+    return formatResults(results, hint ? [hint] : []);
+  } catch (error) {
+    if (!(error instanceof ApiValidationError)) throw error;
+    const hint = await suggestSearchEventsFix({ ran: params, problem: error.message });
+    if (!hint) throw error;
+    throw new UserInputError(`${error.toUserMessage()}\n\n${hint}`, { cause: error });
+  }
 }
 ```
 
 ### Provider Availability
 
-Direct-capable tools should still work when no embedded agent provider is
-available. Use `hasAgentProvider()` to decide whether to run the repair step.
-If it returns false because API keys are missing, both OpenAI and Anthropic keys
-are set without an explicit provider, or Azure OpenAI is missing a supported
-base URL, execute the direct parameters as provided.
+The tools work the same without an embedded agent provider; they just give no
+suggestions. `suggestWithAgent()` returns null when the provider is
+unavailable or the agent can't answer, and `formatSearchSuggestion()` returns
+null when the suggestion is the same request, an empty query, or downgrades a
+structured filter to full-text.
 
-Do not silently fall back after a provider has been selected and the provider API
-call fails. Invalid keys, deactivated accounts, rate limits, and other provider
-4xx responses should become user-facing `LLMProviderError`s from
-`callEmbeddedAgent()`. That makes configuration/account problems visible instead
-of hiding them behind an un-repaired direct search.
-
-### Error Handling Philosophy
-
-**DO NOT retry internally**. When the embedded agent fails:
-
-1. Throw a clear `UserInputError` or `LLMProviderError` with specific guidance
-2. Let the calling agent (Claude/Cursor) see the error
-3. The calling agent can retry with corrections if needed
-
-**IMPORTANT**: Keep system prompts static to enable LLM provider caching. Never modify prompts based on errors.
-
-```typescript
-// BAD: Dynamic prompt modification prevents caching
-let systemPrompt = basePrompt;
-if (previousError) {
-  systemPrompt += `\nPrevious error: ${previousError}`;
-}
-
-// GOOD: Static prompt with clear error boundaries
-const systemPrompt = STATIC_SYSTEM_PROMPT;
-try {
-  return await repairSearchParams(...);
-} catch (error) {
-  throw new UserInputError(
-    `Could not repair search parameters: ${error.message}`,
-  );
-}
-```
+**IMPORTANT**: Keep system prompts static to enable LLM provider caching. Put
+the request and the failure in the user prompt.
 
 ### Tool Boundaries
 
 1. **Embedded Agent Responsibilities**:
-   - Repair or normalize structured search parameters
-   - Convert natural language to Sentry search syntax when needed
+   - Suggest a corrected request for one that failed or found nothing
    - Discover available fields/attributes
-   - Validate query syntax and parameter combinations
+   - Validate the suggestion with `validateSearch` where available
 
 2. **Tool Handler Responsibilities**:
-   - Execute the repaired request
-   - Handle API errors
+   - Execute the caller's request as written
+   - Handle API errors and attach any suggestion
    - Format results for the calling agent
 
 3. **Calling Agent Responsibilities**:
-   - Decide when to use the tool
-   - Handle errors and retry if needed
-   - Interpret results
-
-### Implementation Guidelines
-
-1. **Create an AGENTS.md file** in the tool directory documenting:
-   - The embedded agent's prompt and behavior
-   - Common repair and normalization patterns
-   - Known limitations
-
-2. **Keep agent prompts focused** - Don't duplicate general MCP knowledge
-3. **Use structured outputs** - Define clear schemas for agent responses, and
-   follow the `structuredContent` contract in
-   [tool-responses.md](tool-responses.md)
-4. **Provide tool discovery** - Let agents explore available fields dynamically
-
-See `packages/mcp-core/src/tools/catalog/search-events.ts` and `packages/mcp-core/src/tools/catalog/search-issues.ts` for examples. Their helper code lives under `packages/mcp-core/src/tools/support/`.
+   - Write the query in Sentry search syntax
+   - Decide whether to run a suggested request
 
 ## Worker-Specific Tools
 

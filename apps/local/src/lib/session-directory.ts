@@ -4,7 +4,6 @@ import {
   readConnectionLink,
 } from "./spotlight.ts";
 
-const DIRECTORY_STORAGE_KEY = "sentry.local.session-directory";
 export type ViewerSession = {
   id: string;
   label: string;
@@ -30,8 +29,7 @@ export function parseSessionDirectoryUrl(
       directory.username ||
       directory.password ||
       directory.hash ||
-      directory.pathname !== "/_local/v1/ui/sessions" ||
-      !directory.searchParams.get("cap")
+      directory.pathname !== "/_local/v1/ui/sessions"
     )
       return;
     return directory.toString();
@@ -40,32 +38,14 @@ export function parseSessionDirectoryUrl(
   }
 }
 
+/** A CLI link can carry the daemon's session directory in its fragment. */
 export function getInitialSessionDirectory(
   streamUrl: string,
 ): string | undefined {
-  const link = readConnectionLink(window.location.hash);
-  let saved: string | null = null;
-  try {
-    saved = window.sessionStorage.getItem(DIRECTORY_STORAGE_KEY);
-  } catch {
-    /* Storage may be disabled. */
-  }
-  const directory = parseSessionDirectoryUrl(
-    link.directory ?? saved,
+  return parseSessionDirectoryUrl(
+    readConnectionLink(window.location.hash).directory,
     streamUrl,
   );
-  // The startup effect removes the fragment before discovery can finish. Save
-  // its validated capability now so an early reload cannot lose the picker.
-  if (directory && link.directory !== null) saveSessionDirectory(directory);
-  return directory;
-}
-
-export function saveSessionDirectory(directoryUrl: string): void {
-  try {
-    window.sessionStorage.setItem(DIRECTORY_STORAGE_KEY, directoryUrl);
-  } catch {
-    /* Current tab still works without storage. */
-  }
 }
 
 /** Treat daemon responses as untrusted; never follow off-daemon stream URLs. */

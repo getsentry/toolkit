@@ -14,10 +14,7 @@ import { BrowserRouter } from "react-router";
 import { ThemeProvider } from "./components/theme-provider.tsx";
 import { LocalWorkspaceRoute } from "./routes/local-workspace-route.tsx";
 import App from "./App.tsx";
-import {
-  REMOTE_STREAM_STORAGE_KEY,
-  STREAM_STORAGE_KEY,
-} from "./lib/spotlight.ts";
+import {} from "./lib/spotlight.ts";
 import {
   pythonLoggingEvent,
   sdkErrorMessage,
@@ -410,43 +407,17 @@ test("pending deletion disables Reload capture and ignores queued events until c
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-test("a successful remote connection survives page reload despite an older saved loopback", async () => {
-  window.localStorage.setItem(STREAM_STORAGE_KEY, STREAM);
-  renderCapture();
-  await openSource();
-  const remote = await switchReceiver(REMOTE_STREAM);
-  expect(remote.url).toBe(REMOTE_STREAM);
-  expect(window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY)).toBe(
-    REMOTE_STREAM,
-  );
-  expect(window.localStorage.getItem(STREAM_STORAGE_KEY)).toBe(STREAM);
-  expect(window.location.hash).toBe("");
-  cleanup();
-  renderViewer();
-  const restored = await openSource();
-  expect(restored.url).toBe(REMOTE_STREAM);
-  expect(
-    screen.getByRole("banner", { name: "Capture context" }).textContent,
-  ).toContain("Remote capture");
-});
-
-test("switching from remote to loopback clears the remote choice before page reload", async () => {
+test("a reload forgets a remote receiver and offers the default one", async () => {
   renderCapture();
   await openSource();
   await switchReceiver(REMOTE_STREAM);
-  expect(window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY)).toBe(
-    REMOTE_STREAM,
-  );
-  const local = await switchReceiver(STREAM);
-  expect(new URL(local.url).pathname).toBe(new URL(STREAM).pathname);
-  expect(window.localStorage.getItem(STREAM_STORAGE_KEY)).toBe(STREAM);
-  expect(window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY)).toBeNull();
+  const opened = ControllableEventSource.instances.length;
   cleanup();
   renderViewer();
-  const restored = await openSource();
-  expect(new URL(restored.url).origin).toBe(new URL(STREAM).origin);
-  expect(new URL(restored.url).pathname).toBe(new URL(STREAM).pathname);
-  expect(restored.url).not.toBe(REMOTE_STREAM);
+  expect(ControllableEventSource.instances).toHaveLength(opened);
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Receiver endpoint").value,
+  ).toBe("http://localhost:8969/stream");
 });
 
 test.each(["capturing", "saved"] as const)(

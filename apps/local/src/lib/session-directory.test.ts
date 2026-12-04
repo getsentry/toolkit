@@ -4,21 +4,21 @@ import {
   parseViewerSessions,
   getInitialSessionDirectory,
 } from "./session-directory.ts";
-const stream =
-  "http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=web-secret";
-const directory =
-  "http://127.0.0.1:8969/_local/v1/ui/sessions?cap=directory-secret";
+const stream = "http://127.0.0.1:8969/_local/v1/sessions/web/stream";
+const directory = "http://127.0.0.1:8969/_local/v1/ui/sessions";
 beforeEach(() => {
-  window.sessionStorage.clear();
   window.history.replaceState(null, "", "/");
 });
-test("discovery never sends its capability to a different receiver or remote host", () => {
+test("discovery stays on the connected loopback daemon", () => {
   expect(parseSessionDirectoryUrl(directory, stream)).toBe(directory);
+  // Links from older CLIs carry a key; they still work.
+  expect(
+    parseSessionDirectoryUrl(`${directory}?cap=old`, `${stream}?cap=old`),
+  ).toBe(`${directory}?cap=old`);
   for (const target of [
-    "https://evil.example/_local/v1/ui/sessions?cap=secret",
-    "http://127.0.0.1:9999/_local/v1/ui/sessions?cap=secret",
-    "http://127.0.0.1:8969/_local/v1/sessions?cap=secret",
-    "http://127.0.0.1:8969/_local/v1/ui/sessions",
+    "https://evil.example/_local/v1/ui/sessions",
+    "http://127.0.0.1:9999/_local/v1/ui/sessions",
+    "http://127.0.0.1:8969/_local/v1/sessions",
   ]) {
     expect(parseSessionDirectoryUrl(target, stream)).toBeUndefined();
   }
@@ -48,18 +48,18 @@ test("returned stream targets must belong to the listed session on the connected
     ),
   ).toThrow();
 });
-test("explicit discovery is tab-scoped and cannot follow a saved directory to another daemon", () => {
+test("discovery comes only from the link fragment and stays on its daemon", () => {
   window.history.replaceState(
     null,
     "",
     `/#${new URLSearchParams({ stream, directory })}`,
   );
   expect(getInitialSessionDirectory(stream)).toBe(directory);
-  window.history.replaceState(null, "", "/");
-  expect(getInitialSessionDirectory(stream)).toBe(directory);
   expect(
     getInitialSessionDirectory(stream.replace(":8969", ":9999")),
   ).toBeUndefined();
+  window.history.replaceState(null, "", "/");
+  expect(getInitialSessionDirectory(stream)).toBeUndefined();
 });
 
 test("invalid fragment discovery is never persisted", () => {

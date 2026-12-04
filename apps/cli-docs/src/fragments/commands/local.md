@@ -139,9 +139,13 @@ Sentry.init({
 
 ## Browser UI
 
-Use `--open` with `sentry local` or `sentry local run` to launch the Sentry Local UI ([local.sentry.dev](https://local.sentry.dev)) in your browser. The UI connects to the local receiver via the loopback stream endpoint and provides a visual workspace for browsing errors, traces, logs, and AI spans captured during the session.
+Use `--open` (`-o`) with `sentry local` or `sentry local run` to launch the Sentry Local UI ([local.sentry.dev](https://local.sentry.dev)) in your browser. The UI connects to the local receiver via the loopback stream endpoint and provides a visual workspace for browsing errors, traces, logs, and AI spans captured during the session.
+
+The viewer connects on load only from a link: the **View events at** link that `local run` and `local serve` print, or the one `--open` opens. Opening the receiver itself, such as `http://localhost:8969/`, redirects to that link. A plain visit to local.sentry.dev shows a connect screen with `http://localhost:8969/stream` filled in and waits for you to click **Connect**. The viewer saves no receivers or sessions in the browser, so after a reload you paste a custom or remote address again.
 
 The `--open` flag requires a loopback `--host` (localhost, 127.0.0.1, or ::1). The hosted UI reads the SSE stream without changing retained receiver data. A loopback-served viewer can clear a receiver and reset or close a scoped daemon session. Session data stays in memory for the duration of the server; nothing is sent to sentry.io unless a DSN is configured.
+
+Chrome asks before a public site like local.sentry.dev can reach localhost. If the UI can't connect, allow **Local network access** when Chrome prompts. The UI shows an **Allow access** button while the permission is unanswered, and steps to turn it back on in site settings if you blocked it.
 
 ## Endpoints
 
@@ -151,6 +155,7 @@ The `--open` flag requires a loopback `--host` (localhost, 127.0.0.1, or ::1). T
 | `POST` | `/api/{projectId}/envelope/`    | Sentry SDK ingest path                             |
 | `GET`  | `/stream`                       | Server-Sent Events feed of incoming envelopes      |
 | `GET`  | `/health`                       | Liveness check (returns `OK`)                      |
+| `GET`  | `/`                             | Redirects a browser to the hosted viewer           |
 
 ## Tail output
 
@@ -292,14 +297,14 @@ The **View events at** link that `run --session`, `serve --session`, and
 `session create` or `view` print opens that session in the viewer, for
 example
 `https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstream&session=<id>`.
-The link holds only the daemon address and the session ID, never a capability.
-The viewer's host can see the session ID, but the ID is not a credential and
-cannot read the session on its own. If the session is gone, the viewer says so
-and opens the first session instead.
+The link holds only the daemon address and the session ID, and `--open` opens
+the same link. If the session is gone, the viewer says so and opens the first
+session instead.
 
-`sentry local session create <name> --json` returns separate SDK ingest and
-viewer read capability URLs. Keep these URLs private. `--clientId <key>` makes
-retried session creation idempotent.
+`sentry local session create <name> --json` returns the session's SDK ingest
+URL and viewer stream URL. They carry no key: anything on your machine can
+read or send to a session, but other websites can't. `--clientId <key>` makes retried
+session creation idempotent.
 
 `local run --session <name>` joins the open session with that name, and
 creates one only when none is open, so two runs at the same time capture into
@@ -342,11 +347,11 @@ How an SDK reaches a session depends on its Spotlight support:
   `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
 
   Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
-  `/stream`, so the session path and its key are lost. Set
+  `/stream`, so the session path is lost. Set
   `config.spotlight = false` only if your app turns Spotlight on itself.
 
 The daemon removes the `dsn` from each envelope header it captures into a
-session, because that DSN holds the ingest capability.
+session, because that DSN only points back at the session.
 
 `sentry local session list`, `sentry local event list`, and
 `sentry local envelope list` print tables; add `--json` for the full records.

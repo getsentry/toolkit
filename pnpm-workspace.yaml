@@ -177,3 +177,4 @@ minimumReleaseAgeExclude:
   - "@tsrs/linux-x64-musl@7.1.0-beta.tsrs3"
   - "@tsrs/win32-arm64@7.1.0-beta.tsrs3"
   - "@tsrs/win32-x64@7.1.0-beta.tsrs3"
+  - fossilize@0.13.0

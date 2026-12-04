@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-log
-version: 0.52.0-dev.0
+version: 4.1.0-dev.0
 description: View Sentry logs
 requires:
   bins: ["sentry"]

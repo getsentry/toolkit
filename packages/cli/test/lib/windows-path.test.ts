@@ -85,6 +85,33 @@ describe("addToWindowsUserPath", () => {
     expect(result.modified).toBe(false);
     expect(result.manualCommand).toContain("C:\\bin");
   });
+
+  test("strips CRLF and leading blank lines from PowerShell error reasons", async () => {
+    const run = vi
+      .fn<PowerShellRunner>()
+      .mockRejectedValue(new Error("\r\n  Access is denied.\r\nstack trace"));
+
+    const result = await addToWindowsUserPath("C:\\bin", { run });
+
+    expect(result.modified).toBe(false);
+    expect(result.message).toBe(
+      "Could not update your user PATH: Access is denied.",
+    );
+  });
+
+  test("trims whitespace around the final status line in multi-line output", async () => {
+    const run = vi
+      .fn<PowerShellRunner>()
+      .mockResolvedValue("some preamble warning\r\n  added  \r\n");
+
+    const result = await addToWindowsUserPath("C:\\bin", { run });
+
+    expect(result).toEqual({
+      modified: true,
+      message: "Added C:\\bin to your user PATH",
+      manualCommand: null,
+    });
+  });
 });
 
 describe.runIf(process.platform === "win32")(

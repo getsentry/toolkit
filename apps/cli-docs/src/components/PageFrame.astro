@@ -2,9 +2,11 @@
 import Default from "@astrojs/starlight/components/PageFrame.astro";
 import Analytics from "@vercel/analytics/astro";
 import SpeedInsights from "@vercel/speed-insights/astro";
+
+import RedirectBanner from "./RedirectBanner.astro";
 ---
 
-<!-- Starlight owns the layout; this wrapper preserves its slots and only mounts global telemetry. -->
+<!-- Starlight owns the layout; this wrapper preserves its slots and only mounts global telemetry and the redirect banner. -->
 <Default>
   <slot />
   <slot name="header" slot="header" />
@@ -13,3 +15,4 @@ import SpeedInsights from "@vercel/speed-insights/astro";
 
 <Analytics />
 <SpeedInsights />
+<RedirectBanner />

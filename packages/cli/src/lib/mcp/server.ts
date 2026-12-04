@@ -33,6 +33,7 @@ import {
 } from "@sentry/node";
 import { getAppIdentity } from "../app-identity.js";
 import { CLI_VERSION, SENTRY_CLI_DSN } from "../constants.js";
+import { getUserInfo } from "../db/user.js";
 import { logger } from "../logger.js";
 import { isTelemetryEnabled } from "../telemetry.js";
 import { redactTelemetryEnvelope } from "../telemetry/credential-redaction.js";
@@ -226,6 +227,26 @@ function configureAgentProvider(
 }
 
 /**
+ * The stored account's user for telemetry, the same user that CLI commands
+ * report (`initTelemetryContext()` in telemetry.ts). Undefined for env-var and
+ * static tokens, which have no stored account.
+ */
+function getTelemetryUser(): { id: string; email?: string } | undefined {
+  try {
+    const info = getUserInfo();
+    if (!info) {
+      return;
+    }
+    return omitUndefined({ id: info.userId, email: info.email });
+  } catch (error) {
+    log.debug(
+      `Could not read the stored user, starting telemetry without one: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return;
+  }
+}
+
+/**
  * Start MCP telemetry.
  *
  * @internal Exported for testing
@@ -259,6 +280,7 @@ export function initMcpTelemetry(config: McpServerConfig): void {
     clearStoredEnvelopes();
   }
   let storingTransport: StoringTransport | undefined;
+  const user = getTelemetryUser();
 
   // Always the CLI's own project, never a DSN from the environment: an MCP
   // server started from a project shell or IDE inherits the app's SENTRY_DSN.
@@ -278,6 +300,7 @@ export function initMcpTelemetry(config: McpServerConfig): void {
         ...scopeContext,
         "app.server.mode.experimental": config.experimental,
       },
+      ...(user && { user }),
     },
     // Always the running release; an env override would misreport it.
     release: CLI_VERSION,

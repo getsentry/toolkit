@@ -63,12 +63,13 @@ const gzipAsync = promisify(gzip);
 const pkg = JSON.parse(await readFile("package.json", "utf-8"));
 const VERSION: string = pkg.version;
 
-/** Node version for SEA binaries. "lts" resolves to the latest LTS via fossilize. */
+/**
+ * Node version for SEA binaries. fossilize resolves "lts" to the newest LTS
+ * release that nodejs.org or the Node.js unofficial builds have for every
+ * platform in the build, so a linux-arm64-musl build can embed an older
+ * release than the others. CI builds each target on its own.
+ */
 const NODE_VERSION = "lts";
-
-/** Releases of the Node.js unofficial builds, with the platforms each has. */
-const UNOFFICIAL_NODE_INDEX_URL =
-  "https://unofficial-builds.nodejs.org/download/release/index.json";
 
 /**
  * Optional OAuth client ID override baked into the binary. When unset, the
@@ -84,16 +85,11 @@ type BuildTarget = {
   os: "darwin" | "linux" | "win32";
   arch: "arm64" | "x64";
   libc?: "musl";
-  /**
-   * nodejs.org has no build for this target, so fossilize downloads it from
-   * the Node.js unofficial builds. See getNodeVersion().
-   */
-  unofficialNode?: true;
 };
 
 /**
- * Each target needs a Node.js build: an official one, or one from the
- * unofficial builds for `unofficialNode` targets. Platforms with no target,
+ * Each target needs a Node.js build from nodejs.org or, for targets such as
+ * linux-arm64-musl, the Node.js unofficial builds. Platforms with no target,
  * such as 32-bit x86 or armv7, use the npm package instead.
  */
 const ALL_TARGETS: BuildTarget[] = [
@@ -102,7 +98,7 @@ const ALL_TARGETS: BuildTarget[] = [
   { os: "linux", arch: "arm64" },
   { os: "linux", arch: "x64" },
   { os: "linux", arch: "x64", libc: "musl" },
-  { os: "linux", arch: "arm64", libc: "musl", unofficialNode: true },
+  { os: "linux", arch: "arm64", libc: "musl" },
   { os: "win32", arch: "arm64" },
   { os: "win32", arch: "x64" },
 ];
@@ -128,44 +124,6 @@ function getFossilizePlatform(target: BuildTarget): string {
   const os = target.os === "win32" ? "win" : target.os;
   const libcSuffix = target.libc ? `-${target.libc}` : "";
   return `${os}-${target.arch}${libcSuffix}`;
-}
-
-/**
- * The Node.js version fossilize embeds. The unofficial builds publish a
- * release days after nodejs.org and skip some releases on some platforms, so
- * a build with an `unofficialNode` target embeds the newest LTS release they
- * have for it. CI builds each target on its own, so only those binaries get
- * the older release.
- */
-async function getNodeVersion(targets: BuildTarget[]): Promise<string> {
-  const unofficialPlatforms = targets
-    .filter((target) => target.unofficialNode)
-    .map(getFossilizePlatform);
-  if (unofficialPlatforms.length === 0) {
-    return NODE_VERSION;
-  }
-  const response = await fetch(UNOFFICIAL_NODE_INDEX_URL);
-  if (!response.ok) {
-    throw new Error(
-      `Failed to fetch ${UNOFFICIAL_NODE_INDEX_URL}: ${response.status} ${response.statusText}`,
-    );
-  }
-  const releases = (await response.json()) as {
-    version: string;
-    lts: string | false;
-    files: string[];
-  }[];
-  const release = releases.find(
-    (r) =>
-      r.lts &&
-      unofficialPlatforms.every((platform) => r.files.includes(platform)),
-  );
-  if (!release) {
-    throw new Error(
-      `No LTS release in ${UNOFFICIAL_NODE_INDEX_URL} has ${unofficialPlatforms.join(", ")}`,
-    );
-  }
-  return release.version.slice(1);
 }
 
 /**
@@ -373,7 +331,6 @@ async function compileAllTargets(
   bundle: Bundle,
 ): Promise<{ successes: number; failures: number }> {
   const platforms = targets.map((t) => getFossilizePlatform(t));
-  const nodeVersion = await getNodeVersion(targets);
 
   // The SEA main script (SEA_MAIN_JS) reads the chunks back with
   // node:sea.getAsset() under the same keys.
@@ -439,7 +396,7 @@ async function compileAllTargets(
   try {
     await fossilize(
       {
-        nodeVersion,
+        nodeVersion: NODE_VERSION,
         platforms,
         assets,
         outDir: "dist-bin",

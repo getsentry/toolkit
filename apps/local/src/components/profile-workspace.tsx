@@ -1,3 +1,4 @@
+import { ArrowDown } from "lucide-react";
 import {
   useMemo,
   useState,
@@ -414,11 +415,16 @@ function ProfileInspector({
                         >
                           <button
                             type="button"
-                            className="whitespace-nowrap"
+                            className="inline-flex items-center gap-1 whitespace-nowrap"
                             onClick={() => setSort(key)}
                           >
                             {label}
-                            {sort === key ? " ↓" : ""}
+                            {sort === key ? (
+                              <ArrowDown
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
+                            ) : null}
                           </button>
                         </th>
                       ))}
