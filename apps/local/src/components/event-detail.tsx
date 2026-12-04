@@ -23,6 +23,7 @@ import { formatTimestamp } from "@/lib/presentation.ts";
 import { getEventExceptions } from "@/lib/exceptions.ts";
 import type { TraceGroup } from "@/lib/trace-model.ts";
 import { Badge } from "./ui/badge.tsx";
+import { LogLevelBadge } from "./log-level-badge.tsx";
 import { ExceptionOverview } from "./exception-overview.tsx";
 import { TraceWaterfall } from "./trace-waterfall.tsx";
 import {
@@ -190,13 +191,17 @@ export function EventDetail({
     >
       <header className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 items-start gap-2">
-          <Badge>
-            {item.type === "envelope"
-              ? "Envelope"
-              : item.type === "event"
-                ? kind
-                : (metadata.operation ?? item.type)}
-          </Badge>
+          {item.type === "log" && metadata.level ? (
+            <LogLevelBadge level={metadata.level} />
+          ) : (
+            <Badge>
+              {item.type === "envelope"
+                ? "Envelope"
+                : item.type === "event"
+                  ? kind
+                  : (metadata.operation ?? item.type)}
+            </Badge>
+          )}
           <h2 className="min-w-0 whitespace-pre-wrap break-words text-sm font-medium">
             {item.type === "envelope" ? "Raw envelope" : metadata.title}
           </h2>

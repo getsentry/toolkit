@@ -53,6 +53,8 @@ import {
 import { ReceiverControls } from "@/components/receiver-controls.tsx";
 import { TraceWorkspace } from "@/components/trace-workspace.tsx";
 import { EventDetail } from "@/components/event-detail.tsx";
+import { LogLevelBadge } from "@/components/log-level-badge.tsx";
+import { logLevelTone } from "@/lib/log-level.ts";
 import { ResizableWorkspace } from "@/components/resizable-workspace.tsx";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar.tsx";
 import { CaptureHeader } from "@/components/capture-header.tsx";
@@ -167,6 +169,14 @@ function EventEntry({
   const duration = formatDuration(metadata.durationMs);
   const isError = isErrorEvent(item);
   const label = eventListLabel(item);
+  const logLevel = item.type === "log" ? metadata.level : undefined;
+  const levelTone = logLevelTone(logLevel);
+  const accent =
+    levelTone === "danger"
+      ? "before:bg-destructive"
+      : levelTone === "warning"
+        ? "before:bg-amber-500"
+        : "";
 
   return (
     <li>
@@ -174,19 +184,25 @@ function EventEntry({
         type="button"
         aria-label={`View ${item.type.replaceAll("_", " ")}: ${shortLabel(label.title)}`}
         aria-current={isSelected ? "true" : undefined}
-        className={`flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+        className={`relative flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
           isSelected ? "bg-muted text-foreground" : "hover:bg-muted/60"
-        }`}
+        } ${accent ? `before:absolute before:inset-y-0 before:left-0 before:w-0.5 ${accent}` : ""}`}
         onClick={() => onSelect(item.id)}
       >
         <div className="min-w-0 space-y-1">
           <div className="flex min-w-0 items-center gap-2">
-            {showTypeBadge && columns.includes("type") ? (
+            {logLevel && columns.includes("level") ? (
+              <LogLevelBadge level={logLevel} />
+            ) : showTypeBadge && columns.includes("type") ? (
               <Badge variant={isError ? "destructive" : "default"}>
                 {label.badge}
               </Badge>
             ) : null}
-            <span className="line-clamp-2 min-w-0 break-words text-sm [overflow-wrap:anywhere]">
+            <span
+              className={`line-clamp-2 min-w-0 break-words text-sm [overflow-wrap:anywhere] ${
+                levelTone === "muted" ? "text-muted-foreground" : ""
+              }`}
+            >
               {label.title}
             </span>
           </div>
@@ -201,11 +217,6 @@ function EventEntry({
             ) : null}
             {isError && item.type === "transaction" ? (
               <span className="font-sans text-destructive">Failed request</span>
-            ) : null}
-            {item.type === "log" &&
-            metadata.level &&
-            columns.includes("level") ? (
-              <span className="font-sans">{metadata.level}</span>
             ) : null}
           </div>
         </div>
