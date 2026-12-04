@@ -2,8 +2,7 @@
 
 How `sentry local` captures an app's Sentry telemetry with no account: `run
 --verify` reports whether the app's SDK sends events, a `--session` run keeps
-its events queryable after the app exits, terminal output hides session
-credentials, and stopping the daemon ends every session. The goals are in
+its events queryable after the app exits, and stopping the daemon ends every session. The goals are in
 `design/sentry-local.md`.
 
 ## Claims
@@ -36,13 +35,12 @@ Preconditions:
   ```bash
   node .agents/skills/verify-toolkit/scripts/local-session.mjs --out "$VERIFY_RUN/local-session" \
     --step 'local run --session web --port {port} -- {node} {app}' \
-    --step 'local session view web --json' \
     --step 'local event list web --json' \
     --step 'local event list nosuch --json' \
     --step 'local event list nosuch'
   ```
 
-  It prints `exit 0` for steps 1 to 3, `exit 23` for steps 4 and 5, and `teardown: sentry local daemon stop: exit 0`. Run `node .agents/skills/verify-toolkit/scripts/check-results.mjs local "$VERIFY_RUN/local-session"`. It prints `PASS` for `session-retained` and `event-list-summary`. For `missing-session-exit`, `stderr.txt` in `step-4` and `step-5` contains `Local session "nosuch" not found.` and `sentry local session list`.
+  It prints `exit 0` for steps 1 and 2, `exit 23` for steps 3 and 4, and `teardown: sentry local daemon stop: exit 0`. Run `node .agents/skills/verify-toolkit/scripts/check-results.mjs local "$VERIFY_RUN/local-session"`. It prints `PASS` for `session-retained` and `event-list-summary`. For `missing-session-exit`, `stderr.txt` in `step-3` and `step-4` contains `Local session "nosuch" not found.` and `sentry local session list`.
 
 - **`stop-clears`: stop the daemon and start a new one.** Run:
 
@@ -62,7 +60,6 @@ Preconditions:
 - `{port}` is a free port that the script picks, so the run never meets a daemon already on 8969. Keep `--port {port}` on the step that starts the daemon. A query with no daemon running starts one on 8969, so after `local daemon stop`, start the next daemon with `local daemon start --port {port}`.
 - `--verify` uses port 8969 when it is free and a free port when it is busy, so it needs no `--port`.
 - `local event list --json` also lists the SDK's `session` envelope. Find the error by its `SDK_EVENT` ID, not by its position.
-- `session view --json` prints the capabilities on purpose; only the `local run` output must hide them.
 
 ## Gaps
 

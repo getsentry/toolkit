@@ -357,13 +357,11 @@ export function createLocalControlPlane({
             c.req.header("access-control-request-method") !== "GET")
         )
           return c.body(null, 403);
-        if (
-          !isLoopbackBrowserRequest(c.req.raw) &&
-          !isHostedUiOrigin(c.req.header("origin") ?? "")
-        )
-          return c.body(null, 403);
       }
       const origin = c.req.header("origin") ?? "";
+      // Session URLs carry no key, so other sites must not even open them.
+      if (!isLoopbackBrowserRequest(c.req.raw) && !isHostedUiOrigin(origin))
+        return c.body(null, 403);
       const isWrite =
         c.req.method === "POST" ||
         (c.req.method === "OPTIONS" &&
@@ -580,6 +578,7 @@ export function createLocalControlPlane({
     return ingestResponse(c, outcome);
   };
   for (const path of SESSION_INGEST_PATHS) app.post(path, ingest);
+  // Raw clients that post to the stream URL, like a plain receiver's `/stream`.
   app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/stream`, ingest);
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/stream`, (c) => {

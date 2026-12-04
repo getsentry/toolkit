@@ -689,6 +689,28 @@ describe("Local control plane", () => {
     });
   });
 
+  test("refuses session streams to other websites", async () => {
+    const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
+    const created = await plane.app.request("/_local/v1/sessions", {
+      method: "POST",
+      headers: { ...controlHeaders(), "Content-Type": "application/json" },
+      body: JSON.stringify({ label: "web", cwd: "/work/web" }),
+    });
+    const { id } = (await created.json()) as { id: string };
+    await Promise.all(
+      [`/_local/v1/sessions/${id}/stream`, "/_local/v1/sessions/web/stream"]
+        .flatMap((path) =>
+          ["https://evil.example", "null"].map((origin) => ({ path, origin })),
+        )
+        .map(async ({ path, origin }) => {
+          const response = await plane.app.request(path, {
+            headers: { Origin: origin },
+          });
+          expect(response.status, `${origin} ${path}`).toBe(403);
+        }),
+    );
+  });
+
   test("lets runs join the open session with their name and closes it after the last leaves", async () => {
     const plane = createLocalControlPlane({ controlToken: CONTROL_TOKEN });
     const join = async () => {

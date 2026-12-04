@@ -403,7 +403,9 @@ describe("sentry local run", () => {
       const logged = [...info.mock.calls, ...warn.mock.calls]
         .map((c) => String(c[0]))
         .join("\n");
-      expect(logged).toContain("Starting:");
+      expect(logged).toMatch(
+        new RegExp(`Starting: .*SENTRY_SPOTLIGHT:${base}/ingest`),
+      );
       // The viewer link names this run's session so it opens that one.
       const hint = logged.match(/View events at (\S+)/)?.[1];
       expect(hint).toBeTruthy();

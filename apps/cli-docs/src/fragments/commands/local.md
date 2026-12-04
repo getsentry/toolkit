@@ -298,7 +298,7 @@ session instead.
 
 `sentry local session create <name> --json` returns the session's SDK ingest
 URL and viewer stream URL. They carry no key: anything on your machine can
-reach the daemon, but other websites can't. `--clientId <key>` makes retried
+read or send to a session, but other websites can't. `--clientId <key>` makes retried
 session creation idempotent.
 
 `local run --session <name>` joins the open session with that name, and

@@ -225,11 +225,6 @@ function local() {
   const run = steps.find((step) =>
     step.command.startsWith("sentry local run --session"),
   );
-  const view = steps.find(
-    (step) =>
-      step.command.startsWith("sentry local session view") &&
-      step.command.endsWith("--json"),
-  );
   const list = steps.find(
     (step) =>
       step.command.startsWith("sentry local event list") &&
@@ -237,7 +232,6 @@ function local() {
   );
   const missing = [
     !run && "a `local run --session` step",
-    !view && "a `local session view --json` step",
     !list && "a `local event list --json` step",
   ].filter(Boolean);
   if (missing.length > 0) {
