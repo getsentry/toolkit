@@ -320,6 +320,34 @@ describe("release set-commits --clear", () => {
     resolveOrgSpy.mockRestore();
   });
 
+  test("renders a release response without a version", async () => {
+    // Sentry always returns `version`, but Sentry-compatible servers and
+    // local mocks can omit it.
+    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+    const { version: _, ...releaseWithoutVersion } = sampleRelease;
+    setCommitsWithRefsSpy.mockResolvedValue(
+      releaseWithoutVersion as SentryRelease,
+    );
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(setCommitsCommand);
+    await func.call(
+      context,
+      {
+        auto: false,
+        local: false,
+        clear: true,
+        commit: undefined,
+        "initial-depth": 20,
+        json: false,
+      },
+      "1.0.0",
+    );
+
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain("Commits Set");
+  });
+
   // The server only clears commits when it receives an explicitly-empty
   // `refs` array; an empty `commits` list silently no-ops. This guards
   // against regressing back to the `updateRelease({ commits: [] })` path.

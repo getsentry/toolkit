@@ -1711,14 +1711,10 @@ export function formatProjectDetails(
     kvRows.push(["Created", formatLocalDateTime(project.dateCreated)]);
   }
   if (project.organization) {
-    const orgName = resolveOrgDisplayName(
-      project.organization.slug,
-      project.organization.name,
-    );
-    kvRows.push([
-      "Organization",
-      `${text(orgName)} (${inlineCode(project.organization.slug)})`,
-    ]);
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Sentry-compatible servers can omit it
+    const orgSlug = project.organization.slug ?? "—";
+    const orgName = resolveOrgDisplayName(orgSlug, project.organization.name);
+    kvRows.push(["Organization", `${text(orgName)} (${inlineCode(orgSlug)})`]);
   }
   if (project.firstEvent) {
     kvRows.push(["First Event", formatLocalDateTime(project.firstEvent)]);
