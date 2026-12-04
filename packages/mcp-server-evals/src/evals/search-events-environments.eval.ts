@@ -15,15 +15,8 @@ describeEval("search-events-environment-grounding", {
         // Sanitized request shape from a real failure: a structured errors
         // aggregate exhausted all five steps on invented environment values,
         // despite the prompt already listing the only real environment.
-        // Uses the tools' suggestion prompt, including environment: null.
-        input: buildSearchEventsSuggestionPrompt({
-          ran: { query, fields: ["count()"], sort: "-count()" },
-          dataset: "errors",
-          problem:
-            "It ran as written and matched nothing. If a filter key or value looks wrong for this dataset, such as a misspelled or nonexistent attribute, suggest a corrected request. Otherwise return the request unchanged.",
-          statsPeriod: "90d",
-          environment: null,
-        }),
+        // The task sends the tools' suggestion prompt, with environment: null.
+        input: query,
         expected: {
           dataset: "errors",
           fields: ["count()"],
@@ -35,7 +28,14 @@ describeEval("search-events-environment-grounding", {
     ),
   task: async (input) => {
     const agentResult = await searchEventsAgent({
-      query: input,
+      query: buildSearchEventsSuggestionPrompt({
+        ran: { query: input, fields: ["count()"], sort: "-count()" },
+        dataset: "errors",
+        problem:
+          "It ran as written and matched nothing. If a filter key or value looks wrong for this dataset, such as a misspelled or nonexistent attribute, suggest a corrected request. Otherwise return the request unchanged.",
+        statsPeriod: "90d",
+        environment: null,
+      }),
       organizationSlug: "sentry-mcp-evals",
       apiService: new SentryApiService({ accessToken: "test-token" }),
       environmentNames: ["production"],
@@ -58,6 +58,8 @@ describeEval("search-events-environment-grounding", {
 
     // Check every attempted validation, not just the final successful query:
     // repeated invalid tool calls can consume the budget before any output.
+    // Read the request's own query; the prompt's syntax examples also name
+    // environment:production.
     const requestedEnvironment = input.includes("environment:production");
     for (const query of queries) {
       expect(query).toContain("message:*decoder*");

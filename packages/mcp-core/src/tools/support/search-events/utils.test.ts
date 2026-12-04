@@ -777,6 +777,7 @@ describe("timeRangeFromTimestampFilters", () => {
     "timestamp:<2026-01-01T00:00:00Z",
     "!timestamp:>=2026-01-01T00:00:00Z",
     "(timestamp:>=2026-01-01T00:00:00Z OR level:error)",
+    "timestamp:>=2026-01-01T00:00:00Z OR level:error",
   ])("leaves %s to the default period", (query) => {
     expect(timeRangeFromTimestampFilters(query)).toBeNull();
   });

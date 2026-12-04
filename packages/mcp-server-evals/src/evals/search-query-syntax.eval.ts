@@ -45,7 +45,7 @@ const CASES: Record<string, SyntaxCase> = {
   "search_logs: error and fatal logs about timeouts": {
     tool: "search_logs",
     task: "Find error or fatal logs that mention timeout.",
-    required: [/severity:(\[(error,fatal|fatal,error)\]|error)/, /timeout/],
+    required: [/severity:\[(error,fatal|fatal,error)\]/, /timeout/],
     allowFreeText: true,
     allowRegex: true,
   },

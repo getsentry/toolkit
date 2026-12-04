@@ -4,7 +4,11 @@ import {
   type ParseResultToken,
   parseSearch,
 } from "@sentry/search-syntax/parser";
-import { TermOperator, Token } from "@sentry/search-syntax/tokens";
+import {
+  BooleanOperator,
+  TermOperator,
+  Token,
+} from "@sentry/search-syntax/tokens";
 import { getActiveSpan } from "@sentry/core";
 import { z } from "zod";
 import type {
@@ -239,7 +243,16 @@ export function timeRangeFromTimestampFilters(
 ): { start: string; end: string } | null {
   const trimmedQuery = query?.trim().replace(LINE_BREAK_PATTERN, " ");
   const tokens = trimmedQuery ? parseSearch(trimmedQuery) : null;
-  if (!tokens) {
+  // A top-level OR means a bound constrains only one branch, so it cannot
+  // narrow the time range of the whole query.
+  if (
+    !tokens ||
+    tokens.some(
+      (token) =>
+        token.type === Token.LOGIC_BOOLEAN &&
+        token.value === BooleanOperator.OR,
+    )
+  ) {
     return null;
   }
   let start: number | undefined;
