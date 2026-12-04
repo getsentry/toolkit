@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-org
-version: 4.0.0
+version: 4.1.0-dev.0
 description: Work with Sentry organizations
 requires:
   bins: ["sentry"]

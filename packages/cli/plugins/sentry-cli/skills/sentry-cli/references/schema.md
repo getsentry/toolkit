@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-schema
-version: 4.0.0
+version: 4.1.0-dev.0
 description: Browse the Sentry API schema
 requires:
   bins: ["sentry"]
