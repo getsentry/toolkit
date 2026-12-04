@@ -154,30 +154,30 @@ export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
     >
       <div className="my-auto w-full max-w-lg space-y-6 rounded-xl border bg-card p-5 shadow-sm sm:p-7">
         <LoopbackPermissionCard endpoint={form.endpoint} />
-        <div className="flex items-start gap-3">
-          <div
-            role={isProbing ? "status" : undefined}
-            aria-label={isProbing ? "Checking receiver" : undefined}
-            className="relative mt-0.5 flex size-5 shrink-0 items-center justify-center"
-          >
-            {isProbing ? (
-              <span className="absolute -inset-1 rounded-full border-2 border-primary/15 border-r-primary/50 border-t-primary motion-safe:animate-[spin_1.1s_linear_infinite] motion-reduce:animate-none" />
-            ) : null}
-            <Radio
-              className={`size-5 ${isProbing ? "text-primary" : "text-muted-foreground"}`}
-              aria-hidden="true"
-            />
-          </div>
-          <div>
+        <div>
+          <div className="flex items-center gap-3">
+            <div
+              role={isProbing ? "status" : undefined}
+              aria-label={isProbing ? "Checking receiver" : undefined}
+              className="relative flex size-5 shrink-0 items-center justify-center"
+            >
+              {isProbing ? (
+                <span className="absolute -inset-1 rounded-full border-2 border-primary/15 border-r-primary/50 border-t-primary motion-safe:animate-[spin_1.1s_linear_infinite] motion-reduce:animate-none" />
+              ) : null}
+              <Radio
+                className={`size-5 ${isProbing ? "text-primary" : "text-muted-foreground"}`}
+                aria-hidden="true"
+              />
+            </div>
             <h2 id={titleId} className="text-lg font-semibold tracking-tight">
               {isProbing ? "Connecting to receiver" : "Capture a local session"}
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {isProbing
-                ? "Establishing a connection…"
-                : "See the errors, traces, and logs your app sends while you develop."}
-            </p>
           </div>
+          <p className="mt-2 text-sm text-muted-foreground">
+            {isProbing
+              ? "Establishing a connection…"
+              : "See the errors, traces, and logs your app sends while you develop."}
+          </p>
         </div>
         <LandingStep title="Start your app">
           <div className="flex items-center gap-1 rounded-md bg-muted py-1 pr-1 pl-3">
