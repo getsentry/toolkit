@@ -240,9 +240,10 @@ describe("local receiver to viewer integration", () => {
       value: vi.fn(() => true),
     });
     vi.stubGlobal("EventSource", NodeEventSource);
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      media: "",
+    // A desktop-width window with a light color scheme.
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: media.includes("min-width"),
+      media,
       onchange: null,
       addListener: () => undefined,
       removeListener: () => undefined,
