@@ -86,7 +86,10 @@ import uptimeChecksFixture from "./fixtures/uptime-checks.json" with { type: "js
 import uptimeMonitorFixture from "./fixtures/uptime-monitor.json" with { type: "json" };
 import userFixture from "./fixtures/user.json" with { type: "json" };
 import { issueFixture2 } from "./payloads";
-import { eventsTimeSeriesResponse } from "./events-timeseries";
+import {
+  eventsTimeSeriesResponse,
+  samplingScenarioEventsResponse,
+} from "./events-timeseries";
 
 /**
  * Builds MSW handlers for both SaaS and self-hosted Sentry instances.
@@ -598,6 +601,8 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       const fields = url.searchParams.getAll("field");
 
       if (dataset === "spans") {
+        const scenarioResponse = samplingScenarioEventsResponse(url);
+        if (scenarioResponse) return scenarioResponse;
         //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
         if (query !== "is_transaction:true") {
           return HttpResponse.json(eventsSpansEmptyFixture);

@@ -153,6 +153,65 @@ function samplingFields(
   return { ...sampling, sampleCount };
 }
 
+function findSamplingScenario(query: string) {
+  return Object.entries(SAMPLING_SCENARIOS).find(([transaction]) =>
+    query.includes(transaction),
+  );
+}
+
+/**
+ * A one-row `events` table for an aggregate query on the spans dataset that
+ * names a sampling scenario's transaction, so a table query agrees with the
+ * scenario's series instead of finding no spans. Returns undefined for any
+ * other query.
+ */
+export function samplingScenarioEventsResponse(url: URL): Response | undefined {
+  if (url.searchParams.get("dataset") !== "spans") return undefined;
+  const found = findSamplingScenario(url.searchParams.get("query") ?? "");
+  const fields = url.searchParams.getAll("field");
+  if (!found || !fields.some((field) => field.includes("("))) {
+    return undefined;
+  }
+  const [transaction, scenario] = found;
+  // Most of the range's spans fall outside the spike, so a bucket away from
+  // it sets the confidence of the whole range.
+  const { confidence } = scenario(0, -1);
+  const value = (field: string) => {
+    if (!field.includes("(")) return transaction;
+    if (isCount(field)) return confidence === "low" ? 20 : 12_000;
+    return isDuration(field) ? 260 : 1;
+  };
+  const type = (field: string) =>
+    !field.includes("(")
+      ? "string"
+      : isDuration(field) && !isCount(field)
+        ? "duration"
+        : "integer";
+  return HttpResponse.json({
+    data: [Object.fromEntries(fields.map((field) => [field, value(field)]))],
+    meta: {
+      fields: Object.fromEntries(fields.map((field) => [field, type(field)])),
+      units: Object.fromEntries(
+        fields.map((field) => [
+          field,
+          type(field) === "duration" ? "millisecond" : null,
+        ]),
+      ),
+      dataset: "spans",
+      dataScanned: "full",
+      accuracy: {
+        confidence: [
+          Object.fromEntries(
+            fields
+              .filter((field) => field.includes("("))
+              .map((field) => [field, confidence]),
+          ),
+        ],
+      },
+    },
+  });
+}
+
 export function eventsTimeSeriesResponse(request: Request): Response {
   const params = new URL(request.url).searchParams;
   const yAxes = params.getAll("yAxis");
@@ -225,9 +284,7 @@ export function eventsTimeSeriesResponse(request: Request): Response {
 
   if (!groupBy) {
     const query = params.get("query") ?? "";
-    const scenario = Object.entries(SAMPLING_SCENARIOS).find(([transaction]) =>
-      query.includes(transaction),
-    )?.[1];
+    const scenario = findSamplingScenario(query)?.[1];
     const spikeIndex = Math.floor(bucketCount * 0.7);
     const timeSeries = yAxes.map((yAxis) => ({
       yAxis,
