@@ -1078,7 +1078,7 @@ describe("injectDirectory — Bun bundles", () => {
   });
 });
 
-describe("injectDirectory — use directives", () => {
+describe("injectDirectory — directives", () => {
   let dir: string;
 
   beforeEach(() => {
@@ -1117,21 +1117,48 @@ describe("injectDirectory — use directives", () => {
   }
 
   test.each([
-    ["on its own line", `"use strict";\n${STRICT_PROBE}`],
-    ["single-quoted", `'use strict';\n${STRICT_PROBE}`],
-    ["sharing a line with code", `"use strict";${STRICT_PROBE}\n`],
-    ["after comments", `/* banner */\n// more\n"use strict";\n${STRICT_PROBE}`],
-    ["after a hashbang", `#!/usr/bin/env node\n"use strict";\n${STRICT_PROBE}`],
-  ])("keeps strict mode for a directive %s", async (_, source) => {
+    ["on its own line", `"use strict";\n${STRICT_PROBE}`, `"use strict";`],
+    ["single-quoted", `'use strict';\n${STRICT_PROBE}`, `'use strict';`],
+    [
+      "sharing a line with code",
+      `"use strict";${STRICT_PROBE}\n`,
+      `"use strict";`,
+    ],
+    [
+      "after comments",
+      `/* banner */\n// more\n"use strict";\n${STRICT_PROBE}`,
+      `"use strict";`,
+    ],
+    [
+      "after a hashbang",
+      `#!/usr/bin/env node\n"use strict";\n${STRICT_PROBE}`,
+      `"use strict";`,
+    ],
+    [
+      "after another directive",
+      `"use client";\n// note\n"use strict";\n${STRICT_PROBE}`,
+      `"use client";"use strict";`,
+    ],
+  ])("keeps strict mode for a directive %s", async (_, source, prologue) => {
     const { js, hashbang, snippet, mappings, run } = await inject(source);
 
     // The original is untouched below one added line.
     const body = source.slice(hashbang.length);
-    expect(js.startsWith(`${hashbang}"use strict"${snippet}\n${body}\n`)).toBe(
+    expect(js.startsWith(`${hashbang}${prologue}${snippet}\n${body}\n`)).toBe(
       true,
     );
     expect(run).toThrow("not extensible");
     expect(mappings).toBe(hashbang ? "AAAA;;AACA" : ";AAAA;AACA");
+  });
+
+  test.each([
+    ['"use client"', `"use client";\nexport const a = 1;`],
+    ["'use server'", `'use server';\nexport async function f() {}`],
+  ])("keeps a %s directive first", async (_, source) => {
+    const { js, snippet } = await inject(source);
+    const directive = source.slice(0, source.indexOf("\n"));
+
+    expect(js.startsWith(`${directive}${snippet}\n${source}\n`)).toBe(true);
   });
 
   test.each([

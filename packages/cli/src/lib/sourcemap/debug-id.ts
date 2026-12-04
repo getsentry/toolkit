@@ -218,16 +218,45 @@ export function getDebugIdSnippet(debugId: string): string {
 /** Bun's "already bundled" pragma, e.g. `// @bun` or `// @bun @bun-cjs`. */
 const BUN_PRAGMA = "// @bun";
 
+/** Whitespace and comments, which may come before and between directives. */
+const TRIVIA_RE =
+  /(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r\u2028\u2029]*(?:[\n\r\u2028\u2029]|$))*/y;
+
 /**
- * A file that opens with `"use strict";`, after any comments and blank lines.
+ * One directive, such as `"use strict";` or `'use client';`, captured without
+ * its semicolon.
  *
- * Only this exact, semicolon-terminated form counts, which is what compilers
- * and minifiers emit. It is always a directive, so a match can never turn
- * strict mode on for a file that did not have it. Rarer spellings (no
- * semicolon, or a second directive in the prologue) are not recognized.
+ * Only semicolon-terminated string literals without escapes count, which is
+ * what compilers and minifiers emit. A match is always a directive and is
+ * copied verbatim, so repeating it can never change what the file means. A
+ * directive without a semicolon is not recognized, because the next line can
+ * continue it as an expression (`"use strict"\n.length`).
  */
-const USE_STRICT_RE =
-  /^(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\n\r\u2028\u2029]*(?:[\n\r\u2028\u2029]|$))*(["'])use strict\1\s*;/;
+const DIRECTIVE_RE = /((["'])[^"'\\\n\r]*\2)\s*;/y;
+
+/**
+ * Read the directive prologue at the start of `body`: every directive before
+ * the first other statement, comments skipped.
+ *
+ * @param body - JS content after any header lines
+ * @returns The directives joined on one line, e.g. `"use client";"use strict";`,
+ *   or `""` when the file has none
+ */
+function readDirectivePrologue(body: string): string {
+  let prologue = "";
+  let pos = 0;
+  for (;;) {
+    TRIVIA_RE.lastIndex = pos;
+    TRIVIA_RE.exec(body);
+    DIRECTIVE_RE.lastIndex = TRIVIA_RE.lastIndex;
+    const match = DIRECTIVE_RE.exec(body);
+    if (!match) {
+      return prologue;
+    }
+    prologue += `${match[1]};`;
+    pos = DIRECTIVE_RE.lastIndex;
+  }
+}
 
 /**
  * Length of the line starting at `start`, including its newline. A final line
@@ -267,10 +296,11 @@ function countHeaderLines(jsContent: string): number {
  * The snippet must run before any other code but after those header lines,
  * which must remain first for the file to stay executable.
  *
- * `"use strict"` only takes effect ahead of every other statement, so a file
- * that declares it gets the directive repeated in front of the snippet. The
- * original stays where it is, which keeps the snippet at one added line and
- * every existing column in place.
+ * Directives such as `"use strict"` or `"use client"` only take effect ahead
+ * of every other statement, so the file's directive prologue is repeated in
+ * front of the snippet on the same line. The original stays where it is,
+ * which keeps the snippet at one added line and every existing column in
+ * place.
  *
  * @param jsContent - Original JS file content
  * @param snippet - The IIFE snippet from {@link getDebugIdSnippet}
@@ -289,8 +319,7 @@ export function prependDebugIdSnippet(
   // Handle a header without a trailing newline (the whole file is headers).
   const sep = header && !header.endsWith("\n") ? "\n" : "";
   const body = jsContent.slice(splitAt);
-  const directive = USE_STRICT_RE.test(body) ? '"use strict"' : "";
-  return `${header}${sep}${directive}${snippet}\n${body}`;
+  return `${header}${sep}${readDirectivePrologue(body)}${snippet}\n${body}`;
 }
 
 /**
