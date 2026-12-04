@@ -20,6 +20,7 @@ import type { ChildProcess, StdioOptions } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { basename, join, resolve, win32 } from "node:path";
+import { isatty } from "node:tty";
 import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -96,6 +97,13 @@ import {
   createLocalRetentionBuffer,
   OPTIONAL_MAX_ENVELOPES_FLAG,
 } from "./retention-buffer.js";
+import {
+  createOutputCapture,
+  insideOutputCapture,
+  type OutputCapture,
+  outputCaptureEnv,
+  tailShowsContainer,
+} from "./output-capture.js";
 
 type RunFlags = {
   /** Omitted unless the user passed `--port`; plain runs then use {@link DEFAULT_PORT}. */
@@ -109,6 +117,7 @@ type RunFlags = {
   readonly open: boolean;
   readonly session?: string;
   readonly "max-envelopes"?: number;
+  readonly "no-capture-output": boolean;
 };
 
 /**
@@ -267,9 +276,12 @@ type EventTailOptions = {
   maxEnvelopes?: number | undefined;
 };
 
-/** Keep stdout exclusively for NDJSON when an agent requests JSON output. */
-function childStdio(useJson: boolean): StdioOptions {
-  return useJson ? ["inherit", "pipe", "pipe"] : "inherit";
+/**
+ * Pipe the app's output when this run reads it: to record it, or to keep
+ * stdout exclusively for NDJSON when an agent requests JSON output.
+ */
+function childStdio(piped: boolean): StdioOptions {
+  return piped ? ["inherit", "pipe", "pipe"] : "inherit";
 }
 
 /** Forward the wrapped app's console output without contaminating NDJSON. */
@@ -349,6 +361,9 @@ async function startBackgroundServer({
   const replays = createReplayTracker();
   const subscriptionId = buffer.subscribe((container) => {
     try {
+      if (!tailShowsContainer(container, useJson)) {
+        return;
+      }
       const formatLines = useJson
         ? formatEnvelopeLinesJson(container, activeFilters, showAttributes)
         : formatEnvelopeLines(
@@ -630,6 +645,12 @@ export const runCommand = buildCommand({
       "    traces do not link. Python also drops logs buffered at exit.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n\n" +
+      "Each line the app writes to stdout or stderr also becomes a log\n" +
+      "(info for stdout, error for stderr) in the viewer and the JSON tail,\n" +
+      "while the terminal shows the output as before. The app's output then\n" +
+      "goes through a pipe, so the run sets PYTHONUNBUFFERED=1 and, on a\n" +
+      "terminal, FORCE_COLOR=1 unless they are set. Use --no-capture-output\n" +
+      "to keep the app attached to the terminal and record nothing.\n\n" +
       "Use --format json to stream versioned NDJSON observations to stdout\n" +
       "for agents. Use --open to launch the Sentry Local UI.",
     examples: [
@@ -731,6 +752,12 @@ export const runCommand = buildCommand({
         default: false,
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
+      "no-capture-output": {
+        kind: "boolean",
+        brief:
+          "Don't record the app's stdout and stderr as logs; the app keeps the terminal",
+        default: false,
+      },
       session: {
         kind: "parsed",
         parse: parseText,
@@ -842,6 +869,9 @@ export const runCommand = buildCommand({
         });
     let wrangler: Awaited<ReturnType<typeof injectWranglerSpotlightBinding>>;
     let childEnv: ReturnType<typeof buildChildEnv>;
+    let spotlightUrl: string;
+    // A run inside a capturing run leaves the output to the outer one.
+    const captureOutput = !flags["no-capture-output"] && !insideOutputCapture();
     try {
       url = tail.url;
       const viewerStreamUrl = daemonStreamUrl ?? url;
@@ -849,7 +879,7 @@ export const runCommand = buildCommand({
 
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
-      const spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
+      spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
       wrangler = await injectWranglerSpotlightBinding(
         args,
         spotlightUrl,
@@ -885,6 +915,13 @@ export const runCommand = buildCommand({
       if (childDsn) {
         childEnv["SENTRY_DSN"] = childDsn;
       }
+      if (captureOutput) {
+        // In JSON mode the app's stdout goes to stderr, which an agent reads.
+        Object.assign(
+          childEnv,
+          outputCaptureEnv(childEnv, !useJson && isatty(1)),
+        );
+      }
     } catch (err) {
       await tail.cleanup();
       await releaseSession(true);
@@ -893,16 +930,30 @@ export const runCommand = buildCommand({
 
     const ownGroup = startsOwnProcessGroup();
     let child: ChildProcess;
+    let capture: OutputCapture | undefined;
     try {
       const [cmd = "", ...cmdArgs] = wrangler.args;
       child = spawnUserCommand(cmd, cmdArgs, {
         cwd: this.cwd,
         resolveCwd: this.cwd,
         env: childEnv,
-        stdio: childStdio(useJson),
+        stdio: childStdio(useJson || captureOutput),
         detached: ownGroup,
       });
-      forwardChildOutput(child, useJson);
+      if (captureOutput) {
+        capture = createOutputCapture({
+          ingestUrl: spotlightUrl,
+          commandLine: args.join(" "),
+        });
+        capture.attach(child, {
+          // Where `stdio: "inherit"` would have sent it; not command output.
+          // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
+          stdout: useJson ? process.stderr : process.stdout,
+          stderr: process.stderr,
+        });
+      } else {
+        forwardChildOutput(child, useJson);
+      }
     } catch (err) {
       await tail.cleanup();
       await releaseSession(true);
@@ -983,6 +1034,8 @@ export const runCommand = buildCommand({
       process.removeListener("SIGINT", onSigint);
       process.removeListener("SIGTERM", onSigterm);
       process.removeListener("SIGHUP", onSighup);
+      // The receiver must still be up to take the last lines.
+      await capture?.close();
       await tail.cleanup();
       await releaseSession(spawnFailed);
     }

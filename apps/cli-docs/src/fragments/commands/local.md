@@ -48,6 +48,20 @@ The `<PREFIX>` variants put the URL where your bundler can inline it into browse
 
 When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or `wrangler.toml`, it also adds `--var SENTRY_SPOTLIGHT:<url>`, because Wrangler does not pass process env vars to Worker code. An explicit `--var SENTRY_SPOTLIGHT:...` is kept. No project file is changed.
 
+### App output as logs
+
+`local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--format json` adds a `log` record for each line. Your terminal shows the output exactly as before, and the terminal tail doesn't print these logs again.
+
+- A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
+- The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
+- Lines go to the receiver in batches, at most once a second or every 200 lines, so each batch counts as one envelope toward `--max-envelopes`. When the app writes faster than the receiver takes them, the oldest waiting lines are dropped, and `local run` warns once.
+- To read the output, `local run` gets it through a pipe instead of handing the app your terminal. So that Python output isn't held back until exit and color stays on, it sets `PYTHONUNBUFFERED=1` and, when standard output is a terminal, `FORCE_COLOR=1`, unless you set them or `NO_COLOR`. Lines written to standard output and standard error at nearly the same time can show in a different order than they would on a terminal.
+- A `sentry local` command that your app starts, such as a `local run` in its `dev` script, leaves the output alone, since the outer run already records it.
+
+Pass `--no-capture-output` to record nothing and give the app the terminal, for an interactive app or one that writes a lot of output.
+
+`--verify` never records output, since a log from the app's own output would count as its first event.
+
 ### Stop after a set time with `--timeout`
 
 `sentry local run --timeout <seconds> -- <command>` stops your app after that many seconds and exits 124, as GNU `timeout` does, whatever exit code the app gives when it stops. If the app exits on its own first, `local run` exits with the app's code.
@@ -239,7 +253,9 @@ comes through as plain text. Log records list only custom attributes, like the t
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
 SDK sent, so logs use `warn` and events use `warning`. In `local run --format
 json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for NDJSON observations.
+leaving standard output exclusively for NDJSON observations. Each line of the
+app's output is also a `log` record there, with `log.iostream` in its
+`attributes` (see [App output as logs](#app-output-as-logs)).
 
 ## Agent-debugging fixture
 

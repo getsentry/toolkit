@@ -54,6 +54,12 @@ account.
 - A missing or evicted session, event, or envelope is a not-found error that
   names what is missing and the list command to run
   (`sentry-local#missing-session-exit`).
+- `local run` records each line the app writes to stdout or stderr as a log
+  in its session or receiver, and passes the output to the terminal
+  unchanged. Human tails don't print those logs, so no line shows twice, and
+  `--no-capture-output` records nothing and leaves the app the terminal.
+- A `sentry local` command started by a capturing run neither records nor
+  prints captured output, so output never loops back into itself.
 - `--verify` succeeds only when the app sends an event
   (`sentry-local#verify-receives`, `sentry-local#verify-no-event`).
 
