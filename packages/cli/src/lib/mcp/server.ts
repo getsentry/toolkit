@@ -242,6 +242,7 @@ function getTelemetryUser(): { id: string; email?: string } | undefined {
     log.debug(
       `Could not read the stored user, starting telemetry without one: ${error instanceof Error ? error.message : String(error)}`,
     );
+    return;
   }
 }
 
