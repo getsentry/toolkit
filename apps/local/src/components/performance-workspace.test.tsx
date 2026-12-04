@@ -66,6 +66,10 @@ test("Web Vitals metric switching displays captured INP without fabricating miss
   expect(
     screen.getByRole("img", { name: "INP: 350 ms, Needs improvement" }),
   ).toBeDefined();
+  // Plain words instead of "≤", which some system fonts can't draw.
+  expect(
+    screen.getByText(/^Good up to 200 ms · Poor above 500 ms$/),
+  ).toBeDefined();
 });
 test("profile chart supports zoom, visualization switching and independent thread samples", () => {
   const profile = item("profile", {

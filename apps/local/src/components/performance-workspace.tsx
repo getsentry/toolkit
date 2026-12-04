@@ -285,7 +285,8 @@ export function WebVitalsWorkspace({
           </select>
         </label>
         <p className="mb-3 text-xs text-muted-foreground">
-          Good ≤ {valueLabel(config.good)} · Poor &gt; {valueLabel(config.poor)}
+          Good up to {valueLabel(config.good)} · Poor above{" "}
+          {valueLabel(config.poor)}
         </p>
         <ol className="space-y-3">
           {selected.visits.map((visit, index) => {
