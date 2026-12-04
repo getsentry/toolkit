@@ -15,20 +15,12 @@ import { SdkInventory } from "./components/sdk-inventory.tsx";
 import { CliLogo } from "./components/cli-logo.tsx";
 import { useReceiverProbe } from "./lib/use-receiver-probe.ts";
 import { ReceiverDialog } from "./components/receiver-dialog.tsx";
-import {
-  readConnectionHistory,
-  rememberConnection,
-  saveConnectionHistory,
-  receiverAddress,
-  getInitialDisconnected,
-  saveDisconnected,
-} from "./lib/connection-history.ts";
+import { receiverAddress, hasStartupConnectionLink } from "./lib/connection.ts";
 import { SessionSwitcher } from "./components/session-switcher.tsx";
 import {
   type ViewerSession,
   getInitialSessionDirectory,
   parseSessionDirectoryUrl,
-  saveSessionDirectory,
 } from "./lib/session-directory.ts";
 import { LocalSettings } from "./components/local-settings.tsx";
 import {
@@ -95,10 +87,8 @@ import {
   readConnectionLink,
   parseStreamEndpoint,
   isLoopbackHost,
-  REMOTE_STREAM_STORAGE_KEY,
   resolveInitialStreamUrl,
   SENTRY_ENVELOPE_EVENT,
-  STREAM_STORAGE_KEY,
   type EventMetadata,
   type LocalFeedItem,
 } from "@/lib/spotlight.ts";
@@ -155,43 +145,6 @@ function getStatusClass(statusCode: number | undefined): string {
     return "text-amber-600 dark:text-amber-400";
   }
   return "text-emerald-600 dark:text-emerald-400";
-}
-
-function getSavedStream(): string | null {
-  try {
-    return window.localStorage.getItem(STREAM_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function getSavedRemoteStream(): string | null {
-  try {
-    return window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveStreamUrl(streamUrl: string): void {
-  try {
-    window.localStorage.setItem(STREAM_STORAGE_KEY, streamUrl);
-  } catch {
-    // Private browsing or browser policy can disable storage; the current tab still works.
-  }
-  try {
-    window.sessionStorage.removeItem(REMOTE_STREAM_STORAGE_KEY);
-  } catch {
-    // A successful local choice must supersede this tab's older remote preference when possible.
-  }
-}
-
-function saveRemoteStreamUrl(streamUrl: string): void {
-  try {
-    window.sessionStorage.setItem(REMOTE_STREAM_STORAGE_KEY, streamUrl);
-  } catch {
-    // Browser policies can disable storage; the active tab still works.
-  }
 }
 
 const MAX_LABEL_TITLE = 100;
@@ -302,14 +255,11 @@ export default function App() {
   } = useLocalWorkspaceRoute();
   const [commandSearchQuery, setCommandSearchQuery] = useState("");
   const [streamUrl, setStreamUrl] = useState(() =>
-    resolveInitialStreamUrl(
-      window.location.hash,
-      getSavedStream(),
-      getSavedRemoteStream(),
-      window.location.search,
-    ),
+    resolveInitialStreamUrl(window.location.hash, window.location.search),
   );
-  const [isDisconnected, setIsDisconnected] = useState(getInitialDisconnected);
+  const [isDisconnected, setIsDisconnected] = useState(
+    () => !hasStartupConnectionLink(),
+  );
   const [hasEstablishedConnection, setHasEstablishedConnection] =
     useState(false);
   const [isClearing, setIsClearing] = useState(false);
@@ -345,9 +295,6 @@ export default function App() {
     receiverAddress(streamUrl),
   );
   const receiverEndpointEdited = useRef(false);
-  const [recentConnections, setRecentConnections] = useState(
-    readConnectionHistory,
-  );
   const [receiverError, setReceiverError] = useState<string>();
   const {
     isPending: isAddingReceiver,
@@ -405,10 +352,6 @@ export default function App() {
     receiverEndpointEdited.current = false;
     setReceiverDialogOpen(true);
   };
-  useEffect(
-    () => saveConnectionHistory(recentConnections),
-    [recentConnections],
-  );
   const traces = useMemo(() => buildTraceGroups(items), [items]);
   const searchQuery = workspaceQuery.query;
   const filterKey = `${workspaceView}:${streamUrl}`;
@@ -533,7 +476,6 @@ export default function App() {
     setIsConnecting(false);
     setHasEstablishedConnection(false);
     setIsDisconnected(true);
-    saveDisconnected(true);
     setConnection("missing");
     setClosedSessionUrl(undefined);
     setConnectionError(undefined);
@@ -680,7 +622,6 @@ export default function App() {
     setLinkedSessionNotice(undefined);
     setIsViewCleared(false);
     setIsDisconnected(false);
-    saveDisconnected(false);
     setIsClearing(false);
     clearingGeneration.current = undefined;
     connectionGeneration.current += 1;
@@ -742,10 +683,7 @@ export default function App() {
           link.directory,
           linkedStreamUrl,
         );
-        if (directory) {
-          saveSessionDirectory(directory);
-          setDirectoryUrl(directory);
-        }
+        if (directory) setDirectoryUrl(directory);
       }
       // The link carries capabilities, even a refused one; keep them out of
       // the address bar.
@@ -811,12 +749,6 @@ export default function App() {
           ? streamUrl
           : draftEndpoint,
       ),
-    recentConnections,
-    onReconnect: connectReceiver,
-    onForget: (url: string) =>
-      setRecentConnections((history) =>
-        history.filter((entry) => entry !== url),
-      ),
   };
 
   useEffect(() => {
@@ -873,10 +805,7 @@ export default function App() {
             value.directoryUrl,
             streamUrl,
           );
-          if (directory) {
-            saveSessionDirectory(directory);
-            setDirectoryUrl(directory);
-          }
+          if (directory) setDirectoryUrl(directory);
         }
       } catch {
         /* Optional metadata from legacy/external receivers may be malformed. */
@@ -993,16 +922,6 @@ export default function App() {
       window.clearTimeout(timeoutId);
       setIsConnecting(false);
       setHasEstablishedConnection(true);
-      // A successfully opened explicit CLI link also replaces the tab's prior
-      // Disconnect choice after its URL fragment has been removed.
-      saveDisconnected(false);
-      const endpoint = parseStreamEndpoint(streamUrl);
-      if (endpoint?.kind === "loopback") {
-        saveStreamUrl(endpoint.url);
-      } else if (endpoint?.kind === "remote") {
-        saveRemoteStreamUrl(endpoint.url);
-      }
-      setRecentConnections((history) => rememberConnection(history, streamUrl));
       setConnection("connected");
       setConnectionError(undefined);
       setMessage(undefined);

@@ -220,26 +220,18 @@ browser. Narrow workspaces keep the stacked layout to preserve readable inspecto
 
 ### Receiver connections
 
+The viewer connects on load only when its URL carries a connection link, such
+as the `?url=` link that `local run` prints or the fragment that `--open` uses.
+A plain visit or reload shows the connection screen with
+`http://localhost:8969/stream` filled in and waits for **Connect**. The viewer
+saves no receivers, sessions, or discovery links in browser storage: every
+run's session URLs are new, so a saved one would only go stale.
+
 **Switch receiver** opens a modal over the current feed. Close it with its close
 button, Escape, or an outside click; focus returns to its trigger. The background
 is blocked while Switch receiver or Settings is open. Both dialogs scroll within
 the viewport. Switching receivers checks its stream before replacing a healthy
 feed. A failed or cancelled attempt keeps the existing connection and events.
-
-**Past connections**, below the connection form, lists successful receivers for
-this browser tab and survives reloads. Choose one to reconnect without pasting
-its address, or use its remove button to forget the entry. Local entries use the
-plain `/stream` address so reconnecting discovers available sessions without
-saving session capabilities in the list. Remote URLs stay in tab session storage;
-query credentials are omitted from their displayed labels. Each tab keeps at most
-five receivers, ordered by most recent use; adding another discards the oldest
-entry, and reconnecting moves an existing receiver to the top. No history entry is
-created for a failed connection.
-
-A successful remote connection is restored from this tab’s session storage before
-the browser’s shared local receiver preference. A successful local connection
-clears that tab’s older remote preference. Failed replacements preserve the
-previous choice; another tab’s remote choice is unaffected.
 
 The capture header keeps the selected session and project, capture state, receiver
 connectivity, and last received time together. **Capturing** means the receiver
@@ -267,9 +259,8 @@ The **Capture actions** menu labels each action by its scope:
   not resume capture. Duplicate stop requests are guarded and requests time out
   if the receiver does not respond.
 - **Disconnect viewer** returns to the connection screen without stopping capture
-  or deleting receiver data. This tab stays disconnected after a reload; use
-  Connect, past connections, or an accepted connection link to resume. Ignored
-  or unsupported URL parameters do not reconnect a saved receiver.
+  or deleting receiver data. Use Connect or an accepted connection link to
+  resume. Ignored or unsupported URL parameters do not connect.
 
 The workspace stays readable after capture stops or the receiver disconnects,
 including empty saved captures. Empty states distinguish waiting for an app event,
@@ -304,8 +295,7 @@ capability. The viewer's host can see the session ID, since query strings reach
 it, but the ID is not a credential: reading the session still needs its
 capability, which the viewer gets from the daemon directory. A session stream URL with its `?cap=` is refused in the query;
 session capabilities still use the existing fragment connection flow. The
-viewer consumes both parameters at startup so reloading keeps the selected
-session. JSON and NDJSON output stay unchanged.
+viewer consumes both parameters at startup. JSON and NDJSON output stay unchanged.
 
 Connect to the daemon's plain `http://127.0.0.1:8969/stream` endpoint (using its
 actual host and port) to discover running sessions automatically. The viewer
@@ -331,7 +321,7 @@ session view. `--open` passes it alongside the initial stream in the URL fragmen
 which is removed after startup and is never sent to the hosting server. Opening a
 new session link in a tab that is already open switches to that session and clears
 the link from the URL the same way. The directory
-is kept only in tab session storage, so reloads can retain the picker. The capability
+is kept only in memory, so a reload drops the picker until the next Connect. The capability
 allows discovery of all sessions and their stream capabilities on this daemon; treat
 it as a credential. It does not grant ingestion or the CLI control API, and expires
 when the daemon stops. By themselves, existing scoped stream links do not grant sibling discovery.

@@ -12,9 +12,6 @@ const form = {
   isConnecting: false,
   onConnect: vi.fn(),
   onEndpointChange: vi.fn(),
-  recentConnections: [],
-  onReconnect: vi.fn(),
-  onForget: vi.fn(),
 };
 test("first run copies a capture command and keeps existing receiver entry secondary", () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
