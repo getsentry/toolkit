@@ -47,14 +47,6 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
 - Server instructions stay under 1,500 characters, and name a tool only when
   the session has it.
 - The fallback gateway surface lists about 20 tools, and never more than 25.
-- A search tool runs every query as written, and never rewrites or
-  translates it. When Sentry rejects the query or it matches nothing, the
-  search agent may suggest a fix, which the result shows as a hint that did
-  not run. What the agent used to infer, such as the dataset, a time series,
-  or cross-event filters, is an explicit parameter that also runs as written.
-- A search tool's description says its query uses Sentry search syntax and
-  links the search syntax docs instead of teaching the syntax inline, so
-  tools/list stays small.
 - Tools are not a raw proxy for the Sentry API. A tool exists for a question
   or task a user brings, and its result follows
   [MCP tool responses](./mcp-tool-responses.md).
