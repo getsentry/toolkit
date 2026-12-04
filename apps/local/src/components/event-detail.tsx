@@ -26,6 +26,7 @@ import { Badge } from "./ui/badge.tsx";
 import { ExceptionOverview } from "./exception-overview.tsx";
 import { TraceWaterfall } from "./trace-waterfall.tsx";
 import {
+  AttributeSection,
   DetailFields,
   InspectorTabs,
   RelatedTelemetry,
@@ -267,17 +268,12 @@ export function EventDetail({
               label="Event details"
               fields={detailFields}
             />
-            {attributes.length ? (
-              <section className="space-y-2">
-                <h3 className="text-sm font-medium">Attributes</h3>
-                <DetailFields
-                  label={
-                    item.type === "log" ? "Log attributes" : "Event attributes"
-                  }
-                  fields={attributes}
-                />
-              </section>
-            ) : null}
+            <AttributeSection
+              kind={item.type === "log" ? "Log" : "Event"}
+              fields={attributes}
+              // Log SDKs fill server.address with the host name on their own.
+              sdkKeys={item.type === "log" ? ["server.address"] : []}
+            />
             {item.type === "event" && attachments.length ? (
               <section className="space-y-2">
                 <h3 className="text-sm font-medium">Attachments</h3>
