@@ -1369,6 +1369,7 @@ export const serverCommand = buildCommand({
       f: "filter",
       F: "format",
       a: "attributes",
+      o: "open",
     },
   },
   auth: false,
