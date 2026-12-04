@@ -1,9 +1,5 @@
 import { inlineCode } from "@sentry/toolkit-core/markdown";
 import type { SentryApiService } from "../../../api-client";
-import type {
-  EventsTimeSeriesResponse,
-  IngestionMeta,
-} from "../../../api-client/schema";
 import { formatToolCallInstruction } from "../../../internal/tool-helpers/tool-call-formatting";
 import { formatUserGeoSummary } from "../../../internal/user-formatting";
 import { logInfo } from "../../../telem/logging";
@@ -15,13 +11,6 @@ import {
   getStringValue,
   isAggregateQuery,
 } from "./utils";
-
-/**
- * Format an explanation for how the input query was translated
- */
-export function formatExplanation(explanation: string): string {
-  return `## How I interpreted your query\n\n${explanation}`;
-}
 
 interface SearchTimeRange {
   statsPeriod?: string;
@@ -147,13 +136,11 @@ export const LOG_RESULT_HINTS: SearchResultHints = {
 export interface FormatEventResultsParams {
   eventData: FlexibleEventData[];
   inputQuery: string;
-  includeExplanation?: boolean;
   apiService: SentryApiService;
   organizationSlug: string;
   explorerUrl: string;
   sentryQuery: string;
   fields: string[];
-  explanation?: string | undefined;
   executedSearch?: ExecutedSearch;
   experimentalMode?: boolean;
   availableToolNames?: ReadonlySet<string> | undefined;
@@ -189,13 +176,11 @@ export function formatErrorResults(params: FormatEventResultsParams): string {
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -205,11 +190,6 @@ export function formatErrorResults(params: FormatEventResultsParams): string {
       ? ERROR_RESULT_HINTS.aggregates
       : ERROR_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -322,13 +302,11 @@ export function formatLogResults(params: FormatEventResultsParams): string {
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -338,11 +316,6 @@ export function formatLogResults(params: FormatEventResultsParams): string {
       ? LOG_RESULT_HINTS.aggregates
       : LOG_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -480,13 +453,11 @@ export function formatSpanResults(params: FormatEventResultsParams): string {
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -496,11 +467,6 @@ export function formatSpanResults(params: FormatEventResultsParams): string {
       ? SPAN_RESULT_HINTS.aggregates
       : SPAN_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -668,13 +634,11 @@ export function formatProfileResults(params: FormatEventResultsParams): string {
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -684,11 +648,6 @@ export function formatProfileResults(params: FormatEventResultsParams): string {
       ? PROFILE_RESULT_HINTS.aggregates
       : PROFILE_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -830,13 +789,11 @@ export function formatTraceMetricsResults(
   const {
     eventData,
     inputQuery,
-    includeExplanation,
     apiService,
     organizationSlug,
     explorerUrl,
     sentryQuery,
     fields,
-    explanation,
   } = params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
@@ -846,11 +803,6 @@ export function formatTraceMetricsResults(
       ? METRIC_RESULT_HINTS.aggregates
       : METRIC_RESULT_HINTS.samples,
   );
-
-  if (includeExplanation && explanation) {
-    output += formatExplanation(explanation);
-    output += `\n\n`;
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -952,239 +904,7 @@ export function formatTraceMetricsResults(
   return output;
 }
 
-/**
- * Whether summing per-bucket values yields a meaningful series total.
- * Only `count()` and `sum(...)` are additive across time buckets;
- * `count_unique`, `avg`, percentiles, min/max, rates, etc. are not.
- */
-function isAdditiveAggregate(yAxis: string): boolean {
-  const fn = yAxis.trim().toLowerCase();
-  return fn === "count()" || fn.startsWith("sum(");
-}
-
-function formatBucketTime(timestampMs: number): string {
-  return new Date(timestampMs).toISOString().slice(0, 16).replace("T", " ");
-}
-
-/**
- * One line describing the measured ingestion delay, so the caller knows how
- * far behind the data is before reading a trailing dip as a real drop.
- */
-function formatIngestionStatus(ingestion: IngestionMeta): string {
-  const parts: string[] = [];
-  if (ingestion.delaySeconds !== undefined) {
-    const seconds = Math.round(ingestion.delaySeconds);
-    const delay =
-      seconds >= 60
-        ? `${Math.floor(seconds / 60)}m ${seconds % 60}s`
-        : `${seconds}s`;
-    parts.push(`~${delay} behind`);
-  }
-  if (ingestion.completeThrough !== undefined) {
-    parts.push(
-      `data complete through ${formatBucketTime(ingestion.completeThrough)} UTC`,
-    );
-  }
-  const detail = parts.length > 0 ? ` (${parts.join(", ")})` : "";
-  return `- **Ingestion**: ${ingestion.status}${detail}`;
-}
-
-export interface TimeSeriesPoint {
-  timestamp: number;
-  time: string;
-  /** Sort key: the number, or parsed time for date-typed strings. */
-  value: number;
-  /** The bucket value as returned: a number, or the raw string. */
-  rawValue: number | string;
-  display: string;
-  filling: boolean;
-  outsideRetention: boolean;
-}
-
-/** One series of an events-timeseries result, with every bucket. */
-export interface SeriesSummary {
-  /** Every bucket, oldest first. */
-  points: TimeSeriesPoint[];
-  total: number | null;
-  hasFilling: boolean;
-  peak: TimeSeriesPoint | undefined;
-}
-
-interface TimeSeriesSummary extends Omit<SeriesSummary, "points"> {
-  bucketCount: number;
-  /** The most recent `MAX_TIME_SERIES_ROWS` buckets. */
-  shown: TimeSeriesPoint[];
-  ingestion: IngestionMeta | undefined;
-}
-
 // Fits the common periods whole at Sentry's default interval, as the Sentry
 // UI shows them: 24h of 5m buckets is 288, 14d of 1h is 336, 30d of 4h is
 // 180, and 90d of 1d is 91. Each bucket costs about 90 characters of JSON.
 export const MAX_TIME_SERIES_ROWS = 360;
-
-/**
- * Summarize one series: a metric bucketed over time.
- * Buckets flagged `incomplete` by Sentry are still receiving data and are
- * excluded from the peak; those that start before the retention window are
- * permanently partial and will not change.
- */
-export function summarizeSeries(
-  series: EventsTimeSeriesResponse["timeSeries"][number] | undefined,
-  yAxis: string,
-): SeriesSummary {
-  // String aggregates can return identifiers, even when their values look numeric.
-  const isStringSeries = series?.meta.valueType === "string";
-  const points = (series?.values ?? []).map((bucket): TimeSeriesPoint => {
-    // OUTSIDE_RETENTION buckets start before the retention window: their data
-    // is permanently partial. Every other reason means data is still arriving.
-    const outsideRetention =
-      bucket.incomplete && bucket.incompleteReason === "OUTSIDE_RETENTION";
-    const raw = bucket.value ?? 0;
-    // Date-typed aggregates such as max(timestamp) return ISO datetime
-    // strings. Number() rejects those whole (parseFloat would keep the year),
-    // so order them by parsed time and display the raw string.
-    const numeric = typeof raw === "number" ? raw : Number(raw);
-    const isNumeric = !Number.isNaN(numeric);
-    const keepsNumber = !isStringSeries && isNumeric;
-    return {
-      timestamp: bucket.timestamp,
-      time: formatBucketTime(bucket.timestamp),
-      value: isNumeric ? numeric : Date.parse(String(raw)) || 0,
-      rawValue: keepsNumber ? numeric : String(raw),
-      display: keepsNumber ? numeric.toLocaleString() : String(raw),
-      filling: bucket.incomplete && !outsideRetention,
-      outsideRetention,
-    };
-  });
-
-  return {
-    points,
-    // Total is only meaningful for additive aggregates; summing count_unique /
-    // avg / percentile buckets would be wrong, so omit it for those.
-    total:
-      !isStringSeries && isAdditiveAggregate(yAxis)
-        ? points.reduce((sum, p) => sum + p.value, 0)
-        : null,
-    hasFilling: points.some((p) => p.filling),
-    // Buckets still filling can't be the peak yet. Partial retention buckets are
-    // final, so if one still tops the rest it is a real peak.
-    peak: points
-      .filter((p) => !isStringSeries && !p.filling)
-      .reduce<TimeSeriesPoint | undefined>(
-        (max, p) => (max === undefined || p.value > max.value ? p : max),
-        undefined,
-      ),
-  };
-}
-
-/** Summarize an ungrouped events-timeseries result, keeping recent buckets. */
-export function summarizeTimeSeries(
-  series: EventsTimeSeriesResponse,
-  yAxis: string,
-): TimeSeriesSummary {
-  const { points, ...summary } = summarizeSeries(series.timeSeries[0], yAxis);
-  return {
-    ...summary,
-    bucketCount: points.length,
-    shown:
-      points.length > MAX_TIME_SERIES_ROWS
-        ? points.slice(-MAX_TIME_SERIES_ROWS)
-        : points,
-    ingestion: series.meta?.ingestion,
-  };
-}
-
-/**
- * Format an events-timeseries result: a metric bucketed over time.
- * `interval` is null when Sentry chose the bucket size for the range.
- */
-export function formatTimeSeriesResults(params: {
-  series: EventsTimeSeriesResponse;
-  yAxis: string;
-  interval: string | null;
-  inputQuery: string;
-  includeExplanation?: boolean;
-  explanation?: string | undefined;
-  timeRange?: SearchTimeRange;
-  url?: string;
-}): string {
-  const {
-    series,
-    yAxis,
-    interval,
-    inputQuery,
-    includeExplanation,
-    explanation,
-    timeRange,
-    url,
-  } = params;
-
-  const { bucketCount, shown, total, hasFilling, peak, ingestion } =
-    summarizeTimeSeries(series, yAxis);
-  const truncatedNote =
-    bucketCount > shown.length
-      ? ` (most recent ${shown.length} of ${bucketCount})`
-      : "";
-
-  const lines: string[] = [`# Search Results for "${inputQuery}"`];
-
-  if (includeExplanation && explanation) {
-    lines.push("", formatExplanation(explanation));
-  }
-
-  lines.push("", `## ${yAxis} over time`);
-  lines.push(
-    `- **Interval**: ${interval ? `\`${interval}\`` : "auto (chosen by Sentry for the range)"}`,
-  );
-  lines.push(`- **Time range**: ${formatExecutedTimeRange(timeRange)}`);
-  if (total !== null) {
-    lines.push(
-      `- **Total**: ${total.toLocaleString()}${hasFilling ? " (so far)" : ""}`,
-    );
-  }
-  if (peak) {
-    lines.push(`- **Peak**: ${peak.display} at ${peak.time}`);
-  }
-  if (ingestion) {
-    lines.push(formatIngestionStatus(ingestion));
-  }
-
-  if (shown.length > 0) {
-    lines.push(
-      "",
-      `## Buckets${truncatedNote}`,
-      "",
-      "| Time (UTC) | Value |",
-      "| --- | --- |",
-    );
-    for (const p of shown) {
-      const marker = p.filling ? " *" : p.outsideRetention ? " †" : "";
-      lines.push(`| ${p.time} | ${p.display}${marker} |`);
-    }
-    // Footnotes describe markers in the visible rows only; older retention
-    // buckets may have been cut by MAX_TIME_SERIES_ROWS.
-    const shownFilling = shown.some((p) => p.filling);
-    const shownOutsideRetention = shown.some((p) => p.outsideRetention);
-    if (shownFilling || shownOutsideRetention) {
-      lines.push("");
-    }
-    if (shownFilling) {
-      lines.push(
-        "\\* Incomplete bucket: data is still arriving, so the value may rise.",
-      );
-    }
-    if (shownOutsideRetention) {
-      lines.push(
-        "† Partial bucket: it starts before the retention window, so older data is missing and the value will not change.",
-      );
-    }
-  } else {
-    lines.push("", "No data points in this range.");
-  }
-
-  if (url) {
-    lines.push("", formatSentryDashboardLink(url).trimEnd());
-  }
-
-  return lines.join("\n");
-}
