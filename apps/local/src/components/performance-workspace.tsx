@@ -21,30 +21,33 @@ import { pluralize } from "@/lib/presentation.ts";
 
 const RATINGS: Record<
   VitalMeasurement["rating"],
-  { icon: LucideIcon; text: string; bar: string }
+  { icon: LucideIcon; iconColor: string; bar: string }
 > = {
   Good: {
     icon: CircleCheck,
-    text: "text-emerald-600 dark:text-emerald-400",
+    iconColor: "text-emerald-600 dark:text-emerald-400",
     bar: "bg-emerald-500",
   },
   "Needs improvement": {
     icon: TriangleAlert,
-    text: "text-amber-600 dark:text-amber-400",
+    iconColor: "text-amber-600 dark:text-amber-400",
     bar: "bg-amber-500",
   },
   Poor: {
     icon: CircleX,
-    text: "text-red-600 dark:text-red-400",
+    iconColor: "text-red-600 dark:text-red-400",
     bar: "bg-red-500",
   },
 };
 
 function RatingLabel({ rating }: { rating: VitalMeasurement["rating"] }) {
-  const { icon: Icon, text } = RATINGS[rating];
+  const { icon: Icon, iconColor } = RATINGS[rating];
   return (
-    <span className={`flex items-center gap-1 font-medium ${text}`}>
-      <Icon aria-hidden="true" className="size-3.5 shrink-0" />
+    <span className="flex items-start gap-1">
+      <Icon
+        aria-hidden="true"
+        className={`mt-0.5 size-3 shrink-0 ${iconColor}`}
+      />
       {rating}
     </span>
   );
@@ -351,33 +354,26 @@ export function WebVitalsWorkspace({
         </label>
         <dl
           aria-label={`${config.label} thresholds`}
-          className="mb-4 overflow-hidden rounded-md border border-border bg-muted/30"
+          className="mb-5 flex gap-0.5"
         >
-          <div aria-hidden="true" className="flex h-1.5">
-            {bands.map((band) => (
+          {bands.map((band) => (
+            <div
+              key={band.rating}
+              className="min-w-0 text-xs"
+              style={{ width: `${(band.size / max) * 100}%` }}
+            >
               <div
-                key={band.rating}
-                className={RATINGS[band.rating].bar}
-                style={{ width: `${(band.size / max) * 100}%` }}
+                aria-hidden="true"
+                className={`h-1 rounded-full ${RATINGS[band.rating].bar}`}
               />
-            ))}
-          </div>
-          <div className="flex">
-            {bands.map((band) => (
-              <div
-                key={band.rating}
-                className="min-w-0 px-2.5 py-2 text-xs not-first:border-l not-first:border-border"
-                style={{ width: `${(band.size / max) * 100}%` }}
-              >
-                <dt>
-                  <RatingLabel rating={band.rating} />
-                </dt>
-                <dd className="mt-0.5 font-mono break-words text-muted-foreground">
-                  {band.range}
-                </dd>
-              </div>
-            ))}
-          </div>
+              <dt className="mt-1.5 font-medium">
+                <RatingLabel rating={band.rating} />
+              </dt>
+              <dd className="break-words text-muted-foreground tabular-nums">
+                {band.range}
+              </dd>
+            </div>
+          ))}
         </dl>
         <ol className="space-y-3">
           {selected.visits.map((visit, index) => {
@@ -395,7 +391,7 @@ export function WebVitalsWorkspace({
                   <>
                     <div className="flex justify-between gap-2 text-xs">
                       <RatingLabel rating={measurement.rating} />
-                      <span className="font-mono">
+                      <span className="tabular-nums">
                         {valueLabel(measurement.value)}
                       </span>
                     </div>
@@ -403,10 +399,10 @@ export function WebVitalsWorkspace({
                       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the bar is drawn with child elements, so it can't be an <img>
                       role="img"
                       aria-label={`${config.label}: ${valueLabel(measurement.value)}, ${measurement.rating}`}
-                      className="mt-1 h-3 bg-muted"
+                      className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
                     >
                       <div
-                        className={`h-full ${RATINGS[measurement.rating].bar}`}
+                        className={`h-full rounded-full ${RATINGS[measurement.rating].bar}`}
                         style={{
                           width: `${Math.max(0.5, (measurement.value / max) * 100)}%`,
                         }}
