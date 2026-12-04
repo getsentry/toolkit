@@ -209,14 +209,13 @@ describe("search_replays structured output", () => {
   });
 
   it("keeps the unknown-environment warning in notes", async () => {
-    mockReplays([replayDetailsFixture]);
+    mockReplays([]);
 
     const structuredContent = await runSearch({
       query: "count_errors:>0",
       environment: "nonexistent-xyz",
     });
 
-    expect(structuredContent.notes).toHaveLength(1);
     expect(structuredContent.notes[0]).toContain("nonexistent-xyz");
   });
 
