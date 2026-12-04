@@ -23,7 +23,7 @@ Create one or more projects
 
 **Flags:**
 - `-t, --team <value> - Team to create the project under`
-- `--no-default-rules - Skip creating the default alert rule for the project`
+- `--default-rules - Create the default alert rule for the project (on by default)`
 - `-n, --dry-run - Show what would happen without making changes`
 
 **Examples:**

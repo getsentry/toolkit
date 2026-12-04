@@ -73,7 +73,7 @@ const usageHint = () => sentry`project create [<org>/]<name>:<platform>...`;
 
 type CreateFlags = {
   readonly team?: string;
-  readonly "no-default-rules": boolean;
+  readonly "default-rules"?: boolean;
   readonly "dry-run": boolean;
   readonly json: boolean;
   readonly fields?: string[];
@@ -626,7 +626,7 @@ async function createOneProject(opts: {
   let teamSlug: string;
   let teamSource: ResolvedTeam["source"];
   let projectDetails: CreatedProjectDetails;
-  const defaultRules = flags["no-default-rules"] ? false : undefined;
+  const defaultRules = flags["default-rules"];
 
   try {
     const team: ResolvedTeam = await resolveOrCreateTeam(orgSlug, {
@@ -750,10 +750,10 @@ export const createCommand = buildCommand({
         brief: "Team to create the project under",
         optional: true,
       },
-      "no-default-rules": {
+      "default-rules": {
         kind: "boolean",
-        brief: "Skip creating the default alert rule for the project",
-        default: false,
+        brief: "Create the default alert rule for the project (on by default)",
+        optional: true,
       },
       "dry-run": DRY_RUN_FLAG,
     },

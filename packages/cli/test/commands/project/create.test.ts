@@ -632,7 +632,7 @@ describe("project create", () => {
     const func = await loadCommand(createCommand);
     await func.call(
       context,
-      { json: false, "no-default-rules": true },
+      { json: false, "default-rules": false },
       "web:javascript",
       "api:node",
     );
@@ -674,7 +674,7 @@ describe("project create", () => {
     const func = await loadCommand(createCommand);
     await func.call(
       context,
-      { json: false, "no-default-rules": true },
+      { json: false, "default-rules": false },
       "my-app:node",
     );
 
