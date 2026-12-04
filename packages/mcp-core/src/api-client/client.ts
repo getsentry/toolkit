@@ -174,6 +174,7 @@ import {
   FlamegraphSchema,
   InboxCountSchema,
   InboxItemListSchema,
+  InboxUpdateResultSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
   IssueAlertRuleSchema,
@@ -346,17 +347,30 @@ type ExplorerUrlParams = ExplorerAggregateParams & {
 };
 
 /**
- * The inbox filters that list and count share, as Sentry's query params
- * (`src/sentry/inbox/filters.py`).
+ * The inbox filters that list, count, and update share, as Sentry's query
+ * params (`src/sentry/inbox/filters.py`).
  */
 function inboxQuery(filters: InboxFilters) {
   return omitUndefined({
     subject_type: filters.subjectTypes,
     event_type: filters.eventTypes,
     recipient: filters.recipients,
+    id: filters.itemIds?.map(Number),
     is_read: booleanQueryParam(filters.isRead),
     is_archived: booleanQueryParam(filters.isArchived),
   });
+}
+
+/**
+ * `inboxQuery` for a request sent without a `@sentry/api` operation. A list
+ * param repeats its key, as the operations send it.
+ */
+function inboxSearchParams(filters: InboxFilters): URLSearchParams {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(inboxQuery(filters))) {
+    for (const item of [value].flat()) search.append(key, String(item));
+  }
+  return search;
 }
 
 function booleanQueryParam(
@@ -4731,6 +4745,35 @@ export class SentryApiService {
       throwOnError: true,
     });
     return InboxCountSchema.parse(data).count;
+  }
+
+  /**
+   * Marks inbox items read or unread, or archives or unarchives them. Without
+   * filters, Sentry updates every item in the user's inbox, so callers must
+   * pass the filters they mean. Sentry updates only unarchived items unless
+   * the update unarchives, which updates only archived items. Returns how
+   * many items matched, including items already in the requested state.
+   */
+  async updateInboxItems(
+    {
+      organizationSlug,
+      filters,
+      update,
+    }: {
+      organizationSlug: string;
+      filters: InboxFilters;
+      update: { isRead: boolean } | { isArchived: boolean };
+    },
+    opts?: RequestOptions,
+  ): Promise<number> {
+    const search = inboxSearchParams(filters).toString();
+    const path = apiPath`/organizations/${organizationSlug}/inbox/`;
+    const body = await this.requestJSON(
+      search ? `${path}?${search}` : path,
+      { method: "PUT", body: JSON.stringify(update) },
+      opts,
+    );
+    return InboxUpdateResultSchema.parse(body).updatedCount;
   }
 
   async getIssueActivity(

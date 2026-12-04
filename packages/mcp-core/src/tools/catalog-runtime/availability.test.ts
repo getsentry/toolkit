@@ -138,7 +138,7 @@ describe("catalog availability", () => {
     expect(getSearchableToolNames(context)).not.toContain("create_project");
   });
 
-  it("lists the inbox tools only in experimental, org-wide sessions", () => {
+  it("lists the inbox tools only in experimental, org-wide triage sessions", () => {
     const toolNames = (
       constraints: Partial<ServerContext["constraints"]>,
       experimentalMode: boolean,
@@ -152,7 +152,7 @@ describe("catalog availability", () => {
         experimentalMode,
         useDefaultSurfacePolicy: true,
       }).map(({ tool }) => tool.name);
-    const inboxTools = ["find_inbox_items"];
+    const inboxTools = ["find_inbox_items", "update_inbox_items"];
 
     expect(toolNames({ organizationSlug: "my-org" }, true)).toEqual(
       expect.arrayContaining(inboxTools),

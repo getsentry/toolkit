@@ -2791,3 +2791,7 @@ export const InboxItemSchema = z
 export const InboxItemListSchema = serializedList(InboxItemSchema);
 
 export const InboxCountSchema = z.object({ count: z.number() }).passthrough();
+
+export const InboxUpdateResultSchema = z
+  .object({ updatedCount: z.number() })
+  .passthrough();

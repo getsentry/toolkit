@@ -71,6 +71,7 @@ import type {
   InboxItemEventSchema,
   InboxItemListSchema,
   InboxItemSchema,
+  InboxUpdateResultSchema,
   ErrorEventSchema,
   EventAttachmentListSchema,
   EventAttachmentSchema,
@@ -367,6 +368,7 @@ export type InboxItem = z.infer<typeof InboxItemSchema>;
 export type InboxItemEvent = z.infer<typeof InboxItemEventSchema>;
 export type InboxItemList = z.infer<typeof InboxItemListSchema>;
 export type InboxCount = z.infer<typeof InboxCountSchema>;
+export type InboxUpdateResult = z.infer<typeof InboxUpdateResultSchema>;
 
 type InboxQuery = NonNullable<ListOrganizationInboxData["query"]>;
 
@@ -376,11 +378,13 @@ export type InboxSubjectType = NonNullable<InboxQuery["subject_type"]>[number];
 /** An inbox event type that `@sentry/api` knows. */
 export type InboxEventType = NonNullable<InboxQuery["event_type"]>[number];
 
-/** Filters shared by the inbox list and count endpoints. */
+/** Filters shared by the inbox list, count, and update endpoints. */
 export interface InboxFilters {
   subjectTypes?: InboxSubjectType[] | undefined;
   eventTypes?: InboxEventType[] | undefined;
   recipients?: InboxQuery["recipient"] | undefined;
+  /** Numeric inbox item IDs, as the inbox list returns them. */
+  itemIds?: string[] | undefined;
   isRead?: boolean | undefined;
   /** Sentry leaves archived items out unless this is true. */
   isArchived?: boolean | undefined;
