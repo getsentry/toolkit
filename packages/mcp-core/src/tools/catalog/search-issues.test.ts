@@ -1,3 +1,5 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { issueFixture, mswServer } from "@sentry/mcp-server-mocks";
 import { APICallError, generateText, RetryError } from "ai";
 import { http, HttpResponse } from "msw";
@@ -8,6 +10,7 @@ import {
   type SearchIssuesStructuredContent,
   searchIssuesOutputSchema,
 } from "../support/search-issues/results";
+import { buildServer } from "../../server";
 import {
   assertStructuredOnlyResult,
   getStructuredContent,
@@ -1053,6 +1056,309 @@ describe("search_issues", () => {
       ),
     ).rejects.toThrow();
   });
+
+  describe("time window alignment with period", () => {
+    it("widens period to 90d when natural language translates to a 90d window and period is omitted", async () => {
+      mockGenerateText.mockResolvedValue(
+        mockAIResponse("error_type:TypeError my-service lastSeen:-90d", "date"),
+      );
+
+      const seenStatsPeriods: Array<string | null> = [];
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/*/issues/",
+          ({ request }) => {
+            seenStatsPeriods.push(
+              new URL(request.url).searchParams.get("statsPeriod"),
+            );
+            return HttpResponse.json([{ ...issueFixture, shortId: "SVC-1" }]);
+          },
+        ),
+      );
+
+      const params = prepareToolParams({
+        tool: searchIssues,
+        params: {
+          organizationSlug: "test-org",
+          query: "TypeError in my-service, any status, last 90 days",
+          includeExplanation: true,
+        },
+        context: mockContext,
+      }) as Parameters<typeof searchIssues.handler>[0];
+
+      const result = await runSearch(params, mockContext);
+
+      expect(seenStatsPeriods).toEqual(["90d"]);
+      expect(result.executedSearch).toEqual({
+        query: "error_type:TypeError my-service lastSeen:-90d",
+        sort: "date",
+        period: "90d",
+        projectSlugOrId: null,
+      });
+      expect(result.notes).toEqual([]);
+    });
+
+    it.each([
+      "is:unresolved firstSeen:-60d",
+      "is:unresolved timestamp:-45d",
+      "is:unresolved event.timestamp:-8w",
+      "is:unresolved activeSince:-60d",
+    ])(
+      "widens omitted period to 90d for %s without shrinking or adding warnings",
+      async (translatedQuery) => {
+        mockGenerateText.mockResolvedValue(
+          mockAIResponse(translatedQuery, "date"),
+        );
+
+        let sentPeriod: string | null = null;
+        mswServer.use(
+          http.get(
+            "https://sentry.io/api/0/organizations/*/issues/",
+            ({ request }) => {
+              sentPeriod = new URL(request.url).searchParams.get("statsPeriod");
+              return HttpResponse.json([{ ...issueFixture, shortId: "SVC-2" }]);
+            },
+          ),
+        );
+
+        const result = await runSearch(
+          {
+            organizationSlug: "test-org",
+            query: "issues in the last two months",
+            sort: "date",
+            projectSlugOrId: null,
+            regionUrl: null,
+            limit: 10,
+            period: undefined,
+            includeExplanation: false,
+          },
+          mockContext,
+        );
+
+        expect(sentPeriod).toBe("90d");
+        expect(result.executedSearch.period).toBe("90d");
+        expect(result.notes).toEqual([]);
+      },
+    );
+
+    it("does not shrink default 30d period when translated window is shorter", async () => {
+      mockGenerateText.mockResolvedValue(
+        mockAIResponse("is:unresolved lastSeen:-7d", "date"),
+      );
+
+      let sentPeriod: string | null = null;
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/*/issues/",
+          ({ request }) => {
+            sentPeriod = new URL(request.url).searchParams.get("statsPeriod");
+            return HttpResponse.json([{ ...issueFixture, shortId: "SVC-3" }]);
+          },
+        ),
+      );
+
+      const result = await runSearch(
+        {
+          organizationSlug: "test-org",
+          query: "unresolved issues from last week",
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: undefined,
+          includeExplanation: false,
+        },
+        mockContext,
+      );
+
+      expect(sentPeriod).toBe("30d");
+      expect(result.executedSearch.period).toBe("30d");
+      expect(result.notes).toEqual([]);
+    });
+
+    it("respects an explicit shorter period and warns in notes", async () => {
+      mockGenerateText.mockResolvedValue(
+        mockAIResponse("error_type:TypeError my-service lastSeen:-90d", "date"),
+      );
+
+      let sentPeriod: string | null = null;
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/*/issues/",
+          ({ request }) => {
+            sentPeriod = new URL(request.url).searchParams.get("statsPeriod");
+            return HttpResponse.json([{ ...issueFixture, shortId: "SVC-4" }]);
+          },
+        ),
+      );
+
+      const params = prepareToolParams({
+        tool: searchIssues,
+        params: {
+          organizationSlug: "test-org",
+          query: "TypeError in my-service, last 90 days",
+          period: "7d",
+        },
+        context: mockContext,
+      }) as Parameters<typeof searchIssues.handler>[0];
+
+      const result = await runSearch(params, mockContext);
+
+      expect(sentPeriod).toBe("7d");
+      expect(result.executedSearch.period).toBe("7d");
+      expect(result.notes).toEqual([
+        '`period` limited the search to issues with activity in the last `7d`, which is shorter than `lastSeen:-90d` in `query`. Pass `period: "90d"` to cover that window.',
+      ]);
+    });
+
+    it("caps omitted period at 90d and adds a note when translated window exceeds 90d", async () => {
+      mockGenerateText.mockResolvedValue(
+        mockAIResponse("is:unresolved lastSeen:-180d", "date"),
+      );
+
+      let sentPeriod: string | null = null;
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/*/issues/",
+          ({ request }) => {
+            sentPeriod = new URL(request.url).searchParams.get("statsPeriod");
+            return HttpResponse.json([{ ...issueFixture, shortId: "SVC-5" }]);
+          },
+        ),
+      );
+
+      const result = await runSearch(
+        {
+          organizationSlug: "test-org",
+          query: "unresolved issues from the last 6 months",
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: undefined,
+          includeExplanation: false,
+        },
+        mockContext,
+      );
+
+      expect(sentPeriod).toBe("90d");
+      expect(result.executedSearch.period).toBe("90d");
+      expect(result.notes).toEqual([
+        "`period` capped the search at `90d` (the maximum supported window), which is shorter than `lastSeen:-180d` in `query`.",
+      ]);
+    });
+
+    it("widens omitted period for absolute ISO-8601 date filters and direct syntax", async () => {
+      process.env["OPENAI_API_KEY"] = "";
+      process.env["ANTHROPIC_API_KEY"] = "";
+      process.env["OPENROUTER_API_KEY"] = "";
+
+      const sixtyDaysAgoIso = new Date(
+        Date.now() - 60 * 86_400_000,
+      ).toISOString();
+
+      let sentPeriod: string | null = null;
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/*/issues/",
+          ({ request }) => {
+            sentPeriod = new URL(request.url).searchParams.get("statsPeriod");
+            return HttpResponse.json([{ ...issueFixture, shortId: "SVC-6" }]);
+          },
+        ),
+      );
+
+      const result = await runSearch(
+        {
+          organizationSlug: "test-org",
+          query: `is:unresolved lastSeen:>=${sixtyDaysAgoIso}`,
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: undefined,
+          includeExplanation: false,
+        },
+        mockContext,
+      );
+
+      expect(mockGenerateText).not.toHaveBeenCalled();
+      expect(sentPeriod).toBe("90d");
+      expect(result.executedSearch.period).toBe("90d");
+      expect(result.notes).toEqual([]);
+    });
+
+    it("distinguishes omitted period from explicit 30d across the MCP JSON-RPC boundary", async () => {
+      mockGenerateText.mockResolvedValue(
+        mockAIResponse("error_type:TypeError my-service lastSeen:-90d", "date"),
+      );
+
+      const seenStatsPeriods: Array<string | null> = [];
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/*/issues/",
+          ({ request }) => {
+            seenStatsPeriods.push(
+              new URL(request.url).searchParams.get("statsPeriod"),
+            );
+            return HttpResponse.json([{ ...issueFixture, shortId: "SVC-7" }]);
+          },
+        ),
+      );
+
+      const server = buildServer({
+        context: {
+          ...mockContext,
+          grantedSkills: new Set(["inspect"]),
+        },
+      });
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      const client = new Client({ name: "period-boundary-test", version: "1" });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+
+      try {
+        // Validate against listed outputSchema like real MCP clients do.
+        await client.listTools();
+
+        const omitted = await client.callTool({
+          name: "search_issues",
+          arguments: {
+            organizationSlug: "test-org",
+            query: "TypeError in my-service, any status, last 90 days",
+            includeExplanation: true,
+          },
+        });
+        const omittedPayload =
+          getStructuredContent<SearchIssuesStructuredContent>(omitted);
+        expect(omittedPayload.executedSearch.period).toBe("90d");
+        expect(omittedPayload.notes).toEqual([]);
+
+        const explicit30d = await client.callTool({
+          name: "search_issues",
+          arguments: {
+            organizationSlug: "test-org",
+            query: "TypeError in my-service, any status, last 90 days",
+            period: "30d",
+            includeExplanation: true,
+          },
+        });
+        const explicitPayload =
+          getStructuredContent<SearchIssuesStructuredContent>(explicit30d);
+        expect(explicitPayload.executedSearch.period).toBe("30d");
+        expect(explicitPayload.notes).toEqual([
+          '`period` limited the search to issues with activity in the last `30d`, which is shorter than `lastSeen:-90d` in `query`. Pass `period: "90d"` to cover that window.',
+        ]);
+      } finally {
+        await client.close();
+        await server.close();
+      }
+
+      expect(seenStatsPeriods).toEqual(["90d", "30d"]);
+    });
+  });
+
   describe("with Seer", () => {
     const seerParams = {
       organizationSlug: "test-org",
@@ -1061,7 +1367,7 @@ describe("search_issues", () => {
       projectSlugOrId: "123",
       regionUrl: null,
       limit: 10,
-      period: "30d" as const,
+      period: undefined,
       includeExplanation: true,
     };
     const seerQuery = {
@@ -1150,6 +1456,40 @@ describe("search_issues", () => {
 
       expect(issueRequests[0]?.searchParams.get("sort")).toBe("date");
       expect(issueRequests[0]?.searchParams.get("statsPeriod")).toBe("30d");
+    });
+
+    it("widens period when Seer returns a non-enum stats_period", async () => {
+      mswServer.use(
+        mockOrganization(SEER_FEATURES),
+        mockSeerState({
+          responses: [{ ...seerQuery, stats_period: "60d" }],
+        }),
+      );
+
+      const result = await runSearch(seerParams, mockContext);
+
+      expect(issueRequests[0]?.searchParams.get("statsPeriod")).toBe("90d");
+      expect(result.executedSearch.period).toBe("90d");
+    });
+
+    it("preserves an explicit caller period over Seer's stats_period and adds a note when narrower", async () => {
+      mswServer.use(
+        mockOrganization(SEER_FEATURES),
+        mockSeerState({
+          responses: [{ ...seerQuery, stats_period: "90d" }],
+        }),
+      );
+
+      const result = await runSearch(
+        { ...seerParams, period: "7d" },
+        mockContext,
+      );
+
+      expect(issueRequests[0]?.searchParams.get("statsPeriod")).toBe("7d");
+      expect(result.executedSearch.period).toBe("7d");
+      expect(result.notes[0]).toBe(
+        '`period` limited the search to issues with activity in the last `7d`, which is shorter than the translated `90d` window. Pass `period: "90d"` to cover that window.',
+      );
     });
 
     it("falls back to the agent when Seer returns an absolute time range", async () => {

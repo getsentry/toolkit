@@ -5,10 +5,7 @@ import {
   SearchQueryError,
 } from "@sentry/toolkit-core/search-query";
 import { z } from "zod";
-import {
-  SEARCH_ISSUES_PERIOD_VALUES,
-  type SearchIssuesPeriodValue,
-} from "../../constants";
+import { SEARCH_ISSUES_PERIOD_VALUES } from "../../constants";
 import { UserInputError } from "../../errors";
 import { hasAgentProvider } from "../../internal/agents/provider-factory";
 import { withProviderFallback } from "../../internal/agents/provider-fallback";
@@ -24,6 +21,7 @@ import {
   looksLikeSentrySearchSyntax,
 } from "../support/search-events/utils";
 import { searchIssuesAgent } from "../support/search-issues/agent";
+import { resolveIssueSearchPeriod } from "../support/search-issues/period";
 import {
   buildIssueResults,
   ISSUE_SORTS,
@@ -35,10 +33,6 @@ const ProjectSlugOrIdSchema = z.string().trim().superRefine(validateSlugOrId);
 
 function isIssueSort(value: string): value is IssueSort {
   return (ISSUE_SORTS as readonly string[]).includes(value);
-}
-
-function isSearchIssuesPeriod(value: string): value is SearchIssuesPeriodValue {
-  return (SEARCH_ISSUES_PERIOD_VALUES as readonly string[]).includes(value);
 }
 
 /**
@@ -113,8 +107,8 @@ export default defineTool({
       .describe("Maximum issues to return."),
     period: z
       .enum(SEARCH_ISSUES_PERIOD_VALUES)
-      .default("30d")
-      .describe("Only issues with activity in this window."),
+      .optional()
+      .describe("Only issues with activity in this window (default: 30d)."),
     includeExplanation: z
       .boolean()
       .default(false)
@@ -135,7 +129,6 @@ export default defineTool({
 
     let query: string;
     let sort: IssueSort;
-    let period = params.period;
     let explanation: string | undefined;
     // Set only when the query ran as-is; shown when it then matches nothing.
     let untranslatedQueryNote: string | null = null;
@@ -172,10 +165,6 @@ export default defineTool({
       sort = isIssueSort(seerTranslation.sort)
         ? seerTranslation.sort
         : params.sort;
-      // Seer sets a period only when the query asks for one.
-      if (isSearchIssuesPeriod(seerTranslation.statsPeriod)) {
-        period = seerTranslation.statsPeriod;
-      }
       explanation = seerTranslation.explanation;
     } else if (hasAgentProvider()) {
       // Agent mode: repair requests before calling Sentry. If the optional AI
@@ -220,6 +209,12 @@ export default defineTool({
     const rewritten = rewriteIssueQuery(query);
     query = rewritten.query;
 
+    const { period, note: periodNote } = resolveIssueSearchPeriod({
+      explicitPeriod: params.period,
+      query,
+      seerStatsPeriod: seerTranslation?.statsPeriod,
+    });
+
     const issues = await apiService.listIssues({
       organizationSlug: params.organizationSlug,
       projectId,
@@ -244,6 +239,7 @@ export default defineTool({
       projectSlugOrId: params.projectSlugOrId ?? undefined,
       explanation: params.includeExplanation ? explanation : undefined,
       notes: [
+        ...(periodNote ? [periodNote] : []),
         ...(rewritten.notes.length > 0
           ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
           : []),
