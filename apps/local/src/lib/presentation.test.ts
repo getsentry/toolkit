@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  folderName,
   formatDateTime,
   formatTimestamp,
   getConnectionPresentation,
@@ -150,4 +151,15 @@ test.each([
   [2, "2 spans"],
 ])('pluralize(%i, "span") is %s', (count, label) => {
   expect(pluralize(count, "span")).toBe(label);
+});
+
+test.each([
+  ["/src/toolkit/packages/cli", "cli"],
+  ["/src/toolkit/packages/cli/", "cli"],
+  ["C:\\Users\\me\\acme\\", "acme"],
+  ["\\\\server\\share\\web", "web"],
+  ["/", "/"],
+  ["C:\\", "C:\\"],
+])("folderName(%s) is %s", (path, name) => {
+  expect(folderName(path)).toBe(name);
 });

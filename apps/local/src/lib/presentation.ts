@@ -96,6 +96,18 @@ export function getWorkspaceEmptyState({
   return { title: `No ${items} captured`, description: triggers[view] };
 }
 
+/**
+ * The last folder of a POSIX or Windows path, such as `cli` for
+ * `/src/toolkit/packages/cli/`. A root such as `/` or `C:\\` stays whole.
+ */
+export function folderName(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const name = trimmed.slice(
+    Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1,
+  );
+  return name && !name.endsWith(":") ? name : path;
+}
+
 /** A count with its noun, such as "1 span" or "3 spans". */
 export function pluralize(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
