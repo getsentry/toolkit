@@ -13,7 +13,7 @@ const form = {
   onConnect: vi.fn(),
   onEndpointChange: vi.fn(),
 };
-test("first run copies a capture command and keeps existing receiver entry secondary", () => {
+test("first run copies a capture command and can connect to a running receiver", () => {
   const writeText = vi.fn().mockResolvedValue(undefined);
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -23,15 +23,15 @@ test("first run copies a capture command and keeps existing receiver entry secon
   expect(
     screen.getByRole("heading", { name: "Capture a local session" }),
   ).not.toBeNull();
-  expect(screen.getByText(/Replace <your dev command>/)).not.toBeNull();
   fireEvent.click(
     screen.getByRole("button", { name: "Copy local run command" }),
   );
   expect(writeText).toHaveBeenCalledWith(
-    "sentry local run --session web --open -- <your dev command>",
+    "sentry local run --session web --open",
   );
-  const existing = screen.getByText("Connect an existing receiver");
-  fireEvent.click(existing);
+  expect(
+    screen.getByRole("heading", { name: "Connect to a running app" }),
+  ).not.toBeNull();
   fireEvent.submit(
     screen.getByRole("button", { name: "Connect" }).closest("form")!,
   );

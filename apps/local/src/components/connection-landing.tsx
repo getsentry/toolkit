@@ -1,5 +1,5 @@
 import { Check, Copy, LoaderCircle, Radio } from "lucide-react";
-import { type FormEvent, useId } from "react";
+import { type FormEvent, type ReactNode, useId } from "react";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
@@ -29,7 +29,7 @@ export function ConnectionForm({
   return (
     <div className="space-y-4">
       <form onSubmit={submit} className="space-y-2">
-        <label htmlFor={inputId} className="text-sm font-medium">
+        <label htmlFor={inputId} className="sr-only">
           Receiver endpoint
         </label>
         <div className="flex gap-2">
@@ -69,9 +69,6 @@ export function ConnectionForm({
             {error}
           </p>
         ) : null}
-        <p className="text-xs leading-5 text-muted-foreground">
-          Paste a local /stream address or an HTTPS stream URL.
-        </p>
       </form>
     </div>
   );
@@ -81,12 +78,14 @@ export type ConnectionLandingProps = ConnectionFormProps & {
   phase: "probing" | "failed" | "editing";
 };
 
+const RUN_COMMAND = "sentry local run --session web --open";
+
 /** A focused landing when no captured events are available to inspect. */
 export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
   const titleId = useId();
   const isProbing = phase === "probing";
   const [copied, copyToClipboard] = useCopyToClipboard();
-  const command = "sentry local run --session web --open -- <your dev command>";
+  const isCopied = copied === RUN_COMMAND;
   return (
     <section
       aria-labelledby={titleId}
@@ -114,42 +113,69 @@ export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
             <p className="mt-1 text-sm text-muted-foreground">
               {isProbing
                 ? "Establishing a connection…"
-                : "Inspect events from your local development sessions."}
+                : "See the errors, traces, and logs your app sends while you develop."}
             </p>
           </div>
         </div>
-        <div className="space-y-3">
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Run this in your project to start capturing and open the viewer.
-            Replace {"<your dev command>"} with your app’s development command.
+        <LandingStep title="Start your app">
+          <div className="flex items-center gap-1 rounded-md bg-muted py-1 pr-1 pl-3">
+            <code className="min-w-0 flex-1 overflow-x-auto py-1.5 font-mono text-xs whitespace-nowrap">
+              <span className="text-muted-foreground select-none">$ </span>
+              {RUN_COMMAND}
+            </code>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="size-8"
+              aria-label={isCopied ? "Copied" : "Copy local run command"}
+              onClick={() => {
+                void copyToClipboard(RUN_COMMAND);
+              }}
+            >
+              {isCopied ? (
+                <Check className="size-4" aria-hidden="true" />
+              ) : (
+                <Copy className="size-4" aria-hidden="true" />
+              )}
+            </Button>
+          </div>
+          <p className="text-xs leading-5 text-muted-foreground">
+            Run it in your project. It finds your dev command and opens this
+            page. Add{" "}
+            <code className="font-mono whitespace-nowrap">
+              -- &lt;command&gt;
+            </code>{" "}
+            to pick it yourself.
           </p>
-          <code className="block break-words rounded-md bg-muted p-3 font-mono text-xs leading-relaxed">
-            {command}
-          </code>
-          <Button
-            type="button"
-            className="w-full"
-            aria-label="Copy local run command"
-            onClick={() => {
-              void copyToClipboard(command);
-            }}
-          >
-            {copied === command ? (
-              <Check className="size-4" aria-hidden="true" />
-            ) : (
-              <Copy className="size-4" aria-hidden="true" />
-            )}
-            {copied === command ? "Copied" : "Copy command"}
-          </Button>
-        </div>
-        <section
-          className="space-y-4 border-t pt-5"
-          aria-label="Connect an existing receiver"
+        </LandingStep>
+        <div
+          aria-hidden="true"
+          className="flex items-center gap-3 text-xs text-muted-foreground"
         >
-          <h3 className="text-sm font-medium">Connect an existing receiver</h3>
+          <span className="h-px flex-1 bg-border" />
+          or
+          <span className="h-px flex-1 bg-border" />
+        </div>
+        <LandingStep title="Connect to a running app">
           <ConnectionForm {...form} />
-        </section>
+        </LandingStep>
       </div>
+    </section>
+  );
+}
+
+function LandingStep({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-medium">{title}</h3>
+      {children}
     </section>
   );
 }

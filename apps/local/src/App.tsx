@@ -938,7 +938,7 @@ export default function App() {
       setConnection("failed");
       setConnectionError(
         streamUrl === DEFAULT_STREAM_URL
-          ? "Could not connect to the default receiver. Start it with the command below or enter another endpoint."
+          ? "Could not connect to localhost:8969. Make sure sentry local is running, then try again."
           : "Could not connect to this receiver. Check the endpoint and try again.",
       );
     };
