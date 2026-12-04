@@ -1,18 +1,28 @@
-import { Bug, CircleX, TriangleAlert } from "lucide-react";
+import {
+  Bug,
+  CircleX,
+  Info,
+  OctagonX,
+  TriangleAlert,
+  type LucideIcon,
+} from "lucide-react";
 import { logLevelTone } from "@/lib/log-level.ts";
 import { Badge } from "./ui/badge.tsx";
 
-/** The level as text, with an icon for non-info levels, so color is not the only cue. */
+const levelIcons: Record<string, LucideIcon> = {
+  fatal: OctagonX,
+  error: CircleX,
+  warn: TriangleAlert,
+  warning: TriangleAlert,
+  info: Info,
+  debug: Bug,
+  trace: Bug,
+};
+
+/** The level as text with its own icon, so color is not the only cue. */
 export function LogLevelBadge({ level }: { level: string }) {
   const tone = logLevelTone(level);
-  const Icon =
-    tone === "danger"
-      ? CircleX
-      : tone === "warning"
-        ? TriangleAlert
-        : tone === "muted"
-          ? Bug
-          : undefined;
+  const Icon = levelIcons[level.toLowerCase()];
   return (
     <Badge
       variant={
