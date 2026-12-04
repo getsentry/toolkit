@@ -64,12 +64,17 @@ const pkg = JSON.parse(await readFile("package.json", "utf-8"));
 const VERSION: string = pkg.version;
 
 /**
- * Node version for SEA binaries. fossilize resolves "lts" to the newest LTS
+ * Node version for SEA binaries. fossilize resolves "24" to the newest 24.x
  * release that nodejs.org or the Node.js unofficial builds have for every
  * platform in the build, so a linux-arm64-musl build can embed an older
  * release than the others. CI builds each target on its own.
+ *
+ * Not "lts": Node 25 and later build Linux glibc binaries with clang and link
+ * libatomic.so.1 dynamically, which slim Debian and Ubuntu images don't have
+ * (https://github.com/nodejs/node/issues/60790). Move to a newer major once
+ * its official Linux builds no longer need libatomic.
  */
-const NODE_VERSION = "lts";
+const NODE_VERSION = "24";
 
 /**
  * Optional OAuth client ID override baked into the binary. When unset, the
