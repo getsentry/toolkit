@@ -103,18 +103,16 @@ test("Web Vitals metric switching displays captured INP without fabricating miss
   expect(
     screen.getByRole("img", { name: "INP: 350 ms, Needs improvement" }),
   ).toBeDefined();
-  // Plain words instead of "≤", which some system fonts can't draw.
-  const thresholds = screen.getByLabelText("INP thresholds");
+  // The thresholds live in a table behind the info button, with plain words
+  // instead of "≤", which some system fonts can't draw.
+  fireEvent.click(
+    screen.getByRole("button", { name: "Web Vitals thresholds" }),
+  );
+  const inp = screen.getByRole("row", { name: /^INP/ });
+  expect(inp.getAttribute("aria-current")).toBe("true");
   expect(
-    [...thresholds.querySelectorAll("dt, dd")].map((node) => node.textContent),
-  ).toEqual([
-    "Good",
-    "up to 200 ms",
-    "Needs improvement",
-    "200–500 ms",
-    "Poor",
-    "above 500 ms",
-  ]);
+    [...inp.querySelectorAll("th, td")].map((cell) => cell.textContent),
+  ).toEqual(["INP", "up to 200 ms", "200 ms to 500 ms", "above 500 ms"]);
 });
 test("profile chart supports zoom, visualization switching and independent thread samples", () => {
   const profile = item("profile", {

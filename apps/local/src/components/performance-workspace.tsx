@@ -1,11 +1,4 @@
-import {
-  ArrowDown,
-  ArrowUp,
-  CircleCheck,
-  CircleX,
-  type LucideIcon,
-  TriangleAlert,
-} from "lucide-react";
+import { ArrowDown, ArrowUp, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { LocalFeedItem } from "@/lib/spotlight.ts";
 import type { TraceGroup } from "@/lib/trace-model.ts";
@@ -17,41 +10,90 @@ import {
   type VitalName,
 } from "@/lib/performance.ts";
 import { ResizableWorkspace } from "./resizable-workspace.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
 import { pluralize } from "@/lib/presentation.ts";
 
-const RATINGS: Record<
-  VitalMeasurement["rating"],
-  { icon: LucideIcon; iconColor: string; bar: string }
-> = {
-  Good: {
-    icon: CircleCheck,
-    iconColor: "text-emerald-600 dark:text-emerald-400",
-    bar: "bg-emerald-500",
-  },
-  "Needs improvement": {
-    icon: TriangleAlert,
-    iconColor: "text-amber-600 dark:text-amber-400",
-    bar: "bg-amber-500",
-  },
-  Poor: {
-    icon: CircleX,
-    iconColor: "text-red-600 dark:text-red-400",
-    bar: "bg-red-500",
-  },
+const RATING_BARS: Record<VitalMeasurement["rating"], string> = {
+  Good: "bg-emerald-500",
+  "Needs improvement": "bg-amber-500",
+  Poor: "bg-red-500",
 };
 
-function RatingLabel({ rating }: { rating: VitalMeasurement["rating"] }) {
-  const { icon: Icon, iconColor } = RATINGS[rating];
+function vitalValue(name: VitalName, value: number) {
+  const { unit } = VITALS[name];
+  return `${value.toFixed(name === "cls" ? 3 : 0)}${unit ? ` ${unit}` : ""}`;
+}
+
+/** Every vital's thresholds in one table, so the visit bars can rely on color. */
+function ThresholdsInfo({ selected }: { selected: VitalName }) {
   return (
-    <span className="flex items-start gap-1">
-      <Icon
-        aria-hidden="true"
-        className={`mt-0.5 size-3 shrink-0 ${iconColor}`}
-      />
-      {rating}
-    </span>
+    <Popover>
+      <PopoverTrigger
+        aria-label="Web Vitals thresholds"
+        className="rounded-full p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Info aria-hidden="true" className="size-4" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="p-3">
+        <table className="text-xs">
+          <caption className="mb-2 text-left font-medium">
+            Web Vitals thresholds
+          </caption>
+          <thead className="text-muted-foreground">
+            <tr>
+              <th scope="col" className="pr-4 text-left font-normal">
+                Metric
+              </th>
+              {(Object.keys(RATING_BARS) as VitalMeasurement["rating"][]).map(
+                (rating) => (
+                  <th
+                    key={rating}
+                    scope="col"
+                    className="px-2 text-left font-normal"
+                  >
+                    <span className="flex items-center gap-1.5 whitespace-nowrap">
+                      <span
+                        aria-hidden="true"
+                        className={`size-2 rounded-full ${RATING_BARS[rating]}`}
+                      />
+                      {rating}
+                    </span>
+                  </th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody className="tabular-nums">
+            {(Object.keys(VITALS) as VitalName[]).map((name) => {
+              const { label, good, poor } = VITALS[name];
+              return (
+                <tr
+                  key={name}
+                  aria-current={name === selected ? "true" : undefined}
+                  className="aria-current:bg-muted"
+                >
+                  <th scope="row" className="py-1 pr-4 text-left font-medium">
+                    {label}
+                  </th>
+                  <td className="px-2 py-1 whitespace-nowrap">
+                    up to {vitalValue(name, good)}
+                  </td>
+                  <td className="px-2 py-1 whitespace-nowrap">
+                    {vitalValue(name, good)} to {vitalValue(name, poor)}
+                  </td>
+                  <td className="px-2 py-1 whitespace-nowrap">
+                    above {vitalValue(name, poor)}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </PopoverContent>
+    </Popover>
   );
 }
+
 function ms(value?: number) {
   return value === undefined ? "—" : `${value.toFixed(1)} ms`;
 }
@@ -269,33 +311,11 @@ export function WebVitalsWorkspace({
     ? chosenMetric
     : (available[0] ?? chosenMetric);
   const config = VITALS[metric];
-  // Leave room past the poor threshold so the red band always shows, and share
-  // the scale between the threshold strip and the visit bars so they line up.
   const max = Math.max(
-    config.poor * 1.25,
+    config.poor,
     ...selected.visits.map((visit) => visit.metrics[metric]?.value ?? 0),
   );
-  const numberLabel = (value: number) =>
-    value.toFixed(metric === "cls" ? 3 : 0);
-  const valueLabel = (value: number) =>
-    `${numberLabel(value)}${config.unit ? ` ${config.unit}` : ""}`;
-  const bands = [
-    {
-      rating: "Good",
-      range: `up to ${valueLabel(config.good)}`,
-      size: config.good,
-    },
-    {
-      rating: "Needs improvement",
-      range: `${numberLabel(config.good)}–${valueLabel(config.poor)}`,
-      size: config.poor - config.good,
-    },
-    {
-      rating: "Poor",
-      range: `above ${valueLabel(config.poor)}`,
-      size: max - config.poor,
-    },
-  ] as const;
+  const valueLabel = (value: number) => vitalValue(metric, value);
   return (
     <ResizableWorkspace
       storageKey="sentry.local.vitals-width"
@@ -336,79 +356,58 @@ export function WebVitalsWorkspace({
           Local measurements per visit. These are development samples, not a
           field percentile or a combined performance score.
         </p>
-        <label className="my-4 flex items-center gap-2 text-sm">
-          Measurement
-          <select
-            className="rounded border bg-background p-1"
-            value={metric}
-            onChange={(event) =>
-              setChosenMetric(event.target.value as VitalName)
-            }
-          >
-            {available.map((name) => (
-              <option key={name} value={name}>
-                {VITALS[name].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <dl
-          aria-label={`${config.label} thresholds`}
-          className="mb-5 flex gap-0.5"
-        >
-          {bands.map((band) => (
-            <div
-              key={band.rating}
-              className="min-w-0 text-xs"
-              style={{ width: `${(band.size / max) * 100}%` }}
+        <div className="my-4 flex items-center gap-1">
+          <label className="flex items-center gap-2 text-sm">
+            Measurement
+            <select
+              className="rounded border bg-background p-1"
+              value={metric}
+              onChange={(event) =>
+                setChosenMetric(event.target.value as VitalName)
+              }
             >
-              <div
-                aria-hidden="true"
-                className={`h-1 rounded-full ${RATINGS[band.rating].bar}`}
-              />
-              <dt className="mt-1.5 font-medium">
-                <RatingLabel rating={band.rating} />
-              </dt>
-              <dd className="break-words text-muted-foreground tabular-nums">
-                {band.range}
-              </dd>
-            </div>
-          ))}
-        </dl>
+              {available.map((name) => (
+                <option key={name} value={name}>
+                  {VITALS[name].label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ThresholdsInfo selected={metric} />
+        </div>
         <ol className="space-y-3">
           {selected.visits.map((visit, index) => {
             const measurement = visit.metrics[metric];
             return (
               <li key={visit.item.id} className="border-b border-border pb-3">
-                <button
-                  type="button"
-                  className="mb-1 text-xs text-primary underline"
-                  onClick={() => onSelectItem(visit.item)}
-                >
-                  Inspect visit {index + 1}
-                </button>
+                <div className="mb-1.5 flex items-baseline justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    className="text-primary underline"
+                    onClick={() => onSelectItem(visit.item)}
+                  >
+                    Inspect visit {index + 1}
+                  </button>
+                  {measurement ? (
+                    <span className="tabular-nums">
+                      {valueLabel(measurement.value)}
+                    </span>
+                  ) : null}
+                </div>
                 {measurement ? (
-                  <>
-                    <div className="flex justify-between gap-2 text-xs">
-                      <RatingLabel rating={measurement.rating} />
-                      <span className="tabular-nums">
-                        {valueLabel(measurement.value)}
-                      </span>
-                    </div>
+                  <div
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the bar is drawn with child elements, so it can't be an <img>
+                    role="img"
+                    aria-label={`${config.label}: ${valueLabel(measurement.value)}, ${measurement.rating}`}
+                    className="h-1.5 overflow-hidden rounded-full bg-muted"
+                  >
                     <div
-                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the bar is drawn with child elements, so it can't be an <img>
-                      role="img"
-                      aria-label={`${config.label}: ${valueLabel(measurement.value)}, ${measurement.rating}`}
-                      className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
-                    >
-                      <div
-                        className={`h-full rounded-full ${RATINGS[measurement.rating].bar}`}
-                        style={{
-                          width: `${Math.max(0.5, (measurement.value / max) * 100)}%`,
-                        }}
-                      />
-                    </div>
-                  </>
+                      className={`h-full rounded-full ${RATING_BARS[measurement.rating]}`}
+                      style={{
+                        width: `${Math.max(0.5, (measurement.value / max) * 100)}%`,
+                      }}
+                    />
+                  </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     Not captured for this visit
