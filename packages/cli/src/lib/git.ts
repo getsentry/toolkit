@@ -1,8 +1,8 @@
 /**
  * Centralized git helpers
  *
- * Low-level git primitives used across the CLI: release management
- * and version detection.
+ * Low-level git primitives used across the CLI: release management,
+ * version detection, and the wizards' checks before they change files.
  *
  * Uses `execFileSync` (no shell) from `node:child_process` instead of
  * `Bun.spawnSync` because this module is also used by the npm/Node
@@ -73,10 +73,27 @@ export type GitCommit = {
 const GIT_MAX_BUFFER = 100 * 1024 * 1024;
 
 /**
- * Run a git command and return trimmed stdout.
+ * Run a git command and return its stdout as git wrote it.
  *
  * Uses `execFileSync` (no shell) to avoid shell injection risks.
  * Arguments are passed as an array, not interpolated into a string.
+ *
+ * @param args - Git subcommand and arguments as separate strings
+ * @param cwd - Working directory
+ * @returns Untrimmed stdout
+ * @throws On non-zero exit
+ */
+function gitRaw(args: string[], cwd?: string): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf-8",
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: GIT_MAX_BUFFER,
+  });
+}
+
+/**
+ * Run a git command and return trimmed stdout.
  *
  * @param args - Git subcommand and arguments as separate strings
  * @param cwd - Working directory
@@ -84,12 +101,7 @@ const GIT_MAX_BUFFER = 100 * 1024 * 1024;
  * @throws On non-zero exit
  */
 function git(args: string[], cwd?: string): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    stdio: ["pipe", "pipe", "pipe"],
-    maxBuffer: GIT_MAX_BUFFER,
-  }).trim();
+  return gitRaw(args, cwd).trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -110,6 +122,57 @@ export function isInsideGitWorkTree(cwd?: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Paths of files with uncommitted changes, and untracked files.
+ *
+ * Reads `git status --porcelain=v1 -z`, so paths come back verbatim, spaces
+ * and shell metacharacters included. Pass them as argv entries to a
+ * non-shell child process; never interpolate them into a shell string. A
+ * rename or copy gives its new path only.
+ *
+ * @param cwd - Working directory
+ * @returns The paths, or an empty list outside a work tree or when git fails
+ */
+export function getUncommittedOrUntrackedFilePaths(cwd?: string): string[] {
+  let status: string;
+  try {
+    // Not `git()`: trimming would cut the leading space of an entry such as
+    // ` M file`, whose first status column is blank.
+    status = gitRaw(["status", "--porcelain=v1", "-z"], cwd);
+  } catch (error) {
+    log.debug("Could not list uncommitted files with git status", error);
+    return [];
+  }
+
+  const fields = status.split("\0");
+  const files: string[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const entry = fields[i];
+    if (!entry) {
+      continue;
+    }
+    // Each entry is `XY <path>`. A rename or copy puts its source path in
+    // the next field, which is skipped.
+    if (entry[0] === "R" || entry[0] === "C") {
+      i += 1;
+    }
+    const filePath = entry.slice(3);
+    if (filePath) {
+      files.push(filePath);
+    }
+  }
+  return files;
+}
+
+/**
+ * Whether `.gitignore` content has a line that is exactly `entry`, ignoring
+ * whitespace around it. The wizards check this before appending, so a second
+ * run doesn't add the entry again.
+ */
+export function gitignoreHasEntry(content: string, entry: string): boolean {
+  return content.split(/\r?\n/).some((line) => line.trim() === entry);
 }
 
 // ---------------------------------------------------------------------------
