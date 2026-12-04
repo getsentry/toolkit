@@ -37,7 +37,8 @@ const props = {
 test("unifies capture identity with receiver connectivity and the last received time", () => {
   render(<CaptureHeader {...props} latestEventTime={1793010600000} />);
   expect(screen.getByRole("heading", { name: "Web app" })).not.toBeNull();
-  expect(screen.getByText("/projects/web")).not.toBeNull();
+  expect(screen.getByText("web", { selector: "[aria-hidden]" })).not.toBeNull();
+  expect(screen.getByText("Working directory /projects/web")).not.toBeNull();
   expect(screen.getByText("Capturing")).not.toBeNull();
   expect(screen.getByText("Connected to local receiver")).not.toBeNull();
   expect(screen.getByText(/Last received/)).not.toBeNull();
