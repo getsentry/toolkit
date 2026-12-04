@@ -216,7 +216,8 @@ Settings also remains accessible from the connection landing without an active r
 
 On narrow screens, the event or trace list stacks above its inspector. Mobile
 capture actions open the same Settings and Switch receiver dialogs as the sidebar.
-Desktop list panes can be resized with a pointer or the separator’s arrow keys
+Desktop list panes start at 40% of the workspace, between 352 and 640 pixels,
+until you resize them. They can be resized with a pointer or the separator’s arrow keys
 (Shift changes the step); Home and End choose the bounds. Widths persist in this
 browser. Narrow workspaces keep the stacked layout to preserve readable inspectors.
 

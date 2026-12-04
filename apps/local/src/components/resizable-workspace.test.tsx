@@ -93,3 +93,30 @@ test("pointer drag resizes the list and cancellation ends the drag", () => {
   expect(separator.getAttribute("aria-valuenow")).toBe("480");
   expect(localStorage.getItem("pointer.width")).toBe("480");
 });
+
+test("the list takes a share of wide workspaces until the user resizes it", () => {
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+    width: 1200,
+    left: 0,
+  } as DOMRect);
+  const workspace = (
+    <ResizableWorkspace
+      list="Events"
+      listLabel="Event list"
+      storageKey="share.width"
+    >
+      Inspector
+    </ResizableWorkspace>
+  );
+  const { unmount } = render(workspace);
+  // Before: a fixed 352px. After: 40% of the 1200px workspace.
+  expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe(
+    "480",
+  );
+  unmount();
+  localStorage.setItem("share.width", "300");
+  render(workspace);
+  expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe(
+    "300",
+  );
+});

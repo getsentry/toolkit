@@ -1,7 +1,7 @@
 import {
   type CSSProperties,
   type ReactNode,
-  useEffect,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
@@ -18,6 +18,8 @@ const MIN_LIST_WIDTH = 256;
 const MAX_LIST_WIDTH = 640;
 const MIN_INSPECTOR_WIDTH = 320;
 const SEPARATOR_WIDTH = 6;
+/** Share of the workspace the list gets until the user drags it. */
+const DEFAULT_LIST_SHARE = 0.4;
 
 /** Keep the inspector readable while allowing each list's width to follow the user. */
 export function ResizableWorkspace({
@@ -30,17 +32,21 @@ export function ResizableWorkspace({
   const container = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; width: number } | undefined>(undefined);
   const [containerWidth, setContainerWidth] = useState(0);
-  const [preferredWidth, setPreferredWidth] = useState(() => {
-    try {
-      const saved = localStorage.getItem(storageKey);
-      const parsed = saved === null ? initialWidth : Number(saved);
-      return Number.isFinite(parsed)
-        ? Math.max(MIN_LIST_WIDTH, Math.min(MAX_LIST_WIDTH, parsed))
-        : initialWidth;
-    } catch {
-      return initialWidth;
-    }
-  });
+  // undefined until the user picks a width, so the default can follow the window.
+  const [preferredWidth, setPreferredWidth] = useState<number | undefined>(
+    () => {
+      try {
+        const saved = localStorage.getItem(storageKey);
+        if (saved === null) return undefined;
+        const parsed = Number(saved);
+        return Number.isFinite(parsed)
+          ? Math.max(MIN_LIST_WIDTH, Math.min(MAX_LIST_WIDTH, parsed))
+          : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+  );
   const maxWidth = Math.max(
     MIN_LIST_WIDTH,
     Math.min(
@@ -50,12 +56,19 @@ export function ResizableWorkspace({
         : MAX_LIST_WIDTH,
     ),
   );
-  const width = Math.max(MIN_LIST_WIDTH, Math.min(maxWidth, preferredWidth));
+  const defaultWidth = containerWidth
+    ? Math.max(initialWidth, Math.round(containerWidth * DEFAULT_LIST_SHARE))
+    : initialWidth;
+  const width = Math.max(
+    MIN_LIST_WIDTH,
+    Math.min(maxWidth, preferredWidth ?? defaultWidth),
+  );
   const desktop =
     containerWidth === 0 ||
     containerWidth >= MIN_LIST_WIDTH + MIN_INSPECTOR_WIDTH + SEPARATOR_WIDTH;
 
-  useEffect(() => {
+  // Measure before paint so the default width doesn't jump after the first frame.
+  useLayoutEffect(() => {
     const element = container.current;
     if (!element) return;
     const measure = () =>
