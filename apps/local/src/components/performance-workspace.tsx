@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { LocalFeedItem } from "@/lib/spotlight.ts";
 import type { TraceGroup } from "@/lib/trace-model.ts";
@@ -109,7 +110,11 @@ export function SpanAnalysis({
                 className="rounded border px-2 py-1"
                 onClick={() => setAscending(!ascending)}
               >
-                {ascending ? "↑" : "↓"}
+                {ascending ? (
+                  <ArrowUp className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ArrowDown className="size-3.5" aria-hidden="true" />
+                )}
               </button>
               <span className="ml-auto text-muted-foreground">
                 {groups.length} groups
