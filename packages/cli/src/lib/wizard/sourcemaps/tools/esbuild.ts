@@ -16,7 +16,8 @@ import type {
   SourceMapUploadToolConfigurationOptions,
 } from "./types.js";
 
-const getCodeSnippet = (
+/** The esbuild config change the wizard asks the user to make. */
+export const getEsbuildCodeSnippet = (
   options: SourceMapUploadToolConfigurationOptions,
   importPath: string,
 ) =>
@@ -26,9 +27,9 @@ ${chalk.greenBright(
 )}
 
 require("esbuild").build({
-  ${chalk.greenBright(
-    "sourcemap: true, // Source map generation must be turned on",
-  )}
+  // Leave \`sourcemap\` unset. The Sentry plugin then generates external source
+  // maps and deletes them from the build output after uploading them. If you set it,
+  // add \`sourcemaps: { delete: true }\` to the plugin options to delete your maps.
   plugins: [
     // Put the Sentry esbuild plugin after all other plugins
     ${chalk.greenBright(`sentryEsbuildPlugin({
@@ -52,7 +53,7 @@ export const configureEsbuildPlugin: SourceMapUploadToolConfigurationFunction =
     clack.log.step(`Add the following code to your esbuild config:`);
 
     // Printed outside clack's gutter so that it can be copied/pasted directly
-    clack.rawOutput(getCodeSnippet(options, importPath));
+    clack.rawOutput(getEsbuildCodeSnippet(options, importPath));
 
     await abortIfCancelled(
       clack.select({
