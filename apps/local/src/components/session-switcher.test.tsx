@@ -87,3 +87,31 @@ test("hides duplicate header state while retaining capturing and saved choices",
   fireEvent.click(option);
   expect(onSelect).toHaveBeenCalledWith(saved.streamUrl);
 });
+
+test("shows the end of each path and keeps the full path in the title and name", async () => {
+  const cwd = "/home/me/src/acme-worker/packages/cli";
+  vi.stubGlobal(
+    "fetch",
+    vi
+      .fn()
+      .mockImplementation(
+        async () =>
+          new Response(JSON.stringify({ sessions: [{ ...active, cwd }] })),
+      ),
+  );
+  render(
+    <SessionSwitcher
+      directoryUrl={directoryUrl}
+      streamUrl={active.streamUrl}
+      onSelect={vi.fn()}
+    />,
+  );
+  await screen.findByText("Web app");
+  fireEvent.click(screen.getByRole("combobox", { name: "Session" }));
+  const option = await screen.findByRole("option", {
+    name: new RegExp(`Web app · Capturing · ${cwd}`),
+  });
+  expect(option.textContent).toContain("\u2026/acme-worker/packages/cli");
+  expect(option.textContent).not.toContain(cwd);
+  expect(option.getAttribute("title")).toBe(`${cwd}\nSession web`);
+});

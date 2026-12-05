@@ -309,10 +309,11 @@ viewer served from localhost never needs it. Alternatively, run either
 command with `--session <name> --open` to open that link on that session.
 The picker groups sessions as **Capturing** and **Saved**, including sessions
 created after the viewer opens. It refreshes every five seconds; Refresh sessions
-updates it immediately. Labels include the working directory and a short session ID
-to distinguish runs with the same name. Picking a session replaces only the viewer's
-feed, searches, and selection; the daemon retains every session's captured data.
-Switching back replays its retained envelopes. Retention follows the selected session.
+updates it immediately. Each row shows the last folders of the working directory;
+its tooltip has the full path and session ID, and search matches both. Picking a
+session replaces only the viewer's feed, searches, and selection; the daemon
+retains every session's captured data. Switching back replays its retained
+envelopes. Retention follows the selected session.
 A failed refresh leaves the current feed readable. Expired sessions leave the list;
 the viewer keeps already displayed telemetry and does not silently switch runs.
 

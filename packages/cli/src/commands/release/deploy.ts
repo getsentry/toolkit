@@ -46,7 +46,8 @@ function formatDeployCreated(deploy: DeployOutput): string {
   lines.push("");
   const kvRows: [string, string][] = [];
   kvRows.push(["ID", deploy.id ?? "—"]);
-  kvRows.push(["Environment", inlineCode(deploy.environment)]);
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- Sentry-compatible servers can omit it
+  kvRows.push(["Environment", inlineCode(deploy.environment ?? "—")]);
   kvRows.push(["Name", deploy.name || "—"]);
   kvRows.push(["URL", deploy.url || "—"]);
   kvRows.push([

@@ -1,9 +1,10 @@
 import { describe, expect, test } from "vitest";
-import { decodeEnvelope } from "./spotlight.ts";
+import { decodeEnvelope, type LocalFeedItem } from "./spotlight.ts";
 import { jsCaptureMessage } from "@/test-fixtures/sdk-message.ts";
 import {
   eventListLabel,
   isAiEvent,
+  pickDefaultSelection,
   workspaceForItem,
   workspaceFromPath,
   workspacePath,
@@ -90,6 +91,61 @@ describe("AI classification", () => {
       }),
     ).toBe(true),
   );
+});
+
+describe("default selection", () => {
+  const item = (
+    id: string,
+    type: string,
+    { level, receivedAt }: { level?: string; receivedAt?: number } = {},
+  ): LocalFeedItem => ({
+    id,
+    type,
+    text: "",
+    payload: {},
+    receivedAt,
+    metadata: { title: id, ...(level ? { level } : {}) },
+  });
+  const session = item("session", "session");
+  const request = item("request", "transaction", { receivedAt: 1 });
+  const log = item("log", "log", { level: "info", receivedAt: 2 });
+  const oldError = item("old-error", "event", {
+    level: "error",
+    receivedAt: 3,
+  });
+  const newError = item("new-error", "event", {
+    level: "error",
+    receivedAt: 9,
+  });
+
+  test("prefers the newest error, then the newest summarized item", () => {
+    expect(pickDefaultSelection([session, oldError, request, log])).toBe(
+      oldError,
+    );
+    expect(pickDefaultSelection([session, request, log])).toBe(log);
+  });
+
+  test("never picks sessions or client reports on their own", () => {
+    expect(
+      pickDefaultSelection([session, item("report", "client_report")]),
+    ).toBeUndefined();
+  });
+
+  test("keeps the current pick for live items unless they rank higher", () => {
+    const opened = 5;
+    expect(pickDefaultSelection([oldError, newError], oldError, opened)).toBe(
+      oldError,
+    );
+    expect(pickDefaultSelection([request, newError], request, opened)).toBe(
+      newError,
+    );
+  });
+
+  test("moves to the newest replayed item while retained events load", () => {
+    expect(pickDefaultSelection([oldError, newError], oldError, 10)).toBe(
+      newError,
+    );
+  });
 });
 
 describe("event list labels", () => {

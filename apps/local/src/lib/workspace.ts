@@ -72,6 +72,57 @@ export const SDK_REPORT_TYPES = new Set([
   "client_report",
 ]);
 
+/** Item types whose detail view opens on a summary, not raw JSON. */
+const SUMMARIZED_TYPES = new Set([
+  "event",
+  "transaction",
+  "span",
+  "log",
+  "feedback",
+  "user_report",
+]);
+
+/**
+ * How worth opening an item is when nobody picked one: errors first, then
+ * items with a summary. Sessions, client reports and other raw payloads rank
+ * 0 and never open on their own.
+ */
+function defaultSelectionRank(item: LocalFeedItem): number {
+  if (isErrorEvent(item)) return 2;
+  return SUMMARIZED_TYPES.has(item.type) ? 1 : 0;
+}
+
+/**
+ * The item to open when nobody picked one, from items in received order: the
+ * newest with the best rank above 0. The current pick stays while more items
+ * stream in, unless a newer one ranks higher. Items received before the
+ * stream opened, the retained replay, always move it to the newest.
+ */
+export function pickDefaultSelection(
+  items: readonly LocalFeedItem[],
+  current?: LocalFeedItem,
+  streamOpenedAt?: number,
+): LocalFeedItem | undefined {
+  let best: LocalFeedItem | undefined;
+  let bestRank = 1;
+  for (const item of items) {
+    const rank = defaultSelectionRank(item);
+    if (rank >= bestRank) {
+      best = item;
+      bestRank = rank;
+    }
+  }
+  if (!current || !best) return best;
+  // Assumes the receiver and the browser share a clock, true on loopback.
+  const isReplayed =
+    best.receivedAt !== undefined &&
+    streamOpenedAt !== undefined &&
+    best.receivedAt < streamOpenedAt;
+  return !isReplayed && defaultSelectionRank(current) >= bestRank
+    ? current
+    : best;
+}
+
 export function workspaceForItem(item: LocalFeedItem): WorkspaceView {
   if (item.type === "envelope") {
     return "envelopes";

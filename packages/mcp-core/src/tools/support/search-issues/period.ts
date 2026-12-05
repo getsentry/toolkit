@@ -249,10 +249,8 @@ export function extractIssueQueryWindow(
 export interface ResolveIssueSearchPeriodOptions {
   /** Period explicitly passed by the caller, or `undefined` when omitted. */
   explicitPeriod?: SearchIssuesPeriodValue | undefined;
-  /** Final Sentry issue search query (after translation and boolean rewriting). */
+  /** Sentry issue search query after boolean rewriting. */
   query: string;
-  /** Optional relative `statsPeriod` returned by Seer's Issues strategy. */
-  seerStatsPeriod?: string | undefined;
   /** Reference timestamp in ms for absolute ISO-8601 date filters. */
   nowMs?: number | undefined;
 }
@@ -269,70 +267,42 @@ type RequestedWindow = {
 
 function getRequestedWindow(
   queryWindow: IssueQueryWindow | null,
-  seerStatsPeriod?: string,
 ): RequestedWindow | null {
-  const seerTrimmed = seerStatsPeriod?.trim() ?? "";
-  const seerSeconds = seerTrimmed
-    ? statsPeriodToSeconds(seerTrimmed)
-    : undefined;
-
-  const seerWindow: RequestedWindow | null =
-    seerSeconds !== undefined && seerSeconds > 0
-      ? {
-          seconds: seerSeconds,
-          description: `the translated ${inlineCode(seerTrimmed)} window`,
-        }
-      : null;
-  const parsedQueryWindow: RequestedWindow | null = queryWindow
+  return queryWindow
     ? {
         seconds: queryWindow.seconds,
         description: `${inlineCode(queryWindow.token)} in \`query\``,
       }
     : null;
-
-  if (parsedQueryWindow && seerWindow) {
-    return parsedQueryWindow.seconds >= seerWindow.seconds
-      ? parsedQueryWindow
-      : seerWindow;
-  }
-  return parsedQueryWindow ?? seerWindow;
 }
 
 /**
  * Resolve the `statsPeriod` (`period`) to send for `search_issues`.
  *
- * - Explicit caller `period`: always preserved; adds a note when `query` or
- *   Seer asks for a wider window than `period` allows.
- * - Omitted `period`: defaults to `30d` (or Seer's `statsPeriod` when present),
- *   widens up to `90d` to cover a wider window in `query` without shrinking
- *   below `30d` for shorter query filters, and adds a note when the requested
- *   window exceeds `90d`.
+ * - Explicit caller `period`: always preserved; adds a note when `query` asks
+ *   for a wider window than `period` allows.
+ * - Omitted `period`: defaults to `30d`, widens up to `90d` to cover a wider
+ *   window in `query` without shrinking below `30d` for shorter query filters,
+ *   and adds a note when the requested window exceeds `90d`.
  */
 export function resolveIssueSearchPeriod(
   options: ResolveIssueSearchPeriodOptions,
 ): ResolvedIssueSearchPeriod {
-  const { explicitPeriod, query, seerStatsPeriod, nowMs } = options;
-  const seerTrimmed = seerStatsPeriod?.trim() ?? "";
-  const seerSeconds = seerTrimmed
-    ? statsPeriodToSeconds(seerTrimmed)
-    : undefined;
+  const { explicitPeriod, query, nowMs } = options;
   const queryWindow = extractIssueQueryWindow(query, nowMs);
 
   let period: SearchIssuesPeriodValue;
   if (explicitPeriod !== undefined) {
     period = explicitPeriod;
   } else {
-    period =
-      seerSeconds !== undefined && seerSeconds > 0
-        ? ceilingSearchIssuesPeriod(seerSeconds)
-        : DEFAULT_SEARCH_ISSUES_PERIOD;
+    period = DEFAULT_SEARCH_ISSUES_PERIOD;
     if (queryWindow && queryWindow.seconds > periodToSeconds(period)) {
       period = ceilingSearchIssuesPeriod(queryWindow.seconds);
     }
   }
 
   const periodSeconds = periodToSeconds(period);
-  const requestedWindow = getRequestedWindow(queryWindow, seerStatsPeriod);
+  const requestedWindow = getRequestedWindow(queryWindow);
   if (!requestedWindow || requestedWindow.seconds <= periodSeconds) {
     return { period };
   }

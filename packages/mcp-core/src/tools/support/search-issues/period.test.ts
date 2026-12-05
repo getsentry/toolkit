@@ -216,33 +216,16 @@ describe("resolveIssueSearchPeriod", () => {
     });
   });
 
-  it("rounds Seer statsPeriod up to a supported period and respects explicit period", () => {
-    expect(
-      resolveIssueSearchPeriod({
-        query: "is:unresolved",
-        seerStatsPeriod: "24h",
-        nowMs: FIXED_NOW_MS,
-      }),
-    ).toEqual({ period: "24h" });
-
-    expect(
-      resolveIssueSearchPeriod({
-        query: "is:unresolved",
-        seerStatsPeriod: "60d",
-        nowMs: FIXED_NOW_MS,
-      }),
-    ).toEqual({ period: "90d" });
-
+  it("preserves an explicit period over a wider query window", () => {
     expect(
       resolveIssueSearchPeriod({
         explicitPeriod: "7d",
-        query: "is:unresolved",
-        seerStatsPeriod: "90d",
+        query: "is:unresolved lastSeen:-90d",
         nowMs: FIXED_NOW_MS,
       }),
     ).toEqual({
       period: "7d",
-      note: '`period` limited the search to issues with activity in the last `7d`, which is shorter than the translated `90d` window. Pass `period: "90d"` to cover that window.',
+      note: '`period` limited the search to issues with activity in the last `7d`, which is shorter than `lastSeen:-90d` in `query`. Pass `period: "90d"` to cover that window.',
     });
   });
 });

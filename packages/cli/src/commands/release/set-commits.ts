@@ -406,10 +406,12 @@ function parseLocalScope(flags: {
 
 function formatCommitsSet(release: SentryRelease): string {
   const lines: string[] = [];
-  lines.push(`## Commits Set: ${text(release.version)}`);
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- Sentry-compatible servers can omit it
+  const version = release.version ?? "—";
+  lines.push(`## Commits Set: ${text(version)}`);
   lines.push("");
   const kvRows: [string, string][] = [];
-  kvRows.push(["Version", inlineCode(release.version)]);
+  kvRows.push(["Version", inlineCode(version)]);
   kvRows.push(["Commits", String(release.commitCount ?? 0)]);
   lines.push(mdKvTable(kvRows));
   return renderMarkdown(lines.join("\n"));
