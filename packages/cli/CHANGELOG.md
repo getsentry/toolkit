@@ -3,6 +3,28 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.2.0
+
+Scripts get clearer executable guidance, legacy systems receive a compatible fallback, musl setup explains dependencies, and CI avoids unnecessary first-install authentication waits.
+
+### New Features ✨
+
+v3 scripts invoking sentry-cli now fail clearly; update them to invoke sentry, while npm retains its existing executable.
+
+- (cli) Fail clearly when v3 scripts call sentry-cli by @BYK with @sentry-junior in [#2929](https://github.com/getsentry/toolkit/pull/2929)
+
+### Bug Fixes 🐛
+
+On glibc &lt;2.28, unpinned installs use 3.8.2; pinned v4/nightlies still stop. Piped musl installs require bash; CI skips first-install login.
+
+#### CLI
+
+The installer now runs as POSIX sh across dash, BusyBox ash, and bash. On glibc below 2.28, unpinned installs fall back to sentry-cli 3.8.2, while pinned v4 versions and nightlies still stop; use the 3.8.2 pin on those hosts. Musl failures now report exact missing apk packages. In CI, first-install login is skipped and a hint is printed, so jobs no longer wait for OAuth expiry; stored credentials and local-terminal login are unchanged.
+
+- Install v3 on old glibc and make the installer POSIX sh by @BYK with @sentry-junior in [#2927](https://github.com/getsentry/toolkit/pull/2927)
+- Stop the installer early on old glibc and name exact musl packages by @BYK with @sentry-junior in [#2926](https://github.com/getsentry/toolkit/pull/2926)
+- Skip the first-install login in CI by @BYK with @sentry-junior in [#2925](https://github.com/getsentry/toolkit/pull/2925)
+
 ## 4.1.0
 
 Developers get more predictable CLI releases and searches, while local workflows retain compact paths and remembered editor settings.
