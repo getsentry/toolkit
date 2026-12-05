@@ -462,6 +462,7 @@ async function handleAuthenticatedMcpRequest(
     ...(env.MCP_URL !== undefined && { mcpUrl: env.MCP_URL }),
     experimentalMode: isExperimentalMode,
     transport: "http",
+    distribution: "cloud",
   };
 
   // `createMcpHandler` from agents only forwards `maxRequestBodySize` to the
