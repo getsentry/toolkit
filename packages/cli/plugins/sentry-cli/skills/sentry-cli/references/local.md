@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-local
-version: 4.2.0
+version: 4.3.0-dev.0
 description: Sentry for local development
 requires:
   bins: ["sentry"]
