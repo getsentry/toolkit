@@ -6,8 +6,9 @@
  * runs `sentry`: commands and flags changed since v3, so v4 cannot stand in
  * for v3.
  *
- * Two places show it: `bin.ts`, when this binary runs as `sentry-cli`, and
- * the `sentry-cli` console script of the PyPI wheels (script/lib/python-wheel.ts).
+ * Three places show it: `bin.ts`, when this binary runs as `sentry-cli`, the
+ * `sentry-cli` console script of the PyPI wheels (script/lib/python-wheel.ts),
+ * and the `sentry-cli` that the `install` script writes next to `sentry`.
  */
 
 import { basename } from "node:path";
