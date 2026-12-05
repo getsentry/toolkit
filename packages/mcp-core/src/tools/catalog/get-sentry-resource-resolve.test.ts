@@ -82,6 +82,19 @@ describe("resolveResourceParams", () => {
         issueId: "789",
       });
     });
+
+    it("extracts environment query param from issue URL", () => {
+      expect(
+        resolveResourceParams({
+          url: "https://my-org.sentry.io/issues/PROJECT-123/?environment=production",
+        }),
+      ).toEqual<ResolvedResourceParams>({
+        type: "issue",
+        organizationSlug: "my-org",
+        issueId: "PROJECT-123",
+        environment: "production",
+      });
+    });
   });
 
   // ─── URL mode: event URLs ─────────────────────────────────────────────────
