@@ -1180,6 +1180,88 @@ describe("buildApp", () => {
     expect(controls.status).toBe(403);
   });
 
+  test("CORS preflight allows an --allowed-origin origin and refuses others", async () => {
+    const retention = createLocalRetentionBuffer(10);
+    const app = buildApp(retention.buffer, {
+      uiActions: true,
+      retention,
+      allowedOrigins: ["https://myapp.local", "dev.test"],
+    });
+    const preflight = (origin: string) =>
+      app.request("/api/0/envelope/", {
+        method: "OPTIONS",
+        headers: {
+          Origin: origin,
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type",
+          "Access-Control-Request-Private-Network": "true",
+        },
+      });
+
+    const listed = await preflight("https://myapp.local");
+    expect(listed.status).toBe(204);
+    expect(listed.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+    expect(listed.headers.get("access-control-allow-methods")).toContain(
+      "POST",
+    );
+    expect(listed.headers.get("access-control-allow-private-network")).toBe(
+      "true",
+    );
+    const hostname = await preflight("http://dev.test:5173");
+    expect(hostname.headers.get("access-control-allow-origin")).toBe(
+      "http://dev.test:5173",
+    );
+
+    for (const origin of [
+      "https://other.local",
+      "http://myapp.local",
+      "https://api.dev.test",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- a few sequential requests
+      const refused = await preflight(origin);
+      expect(refused.headers.get("access-control-allow-origin")).toBeNull();
+      expect(
+        refused.headers.get("access-control-allow-private-network"),
+      ).toBeNull();
+    }
+
+    const stream = await app.request("/stream", {
+      headers: { Origin: "https://myapp.local" },
+    });
+    expect(stream.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+    await stream.body?.cancel();
+
+    const ingest = await app.request("/stream", {
+      method: "POST",
+      headers: {
+        Origin: "https://myapp.local",
+        "Content-Type": SENTRY_CONTENT_TYPE,
+      },
+      body: TEST_ENVELOPE,
+    });
+    expect(ingest.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+    expect(retention.buffer.read({ all: true })).toHaveLength(1);
+  });
+
+  test("--allowed-origin does not widen what the hosted viewer can do", async () => {
+    const buffer = createLocalRetentionBuffer(10).buffer;
+    const app = buildApp(buffer, {
+      uiActions: true,
+      allowedOrigins: ["https://local.sentry.dev"],
+    });
+    const res = await app.request("/clear", {
+      method: "DELETE",
+      headers: { Origin: "https://local.sentry.dev" },
+    });
+    expect(res.status).toBe(403);
+  });
+
   test("CORS blocks non-localhost origins", async () => {
     const buffer = createLocalRetentionBuffer(10).buffer;
     const app = buildApp(buffer);
