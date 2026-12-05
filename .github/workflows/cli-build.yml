@@ -149,11 +149,19 @@ jobs:
           path: |
             packages/cli/dist-bin/sentry-*
             !packages/cli/dist-bin/*.gz
+            !packages/cli/dist-bin/*.zst
       - name: Upload compressed artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentry-${{ matrix.target }}-gz
           path: packages/cli/dist-bin/*.gz
+      # Named outside the `sentry-*` artifact globs on purpose: the binpatch
+      # steps treat every non-.gz file they download as a binary to diff.
+      - name: Upload zstd artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zst-${{ matrix.target }}
+          path: packages/cli/dist-bin/*.zst
       # PyPI `sentry-cli` (the v3 package name) ships one wheel per binary but musl.
       - name: Build PyPI wheel
         if: ${{ !matrix.skip-wheel }}

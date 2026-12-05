@@ -17,6 +17,8 @@ import {
   getStreamUrlFromHash,
   getSessionIdFromQuery,
   getStreamUrlFromQuery,
+  isSessionStreamPath,
+  sessionActionUrl,
 } from "./spotlight.js";
 
 describe("getStreamUrlFromHash", () => {
@@ -81,9 +83,16 @@ describe("getStreamUrlFromHash", () => {
   });
 
   test("accepts a loopback daemon session stream with a read capability", () => {
-    const url =
-      "http://127.0.0.1:8969/_local/v1/sessions/session/stream?cap=read";
+    const url = "http://127.0.0.1:8969/stream/session?cap=read";
     expect(parseStreamEndpoint(url)).toEqual({ url, kind: "loopback" });
+  });
+
+  test("accepts a short daemon session URL", () => {
+    const url = "http://127.0.0.1:8969/stream/01a24705-18af-7a13";
+    expect(parseStreamEndpoint(url)).toEqual({ url, kind: "loopback" });
+    expect(
+      parseStreamEndpoint("http://127.0.0.1:8969/stream/a/b"),
+    ).toBeUndefined();
   });
 
   test("rejects a non-loopback stream URL", () => {
@@ -101,7 +110,7 @@ describe("getStreamUrlFromHash", () => {
     for (const target of [
       "https://evil.example/stream",
       "http://user:password@localhost:9012/stream",
-      "http://localhost:9012/_local/v1/sessions/web/stream?cap=secret",
+      "http://localhost:9012/stream/web?cap=secret",
       "http://localhost:9012/stream?token=secret",
     ]) {
       expect(
@@ -522,5 +531,20 @@ describe("decodeEnvelope", () => {
       timestamp: "2026-11-17T20:59:00.000000Z",
       metadata: { title: "Session counts: 5 exited" },
     });
+  });
+});
+
+describe("session stream URLs", () => {
+  test("tells session streams from a plain /stream", () => {
+    expect(isSessionStreamPath("/stream/abc")).toBe(true);
+    expect(isSessionStreamPath("/_local/v1/sessions/abc/stream")).toBe(false);
+    expect(isSessionStreamPath("/stream")).toBe(false);
+    expect(isSessionStreamPath("/stream/abc/ui/reset")).toBe(false);
+  });
+
+  test("puts viewer actions under the session URL", () => {
+    expect(
+      sessionActionUrl("http://127.0.0.1:8969/stream/abc", "reset").href,
+    ).toBe("http://127.0.0.1:8969/stream/abc/ui/reset");
   });
 });

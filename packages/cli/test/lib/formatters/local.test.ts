@@ -1639,8 +1639,7 @@ describe("formatLocalControlResult", () => {
   test("a session summary links the viewer to that session without its capability", () => {
     const data = {
       id: "session-1",
-      streamUrl:
-        "http://127.0.0.1:9012/_local/v1/sessions/session-1/stream?cap=stream-secret",
+      streamUrl: "http://127.0.0.1:9012/stream/session-1?cap=stream-secret",
     };
     const output = formatLocalControlResult(data);
     const url = viewerLink(output);

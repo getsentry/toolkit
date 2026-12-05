@@ -37,7 +37,7 @@ import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { buildCarExtract } from "./build-car-extract.js";
 import { promisify } from "node:util";
-import { gzip } from "node:zlib";
+import { constants as zlibConstants, gzip, zstdCompress } from "node:zlib";
 import { type BuildOptions, build as esbuild } from "esbuild";
 import { fossilize } from "fossilize";
 import {
@@ -59,17 +59,33 @@ import { textImportPlugin } from "./text-import-plugin.js";
 import { logger } from "../src/lib/logger.js";
 
 const gzipAsync = promisify(gzip);
+const zstdCompressAsync = promisify(zstdCompress);
+
+/**
+ * zstd settings for release downloads: level 19 with a 128 MiB window. The
+ * window spans (nearly) the whole binary, and 2^27 is the largest window
+ * that the `zstd` CLI and `node:zlib` decode without extra flags.
+ */
+const ZSTD_PARAMS = {
+  [zlibConstants.ZSTD_c_compressionLevel]: 19,
+  [zlibConstants.ZSTD_c_windowLog]: 27,
+};
 
 const pkg = JSON.parse(await readFile("package.json", "utf-8"));
 const VERSION: string = pkg.version;
 
 /**
- * Node version for SEA binaries. fossilize resolves "lts" to the newest LTS
+ * Node version for SEA binaries. fossilize resolves "24" to the newest 24.x
  * release that nodejs.org or the Node.js unofficial builds have for every
  * platform in the build, so a linux-arm64-musl build can embed an older
  * release than the others. CI builds each target on its own.
+ *
+ * Not "lts": Node 25 and later build Linux glibc binaries with clang and link
+ * libatomic.so.1 dynamically, which slim Debian and Ubuntu images don't have
+ * (https://github.com/nodejs/node/issues/60790). Move to a newer major once
+ * its official Linux builds no longer need libatomic.
  */
-const NODE_VERSION = "lts";
+const NODE_VERSION = "24";
 
 /**
  * Optional OAuth client ID override baked into the binary. When unset, the
@@ -466,17 +482,31 @@ async function postProcessTarget(target: BuildTarget): Promise<void> {
 
   logger.log(`  -> ${outfile}`);
 
-  // On main and release branches (RELEASE_BUILD=1), create gzip-compressed
-  // copies for release downloads / GHCR nightly (~70% smaller with hole-punch).
+  // On main and release branches (RELEASE_BUILD=1), create compressed copies
+  // for downloads. `.gz` serves GHCR nightlies, the CDN, Homebrew, and hosts
+  // without zstd; `.zst` is ~28% smaller and preferred by `install` and
+  // `cli upgrade`.
   if (process.env["RELEASE_BUILD"]) {
     const binary = await readFile(outfile);
-    const compressed = await gzipAsync(Buffer.from(binary), { level: 6 });
-    await writeFile(`${outfile}.gz`, compressed);
-    const ratio = (
-      (1 - compressed.byteLength / binary.byteLength) *
-      100
-    ).toFixed(0);
-    logger.log(`  -> ${outfile}.gz (${ratio}% smaller)`);
+    const [gz, zst] = await Promise.all([
+      gzipAsync(binary, { level: 6 }),
+      zstdCompressAsync(binary, { params: ZSTD_PARAMS }),
+    ]);
+    await Promise.all(
+      (
+        [
+          [".gz", gz],
+          [".zst", zst],
+        ] as const
+      ).map(async ([ext, compressed]) => {
+        await writeFile(`${outfile}${ext}`, compressed);
+        const ratio = (
+          (1 - compressed.byteLength / binary.byteLength) *
+          100
+        ).toFixed(0);
+        logger.log(`  -> ${outfile}${ext} (${ratio}% smaller)`);
+      }),
+    );
   }
 }
 

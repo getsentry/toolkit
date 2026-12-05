@@ -3,6 +3,94 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.3.0
+
+The release clarifies CLI migration paths, hardens telemetry opt-out handling, and prevents ambiguous automation while guiding upgrades across installer and container workflows.
+
+### New Features ✨
+
+The installer adds a safe sentry-cli guidance shim, helping v3 scripts fail clearly while preserving existing binaries and migration aliases.
+
+- (cli) Add a sentry-cli that says it is now sentry to the installer by @BYK with @sentry-junior in [#2930](https://github.com/getsentry/toolkit/pull/2930)
+
+### Bug Fixes 🐛
+
+Telemetry opt-out parsing now accepts truthy values while rejecting recognized false-like values and preserving documented precedence.
+
+- (cli) Opt out of telemetry for any truthy DO_NOT_TRACK or SENTRY_CLI_NO_TELEMETRY by @BYK with @sentry-junior in [#2932](https://github.com/getsentry/toolkit/pull/2932)
+
+### Documentation 📚
+
+When no repositories match, set-commits --auto fails: use --local/--commit; plural commands need singular replacements; 4.0.x upgrade/rebuild/inject; Docker :3 or npx sentry@​4.
+
+#### CLI
+
+The v3 migration guide now covers set-commits --auto fallback differences, maps releases new to release create and releases propose-version to release propose-version, and documents plural-command failures. Users affected by the 4.0.0 or 4.0.1 directive bug should upgrade to 4.1.0, rebuild, and inject again. It also documents Homebrew tap trust, getsentry/sentry-cli:3 for v3 Docker users, v4 GitLab replacements, and the sentry-cli rename shim.
+
+- Cover set-commits --auto, releases new, and the 4.0.x directive bug in the v3 guide by @BYK with @sentry-junior in [#2931](https://github.com/getsentry/toolkit/pull/2931)
+- Document Homebrew tap trust and the Docker 3 tag for v3 users by @BYK with @sentry-junior in [#2928](https://github.com/getsentry/toolkit/pull/2928)
+
+## 4.2.0
+
+Scripts get clearer executable guidance, legacy systems receive a compatible fallback, musl setup explains dependencies, and CI avoids unnecessary first-install authentication waits.
+
+### New Features ✨
+
+v3 scripts invoking sentry-cli now fail clearly; update them to invoke sentry, while npm retains its existing executable.
+
+- (cli) Fail clearly when v3 scripts call sentry-cli by @BYK with @sentry-junior in [#2929](https://github.com/getsentry/toolkit/pull/2929)
+
+### Bug Fixes 🐛
+
+On glibc &lt;2.28, unpinned installs use 3.8.2; pinned v4/nightlies still stop. Piped musl installs require bash; CI skips first-install login.
+
+#### CLI
+
+The installer now runs as POSIX sh across dash, BusyBox ash, and bash. On glibc below 2.28, unpinned installs fall back to sentry-cli 3.8.2, while pinned v4 versions and nightlies still stop; use the 3.8.2 pin on those hosts. Musl failures now report exact missing apk packages. In CI, first-install login is skipped and a hint is printed, so jobs no longer wait for OAuth expiry; stored credentials and local-terminal login are unchanged.
+
+- Install v3 on old glibc and make the installer POSIX sh by @BYK with @sentry-junior in [#2927](https://github.com/getsentry/toolkit/pull/2927)
+- Stop the installer early on old glibc and name exact musl packages by @BYK with @sentry-junior in [#2926](https://github.com/getsentry/toolkit/pull/2926)
+- Skip the first-install login in CI by @BYK with @sentry-junior in [#2925](https://github.com/getsentry/toolkit/pull/2925)
+
+## 4.1.0
+
+Developers get more predictable CLI releases and searches, while local workflows retain compact paths and remembered editor settings.
+
+### New Features ✨
+
+CLI adds zstd-first releases and opt-out project defaults; Local gains compact paths and saved editor choices.
+
+#### CLI
+
+CLI release builds now publish zstd assets alongside gzip, with installers and upgrades trying zstd when available before gzip and raw binaries; checksum validation remains fatal, and the registry-down fallback remains gzip. Project creation adds --no-default-rules to send default\_rules: false; without it, behavior is unchanged.
+
+- Ship zstd release downloads by @BYK with @sentry-junior in [#2923](https://github.com/getsentry/toolkit/pull/2923)
+- Add --no-default-rules flag to project create by @Pybsama and @BYK with @sentry-junior in [#2661](https://github.com/getsentry/toolkit/pull/2661)
+
+#### Local
+
+Sentry Local now shows compact session folder names while retaining full paths in tooltips, screen-reader text, search, and unchanged JSON output; directory tables keep the most recent folders visible. Stack frames can open in Grok Build, VS Code, Zed, or Devin Desktop, with the selected editor saved as the default.
+
+- Show the session folder name instead of the full path by @MathurAditya724 with @sentry-junior in [#2908](https://github.com/getsentry/toolkit/pull/2908)
+- Pick the editor that stack frames open in by @MathurAditya724 with @sentry-junior in [#2901](https://github.com/getsentry/toolkit/pull/2901)
+
+### Bug Fixes 🐛
+
+CLI diagnostics improve; search\_events requires dataset, queries run as written, search\_errors forbids transformations, and three tools make transformations optional.
+
+#### CLI
+
+CLI errors now include normalized endpoint context, while 501 responses from non-SaaS self-hosted endpoints are silenced without silencing SaaS 501s. Formatters tolerate missing deploy environment, release version, and organization slug. Sourcemap injection preserves leading directives, Linux binaries use Node 24 for slimmer glibc images, and responses no longer crash after successful API calls when optional fields are absent.
+
+- Tag SDK API errors with their endpoint and silence self-hosted 501s by @BYK with @sentry-junior in [#2922](https://github.com/getsentry/toolkit/pull/2922)
+- Render responses that omit deploy environment, release version, or org slug by @BYK with @sentry-junior in [#2921](https://github.com/getsentry/toolkit/pull/2921)
+- Keep directives first during sourcemap injection by @joaoviana and @BYK with @claude and @sentry-junior in [#2904](https://github.com/getsentry/toolkit/pull/2904)
+- Build the Linux binaries on Node 24 so slim images run them by @BYK with @sentry-junior in [#2902](https://github.com/getsentry/toolkit/pull/2902)
+
+#### Other
+
+- (search) Run every search query as written and link the syntax docs by @dcramer with @sentry-junior in [#2846](https://github.com/getsentry/toolkit/pull/2846)
+
 ## 4.0.1
 
 Linux distribution and local viewing gain broader access and clearer workflows, while repository safeguards and script compatibility reduce setup friction.

@@ -93,6 +93,23 @@ describe("release deploy", () => {
     expect(parsed.environment).toBe("production");
   });
 
+  test("renders a deploy response without an environment", async () => {
+    // Sentry always returns `environment`, but Sentry-compatible servers and
+    // local mocks can omit it.
+    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+    const { environment: _, ...deployWithoutEnvironment } = sampleDeploy;
+    createRelaseDeploySpy.mockResolvedValue(
+      deployWithoutEnvironment as SentryDeploy,
+    );
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(deployCommand);
+    await func.call(context, { json: false }, "my-org/1.0.0", "production");
+
+    const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+    expect(output).toContain("Deploy Created");
+  });
+
   test("passes deploy name as third positional", async () => {
     resolveOrgSpy.mockResolvedValue({ org: "my-org" });
     createRelaseDeploySpy.mockResolvedValue({

@@ -70,12 +70,19 @@ sentry auth status
 
 v4 is also published under the v3 names, so upgrading through the channel you
 already use gets you v4. Every channel installs a `sentry` command; none
-installs `sentry-cli`. Pin the major version to stay on v3.
+installs a `sentry-cli` that runs v4. Pin the major version to stay on v3.
+
+The v4 binary, when run as `sentry-cli`, and PyPI `sentry-cli`'s `sentry-cli`
+command print that the command is now `sentry`, link this guide and the v3
+pins, and exit 1. They never run v4 commands. From 4.3.0, the install script
+(`https://cli.sentry.dev/install`, which `https://sentry.io/get-cli/` runs) also
+puts a `sentry-cli` next to `sentry` that does the same, unless another
+`sentry-cli` is already on your `PATH`.
 
 | v3 channel | What a v4 upgrade does | Stay on v3 |
 |------------|------------------------|------------|
 | npm `@sentry/cli` | Installs `@sentry/cli@4`, the `sentry` package under the old name. It is deprecated: switch to `sentry`. | `@sentry/cli@^3` |
-| Homebrew `getsentry/tools/sentry-cli` | The formula is renamed to `getsentry/tools/sentry`. `brew update` moves your install to it, and `brew upgrade` installs v4. | `brew pin sentry-cli` before updating |
+| Homebrew `getsentry/tools/sentry-cli` | The formula is renamed to `getsentry/tools/sentry`. Homebrew 6 and later don't follow the rename; see [Homebrew](#homebrew). | `brew install --cask sentry-cli` |
 | PyPI `sentry-cli` | Installs the standalone v4 binary as `sentry`. | `sentry-cli<4` |
 | `downloads.sentry-cdn.com/sentry-cli/<version>/` | v4 versions hold the v4 binaries, named like `sentry-linux-x64` and `sentry-darwin-arm64.gz`. | Use a 3.x version in the URL |
 | Release registry `app:sentry-cli` | `latest` is v4, with download URLs on `downloads.sentry-cdn.com`. | `apps/sentry-cli/3` |
@@ -98,12 +105,35 @@ x64 or arm64, or Windows on x64 or arm64. There are no musl (Alpine) wheels; use
 Sentry, also installs a `sentry` command, so do not install both into one
 environment.
 
+### Homebrew
+
+Install v4 by its full name, `getsentry/tools/sentry`, as in
+[Installation](#installation). Homebrew 6 and later load a formula from
+`getsentry/tools` only if you [trust](https://docs.brew.sh/Tap-Trust) it, and
+trust doesn't follow a rename. Installing by the full name trusts the formula,
+so there is no separate `brew trust` step. The old name doesn't get you v4:
+
+- `brew install getsentry/tools/sentry-cli` fails with "Refusing to load
+  formula getsentry/tools/sentry from untrusted tap getsentry/tools."
+- An existing `sentry-cli` install stays on 3.8.2. `brew update` lists it under
+  "Deleted Installed Formulae", and `brew upgrade` skips it.
+
+To stay on v3, use the `sentry-cli` cask from Homebrew's own repository. It
+installs 3.8.2 as `sentry-cli` on macOS and Linux, next to `sentry` if you have
+both:
+
+```bash
+brew uninstall sentry-cli    # if v3 is installed from getsentry/tools
+brew install --cask sentry-cli
+```
+
 ### Docker
 
 The v4 image keeps the `getsentry/sentry-cli` name and the `/work` working
 directory, so `docker run --rm -v "$PWD:/work" getsentry/sentry-cli <command>`
-keeps working once you update the [command names](#command-changes). v3
-releases stay available under their version tags. What changed:
+keeps working once you update the [command names](#command-changes). `latest`
+is v4. To stay on v3, use `getsentry/sentry-cli:3`, which follows the newest
+3.x release, or a 3.x version tag. What changed:
 
 - The entrypoint runs `sentry` directly. The v3 entrypoint dropped a leading
   `sentry-cli` argument and ran `sh` when asked; v4 passes every argument to
@@ -113,6 +143,36 @@ releases stay available under their version tags. What changed:
   jobs, need another way to install the CLI.
 - The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`. The image
   includes `git`.
+
+Copying the binary into your own image needs the new path. The v4 binary needs
+glibc and `libatomic1`, so it doesn't run on Alpine:
+
+```dockerfile
+# v3
+COPY --from=getsentry/sentry-cli:3 /bin/sentry-cli /usr/local/bin/sentry-cli
+
+# v4
+COPY --from=getsentry/sentry-cli /usr/local/bin/sentry /usr/local/bin/sentry
+```
+
+A GitLab CI job can't use the v4 image, because GitLab runs the job's script
+with a shell. Pin `getsentry/sentry-cli:3`, or run v4 in an image that has one:
+
+```yaml
+# v3
+upload-sourcemaps:
+  image:
+    name: getsentry/sentry-cli:3
+    entrypoint: [""]
+  script:
+    - sentry-cli sourcemaps upload ./dist
+
+# v4
+upload-sourcemaps:
+  image: node:22
+  script:
+    - npx --yes sentry@4 sourcemap upload ./dist
+```
 
 See [Docker](../getting-started/#docker) for usage.
 
@@ -159,14 +219,21 @@ These are identical, or the old plural form still works as a shortcut:
 
 Command **groups** are singular now. The plural name still works as a shortcut
 for the bare **list** (`sentry releases` → lists releases), but any
-**subcommand** must use the singular form. `sentry releases propose-version`
-exits with an error that names `sentry release propose-version`:
+**subcommand** must use the singular form. The plural form with a subcommand
+fails instead of running it:
+
+- `sentry releases new 1.0.0` exits with code 252 and suggests
+  `sentry release new 1.0.0`.
+- `sentry releases propose-version` exits with code 21 and names
+  `sentry release propose-version`.
 
 | v3 | v4 |
 |----|----|
 | `sentry-cli organizations …` | `sentry org …` |
 | `sentry-cli projects …` | `sentry project …` |
 | `sentry-cli releases …` | `sentry release …` |
+| `sentry-cli releases new …` | `sentry release create …` (`new` still works) |
+| `sentry-cli releases propose-version` | `sentry release propose-version` |
 | `sentry-cli issues …` | `sentry issue …` |
 | `sentry-cli monitors …` | `sentry monitor …` |
 | `sentry-cli repos …` | `sentry repo …` |
@@ -175,8 +242,10 @@ exits with an error that names `sentry release propose-version`:
 ```bash
 # v3
 sentry-cli releases new 1.0.0
+sentry-cli releases propose-version
 # v4
-sentry release new 1.0.0
+sentry release create 1.0.0
+sentry release propose-version
 ```
 
 ### Moved commands
@@ -476,6 +545,15 @@ Command-specific flags changed more than the global ones, and some v3 flags
 don't exist in v4 yet. A few notable ones:
 
 - `release set-commits` drops `--ignore-missing` and `--ignore-empty`.
+- `release set-commits --auto` no longer falls back to local git history. In
+  v3, `--auto` read local commits when the organization had no repositories or
+  none matched the checkout; in v4 it fails. Without a mode flag, v4 tries
+  auto-discovery first and falls back to local git history when the
+  organization has no repository integration or, in a git checkout, the
+  repository can't be matched (v3 without a flag read local history only). To
+  keep the fallback, drop `--auto`. To read local history only, pass `--local`,
+  or name the commit with `--commit owner/repo@sha`. The same applies to
+  `auto: true` in the library's `sdk.release["set-commits"]`.
 - `release deploy` takes separate positional arguments for the release,
   environment, and optional name (`[<org>/]<version> <environment> [name]`),
   not `--env`/`--name`.
@@ -649,6 +727,14 @@ sentry-cli sourcemaps upload ./dist
 sentry sourcemap upload ./dist
 ```
 
+:::caution[4.0.x breaks leading directives]
+On 4.0.0 and 4.0.1, `sourcemap inject` and `sourcemap upload` put the debug ID
+snippet above a file's leading directives, such as `"use strict"`,
+`"use client"`, and `"use server"`, which turns them off. 4.1.0 fixed this.
+Upgrade to 4.1.0 or later, then rebuild and inject again: files that 4.0.x
+already changed stay broken.
+:::
+
 Two behavioral differences to be aware of:
 
 - **Positional args:** v3 accepted multiple paths (`[PATHS]...`); v4 takes a
@@ -751,7 +837,9 @@ Otherwise the command stops with exit code 13 before sending any request.
 
 v4 sends usage data and error reports about the CLI itself to Sentry. To opt
 out, set `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, or run
-`sentry cli defaults telemetry off`.
+`sentry cli defaults telemetry off`. Either variable opts out with any value
+except an empty or false-like one (`0`, `false`, `no`, `off`), so
+`DO_NOT_TRACK=true` works too.
 
 ## Getting help
 

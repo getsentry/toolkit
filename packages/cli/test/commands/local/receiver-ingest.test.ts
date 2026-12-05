@@ -143,7 +143,7 @@ function receiver(scoped: boolean) {
   return {
     app: plane.app,
     buffer: plane.sessionStore.getBuffer(session.id),
-    path: `/_local/v1/sessions/${session.id}/ingest`,
+    path: `/stream/${session.id}`,
   };
 }
 
@@ -679,7 +679,7 @@ test.each([
   async (body) => {
     const plane = createLocalControlPlane({ controlToken: "raw-test" });
     const session = plane.sessionStore.create({ label: "raw", cwd: "/work" });
-    const ingest = `/_local/v1/sessions/${session.id}/ingest`;
+    const ingest = `/stream/${session.id}`;
     const response = await plane.app.request(ingest, {
       method: "POST",
       headers: { "Content-Type": "application/x-sentry-envelope" },
@@ -811,9 +811,7 @@ test("close drains an admitted decode before its final SSE lifecycle frame", asy
     cwd: "/work",
   });
   const buffer = plane.sessionStore.getBuffer(session.id);
-  const stream = await plane.app.request(
-    `/_local/v1/sessions/${session.id}/stream`,
-  );
+  const stream = await plane.app.request(`/stream/${session.id}`);
   const reading = stream.text();
   const writing = ingestReceiverEnvelope(buffer, {
     body: gzipSync(envelope),

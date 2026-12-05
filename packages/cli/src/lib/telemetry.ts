@@ -11,7 +11,7 @@
 
 import { createRequire } from "node:module";
 import { API_BASE_PATH } from "@sentry/api";
-import type { Metric, TransactionEvent } from "@sentry/core";
+import { envToBool, type Metric, type TransactionEvent } from "@sentry/core";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- Sentry SDK recommends namespace import
 import * as Sentry from "@sentry/node";
 
@@ -114,7 +114,7 @@ export function markSessionCrashed(): void {
   }
 }
 
-/** Env var that disables CLI telemetry when set to `"1"`. */
+/** Env var that disables CLI telemetry (see {@link computeTelemetryEffective}). */
 export const TELEMETRY_ENV_VAR = "SENTRY_CLI_NO_TELEMETRY";
 
 /** Industry-standard env var for opting out of telemetry. */
@@ -138,20 +138,24 @@ export type TelemetryEffective = {
  * Resolve the effective telemetry state with source attribution.
  *
  * Priority (highest to lowest):
- * 1. `SENTRY_CLI_NO_TELEMETRY=1` — explicit CLI env var opt-out
- * 2. `DO_NOT_TRACK=1` — industry-standard opt-out
+ * 1. `SENTRY_CLI_NO_TELEMETRY` — explicit CLI env var opt-out
+ * 2. `DO_NOT_TRACK` — industry-standard opt-out
  * 3. SQLite persistent preference — `sentry cli defaults telemetry on/off`
  * 4. Default: enabled
+ *
+ * An env var opts out when the SDK's `envToBool` reads it as true: any value
+ * but an empty or false-like one (`0`, `false`, `no`, `off`, `f`, `n`, any
+ * case). A false-like value does not opt in either: the next source decides.
  *
  * The DB read is wrapped in try/catch — if the database is uninitialized
  * or corrupted, we fall through to the default (enabled).
  */
 export function computeTelemetryEffective(): TelemetryEffective {
-  if (getEnv()[TELEMETRY_ENV_VAR] === "1") {
+  if (envToBool(getEnv()[TELEMETRY_ENV_VAR])) {
     return { enabled: false, source: `env:${TELEMETRY_ENV_VAR}` };
   }
 
-  if (getEnv()[DO_NOT_TRACK_ENV_VAR] === "1") {
+  if (envToBool(getEnv()[DO_NOT_TRACK_ENV_VAR])) {
     return { enabled: false, source: `env:${DO_NOT_TRACK_ENV_VAR}` };
   }
 
@@ -213,8 +217,8 @@ export function scrubAnonymousMetric(metric: Metric): Metric {
  * paths that bypass this function's try/catch.
  *
  * Telemetry can be disabled via:
- * - `SENTRY_CLI_NO_TELEMETRY=1` environment variable
- * - `DO_NOT_TRACK=1` environment variable
+ * - `SENTRY_CLI_NO_TELEMETRY` environment variable (`1`, `true`, ...)
+ * - `DO_NOT_TRACK` environment variable (`1`, `true`, ...)
  * - `sentry cli defaults telemetry off` (persistent preference)
  *
  * @param callback - The CLI execution function to wrap, receives the span for naming

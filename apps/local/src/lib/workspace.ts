@@ -113,6 +113,7 @@ export function pickDefaultSelection(
     }
   }
   if (!current || !best) return best;
+  // Assumes the receiver and the browser share a clock, true on loopback.
   const isReplayed =
     best.receivedAt !== undefined &&
     streamOpenedAt !== undefined &&

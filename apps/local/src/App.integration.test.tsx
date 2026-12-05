@@ -979,8 +979,7 @@ describe("local receiver to viewer integration", () => {
     async (success) => {
       ControllableEventSource.instances = [];
       vi.stubGlobal("EventSource", ControllableEventSource);
-      const streamUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/new-run/stream?cap=read";
+      const streamUrl = "http://127.0.0.1:8969/stream/new-run?cap=read";
       renderBareViewer("/#stream=" + encodeURIComponent(streamUrl));
       const source = ControllableEventSource.instances[0]!;
       await act(async () => {
@@ -1020,7 +1019,7 @@ describe("local receiver to viewer integration", () => {
     renderBareViewer(
       "/#stream=" +
         encodeURIComponent(
-          "http://127.0.0.1:8969/_local/v1/sessions/reset-run/stream?cap=reset-test",
+          "http://127.0.0.1:8969/stream/reset-run?cap=reset-test",
         ),
     );
     const source = ControllableEventSource.instances[0]!;
@@ -1064,7 +1063,7 @@ describe("local receiver to viewer integration", () => {
       renderBareViewer(
         "/#stream=" +
           encodeURIComponent(
-            "http://127.0.0.1:8969/_local/v1/sessions/clear-failed/stream?cap=read",
+            "http://127.0.0.1:8969/stream/clear-failed?cap=read",
           ),
       );
       const source = ControllableEventSource.instances[0]!;
@@ -1130,8 +1129,7 @@ describe("local receiver to viewer integration", () => {
   );
 
   test("unchanged Switch receiver retries a disconnected scoped session without losing its events or selection", async () => {
-    const stream =
-      "http://127.0.0.1:8969/_local/v1/sessions/selected-run/stream?cap=session-test";
+    const stream = "http://127.0.0.1:8969/stream/selected-run?cap=session-test";
     const requestedStreams: string[] = [];
     ControllableEventSource.instances = [];
     vi.stubGlobal(
@@ -1809,9 +1807,7 @@ describe("local receiver to viewer integration", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderBareViewer(
       "/#stream=" +
-        encodeURIComponent(
-          "http://127.0.0.1:8969/_local/v1/sessions/closed-run/stream?cap=read",
-        ),
+        encodeURIComponent("http://127.0.0.1:8969/stream/closed-run?cap=read"),
     );
     const source = ControllableEventSource.instances[0]!;
     const retained = () =>
@@ -1952,8 +1948,7 @@ describe("local receiver to viewer integration", () => {
         fireEvent.click(screen.getByRole("button", { name: "Connect" }));
         return await openLatestReceiver();
       }
-      const firstUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/first/stream?cap=read";
+      const firstUrl = "http://127.0.0.1:8969/stream/first?cap=read";
       const first = await connect(firstUrl);
       await act(async () =>
         first.dispatchEvent(
@@ -2017,9 +2012,7 @@ describe("local receiver to viewer integration", () => {
     );
     renderBareViewer(
       "/#stream=" +
-        encodeURIComponent(
-          "http://127.0.0.1:8969/_local/v1/sessions/closing-run/stream?cap=read",
-        ),
+        encodeURIComponent("http://127.0.0.1:8969/stream/closing-run?cap=read"),
     );
     const liveSource = ControllableEventSource.instances[0]!;
     await act(async () => liveSource.onopen?.(new Event("open")));
@@ -2075,7 +2068,7 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
 
       const streamUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/stream?cap=read-capability";
+        "http://127.0.0.1:8969/stream/session-1?cap=read-capability";
       fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
         target: { value: streamUrl },
       });
@@ -2101,7 +2094,7 @@ describe("local receiver to viewer integration", () => {
       );
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/ui/reset?cap=read-capability",
+        "http://127.0.0.1:8969/stream/session-1/ui/reset?cap=read-capability",
       );
       expect(fetchMock.mock.calls[0]?.[1]).toEqual(
         expect.objectContaining({
@@ -2118,7 +2111,7 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(captureAction("Stop capture"));
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
       expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/ui/close?cap=read-capability",
+        "http://127.0.0.1:8969/stream/session-1/ui/close?cap=read-capability",
       );
       expect(fetchMock.mock.calls[1]?.[1]).toEqual(
         expect.objectContaining({
@@ -2209,8 +2202,7 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
       fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
         target: {
-          value:
-            "http://127.0.0.1:8969/_local/v1/sessions/retained/stream?cap=read",
+          value: "http://127.0.0.1:8969/stream/retained?cap=read",
         },
       });
       fireEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -2633,12 +2625,17 @@ describe("local receiver to viewer integration", () => {
         expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2);
       });
       const events = screen.getAllByLabelText(/^View transaction:/);
+      const selectedEvent = () =>
+        new URLSearchParams(window.location.search).get("event");
+      fireEvent.click(events[0]!);
+      const firstEventId = await waitFor(() => {
+        expect(selectedEvent()).not.toBeNull();
+        return selectedEvent();
+      });
       fireEvent.click(events[1]!);
       const selectedEventId = await waitFor(() => {
-        const eventId = new URLSearchParams(window.location.search).get(
-          "event",
-        );
-        expect(eventId).not.toBeNull();
+        const eventId = selectedEvent();
+        expect(eventId).not.toBe(firstEventId);
         return eventId!;
       });
       expect(new URLSearchParams(window.location.search).get("event")).toBe(
@@ -2913,6 +2910,87 @@ describe("local receiver to viewer integration", () => {
       expect(screen.getByTestId("event-detail").textContent).toContain(
         "GET /request",
       );
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("using the detail of the default pick keeps it open", async () => {
+    const { server, port } = await startReceiver();
+
+    try {
+      renderViewer(port);
+      await screen.findByText("Connected to local receiver");
+      await sendEnvelope(port, "GET /request");
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "GET /request",
+        );
+      });
+
+      const json = screen.getByRole("tab", { name: "JSON" });
+      fireEvent.pointerDown(json);
+      fireEvent.click(json);
+      await sendEnvelope(port, "POST /error", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /error");
+
+      expect(screen.getByTestId("event-detail").textContent).toContain(
+        "GET /request",
+      );
+      expect(screen.getByTestId("highlighted-json")).not.toBeNull();
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("the default pick does not go stale outside Events", async () => {
+    const { server, port } = await startReceiver();
+    const detail = () => screen.getByTestId("event-detail").textContent;
+
+    try {
+      renderViewer(port);
+      await screen.findByText("Connected to local receiver");
+      await sendEnvelope(port, "POST /first", {
+        type: "event",
+        level: "error",
+      });
+      await waitFor(() => expect(detail()).toContain("POST /first"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Open errors view" }));
+      await screen.findByRole("heading", { name: "Errors" });
+      await sendEnvelope(port, "POST /second", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /second");
+      fireEvent.click(screen.getByRole("button", { name: "Open events view" }));
+      await waitFor(() => expect(detail()).toContain("POST /second"));
+
+      // Back from a clicked event opens the newest error, not an older pick.
+      await sendEnvelope(port, "POST /third", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /third");
+      expect(detail()).toContain("POST /second");
+      fireEvent.click(screen.getByLabelText("View event: POST /first"));
+      await waitFor(() => expect(detail()).toContain("POST /first"));
+      // nuqs writes the URL at most every 50ms, so the click's history entry
+      // can land after Back unless we wait for it.
+      await waitFor(() => {
+        expect(
+          new URLSearchParams(window.location.search).get("event"),
+        ).not.toBeNull();
+      });
+      await act(async () => {
+        window.history.back();
+      });
+      await waitFor(() => expect(detail()).toContain("POST /third"));
     } finally {
       cleanup();
       await stopReceiver(server);
