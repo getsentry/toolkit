@@ -18,15 +18,24 @@
 # Everything is a function, and main() runs on the last line. If the download
 # of this script is cut off, bash runs nothing instead of half an installer.
 
-# `curl ... | sh` runs this with sh, which cannot parse the rest. Say how to
-# run it instead of failing with a syntax error. Keep this block POSIX sh.
+# sh cannot parse the rest of this script, so run it again with bash. Keep
+# this block POSIX sh. Under `curl ... | sh`, sh may already have read past
+# this point from the pipe, so bash cannot take over the rest of stdin:
+# download the installer again instead. Environment variables, such as
+# SENTRY_VERSION or a handoff code, carry over.
 if [ -z "${BASH_VERSION:-}" ]; then
-  if command -v bash >/dev/null 2>&1; then
-    echo "The Sentry CLI installer needs bash. Pipe it to bash instead of sh: curl -fsSL https://cli.sentry.dev/install | bash" >&2
+  if command -v bash >/dev/null 2>&1 && command -v curl >/dev/null 2>&1; then
+    if [ -f "$0" ] && grep -q '^# Sentry CLI installer\.$' "$0" 2>/dev/null; then
+      exec bash "$0" "$@"
+    fi
+    if installer=$(curl -fsSL --retry 3 https://cli.sentry.dev/install); then
+      exec bash -c "$installer" install "$@"
+    fi
+    echo "Failed to download the Sentry CLI installer again to run it with bash. Run: curl -fsSL https://cli.sentry.dev/install | bash" >&2
   elif command -v apk >/dev/null 2>&1; then
-    echo "The Sentry CLI installer needs bash. Run: apk add bash, then: curl -fsSL https://cli.sentry.dev/install | bash" >&2
+    echo "The Sentry CLI installer needs bash and curl. Run: apk add bash curl, then: curl -fsSL https://cli.sentry.dev/install | bash" >&2
   else
-    echo "The Sentry CLI installer needs bash. Install bash, then run: curl -fsSL https://cli.sentry.dev/install | bash" >&2
+    echo "The Sentry CLI installer needs bash and curl. Install them, then run: curl -fsSL https://cli.sentry.dev/install | bash" >&2
   fi
   exit 1
 fi
@@ -46,6 +55,9 @@ SENTRY_PROJECT_ID="4510776311808000"
 REGISTRY_URL="https://release-registry.services.sentry.io/apps/sentry"
 GITHUB_REPO="getsentry/toolkit"
 GHCR_REPO="ghcr.io/v2/getsentry/toolkit"
+# The last v3 release, for systems that cannot run v4, and its installer.
+V3_VERSION="3.8.2"
+V3_INSTALLER_URL="https://sentry.io/get-cli/"
 
 # Retry transient network failures (timeouts, refused connections, HTTP 408,
 # 429, and 5xx) with curl's exponential backoff. The binary needs glibc 2.28
@@ -285,17 +297,36 @@ detect_platform() {
   asset="sentry-${os}-${arch}${libc_variant:+-${libc_variant}}${suffix}"
 }
 
-# The Linux glibc build of Node.js needs glibc 2.28 or later. Stop before the
-# download on older distros, such as CentOS 7 and Amazon Linux 2, where the
-# binary cannot start. Node.js 20, which the npm package needs, has the same
-# requirement, so point to the last v3 release, a static binary.
+# The Linux glibc build of Node.js needs glibc 2.28 or later, and so does
+# Node.js 20, which the npm package needs. On older distros, such as CentOS 7
+# and Amazon Linux 2, install the last v3 release instead, a static binary,
+# unless a v4 version was asked for.
 require_glibc() {
   glibc_version=$(getconf GNU_LIBC_VERSION 2>/dev/null) || return 0
   glibc_version="${glibc_version#glibc }"
   [[ "$glibc_version" =~ ^([0-9]+)\.([0-9]+) ]] || return 0
-  if (( BASH_REMATCH[1] * 1000 + BASH_REMATCH[2] < 2028 )); then
-    die "Sentry CLI v4 needs glibc 2.28 or later, and this system has glibc ${glibc_version}. To install the last v3 release (sentry-cli) instead, run: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh" "detect-glibc"
+  (( BASH_REMATCH[1] * 1000 + BASH_REMATCH[2] < 2028 )) || return 0
+  local needs="Sentry CLI v4 needs glibc 2.28 or later, and this system has glibc ${glibc_version}."
+  if [[ -n "$requested_version" ]]; then
+    die "${needs} To install the last v3 release (sentry-cli) instead, run: curl -sL ${V3_INSTALLER_URL} | SENTRY_CLI_VERSION=${V3_VERSION} sh" "detect-glibc"
   fi
+  install_v3 "$needs"
+}
+
+# Usage: install_v3 <reason>. Replaces this script with the v3 install steps
+# of sentry.io/get-cli, which install sentry-cli to /usr/local/bin, or to
+# SENTRY_INSTALL_DIR when it is set. curl_retry is not used: curl before 7.52
+# has no --retry-connrefused.
+install_v3() {
+  muted "$1 Installing the last v3 release, which runs as sentry-cli, not sentry." >&2
+  local v3_installer
+  v3_installer=$(curl -fsSL --retry 3 "$V3_INSTALLER_URL") \
+    || die "$1 Failed to download the v3 installer from ${V3_INSTALLER_URL}" "v3-installer"
+  if [[ -n "${SENTRY_INSTALL_DIR:-}" ]]; then
+    export INSTALL_DIR="$SENTRY_INSTALL_DIR"
+  fi
+  trap - ERR
+  SENTRY_CLI_VERSION="$V3_VERSION" exec sh -c "$v3_installer"
 }
 
 # The musl builds link against libraries that Alpine does not install by

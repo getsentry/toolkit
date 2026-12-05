@@ -5,21 +5,26 @@
 # EXPECTED_LIBC=glibc: on a glibc distro, install the musl package, which adds
 #   the musl loader, and check the installer still installs a working binary.
 # EXPECTED_LIBC=old-glibc: on a distro with glibc older than 2.28, such as
-#   CentOS 7, check the installer stops and points to the v3 install.
-# EXPECTED_LIBC=musl: on bare Alpine, check the installer asks for bash when
-#   run with sh. Then check it names the apk packages the musl binary needs,
-#   and that installing exactly those lets it install a working binary.
+#   CentOS 7, check the installer stops when v4 is asked for, and otherwise
+#   installs a working v3 sentry-cli.
+# EXPECTED_LIBC=musl: on bare Alpine, check the installer asks for bash and
+#   curl when run with sh. Then check it names the apk packages the musl
+#   binary needs, and that installing exactly those lets it install a working
+#   binary.
 set -eu
 
 expected="${EXPECTED_LIBC:?set EXPECTED_LIBC to glibc, old-glibc, or musl}"
 
 log=$(mktemp)
-# Sets status, and log to the installer's output.
+# Usage: run_installer <shell> [args...]. Sets status, and log to the
+# installer's output.
 run_installer() {
   SENTRY_INSTALL_DIR=$(mktemp -d)
   export SENTRY_INSTALL_DIR
   status=0
-  "$@" packages/cli/install --no-modify-path >"$log" 2>&1 || status=$?
+  shell=$1
+  shift
+  "$shell" packages/cli/install --no-modify-path "$@" >"$log" 2>&1 || status=$?
   cat "$log"
 }
 
@@ -45,7 +50,7 @@ elif command -v pacman >/dev/null 2>&1; then
   pacman -Syu --noconfirm --needed bash curl gzip musl
 elif command -v apk >/dev/null 2>&1; then
   run_installer sh
-  expect_failure_naming "apk add bash" "bash is missing"
+  expect_failure_naming "apk add bash curl" "bash and curl are missing"
   apk add --no-cache bash curl
 elif ! command -v bash >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
   echo "No supported package manager in this image" >&2
@@ -70,9 +75,16 @@ case "$expected" in
     "$SENTRY_INSTALL_DIR/sentry" --version
     ;;
   old-glibc)
+    run_installer bash --version 4.0.1
+    expect_failure_naming "needs glibc 2.28 or later" "v4 is asked for on old glibc"
+    expect_failure_naming "SENTRY_CLI_VERSION=3.8.2" "v4 is asked for on old glibc"
+
     run_installer bash
-    expect_failure_naming "needs glibc 2.28 or later" "glibc is older than 2.28"
-    expect_failure_naming "SENTRY_CLI_VERSION=3.8.2" "glibc is older than 2.28"
+    if [ "$status" -ne 0 ]; then
+      echo "Installer exited $status instead of installing v3 on old glibc" >&2
+      exit 1
+    fi
+    "$SENTRY_INSTALL_DIR/sentry-cli" --version
     ;;
   musl)
     run_installer bash
