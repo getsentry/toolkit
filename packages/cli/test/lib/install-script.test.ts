@@ -156,6 +156,10 @@ case "$url" in
   https://github.com/*/releases/download/*)
     emit < "$SENTRY_TEST_RAW_FILE"
     ;;
+  https://sentry.io/get-cli/)
+    # Records how the v3 installer was run.
+    printf '%s\\n' 'printf "%s %s\\n" "$SENTRY_CLI_VERSION" "\${INSTALL_DIR:-}" > "$SENTRY_TEST_DIR/v3-install"' | emit
+    ;;
   *)
     exit 91
     ;;
@@ -663,24 +667,40 @@ exit 127
     },
   );
 
-  // glibc < 2.28 can't run the v4 binary, so point at the 3.8.2 pin before
-  // any download. --retry-connrefused also needs curl 7.52 or later.
-  test("points glibc older than 2.28 to v3 before any download", () => {
-    fakePlatform("Linux", "x86_64");
-    writeFileSync(join(binDir, "getconf"), "#!/bin/sh\necho 'glibc 2.17'\n", {
-      mode: 0o700,
+  // glibc < 2.28 can't run the v4 binary, so install v3 before any v4
+  // download, unless v4 was asked for. --retry-connrefused also needs curl
+  // 7.52 or later.
+  describe("on glibc older than 2.28", () => {
+    beforeEach(() => {
+      fakePlatform("Linux", "x86_64");
+      writeFileSync(join(binDir, "getconf"), "#!/bin/sh\necho 'glibc 2.17'\n", {
+        mode: 0o700,
+      });
     });
 
-    const result = install();
+    test("installs v3 with get-cli into the install directory", () => {
+      const result = install();
 
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain(
-      "Sentry CLI v4 needs glibc 2.28 or later, and this system has glibc 2.17.",
-    );
-    expect(result.stderr).toContain(
-      "curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh",
-    );
-    expect(recorded("curl-urls")).toEqual([]);
+      expect(result.status, result.output).toBe(0);
+      expect(result.stderr).toContain(
+        "Sentry CLI v4 needs glibc 2.28 or later, and this system has glibc 2.17. Installing the last v3 release",
+      );
+      expect(recorded("curl-urls")).toEqual(["https://sentry.io/get-cli/"]);
+      expect(recorded("v3-install")).toEqual([`3.8.2 ${installDir}`]);
+      expect(recorded("setup-args")).toEqual([]);
+    });
+
+    test("points a v4 version to v3 instead of installing it", () => {
+      env["SENTRY_VERSION"] = LATEST_VERSION;
+
+      const result = install();
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        "curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh",
+      );
+      expect(recorded("curl-urls")).toEqual([]);
+    });
   });
 
   test("reports the registry status and curl exit code", () => {
@@ -708,21 +728,22 @@ exit 127
     }).stdout.trim() !== "";
 
   // `curl ... | sh` used to fail with a syntax error on line 40.
-  test.skipIf(shIsBash)("tells sh users how to run it with bash", () => {
+  test.skipIf(shIsBash)("runs itself with bash when run with sh", () => {
     const run = (path: string) =>
-      spawnSync("/bin/sh", [installScript], {
+      spawnSync("/bin/sh", [installScript, "--no-modify-path"], {
         env: { ...env, PATH: path },
         encoding: "utf8",
+        timeout: 10_000,
       });
 
     const withBash = run(`${binDir}:/usr/bin:/bin`);
-    expect(withBash.status).toBe(1);
-    expect(withBash.stderr).toContain("Pipe it to bash instead of sh");
+    expect(withBash.status, withBash.stdout + withBash.stderr).toBe(0);
+    expect(existsSync(join(installDir, "sentry"))).toBe(true);
 
     fakePlatform("Linux", "x86_64", "musl");
     const withoutBash = run(binDir);
     expect(withoutBash.status).toBe(1);
-    expect(withoutBash.stderr).toContain("Run: apk add bash, then:");
+    expect(withoutBash.stderr).toContain("Run: apk add bash curl, then:");
   });
 
   test("installs the arm64 build on Windows ARM64", () => {
