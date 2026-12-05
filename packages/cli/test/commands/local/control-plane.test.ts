@@ -1117,7 +1117,10 @@ describe("Local control plane", () => {
       headers: { ...controlHeaders(), "Content-Type": "application/json" },
       body: JSON.stringify({ label: "web", cwd: "/work/web" }),
     });
-    const session = (await created.json()) as { streamUrl: string };
+    const session = (await created.json()) as {
+      id: string;
+      streamUrl: string;
+    };
 
     const unknown = await controlPlane.app.request(
       session.streamUrl.replace(session.id, "missing"),
