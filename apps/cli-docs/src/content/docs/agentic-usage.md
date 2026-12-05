@@ -6,7 +6,7 @@ description: Enable AI coding agents to use the Sentry CLI
 AI coding agents can use the Sentry CLI through the skill system, which lets them interact with Sentry directly from your development environment. Any agent that reads skills from `~/.agents` can use the skill.
 
 <!-- GENERATED:START detected-agents -->
-The CLI detects Claude Code, Claude Cowork, Cursor, Windsurf, GitHub Copilot, Gemini CLI, OpenAI Codex, Antigravity, Goose, Amp, Augment, OpenCode, Cline, Grok, Kimi, Junie, and OpenClaw.
+The CLI detects Claude Code, Claude Cowork, Grok Build, Windsurf, GitHub Copilot, Gemini CLI, OpenAI Codex, Antigravity, Goose, Amp, Augment, OpenCode, Cline, Grok Build TUI, Kimi, Junie, and OpenClaw.
 <!-- GENERATED:END detected-agents -->
 
 ## Automatic Installation
