@@ -36,6 +36,7 @@ NC='\033[0m'
 
 # Installer errors go to Sentry through the envelope API, using the CLI's
 # public write-only DSN. No PII is collected. Opt out: SENTRY_CLI_NO_TELEMETRY=1
+# or DO_NOT_TRACK=1.
 SENTRY_DSN_KEY="1188a86f3f8168f089450587b00bca66"
 SENTRY_INGEST="https://o1.ingest.us.sentry.io"
 SENTRY_PROJECT_ID="4510776311808000"
@@ -153,6 +154,7 @@ Environment Variables:
     SENTRY_VERSION          Install a specific version (e.g., 0.42.2, nightly)
     SENTRY_INIT             Set to 1 to run \`sentry init\` after installing
     SENTRY_CLI_NO_TELEMETRY Set to 1 to disable installer error reporting
+    DO_NOT_TRACK            Same as SENTRY_CLI_NO_TELEMETRY
 
 Examples:
     curl -fsSL https://cli.sentry.dev/install | bash
@@ -234,11 +236,22 @@ matches() {
   printf '%s\n' "$1" | grep -Eq "$2"
 }
 
+# Usage: env_flag_set <value>. Succeeds when a boolean environment variable is
+# on: any value except an empty or false-like one (0, false, f, n, no, off, in
+# any case). The CLI reads its telemetry opt-outs the same way.
+env_flag_set() {
+  case "$1" in
+    "" | 0 | [Ff] | [Nn] | [Ff][Aa][Ll][Ss][Ee] | [Nn][Oo] | [Oo][Ff][Ff]) return 1 ;;
+  esac
+}
+
 # Usage: report_error <message> <step>. Sends an error event to Sentry in a
 # background subshell, so it never slows down or fails the install.
 report_error() {
-  # Respect the same opt-out as the CLI binary.
-  [ "${SENTRY_CLI_NO_TELEMETRY:-}" = "1" ] && return 0
+  # Respect the same opt-outs as the CLI binary.
+  if env_flag_set "${SENTRY_CLI_NO_TELEMETRY:-}" || env_flag_set "${DO_NOT_TRACK:-}"; then
+    return 0
+  fi
 
   (
     # Telemetry must never fail the script or report its own failures.
