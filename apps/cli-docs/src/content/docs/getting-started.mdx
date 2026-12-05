@@ -62,7 +62,8 @@ curl https://cli.sentry.dev/install -fsS | SENTRY_INIT=1 bash
 ```
 
 The installer reports its own errors to Sentry. Set `SENTRY_CLI_NO_TELEMETRY=1`
-to turn this off; the CLI honors the same variable.
+or `DO_NOT_TRACK=1` to turn this off; the CLI honors the same variables. Any
+value except an empty or false-like one (`0`, `false`, `no`, `off`) counts.
 
 ### Verify the Install Script
 
