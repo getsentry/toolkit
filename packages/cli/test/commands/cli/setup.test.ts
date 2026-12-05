@@ -1472,6 +1472,45 @@ describe("sentry cli setup", () => {
       expect(fixture.context.process.exitCode).toBe(0);
     });
 
+    const ciHint = "Set SENTRY_AUTH_TOKEN to authenticate.";
+
+    // CI jobs often run in a PTY, so a terminal alone does not mean a person.
+    test.each([{ CI: "true" }, { BUILDKITE: "true" }])(
+      "skips login in CI with a terminal and prints a hint: %j",
+      async (env) => {
+        const fixture = createInstall({ env });
+        await fixture.run();
+        expect(interactiveLogin.runInteractiveLogin).not.toHaveBeenCalled();
+        expect(fixture.getOutput()).toContain(ciHint);
+        expect(fixture.context.process.exitCode).toBe(0);
+      },
+    );
+
+    test("prints the CI hint without a terminal", async () => {
+      vi.mocked(isatty).mockReturnValue(false);
+      const fixture = createInstall({ env: { CI: "true" } });
+      await fixture.run();
+      expect(interactiveLogin.runInteractiveLogin).not.toHaveBeenCalled();
+      expect(fixture.getOutput()).toContain(ciHint);
+    });
+
+    test("offers login in a terminal when CI is false", async () => {
+      const fixture = createInstall({ env: { CI: "false" } });
+      await fixture.run();
+      expect(interactiveLogin.runInteractiveLogin).toHaveBeenCalledOnce();
+      expect(fixture.getOutput()).not.toContain(ciHint);
+    });
+
+    test("prints no CI hint when SENTRY_AUTH_TOKEN is set", async () => {
+      const fixture = createInstall({
+        env: { CI: "true", SENTRY_AUTH_TOKEN: "existing-token" },
+      });
+      await fixture.run();
+      expect(interactiveLogin.runInteractiveLogin).not.toHaveBeenCalled();
+      expect(fixture.getOutput()).not.toContain(ciHint);
+      expect(fixture.context.process.exitCode).toBe(0);
+    });
+
     test("skips an agent identified by the environment", async () => {
       const fixture = createInstall({ env: { AI_AGENT: "claude" } });
       await fixture.run();

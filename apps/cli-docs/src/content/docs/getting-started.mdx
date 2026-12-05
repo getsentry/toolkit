@@ -253,8 +253,9 @@ Or run directly without installing:
 ### OAuth Device Flow (Recommended)
 
 On a fresh installation, the install script starts OAuth login automatically
-when running in an interactive terminal with no detected AI agent or existing
-credentials. Upgrades and non-interactive installations skip this first-login step.
+when running in an interactive terminal outside CI with no detected AI agent or
+existing credentials. Upgrades, CI, and non-interactive installations skip this
+first-login step; in CI, set `SENTRY_AUTH_TOKEN` instead.
 
 The easiest way to authenticate is via OAuth device flow:
 

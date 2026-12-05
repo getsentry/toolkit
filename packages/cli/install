@@ -39,6 +39,13 @@ GHCR_REPO="ghcr.io/v2/getsentry/toolkit"
 # --retry-all-errors (7.71).
 curl_retry=(--retry 3 --retry-connrefused --retry-max-time 60)
 
+# Environment variables that CI providers set: CI_ENV_VARS in src/lib/ci.ts,
+# which the installer test runs this script with one by one. CI jobs often run
+# in a PTY, so the terminal checks in run_setup alone would let setup log in.
+ci_env_vars=(CI JENKINS_URL HUDSON_URL TEAMCITY_VERSION CIRCLECI CIRCLE_BUILD_URL
+  bamboo_resultsUrl GITHUB_ACTIONS GITLAB_CI TRAVIS_JOB_ID BITRISE_BUILD_URL
+  GO_SERVER_URL TF_BUILD BUILDKITE BITBUCKET_BUILD_NUMBER)
+
 # Where there is no standalone binary, the npm package runs on Node.js.
 npm_fallback="Install Node.js 20 or later and run: npm install -g sentry"
 
@@ -690,6 +697,19 @@ fetch_ghcr_blob() {
 # Step 5: hand off to the binary
 # ---------------------------------------------------------------------------
 
+# Succeeds when a CI marker is set to anything but "", "false", or "0", as
+# isCi() in src/lib/ci.ts does.
+in_ci() {
+  local name
+  for name in "${ci_env_vars[@]}"; do
+    case "${!name:-}" in
+      "" | false | 0) ;;
+      *) return 0 ;;
+    esac
+  done
+  return 1
+}
+
 # `sentry cli setup --install` places the binary and sets up PATH,
 # completions, agent skills, and the welcome message. --channel makes later
 # `sentry cli upgrade` calls track the same channel.
@@ -704,9 +724,9 @@ run_setup() {
   if $no_agent_skills; then args+=(--no-agent-skills); fi
 
   # curl | bash leaves stdin on the script pipe. Give setup the controlling
-  # terminal only when both output streams are interactive; setup checks
-  # whether this is a fresh human install before starting login.
-  if [[ -t 1 && -t 2 ]] && { exec 3</dev/tty; } 2>/dev/null; then
+  # terminal only outside CI and when both output streams are interactive;
+  # setup checks whether this is a fresh human install before starting login.
+  if ! in_ci && [[ -t 1 && -t 2 ]] && { exec 3</dev/tty; } 2>/dev/null; then
     "$binary" cli setup "${args[@]}" <&3 3<&-
     exec 3<&-
   else
