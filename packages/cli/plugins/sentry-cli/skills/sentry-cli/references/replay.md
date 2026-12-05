@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-replay
-version: 4.4.0
+version: 4.5.0-dev.0
 description: Search and inspect Session Replays
 requires:
   bins: ["sentry"]

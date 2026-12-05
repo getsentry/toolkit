@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-dart-symbol-map
-version: 4.4.0
+version: 4.5.0-dev.0
 description: Work with Dart/Flutter symbol maps
 requires:
   bins: ["sentry"]
