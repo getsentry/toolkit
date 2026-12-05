@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { TraceItemAttribute } from "../../../api-client";
+import type {
+  TraceItemAttribute,
+  TraceItemAttributeDetails,
+} from "../../../api-client";
 import { normalizeEventsDataset } from "../../../utils/events-datasets";
 import {
   BASE_COMMON_FIELDS,
@@ -21,22 +24,66 @@ const DATASET_LABELS: Record<
   metrics: { noun: "metric attributes", associatedTool: "search_metrics" },
 };
 
+// Not the API client's changelog schema: its transform can't be turned into
+// the JSON Schema that tools/list advertises.
+const changelogEntryOutputSchema = z.object({
+  version: z
+    .string()
+    .describe("The Sentry conventions release that made the change."),
+  description: z.string().optional(),
+  prs: z
+    .array(z.number())
+    .optional()
+    .describe("Pull request numbers in Sentry's conventions repository."),
+});
+
 const attributeOutputSchema = z.object({
   key: z
     .string()
     .describe(
       "The exact key to use with search_traces, search_logs, or search_metrics.",
     ),
+  name: z
+    .string()
+    .describe("The user facing name of the attribute in the Sentry product"),
   type: z.enum(["string", "number", "boolean", "array"]),
   addedBySentry: z.boolean(),
   description: z.string().nullable(),
   examples: z.array(z.union([z.string(), z.number(), z.boolean()])),
   aliases: z.array(z.string()),
   deprecated: z.boolean(),
+  isInOtel: z
+    .boolean()
+    .nullable()
+    .describe(
+      "True when this Sentry convention is also an OpenTelemetry semantic convention.",
+    ),
+  hasCustomDescription: z
+    .boolean()
+    .nullable()
+    .describe(
+      "True when someone in the organization wrote the description, rather than Sentry.",
+    ),
   replacementKey: z
     .string()
     .nullable()
     .describe("The key that replaces this one, when it's deprecated."),
+  changelog: z
+    .array(changelogEntryOutputSchema)
+    .nullable()
+    .describe(
+      "Changes to the attribute's Sentry convention, newest first. Null when unknown.",
+    ),
+  lastSeen: z
+    .string()
+    .nullable()
+    .describe(
+      "With matches, when the attribute was last seen within period, in any dataset.",
+    ),
+  datasets: z
+    .array(z.string())
+    .nullable()
+    .describe("All datasets the attribute is used in"),
 });
 
 export const searchAttributesOutputSchema = z.object({
@@ -134,21 +181,47 @@ export function buildListResult({
   };
 }
 
+type AttributeWithDetails = TraceItemAttribute &
+  Partial<TraceItemAttributeDetails>;
+
+// The attribute's own fields win, so details only fill in what it doesn't have,
+// except `context`, where the details' version wins when there is one.
+function appendAttributeDetail(
+  attribute: TraceItemAttribute,
+  attributeDetails: TraceItemAttributeDetails | undefined,
+): AttributeWithDetails {
+  return {
+    ...attributeDetails,
+    ...attribute,
+    ...(attributeDetails?.context && { context: attributeDetails.context }),
+  };
+}
+
 /** An optional best match, then the other candidates. */
 export function buildFindResult({
   dataset,
   period,
   query,
   matches,
+  attributeDetails,
   totalAttributes,
   mayBeIncomplete,
+  apiNotes,
 }: ResultSettings & {
   query: string;
   matches: AttributeMatches;
+  attributeDetails: Map<string, TraceItemAttributeDetails>;
   totalAttributes: number;
+  apiNotes?: string[];
 }): SearchAttributesOutput {
   const { noun, associatedTool } = DATASET_LABELS[dataset];
   const { best, candidates } = matches;
+  const bestDetails: AttributeWithDetails | undefined = best
+    ? appendAttributeDetail(best, attributeDetails.get(best.key))
+    : undefined;
+  const candidateDetails: AttributeWithDetails[] = candidates.map((candidate) =>
+    appendAttributeDetail(candidate, attributeDetails.get(candidate.key)),
+  );
   let notes: string[];
   if (totalAttributes === 0) {
     notes = noneSeenNotes(noun, period);
@@ -161,13 +234,14 @@ export function buildFindResult({
     notes = [`Use a key with \`${associatedTool}\` to query its values.`];
   }
   if (mayBeIncomplete) notes.push(KEY_CAP_NOTE);
+  if (apiNotes) notes.push(...apiNotes);
   return {
     dataset,
     period,
     query,
     resultType: "matches",
-    best: best ? toAttributeOutput(best) : null,
-    attributes: candidates.map(toAttributeOutput),
+    best: bestDetails ? toAttributeOutput(bestDetails) : null,
+    attributes: candidateDetails.map(toAttributeOutput),
     totalAttributes,
     presentationHint: best
       ? "Separate the best result from the rest of the candidates for clarity."
@@ -187,21 +261,29 @@ function noneSeenNotes(noun: string, period: string): string[] {
 
 function toAttributeOutput({
   key,
+  name,
   type,
   attributeSource,
   secondaryAliases,
   context,
-}: TraceItemAttribute): AttributeOutput {
+  ...attribute
+}: AttributeWithDetails): AttributeOutput {
   const description = flatten(context?.brief) || null;
   return {
     key,
+    name,
     type,
     addedBySentry: attributeSource.source_type === "sentry",
     description: description,
     examples: context?.examples ?? [],
     aliases: secondaryAliases ?? [],
     deprecated: context?.isDeprecated ?? false,
+    isInOtel: context?.isInOtel ?? null,
+    hasCustomDescription: context?.isCustom ?? null,
     replacementKey: context?.replacementAttribute ?? null,
+    changelog: attribute.changelog ?? null,
+    lastSeen: attribute.lastSeen ?? null,
+    datasets: attribute.datasets ?? null,
   };
 }
 
