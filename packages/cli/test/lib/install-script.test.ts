@@ -576,7 +576,11 @@ process.exitCode = result.status ?? 1;
     },
   );
 
-  /** Make `uname` report this platform, and `ldd` report musl when asked. */
+  /**
+   * Make `uname` report this platform. On musl, `ldd` reports musl when asked
+   * for its version, and the libraries in SENTRY_TEST_MISSING_LIBS as missing
+   * when asked about a binary, as the musl loader does; `apk` does nothing.
+   */
   function fakePlatform(system: string, machine: string, libc?: "musl") {
     writeFileSync(
       join(binDir, "uname"),
@@ -584,12 +588,26 @@ process.exitCode = result.status ?? 1;
       { mode: 0o700 },
     );
     if (libc === "musl") {
-      // Like the real musl ldd: version on stderr, non-zero exit.
       writeFileSync(
         join(binDir, "ldd"),
-        "#!/bin/sh\nprintf 'musl libc (x86_64)\\n' >&2\nexit 1\n",
+        `#!/bin/sh
+if [ "$1" = --version ]; then
+  # Like the real musl ldd: version on stderr, non-zero exit.
+  printf 'musl libc (x86_64)\\n' >&2
+  exit 1
+fi
+[ -n "\${SENTRY_TEST_MISSING_LIBS:-}" ] || exit 0
+for lib in $SENTRY_TEST_MISSING_LIBS; do
+  printf 'Error loading shared library %s: No such file or directory (needed by %s)\\n' "$lib" "$1" >&2
+done
+printf 'Error relocating %s: _Znwm: symbol not found\\n' "$1" >&2
+exit 127
+`,
         { mode: 0o700 },
       );
+      writeFileSync(join(binDir, "apk"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o700,
+      });
     }
   }
 
@@ -603,38 +621,33 @@ process.exitCode = result.status ?? 1;
     );
   }
 
-  // The installer looks for these where Alpine installs them. A glibc host
-  // keeps them elsewhere, such as /usr/lib/x86_64-linux-gnu.
-  const hasMuslLibraries = [
-    "libstdc++.so.6",
-    "libgcc_s.so.1",
-    "libatomic.so.1",
-  ].every((lib) =>
-    ["/lib", "/usr/lib", "/usr/local/lib"].some((dir) =>
-      existsSync(join(dir, lib)),
-    ),
-  );
-
   const MUSL_MACHINES = [
     ["x86_64", "sentry-linux-x64-musl"],
     ["aarch64", "sentry-linux-arm64-musl"],
   ] as const;
 
-  test.skipIf(hasMuslLibraries).each(MUSL_MACHINES)(
-    "names the libraries the musl binary needs before downloading it on %s",
-    (machine) => {
+  // Which libraries a musl build links depends on the release and the
+  // architecture, so the installer names only the ones ldd reports missing.
+  test.each(MUSL_MACHINES)(
+    "names the apk packages for the libraries the musl binary is missing on %s",
+    (machine, asset) => {
       fakePlatform("Linux", machine, "musl");
+      serve(asset);
+      env["SENTRY_TEST_MISSING_LIBS"] = "libstdc++.so.6 libgcc_s.so.1";
 
       const result = install();
 
       expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("apk add libstdc++ libatomic");
+      expect(result.stderr).toContain(
+        "sentry needs libstdc++.so.6 libgcc_s.so.1, which this system does not have. Run: apk add libstdc++ libgcc, then run the installer again.",
+      );
       expect(result.stderr).toContain("npm install -g sentry");
-      expect(recorded("curl-urls")).toEqual([]);
+      expect(recorded("setup-args")).toEqual([]);
+      expect(installerTempFiles()).toEqual([]);
     },
   );
 
-  test.runIf(hasMuslLibraries).each(MUSL_MACHINES)(
+  test.each(MUSL_MACHINES)(
     "installs the musl build on musl %s",
     (machine, asset) => {
       fakePlatform("Linux", machine, "musl");
@@ -648,6 +661,68 @@ process.exitCode = result.status ?? 1;
       );
     },
   );
+
+  // glibc < 2.28 can't run the v4 binary, so point at the 3.8.2 pin before
+  // any download. --retry-connrefused also needs curl 7.52 or later.
+  test("points glibc older than 2.28 to v3 before any download", () => {
+    fakePlatform("Linux", "x86_64");
+    writeFileSync(join(binDir, "getconf"), "#!/bin/sh\necho 'glibc 2.17'\n", {
+      mode: 0o700,
+    });
+
+    const result = install();
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain(
+      "Sentry CLI v4 needs glibc 2.28 or later, and this system has glibc 2.17.",
+    );
+    expect(result.stderr).toContain(
+      "curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh",
+    );
+    expect(recorded("curl-urls")).toEqual([]);
+  });
+
+  test("reports the registry status and curl exit code", () => {
+    applyScenario(
+      { ...at(INSTALL_SCENARIOS, 0), registry: { status: 503 } },
+      served,
+      testDir,
+      env,
+    );
+    delete env["SENTRY_CLI_NO_TELEMETRY"];
+
+    const result = install();
+
+    expect(result.status).not.toBe(0);
+    const [, , event] = recorded("error-report");
+    const report = JSON.parse(event ?? "{}");
+    expect(report.tags.step).toBe("resolve-version");
+    expect(report.tags["registry.status"]).toBe("503");
+    expect(report.tags["registry.curl_exit"]).toBe("0");
+  });
+
+  const shIsBash =
+    spawnSync("sh", ["-c", 'echo "${BASH_VERSION:-}"'], {
+      encoding: "utf8",
+    }).stdout.trim() !== "";
+
+  // `curl ... | sh` used to fail with a syntax error on line 40.
+  test.skipIf(shIsBash)("tells sh users how to run it with bash", () => {
+    const run = (path: string) =>
+      spawnSync("/bin/sh", [installScript], {
+        env: { ...env, PATH: path },
+        encoding: "utf8",
+      });
+
+    const withBash = run(`${binDir}:/usr/bin:/bin`);
+    expect(withBash.status).toBe(1);
+    expect(withBash.stderr).toContain("Pipe it to bash instead of sh");
+
+    fakePlatform("Linux", "x86_64", "musl");
+    const withoutBash = run(binDir);
+    expect(withoutBash.status).toBe(1);
+    expect(withoutBash.stderr).toContain("Run: apk add bash, then:");
+  });
 
   test("installs the arm64 build on Windows ARM64", () => {
     fakePlatform("MINGW64_NT-10.0-26100", "aarch64");

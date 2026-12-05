@@ -4,40 +4,14 @@
 #
 # EXPECTED_LIBC=glibc: on a glibc distro, install the musl package, which adds
 #   the musl loader, and check the installer still installs a working binary.
-# EXPECTED_LIBC=musl: check the installer names the C++ runtime libraries the
-#   musl binary needs, then installs them and checks it installs the binary.
+# EXPECTED_LIBC=old-glibc: on a distro with glibc older than 2.28, such as
+#   CentOS 7, check the installer stops and points to the v3 install.
+# EXPECTED_LIBC=musl: on bare Alpine, check the installer asks for bash when
+#   run with sh. Then check it names the apk packages the musl binary needs,
+#   and that installing exactly those lets it install a working binary.
 set -eu
 
-expected="${EXPECTED_LIBC:?set EXPECTED_LIBC to glibc or musl}"
-
-if command -v apt-get >/dev/null 2>&1; then
-  apt-get update
-  # Slim images lack libatomic1, which the released binary links against.
-  apt-get install -y --no-install-recommends \
-    bash ca-certificates curl gzip libatomic1 musl
-elif command -v pacman >/dev/null 2>&1; then
-  pacman -Syu --noconfirm --needed bash curl gzip musl
-elif command -v apk >/dev/null 2>&1; then
-  apk add --no-cache bash curl
-else
-  echo "No supported package manager in this image" >&2
-  exit 1
-fi
-
-machine=$(uname -m)
-loader="/lib/ld-musl-${machine}.so.1"
-case "$machine" in
-  x86_64) musl_asset="sentry-linux-x64-musl" ;;
-  aarch64) musl_asset="sentry-linux-arm64-musl" ;;
-  *)
-    echo "No musl build for $machine" >&2
-    exit 1
-    ;;
-esac
-if [ ! -e "$loader" ]; then
-  echo "Expected $loader to exist; the check would not cover the musl loader" >&2
-  exit 1
-fi
+expected="${EXPECTED_LIBC:?set EXPECTED_LIBC to glibc, old-glibc, or musl}"
 
 log=$(mktemp)
 # Sets status, and log to the installer's output.
@@ -45,39 +19,74 @@ run_installer() {
   SENTRY_INSTALL_DIR=$(mktemp -d)
   export SENTRY_INSTALL_DIR
   status=0
-  bash packages/cli/install --no-modify-path >"$log" 2>&1 || status=$?
+  "$@" packages/cli/install --no-modify-path >"$log" 2>&1 || status=$?
   cat "$log"
 }
 
+# Usage: expect_failure_naming <text> <what>. Fails unless the last run
+# failed and printed <text>.
+expect_failure_naming() {
+  if [ "$status" -eq 0 ]; then
+    echo "Installer succeeded; expected it to stop because $2" >&2
+    exit 1
+  fi
+  if ! grep -qF "$1" "$log"; then
+    echo "Installer did not print '$1' when $2" >&2
+    exit 1
+  fi
+}
+
+if command -v apt-get >/dev/null 2>&1; then
+  apt-get update
+  # Slim images lack libatomic1, which binaries before 4.1.0 link against.
+  apt-get install -y --no-install-recommends \
+    bash ca-certificates curl gzip libatomic1 musl
+elif command -v pacman >/dev/null 2>&1; then
+  pacman -Syu --noconfirm --needed bash curl gzip musl
+elif command -v apk >/dev/null 2>&1; then
+  run_installer sh
+  expect_failure_naming "apk add bash" "bash is missing"
+  apk add --no-cache bash curl
+elif ! command -v bash >/dev/null 2>&1 || ! command -v curl >/dev/null 2>&1; then
+  echo "No supported package manager in this image" >&2
+  exit 1
+fi
+
+if [ "$expected" != "old-glibc" ]; then
+  loader="/lib/ld-musl-$(uname -m).so.1"
+  if [ ! -e "$loader" ]; then
+    echo "Expected $loader to exist; the check would not cover the musl loader" >&2
+    exit 1
+  fi
+fi
+
 case "$expected" in
   glibc)
-    run_installer
+    run_installer bash
     if [ "$status" -ne 0 ]; then
       echo "Installer exited $status on glibc with $loader present" >&2
       exit 1
     fi
     "$SENTRY_INSTALL_DIR/sentry" --version
     ;;
+  old-glibc)
+    run_installer bash
+    expect_failure_naming "needs glibc 2.28 or later" "glibc is older than 2.28"
+    expect_failure_naming "SENTRY_CLI_VERSION=3.8.2" "glibc is older than 2.28"
+    ;;
   musl)
-    run_installer
-    if [ "$status" -eq 0 ]; then
-      echo "Installer installed a binary on musl without its C++ runtime libraries" >&2
+    run_installer bash
+    expect_failure_naming "Run: apk add" "the C++ runtime libraries are missing"
+    packages=$(sed -n 's/.*Run: apk add \([^,]*\),.*/\1/p' "$log")
+    xargs apk add --no-cache <<EOF
+$packages
+EOF
+    run_installer bash
+    if [ "$status" -ne 0 ]; then
+      echo "Installer exited $status on musl after apk add $packages" >&2
       exit 1
     fi
-    if ! grep -q "apk add libstdc++ libatomic" "$log"; then
-      echo "Installer did not name the libraries the musl binary needs" >&2
-      exit 1
-    fi
-
-    apk add --no-cache libstdc++ libatomic
-    run_installer
-    if [ "$status" -eq 0 ]; then
-      "$SENTRY_INSTALL_DIR/sentry" --version
-    elif ! grep -q "has no ${musl_asset} build" "$log"; then
-      # Releases before the first musl build have none to install.
-      echo "Installer exited $status on musl with the libraries installed" >&2
-      exit 1
-    fi
+    "$SENTRY_INSTALL_DIR/sentry" --version
     ;;
   *)
     echo "Unknown EXPECTED_LIBC: $expected" >&2
