@@ -81,11 +81,8 @@ export function sanitize(text: string): string {
 export const SENTRY_CONTENT_TYPE = "application/x-sentry-envelope";
 
 /** Output format options for `--format`. */
-export const FORMAT_VALUES = ["human", "json", "logfmt"] as const;
+export const FORMAT_VALUES = ["human", "json"] as const;
 export type FormatValue = (typeof FORMAT_VALUES)[number];
-
-/** Formats that print one record per item on stdout instead of human lines. */
-export type RecordFormat = Exclude<FormatValue, "human">;
 
 /** Version of the stable, machine-readable local observation record. */
 export const LOCAL_EVENT_SCHEMA_VERSION = 1;
@@ -1283,52 +1280,21 @@ function sanitizeJsonValue(value: unknown): unknown {
   return value;
 }
 
-/** One versioned local observation: a JSON or logfmt record. */
-type LocalObservation = Record<string, unknown>;
-
-/** Build one versioned local observation with terminal-safe strings. */
-function buildObservation(
+/** Serialize one versioned local observation as an NDJSON record. */
+function formatJsonObservation(
   observation: Record<string, unknown>,
   payload: Record<string, unknown>,
   header: Record<string, unknown>,
-): LocalObservation {
-  return sanitizeJsonValue({
-    schema_version: LOCAL_EVENT_SCHEMA_VERSION,
-    envelope_id: jsonSafeIdentifier(header["__spotlight_envelope_id"]),
-    event_id: jsonSafe(payload["event_id"]) ?? jsonSafe(header["event_id"]),
-    ...observation,
-  }) as LocalObservation;
+): string {
+  return JSON.stringify(
+    sanitizeJsonValue({
+      schema_version: LOCAL_EVENT_SCHEMA_VERSION,
+      envelope_id: jsonSafeIdentifier(header["__spotlight_envelope_id"]),
+      event_id: jsonSafe(payload["event_id"]) ?? jsonSafe(header["event_id"]),
+      ...observation,
+    }),
+  );
 }
-
-/** A logfmt value that needs no quotes: no spaces, quotes, `=`, backslashes, or controls. */
-const LOGFMT_BARE_RE = /^[^\s"=\\\p{Cc}]+$/u;
-
-/** Characters a logfmt key cannot hold. */
-const LOGFMT_KEY_UNSAFE_RE = /[\s"=\\\p{Cc}]/gu;
-
-/**
- * The `key=value` pairs of one observation. Nested objects and arrays
- * flatten into dotted keys (`attributes.user_id`, `metadata.0`), and
- * missing values are left out, as JSON leaves out `undefined`.
- */
-function logfmtPairs(value: unknown, key: string): string[] {
-  if (value === undefined || value === null) return [];
-  if (typeof value === "object") {
-    return Object.entries(value).flatMap(([name, nested]) =>
-      logfmtPairs(nested, key ? `${key}.${name}` : name),
-    );
-  }
-  // Records hold only JSON values, so this is a number or boolean.
-  const text = typeof value === "string" ? value : JSON.stringify(value);
-  const encoded = LOGFMT_BARE_RE.test(text) ? text : JSON.stringify(text);
-  return [`${key.replace(LOGFMT_KEY_UNSAFE_RE, "_")}=${encoded}`];
-}
-
-/** Encode each record format's observation as one line. */
-const RECORD_ENCODERS: Record<RecordFormat, (o: LocalObservation) => string> = {
-  json: (observation) => JSON.stringify(observation),
-  logfmt: (observation) => logfmtPairs(observation, "").join(" "),
-};
 
 /**
  * Format an `event` item as a JSON object, including the best stack frame.
@@ -1336,13 +1302,13 @@ const RECORD_ENCODERS: Record<RecordFormat, (o: LocalObservation) => string> = {
  * `type: "message"` and no `error_type`. An item that is not JSON gets
  * `type: "invalid"` and `level: "invalid"`.
  */
-function errorObservation(
+function formatErrorJson(
   payload: Record<string, unknown>,
   header: Record<string, unknown>,
-): LocalObservation {
+): string {
   const summary = summarizeEvent(payload);
   const frame = pickFrame(summary.frames);
-  return buildObservation(
+  return formatJsonObservation(
     {
       type: summary.kind,
       timestamp: parseEventTimestamp(payload["timestamp"]),
@@ -1392,11 +1358,11 @@ function buildJsonAttributes(payload: Record<string, unknown>): {
  * When `includeAttributes` is true, a grouped `attributes` object (`user` /
  * `sdk`) is added so automation can inspect the full span attribute bag.
  */
-function transactionObservation(
+function formatTransactionJson(
   payload: Record<string, unknown>,
   header: Record<string, unknown>,
   includeAttributes = false,
-): LocalObservation {
+): string {
   const trace = (payload["contexts"] as Record<string, unknown> | undefined)?.[
     "trace"
   ] as Record<string, unknown> | undefined;
@@ -1407,7 +1373,7 @@ function transactionObservation(
       payload["transaction"] ?? trace?.["description"] ?? "Transaction",
     ),
   );
-  return buildObservation(
+  return formatJsonObservation(
     {
       type: "transaction",
       timestamp: parseEventTimestamp(payload["timestamp"]),
@@ -1436,18 +1402,18 @@ function transactionObservation(
  * `includeAttributes` is true it also holds the SDK-default ones, except
  * `sentry.*`, whose content (e.g. trace ID) is surfaced separately.
  */
-function logObservations(
+function formatLogJson(
   payload: Record<string, unknown>,
   header: Record<string, unknown>,
   includeAttributes = false,
-): LocalObservation[] {
+): string[] {
   const items = payload["items"] as LogEntry[] | undefined;
   if (!items?.length) {
     return [];
   }
   const source = inferSourceName(header, undefined, items.map(logAttributes));
   return items.map((entry) =>
-    buildObservation(
+    formatJsonObservation(
       {
         type: "log",
         timestamp: parseEventTimestamp(entry.timestamp),
@@ -1482,11 +1448,11 @@ function jsonLogAttributes(
 }
 
 /** Format a standalone span item as JSON objects (one per span). */
-function spanObservations(
+function formatSpanJson(
   payload: Record<string, unknown>,
   header: Record<string, unknown>,
   includeAttributes = false,
-): LocalObservation[] {
+): string[] {
   const items = payload["items"] as StreamedSpan[] | undefined;
   if (!items?.length) {
     return [];
@@ -1494,7 +1460,7 @@ function spanObservations(
   return items.map((span) => {
     const flat = flattenSpanAttributes(span.attributes);
     const semantic = spanDisplay(span);
-    return buildObservation(
+    return formatJsonObservation(
       {
         type: "span",
         timestamp: parseEventTimestamp(span.end_timestamp),
@@ -1520,10 +1486,9 @@ function spanObservations(
 }
 
 /**
- * Format a single envelope item as record lines: NDJSON, or logfmt with the
- * same fields.
+ * Format a single envelope item as a JSON line (NDJSON).
  *
- * Produces a compact record per item with `type`, `timestamp`,
+ * Produces a compact JSON object per item with `type`, `timestamp`,
  * and item-specific fields. Designed for machine consumption by AI
  * coding agents and automation tools.
  *
@@ -1534,54 +1499,30 @@ function spanObservations(
  * injection when JSON output is viewed in a terminal, while preserving the
  * original data structure for downstream consumers.
  */
-export function formatItemRecords(
+export function formatItemJson(
   itemType: string | undefined,
   payload: Record<string, unknown>,
   header: Record<string, unknown>,
-  {
-    showAttributes = false,
-    itemHeader = {},
-    format = "json",
-  }: {
-    showAttributes?: boolean;
-    itemHeader?: Record<string, unknown>;
-    format?: RecordFormat;
-  } = {},
+  showAttributes = false,
+  itemHeader: Record<string, unknown> = {},
 ): string[] {
-  return itemObservations(
-    itemType,
-    payload,
-    header,
-    showAttributes,
-    itemHeader,
-  ).map((observation) => RECORD_ENCODERS[format](observation));
-}
-
-/** The observations of one envelope item, one per log or span. */
-function itemObservations(
-  itemType: string | undefined,
-  payload: Record<string, unknown>,
-  header: Record<string, unknown>,
-  showAttributes: boolean,
-  itemHeader: Record<string, unknown>,
-): LocalObservation[] {
   if (itemType && ERROR_TYPES.has(itemType)) {
-    return [errorObservation(payload, header)];
+    return [formatErrorJson(payload, header)];
   }
   if (itemType === "transaction") {
-    return [transactionObservation(payload, header, showAttributes)];
+    return [formatTransactionJson(payload, header, showAttributes)];
   }
   if (itemType === "span") {
-    return spanObservations(payload, header, showAttributes);
+    return formatSpanJson(payload, header, showAttributes);
   }
   if (itemType === "log") {
-    return logObservations(payload, header, showAttributes);
+    return formatLogJson(payload, header, showAttributes);
   }
   // Every segment of a replay carries the replay ID as its event ID, so the
   // segment number is what tells the records apart.
   if (itemType === "replay_event" || itemType === "replay_recording") {
     return [
-      buildObservation(
+      formatJsonObservation(
         {
           type: itemType,
           timestamp: parseEventTimestamp(payload["timestamp"]),
@@ -1598,7 +1539,7 @@ function itemObservations(
     ];
   }
   return [
-    buildObservation(
+    formatJsonObservation(
       {
         type: itemType ?? "unknown",
         timestamp: parseEventTimestamp(payload["timestamp"]),
@@ -1748,12 +1689,12 @@ export function envelopeHasTelemetry(
 }
 
 /**
- * Format a freshly received envelope as record lines in `format`.
+ * Format a freshly received envelope as NDJSON lines.
  *
- * Each item produces one record line. Filtering works identically to
+ * Each item produces one JSON line. Filtering works identically to
  * the human formatter.
  */
-export function formatEnvelopeRecords(
+export function formatEnvelopeLinesJson(
   container: {
     getParsedEnvelope: () => {
       envelope: [Record<string, unknown>, [{ type?: string }, unknown][]];
@@ -1763,7 +1704,6 @@ export function formatEnvelopeRecords(
   },
   activeFilters: ReadonlySet<FilterValue>,
   showAttributes = false,
-  format: RecordFormat = "json",
 ): string[] {
   const parsed = container.getParsedEnvelope();
   if (!parsed) {
@@ -1778,11 +1718,13 @@ export function formatEnvelopeRecords(
       continue;
     }
     lines.push(
-      ...formatItemRecords(itemHeader.type, payload, header, {
+      ...formatItemJson(
+        itemHeader.type,
+        payload,
+        header,
         showAttributes,
         itemHeader,
-        format,
-      }),
+      ),
     );
   }
   return lines;
@@ -1872,9 +1814,9 @@ export function formatLocalViewerHint(receiverUrl: string): string | undefined {
 /** Streaming commands cannot defer their hint until the generator returns. */
 export function printLocalViewerHint(
   receiverUrl: string,
-  format: FormatValue,
+  useJson: boolean,
 ): void {
-  if (format !== "human") return;
+  if (useJson) return;
   const hint = formatLocalViewerHint(receiverUrl);
   if (hint) logger.info(hint);
 }

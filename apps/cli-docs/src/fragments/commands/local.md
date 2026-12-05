@@ -245,17 +245,6 @@ SDK sent, so logs use `warn` and events use `warning`. In `local run --format
 json`, the wrapped app's standard output is also forwarded to standard error,
 leaving standard output exclusively for NDJSON observations.
 
-### logfmt output
-
-`--format logfmt` (`-F logfmt`) prints the same records as `key=value` lines on standard output, for tools that read logfmt:
-
-```text
-schema_version=1 type=error timestamp=1700000002 level=error error_type=RateLimitError message="API quota exceeded" source=server
-schema_version=1 type=log timestamp=1700000003 level=info message="User logged in" attributes.user_id=1234 source=server
-```
-
-The keys and their order match the JSON record. Nested fields flatten into dotted keys, such as `attributes.user_id`, and fields the record leaves out don't appear. Values with spaces, quotes, `=`, or control characters are quoted and escaped as JSON strings, so each record stays on one line. Standard output and standard error work as they do for JSON.
-
 ## Agent-debugging fixture
 
 The repository includes a small Hono server that produces a normal database

@@ -12,10 +12,10 @@ import { createReceiverEnvelope } from "../../../src/commands/local/envelope.js"
 import {
   createReplayTracker,
   formatEnvelopeLines,
-  formatEnvelopeRecords,
+  formatEnvelopeLinesJson,
   formatErrorItem,
   formatItem,
-  formatItemRecords,
+  formatItemJson,
 } from "../../../src/lib/formatters/local.js";
 import { stripAnsi } from "../../../src/lib/formatters/plain-detect.js";
 
@@ -84,7 +84,7 @@ function tail(itemType: string, payload: Record<string, unknown>): string[] {
 }
 
 function jsonSource(itemType: string, payload: Record<string, unknown>) {
-  const [line] = formatItemRecords(itemType, payload, nextjsHeader);
+  const [line] = formatItemJson(itemType, payload, nextjsHeader);
   return (JSON.parse(line ?? "{}") as { source?: string }).source;
 }
 
@@ -247,7 +247,7 @@ describe("Next.js browser spans and logs", () => {
 describe("page URL on browser spans", () => {
   /** The JSON label for a span batch, which the tail line should agree with. */
   function jsonLabel(payload: Record<string, unknown>) {
-    const [line] = formatItemRecords("span", payload, nextjsHeader);
+    const [line] = formatItemJson("span", payload, nextjsHeader);
     return (JSON.parse(line ?? "{}") as { label?: string }).label;
   }
 
@@ -447,7 +447,7 @@ describe("frame hints", () => {
     const line = stripAnsi(formatErrorItem(event, nextjsHeader));
     expect(line).toContain("[parseOrder]");
     expect(line).not.toContain("JSON.parse");
-    const [json] = formatItemRecords("event", event, nextjsHeader);
+    const [json] = formatItemJson("event", event, nextjsHeader);
     expect(JSON.parse(json ?? "{}")).toMatchObject({
       function: "parseOrder",
       lineno: 30,
@@ -560,7 +560,7 @@ describe("session replays", () => {
 
   test("JSON has one record per segment item with its replay and segment", () => {
     const records = [0, 1, 2].flatMap((segment) =>
-      formatEnvelopeRecords(receivedSegment(segment), new Set()).map(
+      formatEnvelopeLinesJson(receivedSegment(segment), new Set()).map(
         (line) => JSON.parse(line) as Record<string, unknown>,
       ),
     );
@@ -601,7 +601,7 @@ describe("session replays", () => {
         ].join("\n"),
       ),
     });
-    const [line] = formatEnvelopeRecords(envelope, new Set());
+    const [line] = formatEnvelopeLinesJson(envelope, new Set());
     expect(JSON.parse(line ?? "{}")).toMatchObject({
       type: "replay_recording",
       replay_id: replayId,

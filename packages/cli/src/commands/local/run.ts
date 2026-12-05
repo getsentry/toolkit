@@ -54,12 +54,12 @@ import {
   createReplayTracker,
   envelopeHasTelemetry,
   formatEnvelopeLines,
-  formatEnvelopeRecords,
+  formatEnvelopeLinesJson,
   type FormatValue,
   printLocalViewerHint,
   sanitize,
 } from "../../lib/formatters/local.js";
-import { logger } from "../../lib/logger.js";
+import { logger, printJsonLine, printLine } from "../../lib/logger.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand, windowsEnvKey } from "../../lib/windows-spawn.js";
 import {
@@ -84,7 +84,6 @@ import {
   parseFilter,
   parseFormat,
   parsePort,
-  printLocalEventLine,
   tryListen,
 } from "./server.js";
 import {
@@ -269,21 +268,21 @@ type EventTailOptions = {
   freePortIfHeld?: boolean;
   host: string;
   activeFilters: ReadonlySet<FilterValue>;
-  format: FormatValue;
+  useJson: boolean;
   showAttributes: boolean;
   maxEnvelopes?: number | undefined;
   /** `--allowed-origin` values, for a receiver this run starts. */
   allowedOrigins?: readonly string[] | undefined;
 };
 
-/** Keep stdout exclusively for JSON or logfmt records when the run asks for them. */
-function childStdio(format: FormatValue): StdioOptions {
-  return format === "human" ? "inherit" : ["inherit", "pipe", "pipe"];
+/** Keep stdout exclusively for NDJSON when an agent requests JSON output. */
+function childStdio(useJson: boolean): StdioOptions {
+  return useJson ? ["inherit", "pipe", "pipe"] : "inherit";
 }
 
-/** Forward the wrapped app's console output without contaminating the records. */
-function forwardChildOutput(child: ChildProcess, format: FormatValue): void {
-  if (format === "human") {
+/** Forward the wrapped app's console output without contaminating NDJSON. */
+function forwardChildOutput(child: ChildProcess, useJson: boolean): void {
+  if (!useJson) {
     return;
   }
   child.stdout?.pipe(process.stderr, { end: false });
@@ -304,13 +303,13 @@ function attachToExistingServer({
   showAttributes,
   streamUrl,
   url,
-  format,
+  useJson,
 }: {
   activeFilters: ReadonlySet<FilterValue>;
   showAttributes: boolean;
   streamUrl?: string;
   url: string;
-  format: FormatValue;
+  useJson: boolean;
 }): EventTail {
   const ac = new AbortController();
   const tail = consumeSSE({
@@ -318,7 +317,7 @@ function attachToExistingServer({
     streamUrl,
     activeFilters,
     signal: ac.signal,
-    format,
+    useJson,
     showAttributes,
   }).catch((err: unknown) => {
     if (!ac.signal.aborted) {
@@ -345,7 +344,7 @@ async function startBackgroundServer({
   port,
   host,
   activeFilters,
-  format,
+  useJson,
   showAttributes,
   maxEnvelopes,
   allowedOrigins,
@@ -363,22 +362,20 @@ async function startBackgroundServer({
   const replays = createReplayTracker();
   const subscriptionId = buffer.subscribe((container) => {
     try {
-      const formatLines =
-        format === "human"
-          ? formatEnvelopeLines(
-              container,
-              activeFilters,
-              showAttributes,
-              replays,
-            )
-          : formatEnvelopeRecords(
-              container,
-              activeFilters,
-              showAttributes,
-              format,
-            );
+      const formatLines = useJson
+        ? formatEnvelopeLinesJson(container, activeFilters, showAttributes)
+        : formatEnvelopeLines(
+            container,
+            activeFilters,
+            showAttributes,
+            replays,
+          );
       for (const line of formatLines) {
-        printLocalEventLine(line, format);
+        if (useJson) {
+          printJsonLine(line);
+        } else {
+          printLine(line);
+        }
       }
     } catch (err) {
       logger.debug(
@@ -426,7 +423,7 @@ async function openEventTail({
   freePortIfHeld = false,
   host,
   activeFilters,
-  format,
+  useJson,
   showAttributes,
   maxEnvelopes,
   allowedOrigins,
@@ -473,7 +470,7 @@ async function openEventTail({
       activeFilters,
       showAttributes,
       url,
-      format,
+      useJson,
     });
   };
 
@@ -485,9 +482,8 @@ async function openEventTail({
       port: heldNotice ? 0 : port,
       host,
       activeFilters,
-      format,
+      useJson,
       showAttributes,
-      allowedOrigins,
     });
     if (heldNotice) {
       logger.info(heldNotice(Number(new URL(bg.url).port)));
@@ -650,10 +646,9 @@ export const runCommand = buildCommand({
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n\n" +
       "Use --format json to stream versioned NDJSON observations to stdout\n" +
-      "for agents, or --format logfmt for the same records as logfmt.\n" +
-      "Use -A <origin> to let a browser app on a custom dev origin, such as\n" +
-      "https://myapp.local, send to the server. Use --open to launch the\n" +
-      "Sentry Local UI.",
+      "for agents. Use -A <origin> to let a browser app on a custom dev\n" +
+      "origin, such as https://myapp.local, send to the server. Use --open\n" +
+      "to launch the Sentry Local UI.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -742,8 +737,7 @@ export const runCommand = buildCommand({
       format: {
         kind: "parsed",
         parse: choiceParser(FORMAT_VALUES, parseFormat),
-        brief:
-          "Output format: human (default), json (NDJSON on stdout), or logfmt (on stdout)",
+        brief: "Output format: human (default) or json (NDJSON on stdout)",
         default: "human",
       },
       attributes: {
@@ -811,7 +805,7 @@ export const runCommand = buildCommand({
     let daemonStreamUrl: string | undefined;
     let daemonDsn: string | undefined;
 
-    const { format } = flags;
+    const useJson = flags.format === "json";
     const activeFilters = new Set(flags.filter);
     // Gives back the run's lease. With discardIfEmpty, an empty session that
     // this run created is removed instead of retained. A failure here must not
@@ -854,7 +848,7 @@ export const runCommand = buildCommand({
               showAttributes: flags.attributes,
               streamUrl: leasedStreamUrl(session),
               url: new URL(session.streamUrl).origin,
-              format,
+              useJson,
             });
           } catch (err) {
             await releaseSession(true);
@@ -867,16 +861,15 @@ export const runCommand = buildCommand({
           freePortIfHeld: flags.port === undefined,
           host: flags.host,
           activeFilters,
-          format,
+          useJson,
           showAttributes: flags.attributes,
-          allowedOrigins: flags["allowed-origin"],
         });
     let wrangler: Awaited<ReturnType<typeof injectWranglerSpotlightBinding>>;
     let childEnv: ReturnType<typeof buildChildEnv>;
     try {
       url = tail.url;
       const viewerStreamUrl = daemonStreamUrl ?? url;
-      printLocalViewerHint(viewerStreamUrl, format);
+      printLocalViewerHint(viewerStreamUrl, useJson);
 
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
@@ -930,10 +923,10 @@ export const runCommand = buildCommand({
         cwd: this.cwd,
         resolveCwd: this.cwd,
         env: childEnv,
-        stdio: childStdio(format),
+        stdio: childStdio(useJson),
         detached: ownGroup,
       });
-      forwardChildOutput(child, format);
+      forwardChildOutput(child, useJson);
     } catch (err) {
       await tail.cleanup();
       await releaseSession(true);
@@ -1299,7 +1292,7 @@ async function* runWithVerify(
   }
 
   let child: ChildProcess;
-  const { format } = flags;
+  const useJson = flags.format === "json";
   const ownGroup = startsOwnProcessGroup();
   try {
     const [cmd = "", ...cmdArgs] = wrangler.args;
@@ -1307,10 +1300,10 @@ async function* runWithVerify(
       cwd,
       resolveCwd: cwd,
       env: childEnv,
-      stdio: childStdio(format),
+      stdio: childStdio(useJson),
       detached: ownGroup,
     });
-    forwardChildOutput(child, format);
+    forwardChildOutput(child, useJson);
   } catch (err) {
     await shutdownServer(server);
     throw spawnFailureError(wrangler.args[0] ?? "", err, cwd);

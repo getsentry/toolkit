@@ -81,7 +81,7 @@ Start the local dev server and tail events
 - `-H, --host <value> - Hostname to bind to - (default: "localhost")`
 - `-q, --quiet - Suppress per-envelope tail output`
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
-- `-F, --format <value> - Output format: human (default), json (NDJSON on stdout), or logfmt (on stdout) - (default: "human")`
+- `-F, --format <value> - Output format: human (default) or json (NDJSON on stdout) - (default: "human")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
@@ -111,9 +111,6 @@ sentry local --quiet
 
 # Stream NDJSON for scripts and agents
 sentry local --format json
-
-# Stream logfmt records for log tools
-sentry local -F logfmt
 
 # Let a browser app on a custom dev origin send events
 sentry local -A https://myapp.local
@@ -201,7 +198,7 @@ Run a command with the local dev server enabled
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
 - `-V, --verify - Wait for the app's first event (of the --filter types, if set), then exit`
 - `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64) - (default: "0")`
-- `-F, --format <value> - Output format: human (default), json (NDJSON on stdout), or logfmt (on stdout) - (default: "human")`
+- `-F, --format <value> - Output format: human (default) or json (NDJSON on stdout) - (default: "human")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`

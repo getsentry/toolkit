@@ -72,9 +72,9 @@ import {
   printLocalViewerHint,
   createReplayTracker,
   formatEnvelopeLines,
-  formatEnvelopeRecords,
+  formatEnvelopeLinesJson,
   formatItem,
-  formatItemRecords,
+  formatItemJson,
   isItemIncluded,
   SENTRY_CONTENT_TYPE,
 } from "../../lib/formatters/local.js";
@@ -182,7 +182,7 @@ function createOversizedEnvelopeWarning(): OversizedEnvelopeWarning {
 
 /**
  * Parse and validate a `--format` value.
- * Accepts: human, json, logfmt.
+ * Accepts: human, json.
  */
 export function parseFormat(value: string): FormatValue {
   const lower = value.toLowerCase();
@@ -903,7 +903,7 @@ export type ConsumeSSEOptions = {
   activeFilters: ReadonlySet<FilterValue>;
   signal: AbortSignal;
   quiet?: boolean;
-  format?: FormatValue;
+  useJson?: boolean;
   showAttributes?: boolean;
 };
 
@@ -1006,7 +1006,7 @@ async function consumeSSEWithWarning(
     activeFilters,
     signal,
     quiet = false,
-    format = "human",
+    useJson = false,
     showAttributes = false,
   } = opts;
   let lastEventId: string | undefined;
@@ -1024,7 +1024,7 @@ async function consumeSSEWithWarning(
       activeFilters,
       signal,
       quiet,
-      format,
+      useJson,
       showAttributes,
       replays,
       lastEventId,
@@ -1132,7 +1132,7 @@ type ConsumeSSEOnceOptions = {
   activeFilters: ReadonlySet<FilterValue>;
   signal: AbortSignal;
   quiet: boolean;
-  format: FormatValue;
+  useJson: boolean;
   showAttributes: boolean;
   /** The replays this tail has printed, kept across reconnects. */
   replays: ReplayTracker;
@@ -1159,7 +1159,7 @@ async function consumeSSEOnce(
     activeFilters,
     signal,
     quiet,
-    format,
+    useJson,
     showAttributes,
     replays,
     lastEventId,
@@ -1215,7 +1215,7 @@ async function consumeSSEOnce(
     } else if (type === LOCAL_OVERSIZED_EVENT) {
       onOversized();
     } else if (!quiet && type === SENTRY_CONTENT_TYPE) {
-      processSSEEvent(data, activeFilters, format, showAttributes, replays);
+      processSSEEvent(data, activeFilters, useJson, showAttributes, replays);
     }
   };
 
@@ -1240,7 +1240,7 @@ async function consumeSSEOnce(
 function processSSEEvent(
   data: string,
   activeFilters: ReadonlySet<FilterValue>,
-  format: FormatValue,
+  useJson: boolean,
   showAttributes: boolean,
   replays: ReplayTracker,
 ): void {
@@ -1255,22 +1255,23 @@ function processSSEEvent(
       if (!isItemIncluded(itemHeader.type, activeFilters, payload)) {
         continue;
       }
-      const lines =
-        format === "human"
-          ? formatItem(
-              itemHeader.type,
-              payload,
-              header,
-              itemHeader.type ?? "envelope",
-              { showAttributes, replays },
-            )
-          : formatItemRecords(itemHeader.type, payload, header, {
-              showAttributes,
-              itemHeader,
-              format,
-            });
+      const lines = useJson
+        ? formatItemJson(
+            itemHeader.type,
+            payload,
+            header,
+            showAttributes,
+            itemHeader,
+          )
+        : formatItem(
+            itemHeader.type,
+            payload,
+            header,
+            itemHeader.type ?? "envelope",
+            { showAttributes, replays },
+          );
       for (const line of lines) {
-        printLocalEventLine(line, format);
+        printLocalEventLine(line, useJson);
       }
     }
   } catch (err) {
@@ -1280,12 +1281,12 @@ function processSSEEvent(
   }
 }
 
-/** Route human event tails to stderr and JSON or logfmt records to stdout. */
-export function printLocalEventLine(line: string, format: FormatValue): void {
-  if (format === "human") {
-    printLine(line);
-  } else {
+/** Route human event tails to stderr and JSON observations to stdout. */
+function printLocalEventLine(line: string, useJson: boolean): void {
+  if (useJson) {
     printJsonLine(line);
+  } else {
+    printLine(line);
   }
 }
 
@@ -1327,10 +1328,6 @@ export const serverCommand = buildCommand({
         run: "local --format json",
       },
       {
-        description: "Stream logfmt records for log tools",
-        run: "local -F logfmt",
-      },
-      {
         description: "Let a browser app on a custom dev origin send events",
         run: "local -A https://myapp.local",
       },
@@ -1370,8 +1367,7 @@ export const serverCommand = buildCommand({
       format: {
         kind: "parsed",
         parse: choiceParser(FORMAT_VALUES, parseFormat),
-        brief:
-          "Output format: human (default), json (NDJSON on stdout), or logfmt (on stdout)",
+        brief: "Output format: human (default) or json (NDJSON on stdout)",
         default: "human",
       },
       attributes: {
@@ -1436,7 +1432,7 @@ export const serverCommand = buildCommand({
           : "Sentry Local telemetry session",
       );
       warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
-      printLocalViewerHint(session.streamUrl, flags.format);
+      printLocalViewerHint(session.streamUrl, flags.format === "json");
       logger.info(`  Session: ${bold(session.id)} (${session.label})`);
       logger.info("Press Ctrl-C to stop.");
       await openLocalUiIfRequested(flags.open, session.streamUrl);
@@ -1453,7 +1449,7 @@ export const serverCommand = buildCommand({
           signal: controller.signal,
           streamUrl: leasedStreamUrl(session),
           url: new URL(session.streamUrl).origin,
-          format: flags.format,
+          useJson: flags.format === "json",
         });
       } finally {
         process.removeListener("SIGINT", stop);
@@ -1467,7 +1463,7 @@ export const serverCommand = buildCommand({
       await configureExistingRetention(url, flags["max-envelopes"]);
       logger.info(`Connected to existing server at ${bold(url)}`);
       warnAllowedOriginsIgnored(flags["allowed-origin"], url);
-      printLocalViewerHint(url, flags.format);
+      printLocalViewerHint(url, flags.format === "json");
       await openLocalUiIfRequested(flags.open, url);
       if (activeFilters.size > 0) {
         logger.info(`Filtering: ${[...activeFilters].join(", ")}`);
@@ -1485,7 +1481,7 @@ export const serverCommand = buildCommand({
           activeFilters,
           signal: ac.signal,
           quiet: flags.quiet,
-          format: flags.format,
+          useJson: flags.format === "json",
           showAttributes: flags.attributes,
         });
       } catch (err: unknown) {
@@ -1502,28 +1498,26 @@ export const serverCommand = buildCommand({
 
     const retention = createLocalRetentionBuffer(flags["max-envelopes"]);
     const buffer = retention.buffer;
-    const { format } = flags;
+    const useJson = flags.format === "json";
 
     if (!flags.quiet) {
       const replays = createReplayTracker();
       buffer.subscribe((container) => {
         try {
-          const lines =
-            format === "human"
-              ? formatEnvelopeLines(
-                  container,
-                  activeFilters,
-                  flags.attributes,
-                  replays,
-                )
-              : formatEnvelopeRecords(
-                  container,
-                  activeFilters,
-                  flags.attributes,
-                  format,
-                );
+          const lines = useJson
+            ? formatEnvelopeLinesJson(
+                container,
+                activeFilters,
+                flags.attributes,
+              )
+            : formatEnvelopeLines(
+                container,
+                activeFilters,
+                flags.attributes,
+                replays,
+              );
           for (const line of lines) {
-            printLocalEventLine(line, format);
+            printLocalEventLine(line, useJson);
           }
         } catch (err) {
           logger.debug(
@@ -1547,7 +1541,7 @@ export const serverCommand = buildCommand({
 
     const listenUrl = formatLocalServerUrl(flags.host, boundPort);
     logger.info("Sentry Local Dev Server");
-    printLocalViewerHint(listenUrl, format);
+    printLocalViewerHint(listenUrl, useJson);
     logger.info(`  Ingest: ${bold(`${listenUrl}/stream`)}`);
     logger.info(`  Events: ${bold(`${listenUrl}/stream`)} (SSE)`);
     logger.info("");
@@ -1563,10 +1557,8 @@ export const serverCommand = buildCommand({
     if (flags["allowed-origin"]?.length) {
       logger.info(`  Allowed origins: ${flags["allowed-origin"].join(", ")}`);
     }
-    if (format !== "human") {
-      logger.info(
-        `  Output: ${format === "json" ? "JSON (NDJSON)" : "logfmt"} on stdout`,
-      );
+    if (useJson) {
+      logger.info("  Output: JSON (NDJSON)");
     }
     logger.info("");
     logger.info("Press Ctrl-C to stop.");

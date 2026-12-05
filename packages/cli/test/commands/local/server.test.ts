@@ -173,7 +173,7 @@ test.each([
         streamUrl: `${base}/stream`,
         activeFilters: new Set(),
         signal: AbortSignal.timeout(1200),
-        format: "json",
+        useJson: true,
         quiet,
       });
       expect(requests).toBe(1);
@@ -273,7 +273,7 @@ test("keeps reading after a retained reset notification until Close", async () =
       url: "http://localhost:8969",
       activeFilters: new Set(),
       signal,
-      format: "json",
+      useJson: true,
     });
     expect(signal.aborted).toBe(false);
     expect(output).toHaveLength(1);
