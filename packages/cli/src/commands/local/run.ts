@@ -447,8 +447,17 @@ async function openEventTail({
         // while it retains sessions, so a plain run gets its own receiver.
         return {
           running: false,
-          heldNotice: (bound) =>
-            `${freePortNotice(port, bound, "is held by the Local daemon")} Add --session <name> to capture into the daemon instead.`,
+          heldNotice: (bound) => {
+            const notice = freePortNotice(
+              port,
+              bound,
+              "is held by the Local daemon",
+            );
+            // --session can't be combined with --allowed-origin.
+            return allowedOrigins?.length
+              ? notice
+              : `${notice} Add --session <name> to capture into the daemon instead.`;
+          },
         };
       }
       if (err.field === PORT_IN_USE_FIELD) {
