@@ -3,6 +3,33 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.3.0
+
+The release clarifies CLI migration paths, hardens telemetry opt-out handling, and prevents ambiguous automation while guiding upgrades across installer and container workflows.
+
+### New Features ✨
+
+The installer adds a safe sentry-cli guidance shim, helping v3 scripts fail clearly while preserving existing binaries and migration aliases.
+
+- (cli) Add a sentry-cli that says it is now sentry to the installer by @BYK with @sentry-junior in [#2930](https://github.com/getsentry/toolkit/pull/2930)
+
+### Bug Fixes 🐛
+
+Telemetry opt-out parsing now accepts truthy values while rejecting recognized false-like values and preserving documented precedence.
+
+- (cli) Opt out of telemetry for any truthy DO_NOT_TRACK or SENTRY_CLI_NO_TELEMETRY by @BYK with @sentry-junior in [#2932](https://github.com/getsentry/toolkit/pull/2932)
+
+### Documentation 📚
+
+When no repositories match, set-commits --auto fails: use --local/--commit; plural commands need singular replacements; 4.0.x upgrade/rebuild/inject; Docker :3 or npx sentry@​4.
+
+#### CLI
+
+The v3 migration guide now covers set-commits --auto fallback differences, maps releases new to release create and releases propose-version to release propose-version, and documents plural-command failures. Users affected by the 4.0.0 or 4.0.1 directive bug should upgrade to 4.1.0, rebuild, and inject again. It also documents Homebrew tap trust, getsentry/sentry-cli:3 for v3 Docker users, v4 GitLab replacements, and the sentry-cli rename shim.
+
+- Cover set-commits --auto, releases new, and the 4.0.x directive bug in the v3 guide by @BYK with @sentry-junior in [#2931](https://github.com/getsentry/toolkit/pull/2931)
+- Document Homebrew tap trust and the Docker 3 tag for v3 users by @BYK with @sentry-junior in [#2928](https://github.com/getsentry/toolkit/pull/2928)
+
 ## 4.2.0
 
 Scripts get clearer executable guidance, legacy systems receive a compatible fallback, musl setup explains dependencies, and CI avoids unnecessary first-install authentication waits.

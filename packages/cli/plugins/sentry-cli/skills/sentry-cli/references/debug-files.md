@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-debug-files
-version: 4.3.0-dev.0
+version: 4.3.0
 description: Work with debug information files
 requires:
   bins: ["sentry"]

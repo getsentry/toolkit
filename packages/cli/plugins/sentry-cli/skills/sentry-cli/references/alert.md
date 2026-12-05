@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-alert
-version: 4.3.0-dev.0
+version: 4.3.0
 description: Manage Sentry alert rules
 requires:
   bins: ["sentry"]
