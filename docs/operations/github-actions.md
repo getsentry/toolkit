@@ -107,6 +107,16 @@ If a current-revision analysis fails, previous risk labels
 are cleared and the PR stays unclassified. Results are retained as workflow
 artifacts for 30 days.
 
+### outside-pr-limit.yml
+
+Enforces the open pull request limit in `CONTRIBUTING.md`. When a non-draft PR
+from a human without write access is opened, reopened, or marked ready for
+review, `scripts/outside-pr-limit.mjs` counts the author's other open non-draft
+PRs with lower numbers. At 10 or more, it comments with the limit and closes the
+PR. Counting only older PRs keeps the oldest ones open when someone opens a
+burst at once. It runs on `pull_request_target`, checks out the base branch, and
+never runs PR code.
+
 ### pr-risk-labels-test.yml
 
 Runs the label publisher's regression tests when its workflow or tests change.

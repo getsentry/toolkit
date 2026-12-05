@@ -14,6 +14,10 @@ const PULL_REQUEST_WORKFLOWS = new Map([
     "Installs the latest published CLI release on macOS, Windows, and Linux containers.",
   ],
   ["local.yml", "Runs Sentry Local E2E tests on Linux, macOS, and Windows."],
+  [
+    "outside-pr-limit.yml",
+    "Closes pull requests past the outside contributor limit.",
+  ],
   ["pr-risk-jev.yml", "Labels pull requests by risk."],
   ["pr-risk-labels-test.yml", "Tests the PR risk label publisher script."],
   [
