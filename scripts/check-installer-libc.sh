@@ -43,9 +43,8 @@ expect_failure_naming() {
 
 if command -v apt-get >/dev/null 2>&1; then
   apt-get update
-  # Slim images lack libatomic1, which binaries before 4.1.0 link against.
   apt-get install -y --no-install-recommends \
-    bash ca-certificates curl gzip libatomic1 musl
+    bash ca-certificates curl gzip musl
 elif command -v pacman >/dev/null 2>&1; then
   pacman -Syu --noconfirm --needed bash curl gzip musl
 elif command -v apk >/dev/null 2>&1; then

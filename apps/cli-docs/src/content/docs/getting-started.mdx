@@ -212,8 +212,7 @@ caches are not kept between runs, so use `SENTRY_AUTH_TOKEN` rather than
 The image is built on [distroless](https://github.com/GoogleContainerTools/distroless)
 and has no shell, so CI systems that run a script inside the job's image, such
 as GitLab CI, can't use it as the job image. Install the CLI in the job instead,
-or copy the binary into your own glibc-based image. The binary also needs
-`libatomic1`:
+or copy the binary into your own glibc-based image:
 
 ```dockerfile
 COPY --from=getsentry/sentry-cli /usr/local/bin/sentry /usr/local/bin/sentry
