@@ -118,7 +118,7 @@ test("reports the scoped SSE endpoint on initial attach failure", async () => {
   try {
     await consumeSSE({
       url: "http://127.0.0.1:8969",
-      streamUrl: "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream",
+      streamUrl: "http://127.0.0.1:8969/stream/session-id",
       activeFilters: new Set(),
       signal: new AbortController().signal,
     });
@@ -126,7 +126,7 @@ test("reports the scoped SSE endpoint on initial attach failure", async () => {
     globalThis.fetch = savedFetch;
     spy.mockRestore();
   }
-  expect(writes.join("")).toContain("/_local/v1/sessions/session-id/stream");
+  expect(writes.join("")).toContain("/stream/session-id");
 });
 
 test.each([
@@ -142,8 +142,8 @@ test.each([
       label: "saved",
       cwd: "/saved",
     });
-    const base = `http://localhost:8969/_local/v1/sessions/${session.id}`;
-    await plane.app.request(`${base}/ingest`, {
+    const base = `http://localhost:8969/stream/${session.id}`;
+    await plane.app.request(base, {
       method: "POST",
       headers: { "Content-Type": SENTRY_CONTENT_TYPE },
       body: '{"event_id":"saved"}\n{"type":"event"}\n{"message":"saved event"}',
@@ -170,7 +170,7 @@ test.each([
     try {
       await consumeSSE({
         url: "http://localhost:8969",
-        streamUrl: `${base}/stream`,
+        streamUrl: base,
         activeFilters: new Set(),
         signal: AbortSignal.timeout(1200),
         useJson: true,
@@ -229,7 +229,7 @@ test.each([
     try {
       await consumeSSE({
         url: "http://127.0.0.1:8969",
-        streamUrl: "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream",
+        streamUrl: "http://127.0.0.1:8969/stream/session-id",
         activeFilters: new Set(),
         signal,
       });
@@ -449,7 +449,7 @@ describe("sentry local serve --open", () => {
       0,
       "127.0.0.1",
     );
-    const streamUrl = `http://127.0.0.1:${port}/_local/v1/sessions/web-id/stream`;
+    const streamUrl = `http://127.0.0.1:${port}/stream/web-id`;
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
@@ -1710,15 +1710,15 @@ describe("oversized envelopes", () => {
   test("a session tail warns when the daemon rejects an oversized envelope", async () => {
     const plane = createLocalControlPlane({ controlToken: "oversize-test" });
     const session = plane.sessionStore.create({ label: "web", cwd: "/web" });
-    const base = `http://localhost:8969/_local/v1/sessions/${session.id}`;
+    const base = `http://localhost:8969/stream/${session.id}`;
     const savedFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
       const url = input instanceof Request ? input.url : input.toString();
       const response = await plane.app.request(url, init);
       setTimeout(() => {
         void (async () => {
-          await postOversized(plane.app, `${base}/ingest`);
-          await postOversized(plane.app, `${base}/ingest`);
+          await postOversized(plane.app, base);
+          await postOversized(plane.app, base);
           plane.sessionStore.close(session.id);
         })();
       }, 50);
@@ -1728,7 +1728,7 @@ describe("oversized envelopes", () => {
     try {
       await consumeSSE({
         url: "http://localhost:8969",
-        streamUrl: `${base}/stream`,
+        streamUrl: base,
         activeFilters: new Set(),
         signal: AbortSignal.timeout(3000),
       });

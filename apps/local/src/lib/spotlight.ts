@@ -249,6 +249,24 @@ function getItemTimestamp(payload: unknown): number | string | undefined {
     : undefined;
 }
 
+/** A daemon session's stream path, `/stream/<id>`. */
+const SESSION_STREAM_PATH_RE = /^\/stream\/[^/]+$/;
+
+/** Whether a stream path belongs to one daemon session. */
+export function isSessionStreamPath(pathname: string): boolean {
+  return SESSION_STREAM_PATH_RE.test(pathname);
+}
+
+/** Where to POST a viewer action for a session, such as `/stream/<id>/ui/reset`. */
+export function sessionActionUrl(
+  streamUrl: string,
+  action: "reset" | "close" | "retention",
+): URL {
+  const url = new URL(streamUrl);
+  url.pathname = `${url.pathname}/ui/${action}`;
+  return url;
+}
+
 /** Normalize an explicit connection target and classify its persistence policy. */
 export function parseStreamEndpoint(
   stream: string | null,
@@ -258,9 +276,7 @@ export function parseStreamEndpoint(
   }
   try {
     const url = new URL(stream);
-    const daemonStream = /^\/_local\/v1\/sessions\/[^/]+\/stream$/.test(
-      url.pathname,
-    );
+    const daemonStream = isSessionStreamPath(url.pathname);
     if (
       (!daemonStream && url.pathname !== "/stream") ||
       url.username ||

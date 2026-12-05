@@ -26,9 +26,49 @@ type Session = {
   streamUrl: string;
 };
 
-/** The daemon's session list, next to a session's stream. */
-const directoryOf = (session: Session) =>
-  new URL("/_local/v1/ui/sessions", session.streamUrl).toString();
+type ListedSession = {
+  id: string;
+  label: string;
+  state: string;
+  streamUrl: string;
+};
+
+/** Read the next session list that the daemon's `/stream` sends. */
+async function nextSessionList(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  buffered: { text: string },
+): Promise<ListedSession[]> {
+  for (;;) {
+    const end = buffered.text.indexOf("\n\n");
+    if (end !== -1) {
+      const frame = buffered.text.slice(0, end);
+      buffered.text = buffered.text.slice(end + 2);
+      expect(frame).toContain("event: sentry.local.sessions");
+      return (
+        JSON.parse(at(frame.match(/data: (.+)/)!, 1)) as {
+          sessions: ListedSession[];
+        }
+      ).sessions;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- reads one SSE frame at a time
+    const chunk = await reader.read();
+    if (chunk.done) throw new Error("Session list stream closed");
+    buffered.text += new TextDecoder().decode(chunk.value);
+  }
+}
+
+/** The daemon's current session list, read once from its `/stream`. */
+async function listSessions(session: Session): Promise<ListedSession[]> {
+  const response = await fetch(new URL("/stream", session.streamUrl), {
+    signal: AbortSignal.timeout(5000),
+  });
+  const reader = response.body!.getReader();
+  try {
+    return await nextSessionList(reader, { text: "" });
+  } finally {
+    await reader.cancel();
+  }
+}
 
 const fetch = (globalThis as { __originalFetch: typeof globalThis.fetch })
   .__originalFetch;
@@ -231,33 +271,57 @@ describe("Local daemon E2E", () => {
     await ingest(web, "web-id", "web-only");
     await ingest(worker, "worker-id", "worker-only");
     const origin = { Origin: "https://local.sentry.dev" };
-    // A user only needs the daemon address; /stream supplies discovery metadata.
-    const bootstrap = await fetch(`http://127.0.0.1:${port}/stream`, {
+    // A user only needs the daemon address; /stream sends the session list.
+    const listing = await fetch(`http://127.0.0.1:${port}/stream`, {
       headers: origin,
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(10_000),
     });
-    expect(bootstrap.status).toBe(200);
-    expect(bootstrap.headers.get("Access-Control-Allow-Origin")).toBe(
+    expect(listing.status).toBe(200);
+    expect(listing.headers.get("Access-Control-Allow-Origin")).toBe(
       "https://local.sentry.dev",
     );
-    const bootstrapReader = bootstrap.body!.getReader();
-    let directoryUrl: string;
+    const listReader = listing.body!.getReader();
+    const buffered = { text: "" };
     try {
-      let text = "";
-      while (!text.includes("\n\n")) {
-        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-        const chunk = await bootstrapReader.read();
-        if (chunk.done) throw new Error("Bootstrap stream closed");
-        text += new TextDecoder().decode(chunk.value);
+      const sessions = await nextSessionList(listReader, buffered);
+      expect(sessions).toHaveLength(2);
+      expect(JSON.stringify(sessions)).not.toContain("ingestUrl");
+      expect(sessions.find((s) => s.id === web.id)?.streamUrl).toBe(
+        `http://127.0.0.1:${port}/stream/${web.id}`,
+      );
+      for (const [id, expected, excluded] of [
+        [web.id, "web-only", "worker-only"],
+        [worker.id, "worker-only", "web-only"],
+        [web.id, "web-only", "worker-only"],
+      ] as const) {
+        const session = sessions.find((s) => s.id === id)!;
+        // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
+        const stream = await fetch(session.streamUrl, {
+          headers: origin,
+          signal: AbortSignal.timeout(5000),
+        });
+        const reader = stream.body!.getReader();
+        try {
+          let text = "";
+          while (!text.includes(expected)) {
+            // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+            const chunk = await reader.read();
+            if (chunk.done) throw new Error("Stream closed");
+            text += new TextDecoder().decode(chunk.value);
+          }
+          expect(text).not.toContain(excluded);
+        } finally {
+          // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
+          await reader.cancel();
+        }
       }
-      expect(text).toContain("event: sentry.local.directory");
-      directoryUrl = (
-        JSON.parse(at(text.match(/data: (.+)/)!, 1)) as { directoryUrl: string }
-      ).directoryUrl;
+      // Closing a session updates the open list right away.
+      expect((await cli("session", "close", worker.id)).exitCode).toBe(0);
+      const refreshed = await nextSessionList(listReader, buffered);
+      expect(refreshed.find((s) => s.id === worker.id)?.state).toBe("retained");
     } finally {
-      await bootstrapReader.cancel();
+      await listReader.cancel();
     }
-    expect(directoryUrl).toBe(directoryOf(web));
     expect(
       (
         await fetch(`http://127.0.0.1:${port}/stream`, {
@@ -265,60 +329,15 @@ describe("Local daemon E2E", () => {
         })
       ).status,
     ).toBe(403);
-    const bootstrapPreflight = await fetch(`http://127.0.0.1:${port}/stream`, {
-      method: "OPTIONS",
-      headers: {
-        ...origin,
-        "Access-Control-Request-Method": "GET",
-        "Access-Control-Request-Private-Network": "true",
-      },
-    });
-    expect(bootstrapPreflight.status).toBe(204);
     expect(
-      bootstrapPreflight.headers.get("Access-Control-Allow-Private-Network"),
-    ).toBe("true");
-    const response = await fetch(directoryUrl, { headers: origin });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
-      "https://local.sentry.dev",
-    );
-    const directory = (await response.json()) as {
-      sessions: {
-        id: string;
-        label: string;
-        state: string;
-        streamUrl: string;
-      }[];
-    };
-    expect(directory.sessions).toHaveLength(2);
-    expect(JSON.stringify(directory)).not.toContain("ingestUrl");
-    for (const [id, expected, excluded] of [
-      [web.id, "web-only", "worker-only"],
-      [worker.id, "worker-only", "web-only"],
-      [web.id, "web-only", "worker-only"],
-    ] as const) {
-      const session = directory.sessions.find((s) => s.id === id)!;
-      // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
-      const stream = await fetch(session.streamUrl, {
-        headers: origin,
-        signal: AbortSignal.timeout(5000),
-      });
-      const reader = stream.body!.getReader();
-      try {
-        let text = "";
-        while (!text.includes(expected)) {
-          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-          const chunk = await reader.read();
-          if (chunk.done) throw new Error("Stream closed");
-          text += new TextDecoder().decode(chunk.value);
-        }
-        expect(text).not.toContain(excluded);
-      } finally {
-        // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
-        await reader.cancel();
-      }
-    }
-    const preflight = await fetch(directoryUrl, {
+      (
+        await fetch(`http://127.0.0.1:${port}/stream`, {
+          method: "POST",
+          headers: origin,
+        })
+      ).status,
+    ).toBe(403);
+    const preflight = await fetch(`http://127.0.0.1:${port}/stream`, {
       method: "OPTIONS",
       headers: {
         ...origin,
@@ -329,23 +348,6 @@ describe("Local daemon E2E", () => {
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("Access-Control-Allow-Private-Network")).toBe(
       "true",
-    );
-    expect(
-      (
-        await fetch(directoryUrl, {
-          headers: { Origin: "https://evil.example" },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await fetch(directoryUrl, { method: "POST", headers: origin })).status,
-    ).toBe(403);
-    expect((await cli("session", "close", worker.id)).exitCode).toBe(0);
-    const refreshed = (await (
-      await fetch(directoryUrl, { headers: origin })
-    ).json()) as typeof directory;
-    expect(refreshed.sessions.find((s) => s.id === worker.id)?.state).toBe(
-      "retained",
     );
     expect(
       JSON.parse((await cli("event", "list", worker.id)).stdout).events,
@@ -374,19 +376,16 @@ describe("Local daemon E2E", () => {
       expect(text).toContain('"state":"retained"');
       expect(text).not.toContain("must-not-arrive");
     }
-    const reset = new URL(session.streamUrl);
-    reset.pathname = reset.pathname.replace(/\/stream$/, "/ui/reset");
+    const reset = `${session.streamUrl}/ui/reset`;
     expect((await fetch(reset, { method: "POST" })).status).toBe(204);
     const empty = await (
       await fetch(session.streamUrl, { signal: AbortSignal.timeout(5000) })
     ).text();
     expect(empty).toContain('"state":"retained"');
     expect(empty).not.toContain("saved-before-close");
-    const directory = (await (await fetch(directoryOf(session))).json()) as {
-      sessions: { id: string; state: string }[];
-    };
     expect(
-      directory.sessions.find((entry) => entry.id === session.id)?.state,
+      (await listSessions(session)).find((entry) => entry.id === session.id)
+        ?.state,
     ).toBe("retained");
   }, 30_000);
 
@@ -591,8 +590,7 @@ describe("Local daemon E2E", () => {
     }
     expect(replay).toContain("web event");
     await reader?.cancel();
-    const resetUrl = new URL(web.streamUrl);
-    resetUrl.pathname = resetUrl.pathname.replace(/\/stream$/, "/ui/reset");
+    const resetUrl = `${web.streamUrl}/ui/reset`;
     expect(
       (
         await fetch(resetUrl, {
@@ -681,8 +679,7 @@ describe("Local daemon E2E", () => {
       );
       expect(rejected.exitCode).not.toBe(0);
       expect(rejected.stderr).toContain("4 retained envelopes");
-      const uiUrl = new URL(session.streamUrl);
-      uiUrl.pathname = uiUrl.pathname.replace(/stream$/, "ui/retention");
+      const uiUrl = `${session.streamUrl}/ui/retention`;
       const updated = await fetch(uiUrl, {
         method: "POST",
         headers: {
@@ -696,8 +693,7 @@ describe("Local daemon E2E", () => {
       expect(
         JSON.parse((await cli("event", "list", session.id)).stdout).events,
       ).toHaveLength(4);
-      const reset = new URL(session.streamUrl);
-      reset.pathname = reset.pathname.replace(/stream$/, "ui/reset");
+      const reset = `${session.streamUrl}/ui/reset`;
       expect((await fetch(reset, { method: "POST" })).status).toBe(204);
       expect(
         (await cli("session", "retention", session.id, "--max-envelopes", "1"))
