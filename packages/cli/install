@@ -57,13 +57,15 @@ asset=""         # release file name, such as sentry-linux-x64-musl
 version=""       # the exact version being installed
 gz_url=""        # release downloads and their SHA-256 checksums
 gz_sha=""
+zst_url=""       # set only from the registry: GitHub fallbacks use gzip
+zst_sha=""
 raw_url=""
 raw_sha=""
 registry_status="" # HTTP status of the release registry lookup
 
 # Download paths, all in the install directory. plan_download_paths sets them.
 binary=""        # the downloaded binary
-blob_file=""     # the downloaded .gz, before unpacking
+blob_file=""     # the downloaded .zst or .gz, before unpacking
 init_binary=""   # hard link to the binary for `sentry init`
 
 main() {
@@ -378,6 +380,11 @@ gzip_intact() {
   gunzip -t "$1" 2>/dev/null
 }
 
+# Usage: zstd_intact <zst-file>.
+zstd_intact() {
+  zstd -tq "$1" 2>/dev/null
+}
+
 # Usage: checksum_matches <file> <expected-hex>. A missing checksum or a
 # missing hash tool counts as a match. A mismatch records the actual hash in
 # bad_checksum.
@@ -448,12 +455,16 @@ require_good_checksum() {
     || die "Checksum mismatch for ${asset} ${version}: expected $1, got ${bad_checksum}" "checksum"
 }
 
-# Usage: unpack_binary <gz-file>. Unpacks the download to binary, then
-# deletes the archive. gzip_intact has already checked the archive, so a
-# failure here means the binary could not be written.
+# Usage: unpack_binary <archive> [command...]. Unpacks the download to binary
+# with <command> (`gunzip -c` by default), then deletes the archive. The
+# archive has already passed its intact check, so a failure here means the
+# binary could not be written.
 unpack_binary() {
-  gunzip -c "$1" > "$binary" || die "$no_room_message" "unpack"
-  rm -f "$1"
+  local archive=$1
+  shift
+  (( $# )) || set -- gunzip -c
+  "$@" "$archive" > "$binary" || die "$no_room_message" "unpack"
+  rm -f "$archive"
 }
 
 # ---------------------------------------------------------------------------
@@ -516,6 +527,7 @@ fetch_registry_release() {
   fi
 
   version="$registry_version"
+  { read -r zst_url; read -r zst_sha; } <<< "$(registry_file "$metadata" "${asset}.zst")" || true
   { read -r gz_url; read -r gz_sha; } <<< "$(registry_file "$metadata" "${asset}.gz")" || true
   { read -r raw_url; read -r raw_sha; } <<< "$(registry_file "$metadata" "$asset")" || true
   if [[ -z "$gz_url" && -z "$raw_url" ]]; then
@@ -551,11 +563,21 @@ registry_file() {
     }' <<< "$1"
 }
 
-# Prefers the gzip asset (~37 MB instead of ~99 MB) and falls back to the raw
-# binary when it is missing or unusable. A checksum mismatch on both tries is
+# Prefers the zstd asset when zstd is installed (~28% smaller than gzip), then
+# the gzip asset (~37 MB instead of ~99 MB), and falls back to the raw binary
+# when those are missing or unusable. A checksum mismatch on both tries is
 # fatal, never a reason to fall back.
 download_stable() {
   muted "Downloading sentry v${version}..."
+
+  if [[ -n "$zst_url" ]] && command -v zstd >/dev/null 2>&1; then
+    if download_verified "$blob_file" "$zst_url" "$zst_sha" zstd_intact; then
+      unpack_binary "$blob_file" zstd -dcq
+      return
+    fi
+    require_good_checksum "$zst_sha"
+    rm -f "$blob_file"
+  fi
 
   if [[ -n "$gz_url" ]] \
     && download_verified "$blob_file" "$gz_url" "$gz_sha" gzip_intact; then

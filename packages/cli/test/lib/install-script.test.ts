@@ -18,7 +18,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import { gzipSync, zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   applyScenario,
@@ -141,6 +141,9 @@ case "$url" in
   https://o1.ingest.us.sentry.io/api/*/envelope/)
     printf '%s\\n' "$data" > "$SENTRY_TEST_DIR/error-report"
     ;;
+  https://github.com/*/releases/download/*.zst)
+    emit < "$SENTRY_TEST_ZST_FILE"
+    ;;
   https://github.com/*/releases/download/*.gz)
     if [[ "\${SENTRY_TEST_GZ_MISSING:-}" == "1" ]]; then exit 22; fi
     if (( $(nth gz) <= \${SENTRY_TEST_GZ_CORRUPT:-0} )); then
@@ -219,6 +222,74 @@ esac
     expect(recorded("curl-urls").at(-1)).toBe(
       toolkitDownload(LATEST_VERSION, `${hostAsset}.gz`),
     );
+  });
+
+  describe("zstd downloads", () => {
+    // Stands in for the zstd CLI, so the test runs on hosts without it.
+    // SENTRY_TEST_ZSTD_FAIL=1 makes every call fail, like a corrupt archive.
+    function installFakeZstd(): void {
+      writeFileSync(
+        join(binDir, "zstd"),
+        `#!${process.execPath}
+const { readFileSync } = require("node:fs");
+const { zstdDecompressSync } = require("node:zlib");
+if (process.env.SENTRY_TEST_ZSTD_FAIL === "1") process.exit(1);
+const out = zstdDecompressSync(readFileSync(process.argv.at(-1)));
+if (!process.argv.includes("-tq")) process.stdout.write(out);
+`,
+      );
+      chmodSync(join(binDir, "zstd"), 0o755);
+    }
+
+    function serveZst(): void {
+      const zst = zstdCompressSync(downloadedExecutable);
+      const zstFile = join(testDir, "served-asset.zst");
+      writeFileSync(zstFile, zst);
+      env["SENTRY_TEST_ZST_FILE"] = zstFile;
+      writeFileSync(
+        env["SENTRY_TEST_REGISTRY_BODY"] as string,
+        registryTemplate({ ...served, zst }, {}),
+      );
+    }
+
+    test("prefers the zstd asset when zstd is installed", () => {
+      installFakeZstd();
+      serveZst();
+      const result = spawnSync("bash", [installScript, "--no-modify-path"], {
+        env,
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(recorded("curl-urls").slice(1)).toEqual([
+        toolkitDownload(LATEST_VERSION, `${hostAsset}.zst`),
+      ]);
+      expect(readFileSync(join(installDir, "sentry"), "utf8")).toBe(
+        downloadedExecutable,
+      );
+      expect(installerTempFiles()).toEqual([]);
+    });
+
+    test("falls back to the gzip asset when the zstd archive is unusable", () => {
+      installFakeZstd();
+      serveZst();
+      env["SENTRY_TEST_ZSTD_FAIL"] = "1";
+      const result = spawnSync("bash", [installScript, "--no-modify-path"], {
+        env,
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(recorded("curl-urls").slice(1)).toEqual([
+        toolkitDownload(LATEST_VERSION, `${hostAsset}.zst`),
+        toolkitDownload(LATEST_VERSION, `${hostAsset}.zst`),
+        toolkitDownload(LATEST_VERSION, `${hostAsset}.gz`),
+      ]);
+      expect(existsSync(join(installDir, "sentry"))).toBe(true);
+      expect(installerTempFiles()).toEqual([]);
+    });
   });
 
   function recorded(name: string): string[] {

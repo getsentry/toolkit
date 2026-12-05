@@ -28,7 +28,7 @@ import {
 import { homedir, platform } from "node:os";
 import { join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { gzipSync } from "node:zlib";
+import { gzipSync, zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
@@ -1942,14 +1942,54 @@ describe("executeUpgrade with curl method", () => {
     expect(new Uint8Array(content)).toEqual(mockBinaryContent);
   });
 
-  test("falls back to raw binary when .gz URL returns 404", async () => {
+  test("prefers the .zst download over .gz", async () => {
+    const mockBinaryContent = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+    const requested: string[] = [];
+
+    mockFetch(async (url) => {
+      const urlStr = extractInputUrl(url);
+      requested.push(urlStr);
+      if (urlStr.endsWith(".zst")) {
+        return new Response(zstdCompressSync(mockBinaryContent), {
+          status: 200,
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+
+    const result = await executeUpgrade("curl", "1.0.0");
+
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toMatch(/\.zst$/);
+    const content = await readFile(result!.tempBinaryPath);
+    expect(new Uint8Array(content)).toEqual(mockBinaryContent);
+  });
+
+  test("falls back to .gz when the .zst asset is missing", async () => {
+    const mockBinaryContent = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+
+    mockFetch(async (url) => {
+      if (extractInputUrl(url).endsWith(".gz")) {
+        return new Response(gzipSync(mockBinaryContent), { status: 200 });
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+
+    const result = await executeUpgrade("curl", "1.0.0");
+
+    const content = await readFile(result!.tempBinaryPath);
+    expect(new Uint8Array(content)).toEqual(mockBinaryContent);
+  });
+
+  test("falls back to raw binary when compressed URLs return 404", async () => {
     const mockBinaryContent = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]); // ELF magic bytes
     let callCount = 0;
 
-    // Mock fetch: first call (for .gz) returns 404, second returns raw binary
-    mockFetch(async () => {
+    // Mock fetch: compressed assets return 404, raw URL returns the binary
+    mockFetch(async (url) => {
       callCount += 1;
-      if (callCount === 1) {
+      const urlStr = extractInputUrl(url);
+      if (urlStr.endsWith(".zst") || urlStr.endsWith(".gz")) {
         return new Response("Not Found", { status: 404 });
       }
       return new Response(mockBinaryContent, { status: 200 });
@@ -1958,7 +1998,7 @@ describe("executeUpgrade with curl method", () => {
     const result = await executeUpgrade("curl", "1.0.0");
 
     expect(result).not.toBeNull();
-    expect(callCount).toBe(2); // Both .gz and raw URL were tried
+    expect(callCount).toBe(3); // .zst, .gz, and raw URL were tried
 
     // Verify the binary was downloaded
     expect(
@@ -1971,14 +2011,15 @@ describe("executeUpgrade with curl method", () => {
     expect(new Uint8Array(content)).toEqual(mockBinaryContent);
   });
 
-  test("falls back to raw binary when .gz fetch throws network error", async () => {
+  test("falls back to raw binary when compressed fetches throw network errors", async () => {
     const mockBinaryContent = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
     let callCount = 0;
 
-    // Mock fetch: first call throws, second returns raw binary
-    mockFetch(async () => {
+    // Mock fetch: compressed downloads throw, raw URL returns the binary
+    mockFetch(async (url) => {
       callCount += 1;
-      if (callCount === 1) {
+      const urlStr = extractInputUrl(url);
+      if (urlStr.endsWith(".zst") || urlStr.endsWith(".gz")) {
         throw new TypeError("fetch failed");
       }
       return new Response(mockBinaryContent, { status: 200 });
@@ -1987,7 +2028,7 @@ describe("executeUpgrade with curl method", () => {
     const result = await executeUpgrade("curl", "1.0.0");
 
     expect(result).not.toBeNull();
-    expect(callCount).toBe(2);
+    expect(callCount).toBe(3);
 
     const content = await readFile(result!.tempBinaryPath);
     expect(new Uint8Array(content)).toEqual(mockBinaryContent);
