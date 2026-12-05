@@ -4,10 +4,14 @@
  * Tests for the new cached DSN detection with conflict detection.
  */
 
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { clearDsnCache, getCachedDsn } from "../../../src/lib/db/dsn-cache.js";
+import {
+  clearDsnCache,
+  getCachedDsn,
+  setCachedDetection,
+} from "../../../src/lib/db/dsn-cache.js";
 import {
   detectAllDsns,
   detectDsn,
@@ -373,6 +377,82 @@ describe("DSN Detector (New Module)", () => {
       const mobile = result.all.find((d) => d.raw === mobileDsn);
       expect(web?.packagePath).toBe("apps/web");
       expect(mobile?.packagePath).toBe("apps/mobile");
+    });
+
+    test("reflects SENTRY_DSN changes and removal across cached detectAllDsns calls", async () => {
+      const envDsn1 = "https://env1@o111.ingest.sentry.io/111";
+      const envDsn2 = "https://env2@o222.ingest.sentry.io/222";
+
+      // Prime cache with no DSNs at all
+      const initial = await detectAllDsns(testDir);
+      expect(initial.all).toEqual([]);
+      expect(initial.primary).toBeNull();
+
+      // Setting SENTRY_DSN without touching files must be visible on cache hit
+      process.env["SENTRY_DSN"] = envDsn1;
+      const withEnv1 = await detectAllDsns(testDir);
+      expect(withEnv1.all.map((d) => d.raw)).toEqual([envDsn1]);
+      expect(withEnv1.primary?.raw).toBe(envDsn1);
+      expect(withEnv1.fingerprint).not.toBe(initial.fingerprint);
+
+      // Updating SENTRY_DSN must replace the previous env var DSN
+      process.env["SENTRY_DSN"] = envDsn2;
+      const withEnv2 = await detectAllDsns(testDir);
+      expect(withEnv2.all.map((d) => d.raw)).toEqual([envDsn2]);
+      expect(withEnv2.primary?.raw).toBe(envDsn2);
+      expect(withEnv2.fingerprint).not.toBe(withEnv1.fingerprint);
+
+      // Unsetting SENTRY_DSN must drop the env var DSN instead of serving stale cache
+      delete process.env["SENTRY_DSN"];
+      const afterUnset = await detectAllDsns(testDir);
+      expect(afterUnset.all).toEqual([]);
+      expect(afterUnset.primary).toBeNull();
+      expect(afterUnset.fingerprint).toBe(initial.fingerprint);
+    });
+
+    test("deduplicates live SENTRY_DSN against cached file DSNs and strips legacy cached env entries", async () => {
+      const fileDsn = "https://file@o111.ingest.sentry.io/111";
+      const staleEnvDsn = "https://stale@o222.ingest.sentry.io/222";
+      const envFilePath = join(testDir, ".env");
+      writeFileSync(envFilePath, `SENTRY_DSN=${fileDsn}`);
+
+      // Simulate a legacy cache row that persisted a source: "env" entry
+      setCachedDetection(testDir, {
+        fingerprint: "legacy-fp",
+        allDsns: [
+          {
+            raw: fileDsn,
+            protocol: "https",
+            publicKey: "file",
+            host: "o111.ingest.sentry.io",
+            projectId: "111",
+            orgId: "111",
+            source: "env_file",
+            sourcePath: ".env",
+          },
+          {
+            raw: staleEnvDsn,
+            protocol: "https",
+            publicKey: "stale",
+            host: "o222.ingest.sentry.io",
+            projectId: "222",
+            orgId: "222",
+            source: "env",
+          },
+        ],
+        sourceMtimes: { ".env": Math.floor(statSync(envFilePath).mtimeMs) },
+        dirMtimes: {},
+        rootDirMtime: Math.floor(statSync(testDir).mtimeMs),
+      });
+
+      // With SENTRY_DSN matching the cached file DSN, staleEnvDsn is stripped and
+      // the duplicate live env DSN is not added twice
+      process.env["SENTRY_DSN"] = fileDsn;
+      const result = await detectAllDsns(testDir);
+      expect(result.hasMultiple).toBe(false);
+      expect(result.all).toHaveLength(1);
+      expect(result.all[0]?.raw).toBe(fileDsn);
+      expect(result.all[0]?.source).toBe("env_file");
     });
   });
 
