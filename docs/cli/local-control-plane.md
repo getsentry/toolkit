@@ -318,17 +318,16 @@ the viewer keeps already displayed telemetry and does not silently switch runs.
 The daemon-wide `/stream` sends loopback viewers and the trusted hosted Local
 origins the session list as a `sentry.local.sessions` event, on connect and
 after every change. Other browser origins cannot read it. A reload drops the
-picker until the next Connect. Older daemons send the address of a list to poll
-instead, `/_local/v1/ui/sessions`, and serve sessions at
-`/_local/v1/sessions/<id>/stream`; the viewer still reads both. Older CLIs open
-the viewer with a `#stream=…&directory=…` fragment that carries keys; the viewer
-still accepts it and removes it from the URL after startup. Opening a new session
+picker until the next Connect. Older CLIs open the viewer with a
+`#stream=…&directory=…` fragment that carries keys; the viewer still accepts it
+and removes it from the URL after startup. Opening a new session
 link in a tab that is already open switches to that session and clears the link
 from the URL the same way. A session stream link on its own does not fill the
 picker.
-An older CLI/daemon or a plain receiver can still connect without a picker; reopen
-with an updated CLI and daemon to enable discovery. An already-running older daemon
-needs a restart after upgrading; restarting clears its in-memory telemetry. One picker
+A plain receiver can still connect without a picker. The viewer reads only
+`/stream/<id>` session URLs, so a daemon started by an older CLI, which uses
+`/_local/v1/sessions/<id>/stream`, needs a restart after upgrading; restarting
+clears its in-memory telemetry. One picker
 covers one daemon, not receivers on other ports or computers.
 
 Open **Settings** to choose app-wide appearance or change **History capacity**

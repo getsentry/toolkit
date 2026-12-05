@@ -25,7 +25,6 @@ import {
 import { LocalSettings } from "./components/local-settings.tsx";
 import {
   isHostedUiOrigin,
-  LOCAL_DIRECTORY_EVENT,
   LOCAL_SESSION_EVENT,
   LOCAL_SESSIONS_EVENT,
   envelopeReceivedAt,
@@ -840,35 +839,7 @@ export default function App() {
       const directory = parseSessionDirectoryUrl(streamUrl, streamUrl);
       if (directory) setDirectoryUrl(directory);
     };
-    // Older daemons send the address of a session list to poll instead.
-    const onDirectory = (event: Event) => {
-      if (!isActiveConnection()) return;
-      const endpoint = parseStreamEndpoint(streamUrl);
-      if (
-        endpoint?.kind !== "loopback" ||
-        new URL(endpoint.url).pathname !== "/stream"
-      )
-        return;
-      try {
-        const value: unknown = JSON.parse((event as MessageEvent<string>).data);
-        if (
-          value &&
-          typeof value === "object" &&
-          "directoryUrl" in value &&
-          typeof value.directoryUrl === "string"
-        ) {
-          const directory = parseSessionDirectoryUrl(
-            value.directoryUrl,
-            streamUrl,
-          );
-          if (directory) setDirectoryUrl(directory);
-        }
-      } catch {
-        /* Optional metadata from legacy/external receivers may be malformed. */
-      }
-    };
     source.addEventListener(LOCAL_SESSIONS_EVENT, onSessions);
-    source.addEventListener(LOCAL_DIRECTORY_EVENT, onDirectory);
     source.addEventListener(LOCAL_RETENTION_EVENT, onRetention);
     const timeoutId = window.setTimeout(() => {
       if (!isActiveConnection()) {
@@ -1008,7 +979,6 @@ export default function App() {
       source.removeEventListener(LOCAL_SESSION_EVENT, onSession);
       source.removeEventListener(LOCAL_RETENTION_EVENT, onRetention);
       source.removeEventListener(LOCAL_SESSIONS_EVENT, onSessions);
-      source.removeEventListener(LOCAL_DIRECTORY_EVENT, onDirectory);
       source.close();
     };
   }, [connectionAttempt, isConnectionEnabled, streamUrl, telemetryStore]);

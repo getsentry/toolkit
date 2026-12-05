@@ -371,15 +371,15 @@ describe("sentry local run", () => {
     const fakeWrangler = join(tmpDir, "wrangler");
     await writeFile(fakeWrangler, "#!/bin/sh\nexit 0\n");
     await chmod(fakeWrangler, 0o755);
-    const base = "http://127.0.0.1:1/_local/v1/sessions/session-1";
+    const base = "http://127.0.0.1:1/stream/session-1";
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
         cwd: tmpDir,
         id: "session-1",
         label: "web",
-        ingestUrl: `${base}/ingest`,
-        streamUrl: `${base}/stream`,
+        ingestUrl: base,
+        streamUrl: base,
       });
     const release = vi
       .spyOn(daemon, "releaseLocalDaemonSession")
@@ -404,7 +404,7 @@ describe("sentry local run", () => {
         .map((c) => String(c[0]))
         .join("\n");
       expect(logged).toMatch(
-        new RegExp(`Starting: .*SENTRY_SPOTLIGHT:${base}/ingest`),
+        new RegExp(`Starting: .*SENTRY_SPOTLIGHT:${base}`),
       );
       // The viewer link names this run's session so it opens that one.
       const hint = logged.match(/View events at (\S+)/)?.[1];
@@ -412,7 +412,7 @@ describe("sentry local run", () => {
       const viewer = new URL(hint!);
       expect(viewer.searchParams.get("url")).toBe("http://127.0.0.1:1/stream");
       expect(viewer.searchParams.get("session")).toBe("session-1");
-      expect(spawnCapture.args).toContain(`SENTRY_SPOTLIGHT:${base}/ingest`);
+      expect(spawnCapture.args).toContain(`SENTRY_SPOTLIGHT:${base}`);
     } finally {
       create.mockRestore();
       release.mockRestore();
@@ -422,7 +422,7 @@ describe("sentry local run", () => {
   });
 
   describe("with --session", () => {
-    const base = "http://127.0.0.1:1/_local/v1/sessions/session-1";
+    const base = "http://127.0.0.1:1/stream/session-1";
     const dsn = `http://key@127.0.0.1:1/stream/session-1/0`;
     let originalDsn: string | undefined;
 
@@ -449,8 +449,8 @@ describe("sentry local run", () => {
           cwd: tmpDir,
           id: "session-1",
           label: "web",
-          ingestUrl: `${base}/ingest`,
-          streamUrl: `${base}/stream`,
+          ingestUrl: base,
+          streamUrl: base,
           dsn,
           reused,
           leaseId: "lease-1",
@@ -510,7 +510,7 @@ describe("sentry local run", () => {
       const { result } = await runInSession([await fakeProgram("go"), "run"]);
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBe(dsn);
-      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(`${base}/ingest`);
+      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
     test("keeps SENTRY_DSN unset for Spotlight SDKs, which would send twice", async () => {

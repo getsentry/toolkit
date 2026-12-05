@@ -58,49 +58,16 @@ export function SessionSwitcher({
       setError(false);
     };
     // The daemon's /stream sends the list on connect and after every change.
-    if (new URL(directoryUrl).pathname === "/stream") {
-      const source = new EventSource(directoryUrl);
-      source.addEventListener(LOCAL_SESSIONS_EVENT, (event) => {
-        try {
-          show(JSON.parse((event as MessageEvent<string>).data));
-        } catch {
-          setError(true);
-        }
-      });
-      source.addEventListener("error", () => setError(true));
-      return () => source.close();
-    }
-    // Older daemons serve a list to poll.
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let controller: AbortController | undefined;
-    async function load() {
-      controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), 10_000);
+    const source = new EventSource(directoryUrl);
+    source.addEventListener(LOCAL_SESSIONS_EVENT, (event) => {
       try {
-        const response = await fetch(directoryUrl, {
-          signal: controller.signal,
-          credentials: "omit",
-          cache: "no-store",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-        });
-        if (!response.ok) throw new Error("Session discovery unavailable");
-        const value: unknown = await response.json();
-        if (active) show(value);
+        show(JSON.parse((event as MessageEvent<string>).data));
       } catch {
-        if (active) setError(true);
-      } finally {
-        clearTimeout(timeout);
-        if (active) timer = setTimeout(() => void load(), 5000);
+        setError(true);
       }
-    }
-    void load();
-    return () => {
-      active = false;
-      controller?.abort();
-      clearTimeout(timer);
-    };
+    });
+    source.addEventListener("error", () => setError(true));
+    return () => source.close();
   }, [directoryUrl, refresh, refreshKey]);
   useEffect(() => {
     // Only the daemon-wide /stream entry point selects an initial run. Expiring

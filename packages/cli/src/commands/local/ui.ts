@@ -6,10 +6,8 @@ import { logger } from "../../lib/logger.js";
 
 const DEVELOPMENT_UI_URL = "http://localhost:5173";
 const PRODUCTION_UI_URL = "https://local.sentry.dev";
-/** A daemon session's scoped stream path; its segment is the session ID. */
-/** `/stream/<id>`, or `/_local/v1/sessions/<id>/stream` on older daemons. */
-const SESSION_STREAM_PATH =
-  /^\/(?:stream\/([^/]+)|_local\/v1\/sessions\/([^/]+)\/stream)$/;
+/** A daemon session's stream path, `/stream/<id>`. */
+const SESSION_STREAM_PATH = /^\/stream\/([^/]+)$/;
 
 export { isLoopbackHost } from "./loopback.js";
 
@@ -93,7 +91,7 @@ export function getLocalUiConnectionUrl(
 /** The session ID in a session stream path, or undefined if there is none. */
 function sessionIdFromStreamPath(pathname: string): string | undefined {
   const match = SESSION_STREAM_PATH.exec(pathname);
-  const encoded = match?.[1] ?? match?.[2];
+  const encoded = match?.[1];
   if (!encoded) return;
   try {
     return decodeURIComponent(encoded);

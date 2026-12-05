@@ -4,12 +4,6 @@
  */
 export const LOCAL_SESSIONS_EVENT = "sentry.local.sessions";
 
-/**
- * Older daemons send this instead: the address of a session
- * list for the viewer to poll. The viewer still reads it.
- */
-export const LOCAL_DIRECTORY_EVENT = "sentry.local.directory";
-
 /** Ordered lifecycle metadata follows replayed envelopes on a scoped stream. */
 export const LOCAL_SESSION_EVENT = "sentry.local.session";
 export type LocalSessionEvent = {

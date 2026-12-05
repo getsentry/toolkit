@@ -13,13 +13,10 @@ export type ViewerSession = {
   expiresAt?: number;
 };
 
-/** Where older daemons serve the session list for the viewer to poll. */
-const LEGACY_DIRECTORY_PATH = "/_local/v1/ui/sessions";
-
 /**
- * Where the session picker reads sessions: the daemon's `/stream`, which
- * sends the list as SSE, or the list an older daemon named. Discovery is
- * opt-in and stays on the already selected loopback daemon.
+ * Where the session picker reads sessions: the daemon's `/stream`, which sends
+ * the list as SSE. Discovery is opt-in and stays on the already selected
+ * loopback daemon.
  */
 export function parseSessionDirectoryUrl(
   value: string | null | undefined,
@@ -36,9 +33,8 @@ export function parseSessionDirectoryUrl(
       directory.username ||
       directory.password ||
       directory.hash ||
-      (directory.pathname !== "/stream" &&
-        directory.pathname !== LEGACY_DIRECTORY_PATH) ||
-      (directory.pathname === "/stream" && directory.search)
+      directory.search ||
+      directory.pathname !== "/stream"
     )
       return;
     return directory.toString();
@@ -97,11 +93,7 @@ export function parseViewerSessions(
         throw new Error("Invalid session stream");
       const url = new URL(stream.url);
       const id = encodeURIComponent(session["id"]);
-      if (
-        url.origin !== origin ||
-        (url.pathname !== `/stream/${id}` &&
-          url.pathname !== `/_local/v1/sessions/${id}/stream`)
-      )
+      if (url.origin !== origin || url.pathname !== `/stream/${id}`)
         throw new Error("Invalid session stream");
       return {
         id: session["id"],
