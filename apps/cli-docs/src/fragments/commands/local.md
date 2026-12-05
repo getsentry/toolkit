@@ -135,6 +135,10 @@ Sentry.init({
 });
 ```
 
+**Custom dev origins.** The local server accepts browser requests from `localhost`, `127.0.0.1`, and `[::1]` on any port, and from the hosted viewer. A browser app served from another origin, such as `https://myapp.local` or a tunnel, needs `--allowed-origin` (`-A`), as in `sentry local run -A https://myapp.local -- npm run dev`.
+
+A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
+
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
 ## Browser UI

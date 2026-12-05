@@ -87,6 +87,11 @@ import {
   tryListen,
 } from "./server.js";
 import {
+  ALLOWED_ORIGIN_FLAG,
+  validateAllowedOriginsScope,
+  warnAllowedOriginsIgnored,
+} from "./allowed-origins.js";
+import {
   formatLocalServerUrl,
   openLocalUiIfRequested,
   validateOpenHost,
@@ -109,6 +114,7 @@ type RunFlags = {
   readonly open: boolean;
   readonly session?: string;
   readonly "max-envelopes"?: number;
+  readonly "allowed-origin"?: readonly string[];
 };
 
 /**
@@ -265,6 +271,8 @@ type EventTailOptions = {
   useJson: boolean;
   showAttributes: boolean;
   maxEnvelopes?: number | undefined;
+  /** `--allowed-origin` values, for a receiver this run starts. */
+  allowedOrigins?: readonly string[] | undefined;
 };
 
 /** Keep stdout exclusively for NDJSON when an agent requests JSON output. */
@@ -339,10 +347,15 @@ async function startBackgroundServer({
   useJson,
   showAttributes,
   maxEnvelopes,
+  allowedOrigins,
 }: EventTailOptions): Promise<EventTail> {
   const retention = createLocalRetentionBuffer(maxEnvelopes);
   const buffer = retention.buffer;
-  const app = buildApp(buffer, { uiActions: isLoopbackHost(host), retention });
+  const app = buildApp(buffer, {
+    uiActions: isLoopbackHost(host),
+    retention,
+    allowedOrigins,
+  });
   const { server, port: boundPort } = await tryListen(app, port, host);
   const url = formatLocalServerUrl(host, boundPort);
 
@@ -413,6 +426,7 @@ async function openEventTail({
   useJson,
   showAttributes,
   maxEnvelopes,
+  allowedOrigins,
 }: EventTailOptions): Promise<EventTail> {
   const url = formatLocalServerUrl(host, port);
 
@@ -433,8 +447,17 @@ async function openEventTail({
         // while it retains sessions, so a plain run gets its own receiver.
         return {
           running: false,
-          heldNotice: (bound) =>
-            `${freePortNotice(port, bound, "is held by the Local daemon")} Add --session <name> to capture into the daemon instead.`,
+          heldNotice: (bound) => {
+            const notice = freePortNotice(
+              port,
+              bound,
+              "is held by the Local daemon",
+            );
+            // --session can't be combined with --allowed-origin.
+            return allowedOrigins?.length
+              ? notice
+              : `${notice} Add --session <name> to capture into the daemon instead.`;
+          },
         };
       }
       if (err.field === PORT_IN_USE_FIELD) {
@@ -451,6 +474,7 @@ async function openEventTail({
 
   const attach = async (): Promise<EventTail> => {
     await configureExistingRetention(url, maxEnvelopes);
+    warnAllowedOriginsIgnored(allowedOrigins, url);
     return attachToExistingServer({
       activeFilters,
       showAttributes,
@@ -469,6 +493,7 @@ async function openEventTail({
       activeFilters,
       useJson,
       showAttributes,
+      allowedOrigins,
     });
     if (heldNotice) {
       logger.info(heldNotice(Number(new URL(bg.url).port)));
@@ -631,7 +656,9 @@ export const runCommand = buildCommand({
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n\n" +
       "Use --format json to stream versioned NDJSON observations to stdout\n" +
-      "for agents. Use --open to launch the Sentry Local UI.",
+      "for agents. Use -A <origin> to let a browser app on a custom dev\n" +
+      "origin, such as https://myapp.local, send to the server. Use --open\n" +
+      "to launch the Sentry Local UI.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -662,6 +689,10 @@ export const runCommand = buildCommand({
       {
         description: "Run your app and open the Sentry Local UI",
         run: "local run --open -- npm run dev",
+      },
+      {
+        description: "Let a browser app on a custom dev origin send events",
+        run: "local run -A https://myapp.local -- npm run dev",
       },
       {
         description:
@@ -731,6 +762,7 @@ export const runCommand = buildCommand({
         default: false,
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
+      "allowed-origin": ALLOWED_ORIGIN_FLAG,
       session: {
         kind: "parsed",
         parse: parseText,
@@ -747,6 +779,7 @@ export const runCommand = buildCommand({
       F: "format",
       a: "attributes",
       o: "open",
+      A: "allowed-origin",
     },
   },
   auth: false,
@@ -760,6 +793,7 @@ export const runCommand = buildCommand({
         "session",
       );
     }
+    validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     validateOpenHost(flags.open, flags.host);
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
@@ -839,6 +873,7 @@ export const runCommand = buildCommand({
           activeFilters,
           useJson,
           showAttributes: flags.attributes,
+          allowedOrigins: flags["allowed-origin"],
         });
     let wrangler: Awaited<ReturnType<typeof injectWranglerSpotlightBinding>>;
     let childEnv: ReturnType<typeof buildChildEnv>;
@@ -1214,6 +1249,7 @@ async function* runWithVerify(
   const app = buildApp(buffer, {
     uiActions: isLoopbackHost(flags.host),
     retention,
+    allowedOrigins: flags["allowed-origin"],
   });
   const {
     server,
