@@ -599,11 +599,15 @@ export function throwApiError(
     : stringifyUnknown(error);
 
   const enriched = enrichDetail(response, detail, hasUsableDetail);
+  // SDK calls pass no endpoint, so take it from the response URL. Without it,
+  // the `cli_error.api_endpoint` grouping tag is missing and failures from
+  // different endpoints with the same status share one issue (CLI-5W8).
+  const endpoint = response.url ? new URL(response.url).pathname : undefined;
   throw new ApiError(
     `${context}: ${status} ${response.statusText}`,
     status,
     enriched.detail,
-    undefined,
+    endpoint,
     {
       enriched403: status === 403,
       denialReason: enriched.denialReason,
