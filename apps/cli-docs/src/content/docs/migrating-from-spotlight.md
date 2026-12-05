@@ -117,10 +117,10 @@ Change your setup when:
 - **The SDK hard-codes port 8969**, such as `spotlight: true` with no
   `SENTRY_SPOTLIGHT`. While the Local daemon behind `--session` holds 8969, a
   plain run moves to a free port, and the daemon refuses `POST /stream` and
-  `/api/<project-id>/envelope/` on its root. Have the SDK read
-  `SENTRY_SPOTLIGHT`.
-- **You use `--session`.** The SDK must send to the session's ingest URL as
-  is, path included. Node.js and Python do. Ruby keeps only the host and port,
+  `/api/<project-id>/envelope/` on its root. The Node.js and Python SDKs then
+  drop their events without an error. Have the SDK read `SENTRY_SPOTLIGHT`.
+- **You use `--session`.** The SDK must keep the path of the session's ingest
+  URL when it sends. Node.js and Python do. Ruby keeps only the host and port,
   so `local run --session` sets `SENTRY_DSN` for it; see
   [Daemon-owned sessions](/commands/local/#daemon-owned-sessions).
 - **Your page isn't served from `localhost`.** See
