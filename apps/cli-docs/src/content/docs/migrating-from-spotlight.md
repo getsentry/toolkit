@@ -190,7 +190,9 @@ at** link and `--open` is not available.
 :::
 
 `sentry local run -- docker compose up` sets its variables on the
-`docker compose` process only, not inside your containers.
+`docker compose` process only, not inside your containers. Spotlight's `run`
+passed `SENTRY_SPOTLIGHT` into each service, pointed at `host.docker.internal`.
+`sentry local run` doesn't, so apps in your containers don't get the URL.
 
 ## Android emulators
 
