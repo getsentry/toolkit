@@ -28,6 +28,7 @@ import {
   type ServedAsset,
   toolkitDownload,
 } from "./install-scenarios.js";
+import { CI_ENV_VARS } from "../../src/lib/ci.js";
 import { at } from "../helpers.js";
 
 const installScript = join(import.meta.dirname, "..", "..", "install");
@@ -864,6 +865,34 @@ exec /usr/bin/gunzip "$@"
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(recorded("setup-tty")).toEqual(expected);
     expect(recorded("post-args")).toEqual([]);
+  });
+
+  // CI jobs often run in a PTY, where setup must not start a device login.
+  test.each(CI_ENV_VARS)(
+    "keeps the terminal from setup when %s is set",
+    (name) => {
+      env[name] = "true";
+      const result = runInTerminal();
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(recorded("setup-tty")).toEqual([
+        "0:false",
+        "1:true",
+        "2:true",
+        "controlling:true",
+      ]);
+    },
+  );
+
+  test("connects setup to the terminal when CI is false", () => {
+    env["CI"] = "false";
+    const result = runInTerminal();
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(recorded("setup-tty")).toEqual([
+      "0:true",
+      "1:true",
+      "2:true",
+      "controlling:true",
+    ]);
   });
 
   test("runs init after setup, which keeps the terminal, when SENTRY_INIT is set", () => {
