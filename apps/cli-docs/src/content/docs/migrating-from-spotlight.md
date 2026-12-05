@@ -201,6 +201,10 @@ An Android emulator reaches your machine at `10.0.2.2`. A plain
 `http://10.0.2.2:8969/stream`. The daemon behind `--session` answers only
 requests addressed to a loopback host, so it refuses them.
 
+A physical device sends to your machine's network address. Spotlight's sidecar
+listened on every interface, but `sentry local` listens only on `localhost`
+by default, so start it with `sentry local serve --host 0.0.0.0`.
+
 ## Browser origins
 
 Spotlight let you allow more browser origins with `--allowed-origin`.
