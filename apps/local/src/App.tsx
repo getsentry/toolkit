@@ -447,6 +447,9 @@ export default function App() {
     ) {
       setAutoSelection({ key: filterKey, id: autoSelectedItem?.id });
     }
+  } else if (autoSelection.id !== undefined) {
+    // Outside the pick, forget it, so coming back opens the newest again.
+    setAutoSelection({ key: "", id: undefined });
   }
   const selectedItem =
     linkedItem ??
@@ -479,6 +482,11 @@ export default function App() {
     void workspaceQuery.selectEvent(id);
     markItemsSeen();
   };
+
+  const autoSelectedId = autoSelectedItem?.id;
+  const pinAutoSelection = autoSelectedId
+    ? () => selectItem(autoSelectedId)
+    : undefined;
 
   const selectWorkspace = (nextWorkspace: WorkspaceView) => {
     navigateToWorkspace(nextWorkspace);
@@ -1554,14 +1562,22 @@ export default function App() {
                     {searchedItems.length === 0 ? (
                       <WorkspaceEmptyState {...workspaceEmptyState} />
                     ) : selectedItem ? (
-                      <EventDetail
-                        key={selectedItem.id}
-                        item={selectedItem}
-                        relatedItems={items}
-                        trace={selectedEventTrace}
-                        onSelectSpan={selectSpan}
-                        onSelectRelatedItem={selectCommandItem}
-                      />
+                      // Using the detail of the viewer's own pick selects it,
+                      // so newer events can't replace what is being read.
+                      <div
+                        className="contents"
+                        onPointerDown={pinAutoSelection}
+                        onFocus={pinAutoSelection}
+                      >
+                        <EventDetail
+                          key={selectedItem.id}
+                          item={selectedItem}
+                          relatedItems={items}
+                          trace={selectedEventTrace}
+                          onSelectSpan={selectSpan}
+                          onSelectRelatedItem={selectCommandItem}
+                        />
+                      </div>
                     ) : (
                       <WorkspaceEmptyState
                         title="Select an event"
