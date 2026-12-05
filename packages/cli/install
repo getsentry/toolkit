@@ -17,6 +17,20 @@
 #
 # Everything is a function, and main() runs on the last line. If the download
 # of this script is cut off, bash runs nothing instead of half an installer.
+
+# `curl ... | sh` runs this with sh, which cannot parse the rest. Say how to
+# run it instead of failing with a syntax error. Keep this block POSIX sh.
+if [ -z "${BASH_VERSION:-}" ]; then
+  if command -v bash >/dev/null 2>&1; then
+    echo "The Sentry CLI installer needs bash. Pipe it to bash instead of sh: curl -fsSL https://cli.sentry.dev/install | bash" >&2
+  elif command -v apk >/dev/null 2>&1; then
+    echo "The Sentry CLI installer needs bash. Run: apk add bash, then: curl -fsSL https://cli.sentry.dev/install | bash" >&2
+  else
+    echo "The Sentry CLI installer needs bash. Install bash, then run: curl -fsSL https://cli.sentry.dev/install | bash" >&2
+  fi
+  exit 1
+fi
+
 set -euo pipefail
 
 RED='\033[0;31m'
@@ -35,8 +49,9 @@ GHCR_REPO="ghcr.io/v2/getsentry/toolkit"
 
 # Retry transient network failures (timeouts, refused connections, HTTP 408,
 # 429, and 5xx) with curl's exponential backoff. The binary needs glibc 2.28
-# or macOS 11, whose curl (7.61, 7.64) has --retry-connrefused (7.52) but not
-# --retry-all-errors (7.71).
+# (require_glibc stops before any download on older Linux) or macOS 11, whose
+# curl (7.61, 7.64) has --retry-connrefused (7.52) but not --retry-all-errors
+# (7.71).
 curl_retry=(--retry 3 --retry-connrefused --retry-max-time 60)
 
 # Environment variables that CI providers set: CI_ENV_VARS in src/lib/ci.ts,
@@ -69,6 +84,8 @@ zst_sha=""
 raw_url=""
 raw_sha=""
 registry_status="" # HTTP status of the release registry lookup
+registry_curl_exit="" # curl's exit code for that lookup
+glibc_version="" # such as 2.39, on glibc Linux
 
 # Download paths, all in the install directory. plan_download_paths sets them.
 binary=""        # the downloaded binary
@@ -87,6 +104,9 @@ main() {
     download_stable
   fi
   chmod +x "$binary"
+  if [[ "$libc_variant" == "musl" ]]; then
+    require_musl_libraries
+  fi
   link_init_binary
 
   # From here on, a failure belongs to sentry itself, not to the installer:
@@ -188,10 +208,16 @@ report_error() {
     channel=$(_esc "${requested_version:-stable}")
     install_version=$(_esc "${version:-unknown}")
 
+    # Tags known only after some steps, sent only when set.
+    local extra_tags="" tag
+    for tag in "libc.version=${glibc_version}" "registry.status=${registry_status}" "registry.curl_exit=${registry_curl_exit}"; do
+      [[ -n "${tag#*=}" ]] && extra_tags+=",\"${tag%%=*}\":\"$(_esc "${tag#*=}")\""
+    done
+
     local header item event
     header="{\"event_id\":\"${event_id}\",\"dsn\":\"https://${SENTRY_DSN_KEY}@o1.ingest.us.sentry.io/${SENTRY_PROJECT_ID}\"}"
     item='{"type":"event"}'
-    event="{\"event_id\":\"${event_id}\",\"timestamp\":\"${timestamp}\",\"platform\":\"other\",\"level\":\"error\",\"logger\":\"install\",\"server_name\":\"install-script\",\"message\":{\"formatted\":\"${msg}\"},\"tags\":{\"os\":\"${os:-unknown}\",\"arch\":\"${arch:-unknown}\",\"libc\":\"${libc_variant:-glibc}\",\"channel\":\"${channel}\",\"step\":\"${step}\",\"install.version\":\"${install_version}\"},\"contexts\":{\"runtime\":{\"name\":\"bash\",\"version\":\"${BASH_VERSION:-unknown}\"}}}"
+    event="{\"event_id\":\"${event_id}\",\"timestamp\":\"${timestamp}\",\"platform\":\"other\",\"level\":\"error\",\"logger\":\"install\",\"server_name\":\"install-script\",\"message\":{\"formatted\":\"${msg}\"},\"tags\":{\"os\":\"${os:-unknown}\",\"arch\":\"${arch:-unknown}\",\"libc\":\"${libc_variant:-glibc}\",\"channel\":\"${channel}\",\"step\":\"${step}\",\"install.version\":\"${install_version}\"${extra_tags}},\"contexts\":{\"runtime\":{\"name\":\"bash\",\"version\":\"${BASH_VERSION:-unknown}\"}}}"
 
     curl -sf --max-time 2 \
       -H "Content-Type: application/x-sentry-envelope" \
@@ -251,9 +277,12 @@ detect_platform() {
 
   # The standalone binary is a Node.js SEA, so it exists only where Node.js
   # publishes a build. musl has one for x64 and arm64.
-  if [[ "$os" == "linux" ]] && is_musl; then
-    libc_variant="musl"
-    require_musl_libraries
+  if [[ "$os" == "linux" ]]; then
+    if is_musl; then
+      libc_variant="musl"
+    else
+      require_glibc
+    fi
   fi
 
   if [[ "$os" == "windows" ]]; then
@@ -263,19 +292,44 @@ detect_platform() {
   asset="sentry-${os}-${arch}${libc_variant:+-${libc_variant}}${suffix}"
 }
 
-# The musl build of Node.js links against libstdc++, libgcc, and libatomic,
-# which Alpine does not install by default. Stop before the download when one
-# is missing.
-require_musl_libraries() {
-  local lib missing=()
-  for lib in libstdc++.so.6 libgcc_s.so.1 libatomic.so.1; do
-    if [[ ! -e "/lib/${lib}" && ! -e "/usr/lib/${lib}" && ! -e "/usr/local/lib/${lib}" ]]; then
-      missing+=("$lib")
-    fi
-  done
-  if (( ${#missing[@]} > 0 )); then
-    die "The musl binary needs ${missing[*]}. On Alpine, run: apk add libstdc++ libatomic, then retry. Or: ${npm_fallback}" "detect-libc-deps"
+# The Linux glibc build of Node.js needs glibc 2.28 or later. Stop before the
+# download on older distros, such as CentOS 7 and Amazon Linux 2, where the
+# binary cannot start. Node.js 20, which the npm package needs, has the same
+# requirement, so point to the last v3 release, a static binary.
+require_glibc() {
+  glibc_version=$(getconf GNU_LIBC_VERSION 2>/dev/null) || return 0
+  glibc_version="${glibc_version#glibc }"
+  [[ "$glibc_version" =~ ^([0-9]+)\.([0-9]+) ]] || return 0
+  if (( BASH_REMATCH[1] * 1000 + BASH_REMATCH[2] < 2028 )); then
+    die "Sentry CLI v4 needs glibc 2.28 or later, and this system has glibc ${glibc_version}. To install the last v3 release (sentry-cli) instead, run: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh" "detect-glibc"
   fi
+}
+
+# The musl builds link against libraries that Alpine does not install by
+# default, such as libstdc++ and libgcc_s. Which ones depends on the release
+# and the architecture, so ask the musl loader, through ldd, which ones the
+# downloaded binary is missing, and name the Alpine packages that have them.
+require_musl_libraries() {
+  command -v ldd >/dev/null 2>&1 || return 0
+  local listing libs lib packages=""
+  listing=$(ldd "$binary" 2>&1) && return 0
+  libs=$(sed -n 's/^Error loading shared library \([^:]*\):.*/\1/p' <<< "$listing" | tr '\n' ' ')
+  libs="${libs% }"
+  [[ -n "$libs" ]] || return 0
+
+  for lib in $libs; do
+    case "$lib" in
+      libstdc++.so.*) packages+=" libstdc++" ;;
+      libgcc_s.so.*) packages+=" libgcc" ;;
+      libatomic.so.*) packages+=" libatomic" ;;
+      *) packages=""; break ;;
+    esac
+  done
+  local fix="Install them, then run the installer again."
+  if [[ -n "$packages" ]] && command -v apk >/dev/null 2>&1; then
+    fix="Run: apk add${packages}, then run the installer again."
+  fi
+  die "sentry needs ${libs}, which this system does not have. ${fix} Or: ${npm_fallback}" "detect-libc-deps"
 }
 
 # Succeeds on musl-based Linux, such as Alpine.
@@ -516,8 +570,12 @@ fetch_registry_release() {
   # Read the body from curl's stdout, not a temp file: on some Windows shells,
   # bash could not read the file that curl had just written. The status code
   # follows the body on its own line.
+  registry_curl_exit=0
   response=$(curl -sS --max-time 10 "${curl_retry[@]}" -w '\n%{http_code}' \
-    "${REGISTRY_URL}/$1" 2>/dev/null) || response="000"
+    "${REGISTRY_URL}/$1" 2>/dev/null) || registry_curl_exit=$?
+  if [[ "$registry_curl_exit" != 0 ]]; then
+    response="000"
+  fi
   registry_status="${response##*$'\n'}"
   [[ "$registry_status" == "200" ]] || return 1
 

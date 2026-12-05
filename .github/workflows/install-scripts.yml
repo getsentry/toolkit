@@ -58,7 +58,9 @@ jobs:
 
   # glibc distros with the musl package installed have the musl loader, which
   # the installer once took as proof of musl. Alpine must get the musl build,
-  # and only once its C++ runtime libraries are installed. The runner can't
+  # and only once its C++ runtime libraries are installed. Distros with glibc
+  # older than 2.28 (CentOS 7, Amazon Linux 2) must stop with a pointer to v3
+  # before they download a binary they cannot run. The runner can't
   # run JavaScript actions, such as checkout, in an Alpine container on arm64,
   # so the check runs in the image with `docker run`, not as a container job.
   linux-libc:
@@ -74,6 +76,12 @@ jobs:
             os: ubuntu-latest
           - image: archlinux:latest
             libc: glibc
+            os: ubuntu-latest
+          - image: centos:7
+            libc: old-glibc
+            os: ubuntu-latest
+          - image: amazonlinux:2
+            libc: old-glibc
             os: ubuntu-latest
           - image: alpine:latest
             libc: musl
