@@ -3,6 +3,35 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.4.0
+
+Local sessions gain unified access and broader browser-origin support, while repository fallback improves commits and documentation guides migration from Spotlight.
+
+### Breaking Changes 🛠
+
+Local sessions now use one URL, /stream/&lt;id&gt;, for sending and viewing. The old session URLs and /\_local/v1/ui/sessions are removed; viewer actions use /stream/&lt;id&gt;/ui/(reset|close|retention). Daemons started by an older CLI must be restarted after upgrading or their sessions stay hidden. local run --session and session create/view use the URL as ingestUrl and streamUrl. PHP &lt;url&gt;/stream and the DSN &lt;url&gt;/api/&lt;project&gt;/envelope/ remain supported. /stream sends the session list on connect and when sessions start or close.
+
+- (local) Give each session one short URL and list sessions on /stream by @MathurAditya724 with @sentry-junior in [#2936](https://github.com/getsentry/toolkit/pull/2936)
+
+### New Features ✨
+
+Local serve and run support repeated allowed origins, enabling browser event controls from custom origins.
+
+- (local) Add --allowed-origin by @BYK and @MathurAditya724 with @sentry-junior in [#2915](https://github.com/getsentry/toolkit/pull/2915)
+- (spotlight) Add deprecated @spotlightjs/spotlight forwarder to sentry local by @BYK and @MathurAditya724 with @sentry-junior in [#2913](https://github.com/getsentry/toolkit/pull/2913)
+
+### Bug Fixes 🐛
+
+Explicit automatic commit setting now falls back to local Git history for certain unavailable or invalid repository integrations.
+
+- (cli) Fall back to local git history on set-commits --auto, as v3 did by @BYK with @sentry-junior in [#2935](https://github.com/getsentry/toolkit/pull/2935)
+
+### Documentation 📚
+
+Migration guidance covers replacing Spotlight workflows with sentry local across commands, sessions, filtering, origins, ports, and Docker Compose.
+
+- (cli) Add a Migrating from Spotlight guide by @BYK and @MathurAditya724 with @sentry-junior in [#2912](https://github.com/getsentry/toolkit/pull/2912)
+
 ## 4.3.0
 
 The release clarifies CLI migration paths, hardens telemetry opt-out handling, and prevents ambiguous automation while guiding upgrades across installer and container workflows.
