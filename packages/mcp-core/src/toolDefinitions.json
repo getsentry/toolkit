@@ -2453,7 +2453,7 @@
           "anyOf": [
             {
               "type": "string",
-              "description": "Bucket size such as 1h or 1d, at most 1d. Omit to let Sentry pick."
+              "description": "Bucket size such as 1h or 1d, at most 1d. Buckets align to whole UTC intervals, so edge buckets cover full intervals. Omit to let Sentry pick."
             },
             {
               "type": "null"
@@ -2593,9 +2593,21 @@
             ],
             "additionalProperties": false
           }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
-      "required": ["dataset", "interval", "droppedEvents", "acceptedEvents"],
+      "required": [
+        "dataset",
+        "interval",
+        "droppedEvents",
+        "acceptedEvents",
+        "notes"
+      ],
       "additionalProperties": false
     },
     "requiredScopes": ["event:read"],

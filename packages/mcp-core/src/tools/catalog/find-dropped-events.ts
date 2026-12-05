@@ -35,6 +35,56 @@ function isSupportedInterval(value: string): boolean {
   return seconds > 0 && seconds % 60 === 0 && ONE_DAY_SECONDS % seconds === 0;
 }
 
+const ONE_MINUTE_MS = 60_000;
+const ONE_HOUR_MS = 3_600_000;
+
+function parseUtcMs(iso: string): number | undefined {
+  const normalized = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso) ? iso : `${iso}Z`;
+  const ms = Date.parse(normalized);
+  return Number.isFinite(ms) ? ms : undefined;
+}
+
+/**
+ * Sentry's Outcomes query (`to_intervals`) floors `start` and rounds `end` up
+ * to whole UTC interval boundaries, while `meta.start`/`meta.end` still report
+ * the requested bounds. Note the aligned range whenever an explicit window
+ * spans partial edge buckets so callers do not overcount when summing.
+ */
+function buildBucketAlignmentNote({
+  start,
+  end,
+  intervalMs,
+}: {
+  start: string | null;
+  end: string | null;
+  intervalMs: number;
+}): string | null {
+  if (!start || !end || !Number.isFinite(intervalMs) || intervalMs <= 0) {
+    return null;
+  }
+
+  const startMs = parseUtcMs(start);
+  const endMs = parseUtcMs(end);
+  if (startMs === undefined || endMs === undefined) {
+    return null;
+  }
+
+  const alignedStartMs = Math.floor(startMs / intervalMs) * intervalMs;
+  const alignedEndMs = Math.ceil(endMs / intervalMs) * intervalMs;
+  if (alignedStartMs === startMs && alignedEndMs === endMs) {
+    return null;
+  }
+
+  const alignedRange = `${new Date(alignedStartMs).toISOString()} to ${new Date(alignedEndMs).toISOString()}`;
+  const finerSuggestion =
+    intervalMs > ONE_HOUR_MS
+      ? " Use a finer interval (for example '1h') for a tighter window."
+      : intervalMs > ONE_MINUTE_MS
+        ? " Use a finer interval (for example '1m') for a tighter window."
+        : "";
+  return `Buckets snap to whole UTC intervals, so the edge buckets cover ${alignedRange} instead of the requested window; summing buckets counts whole intervals at the edges.${finerSuggestion}`;
+}
+
 const droppedBucketSchema = z.object({
   outcome: z.string(),
   reason: z.string(),
@@ -50,6 +100,7 @@ export const findDroppedEventsOutputSchema = z.object({
   interval: z.number(),
   droppedEvents: z.array(droppedBucketSchema),
   acceptedEvents: z.array(droppedBucketSchema),
+  notes: z.array(z.string()),
 });
 
 export default defineTool({
@@ -95,7 +146,7 @@ export default defineTool({
           "Must be at most '1d' and divide one day evenly, e.g. '1h', '6h', or '1d', with the range split into at most 1000 buckets. For a total over a longer range, use '1d' and sum the buckets, or omit interval to let Sentry pick.",
       })
       .describe(
-        "Bucket size such as 1h or 1d, at most 1d. Omit to let Sentry pick.",
+        "Bucket size such as 1h or 1d, at most 1d. Buckets align to whole UTC intervals, so edge buckets cover full intervals. Omit to let Sentry pick.",
       )
       .nullable()
       .default(null),
@@ -171,11 +222,18 @@ export default defineTool({
       tags: bucket.tags ?? [],
     });
 
+    const alignmentNote = buildBucketAlignmentNote({
+      start: params.start,
+      end: params.end,
+      intervalMs: response.meta.interval,
+    });
+
     return structuredResult({
       dataset: response.meta.dataset,
       interval: response.meta.interval,
       droppedEvents: response.droppedEvents.map(toBucket),
       acceptedEvents: response.acceptedEvents.map(toBucket),
+      notes: alignmentNote ? [alignmentNote] : [],
     });
   },
 });
