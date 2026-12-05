@@ -33,3 +33,15 @@ export function parseBoolValue(input: string): boolean | null {
 
   return null;
 }
+
+/**
+ * Whether an environment flag is on. Like the Sentry SDKs, any value counts
+ * except an empty or false-like one (`0`, `false`, `no`, `off`, …; see
+ * {@link parseBoolValue}), so `1`, `true`, `yes`, and a URL all turn it on.
+ *
+ * @param value - Raw environment value, or `undefined` when unset
+ */
+export function isEnvFlagSet(value: string | undefined): boolean {
+  const trimmed = value?.trim();
+  return trimmed ? parseBoolValue(trimmed) !== false : false;
+}

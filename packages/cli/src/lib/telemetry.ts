@@ -58,6 +58,7 @@ import {
 } from "./telemetry/offline-transport.js";
 import { makeCompressedTransport } from "./telemetry/zstd-transport.js";
 import { omitUndefined } from "./omit-undefined.js";
+import { isEnvFlagSet } from "./parse-bool.js";
 
 export type { Span } from "@sentry/core";
 
@@ -114,7 +115,7 @@ export function markSessionCrashed(): void {
   }
 }
 
-/** Env var that disables CLI telemetry when set to `"1"`. */
+/** Env var that disables CLI telemetry when set (see {@link isEnvFlagSet}). */
 export const TELEMETRY_ENV_VAR = "SENTRY_CLI_NO_TELEMETRY";
 
 /** Industry-standard env var for opting out of telemetry. */
@@ -138,20 +139,24 @@ export type TelemetryEffective = {
  * Resolve the effective telemetry state with source attribution.
  *
  * Priority (highest to lowest):
- * 1. `SENTRY_CLI_NO_TELEMETRY=1` — explicit CLI env var opt-out
- * 2. `DO_NOT_TRACK=1` — industry-standard opt-out
+ * 1. `SENTRY_CLI_NO_TELEMETRY` — explicit CLI env var opt-out
+ * 2. `DO_NOT_TRACK` — industry-standard opt-out
  * 3. SQLite persistent preference — `sentry cli defaults telemetry on/off`
  * 4. Default: enabled
+ *
+ * An env var opts out when it holds any value but an empty or false-like one
+ * ({@link isEnvFlagSet}). A false-like value such as `0` does not opt out,
+ * but it does not opt in either: the next source still decides.
  *
  * The DB read is wrapped in try/catch — if the database is uninitialized
  * or corrupted, we fall through to the default (enabled).
  */
 export function computeTelemetryEffective(): TelemetryEffective {
-  if (getEnv()[TELEMETRY_ENV_VAR] === "1") {
+  if (isEnvFlagSet(getEnv()[TELEMETRY_ENV_VAR])) {
     return { enabled: false, source: `env:${TELEMETRY_ENV_VAR}` };
   }
 
-  if (getEnv()[DO_NOT_TRACK_ENV_VAR] === "1") {
+  if (isEnvFlagSet(getEnv()[DO_NOT_TRACK_ENV_VAR])) {
     return { enabled: false, source: `env:${DO_NOT_TRACK_ENV_VAR}` };
   }
 
@@ -213,8 +218,8 @@ export function scrubAnonymousMetric(metric: Metric): Metric {
  * paths that bypass this function's try/catch.
  *
  * Telemetry can be disabled via:
- * - `SENTRY_CLI_NO_TELEMETRY=1` environment variable
- * - `DO_NOT_TRACK=1` environment variable
+ * - `SENTRY_CLI_NO_TELEMETRY` environment variable (`1`, `true`, ...)
+ * - `DO_NOT_TRACK` environment variable (`1`, `true`, ...)
  * - `sentry cli defaults telemetry off` (persistent preference)
  *
  * @param callback - The CLI execution function to wrap, receives the span for naming

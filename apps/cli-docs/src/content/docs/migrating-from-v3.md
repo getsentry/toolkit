@@ -808,7 +808,9 @@ Otherwise the command stops with exit code 13 before sending any request.
 
 v4 sends usage data and error reports about the CLI itself to Sentry. To opt
 out, set `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1`, or run
-`sentry cli defaults telemetry off`.
+`sentry cli defaults telemetry off`. Either variable opts out with any value
+except an empty or false-like one (`0`, `false`, `no`, `off`), so
+`DO_NOT_TRACK=true` works too.
 
 ## Getting help
 
