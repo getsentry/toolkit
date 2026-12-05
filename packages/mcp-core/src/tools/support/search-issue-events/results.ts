@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { retiredOutputField } from "../../../internal/tool-helpers/output-schema";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import { isPlainObject } from "../../../internal/type-guards";
 import {
@@ -26,6 +27,7 @@ const nullableString = z.string().nullable();
  */
 export const searchIssueEventsOutputSchema = z.object({
   query: z.string(),
+  explanation: retiredOutputField(),
   executedSearch: z.object({
     issueId: z.string(),
     query: z.string(),
@@ -200,6 +202,7 @@ export function buildIssueEventResults(
 
   return structuredResult({
     query: params.inputQuery,
+    explanation: null,
     executedSearch: {
       issueId: params.issueId,
       query: params.query,

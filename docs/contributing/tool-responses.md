@@ -172,7 +172,10 @@ Policy (encoded in `packages/mcp-core/src/internal/tool-helpers/results.ts`):
   (`internal/tool-helpers/output-schema.ts`), so a new field is safe. Removing
   or renaming a field, making a required field optional or nullable, or
   widening a value (a new enum member or union arm, a broader type) still
-  breaks those clients.
+  breaks those clients. To retire a required key, keep it in the schema as
+  `retiredOutputField()` and emit `null`. `output-required-keys.test.ts`
+  fails when a top-level required key disappears; add new required keys to
+  `src/tools/output-required-keys.json`.
 - Do not duplicate a large structured payload into a markdown artifact block.
 - Treat `structuredContent` as a stable product contract, not a raw upstream API
   passthrough. Map only documented fields that callers should depend on.

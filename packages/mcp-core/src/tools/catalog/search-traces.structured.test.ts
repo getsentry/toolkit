@@ -109,6 +109,7 @@ describe("search_traces structured output", () => {
             "statsPeriod": "24h",
           },
         },
+        "explanation": null,
         "notes": [
           "span.duration values are in milliseconds.",
         ],
@@ -144,6 +145,7 @@ describe("search_traces structured output", () => {
             "type": "tool_call",
           },
         ],
+        "timeSeries": null,
         "url": "https://test-org.sentry.io/explore/traces/?query=span.op%3Ahttp.client&project=-1&field=id&field=span.op&field=span.description&field=span.duration&field=transaction&field=timestamp&field=project&field=trace&sort=-timestamp&statsPeriod=24h&table=span",
       }
     `);

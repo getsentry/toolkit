@@ -1,5 +1,5 @@
 import type { StandardSchemaWithJSON } from "@modelcontextprotocol/server";
-import type { z } from "zod";
+import { z } from "zod";
 import type { ToolOutputSchema } from "../../tools/types";
 
 type JsonSchemaOverride = NonNullable<z.core.ToJSONSchemaParams["override"]>;
@@ -44,4 +44,17 @@ export function openOutputSchema(
       },
     },
   };
+}
+
+/**
+ * A required output key a tool no longer fills, emitted as `null`.
+ *
+ * A client that listed tools before the key was dropped still requires it,
+ * and rejects every result that omits it until it lists tools again
+ * (getsentry/toolkit#2918). Keep the key in the schema and set it to `null`
+ * instead; `output-required-keys.test.ts` fails when a required key
+ * disappears.
+ */
+export function retiredOutputField() {
+  return z.null().describe("Retired; always null.");
 }
