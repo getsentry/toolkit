@@ -74,7 +74,10 @@ installs a `sentry-cli` that runs v4. Pin the major version to stay on v3.
 
 The v4 binary, when run as `sentry-cli`, and PyPI `sentry-cli`'s `sentry-cli`
 command print that the command is now `sentry`, link this guide and the v3
-pins, and exit 1. They never run v4 commands.
+pins, and exit 1. They never run v4 commands. From 4.3.0, the install script
+(`https://cli.sentry.dev/install`, which `https://sentry.io/get-cli/` runs) also
+puts a `sentry-cli` next to `sentry` that does the same, unless another
+`sentry-cli` is already on your `PATH`.
 
 | v3 channel | What a v4 upgrade does | Stay on v3 |
 |------------|------------------------|------------|
@@ -216,14 +219,21 @@ These are identical, or the old plural form still works as a shortcut:
 
 Command **groups** are singular now. The plural name still works as a shortcut
 for the bare **list** (`sentry releases` → lists releases), but any
-**subcommand** must use the singular form. `sentry releases propose-version`
-exits with an error that names `sentry release propose-version`:
+**subcommand** must use the singular form. The plural form with a subcommand
+fails instead of running it:
+
+- `sentry releases new 1.0.0` exits with code 252 and suggests
+  `sentry release new 1.0.0`.
+- `sentry releases propose-version` exits with code 21 and names
+  `sentry release propose-version`.
 
 | v3 | v4 |
 |----|----|
 | `sentry-cli organizations …` | `sentry org …` |
 | `sentry-cli projects …` | `sentry project …` |
 | `sentry-cli releases …` | `sentry release …` |
+| `sentry-cli releases new …` | `sentry release create …` (`new` still works) |
+| `sentry-cli releases propose-version` | `sentry release propose-version` |
 | `sentry-cli issues …` | `sentry issue …` |
 | `sentry-cli monitors …` | `sentry monitor …` |
 | `sentry-cli repos …` | `sentry repo …` |
@@ -232,8 +242,10 @@ exits with an error that names `sentry release propose-version`:
 ```bash
 # v3
 sentry-cli releases new 1.0.0
+sentry-cli releases propose-version
 # v4
-sentry release new 1.0.0
+sentry release create 1.0.0
+sentry release propose-version
 ```
 
 ### Moved commands
@@ -533,6 +545,15 @@ Command-specific flags changed more than the global ones, and some v3 flags
 don't exist in v4 yet. A few notable ones:
 
 - `release set-commits` drops `--ignore-missing` and `--ignore-empty`.
+- `release set-commits --auto` no longer falls back to local git history. In
+  v3, `--auto` read local commits when the organization had no repositories or
+  none matched the checkout; in v4 it fails. Without a mode flag, v4 tries
+  auto-discovery first and falls back to local git history when the
+  organization has no repository integration or, in a git checkout, the
+  repository can't be matched (v3 without a flag read local history only). To
+  keep the fallback, drop `--auto`. To read local history only, pass `--local`,
+  or name the commit with `--commit owner/repo@sha`. The same applies to
+  `auto: true` in the library's `sdk.release["set-commits"]`.
 - `release deploy` takes separate positional arguments for the release,
   environment, and optional name (`[<org>/]<version> <environment> [name]`),
   not `--env`/`--name`.
@@ -705,6 +726,14 @@ sentry-cli sourcemaps upload ./dist
 # v4 (either form works)
 sentry sourcemap upload ./dist
 ```
+
+:::caution[4.0.x breaks leading directives]
+On 4.0.0 and 4.0.1, `sourcemap inject` and `sourcemap upload` put the debug ID
+snippet above a file's leading directives, such as `"use strict"`,
+`"use client"`, and `"use server"`, which turns them off. 4.1.0 fixed this.
+Upgrade to 4.1.0 or later, then rebuild and inject again: files that 4.0.x
+already changed stay broken.
+:::
 
 Two behavioral differences to be aware of:
 
