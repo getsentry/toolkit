@@ -5,7 +5,8 @@ description: Move from Sentry Spotlight (the spotlight command, @spotlightjs/spo
 
 Sentry Spotlight is deprecated in favor of [`sentry local`](/commands/local/),
 which ships in the Sentry CLI. It receives the same SDK traffic on the same
-default port, `8969`, so your Sentry SDK setup keeps working. What changes is
+default port, `8969`, so most Sentry SDK setups keep working;
+[SDK setup](#sdk-setup) lists the ones that need a change. What changes is
 the command you run and where you look at events: the terminal, or the hosted
 viewer at [local.sentry.dev](https://local.sentry.dev).
 
@@ -73,12 +74,18 @@ for the record format.
 ## `sentry local run`
 
 `spotlight run` set `SENTRY_SPOTLIGHT`, `NEXT_PUBLIC_SENTRY_SPOTLIGHT`, and
-`SENTRY_TRACES_SAMPLE_RATE=1`. `sentry local run` sets the same three and adds:
+`SENTRY_TRACES_SAMPLE_RATE=1`. `sentry local run` sets the same three, but
+keeps a `SENTRY_TRACES_SAMPLE_RATE` you already set, and adds:
 
 | Variable | Value |
 |----------|-------|
-| `PUBLIC_SENTRY_SPOTLIGHT`, `VITE_SENTRY_SPOTLIGHT`, `NUXT_PUBLIC_SENTRY_SPOTLIGHT`, `REACT_APP_SENTRY_SPOTLIGHT`, `VUE_APP_SENTRY_SPOTLIGHT`, `GATSBY_SENTRY_SPOTLIGHT` | `http://localhost:<port>/stream` |
+| `PUBLIC_SENTRY_SPOTLIGHT`, `VITE_SENTRY_SPOTLIGHT`, `NUXT_PUBLIC_SENTRY_SPOTLIGHT`, `REACT_APP_SENTRY_SPOTLIGHT`, `VUE_APP_SENTRY_SPOTLIGHT`, `GATSBY_SENTRY_SPOTLIGHT` | Same URL as `SENTRY_SPOTLIGHT` |
 | `SENTRY_RELEASE` | `sentry-cli-local`, unless already set |
+| `SENTRY_DSN` | With `--session`, the session's DSN for Ruby, Go, Rust, and Elixir apps, unless already set |
+
+`SENTRY_SPOTLIGHT` is `http://localhost:<port>/stream` for a plain run, as
+with Spotlight. With `--session`, it's the session's ingest URL, such as
+`http://localhost:8969/_local/v1/sessions/<id>/ingest`, with no `/stream`.
 
 It also differs from `spotlight run` in these ways:
 
@@ -99,11 +106,29 @@ It also differs from `spotlight run` in these ways:
 
 ## SDK setup
 
-Nothing to change. SDKs that send to Spotlight, through `SENTRY_SPOTLIGHT` or
-the `spotlight` option, send to `sentry local` the same way: it accepts
-envelopes on `POST /stream` and on the regular `/api/<project-id>/envelope/`
-ingest path, on port 8969 by default. [SDK setup](/commands/local/#sdk-setup)
-covers each runtime, including the ones that need a line of config.
+Most setups need no change. A plain `sentry local serve` or `sentry local run`
+accepts envelopes on `POST /stream` and on the regular
+`/api/<project-id>/envelope/` ingest path, on port 8969 by default, so SDKs
+that send to Spotlight, through `SENTRY_SPOTLIGHT` or the `spotlight` option,
+reach it the same way.
+
+Change your setup when:
+
+- **The SDK hard-codes port 8969**, such as `spotlight: true` with no
+  `SENTRY_SPOTLIGHT`. While the Local daemon behind `--session` holds 8969, a
+  plain run moves to a free port, and the daemon refuses `POST /stream` and
+  `/api/<project-id>/envelope/` on its root. Have the SDK read
+  `SENTRY_SPOTLIGHT`.
+- **You use `--session`.** The SDK must send to the session's ingest URL as
+  is, path included. Node.js and Python do. Ruby keeps only the host and port,
+  so `local run --session` sets `SENTRY_DSN` for it; see
+  [Daemon-owned sessions](/commands/local/#daemon-owned-sessions).
+- **Your page isn't served from `localhost`.** See
+  [Browser origins](#browser-origins).
+- **Your app runs in Docker Compose.** See [Docker](#docker).
+
+[SDK setup](/commands/local/#sdk-setup) covers each runtime, including the
+ones that need a line of config.
 
 ## Viewer instead of the desktop app
 
