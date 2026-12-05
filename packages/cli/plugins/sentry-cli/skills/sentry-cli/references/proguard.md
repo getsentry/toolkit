@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-proguard
-version: 4.3.0
+version: 4.4.0-dev.0
 description: Work with ProGuard/R8 mapping files
 requires:
   bins: ["sentry"]

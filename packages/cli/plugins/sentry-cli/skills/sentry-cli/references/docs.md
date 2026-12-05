@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-docs
-version: 4.3.0
+version: 4.4.0-dev.0
 description: Search and query current Sentry documentation
 requires:
   bins: ["sentry"]
