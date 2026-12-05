@@ -44,7 +44,7 @@ export type TransportType = "stdio" | "http";
  * The program serving this MCP session: `cli` for `sentry mcp`, `stdio` for
  * the `@sentry/mcp-server` npm package, and `cloud` for the hosted server at
  * mcp.sentry.dev. `transport` cannot tell `cli` and `stdio` apart, because
- * both serve over stdio. Same split as the `app.server.distribution` tag.
+ * both serve over stdio. Telemetry reports it as `app.server.distribution`.
  */
 export type Distribution = "cli" | "stdio" | "cloud";
 export type SentryProtocol = "http" | "https";

@@ -277,13 +277,10 @@ export function initMcpTelemetry(config: McpServerConfig): void {
     return;
   }
 
-  const { packageName } = getAppIdentity();
   const scopeContext = {
     "app.server.version": CLI_VERSION,
     // Tells `@sentry/mcp-server` installs apart from `sentry mcp`.
-    "app.server.distribution":
-      // oxlint-disable-next-line sentry-cli/no-hardcoded-sentry-command -- a telemetry value, not a hint.
-      getMcpDistribution() === "cli" ? "sentry mcp" : packageName,
+    "app.server.distribution": getMcpDistribution(),
     "app.transport": "stdio",
     "app.upstream.host": config.sentryHost,
     "app.url.full": config.mcpUrl,
