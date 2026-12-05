@@ -545,13 +545,13 @@ Command-specific flags changed more than the global ones, and some v3 flags
 don't exist in v4 yet. A few notable ones:
 
 - `release set-commits` drops `--ignore-missing` and `--ignore-empty`.
-- `release set-commits --auto` no longer falls back to local git history. In
-  v3, `--auto` read local commits when the organization had no repositories or
-  none matched the checkout; in v4 it fails. Without a mode flag, v4 tries
-  auto-discovery first and falls back to local git history when the
-  organization has no repository integration or, in a git checkout, the
-  repository can't be matched (v3 without a flag read local history only). To
-  keep the fallback, drop `--auto`. To read local history only, pass `--local`,
+- `release set-commits --auto` falls back to local git history, as in v3,
+  when the organization has no repository integration or no Sentry repository
+  matches the checkout. It prints a warning when it does. Any other error still
+  fails the command, and without a git checkout there is nothing to fall back
+  to, so the `--auto` error is reported. 4.0.0 through 4.3.0 failed instead of
+  falling back. Without a mode flag, v4 does the same as `--auto` (v3 without a
+  flag read local history only). To read local history only, pass `--local`,
   or name the commit with `--commit owner/repo@sha`. The same applies to
   `auto: true` in the library's `sdk.release["set-commits"]`.
 - `release deploy` takes separate positional arguments for the release,
