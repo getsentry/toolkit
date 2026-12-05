@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-api
-version: 4.2.0-dev.0
+version: 4.2.0
 description: Make an authenticated API request
 requires:
   bins: ["sentry"]
