@@ -70,7 +70,11 @@ sentry auth status
 
 v4 is also published under the v3 names, so upgrading through the channel you
 already use gets you v4. Every channel installs a `sentry` command; none
-installs `sentry-cli`. Pin the major version to stay on v3.
+installs a `sentry-cli` that runs v4. Pin the major version to stay on v3.
+
+The v4 binary, when run as `sentry-cli`, and PyPI `sentry-cli`'s `sentry-cli`
+command print that the command is now `sentry`, link this guide and the v3
+pins, and exit 1. They never run v4 commands.
 
 | v3 channel | What a v4 upgrade does | Stay on v3 |
 |------------|------------------------|------------|
