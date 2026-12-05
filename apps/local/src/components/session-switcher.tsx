@@ -16,6 +16,7 @@ import {
   parseViewerSessions,
   type ViewerSession,
 } from "../lib/session-directory.ts";
+import { LOCAL_SESSIONS_EVENT } from "../../../../packages/cli/src/commands/local/viewer-protocol.ts";
 
 /** A read-only directory remains independent of the selected telemetry stream. */
 export function SessionSwitcher({
@@ -51,6 +52,25 @@ export function SessionSwitcher({
   const [loaded, setLoaded] = useState(false);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
+    const show = (value: unknown) => {
+      setSessions(parseViewerSessions(value, directoryUrl));
+      setLoaded(true);
+      setError(false);
+    };
+    // The daemon's /stream sends the list on connect and after every change.
+    if (new URL(directoryUrl).pathname === "/stream") {
+      const source = new EventSource(directoryUrl);
+      source.addEventListener(LOCAL_SESSIONS_EVENT, (event) => {
+        try {
+          show(JSON.parse((event as MessageEvent<string>).data));
+        } catch {
+          setError(true);
+        }
+      });
+      source.addEventListener("error", () => setError(true));
+      return () => source.close();
+    }
+    // Older daemons serve a list to poll.
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let controller: AbortController | undefined;
@@ -66,11 +86,8 @@ export function SessionSwitcher({
           referrerPolicy: "no-referrer",
         });
         if (!response.ok) throw new Error("Session discovery unavailable");
-        const next = parseViewerSessions(await response.json(), directoryUrl);
-        if (!active) return;
-        setSessions(next);
-        setLoaded(true);
-        setError(false);
+        const value: unknown = await response.json();
+        if (active) show(value);
       } catch {
         if (active) setError(true);
       } finally {

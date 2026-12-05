@@ -17,6 +17,8 @@ import {
   getStreamUrlFromHash,
   getSessionIdFromQuery,
   getStreamUrlFromQuery,
+  isSessionStreamPath,
+  sessionActionUrl,
 } from "./spotlight.js";
 
 describe("getStreamUrlFromHash", () => {
@@ -84,6 +86,14 @@ describe("getStreamUrlFromHash", () => {
     const url =
       "http://127.0.0.1:8969/_local/v1/sessions/session/stream?cap=read";
     expect(parseStreamEndpoint(url)).toEqual({ url, kind: "loopback" });
+  });
+
+  test("accepts a short daemon session URL", () => {
+    const url = "http://127.0.0.1:8969/stream/01a24705-18af-7a13";
+    expect(parseStreamEndpoint(url)).toEqual({ url, kind: "loopback" });
+    expect(
+      parseStreamEndpoint("http://127.0.0.1:8969/stream/a/b"),
+    ).toBeUndefined();
   });
 
   test("rejects a non-loopback stream URL", () => {
@@ -522,5 +532,26 @@ describe("decodeEnvelope", () => {
       timestamp: "2026-11-17T20:59:00.000000Z",
       metadata: { title: "Session counts: 5 exited" },
     });
+  });
+});
+
+describe("session stream URLs", () => {
+  test("tells session streams from a plain /stream", () => {
+    expect(isSessionStreamPath("/stream/abc")).toBe(true);
+    expect(isSessionStreamPath("/_local/v1/sessions/abc/stream")).toBe(true);
+    expect(isSessionStreamPath("/stream")).toBe(false);
+    expect(isSessionStreamPath("/stream/abc/ui/reset")).toBe(false);
+  });
+
+  test("puts viewer actions under the session URL, or next to an older daemon's stream", () => {
+    expect(
+      sessionActionUrl("http://127.0.0.1:8969/stream/abc", "reset").href,
+    ).toBe("http://127.0.0.1:8969/stream/abc/ui/reset");
+    expect(
+      sessionActionUrl(
+        "http://127.0.0.1:8969/_local/v1/sessions/abc/stream?cap=old",
+        "close",
+      ).href,
+    ).toBe("http://127.0.0.1:8969/_local/v1/sessions/abc/ui/close?cap=old");
   });
 });

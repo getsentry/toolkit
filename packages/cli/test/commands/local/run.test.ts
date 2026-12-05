@@ -423,7 +423,7 @@ describe("sentry local run", () => {
 
   describe("with --session", () => {
     const base = "http://127.0.0.1:1/_local/v1/sessions/session-1";
-    const dsn = `http://key@127.0.0.1:1/_local/v1/sessions/session-1/ingest/0`;
+    const dsn = `http://key@127.0.0.1:1/stream/session-1/0`;
     let originalDsn: string | undefined;
 
     beforeEach(() => {

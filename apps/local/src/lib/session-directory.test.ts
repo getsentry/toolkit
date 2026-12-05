@@ -23,6 +23,30 @@ test("discovery stays on the connected loopback daemon", () => {
     expect(parseSessionDirectoryUrl(target, stream)).toBeUndefined();
   }
 });
+test("the picker reads the session list from the daemon's /stream", () => {
+  const daemon = "http://127.0.0.1:8969/stream";
+  const session = "http://127.0.0.1:8969/stream/web";
+  expect(parseSessionDirectoryUrl(daemon, daemon)).toBe(daemon);
+  expect(parseSessionDirectoryUrl(daemon, session)).toBe(daemon);
+  expect(
+    parseSessionDirectoryUrl("http://127.0.0.1:9999/stream", daemon),
+  ).toBeUndefined();
+  expect(parseSessionDirectoryUrl(`${daemon}?x=1`, daemon)).toBeUndefined();
+  const web = {
+    id: "web",
+    label: "web",
+    cwd: "/web",
+    state: "open",
+    streamUrl: session,
+  };
+  expect(parseViewerSessions({ sessions: [web] }, daemon)).toEqual([web]);
+  expect(() =>
+    parseViewerSessions(
+      { sessions: [{ ...web, streamUrl: `${daemon}/worker` }] },
+      daemon,
+    ),
+  ).toThrow();
+});
 test("returned stream targets must belong to the listed session on the connected daemon", () => {
   const web = {
     id: "web",

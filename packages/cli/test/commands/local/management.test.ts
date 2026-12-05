@@ -80,14 +80,11 @@ async function ingestEvent(
   eventId: string,
   message: string,
 ): Promise<void> {
-  const response = await plane.app.request(
-    `${CONTROL_PLANE_PREFIX}/sessions/${sessionId}/ingest`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/x-sentry-envelope" },
-      body: `${JSON.stringify({ event_id: eventId })}\n{"type":"event"}\n${JSON.stringify({ event_id: eventId, level: "error", message })}`,
-    },
-  );
+  const response = await plane.app.request(`/stream/${sessionId}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-sentry-envelope" },
+    body: `${JSON.stringify({ event_id: eventId })}\n{"type":"event"}\n${JSON.stringify({ event_id: eventId, level: "error", message })}`,
+  });
   expect(response.status).toBe(200);
 }
 
@@ -97,24 +94,21 @@ async function ingestReplaySegment(
   replayId: string,
   segmentId: number,
 ): Promise<void> {
-  const response = await plane.app.request(
-    `${CONTROL_PLANE_PREFIX}/sessions/${sessionId}/ingest`,
-    {
-      method: "POST",
-      body: [
-        { event_id: replayId },
-        { type: "replay_event" },
-        {
-          type: "replay_event",
-          replay_id: replayId,
-          event_id: replayId,
-          segment_id: segmentId,
-        },
-      ]
-        .map((line) => JSON.stringify(line))
-        .join("\n"),
-    },
-  );
+  const response = await plane.app.request(`/stream/${sessionId}`, {
+    method: "POST",
+    body: [
+      { event_id: replayId },
+      { type: "replay_event" },
+      {
+        type: "replay_event",
+        replay_id: replayId,
+        event_id: replayId,
+        segment_id: segmentId,
+      },
+    ]
+      .map((line) => JSON.stringify(line))
+      .join("\n"),
+  });
   expect(response.status).toBe(200);
 }
 

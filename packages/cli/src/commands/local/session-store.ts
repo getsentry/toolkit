@@ -130,6 +130,11 @@ export type LocalSessionStore = {
   ) => () => void;
   getBuffer: (reference: string) => ReceiverBuffer;
   list: () => LocalSession[];
+  /**
+   * Call `listener` with every session after one is created, closed, or
+   * removed, like the store's `onChange`. Returns the unsubscribe function.
+   */
+  watch: (listener: (sessions: LocalSession[]) => void) => () => void;
   pruneExpired: () => string[];
   recordActivity: (reference: string) => LocalSession;
   /** Resolve a session ID or name; see {@link LocalSessionChoice}. */
@@ -177,7 +182,12 @@ export function createLocalSessionStore({
     Array.from(sessions.values(), toPublicSession).sort(
       (left, right) => right.lastActivityAt - left.lastActivityAt,
     );
-  const changed = () => onChange?.(list());
+  const watchers = new Set<(sessions: LocalSession[]) => void>();
+  const changed = () => {
+    const current = list();
+    onChange?.(current);
+    for (const watcher of watchers) watcher(current);
+  };
 
   /**
    * Resolve a session ID, or a name to the newest of its open sessions, or to
@@ -406,6 +416,12 @@ export function createLocalSessionStore({
       return resolveStored(reference).buffer;
     },
     list,
+    watch(listener) {
+      watchers.add(listener);
+      return () => {
+        watchers.delete(listener);
+      };
+    },
     pruneExpired() {
       dropStaleLeases();
       const timestamp = now();

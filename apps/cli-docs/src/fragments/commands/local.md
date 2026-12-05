@@ -324,10 +324,11 @@ instead.
 
 How an SDK reaches a session depends on its Spotlight support:
 
-- **Node.js and Python** send to the session's ingest URL as is, so
-  `local run --session` needs no setup.
-- **PHP**: set the `spotlight` option to the ingest URL. PHP adds `/stream` to
-  it, which the session accepts.
+- **Node.js and Python** send to the session's URL,
+  `http://localhost:8969/stream/<id>`, as is, so `local run --session` needs no
+  setup.
+- **PHP**: set the `spotlight` option to the session's URL. PHP adds `/stream`
+  to it, which the session accepts.
 - **Go, Rust, Elixir, and Ruby** send through a DSN. When you haven't set
   `SENTRY_DSN`, `local run --session` sets it to the session's DSN for:
   - Ruby, Go, and Rust apps that `local run` detects, such as a Rails `bin/dev`
