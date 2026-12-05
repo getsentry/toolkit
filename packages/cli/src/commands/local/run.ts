@@ -117,7 +117,7 @@ type RunFlags = {
   readonly open: boolean;
   readonly session?: string;
   readonly "max-envelopes"?: number;
-  readonly "no-capture-output": boolean;
+  readonly "capture-output": boolean;
 };
 
 /**
@@ -404,6 +404,9 @@ async function startBackgroundServer({
  *
  * @param reason - Why the default port is taken, e.g. "is held by another process"
  */
+/** How long a JSON tail waits for the last captured lines to come back. */
+const JSON_TAIL_SETTLE_MS = 300;
+
 function freePortNotice(
   defaultPort: number,
   boundPort: number,
@@ -645,12 +648,12 @@ export const runCommand = buildCommand({
       "    traces do not link. Python also drops logs buffered at exit.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n\n" +
-      "Each line the app writes to stdout or stderr also becomes a log\n" +
-      "(info for stdout, error for stderr) in the viewer and the JSON tail,\n" +
-      "while the terminal shows the output as before. The app's output then\n" +
-      "goes through a pipe, so the run sets PYTHONUNBUFFERED=1 and, on a\n" +
-      "terminal, FORCE_COLOR=1 unless they are set. Use --no-capture-output\n" +
-      "to keep the app attached to the terminal and record nothing.\n\n" +
+      "With --capture-output, each line the app writes to stdout or stderr\n" +
+      "also becomes a log (info for stdout, error for stderr) in the viewer\n" +
+      "and the JSON tail, and the terminal still shows it. The app's output\n" +
+      "then goes through a pipe, so the app loses its terminal; the run sets\n" +
+      "PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1 unless they are\n" +
+      "set.\n\n" +
       "Use --format json to stream versioned NDJSON observations to stdout\n" +
       "for agents. Use --open to launch the Sentry Local UI.",
     examples: [
@@ -752,10 +755,10 @@ export const runCommand = buildCommand({
         default: false,
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
-      "no-capture-output": {
+      "capture-output": {
         kind: "boolean",
         brief:
-          "Don't record the app's stdout and stderr as logs; the app keeps the terminal",
+          "Record the app's stdout and stderr as logs (the app loses its terminal)",
         default: false,
       },
       session: {
@@ -871,7 +874,7 @@ export const runCommand = buildCommand({
     let childEnv: ReturnType<typeof buildChildEnv>;
     let spotlightUrl: string;
     // A run inside a capturing run leaves the output to the outer one.
-    const captureOutput = !flags["no-capture-output"] && !insideOutputCapture();
+    const captureOutput = flags["capture-output"] && !insideOutputCapture();
     try {
       url = tail.url;
       const viewerStreamUrl = daemonStreamUrl ?? url;
@@ -1036,6 +1039,13 @@ export const runCommand = buildCommand({
       process.removeListener("SIGHUP", onSighup);
       // The receiver must still be up to take the last lines.
       await capture?.close();
+      if (capture && useJson) {
+        // An attached or session tail gets the last batch back over the
+        // network; give it a moment before the stream is closed.
+        await new Promise((resolve) =>
+          setTimeout(resolve, JSON_TAIL_SETTLE_MS),
+        );
+      }
       await tail.cleanup();
       await releaseSession(spawnFailed);
     }

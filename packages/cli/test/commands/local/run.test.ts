@@ -116,7 +116,7 @@ type RunFunc = (
     filter?: ("error" | "transaction" | "log" | "ai")[];
     open?: boolean;
     session?: string;
-    "no-capture-output"?: boolean;
+    "capture-output"?: boolean;
   },
   ...args: string[]
 ) => Promise<void>;
@@ -1495,7 +1495,13 @@ setInterval(() => {}, 1000);
         const func = (await runCommand.loader()) as unknown as RunFunc;
         await func.call(
           makeContext(),
-          { port, host: "127.0.0.1", verify: false, timeout: 0 },
+          {
+            port,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            "capture-output": true,
+          },
           process.execPath,
           "-e",
           // Built at runtime, so the logged command line doesn't contain
@@ -1560,6 +1566,7 @@ setInterval(() => {}, 1000);
             verify: false,
             timeout: 0,
             format: "json",
+            "capture-output": true,
           },
           process.execPath,
           "-e",
@@ -1588,8 +1595,8 @@ setInterval(() => {}, 1000);
     });
 
     test.each([
-      ["--no-capture-output", { "no-capture-output": true }, false],
-      ["a run inside a capturing run", {}, true],
+      ["the default", {}, false],
+      ["a run inside a capturing run", { "capture-output": true }, true],
     ] as const)(
       "leaves the terminal to the app with %s",
       async (_name, flags, nested) => {

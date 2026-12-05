@@ -50,15 +50,14 @@ When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or
 
 ### App output as logs
 
-`local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--format json` adds a `log` record for each line. Your terminal shows the output exactly as before, and the terminal tail doesn't print these logs again.
+With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--format json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
 
 - A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
 - The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
-- Lines go to the receiver in batches, at most once a second or every 200 lines, so each batch counts as one envelope toward `--max-envelopes`. When the app writes faster than the receiver takes them, the oldest waiting lines are dropped, and `local run` warns once.
-- To read the output, `local run` gets it through a pipe instead of handing the app your terminal. So that Python output isn't held back until exit and color stays on, it sets `PYTHONUNBUFFERED=1` and, when standard output is a terminal, `FORCE_COLOR=1`, unless you set them or `NO_COLOR`. Lines written to standard output and standard error at nearly the same time can show in a different order than they would on a terminal.
+- Lines go to the receiver at most once a second, up to 200 lines per batch, so captured output adds at most one envelope per second toward `--max-envelopes`. A steady stream still fills the default 500 in about 8 minutes and pushes out older errors and traces, so raise `--max-envelopes` for a chatty app. When the app writes faster than that, the oldest waiting lines are dropped, and `local run` warns once.
+- To read the output, `local run` gets it through a pipe instead of handing the app your terminal. So that Python output isn't held back until exit and color stays on, it sets `PYTHONUNBUFFERED=1` and, when standard output is a terminal, `FORCE_COLOR=1`, unless you set them or `NO_COLOR`. Other runtimes, such as Ruby or C programs, may hold output back until they exit, and tools that check for a terminal change their output or turn off interactive prompts. Lines written to standard output and standard error at nearly the same time can show in a different order than they would on a terminal.
+- If your SDK already sends console or `logging` output as logs, such as with `consoleLoggingIntegration` or Python's `enable_logs`, each line arrives twice.
 - A `sentry local` command that your app starts, such as a `local run` in its `dev` script, leaves the output alone, since the outer run already records it.
-
-Pass `--no-capture-output` to record nothing and give the app the terminal, for an interactive app or one that writes a lot of output.
 
 `--verify` never records output, since a log from the app's own output would count as its first event.
 

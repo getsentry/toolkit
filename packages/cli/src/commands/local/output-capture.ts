@@ -300,11 +300,7 @@ export function createOutputCapture({
       })
       .finally(() => {
         inFlight = undefined;
-        if (pending.length >= MAX_BATCH_LINES) {
-          flush();
-        } else {
-          schedule();
-        }
+        schedule();
       });
   }
 
@@ -323,11 +319,9 @@ export function createOutputCapture({
       dropped += pending.splice(0, MAX_BATCH_LINES).length;
     }
     pending.push({ stream, body, timestamp: now() / 1000 });
-    if (pending.length >= MAX_BATCH_LINES) {
-      flush();
-    } else {
-      schedule();
-    }
+    // Only the timer flushes, so a chatty app adds at most one envelope a
+    // second and can't push the SDK's events out of retention quickly.
+    schedule();
   };
 
   const capture = (

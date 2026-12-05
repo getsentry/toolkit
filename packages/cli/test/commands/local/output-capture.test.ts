@@ -138,6 +138,23 @@ describe("createOutputCapture", () => {
     await capture.close();
   });
 
+  test("sends a full batch on the timer, not right away", async () => {
+    vi.useFakeTimers();
+    const send = vi.fn(async (_body: string) => {});
+    const capture = createOutputCapture({
+      ingestUrl: "http://localhost:8969/stream",
+      commandLine: "app",
+      send,
+    });
+    for (let i = 0; i < MAX_BATCH_LINES * 2; i++) {
+      capture.record("stdout", `line ${i}`);
+    }
+    expect(send).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(FLUSH_INTERVAL_MS);
+    expect(send).toHaveBeenCalledOnce();
+    await capture.close();
+  });
+
   test("keeps the newest lines when the receiver falls behind", async () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     let release: () => void = () => {};
@@ -153,7 +170,7 @@ describe("createOutputCapture", () => {
         await blocked;
       },
     });
-    // The first full batch goes out and blocks; the rest overflow the queue.
+    // Only the timer sends, so a burst overflows the queue before anything goes out.
     const total = MAX_BATCH_LINES + MAX_PENDING_LINES + MAX_BATCH_LINES;
     for (let i = 0; i < total; i++) {
       capture.record("stdout", `line ${i}`);
@@ -164,7 +181,7 @@ describe("createOutputCapture", () => {
     const bodies = sent.flatMap((body) =>
       parseEnvelope(body).items.map((item) => item.body),
     );
-    expect(bodies).toHaveLength(MAX_BATCH_LINES + MAX_PENDING_LINES);
+    expect(bodies).toHaveLength(MAX_PENDING_LINES);
     expect(bodies.at(-1)).toBe(`line ${total - 1}`);
     expect(bodies).not.toContain(`line ${MAX_BATCH_LINES}`);
     expect(warn).toHaveBeenCalledOnce();
