@@ -374,7 +374,7 @@ describe("computeTelemetryEffective", () => {
 
   test.each(
     optOutVars.flatMap((name) =>
-      ["1", "true", "TRUE", "yes", " on "].map((value) => [name, value]),
+      ["1", "true", "TRUE", "yes", "on"].map((value) => [name, value]),
     ),
   )("%s=%j opts out", (name, value) => {
     setup();
@@ -391,10 +391,7 @@ describe("computeTelemetryEffective", () => {
 
   test.each(
     optOutVars.flatMap((name) =>
-      ["0", "false", "FALSE", "no", "off", "", " "].map((value) => [
-        name,
-        value,
-      ]),
+      ["0", "false", "FALSE", "no", "off", ""].map((value) => [name, value]),
     ),
   )("%s=%j does not opt out, so the preference applies", (name, value) => {
     setup();

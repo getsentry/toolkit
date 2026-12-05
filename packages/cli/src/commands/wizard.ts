@@ -20,7 +20,7 @@ import { buildCommand } from "../lib/command.js";
 import { ORG_PROJECT_TARGET, parseText } from "../lib/completion-target.js";
 import { getEnv } from "../lib/env.js";
 import { ValidationError, WizardExitError } from "../lib/errors.js";
-import { isEnvFlagSet } from "../lib/parse-bool.js";
+import { parseBoolValue } from "../lib/parse-bool.js";
 import {
   type BoundArguments,
   boundArguments,
@@ -175,7 +175,8 @@ export function parseWizardArguments(args: readonly string[]): WizardInput {
  * including a Spotlight URL.
  */
 function isSpotlightEnabled(): boolean {
-  return isEnvFlagSet(getEnv()["SENTRY_SPOTLIGHT"]);
+  const value = getEnv()["SENTRY_SPOTLIGHT"]?.trim();
+  return value ? parseBoolValue(value) !== false : false;
 }
 
 export const wizardCommand = buildCommand({

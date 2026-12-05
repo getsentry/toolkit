@@ -11,7 +11,7 @@
 
 import { createRequire } from "node:module";
 import { API_BASE_PATH } from "@sentry/api";
-import type { Metric, TransactionEvent } from "@sentry/core";
+import { envToBool, type Metric, type TransactionEvent } from "@sentry/core";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- Sentry SDK recommends namespace import
 import * as Sentry from "@sentry/node";
 
@@ -58,7 +58,6 @@ import {
 } from "./telemetry/offline-transport.js";
 import { makeCompressedTransport } from "./telemetry/zstd-transport.js";
 import { omitUndefined } from "./omit-undefined.js";
-import { isEnvFlagSet } from "./parse-bool.js";
 
 export type { Span } from "@sentry/core";
 
@@ -115,7 +114,7 @@ export function markSessionCrashed(): void {
   }
 }
 
-/** Env var that disables CLI telemetry when set (see {@link isEnvFlagSet}). */
+/** Env var that disables CLI telemetry (see {@link computeTelemetryEffective}). */
 export const TELEMETRY_ENV_VAR = "SENTRY_CLI_NO_TELEMETRY";
 
 /** Industry-standard env var for opting out of telemetry. */
@@ -144,19 +143,19 @@ export type TelemetryEffective = {
  * 3. SQLite persistent preference — `sentry cli defaults telemetry on/off`
  * 4. Default: enabled
  *
- * An env var opts out when it holds any value but an empty or false-like one
- * ({@link isEnvFlagSet}). A false-like value such as `0` does not opt out,
- * but it does not opt in either: the next source still decides.
+ * An env var opts out when the SDK's `envToBool` reads it as true: any value
+ * but an empty or false-like one (`0`, `false`, `no`, `off`, `f`, `n`, any
+ * case). A false-like value does not opt in either: the next source decides.
  *
  * The DB read is wrapped in try/catch — if the database is uninitialized
  * or corrupted, we fall through to the default (enabled).
  */
 export function computeTelemetryEffective(): TelemetryEffective {
-  if (isEnvFlagSet(getEnv()[TELEMETRY_ENV_VAR])) {
+  if (envToBool(getEnv()[TELEMETRY_ENV_VAR])) {
     return { enabled: false, source: `env:${TELEMETRY_ENV_VAR}` };
   }
 
-  if (isEnvFlagSet(getEnv()[DO_NOT_TRACK_ENV_VAR])) {
+  if (envToBool(getEnv()[DO_NOT_TRACK_ENV_VAR])) {
     return { enabled: false, source: `env:${DO_NOT_TRACK_ENV_VAR}` };
   }
 
