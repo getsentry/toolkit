@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-status
-version: 4.1.0
+version: 4.2.0-dev.0
 description: Check Sentry service status
 requires:
   bins: ["sentry"]

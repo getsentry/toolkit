@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-snapshots
-version: 4.1.0
+version: 4.2.0-dev.0
 description: Manage and compare snapshots
 requires:
   bins: ["sentry"]
