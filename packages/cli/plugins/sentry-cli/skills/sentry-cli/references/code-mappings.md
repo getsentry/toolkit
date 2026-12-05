@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-code-mappings
-version: 4.4.0-dev.0
+version: 4.4.0
 description: Manage code mappings for stack trace linking
 requires:
   bins: ["sentry"]
