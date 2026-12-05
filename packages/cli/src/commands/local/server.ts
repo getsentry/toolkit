@@ -87,6 +87,7 @@ import {
   validateMaxEnvelopes,
 } from "./retention-buffer.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
+import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
 
 /** Default port for the local dev server. */
 export const DEFAULT_PORT = 8969;
@@ -1227,6 +1228,9 @@ function processSSEEvent(
       [{ type?: string }, unknown][],
     ];
     const [header, items] = envelope;
+    if (!tailShowsEnvelope(header, useJson)) {
+      return;
+    }
     for (const [itemHeader, itemPayload] of items) {
       const payload = itemPayload as Record<string, unknown>;
       if (!isItemIncluded(itemHeader.type, activeFilters, payload)) {
@@ -1473,6 +1477,9 @@ export const serverCommand = buildCommand({
       const replays = createReplayTracker();
       buffer.subscribe((container) => {
         try {
+          if (!tailShowsContainer(container, useJson)) {
+            return;
+          }
           const lines = useJson
             ? formatEnvelopeLinesJson(
                 container,

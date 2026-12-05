@@ -198,6 +198,7 @@ Run a command with the local dev server enabled
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
 - `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
+- `--capture-output - Record the app's stdout and stderr as logs (the app loses its terminal)`
 - `--session <value> - Capture into the open daemon session with this label, or create one`
 
 **Examples:**
