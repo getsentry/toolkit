@@ -16,6 +16,7 @@ import {
   parseViewerSessions,
   type ViewerSession,
 } from "../lib/session-directory.ts";
+import { LOCAL_SESSIONS_EVENT } from "../../../../packages/cli/src/commands/local/viewer-protocol.ts";
 
 /** A read-only directory remains independent of the selected telemetry stream. */
 export function SessionSwitcher({
@@ -51,39 +52,22 @@ export function SessionSwitcher({
   const [loaded, setLoaded] = useState(false);
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
-    let active = true;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let controller: AbortController | undefined;
-    async function load() {
-      controller = new AbortController();
-      const timeout = setTimeout(() => controller?.abort(), 10_000);
-      try {
-        const response = await fetch(directoryUrl, {
-          signal: controller.signal,
-          credentials: "omit",
-          cache: "no-store",
-          redirect: "error",
-          referrerPolicy: "no-referrer",
-        });
-        if (!response.ok) throw new Error("Session discovery unavailable");
-        const next = parseViewerSessions(await response.json(), directoryUrl);
-        if (!active) return;
-        setSessions(next);
-        setLoaded(true);
-        setError(false);
-      } catch {
-        if (active) setError(true);
-      } finally {
-        clearTimeout(timeout);
-        if (active) timer = setTimeout(() => void load(), 5000);
-      }
-    }
-    void load();
-    return () => {
-      active = false;
-      controller?.abort();
-      clearTimeout(timer);
+    const show = (value: unknown) => {
+      setSessions(parseViewerSessions(value, directoryUrl));
+      setLoaded(true);
+      setError(false);
     };
+    // The daemon's /stream sends the list on connect and after every change.
+    const source = new EventSource(directoryUrl);
+    source.addEventListener(LOCAL_SESSIONS_EVENT, (event) => {
+      try {
+        show(JSON.parse((event as MessageEvent<string>).data));
+      } catch {
+        setError(true);
+      }
+    });
+    source.addEventListener("error", () => setError(true));
+    return () => source.close();
   }, [directoryUrl, refresh, refreshKey]);
   useEffect(() => {
     // Only the daemon-wide /stream entry point selects an initial run. Expiring

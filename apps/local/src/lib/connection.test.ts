@@ -23,10 +23,7 @@ test.each([
   },
   {
     search:
-      "?url=" +
-      encodeURIComponent(
-        "http://localhost:8969/_local/v1/sessions/web/stream?cap=read",
-      ),
+      "?url=" + encodeURIComponent("http://localhost:8969/stream/web?cap=read"),
     hash: "",
   },
   {
@@ -57,9 +54,7 @@ test("a scoped CLI fragment connects on load", () => {
     null,
     "",
     "/#stream=" +
-      encodeURIComponent(
-        "http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=read",
-      ),
+      encodeURIComponent("http://127.0.0.1:8969/stream/web?cap=read"),
   );
   expect(hasStartupConnectionLink()).toBe(true);
 });

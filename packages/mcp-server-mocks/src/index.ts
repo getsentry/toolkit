@@ -2117,6 +2117,19 @@ The page \`/ai/mcp\` does not exist.
       headers: { Location: "https://sentry.io/auth/login/" },
     });
   }),
+  // A page that moved to the MCP site, which only serves /llms.txt.
+  http.get("https://docs.sentry.io/product/sentry-mcp.md", () => {
+    return new HttpResponse(null, {
+      status: 301,
+      headers: { Location: "https://mcp.sentry.dev/" },
+    });
+  }),
+  http.get("https://mcp.sentry.dev/llms.txt", () => {
+    return new HttpResponse(
+      "# Sentry MCP\n\n> Connect AI assistants to Sentry.",
+      { headers: { "Content-Type": "text/plain; charset=utf-8" } },
+    );
+  }),
   // Catch-all for other doc paths - return 404
   http.get("https://docs.sentry.io/*.md", () => {
     return new HttpResponse(null, { status: 404 });

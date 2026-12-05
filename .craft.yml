@@ -40,6 +40,7 @@ workspaces:
         artifacts:
           Build:
             - "/^sentry-.*$/"
+            - "/^zst-.*$/"
             - "npm-package"
             - "npm-package-sentry-cli"
             - "/^pypi-wheel-.*$/"

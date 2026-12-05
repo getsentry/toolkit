@@ -25,8 +25,8 @@ import {
 import { LocalSettings } from "./components/local-settings.tsx";
 import {
   isHostedUiOrigin,
-  LOCAL_DIRECTORY_EVENT,
   LOCAL_SESSION_EVENT,
+  LOCAL_SESSIONS_EVENT,
   envelopeReceivedAt,
 } from "../../../packages/cli/src/commands/local/viewer-protocol.ts";
 import {
@@ -89,7 +89,9 @@ import {
   readConnectionLink,
   parseStreamEndpoint,
   isLoopbackHost,
+  isSessionStreamPath,
   resolveInitialStreamUrl,
+  sessionActionUrl,
   SENTRY_ENVELOPE_EVENT,
   type EventMetadata,
   type LocalFeedItem,
@@ -122,12 +124,6 @@ type EventEntryProps = {
 
 const CONNECTION_TIMEOUT_MS = 10_000;
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "sentry.local.sidebar-collapsed";
-const SCOPED_SESSION_STREAM_PATH_RE = /^\/_local\/v1\/sessions\/[^/]+\/stream$/;
-
-function isScopedSessionStream(pathname: string): boolean {
-  return SCOPED_SESSION_STREAM_PATH_RE.test(pathname);
-}
-
 function formatDuration(durationMs: number | undefined): string | undefined {
   if (durationMs === undefined) {
     return undefined;
@@ -447,6 +443,9 @@ export default function App() {
     ) {
       setAutoSelection({ key: filterKey, id: autoSelectedItem?.id });
     }
+  } else if (autoSelection.id !== undefined) {
+    // Outside the pick, forget it, so coming back opens the newest again.
+    setAutoSelection({ key: "", id: undefined });
   }
   const selectedItem =
     linkedItem ??
@@ -479,6 +478,11 @@ export default function App() {
     void workspaceQuery.selectEvent(id);
     markItemsSeen();
   };
+
+  const autoSelectedId = autoSelectedItem?.id;
+  const pinAutoSelection = autoSelectedId
+    ? () => selectItem(autoSelectedId)
+    : undefined;
 
   const selectWorkspace = (nextWorkspace: WorkspaceView) => {
     navigateToWorkspace(nextWorkspace);
@@ -560,14 +564,10 @@ export default function App() {
     setIsClearing(true);
     setIsConnectionEnabled(false);
     setIsConnecting(false);
-    const clearUrl = new URL(endpoint.url);
-    const scopedSession = isScopedSessionStream(clearUrl.pathname);
-    if (scopedSession) {
-      clearUrl.pathname = clearUrl.pathname.replace(/\/stream$/, "/ui/reset");
-    } else {
-      clearUrl.pathname = "/clear";
-      clearUrl.search = "";
-    }
+    const scopedSession = isSessionStreamPath(new URL(endpoint.url).pathname);
+    const clearUrl = scopedSession
+      ? sessionActionUrl(endpoint.url, "reset")
+      : new URL("/clear", endpoint.url);
     void fetch(clearUrl, {
       method: scopedSession ? "POST" : "DELETE",
       signal: AbortSignal.timeout(5000),
@@ -604,11 +604,10 @@ export default function App() {
     ) {
       return;
     }
-    const closeUrl = new URL(endpoint.url);
-    if (!isScopedSessionStream(closeUrl.pathname)) {
+    if (!isSessionStreamPath(new URL(endpoint.url).pathname)) {
       return;
     }
-    closeUrl.pathname = closeUrl.pathname.replace(/\/stream$/, "/ui/close");
+    const closeUrl = sessionActionUrl(endpoint.url, "close");
     const generation = connectionGeneration.current;
     if (closingGeneration.current === generation) return;
     closingGeneration.current = generation;
@@ -645,7 +644,7 @@ export default function App() {
   const hasScopedSession =
     currentEndpoint?.kind === "loopback" &&
     isLoopbackHost(window.location.hostname) &&
-    isScopedSessionStream(new URL(currentEndpoint.url).pathname);
+    isSessionStreamPath(new URL(currentEndpoint.url).pathname);
 
   const connectToEndpoint = (nextStreamUrl: string) => {
     const endpoint = parseStreamEndpoint(nextStreamUrl);
@@ -833,33 +832,14 @@ export default function App() {
         /* Ignore malformed optional metadata from external receivers. */
       }
     };
-    const onDirectory = (event: Event) => {
+    // The daemon's /stream sends its session list; the picker then follows
+    // that list on its own connection.
+    const onSessions = () => {
       if (!isActiveConnection()) return;
-      const endpoint = parseStreamEndpoint(streamUrl);
-      if (
-        endpoint?.kind !== "loopback" ||
-        new URL(endpoint.url).pathname !== "/stream"
-      )
-        return;
-      try {
-        const value: unknown = JSON.parse((event as MessageEvent<string>).data);
-        if (
-          value &&
-          typeof value === "object" &&
-          "directoryUrl" in value &&
-          typeof value.directoryUrl === "string"
-        ) {
-          const directory = parseSessionDirectoryUrl(
-            value.directoryUrl,
-            streamUrl,
-          );
-          if (directory) setDirectoryUrl(directory);
-        }
-      } catch {
-        /* Optional metadata from legacy/external receivers may be malformed. */
-      }
+      const directory = parseSessionDirectoryUrl(streamUrl, streamUrl);
+      if (directory) setDirectoryUrl(directory);
     };
-    source.addEventListener(LOCAL_DIRECTORY_EVENT, onDirectory);
+    source.addEventListener(LOCAL_SESSIONS_EVENT, onSessions);
     source.addEventListener(LOCAL_RETENTION_EVENT, onRetention);
     const timeoutId = window.setTimeout(() => {
       if (!isActiveConnection()) {
@@ -998,7 +978,7 @@ export default function App() {
       source.removeEventListener(SENTRY_ENVELOPE_EVENT, onEnvelope);
       source.removeEventListener(LOCAL_SESSION_EVENT, onSession);
       source.removeEventListener(LOCAL_RETENTION_EVENT, onRetention);
-      source.removeEventListener(LOCAL_DIRECTORY_EVENT, onDirectory);
+      source.removeEventListener(LOCAL_SESSIONS_EVENT, onSessions);
       source.close();
     };
   }, [connectionAttempt, isConnectionEnabled, streamUrl, telemetryStore]);
@@ -1554,14 +1534,22 @@ export default function App() {
                     {searchedItems.length === 0 ? (
                       <WorkspaceEmptyState {...workspaceEmptyState} />
                     ) : selectedItem ? (
-                      <EventDetail
-                        key={selectedItem.id}
-                        item={selectedItem}
-                        relatedItems={items}
-                        trace={selectedEventTrace}
-                        onSelectSpan={selectSpan}
-                        onSelectRelatedItem={selectCommandItem}
-                      />
+                      // Using the detail of the viewer's own pick selects it,
+                      // so newer events can't replace what is being read.
+                      <div
+                        className="contents"
+                        onPointerDown={pinAutoSelection}
+                        onFocus={pinAutoSelection}
+                      >
+                        <EventDetail
+                          key={selectedItem.id}
+                          item={selectedItem}
+                          relatedItems={items}
+                          trace={selectedEventTrace}
+                          onSelectSpan={selectSpan}
+                          onSelectRelatedItem={selectCommandItem}
+                        />
+                      </div>
                     ) : (
                       <WorkspaceEmptyState
                         title="Select an event"

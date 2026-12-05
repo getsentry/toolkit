@@ -14,18 +14,16 @@ import { BrowserRouter } from "react-router";
 import { ThemeProvider } from "./components/theme-provider.tsx";
 import { LocalWorkspaceRoute } from "./routes/local-workspace-route.tsx";
 import App from "./App.tsx";
+import { LOCAL_SESSIONS_EVENT } from "../../../packages/cli/src/commands/local/viewer-protocol.ts";
 import {} from "./lib/spotlight.ts";
 import {
   pythonLoggingEvent,
   sdkErrorMessage,
 } from "./test-fixtures/sdk-message.ts";
 
-const STREAM =
-  "http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=web-read";
-const WORKER_STREAM =
-  "http://127.0.0.1:8969/_local/v1/sessions/worker/stream?cap=worker-read";
-const DIRECTORY =
-  "http://127.0.0.1:8969/_local/v1/ui/sessions?cap=directory-read";
+const STREAM = "http://127.0.0.1:8969/stream/web?cap=web-read";
+const WORKER_STREAM = "http://127.0.0.1:8969/stream/worker?cap=worker-read";
+const DIRECTORY = "http://127.0.0.1:8969/stream";
 const EXPIRES_AT = Date.now() + 3 * 60 * 60 * 1000;
 const REMOTE_STREAM = "https://receiver.example/stream?token=remote-read";
 
@@ -81,6 +79,27 @@ async function switchReceiver(streamUrl: string) {
   });
   fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   return await openLatestReceiver();
+}
+
+/** The newest connection to `url`. */
+function sourceFor(url: string): ControllableEventSource {
+  return ControllableEventSource.instances.findLast(
+    (source) => source.url === url,
+  )!;
+}
+
+/** The daemon's /stream sends its session list as an SSE event. */
+async function sendSessions(
+  source: ControllableEventSource,
+  sessions: unknown[],
+) {
+  await act(async () =>
+    source.dispatchEvent(
+      new MessageEvent(LOCAL_SESSIONS_EVENT, {
+        data: JSON.stringify({ sessions }),
+      }),
+    ),
+  );
 }
 
 async function openSource(source = ControllableEventSource.instances.at(-1)!) {
@@ -243,17 +262,9 @@ test("switching captures clears the old label and deadline before new metadata",
       streamUrl: WORKER_STREAM,
     },
   ];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ sessions }), {
-          headers: { "Content-Type": "application/json" },
-        }),
-    ),
-  );
   renderCapture({ directory: true });
-  const first = await openSource();
+  const first = await openSource(sourceFor(STREAM));
+  await sendSessions(sourceFor(DIRECTORY), sessions);
   await waitFor(() =>
     expect(
       screen.getByRole("combobox", { name: "Session" }).textContent,
@@ -267,7 +278,7 @@ test("switching captures clears the old label and deadline before new metadata",
   fireEvent.click(
     await screen.findByRole("option", { name: /^Worker jobs ·/ }),
   );
-  const second = await openSource();
+  const second = await openSource(sourceFor(WORKER_STREAM));
   expect(second).not.toBe(first);
   const header = screen.getByRole("banner", { name: "Capture context" });
   expect(header.textContent).toContain("Worker jobs");
@@ -337,7 +348,7 @@ test("deletion cancellation sends no HTTP and confirmation mutates only the scop
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   const [url, options] = request.mock.calls[0]!;
   expect(String(url)).toBe(
-    "http://127.0.0.1:8969/_local/v1/sessions/web/ui/reset?cap=web-read",
+    "http://127.0.0.1:8969/stream/web/ui/reset?cap=web-read",
   );
   expect(options).toMatchObject({ method: "POST" });
   expect(screen.queryByText("keep until confirmed")).toBeNull();
@@ -514,49 +525,31 @@ test("session command search leaves the active view filter unchanged until Filte
 test.each(["connecting", "failed"] as const)(
   "landing edits retain ownership when session discovery completes late (%s)",
   async (phase) => {
-    let resolveDirectory!: (response: Response) => void;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        () =>
-          new Promise<Response>((resolve) => {
-            resolveDirectory = resolve;
-          }),
-      ),
-    );
     window.history.replaceState(
       null,
       "",
       `/#${new URLSearchParams({ stream: "http://127.0.0.1:8969/stream", directory: DIRECTORY })}`,
     );
     renderViewer();
-    await waitFor(() => expect(resolveDirectory).toBeDefined());
+    // The picker reads the session list from /stream on its own connection.
+    await waitFor(() => expect(sourceFor(DIRECTORY)).toBeDefined());
+    const picker = sourceFor(DIRECTORY);
+    const receiver = ControllableEventSource.instances.find((s) => s.onopen);
     if (phase === "failed")
-      await act(async () =>
-        ControllableEventSource.instances.at(-1)?.onerror?.(new Event("error")),
-      );
+      await act(async () => receiver?.onerror?.(new Event("error")));
     fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
       target: { value: "http://127.0.0.1:8970/stream" },
     });
     const attempts = ControllableEventSource.instances.length;
-    await act(async () =>
-      resolveDirectory(
-        new Response(
-          JSON.stringify({
-            sessions: [
-              {
-                id: "web",
-                label: "Web",
-                cwd: "/web",
-                state: "open",
-                streamUrl: STREAM,
-              },
-            ],
-          }),
-          { headers: { "Content-Type": "application/json" } },
-        ),
-      ),
-    );
+    await sendSessions(picker, [
+      {
+        id: "web",
+        label: "Web",
+        cwd: "/web",
+        state: "open",
+        streamUrl: STREAM,
+      },
+    ]);
     expect(
       screen.getByLabelText<HTMLInputElement>("Receiver endpoint").value,
     ).toBe("http://127.0.0.1:8970/stream");

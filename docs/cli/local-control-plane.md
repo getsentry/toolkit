@@ -42,19 +42,17 @@ used, because an SDK that ignores `SENTRY_SPOTLIGHT` still sends to 8969. A busy
 `--port` that you pass fails right away. Verify prints no viewer link, because
 its receiver stops after the first envelope.
 
-`local session create <name> --json` returns an `ingestUrl` for SDKs and a
-`streamUrl` for viewers, such as
-`http://127.0.0.1:8969/_local/v1/sessions/<id>/ingest` and
-`http://127.0.0.1:8969/_local/v1/sessions/<id>/stream`. They carry no key.
-The daemon also accepts `<ingestUrl>/stream`, which PHP's Spotlight transport
-posts to, and `<ingestUrl>/api/<project>/envelope/`, which Go, Rust, Ruby, and
-PHP build from a DSN such as
-`http://local@127.0.0.1:<port>/_local/v1/sessions/<id>/ingest/0`.
-Node.js and Python post to `ingestUrl` as is. Ruby uses only the host and port
+Each session has one URL, such as `http://127.0.0.1:8969/stream/<id>`. SDKs
+POST envelopes to it and viewers GET its event stream. It carries no key.
+`local session create <name> --json` returns it as both `ingestUrl` and
+`streamUrl`. The daemon also accepts `<url>/stream`, which PHP's Spotlight
+transport posts to, and `<url>/api/<project>/envelope/`, which Go, Rust, Ruby,
+and PHP build from a DSN such as `http://local@127.0.0.1:<port>/stream/<id>/0`.
+Node.js and Python post to the URL as is. Ruby uses only the host and port
 from `SENTRY_SPOTLIGHT` and posts to `/stream`, so the session path is lost,
 and Ruby needs the DSN form. Session create and view also return
 that DSN as `dsn`, on the IP address the daemon listens on, such as
-`http://key@127.0.0.1:<port>/_local/v1/sessions/<id>/ingest/0`.
+`http://key@127.0.0.1:<port>/stream/<id>/0`.
 `local run --session` sets `SENTRY_DSN` to it when `SENTRY_DSN` is unset and the
 app is a detected Ruby, Go, or Rust app, the command is a Go, Rust, Elixir, or
 Ruby tool (`go`, `cargo`, `mix`, `iex`, `elixir`, `ruby`, `bundle`, `rails`,
@@ -308,8 +306,8 @@ After a block, the card explains how to turn it back on in site settings. A
 viewer served from localhost never needs it. Alternatively, run either
 command with `--session <name> --open` to open that link on that session.
 The picker groups sessions as **Capturing** and **Saved**, including sessions
-created after the viewer opens. It refreshes every five seconds; Refresh sessions
-updates it immediately. Each row shows the last folders of the working directory;
+created after the viewer opens. The daemon sends changes as they happen; Refresh
+sessions reconnects to the list. Each row shows the last folders of the working directory;
 its tooltip has the full path and session ID, and search matches both. Picking a
 session replaces only the viewer's feed, searches, and selection; the daemon
 retains every session's captured data. Switching back replays its retained
@@ -318,17 +316,18 @@ A failed refresh leaves the current feed readable. Expired sessions leave the li
 the viewer keeps already displayed telemetry and does not silently switch runs.
 
 The daemon-wide `/stream` sends loopback viewers and the trusted hosted Local
-origins the address of the session list, `/_local/v1/ui/sessions`. Other
-browser origins cannot read either. The viewer keeps the list address only in
-memory, so a reload drops the picker until the next Connect. Older CLIs open the
-viewer with a `#stream=…&directory=…` fragment that carries keys; the viewer
-still accepts it and removes it from the URL after startup. Opening a new session
+origins the session list as a `sentry.local.sessions` event, on connect and
+after every change. Other browser origins cannot read it. A reload drops the
+picker until the next Connect. Older CLIs open the viewer with a
+`#stream=…&directory=…` fragment that carries keys; the viewer still accepts it
+and removes it from the URL after startup. Opening a new session
 link in a tab that is already open switches to that session and clears the link
 from the URL the same way. A session stream link on its own does not fill the
 picker.
-An older CLI/daemon or a plain receiver can still connect without a picker; reopen
-with an updated CLI and daemon to enable discovery. An already-running older daemon
-needs a restart after upgrading; restarting clears its in-memory telemetry. One picker
+A plain receiver can still connect without a picker. The viewer reads only
+`/stream/<id>` session URLs, so a daemon started by an older CLI, which uses
+`/_local/v1/sessions/<id>/stream`, needs a restart after upgrading; restarting
+clears its in-memory telemetry. One picker
 covers one daemon, not receivers on other ports or computers.
 
 Open **Settings** to choose app-wide appearance or change **History capacity**

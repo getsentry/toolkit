@@ -81,6 +81,29 @@ describe("SDK error compatibility", () => {
     );
   });
 
+  test("names the failed endpoint from the response URL (CLI-5W8)", async () => {
+    const response = Response.json(
+      { detail: "Unsupported method" },
+      { status: 501 },
+    );
+    // `fetch` sets `url` on real responses; a constructed one has "".
+    Object.defineProperty(response, "url", {
+      value: "https://sentry.example/api/0/organizations/example-org/teams/",
+    });
+    const result = await listOrganizationTeams({
+      baseUrl: "https://sentry.example",
+      path: { organization_id_or_slug: "example-org" },
+      fetch: async () => response,
+    });
+
+    expect(() => unwrapResult(result, "Failed to list teams")).toThrow(
+      expect.objectContaining({
+        status: 501,
+        endpoint: "/api/0/organizations/example-org/teams/",
+      }),
+    );
+  });
+
   test("keeps network failures readable when no HTTP response exists", async () => {
     const cause = new TypeError("fetch failed");
     const result = await listOrganizationTeams({

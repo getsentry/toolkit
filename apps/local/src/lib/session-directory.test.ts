@@ -4,24 +4,45 @@ import {
   parseViewerSessions,
   getInitialSessionDirectory,
 } from "./session-directory.ts";
-const stream = "http://127.0.0.1:8969/_local/v1/sessions/web/stream";
-const directory = "http://127.0.0.1:8969/_local/v1/ui/sessions";
+const stream = "http://127.0.0.1:8969/stream/web";
+const directory = "http://127.0.0.1:8969/stream";
 beforeEach(() => {
   window.history.replaceState(null, "", "/");
 });
 test("discovery stays on the connected loopback daemon", () => {
   expect(parseSessionDirectoryUrl(directory, stream)).toBe(directory);
-  // Links from older CLIs carry a key; they still work.
-  expect(
-    parseSessionDirectoryUrl(`${directory}?cap=old`, `${stream}?cap=old`),
-  ).toBe(`${directory}?cap=old`);
   for (const target of [
-    "https://evil.example/_local/v1/ui/sessions",
-    "http://127.0.0.1:9999/_local/v1/ui/sessions",
-    "http://127.0.0.1:8969/_local/v1/sessions",
+    "https://evil.example/stream",
+    "http://127.0.0.1:9999/stream",
+    "http://127.0.0.1:8969/stream?cap=old",
+    "http://127.0.0.1:8969/_local/v1/ui/sessions",
   ]) {
     expect(parseSessionDirectoryUrl(target, stream)).toBeUndefined();
   }
+});
+test("the picker reads the session list from the daemon's /stream", () => {
+  const daemon = "http://127.0.0.1:8969/stream";
+  const session = "http://127.0.0.1:8969/stream/web";
+  expect(parseSessionDirectoryUrl(daemon, daemon)).toBe(daemon);
+  expect(parseSessionDirectoryUrl(daemon, session)).toBe(daemon);
+  expect(
+    parseSessionDirectoryUrl("http://127.0.0.1:9999/stream", daemon),
+  ).toBeUndefined();
+  expect(parseSessionDirectoryUrl(`${daemon}?x=1`, daemon)).toBeUndefined();
+  const web = {
+    id: "web",
+    label: "web",
+    cwd: "/web",
+    state: "open",
+    streamUrl: session,
+  };
+  expect(parseViewerSessions({ sessions: [web] }, daemon)).toEqual([web]);
+  expect(() =>
+    parseViewerSessions(
+      { sessions: [{ ...web, streamUrl: `${daemon}/worker` }] },
+      daemon,
+    ),
+  ).toThrow();
 });
 test("returned stream targets must belong to the listed session on the connected daemon", () => {
   const web = {
@@ -34,7 +55,8 @@ test("returned stream targets must belong to the listed session on the connected
   expect(parseViewerSessions({ sessions: [web] }, directory)).toEqual([web]);
   for (const streamUrl of [
     stream.replace(":8969", ":9999"),
-    stream.replace("/web/", "/worker/"),
+    stream.replace("/web", "/worker"),
+    "http://127.0.0.1:8969/_local/v1/sessions/web/stream",
     "https://evil.example/stream",
   ]) {
     expect(() =>

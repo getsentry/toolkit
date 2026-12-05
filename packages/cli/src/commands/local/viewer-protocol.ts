@@ -1,5 +1,8 @@
-/** Optional SSE metadata used to bootstrap the Local session picker. */
-export const LOCAL_DIRECTORY_EVENT = "sentry.local.directory";
+/**
+ * The daemon's `/stream` sends its session list in this SSE event, on connect
+ * and after every change. Data: `{ sessions: [...] }`.
+ */
+export const LOCAL_SESSIONS_EVENT = "sentry.local.sessions";
 
 /** Ordered lifecycle metadata follows replayed envelopes on a scoped stream. */
 export const LOCAL_SESSION_EVENT = "sentry.local.session";

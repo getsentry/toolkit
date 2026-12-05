@@ -65,11 +65,10 @@ async function startDaemon(now = Date.now, preferredPort = 0) {
       streamUrl: string;
       ingestUrl: string;
     };
-    // Older CLIs put the directory in the `--open` fragment; the viewer still
-    // accepts those links.
+    // The picker reads the session list from the daemon's /stream.
     return {
       ...session,
-      directoryUrl: new URL("/_local/v1/ui/sessions", session.streamUrl).href,
+      directoryUrl: new URL("/stream", session.streamUrl).href,
     };
   };
   const ingest = async (
