@@ -145,10 +145,6 @@ describe("spotlight", () => {
       ["-f", "json"],
       ["local", "serve", "-F", "json"],
     ],
-    [
-      ["--format", "logfmt"],
-      ["local", "serve", "-F", "logfmt"],
-    ],
     [["--format=human"], ["local", "serve", "-F", "human"]],
     [
       ["-A", "https://myapp.local", "--allowed-origin", "a.local, b.local"],
@@ -304,15 +300,19 @@ describe("spotlight", () => {
     expect(JSON.parse(result.stdout())).toEqual({ args: expected });
   });
 
-  test("turns -f md into -F human, with a notice", async () => {
-    const result = run(bin, ["tail", "--format", "md"]);
+  test.each([
+    ["md", "human"],
+    ["logfmt", "json"],
+    ["LOGFMT", "json"],
+  ])("turns -f %s into -F %s, with a notice", async (format, fallback) => {
+    const result = run(bin, ["tail", "--format", format]);
 
     expect(await result.done).toEqual({ code: 0, signal: null });
     expect(result.stderr()).toBe(
-      NOTICE + "`sentry local` has no md format; using -F human instead.\n",
+      `${NOTICE}\`sentry local\` has no ${format.toLowerCase()} format; using -F ${fallback} instead.\n`,
     );
     expect(JSON.parse(result.stdout())).toEqual({
-      args: ["local", "serve", "-F", "human"],
+      args: ["local", "serve", "-F", fallback],
     });
   });
 

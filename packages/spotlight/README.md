@@ -32,7 +32,7 @@ the old commands and flags translated:
 | `-p`, `--port <port>`              | `-p <port>`                                                                             |
 | `-o`, `--open`                     | `-o`                                                                                    |
 | `-d`, `--debug`, `SPOTLIGHT_DEBUG` | `--log-level debug`                                                                     |
-| `-f`, `--format <format>`          | `-F <format>`; `md` becomes `human`, with a notice                                      |
+| `-f`, `--format <format>`          | `-F <format>`; `md` becomes `human` and `logfmt` becomes `json`, with a notice          |
 | `-A`, `--allowed-origin <origins>` | one `--allowed-origin` per comma-separated origin                                       |
 
 `spotlight tail everything`, `all` and `*` add no filter. `attachments` has no

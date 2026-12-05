@@ -94,6 +94,12 @@ const TAIL_FILTERS = new Map([
   ["logs", "log"],
 ]);
 
+/** Spotlight formats that `sentry local` lacks, by the format they become. */
+const FORMAT_FALLBACKS = new Map([
+  ["md", "human"],
+  ["logfmt", "json"],
+]);
+
 /** `spotlight tail` types that meant every type, which is no filter. */
 const EVERYTHING = new Set(["everything", "all", "*"]);
 
@@ -169,11 +175,13 @@ function translateArgs(args, env) {
     } else if (name === "stdio-mcp") {
       mcp = true;
     } else if (name === "format") {
-      if (value?.toLowerCase() === "md") {
+      const format = value?.toLowerCase() ?? "";
+      const fallback = FORMAT_FALLBACKS.get(format);
+      if (fallback !== undefined) {
         notices.push(
-          "`sentry local` has no md format; using -F human instead.",
+          `\`sentry local\` has no ${format} format; using -F ${fallback} instead.`,
         );
-        flags.push("-F", "human");
+        flags.push("-F", fallback);
       } else {
         withValue("-F");
       }
