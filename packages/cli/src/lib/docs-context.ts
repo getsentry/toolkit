@@ -1,5 +1,9 @@
-import { access, readFile } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { handleFileError, isRegularFile } from "./fs-utils.js";
+import { logger } from "./logger.js";
+
+const log = logger.withTag("docs-context");
 
 export type DocsProjectContext = {
   frameworks: string[];
@@ -107,22 +111,20 @@ export async function detectDocsContextFromReader(
   const [manifests, configs] = await Promise.all([
     Promise.all(
       DOCS_CONTEXT_MANIFESTS.map(async (manifest) => {
-        // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
         try {
           return { manifest, contents: await reader.readManifest(manifest) };
-        } catch {
-          // Missing/unreadable metadata is optional and must not block lookup.
+        } catch (error) {
+          log.debug(`Failed to read docs context manifest ${manifest}`, error);
           return { manifest, contents: undefined };
         }
       }),
     ),
     Promise.all(
       DOCS_CONTEXT_CONFIGS.map(async (config) => {
-        // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
         try {
           return await reader.hasConfig(config);
-        } catch {
-          // Config presence is an optional signal only.
+        } catch (error) {
+          log.debug(`Failed to inspect docs context config ${config}`, error);
           return false;
         }
       }),
@@ -150,21 +152,16 @@ export async function detectDocsContextFromReader(
 export function detectDocsContext(cwd: string): Promise<DocsProjectContext> {
   return detectDocsContextFromReader({
     async readManifest(name) {
-      // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+      const path = join(cwd, name);
       try {
-        return await readFile(join(cwd, name), "utf8");
-      } catch {
+        return await readFile(path, "utf8");
+      } catch (error) {
+        handleFileError(error, { operation: "detectDocsContext", path });
         return;
       }
     },
-    async hasConfig(name) {
-      // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-      try {
-        await access(join(cwd, name));
-        return true;
-      } catch {
-        return false;
-      }
+    hasConfig(name) {
+      return isRegularFile(join(cwd, name), "detectDocsContext");
     },
   });
 }
