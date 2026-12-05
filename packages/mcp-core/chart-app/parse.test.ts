@@ -18,10 +18,27 @@ const chart = {
   incomplete: [1],
   outsideRetention: [],
   series: [
-    { label: "1.0.0", count: 12, total: 12, values: [12, 0] },
-    { label: "1.0.1", count: null, total: null, values: [null, null] },
+    {
+      label: "1.0.0",
+      count: 12,
+      total: 12,
+      values: [12, 0],
+      lowConfidence: [],
+    },
+    {
+      label: "1.0.1",
+      count: null,
+      total: null,
+      values: [null, null],
+      lowConfidence: [0],
+    },
   ],
-  peak: { series: "1.0.0", time: "2025-09-10T23:00:00.000Z", value: 12 },
+  peak: {
+    series: "1.0.0",
+    time: "2025-09-10T23:00:00.000Z",
+    value: 12,
+    lowConfidence: false,
+  },
   ingestion: {
     status: "healthy",
     delaySeconds: null,
@@ -51,6 +68,13 @@ const invalid: Mutation[] = [
     (c) => ({ ...c, series: [{ label: "a", total: null, values: [] }] }),
   ],
   ["a peak without time", (c) => ({ ...c, peak: { series: "a", value: 1 } })],
+  [
+    "a series without lowConfidence",
+    (c) => ({
+      ...c,
+      series: [{ label: "a", count: null, total: null, values: [] }],
+    }),
+  ],
   ["no ingestion", ({ ingestion: _, ...rest }) => rest],
   ["a tool that is not a chart tool", (c) => ({ ...c, tool: "update_issue" })],
   [
