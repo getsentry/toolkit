@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-release
-version: 4.3.0-dev.0
+version: 4.3.0
 description: Work with Sentry releases
 requires:
   bins: ["sentry"]
