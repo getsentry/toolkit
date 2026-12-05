@@ -19,7 +19,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync, zstdCompressSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   applyScenario,
   INSTALL_SCENARIOS,
@@ -727,24 +727,54 @@ exit 127
       encoding: "utf8",
     }).stdout.trim() !== "";
 
-  // `curl ... | sh` used to fail with a syntax error on line 40.
-  test.skipIf(shIsBash)("runs itself with bash when run with sh", () => {
-    const run = (path: string) =>
-      spawnSync("/bin/sh", [installScript, "--no-modify-path"], {
-        env: { ...env, PATH: path },
-        encoding: "utf8",
-        timeout: 10_000,
-      });
+  const runWithSh = () =>
+    spawnSync("/bin/sh", [installScript, "--no-modify-path"], {
+      env,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
 
-    const withBash = run(`${binDir}:/usr/bin:/bin`);
-    expect(withBash.status, withBash.stdout + withBash.stderr).toBe(0);
+  test.skipIf(shIsBash)("installs when run with sh", () => {
+    const result = runWithSh();
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(existsSync(join(installDir, "sentry"))).toBe(true);
-
-    fakePlatform("Linux", "x86_64", "musl");
-    const withoutBash = run(binDir);
-    expect(withoutBash.status).toBe(1);
-    expect(withoutBash.stderr).toContain("Run: apk add bash curl, then:");
+    expect(recorded("setup-args")).toEqual([
+      "cli",
+      "setup",
+      "--install",
+      "--method",
+      "curl",
+      "--channel",
+      "stable",
+      "--no-modify-path",
+    ]);
   });
+
+  // The ERR trap exists only in bash, so sh reports from the EXIT trap.
+  test.skipIf(shIsBash)(
+    "reports an unexpected failure when run with sh",
+    async () => {
+      writeFileSync(join(binDir, "chmod"), "#!/bin/sh\nexit 1\n", {
+        mode: 0o755,
+      });
+      delete env["SENTRY_CLI_NO_TELEMETRY"];
+      const result = runWithSh();
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Unexpected failure (exit 1)");
+      // dash runs the last command of the report subshell in place of the
+      // subshell, so the report can still be in flight when sh exits.
+      await vi.waitFor(() =>
+        expect(existsSync(join(testDir, "error-report"))).toBe(true),
+      );
+      const [, , event] = recorded("error-report");
+      const report = JSON.parse(event ?? "{}");
+      expect(report.tags.step).toBe("exit");
+      expect(report.contexts.runtime.name).toBe("sh");
+      expect(installerTempFiles()).toEqual([]);
+    },
+  );
 
   test("installs the arm64 build on Windows ARM64", () => {
     fakePlatform("MINGW64_NT-10.0-26100", "aarch64");

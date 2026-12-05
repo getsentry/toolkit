@@ -64,7 +64,7 @@ jobs:
   # run JavaScript actions, such as checkout, in an Alpine container on arm64,
   # so the check runs in the image with `docker run`, not as a container job.
   linux-libc:
-    name: bash detects ${{ matrix.libc }} on ${{ matrix.image }} (${{ matrix.os }})
+    name: sh detects ${{ matrix.libc }} on ${{ matrix.image }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
