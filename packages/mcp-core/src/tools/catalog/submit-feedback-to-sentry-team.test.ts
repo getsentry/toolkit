@@ -1,5 +1,14 @@
-import { captureFeedback } from "@sentry/core";
-import { describe, expect, it, vi } from "vitest";
+import { getCurrentScope, setCurrentClient } from "@sentry/core";
+import { ServerRuntimeClient } from "@sentry/core/server";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  type MockInstance,
+  vi,
+} from "vitest";
 import { UserInputError } from "../../errors.js";
 import { createTestContext } from "../../test-utils/context.js";
 import {
@@ -8,9 +17,41 @@ import {
 } from "../../test-utils/structured-content.js";
 import submitFeedbackToSentryTeam from "./submit-feedback-to-sentry-team.js";
 
-vi.mock("@sentry/core", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@sentry/core")>();
-  return { ...actual, captureFeedback: vi.fn(() => "event-id") };
+let sentry: ServerRuntimeClient;
+let captureEvent: MockInstance<ServerRuntimeClient["captureEvent"]>;
+
+// The fields of the last report that the tool sets.
+function lastFeedback() {
+  const event = captureEvent.mock.calls.at(-1)?.[0];
+  const feedback = event?.contexts?.["feedback"];
+  return (
+    feedback && {
+      message: feedback["message"] as string,
+      name: feedback["name"],
+      source: feedback["source"],
+      tags: event.tags,
+    }
+  );
+}
+
+beforeEach(() => {
+  sentry = new ServerRuntimeClient({
+    dsn: "https://public@example.com/1",
+    integrations: [],
+    stackParser: () => [],
+    transport: () => ({
+      send: async () => ({ statusCode: 200 }),
+      flush: async () => true,
+    }),
+  });
+  setCurrentClient(sentry);
+  sentry.init();
+  captureEvent = vi.spyOn(sentry, "captureEvent");
+});
+
+afterEach(async () => {
+  await sentry.close();
+  getCurrentScope().setClient(undefined);
 });
 
 describe("submit_feedback_to_sentry_team", () => {
@@ -27,13 +68,10 @@ describe("submit_feedback_to_sentry_team", () => {
     );
 
     assertStructuredOnlyResult(result);
-    expect(getStructuredContent(result)).toMatchInlineSnapshot(`
-      {
-        "feedbackId": "event-id",
-      }
-    `);
-    expect(vi.mocked(captureFeedback).mock.calls[0]?.[0])
-      .toMatchInlineSnapshot(`
+    expect(getStructuredContent(result)).toEqual({
+      feedbackId: expect.any(String),
+    });
+    expect(lastFeedback()).toMatchInlineSnapshot(`
       {
         "message": "Task: find slow endpoints
       Tool: search_traces
@@ -61,9 +99,7 @@ describe("submit_feedback_to_sentry_team", () => {
       createTestContext(),
     );
 
-    expect(vi.mocked(captureFeedback).mock.calls.at(-1)?.[0].name).toBe(
-      "MCP agent",
-    );
+    expect(lastFeedback()?.name).toBe("MCP agent");
   });
 
   // MCP-SERVER-GNZ logged a skipped step ("No fue necesario; se omite.") and
@@ -86,8 +122,6 @@ describe("submit_feedback_to_sentry_team", () => {
   it.each(["placeholder", "N/A", "noop", " ... "])(
     "rejects the placeholder description %j",
     async (description) => {
-      vi.mocked(captureFeedback).mockClear();
-
       await expect(
         submitFeedbackToSentryTeam.handler(
           {
@@ -99,7 +133,7 @@ describe("submit_feedback_to_sentry_team", () => {
           createTestContext(),
         ),
       ).rejects.toThrow(UserInputError);
-      expect(captureFeedback).not.toHaveBeenCalled();
+      expect(captureEvent).not.toHaveBeenCalled();
     },
   );
 
@@ -114,7 +148,7 @@ describe("submit_feedback_to_sentry_team", () => {
       createTestContext(),
     );
 
-    expect(vi.mocked(captureFeedback).mock.calls.at(-1)?.[0].message).toBe(
+    expect(lastFeedback()?.message).toBe(
       "Task: test alert rule\n\nNo tool tests an alert rule.",
     );
   });
@@ -131,8 +165,24 @@ describe("submit_feedback_to_sentry_team", () => {
       createTestContext(),
     );
 
-    const message = vi.mocked(captureFeedback).mock.calls.at(-1)?.[0].message;
+    const message = lastFeedback()?.message;
     expect(message?.startsWith("Task: find slow endpoints\n")).toBe(true);
     expect(message).toHaveLength(4096);
+  });
+
+  it("rejects reports while Sentry has no client", async () => {
+    getCurrentScope().setClient(undefined);
+
+    await expect(
+      submitFeedbackToSentryTeam.handler(
+        {
+          task: "find slow endpoints",
+          kind: "missing",
+          impact: "blocked",
+          description: "No tool returns p95 latency.",
+        },
+        createTestContext(),
+      ),
+    ).rejects.toThrow(UserInputError);
   });
 });
