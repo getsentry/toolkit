@@ -52,7 +52,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
-    "sentry": ">=4.3.0"
+    "sentry": ">=4.4.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
