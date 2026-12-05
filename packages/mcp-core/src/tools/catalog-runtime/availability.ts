@@ -20,6 +20,7 @@ import {
 import {
   type ToolConfig,
   type DescriptionContext,
+  isToolInDistribution,
   isToolVisibleInMode,
   resolveDescription,
 } from "../types";
@@ -187,6 +188,10 @@ export function getAvailableTools({
     }
 
     if (!isToolVisibleInMode(tool, experimentalMode)) {
+      continue;
+    }
+
+    if (!isToolInDistribution(tool, context.distribution)) {
       continue;
     }
 

@@ -13,8 +13,10 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
   harnesses (OpenCode, Pi, VS Code with Copilot) do not break, and a known
   tier 2 gap is written down in the supported harnesses guide before it ships.
 - A session lists only the tools it can call. Skills, the org or project
-  scope, and the server mode decide that before a tool is listed or run, so
-  the agent never picks a tool that fails for access reasons.
+  scope, the server mode, and the distribution (`sentry mcp`,
+  `@sentry/mcp-server`, or mcp.sentry.dev) decide that before a tool is
+  listed or run, so the agent never picks a tool that fails for access
+  reasons or needs a program the session does not run in.
 - Each tool definition stays small, because every name, description, and
   schema costs context in every session that lists it.
 - Tool descriptions and parameter descriptions carry the guidance on when to

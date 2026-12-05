@@ -19,7 +19,11 @@ import { buildServer } from "@sentry/mcp-core/server";
 import { findRetainedSkillTools } from "@sentry/mcp-core/skills";
 import { sentryBeforeSend } from "@sentry/mcp-core/telem/sentry";
 import { startStdio } from "@sentry/mcp-core/transports/stdio";
-import type { CredentialRouter, ServerContext } from "@sentry/mcp-core/types";
+import type {
+  CredentialRouter,
+  Distribution,
+  ServerContext,
+} from "@sentry/mcp-core/types";
 import tools from "@sentry/mcp-core/tools";
 import { setServerVersion } from "@sentry/mcp-core/version";
 import {
@@ -247,6 +251,16 @@ function getTelemetryUser(): { id: string; email?: string } | undefined {
 }
 
 /**
+ * `cli` for `sentry mcp`, `stdio` for the `@sentry/mcp-server` package, which
+ * bundles this same code under its own identity.
+ *
+ * @internal Exported for testing
+ */
+export function getMcpDistribution(): Distribution {
+  return getAppIdentity().name === "sentry" ? "cli" : "stdio";
+}
+
+/**
  * Start MCP telemetry.
  *
  * @internal Exported for testing
@@ -263,12 +277,10 @@ export function initMcpTelemetry(config: McpServerConfig): void {
     return;
   }
 
-  const { name, packageName } = getAppIdentity();
   const scopeContext = {
     "app.server.version": CLI_VERSION,
     // Tells `@sentry/mcp-server` installs apart from `sentry mcp`.
-    // oxlint-disable-next-line sentry-cli/no-hardcoded-sentry-command -- a telemetry value, not a hint.
-    "app.server.distribution": name === "sentry" ? "sentry mcp" : packageName,
+    "app.server.distribution": getMcpDistribution(),
     "app.transport": "stdio",
     "app.upstream.host": config.sentryHost,
     "app.url.full": config.mcpUrl,
@@ -464,6 +476,7 @@ export async function serveMcpStdio(
     }),
     experimentalMode: config.experimental,
     transport: "stdio",
+    distribution: getMcpDistribution(),
     // mcp-core uses the returned token for later tool calls, so a
     // long-running server recovers from an expired CLI session.
     ...(options.refreshAccessToken && {
