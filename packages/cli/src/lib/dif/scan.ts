@@ -20,9 +20,10 @@
 
 import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname, resolve } from "node:path";
+import pLimit from "p-limit";
 import { ValidationError } from "../errors.js";
 import { logger } from "../logger.js";
-import { type WalkEntry, walkFiles } from "../scan/index.js";
+import { CONCURRENCY_LIMIT, type WalkEntry, walkFiles } from "../scan/index.js";
 import {
   type DifObjectFile,
   type DifObjectInfo,
@@ -298,32 +299,94 @@ export function objectPassesFilters(
  *   accessed.
  */
 export async function scanPaths(paths: string[]): Promise<string[]> {
-  const files: string[] = [];
+  return (await scanFiles(paths)).map((file) => file.path);
+}
+
+/** A file found by {@link scanFiles}. */
+type ScannedFile = {
+  /** Absolute for walked entries; as given for explicit file arguments. */
+  path: string;
+  /**
+   * POSIX path relative to the directory argument it was found under, or the
+   * basename for an explicit file argument. Ignore patterns match against it.
+   */
+  relativePath: string;
+};
+
+/** Options for {@link scanFiles}. */
+type ScanFilesOptions = {
+  /**
+   * Lowercase extensions (with the dot) to keep from directory walks. Explicit
+   * file arguments are kept regardless, so callers can reject them by name.
+   */
+  extensions?: ReadonlySet<string> | undefined;
+  /** Directory basenames to skip anywhere below a root. Defaults to none. */
+  skipDirs?: readonly string[] | undefined;
+  /** Follow symlinks found while walking. Defaults to true. */
+  followSymlinks?: boolean | undefined;
+};
+
+/**
+ * {@link scanPaths}, keeping each file's path relative to its scan root.
+ *
+ * A file reached through several overlapping arguments keeps the relative path
+ * of the first argument that reached it.
+ *
+ * @param paths - Files and/or directories to scan.
+ * @param options - Extension filter for directory walks.
+ * @throws {ValidationError} If an explicit path does not exist or cannot be
+ *   accessed.
+ */
+export async function scanFiles(
+  paths: string[],
+  options: ScanFilesOptions = {},
+): Promise<ScannedFile[]> {
+  const files: ScannedFile[] = [];
   const seen = new Set<string>();
-  const add = (filePath: string): void => {
-    const key = resolve(filePath);
+  const add = (path: string, relativePath: string): void => {
+    const key = resolve(path);
     if (!seen.has(key)) {
       seen.add(key);
-      files.push(filePath);
+      files.push({ path, relativePath });
     }
   };
 
-  for (const path of paths) {
-    // oxlint-disable-next-line no-await-in-loop -- walks the paths in argument order so the deduplicated file list keeps it
-    const info = await statExplicitPath(path);
-    if (info.isFile()) {
-      add(path);
-    } else if (info.isDirectory()) {
-      // oxlint-disable-next-line no-await-in-loop -- walks the paths in argument order so the deduplicated file list keeps it
-      for await (const entry of walkDebugFileDir(path)) {
-        add(entry.absolutePath);
-      }
-    } else {
-      // Sockets, FIFOs, devices, etc. are not debug files — skip them.
-      log.debug(`Skipping non-file, non-directory path: ${path}`);
+  // Arguments are scanned in parallel, then merged in argument order so the
+  // first argument that reaches a file still names it.
+  const limit = pLimit(CONCURRENCY_LIMIT);
+  const scanned = await Promise.allSettled(
+    paths.map((path) => limit(() => scanExplicitPath(path, options))),
+  );
+  for (const result of scanned) {
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
+    for (const file of result.value) {
+      add(file.path, file.relativePath);
     }
   }
 
+  return files;
+}
+
+/** Files one explicit path argument yields: itself, or a directory's walk. */
+async function scanExplicitPath(
+  path: string,
+  options: ScanFilesOptions,
+): Promise<ScannedFile[]> {
+  const info = await statExplicitPath(path);
+  if (info.isFile()) {
+    return [{ path, relativePath: basename(path) }];
+  }
+  if (!info.isDirectory()) {
+    // Sockets, FIFOs, devices, etc. are not debug files — skip them.
+    log.debug(`Skipping non-file, non-directory path: ${path}`);
+    return [];
+  }
+  const files: ScannedFile[] = [];
+  for await (const entry of walkDebugFileDir(path, options)) {
+    files.push({ path: entry.absolutePath, relativePath: entry.relativePath });
+  }
   return files;
 }
 
@@ -374,15 +437,20 @@ async function statExplicitPath(
  * Symlinks are followed; the walker detects cycles via a visited inode set.
  *
  * @param dir - Absolute or relative directory path to walk.
+ * @param options - Extension filter, skipped directories, and symlink policy.
  * @returns An async iterable of every file found beneath `dir`.
  */
-function walkDebugFileDir(dir: string): AsyncIterable<WalkEntry> {
+function walkDebugFileDir(
+  dir: string,
+  options: ScanFilesOptions = {},
+): AsyncIterable<WalkEntry> {
   return walkFiles({
     cwd: resolve(dir),
+    extensions: options.extensions,
     respectGitignore: false,
-    alwaysSkipDirs: [],
+    alwaysSkipDirs: options.skipDirs ?? [],
     maxFileSize: Number.POSITIVE_INFINITY,
-    followSymlinks: true,
+    followSymlinks: options.followSymlinks ?? true,
     classifyBinary: false,
   });
 }

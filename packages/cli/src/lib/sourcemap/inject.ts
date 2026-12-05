@@ -6,13 +6,14 @@
  */
 
 import { open, readFile, stat } from "node:fs/promises";
-import { dirname, relative, resolve as resolvePath, sep } from "node:path";
+import { dirname, relative, resolve as resolvePath } from "node:path";
 import ignore from "ignore";
 import picomatch from "picomatch";
 import { NODE_MODULES_DIRNAME } from "../constants.js";
 import { ValidationError } from "../errors.js";
 import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
+import { isPathInside, isRemoteUrl } from "../path-utils.js";
 import { isLikelyBinary } from "../scan/binary.js";
 import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 import { walkFiles } from "../scan/index.js";
@@ -531,7 +532,7 @@ export function parseSourceMappingDirective(
   let kind: SourceMappingDirective["kind"] = "external";
   if (isInlineSourcemapUrl(value)) {
     kind = "inline";
-  } else if (value.startsWith("http://") || value.startsWith("https://")) {
+  } else if (isRemoteUrl(value)) {
     kind = "remote";
   }
   return { kind, value };
@@ -763,9 +764,8 @@ export async function discoverFilePairs(
  * Guards against `sourceMappingURL` directives that resolve outside the
  * upload directory (e.g. `"../../other/app.js.map"`). Convention-based maps
  * (`foo.js.map`) are always adjacent and inline maps live inside the JS file,
- * so both are inherently in-dir. The trailing separator prevents prefix
- * collisions (e.g. `/dist` vs `/dist-backup`); `path.sep` keeps it correct on
- * Windows.
+ * so both are inherently in-dir. The check is segment-aware, so `/dist`
+ * does not contain `/dist-backup`.
  */
 function isMapInsideDir(
   map: MapSource,
@@ -775,8 +775,7 @@ function isMapInsideDir(
   if (map.kind === "inline") {
     return true;
   }
-  const dirPrefix = absDir.endsWith(sep) ? absDir : `${absDir}${sep}`;
-  if (map.mapPath.startsWith(dirPrefix)) {
+  if (isPathInside(absDir, map.mapPath)) {
     return true;
   }
   log.debug(
