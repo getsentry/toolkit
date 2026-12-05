@@ -285,7 +285,9 @@ describe.skipIf(!hasPwsh)("PowerShell install script", () => {
       const result = run();
 
       expect(result.status).not.toBe(0);
-      expect(recorded("urls").includes(ENVELOPE_URL)).toBe(reports);
+      expect(recorded("urls").some((url) => url === ENVELOPE_URL)).toBe(
+        reports,
+      );
     },
   );
 
