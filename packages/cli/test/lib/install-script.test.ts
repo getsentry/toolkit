@@ -29,6 +29,10 @@ import {
   toolkitDownload,
 } from "./install-scenarios.js";
 import { CI_ENV_VARS } from "../../src/lib/ci.js";
+import {
+  SENTRY_CLI_RENAMED_EXIT_CODE,
+  SENTRY_CLI_RENAMED_MESSAGE,
+} from "../../src/lib/sentry-cli-rename.js";
 import { at } from "../helpers.js";
 
 const installScript = join(import.meta.dirname, "..", "..", "install");
@@ -539,7 +543,7 @@ process.exitCode = result.status ?? 1;
       expect(recorded("setup-binary")).toEqual([
         join(installDir, "sentry.download"),
       ]);
-      expect(readdirSync(installDir)).toEqual(["sentry"]);
+      expect(readdirSync(installDir)).toEqual(["sentry", "sentry-cli"]);
     },
   );
 
@@ -688,6 +692,13 @@ exit 127
       expect(recorded("curl-urls")).toEqual(["https://sentry.io/get-cli/"]);
       expect(recorded("v3-install")).toEqual([`3.8.2 ${installDir}`]);
       expect(recorded("setup-args")).toEqual([]);
+    });
+
+    test("does not write the sentry-cli that says it is now sentry", () => {
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(existsSync(join(installDir, "sentry-cli"))).toBe(false);
     });
 
     test("points a v4 version to v3 instead of installing it", () => {
@@ -874,7 +885,7 @@ exec ${realCurl} "\${args[@]}"
     expect(recorded("setup-binary")).toEqual([
       join(installDir, "sentry.download"),
     ]);
-    expect(readdirSync(installDir)).toEqual(["sentry"]);
+    expect(readdirSync(installDir)).toEqual(["sentry", "sentry-cli"]);
   });
 
   test("does not need the temp directory", () => {
@@ -882,7 +893,62 @@ exec ${realCurl} "\${args[@]}"
     const result = install();
 
     expect(result.status, result.output).toBe(0);
-    expect(readdirSync(installDir)).toEqual(["sentry"]);
+    expect(readdirSync(installDir)).toEqual(["sentry", "sentry-cli"]);
+  });
+
+  describe("sentry-cli", () => {
+    const shim = () => join(installDir, "sentry-cli");
+
+    test("says sentry-cli is now sentry and fails, even for --version", () => {
+      const result = install();
+      expect(result.status, result.output).toBe(0);
+
+      const run = spawnSync(shim(), ["--version"], { encoding: "utf8" });
+      expect(run.status).toBe(SENTRY_CLI_RENAMED_EXIT_CODE);
+      expect(run.stderr).toBe(SENTRY_CLI_RENAMED_MESSAGE);
+      expect(run.stdout).toBe("");
+    });
+
+    test("replaces its own sentry-cli on a later install", () => {
+      install();
+      writeFileSync(
+        shim(),
+        readFileSync(shim(), "utf8").replace(
+          SENTRY_CLI_RENAMED_MESSAGE,
+          "An older message\n",
+        ),
+      );
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(spawnSync(shim(), { encoding: "utf8" }).stderr).toBe(
+        SENTRY_CLI_RENAMED_MESSAGE,
+      );
+    });
+
+    test("keeps a sentry-cli in the install directory that it did not write", () => {
+      mkdirSync(installDir);
+      writeFileSync(shim(), "#!/bin/sh\necho sentry-cli 3.8.2\n");
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(readFileSync(shim(), "utf8")).toBe(
+        "#!/bin/sh\necho sentry-cli 3.8.2\n",
+      );
+    });
+
+    test("does not shadow a sentry-cli elsewhere on PATH", () => {
+      writeFileSync(join(binDir, "sentry-cli"), "#!/bin/sh\n", {
+        mode: 0o755,
+      });
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(readdirSync(installDir)).toEqual(["sentry"]);
+    });
   });
 
   test("downloads into a home bin directory listed in PATH with a trailing slash", () => {

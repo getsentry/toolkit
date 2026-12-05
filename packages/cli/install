@@ -60,6 +60,18 @@ nl='
 # Where there is no standalone binary, the npm package runs on Node.js.
 npm_fallback="Install Node.js 20 or later and run: npm install -g sentry"
 
+# The sentry-cli command that install_sentry_cli_shim writes. Keep the
+# message and exit code in sync with src/lib/sentry-cli-rename.ts; the
+# installer test checks them. The marker line tells the shim apart from a
+# real sentry-cli.
+sentry_cli_shim_marker="# Sentry CLI v4 renamed sentry-cli to sentry. Written by https://cli.sentry.dev/install"
+sentry_cli_shim_message='Error: sentry-cli is now sentry. Sentry CLI v4 renamed the command and changed some commands and flags.
+Update your scripts: https://cli.sentry.dev/migrating-from-v3/
+Or stay on v3:
+  npm:     npm install @sentry/cli@3
+  pip:     pip install "sentry-cli<4"
+  get-cli: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh'
+
 no_room_message="There is not enough room to download sentry (about 140 MB) into the install directory, or it is not writable. Free up space or set SENTRY_INSTALL_DIR to another directory, then retry."
 
 # Installer state. The steps below fill these in; error reports read them.
@@ -112,6 +124,7 @@ main() {
   # exit with its status instead of reporting it as an installer bug.
   stop_failure_reports
   run_setup
+  install_sentry_cli_shim || muted "Could not add the sentry-cli command that says it is now sentry." >&2
   if [ "${SENTRY_INIT:-}" = "1" ]; then
     # `sentry init` only prints the agent setup guide, so it needs no terminal.
     "$init_binary" init
@@ -873,6 +886,36 @@ run_setup() {
   else
     "$binary" cli setup "$@"
   fi
+}
+
+# Scripts written for v3 call sentry-cli. Put a sentry-cli next to sentry
+# that says the command is now sentry, instead of leaving them with "command
+# not found". It never runs sentry. Any other sentry-cli on PATH or in the
+# install directory stays as it is. The v3 fallback never gets here:
+# install_v3 replaces this script.
+install_sentry_cli_shim() {
+  local dir shim found
+  dir=$(setup_install_dir) || return 1
+  if [ -z "$dir" ] || [ ! -x "${dir}/sentry${suffix}" ]; then
+    return 0
+  fi
+  shim="${dir}/sentry-cli"
+  found=$(command -v sentry-cli) || found=""
+  if [ -n "$found" ] && [ "$found" != "$shim" ]; then
+    return 0
+  fi
+  if [ -e "$shim" ] && ! grep -qxF "$sentry_cli_shim_marker" "$shim"; then
+    return 0
+  fi
+  cat > "$shim" <<SHIM || return 1
+#!/bin/sh
+${sentry_cli_shim_marker}
+cat >&2 <<'EOF'
+${sentry_cli_shim_message}
+EOF
+exit 1
+SHIM
+  chmod +x "$shim"
 }
 
 trap on_exit EXIT
