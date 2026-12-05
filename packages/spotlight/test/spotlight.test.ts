@@ -28,7 +28,7 @@ process.stdout.write(JSON.stringify({ args: process.argv.slice(2) }) + "\\n");
 if (mode === "exit") process.exit(Number(value));
 if (mode === "kill") process.kill(process.pid, value);
 if (mode === "wait") {
-  for (const signal of ["SIGINT", "SIGTERM"]) {
+  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.on(signal, () => {
       process.stdout.write(signal + "\\n");
       process.exit(Number(value));
@@ -387,6 +387,7 @@ describe("spotlight", () => {
           "  sentry local run --session <name> -- <command>\n" +
           "  sentry local event list <name> --json\n" +
           "  sentry local event view <name> <event-id> --json\n" +
+          "To keep using `spotlight mcp`, pin Spotlight 4: npx -y @spotlightjs/spotlight@4 mcp\n" +
           `See ${MIGRATION_URL}#agents-instead-of-spotlight-mcp\n`,
       );
     },
@@ -417,6 +418,19 @@ describe("spotlight", () => {
 
       expect(await result.done).toEqual({ code: 7, signal: null });
       expect(result.stdout()).toContain("SIGTERM\n");
+    },
+  );
+
+  test.skipIf(process.platform === "win32")(
+    "passes SIGHUP on to the CLI",
+    async () => {
+      const result = run(bin, [], "wait:7");
+      await waitFor(() => result.stdout().includes("ready"));
+
+      result.child.kill("SIGHUP");
+
+      expect(await result.done).toEqual({ code: 7, signal: null });
+      expect(result.stdout()).toContain("SIGHUP\n");
     },
   );
 

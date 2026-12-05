@@ -18,6 +18,7 @@ const MCP_GUIDANCE = `\`spotlight mcp\` has no replacement: \`sentry local\` has
   sentry local run --session <name> -- <command>
   sentry local event list <name> --json
   sentry local event view <name> <event-id> --json
+To keep using \`spotlight mcp\`, pin Spotlight 4: npx -y @spotlightjs/spotlight@4 mcp
 See ${MIGRATION_URL}#agents-instead-of-spotlight-mcp`;
 
 /**
@@ -321,8 +322,12 @@ const onSigint = () => {
   );
 };
 const onSigterm = () => child.kill("SIGTERM");
+// Closing the terminal sends SIGHUP. Pass it on, so the server doesn't keep
+// holding its port after this process is gone.
+const onSighup = () => child.kill("SIGHUP");
 process.on("SIGINT", onSigint);
 process.on("SIGTERM", onSigterm);
+process.on("SIGHUP", onSighup);
 
 child.on("error", (error) => {
   process.stderr.write(`Could not start the Sentry CLI: ${error.message}\n`);
@@ -333,6 +338,7 @@ child.on("exit", (code, signal) => {
   clearTimeout(interruptFallback);
   process.off("SIGINT", onSigint);
   process.off("SIGTERM", onSigterm);
+  process.off("SIGHUP", onSighup);
   if (signal === null) {
     process.exit(code ?? 1);
   }

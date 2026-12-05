@@ -38,6 +38,9 @@ the old commands and flags translated:
 `spotlight tail everything`, `all` and `*` add no filter. `attachments` has no
 filter and is ignored with a notice. `spotlight mcp` and `--stdio-mcp` have no
 replacement: they print how agents use `sentry local` instead and exit with 1.
+MCP configs that run `npx -y @spotlightjs/spotlight mcp` stop working, so pin
+Spotlight 4 to keep them: `npx -y @spotlightjs/spotlight@4 mcp`. Without
+`-f json`, `tail` prints events to stderr, not stdout.
 Other flags, commands and tail types pass through to `sentry local` unchanged,
 with a notice. The exit code and signals pass through.
 
