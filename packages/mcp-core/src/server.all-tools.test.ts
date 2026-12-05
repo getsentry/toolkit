@@ -541,6 +541,55 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     `);
   });
 
+  it("names the replacements of removed tools", async () => {
+    const error = await withClient(getContext(), (client) =>
+      client.callTool({
+        name: "find_issues",
+        arguments: { organizationSlug: "sentry-mcp-evals" },
+      }),
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      code: -32602,
+      message:
+        "MCP error -32602: Tool find_issues was removed from the Sentry MCP server. Use search_issues instead.",
+    });
+  });
+
+  it("names the replacements of deprecated tools that are not listed", async () => {
+    const error = await withClient(getContext(), (client) =>
+      client.callTool({
+        name: "search_events",
+        arguments: { organizationSlug: "sentry-mcp-evals" },
+      }),
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      code: -32602,
+      message:
+        "MCP error -32602: Tool search_events was removed from the Sentry MCP server. Use search_errors, search_logs, search_traces, search_metrics, search_profiles, search_replays instead.",
+    });
+  });
+
+  it("names only replacements the session lists", async () => {
+    const error = await withClient(
+      getContext({
+        constraints: {
+          organizationSlug: "sentry-mcp-evals",
+          projectSlug: null,
+        },
+      }),
+      (client) =>
+        client.callTool({ name: "list_organizations", arguments: {} }),
+    ).catch((caught: unknown) => caught);
+
+    expect(error).toMatchObject({
+      code: -32602,
+      message:
+        "MCP error -32602: Tool list_organizations was removed from the Sentry MCP server.",
+    });
+  });
+
   it("tells clients that the gateway tools were removed", async () => {
     const error = await withClient(getContext(), (client) =>
       client.callTool({
