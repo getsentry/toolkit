@@ -213,7 +213,7 @@ sentry release deploy my-org/1.0.0 production
 - `--auto` requires a Sentry repository integration (GitHub/GitLab/Bitbucket). It matches your `origin` remote against Sentry's repo list. Without a git checkout, it uses the repository and commit from CI variables such as `GITHUB_REPOSITORY`/`GITHUB_SHA`, `CI_PROJECT_PATH`/`CI_COMMIT_SHA`, or `VERCEL_GIT_*` (Vercel production builds), so it works in builds without `.git`.
 - `--local` reads local git history, so it needs a git checkout. It does not need a repository integration.
 - Without a checkout or CI variables, pass the commit explicitly: `--commit owner/repo@<sha>`.
-- With no flag, `set-commits` tries `--auto` first and falls back to `--local` on failure. Without a git checkout there is nothing to fall back to, so the `--auto` error is reported.
+- When the org has no repository integration or no Sentry repository matches, `--auto` warns and falls back to local git history. Other errors still fail. Without a git checkout there is nothing to fall back to, so the `--auto` error is reported. With no flag, `set-commits` does the same as `--auto`.
 
 ### Investigate AI Agents
 
