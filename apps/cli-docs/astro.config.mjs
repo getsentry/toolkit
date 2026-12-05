@@ -234,6 +234,10 @@ export default defineConfig({
             { label: "Introduction", slug: "" },
             { label: "Installation", slug: "getting-started" },
             { label: "Migrating from v3", slug: "migrating-from-v3" },
+            {
+              label: "Migrating from Spotlight",
+              slug: "migrating-from-spotlight",
+            },
             { label: "Self-Hosted", slug: "self-hosted" },
             { label: "Configuration", slug: "configuration" },
             { label: "Library Usage", slug: "library-usage" },

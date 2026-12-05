@@ -184,7 +184,7 @@ ${
     enableSessionReplay,
     enableFeedbackWidget,
   )}
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });`;
 }
