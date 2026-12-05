@@ -287,7 +287,7 @@
           "maximum": 9007199254740991
         },
         "environment": {
-          "description": "Environment the Alert applies to. Null means all environments.",
+          "description": "Exact name of an environment the organization already has; Sentry rejects unknown names, so do not assume production. Null means all environments.",
           "anyOf": [
             {
               "type": "string",
@@ -313,9 +313,11 @@
         "triggers": {
           "anyOf": [
             {
+              "description": "Trigger conditions, in the shape get_alert_rule returns; copied IDs are dropped. Use workflow_trigger types from get_alert_options, such as first_seen_event; frequency, priority, and attribute conditions go in actionFilters. Null or empty means none.",
               "type": "object",
               "properties": {
                 "logicType": {
+                  "default": "any-short",
                   "type": "string",
                   "enum": ["all", "any", "any-short", "none"]
                 },
@@ -334,8 +336,7 @@
                   }
                 }
               },
-              "required": ["logicType", "conditions"],
-              "description": "Trigger conditions, in the shape get_alert_rule returns; copied IDs are dropped. Null or an empty group means no triggers."
+              "required": ["conditions"]
             },
             {
               "type": "null"
@@ -16962,7 +16963,7 @@
           "maximum": 9007199254740991
         },
         "environment": {
-          "description": "Environment the Alert applies to. Null means all environments.",
+          "description": "Exact name of an environment the organization already has; Sentry rejects unknown names, so do not assume production. Null means all environments.",
           "anyOf": [
             {
               "type": "string",
