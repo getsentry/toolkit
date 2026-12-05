@@ -63,7 +63,7 @@ For example, `spotlight tail errors logs` becomes `sentry local -f error -f log`
 | `-f, --format <format>` | `-F, --format <format>`. `-f` is `--filter` now |
 | `--format md`, `--format logfmt` | No equivalent. Use `-F json` for machine-readable output, or the default `human` format |
 | `-d, --debug` | `--log-level debug` |
-| `-A, --allowed-origin <origin>` | No equivalent; see [Browser origins](#browser-origins) |
+| `-A, --allowed-origin <origin>` | Same flag, with stricter values; see [Browser origins](#browser-origins) |
 | — | `-H, --host` on `serve`, `--host` on `run` |
 
 In the default `human` format, `sentry local` writes the tail to standard
@@ -207,11 +207,27 @@ by default, so start it with `sentry local serve --host 0.0.0.0`.
 
 ## Browser origins
 
-Spotlight let you allow more browser origins with `--allowed-origin`.
-`sentry local` allows only loopback origins, such as `http://localhost:3000`,
-and local.sentry.dev. A page served from another origin, such as
-`https://myapp.local`, can't send events to it from the browser, so serve the
-page from `localhost` while you develop.
+`sentry local` accepts browser requests from loopback origins, such as
+`http://localhost:3000`, and from local.sentry.dev. For a page served from
+another origin, such as `https://myapp.local` or a tunnel, list it with
+`-A, --allowed-origin`, as with Spotlight:
+
+```bash
+sentry local run -A https://myapp.local -- npm run dev
+```
+
+Some things differ from Spotlight:
+
+- **No automatic local hostnames.** Spotlight also trusted any hostname that
+  resolved to your machine, such as `myapp.local` in `/etc/hosts`.
+  `sentry local` doesn't, so list it with `-A myapp.local`.
+- **Stricter values.** A full origin such as `https://myapp.local:3000`
+  matches only that scheme, host, and port, and a bare hostname matches it on
+  any scheme and port. Wildcards such as `*`, paths, and `host:port` without a
+  scheme are rejected instead of ignored.
+- **Not with `--session`.** `-A` applies only to a server that `local serve`
+  or `local run` starts. The Local daemon behind `--session` takes no listed
+  origins, and a server already running on the port keeps its own.
 
 ## Other differences
 
