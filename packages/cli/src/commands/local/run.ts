@@ -484,6 +484,7 @@ async function openEventTail({
       activeFilters,
       useJson,
       showAttributes,
+      allowedOrigins,
     });
     if (heldNotice) {
       logger.info(heldNotice(Number(new URL(bg.url).port)));
@@ -863,6 +864,7 @@ export const runCommand = buildCommand({
           activeFilters,
           useJson,
           showAttributes: flags.attributes,
+          allowedOrigins: flags["allowed-origin"],
         });
     let wrangler: Awaited<ReturnType<typeof injectWranglerSpotlightBinding>>;
     let childEnv: ReturnType<typeof buildChildEnv>;

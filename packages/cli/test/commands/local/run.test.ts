@@ -1526,6 +1526,44 @@ setInterval(() => {}, 1000);
       expect(capturedEnv?.[`${prefix}SENTRY_SPOTLIGHT`]).toBe(expectedUrl);
     }
   });
+
+  test("lets --allowed-origin origins reach the receiver it starts", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    const realTryListen = serverModule.tryListen;
+    let receiver: Hono | undefined;
+    const listen = vi
+      .spyOn(serverModule, "tryListen")
+      .mockImplementation((listenApp, ...rest) => {
+        receiver = listenApp;
+        return realTryListen(listenApp, ...rest);
+      });
+    try {
+      await func.call(
+        makeContext(),
+        {
+          port: 19_882,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 0,
+          "allowed-origin": ["https://myapp.local"],
+        },
+        "true",
+      );
+    } finally {
+      listen.mockRestore();
+    }
+
+    const res = await receiver?.request("/api/1/envelope/", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://myapp.local",
+        "Access-Control-Request-Method": "POST",
+      },
+    });
+    expect(res?.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+  });
 });
 
 /** A wrapped app that sends one error envelope to the injected receiver. */
