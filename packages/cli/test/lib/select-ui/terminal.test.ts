@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import type { SelectPrompt } from "../../../src/lib/select-ui/types.js";
 
-const { mountSelectPrompt, picker, terminal } = vi.hoisted(() => ({
+const {
+  closeSyncMock,
+  mountSelectPrompt,
+  picker,
+  readStreamBehavior,
+  terminal,
+} = vi.hoisted(() => ({
+  closeSyncMock: vi.fn(),
   mountSelectPrompt: vi.fn(),
   picker: { close: vi.fn() },
+  readStreamBehavior: { throwError: null as Error | null },
   terminal: {
     isRaw: false,
     setRawMode: vi.fn(),
@@ -22,6 +30,12 @@ vi.mock("node:fs", async (importOriginal) => {
     openSync: vi.fn((...args: Parameters<typeof actual.openSync>) =>
       args[0] === "/dev/tty" ? 99 : actual.openSync(...args),
     ),
+    closeSync: vi.fn((...args: Parameters<typeof actual.closeSync>) => {
+      closeSyncMock(...args);
+      if (args[0] !== 99) {
+        return actual.closeSync(...args);
+      }
+    }),
   };
 });
 vi.mock("node:tty", async (importOriginal) => ({
@@ -34,6 +48,12 @@ vi.mock("node:tty", async (importOriginal) => ({
     destroy = terminal.destroy;
     once = terminal.once;
     removeListener = terminal.removeListener;
+
+    constructor() {
+      if (readStreamBehavior.throwError) {
+        throw readStreamBehavior.throwError;
+      }
+    }
   },
 }));
 vi.mock("../../../src/lib/select-ui/picker.js", () => ({ mountSelectPrompt }));
@@ -51,6 +71,7 @@ const OPTIONS = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  readStreamBehavior.throwError = null;
 });
 
 afterEach(() => {
@@ -129,6 +150,35 @@ describe("inline filterable select", () => {
     await expect(selectWithFilter(OPTIONS)).rejects.toBe(error);
 
     expect(terminal.setRawMode).toHaveBeenLastCalledWith(false);
+    expect(terminal.destroy).toHaveBeenCalledOnce();
+  });
+
+  test("closes the /dev/tty descriptor if ReadStream construction throws and tolerates non-TTY fallback stdin", async () => {
+    readStreamBehavior.throwError = new Error("ENOTTY");
+    mountSelectPrompt.mockImplementation((prompt: SelectPrompt) => {
+      queueMicrotask(() => prompt.resolve("frontend"));
+      return picker;
+    });
+
+    await expect(selectWithFilter(OPTIONS)).resolves.toBe("frontend");
+
+    expect(closeSyncMock).toHaveBeenCalledWith(99);
+    expect(picker.close).toHaveBeenCalledOnce();
+  });
+
+  test("does not mask a setRawMode(true) failure during cleanup", async () => {
+    const rawModeError = new Error("setRawMode EIO");
+    terminal.setRawMode.mockImplementationOnce(() => {
+      throw rawModeError;
+    });
+    terminal.setRawMode.mockImplementationOnce(() => {
+      throw new Error("should not be called when enabling raw mode failed");
+    });
+
+    await expect(selectWithFilter(OPTIONS)).rejects.toBe(rawModeError);
+
+    expect(terminal.setRawMode).toHaveBeenCalledTimes(1);
+    expect(terminal.pause).toHaveBeenCalledOnce();
     expect(terminal.destroy).toHaveBeenCalledOnce();
   });
 });
