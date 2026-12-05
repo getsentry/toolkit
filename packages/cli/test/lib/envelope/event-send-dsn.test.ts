@@ -178,6 +178,14 @@ describe("resolveEventSendDsn", () => {
     expect(detectSpy).not.toHaveBeenCalled();
   });
 
+  test("positional DSN with trailing slashes is normalized", async () => {
+    const dsn = await resolveEventSendDsn("/tmp", {
+      kind: "dsn",
+      dsn: ` ${SAAS_DSN}// `,
+    });
+    expect(dsn).toBe(SAAS_DSN);
+  });
+
   test("project target wins over SENTRY_DSN and project scan", async () => {
     process.env["SENTRY_DSN"] = OTHER_DSN;
     authSpy.mockReturnValue(OAUTH_SESSION);

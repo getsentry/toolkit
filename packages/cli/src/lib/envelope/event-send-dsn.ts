@@ -18,6 +18,7 @@ import { resolveIngestDsn } from "./transport.js";
 
 const log = logger.withTag("event.send");
 const DSN_PREFIX_RE = /^https?:\/\//i;
+const TRAILING_SLASHES_RE = /\/+$/;
 
 /** Usage example shown on missing-DSN errors. */
 function eventSendDsnHint(): string {
@@ -79,7 +80,9 @@ export async function resolveEventSendDsn(
   target: EventSendTarget | undefined,
 ): Promise<string> {
   if (target?.kind === "dsn") {
-    return target.dsn.trim();
+    // makeDsn rejects a trailing slash (empty project ID segment), but users
+    // often paste DSNs like `https://key@host/123/`. Normalize it away.
+    return target.dsn.trim().replace(TRAILING_SLASHES_RE, "");
   }
   if (target?.kind === "project") {
     return await dsnFromProjectTarget(target.target, cwd);
