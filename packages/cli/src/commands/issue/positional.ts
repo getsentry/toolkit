@@ -9,6 +9,7 @@
  */
 
 import { type LazyCommand, sentry } from "../../lib/app-identity.js";
+import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import { ISSUE_TARGET } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
 import {
@@ -50,7 +51,24 @@ type IssueTargetContext = { readonly cwd: string };
 
 /** Brief of an issue positional, listing the forms it takes. */
 const ISSUE_POSITIONAL_BRIEF =
-  "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix";
+  "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text";
+
+/**
+ * The forms an issue argument takes, as `fullDescription` lines, for every
+ * command that takes one. The docs-site table comes from the `@form` lines
+ * of `grammar/issue-argument.pegjs`; keep the two in step.
+ */
+export const ISSUE_FORMATS_HELP =
+  "Issue formats:\n" +
+  issueSelectorHelp() +
+  "  <org>/ID         - Explicit org: sentry/EXTENSION-7, sentry/cli-G\n" +
+  "  <org>/@selector  - Selector with org: my-org/@latest\n" +
+  "  <project>-suffix - Project + suffix: cli-G, spotlight-electron-4Y\n" +
+  "  ID               - Short ID: CLI-G (uses configured org when set)\n" +
+  "  suffix           - Suffix only: G (requires DSN context)\n" +
+  "  numeric          - Numeric ID: 123456789\n" +
+  "  org/project#ID   - GitHub-style: my-org/my-project#PROJ-123\n" +
+  '  "<text>"         - Search text with spaces, matching one issue: "Network request failed"';
 
 function parseIssueTargetInput(raw: string | undefined) {
   return raw === undefined ? undefined : parseIssueArgument(raw);

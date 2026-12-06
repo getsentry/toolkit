@@ -6,7 +6,6 @@
 
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
-import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
 import { ApiError, stringifyUnknown } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -27,7 +26,11 @@ import {
 } from "../../lib/issue-arguments.js";
 import { logger } from "../../lib/logger.js";
 import { extractRootCauses, isSingleRun } from "../../types/seer.js";
-import { type IssuesArguments, issuesPositional } from "./positional.js";
+import {
+  ISSUE_FORMATS_HELP,
+  type IssuesArguments,
+  issuesPositional,
+} from "./positional.js";
 import {
   ensureRootCauseAnalysis,
   mapIssueArgsConcurrently,
@@ -106,14 +109,8 @@ export const explainCommand = buildCommand({
       "  - Relevant code locations\n\n" +
       "The analysis may take a few minutes for new issues.\n" +
       "Use --force to trigger a fresh analysis even if one already exists.\n\n" +
-      "Issue formats:\n" +
-      issueSelectorHelp() +
-      "  <org>/ID         - Explicit org: sentry/EXTENSION-7, sentry/cli-G\n" +
-      "  <org>/@selector  - Selector with org: my-org/@latest\n" +
-      "  <project>-suffix - Project + suffix: cli-G, spotlight-electron-4Y\n" +
-      "  ID               - Short ID: CLI-G (uses configured org when set)\n" +
-      "  suffix           - Suffix only: G (requires DSN context)\n" +
-      "  numeric          - Numeric ID: 123456789\n\n" +
+      ISSUE_FORMATS_HELP +
+      "\n\n" +
       "Full short IDs use SENTRY_ORG, .sentryclirc, or 'sentry cli defaults' for the org.\n" +
       "Without a configured org, the CLI uses a matching DSN or searches accessible orgs.\n\n" +
       "Multiple issue IDs can be passed as separate arguments or newline-separated\n" +
@@ -156,7 +153,7 @@ export const explainCommand = buildCommand({
   },
   parameters: {
     positional: issuesPositional({
-      brief: "One or more issue IDs",
+      brief: "One or more issue IDs, or quoted search text",
       usageHint: usageHint,
       distinct: true,
     }),

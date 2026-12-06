@@ -285,7 +285,7 @@ export const mergeCommand = buildCommand({
     // Optional, so a missing issue gets the count error below, which
     // counts `--into` too
     positional: issuesPositional({
-      brief: "Issue IDs to merge (2 or more required)",
+      brief: "Issue IDs or quoted search text to merge (2 or more required)",
       usageHint: usageHint,
       optional: true,
     }),

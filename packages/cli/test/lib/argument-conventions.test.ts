@@ -70,6 +70,7 @@ import { viewCommand as traceViewCommand } from "../../src/commands/trace/view.j
 import { listCommand as trialListCommand } from "../../src/commands/trial/list.js";
 import { startCommand as trialStartCommand } from "../../src/commands/trial/start.js";
 import { ContextError, ValidationError } from "../../src/lib/errors.js";
+import { buildCommandInfo, type Command } from "../../src/lib/introspect.js";
 import {
   applyBoundPositionals,
   BoundPositional,
@@ -613,6 +614,30 @@ describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
       expect((error as ArgumentParseError).exception).toBeInstanceOf(
         ContextError,
       );
+    },
+  );
+});
+
+/** The issue commands, whose help says an issue can be search text. */
+const ISSUE_HELP_COMMANDS = [
+  ...ISSUE_COMMANDS.filter(([name]) => !name.startsWith("feedback ")),
+  ...MULTI_ISSUE_COMMANDS,
+];
+
+describe.each(ISSUE_HELP_COMMANDS)("%s --help", (name, command) => {
+  const { fullDescription, positionals } = buildCommandInfo(
+    command as Command,
+    `sentry ${name}`,
+  );
+
+  test("says the issue can be quoted search text", () => {
+    expect(positionals[0]?.brief).toContain("quoted search text");
+  });
+
+  test.runIf(fullDescription?.includes("Issue formats:"))(
+    "lists search text with the other issue formats",
+    () => {
+      expect(fullDescription).toMatch(/^ {2}"<text>" +- Search text/m);
     },
   );
 });

@@ -7,7 +7,6 @@
 import type { SentryContext } from "../../context.js";
 import { listIssueEvents } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
-import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import {
   advancePaginationState,
   buildPaginationContextKey,
@@ -30,7 +29,11 @@ import {
   formatEventsHuman,
   jsonTransformEvents,
 } from "../event/shared-events.js";
-import { type IssueTarget, issuePositional } from "./positional.js";
+import {
+  ISSUE_FORMATS_HELP,
+  type IssueTarget,
+  issuePositional,
+} from "./positional.js";
 import { IssueEventSchema } from "../../generated/output-schemas/event.js";
 
 // ---------------------------------------------------------------------------
@@ -71,13 +74,7 @@ export const eventsCommand = buildListCommand("issue", {
   docs: {
     brief: "List events for a specific issue",
     fullDescription:
-      "List events belonging to a Sentry issue.\n\n" +
-      "Issue formats:\n" +
-      issueSelectorHelp() +
-      "  <org>/ID         - Explicit org: sentry/EXTENSION-7\n" +
-      "  <project>-suffix - Project + suffix: cli-G\n" +
-      "  ID               - Short ID: CLI-G\n" +
-      "  numeric          - Numeric ID: 123456789",
+      "List events belonging to a Sentry issue.\n\n" + ISSUE_FORMATS_HELP,
     examples: [
       {
         description: "List recent events for an issue",
