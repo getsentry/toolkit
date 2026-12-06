@@ -3,6 +3,33 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.6.0
+
+Developers gain optional Sentry log capture with terminal visibility, leaner CLI upgrades, better issue lookup, and clearer piping guidance.
+
+### New Features ✨
+
+Local runs can optionally capture wrapped-app output as Sentry logs while preserving terminal visibility.
+
+- (local) Record the app's output as logs in local run by @BYK and @MathurAditya724 with @sentry-junior in [#2916](https://github.com/getsentry/toolkit/pull/2916)
+
+### Bug Fixes 🐛
+
+CLI upgrades use smaller delta assets, while issue commands improve suffix resolution and search hints.
+
+#### CLI
+
+Stable CLI releases now include delta patch assets, so upgrades can download smaller binary changes instead of the full release. Multi-issue CLI commands also resolve bare issue suffixes correctly for self-hosted and SaaS DSNs, while multi-word search text is distinguished from pasted issue IDs and shown in hints.
+
+- Ship delta patches with stable releases by @BYK with @sentry-junior in [#2941](https://github.com/getsentry/toolkit/pull/2941)
+- Resolve bare issue suffixes and search text in multi-issue commands by @BYK with @sentry-junior in [#2944](https://github.com/getsentry/toolkit/pull/2944)
+
+### Documentation 📚
+
+Documentation explains output capture, its command usage, and how piping changes terminal handling.
+
+- (cli) Point Spotlight users at --capture-output for app logs by @MathurAditya724 with @sentry-junior in [#2945](https://github.com/getsentry/toolkit/pull/2945)
+
 ## 4.5.0
 
 Distribution targeting filters unavailable tools and preserves unrestricted contexts; telemetry queries need identifier updates, while CLI guidance follows newest v3 release without changing checksum verification.

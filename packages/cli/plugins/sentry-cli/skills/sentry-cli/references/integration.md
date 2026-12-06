@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-integration
-version: 4.6.0-dev.0
+version: 4.6.0
 description: Work with Sentry integrations
 requires:
   bins: ["sentry"]
