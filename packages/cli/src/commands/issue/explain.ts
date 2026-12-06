@@ -21,7 +21,10 @@ import {
   FRESH_ALIASES,
   FRESH_FLAG,
 } from "../../lib/list-command.js";
-import type { IssueArgument } from "../../lib/issue-arguments.js";
+import {
+  type IssueArgument,
+  issueArgumentInHint,
+} from "../../lib/issue-arguments.js";
 import { logger } from "../../lib/logger.js";
 import { extractRootCauses, isSingleRun } from "../../types/seer.js";
 import { type IssuesArguments, issuesPositional } from "./positional.js";
@@ -177,7 +180,8 @@ export const explainCommand = buildCommand({
 
     // Never empty: the positional requires an issue
     const issueArgs = await issues.resolved;
-    const primaryArg = issueArgs[0]?.text;
+    const [primary] = issueArgs;
+    const primaryArg = primary && issueArgumentInHint(primary);
 
     const isBatch = issueArgs.length > 1;
     if (isBatch && !flags.json) {

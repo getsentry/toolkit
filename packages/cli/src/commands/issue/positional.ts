@@ -126,8 +126,8 @@ export type IssuesArguments = BoundArguments<
 
 /**
  * A positional that takes several issues (`<issue>...`), each in any form
- * {@link issuePositional} takes, except search text: every
- * whitespace-separated word is an issue (see `parseIssueArguments`).
+ * {@link issuePositional} takes. Every whitespace-separated word is an
+ * issue, unless they are search text (see `parseIssueArguments`).
  *
  * @param options.brief - The positional's help text
  * @param options.usageHint - Usage shown when no issue is given

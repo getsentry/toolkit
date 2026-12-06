@@ -18,7 +18,10 @@ import {
   type SingleIssueViewData,
 } from "../../lib/formatters/issue.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
-import type { IssueArgument } from "../../lib/issue-arguments.js";
+import {
+  type IssueArgument,
+  issueArgumentInHint,
+} from "../../lib/issue-arguments.js";
 import {
   applyFreshFlag,
   FRESH_ALIASES,
@@ -422,7 +425,8 @@ export const viewCommand = buildCommand({
 
     // Never empty: the positional requires an issue
     const issueArgs = await issues.resolved;
-    const primaryArg = issueArgs[0]?.text;
+    const [primary] = issueArgs;
+    const primaryArg = primary && issueArgumentInHint(primary);
 
     if (flags.web) {
       await openIssuesInBrowser(issueArgs, cwd, flags.force);

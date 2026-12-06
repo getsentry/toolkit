@@ -490,15 +490,47 @@ describe("resolveFromDsn", () => {
     expect(result).toBeNull();
   });
 
-  test("returns null when DSN has no orgId", async () => {
+  test("looks up a DSN without orgId by its public key", async () => {
     mockDetectDsn.mockResolvedValue({
-      raw: "https://abc@sentry.io/456",
+      raw: "https://abc@sentry.example.com/456",
       protocol: "https",
       publicKey: "abc",
-      host: "sentry.io",
+      host: "sentry.example.com",
       projectId: "456",
       source: "env",
     });
+    mockGetCachedProjectByDsnKey.mockReturnValue(undefined);
+    mockFindProjectByDsn.mockResolvedValue({
+      id: "456",
+      slug: "web",
+      name: "Web",
+      organization: { id: "1", slug: "acme", name: "Acme" },
+    });
+
+    const result = await resolveFromDsn("/test");
+
+    expect(mockFindProjectByDsn).toHaveBeenCalledWith(
+      "https://abc@sentry.example.com/456",
+      "abc",
+    );
+    expect(result).toMatchObject({
+      org: "acme",
+      project: "web",
+      projectId: 456,
+    });
+  });
+
+  test("returns null when a DSN without orgId matches no project", async () => {
+    mockDetectDsn.mockResolvedValue({
+      raw: "https://abc@sentry.example.com/456",
+      protocol: "https",
+      publicKey: "abc",
+      host: "sentry.example.com",
+      projectId: "456",
+      source: "env",
+    });
+    mockGetCachedProjectByDsnKey.mockReturnValue(undefined);
+    mockFindProjectByDsn.mockResolvedValue(null);
 
     const result = await resolveFromDsn("/test");
 

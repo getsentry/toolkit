@@ -275,55 +275,23 @@ export type ResolveOrgOptions = {
 };
 
 /**
- * Resolve organization and project from DSN detection.
+ * Resolve organization and project from DSN detection, the same way
+ * {@link resolveAllTargets} resolves each detected DSN.
  *
- * A SaaS DSN already encodes org+project identity, so this never makes a
+ * A SaaS DSN already encodes org+project identity, so it never makes a
  * discovery API call: it returns cached slugs when available and otherwise
- * builds the target from the DSN's numeric IDs (valid API identifiers).
+ * builds the target from the DSN's numeric IDs (valid API identifiers). A
+ * DSN without an org ID (self-hosted) is looked up by its public key.
  *
  * @param cwd - Current working directory to search for DSN
  * @returns Resolved target with org/project info, or null if DSN not found
+ *   or not resolved
  */
 export async function resolveFromDsn(
   cwd: string,
 ): Promise<ResolvedTarget | null> {
   const dsn = await detectDsn(cwd);
-  if (!(dsn?.orgId && dsn.projectId)) {
-    return null;
-  }
-
-  const detectedFrom = getDsnSourceDescription(dsn);
-
-  // Resolution the DSN detection layer already surfaced (dsn_cache) — no lookup.
-  if (dsn.resolved) {
-    return {
-      org: dsn.resolved.orgSlug,
-      project: dsn.resolved.projectSlug,
-      projectId: toNumericId(dsn.projectId),
-      orgDisplay: dsn.resolved.orgName,
-      projectDisplay: dsn.resolved.projectName,
-      detectedFrom,
-    };
-  }
-
-  // Locally cached slugs — no lookup.
-  const cached = getCachedProject(dsn.orgId, dsn.projectId);
-  if (cached) {
-    return {
-      org: cached.orgSlug,
-      project: cached.projectSlug,
-      projectId: toNumericId(cached.projectId),
-      orgDisplay: cached.orgName,
-      projectDisplay: cached.projectName,
-      detectedFrom,
-    };
-  }
-
-  // The DSN already encodes org+project identity, so skip the getProject
-  // discovery call (and its auth round-trip). Enrich the org slug from the
-  // local regions cache when available, otherwise fall back to the numeric IDs
-  // — the API accepts both as {org,project}_id_or_slug path params.
-  return dsnTargetFromNumericIds(dsn.orgId, dsn.projectId, detectedFrom);
+  return dsn?.projectId ? await resolveDsnToTarget(dsn) : null;
 }
 
 /**
