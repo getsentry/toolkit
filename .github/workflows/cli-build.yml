@@ -235,11 +235,9 @@ jobs:
         run: node scripts/cli-binary-smoke.mjs
 
   # Nightlies on main diff against the preceding GHCR nightly. Release
-  # branches diff against the newest stable GitHub release, and Craft's github
+  # branches diff against the newest stable `cli@` release, and Craft's github
   # target attaches the `sentry-patches` artifact (`sentry-<target>.patch`) to
-  # the new `cli@` release, where `sentry cli upgrade` looks for it. binpatch
-  # does not filter by tag prefix: if another package released after the last
-  # `cli@` release, it finds no CLI binaries and this release gets no patches.
+  # the new `cli@` release, where `sentry cli upgrade` looks for it.
   generate-patches:
     name: Generate delta patches
     if: github.event_name == 'push'
@@ -262,7 +260,7 @@ jobs:
       - name: Generate patches against the preceding Toolkit nightly
         id: generate
         if: github.ref == 'refs/heads/main'
-        uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
         with:
           mode: generate-ghcr
           version: ${{ needs.nightly-version.outputs.version }}
@@ -275,9 +273,10 @@ jobs:
       - name: Generate patches against the preceding CLI release
         id: generate-release
         if: startsWith(github.ref, 'refs/heads/release/cli/')
-        uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
         with:
           mode: generate-release
+          release-tag-prefix: "cli@"
           binary-glob: "sentry-*"
           new-binaries-dir: new-binaries
           new-gz-dir: new-binaries
@@ -326,7 +325,7 @@ jobs:
           name: sentry-patches
           path: patches
       - name: Publish rolling and versioned manifests
-        uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
         with:
           mode: publish-ghcr
           version: ${{ needs.nightly-version.outputs.version }}
