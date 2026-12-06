@@ -243,4 +243,124 @@ describe("get_issue_breadcrumbs", () => {
     expect((crumb["data"] as string).length).toBe(203);
     expect(JSON.stringify(crumb)).not.toContain("must-not-leak");
   });
+
+  it("returns full untruncated message and pretty-printed data for breadcrumbIndex", async () => {
+    const longMessage = `line one\nline two ${"x".repeat(200)}`;
+    const largeData = {
+      bucket: "uploads",
+      key: `attachments/${"y".repeat(250)}.png`,
+    };
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-41/events/latest/",
+        () =>
+          HttpResponse.json({
+            ...eventFixture,
+            entries: [
+              {
+                type: "breadcrumbs",
+                data: {
+                  values: [
+                    {
+                      timestamp: "2025-04-08T21:14:50Z",
+                      level: "info",
+                      category: "navigation",
+                      type: "navigation",
+                      message: "first breadcrumb",
+                      data: { from: "/", to: "/upload" },
+                    },
+                    {
+                      timestamp: "2025-04-08T21:14:55Z",
+                      level: "error",
+                      category: "console",
+                      type: "default",
+                      message: longMessage,
+                      data: largeData,
+                      event_id: "must-not-leak",
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+        { once: true },
+      ),
+    );
+
+    const result = await getIssueBreadcrumbs.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        issueId: "CLOUDFLARE-MCP-41",
+        eventId: "latest",
+        breadcrumbIndex: 1,
+      },
+      context,
+    );
+
+    assertStructuredOnlyResult(result);
+    const structuredContent = getStructuredContent<BreadcrumbsOutput>(result);
+    expect(issueBreadcrumbsOutputSchema.parse(structuredContent)).toEqual(
+      structuredContent,
+    );
+    expect(structuredContent.breadcrumbs).toEqual([
+      {
+        timestamp: "2025-04-08T21:14:55.000Z",
+        level: "error",
+        category: "console",
+        type: "default",
+        message: longMessage,
+        data: JSON.stringify(largeData, null, 2),
+      },
+    ]);
+    expect(JSON.stringify(structuredContent)).not.toContain("must-not-leak");
+  });
+
+  it("throws UserInputError when breadcrumbIndex is out of range", async () => {
+    await expect(
+      getIssueBreadcrumbs.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          issueId: "CLOUDFLARE-MCP-41",
+          eventId: "latest",
+          breadcrumbIndex: 4,
+        },
+        context,
+      ),
+    ).rejects.toThrow(
+      "breadcrumbIndex 4 is out of range. Event 7ca573c0f4814912aaa9bdc77d1a7d51 has 4 breadcrumb(s) (valid indices: 0-3).",
+    );
+  });
+
+  it("throws UserInputError when breadcrumbIndex is requested on an event with no breadcrumbs", async () => {
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-41/events/latest/",
+        () =>
+          HttpResponse.json({
+            ...eventFixture,
+            entries: eventFixture.entries.filter(
+              (entry: { type: string }) => entry.type !== "breadcrumbs",
+            ),
+          }),
+        { once: true },
+      ),
+    );
+
+    await expect(
+      getIssueBreadcrumbs.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          issueId: "CLOUDFLARE-MCP-41",
+          eventId: "latest",
+          breadcrumbIndex: 0,
+        },
+        context,
+      ),
+    ).rejects.toThrow(
+      "Event 7ca573c0f4814912aaa9bdc77d1a7d51 has no breadcrumbs (requested breadcrumbIndex 0).",
+    );
+  });
 });
