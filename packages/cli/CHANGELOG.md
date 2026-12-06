@@ -3,6 +3,22 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.5.0
+
+Distribution targeting filters unavailable tools and preserves unrestricted contexts; telemetry queries need identifier updates, while CLI guidance follows newest v3 release without changing checksum verification.
+
+### New Features ✨
+
+MCP distribution targeting now filters unavailable tools, preserves unrestricted unset contexts, and requires updating telemetry queries using older identifiers.
+
+- (mcp) Serve tools per distribution (cli, stdio, cloud) by @dcramer with @sentry-junior in [#2938](https://github.com/getsentry/toolkit/pull/2938)
+
+### Bug Fixes 🐛
+
+CLI v3 escape hatches now target the newest v3 release across fallback, rename, and package guidance; checksum verification remains unchanged.
+
+- (cli) Point v3 escape hatches at the newest 3.x release by @BYK with @sentry-junior in [#2940](https://github.com/getsentry/toolkit/pull/2940)
+
 ## 4.4.0
 
 Local sessions gain unified access and broader browser-origin support, while repository fallback improves commits and documentation guides migration from Spotlight.

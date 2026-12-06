@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-build
-version: 4.5.0-dev.0
+version: 4.5.0
 description: Manage mobile build artifacts
 requires:
   bins: ["sentry"]

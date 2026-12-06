@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-wasm-split
-version: 4.5.0-dev.0
+version: 4.5.0
 description: Add build ids to WebAssembly modules and split out debug data
 requires:
   bins: ["sentry"]
