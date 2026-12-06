@@ -20,6 +20,7 @@ import type { ChildProcess, StdioOptions } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
 import { basename, join, resolve, win32 } from "node:path";
+import { isatty } from "node:tty";
 import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -101,6 +102,13 @@ import {
   createLocalRetentionBuffer,
   OPTIONAL_MAX_ENVELOPES_FLAG,
 } from "./retention-buffer.js";
+import {
+  createOutputCapture,
+  insideOutputCapture,
+  type OutputCapture,
+  outputCaptureEnv,
+  tailShowsContainer,
+} from "./output-capture.js";
 
 type RunFlags = {
   /** Omitted unless the user passed `--port`; plain runs then use {@link DEFAULT_PORT}. */
@@ -114,6 +122,7 @@ type RunFlags = {
   readonly open: boolean;
   readonly session?: string;
   readonly "max-envelopes"?: number;
+  readonly "capture-output": boolean;
   readonly "allowed-origin"?: readonly string[];
 };
 
@@ -275,9 +284,12 @@ type EventTailOptions = {
   allowedOrigins?: readonly string[] | undefined;
 };
 
-/** Keep stdout exclusively for NDJSON when an agent requests JSON output. */
-function childStdio(useJson: boolean): StdioOptions {
-  return useJson ? ["inherit", "pipe", "pipe"] : "inherit";
+/**
+ * Pipe the app's output when this run reads it: to record it, or to keep
+ * stdout exclusively for NDJSON when an agent requests JSON output.
+ */
+function childStdio(piped: boolean): StdioOptions {
+  return piped ? ["inherit", "pipe", "pipe"] : "inherit";
 }
 
 /** Forward the wrapped app's console output without contaminating NDJSON. */
@@ -362,6 +374,9 @@ async function startBackgroundServer({
   const replays = createReplayTracker();
   const subscriptionId = buffer.subscribe((container) => {
     try {
+      if (!tailShowsContainer(container, useJson)) {
+        return;
+      }
       const formatLines = useJson
         ? formatEnvelopeLinesJson(container, activeFilters, showAttributes)
         : formatEnvelopeLines(
@@ -402,6 +417,9 @@ async function startBackgroundServer({
  *
  * @param reason - Why the default port is taken, e.g. "is held by another process"
  */
+/** How long a JSON tail waits for the last captured lines to come back. */
+const JSON_TAIL_SETTLE_MS = 300;
+
 function freePortNotice(
   defaultPort: number,
   boundPort: number,
@@ -655,6 +673,12 @@ export const runCommand = buildCommand({
       "    traces do not link. Python also drops logs buffered at exit.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n\n" +
+      "With --capture-output, each line the app writes to stdout or stderr\n" +
+      "also becomes a log (info for stdout, error for stderr) in the viewer\n" +
+      "and the JSON tail, and the terminal still shows it. The app's output\n" +
+      "then goes through a pipe, so the app loses its terminal; the run sets\n" +
+      "PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1 unless they are\n" +
+      "set.\n\n" +
       "Use --format json to stream versioned NDJSON observations to stdout\n" +
       "for agents. Use -A <origin> to let a browser app on a custom dev\n" +
       "origin, such as https://myapp.local, send to the server. Use --open\n" +
@@ -762,6 +786,12 @@ export const runCommand = buildCommand({
         default: false,
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
+      "capture-output": {
+        kind: "boolean",
+        brief:
+          "Record the app's stdout and stderr as logs (the app loses its terminal)",
+        default: false,
+      },
       "allowed-origin": ALLOWED_ORIGIN_FLAG,
       session: {
         kind: "parsed",
@@ -877,6 +907,9 @@ export const runCommand = buildCommand({
         });
     let wrangler: Awaited<ReturnType<typeof injectWranglerSpotlightBinding>>;
     let childEnv: ReturnType<typeof buildChildEnv>;
+    let spotlightUrl: string;
+    // A run inside a capturing run leaves the output to the outer one.
+    const captureOutput = flags["capture-output"] && !insideOutputCapture();
     try {
       url = tail.url;
       const viewerStreamUrl = daemonStreamUrl ?? url;
@@ -884,7 +917,7 @@ export const runCommand = buildCommand({
 
       await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
-      const spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
+      spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
       wrangler = await injectWranglerSpotlightBinding(
         args,
         spotlightUrl,
@@ -920,6 +953,13 @@ export const runCommand = buildCommand({
       if (childDsn) {
         childEnv["SENTRY_DSN"] = childDsn;
       }
+      if (captureOutput) {
+        // In JSON mode the app's stdout goes to stderr, which an agent reads.
+        Object.assign(
+          childEnv,
+          outputCaptureEnv(childEnv, !useJson && isatty(1)),
+        );
+      }
     } catch (err) {
       await tail.cleanup();
       await releaseSession(true);
@@ -928,16 +968,30 @@ export const runCommand = buildCommand({
 
     const ownGroup = startsOwnProcessGroup();
     let child: ChildProcess;
+    let capture: OutputCapture | undefined;
     try {
       const [cmd = "", ...cmdArgs] = wrangler.args;
       child = spawnUserCommand(cmd, cmdArgs, {
         cwd: this.cwd,
         resolveCwd: this.cwd,
         env: childEnv,
-        stdio: childStdio(useJson),
+        stdio: childStdio(useJson || captureOutput),
         detached: ownGroup,
       });
-      forwardChildOutput(child, useJson);
+      if (captureOutput) {
+        capture = createOutputCapture({
+          ingestUrl: spotlightUrl,
+          commandLine: args.join(" "),
+        });
+        capture.attach(child, {
+          // Where `stdio: "inherit"` would have sent it; not command output.
+          // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
+          stdout: useJson ? process.stderr : process.stdout,
+          stderr: process.stderr,
+        });
+      } else {
+        forwardChildOutput(child, useJson);
+      }
     } catch (err) {
       await tail.cleanup();
       await releaseSession(true);
@@ -1018,6 +1072,15 @@ export const runCommand = buildCommand({
       process.removeListener("SIGINT", onSigint);
       process.removeListener("SIGTERM", onSigterm);
       process.removeListener("SIGHUP", onSighup);
+      // The receiver must still be up to take the last lines.
+      await capture?.close();
+      if (capture && useJson) {
+        // An attached or session tail gets the last batch back over the
+        // network; give it a moment before the stream is closed.
+        await new Promise((resolve) =>
+          setTimeout(resolve, JSON_TAIL_SETTLE_MS),
+        );
+      }
       await tail.cleanup();
       await releaseSession(spawnFailed);
     }
