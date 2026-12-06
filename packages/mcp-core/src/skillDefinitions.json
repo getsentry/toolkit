@@ -84,7 +84,7 @@
       },
       {
         "name": "get_dashboard_details",
-        "description": "Get one Sentry dashboard by numeric ID or exact title: its widgets with saved query definitions and transformations, projects, environments, filters, and layout. Returns saved queries, not live widget data. To find a dashboard, use find_dashboards.",
+        "description": "Get one Sentry dashboard by numeric ID or exact title: its widgets with saved query definitions and transformations, projects, environments, filters, and layout, plus material unintentional drops behind its charts. Returns saved queries, not live widget data. To find a dashboard, use find_dashboards.",
         "requiredScopes": ["org:read"]
       },
       {

@@ -4,14 +4,10 @@ import {
   summarizeDroppedEvents,
 } from "./dropped-events";
 
-const HOUR = 3_600_000;
-const START = 1_700_000_000_000;
-
 function bucket(
   over: Partial<{
     outcome: string;
     reason: string;
-    start: number;
     count: number;
     tags: string[];
   }>,
@@ -19,7 +15,6 @@ function bucket(
   return {
     outcome: "rate_limited",
     reason: "key_quota",
-    start: START,
     count: 0,
     ...over,
   };
@@ -34,7 +29,6 @@ describe("summarizeDroppedEvents", () => {
           bucket({
             reason: "spike_protection",
             outcome: "abuse",
-            start: START + HOUR,
             count: 100,
             tags: ["unintentional"],
           }),
@@ -42,7 +36,7 @@ describe("summarizeDroppedEvents", () => {
         ],
         acceptedEvents: [
           bucket({ outcome: "accepted", count: 300 }),
-          bucket({ outcome: "accepted", start: START + HOUR, count: 2000 }),
+          bucket({ outcome: "accepted", count: 2000 }),
         ],
       }),
     ).toEqual({
