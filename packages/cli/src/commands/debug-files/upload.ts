@@ -21,7 +21,7 @@
  */
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { SentryContext } from "../../context.js";
@@ -80,6 +80,7 @@ import {
   WAIT_FLAG,
 } from "../../lib/upload-flags.js";
 import { isAllDigits } from "../../lib/utils.js";
+import { readSourceFile } from "./read-file.js";
 
 const log = logger.withTag("debug-files.upload");
 
@@ -227,19 +228,6 @@ async function withTargetSlugs(
 function difKey(dif: DebugFileUpload): string {
   const hash = createHash("sha1").update(dif.content).digest("hex");
   return `${dif.debugId ?? ""}:${hash}`;
-}
-
-/**
- * Read a source file from disk for source-bundle/IL2CPP resolution, returning
- * `null` (and logging at debug level) when it is not available locally.
- */
-function readSourceFile(sourcePath: string): Uint8Array | null {
-  try {
-    return readFileSync(sourcePath);
-  } catch (err) {
-    log.debug(`Source file not available, skipping: ${sourcePath}`, err);
-    return null;
-  }
 }
 
 /**

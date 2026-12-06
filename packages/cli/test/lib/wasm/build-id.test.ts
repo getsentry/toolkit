@@ -6,6 +6,7 @@ import { describe, expect, test } from "vitest";
 import { parseSections } from "../../../src/lib/wasm/binary.js";
 import {
   buildIdFromSections,
+  debugIdFromBuildId,
   formatBuildId,
   randomBuildId,
   uuidToBytes,
@@ -112,5 +113,18 @@ describe("buildIdFromSections", () => {
     expect(toHex(buildIdFromSections(parseSections(mixed)) as Uint8Array)).toBe(
       "44".repeat(16),
     );
+  });
+});
+
+describe("debugIdFromBuildId", () => {
+  test("dashes the first 16 bytes of a longer id", () => {
+    expect(
+      debugIdFromBuildId("a1b2c3d4e5f6478899aabbccddeeff00" + "0102"),
+    ).toBe("a1b2c3d4-e5f6-4788-99aa-bbccddeeff00");
+  });
+
+  test("yields nothing for an id too short or not hex", () => {
+    expect(debugIdFromBuildId("a1b2c3d4")).toBeUndefined();
+    expect(debugIdFromBuildId("z".repeat(32))).toBeUndefined();
   });
 });

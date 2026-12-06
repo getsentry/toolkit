@@ -15,9 +15,10 @@
 
 import { opendir, readFile, stat } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import pLimit from "p-limit";
 import picomatch from "picomatch";
+import { isPathInside } from "../path-utils.js";
 import { anyTrue } from "../promises.js";
 import {
   applyGlobalFallbacks,
@@ -412,18 +413,10 @@ export function getStopBoundary(): string {
  * `~/.aws`, …) that must never be touched.
  */
 export function isHomeOrAncestor(dir: string): boolean {
-  // Normalize both sides through resolve() so a trailing slash or other
+  // isPathInside resolves both sides, so a trailing slash or other
   // non-canonical form of $HOME (getStopBoundary returns homedir() raw)
-  // can't make the equality and relative() checks disagree and fail open.
-  const home = resolve(getStopBoundary());
-  const resolvedDir = resolve(dir);
-  if (resolvedDir === home) {
-    return true;
-  }
-  // `dir` is an ancestor of home when the path from dir → home doesn't
-  // climb back out (no leading "..") and stays relative.
-  const rel = relative(resolvedDir, home);
-  return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
+  // can't make the check fail open.
+  return isPathInside(dir, getStopBoundary());
 }
 
 /**

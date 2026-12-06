@@ -1,5 +1,41 @@
 
 
+## Notes on `wasm-upload`
+
+- For each module carrying inline DWARF it injects a `build_id` (if absent),
+  writes a `<stem>.<build_id>.debug.wasm` companion retaining the Code section
+  and DWARF, strips the `.debug_*` sections from the deployable module **in
+  place**, and points it at the companion via `external_debug_info`. Your build
+  artifact keeps its path; only the companion is new.
+- The companion must keep the Code section — DWARF addresses are relative to it,
+  so a companion without it cannot be symbolicated.
+- Modules without DWARF are still stamped with a `build_id` and reported with a
+  warning rather than failing the run. Sentry matches a frame to its debug file
+  by `build_id`, so stamping now keeps symbolication possible later.
+- Name/symtab-only modules are not uploaded: the `name` section stays in the
+  deployable module and runtimes read function names from it directly, so a
+  debug file built from one adds nothing to the stack trace.
+- The command is idempotent.
+- In CI the command waits up to five minutes for Sentry to process the
+  companions and exits with an error if processing fails; elsewhere it exits
+  once Sentry accepts the upload. `--wait` or `--no-wait` overrides that,
+  `--wait=<seconds>` changes the limit and `--wait=0` waits with no limit.
+- `--require-dwarf` exits non-zero when any scanned module lacks DWARF, which is
+  the flag to use in CI. A module whose `external_debug_info` names a companion
+  that cannot be found fails the gate too, since its debug info is unreachable.
+- An `external_debug_info` pointer is followed only into the scanned paths, the
+  module's own directory, or `--out-dir`. A pointer anywhere else is treated
+  like a remote URL. Re-runs need the same `--out-dir` as the first run to find
+  the companions it wrote.
+- Two modules with the same file name and `build_id` would write the same
+  companion into `--out-dir`. The first one scanned is prepared, and the rest
+  are skipped with a warning and keep their DWARF.
+- Directory scans skip `node_modules` and version-control directories, and do
+  not follow symlinks.
+- Stripping changes the deployable module's bytes, so content-hashed file names
+  and SRI or integrity manifests produced before the run go stale. Run the
+  command before the step that hashes your build output.
+
 ## Notes on `find`
 
 - `debug-files find` locates debug files **locally** by debug identifier — it

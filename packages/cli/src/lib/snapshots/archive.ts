@@ -8,9 +8,10 @@
  */
 
 import { createWriteStream, mkdirSync } from "node:fs";
-import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
+import { dirname, resolve } from "node:path";
 import { Unzip, UnzipInflate, UnzipPassThrough } from "fflate";
 import { logger } from "../logger.js";
+import { isPathInside } from "../path-utils.js";
 
 const log = logger.withTag("snapshots.extract");
 
@@ -25,8 +26,7 @@ function safeEntryDest(root: string, name: string): string | null {
     return null;
   }
   const dest = resolve(root, name);
-  const rel = relative(root, dest);
-  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+  if (!isPathInside(root, dest)) {
     log.warn(`Skipping unsafe archive entry: ${name}`);
     return null;
   }
