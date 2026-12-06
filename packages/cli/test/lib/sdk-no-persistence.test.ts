@@ -22,7 +22,6 @@ import {
 } from "../../src/lib/db/auth.js";
 import { closeDatabase, getDbPath } from "../../src/lib/db/index.js";
 import { withEnv } from "../../src/lib/env.js";
-import type { ListEnvelope } from "../../src/sdk.generated.js";
 import { mockFetch, must } from "../helpers.js";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -103,8 +102,11 @@ function sentryApi(requests: RecordedRequest[]): typeof fetch {
   });
 }
 
+/** One page of a paginated list result. */
+type Page<T> = { data: T[]; nextCursor?: string };
+
 /** The page of a list result; an org-wide target (`acme/`) always pages. */
-function asPage<T>(result: ListEnvelope<T> | T[]): ListEnvelope<T> {
+function asPage<T>(result: Page<T> | T[]): Page<T> {
   if (Array.isArray(result)) {
     throw new Error("Expected a paginated list result");
   }
