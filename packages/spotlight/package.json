@@ -1,6 +1,6 @@
 {
   "name": "@spotlightjs/spotlight",
-  "version": "5.0.0-dev.0",
+  "version": "5.0.0",
   "description": "Deprecated: forwards to `sentry local` from the Sentry CLI. Use `npx sentry local` instead.",
   "type": "module",
   "packageManager": "pnpm@12.18.0",
