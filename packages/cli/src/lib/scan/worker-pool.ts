@@ -11,11 +11,14 @@
  */
 
 import { availableParallelism } from "node:os";
+import { logger } from "../logger.js";
 // Worker source loaded as a string. At dev/test time, the module reads
 // the file from disk via readFileSync. At build time, esbuild's
 // text-import-plugin replaces the module with an inlined string constant.
 import GREP_WORKER_SOURCE from "./grep-worker-source.js";
 import type { GrepMatch } from "./types.js";
+
+const log = logger.withTag("scan.worker-pool");
 
 /** Batch dispatched to a worker. */
 export type WorkerGrepRequest = {
@@ -49,6 +52,7 @@ export type WorkerGrepResult = {
 type PooledWorker = {
   worker: Worker;
   ready: Promise<void>;
+  failReady: (error: Error) => void;
   /** Number of dispatches currently in flight to this worker. */
   inflight: number;
   pending: Array<{
@@ -141,17 +145,42 @@ export function getWorkerPool(): WorkerPool {
   for (let i = 0; i < size; i += 1) {
     const w = new Worker(url);
     unrefWorker(w);
+    let rejectReady: ((error: Error) => void) | null = null;
+    let readyHandler: ((event: MessageEvent) => void) | null = null;
+    const ready = new Promise<void>((resolve, reject) => {
+      rejectReady = reject;
+      readyHandler = (event: MessageEvent) => {
+        if (event.data?.type === "ready") {
+          if (readyHandler) {
+            w.removeEventListener("message", readyHandler);
+            readyHandler = null;
+          }
+          rejectReady = null;
+          resolve();
+        }
+      };
+      w.addEventListener("message", readyHandler);
+    });
+    // Prevent unhandled rejections if a worker fails or is terminated before
+    // any caller attaches to `ready`.
+    ready.catch(() => undefined);
+
+    const failReady = (error: Error): void => {
+      if (readyHandler) {
+        w.removeEventListener("message", readyHandler);
+        readyHandler = null;
+      }
+      if (rejectReady) {
+        const reject = rejectReady;
+        rejectReady = null;
+        reject(error);
+      }
+    };
+
     const pw: PooledWorker = {
       worker: w,
-      ready: new Promise<void>((resolve) => {
-        const readyHandler = (event: MessageEvent) => {
-          if (event.data?.type === "ready") {
-            w.removeEventListener("message", readyHandler);
-            resolve();
-          }
-        };
-        w.addEventListener("message", readyHandler);
-      }),
+      ready,
+      failReady,
       inflight: 0,
       pending: [],
       alive: true,
@@ -174,9 +203,11 @@ export function getWorkerPool(): WorkerPool {
     w.addEventListener("error", (err) => {
       pw.alive = false;
       const errMsg = err.message ?? String(err.error);
+      const workerError = new Error(`worker error: ${errMsg}`);
+      pw.failReady(workerError);
       let slot = pw.pending.shift();
       while (slot !== undefined) {
-        slot.reject(new Error(`worker error: ${errMsg}`));
+        slot.reject(workerError);
         slot = pw.pending.shift();
       }
       pw.inflight = 0;
@@ -208,47 +239,63 @@ export function getWorkerPool(): WorkerPool {
       chosen.inflight += 1;
       refWorker(chosen.worker);
 
-      // `ourSlot` is held by the closure so a readiness-failure
-      // can remove THIS dispatch's slot by identity, not `pop()` /
-      // `shift()` which would misassign errors to siblings.
+      // `ourSlot` is held by the closure so a readiness-failure or
+      // postMessage throw can remove THIS dispatch's slot by identity,
+      // not `pop()` / `shift()` which would misassign errors to siblings.
       let ourSlot: PooledWorker["pending"][number];
       const result = new Promise<WorkerGrepResult>((resolve, reject) => {
         ourSlot = { resolve, reject };
         chosen.pending.push(ourSlot);
       });
-      chosen.ready.then(
+      const failSlot = (err: unknown): void => {
+        const idx = chosen.pending.indexOf(ourSlot);
+        if (idx !== -1) {
+          chosen.pending.splice(idx, 1);
+          chosen.inflight -= 1;
+          if (chosen.inflight === 0) {
+            unrefWorker(chosen.worker);
+          }
+          ourSlot.reject(err);
+        }
+      };
+
+      void chosen.ready.then(
         () => {
-          chosen.worker.postMessage(request);
+          if (!chosen.alive) {
+            failSlot(new Error("worker pool: worker is no longer alive"));
+            return;
+          }
+          try {
+            chosen.worker.postMessage(request);
+          } catch (err) {
+            failSlot(err);
+          }
         },
         (err) => {
-          const idx = chosen.pending.indexOf(ourSlot);
-          if (idx !== -1) {
-            chosen.pending.splice(idx, 1);
-            chosen.inflight -= 1;
-            if (chosen.inflight === 0) {
-              unrefWorker(chosen.worker);
-            }
-            ourSlot.reject(err);
-          }
+          failSlot(err);
         },
       );
       return result;
     },
     terminate(): void {
+      const terminatedError = new Error("worker pool terminated");
       for (const pw of workers) {
         pw.alive = false;
+        pw.failReady(terminatedError);
         let slot = pw.pending.shift();
         while (slot !== undefined) {
-          slot.reject(new Error("worker pool terminated"));
+          slot.reject(terminatedError);
           slot = pw.pending.shift();
         }
         pw.inflight = 0;
         unrefWorker(pw.worker);
-        // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
         try {
           pw.worker.terminate();
-        } catch {
-          // Already-terminated workers throw in Bun — ignore.
+        } catch (error) {
+          // Already-terminated workers throw in Bun — log at debug and continue.
+          log.debug(
+            `Worker terminate failed: ${error instanceof Error ? error.message : String(error)}`,
+          );
         }
       }
     },
