@@ -382,6 +382,7 @@ describe("get_trace_details", () => {
 
     expect(result).toContain("**Total Spans**: 112");
     expect(result).not.toContain("**Scope**:");
+    expect(result).not.toContain("Sentry stored no spans for this trace");
   });
 
   it("handles empty trace response", async () => {
@@ -427,6 +428,12 @@ describe("get_trace_details", () => {
     expect(result).toContain("## Summary");
     expect(result).not.toContain("## Operation Breakdown");
     expect(result).not.toContain("## Overview");
+    expect(result).toContain(
+      "Sentry stored no spans for this trace in the last 14 days.",
+    );
+    expect(result).toContain(
+      "A trace ID from a log or metric sample does not mean the trace has spans.",
+    );
   });
 
   it("handles trace meta responses with missing count fields", async () => {
