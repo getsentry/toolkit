@@ -3202,7 +3202,7 @@
   {
     "name": "find_projects",
     "title": "Find Projects",
-    "description": "List or search projects in a Sentry organization. Returns project slugs, 25 per page.",
+    "description": "List or search projects in a Sentry organization. Returns each project's ID, slug, name, and platform, 25 per page.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -3261,11 +3261,20 @@
           "items": {
             "type": "object",
             "properties": {
+              "id": {
+                "type": "string"
+              },
               "slug": {
                 "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "platform": {
+                "type": ["string", "null"]
               }
             },
-            "required": ["slug"],
+            "required": ["id", "slug", "name", "platform"],
             "additionalProperties": false
           }
         },
