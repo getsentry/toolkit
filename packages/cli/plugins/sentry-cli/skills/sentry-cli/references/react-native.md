@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-react-native
-version: 4.6.0
+version: 4.7.0-dev.0
 description: Upload React Native sourcemaps from build steps
 requires:
   bins: ["sentry"]
