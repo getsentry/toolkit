@@ -48,26 +48,57 @@ export const ParamAlertActionFilters = z
   );
 
 // Creation allocates new components; copied IDs must never reach the API.
-export const ParamNewAlertTriggers = ParamAlertTriggers.omit({ id: true })
-  .extend({
+// Sentry only creates trigger groups with logicType 'any-short'
+// (BaseDataConditionGroupValidator._validate_logic_type). 'any' and a
+// one-condition 'all' match the same events, so they are saved as 'any-short'.
+export const ParamNewAlertTriggers = z
+  .object({
+    logicType: logicType.default("any-short"),
     conditions: z.array(condition.omit({ id: true })),
   })
   .refine(
-    (group) => group.conditions.length === 0 || group.logicType === "any-short",
+    ({ logicType, conditions }) =>
+      conditions.length === 0 ||
+      logicType === "any-short" ||
+      logicType === "any" ||
+      (logicType === "all" && conditions.length === 1),
     {
-      message: "New Alert trigger conditions require logicType='any-short'.",
+      message:
+        "An Alert runs when any one trigger condition matches, so use logicType='any-short'. Put conditions that must all match, such as frequency or priority, in an actionFilters group with logicType='all'.",
       path: ["logicType"],
     },
   )
+  .transform((group) => ({ ...group, logicType: "any-short" as const }))
   .describe(
-    "Trigger conditions, in the shape get_alert_rule returns; copied IDs are dropped. Null or an empty group means no triggers.",
+    "Trigger conditions, in the shape get_alert_rule returns; copied IDs are dropped. Use workflow_trigger types from get_alert_options, such as first_seen_event; frequency, priority, and attribute conditions go in actionFilters. Null or empty means none.",
   );
+
+// Workflow actions take string target types; numeric values are the legacy
+// ActionTarget enum (sentry/workflow_engine/typings/notification_action.py).
+const legacyTargetTypes: Record<string, string> = {
+  "0": "specific",
+  "1": "user",
+  "2": "team",
+  "3": "sentry_app",
+  "4": "issue_owners",
+};
+
+const newActionConfig = action.shape.config.transform((config) => {
+  const targetType = config["targetType"];
+  const name =
+    typeof targetType === "number" || typeof targetType === "string"
+      ? legacyTargetTypes[String(targetType)]
+      : undefined;
+  return name ? { ...config, targetType: name } : config;
+});
 
 export const ParamNewAlertActionFilters = z
   .array(
     ParamAlertActionFilters.element.omit({ id: true }).extend({
       conditions: z.array(condition.omit({ id: true })),
-      actions: z.array(action.omit({ id: true })),
+      actions: z.array(
+        action.omit({ id: true }).extend({ config: newActionConfig }),
+      ),
     }),
   )
   .describe(
@@ -88,7 +119,9 @@ export const alertRuleConfigFields = {
     .min(1)
     .nullable()
     .optional()
-    .describe("Environment the Alert applies to. Null means all environments."),
+    .describe(
+      "Exact name of an environment the organization already has; Sentry rejects unknown names, so do not assume production. Null means all environments.",
+    ),
   owner: z
     .string()
     .regex(/^(user|team):\d+$/)
