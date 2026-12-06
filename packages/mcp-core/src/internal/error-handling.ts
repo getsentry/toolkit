@@ -3,6 +3,7 @@ import {
   UserInputError,
   ConfigurationError,
   LLMProviderError,
+  PreformattedToolError,
 } from "../errors";
 import {
   ApiError,
@@ -23,6 +24,15 @@ import type { ServerContext, TransportType } from "../types";
  */
 export function isUserInputError(error: unknown): error is UserInputError {
   return error instanceof UserInputError;
+}
+
+/**
+ * Type guard to identify preformatted MCP tool errors.
+ */
+export function isPreformattedToolError(
+  error: unknown,
+): error is PreformattedToolError {
+  return error instanceof PreformattedToolError;
 }
 
 /**
@@ -123,6 +133,7 @@ export function isExpectedToolError(error: unknown): boolean {
   if (
     isUserInputError(error) ||
     isConfigurationError(error) ||
+    isPreformattedToolError(error) ||
     isLLMProviderError(error) ||
     // Already reported once in callEmbeddedAgent; do not record again on the span.
     isAgentExecutionError(error) ||
@@ -240,6 +251,10 @@ export async function formatErrorForUser(
       insufficientScopeError.toUserMessage(),
       "Reconnect Sentry with a token or authorization that includes one of these scopes, then try again.",
     ].join("\n\n");
+  }
+
+  if (isPreformattedToolError(error)) {
+    return error.message;
   }
 
   if (isUserInputError(error)) {

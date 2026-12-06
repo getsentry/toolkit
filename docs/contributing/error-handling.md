@@ -41,6 +41,7 @@ ApiError (base class)
 - `UserInputError` - User-facing error for validation failures
   - Parameter validation failures
   - Any user-correctable error
+- `PreformattedToolError` - Expected error from MCP tool handlers. `formatErrorForUser` returns its trusted message as is.
 - `ConfigurationError` - Missing/invalid configuration
 - `LLMProviderError` - LLM provider availability issues (e.g., region restrictions, budget/quota exhaustion, provider outages)
   - OpenAI rejecting requests from unsupported regions
@@ -71,6 +72,7 @@ ApiError (base class)
 
 - All `ApiClientError` subclasses
 - `UserInputError`
+- `PreformattedToolError` (MCP tool handlers)
 - `ConfigurationError` (except HTTP transport, which notifies operators once via `logIssue` with a generic user message)
 - `LLMProviderError`
 - `APICallError` from the upstream AI provider (converted to `LLMProviderError` / logged as warnings)
@@ -388,6 +390,7 @@ When running in Cloudflare Workers:
 - **AgentExecutionError in AI-powered search tools:** Not returned to the MCP user; issue already filed in `callEmbeddedAgent`, then the tool falls back to the original query/default parameters
 - **Unhandled LLMProviderError to MCP User (http):** Generic "**Feature Unavailable**" AI-powered features message as a last-resort boundary
 - **Unhandled AgentExecutionError to MCP User:** "**AI Processing Error**" with optional Event ID; does not create a second Sentry issue
+- **PreformattedToolError to MCP User:** Message returned as is to the MCP client
 - **ApiClientError to MCP User:** Formatted with "**Input Error**" header and toUserMessage()
 - **ApiServerError to MCP User:** Formatted with "**Error**" header + Event ID (logged to Sentry)
 

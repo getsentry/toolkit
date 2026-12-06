@@ -1,5 +1,13 @@
 export { ConfigurationError, UserInputError } from "@sentry/api/client";
 
+/** Expected tool failure with a trusted message ready to return to the MCP client. */
+export class PreformattedToolError extends Error {
+  constructor(message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "PreformattedToolError";
+  }
+}
+
 /**
  * Error thrown when an LLM provider (OpenAI, Anthropic, OpenRouter, etc.) rejects
  * or cannot complete a request due to availability issues: region restrictions,
