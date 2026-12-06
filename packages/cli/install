@@ -44,8 +44,9 @@ SENTRY_PROJECT_ID="4510776311808000"
 REGISTRY_URL="https://release-registry.services.sentry.io/apps/sentry"
 GITHUB_REPO="getsentry/toolkit"
 GHCR_REPO="ghcr.io/v2/getsentry/toolkit"
-# The last v3 release, for systems that cannot run v4, and its installer.
-V3_VERSION="3.8.2"
+# The v3 release for systems that cannot run v4, and its installer. get-cli
+# resolves "3" to the newest 3.x release through the release registry.
+V3_VERSION="3"
 V3_INSTALLER_URL="https://sentry.io/get-cli/"
 
 # Environment variables that CI providers set: CI_ENV_VARS in src/lib/ci.ts,
@@ -71,7 +72,7 @@ Update your scripts: https://cli.sentry.dev/migrating-from-v3/
 Or stay on v3:
   npm:     npm install @sentry/cli@3
   pip:     pip install "sentry-cli<4"
-  get-cli: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh'
+  get-cli: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3 sh'
 
 no_room_message="There is not enough room to download sentry (about 140 MB) into the install directory, or it is not writable. Free up space or set SENTRY_INSTALL_DIR to another directory, then retry."
 

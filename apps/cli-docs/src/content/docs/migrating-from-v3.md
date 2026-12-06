@@ -81,12 +81,12 @@ puts a `sentry-cli` next to `sentry` that does the same, unless another
 
 | v3 channel | What a v4 upgrade does | Stay on v3 |
 |------------|------------------------|------------|
-| npm `@sentry/cli` | Installs `@sentry/cli@4`, the `sentry` package under the old name. It is deprecated: switch to `sentry`. | `@sentry/cli@^3` |
-| Homebrew `getsentry/tools/sentry-cli` | The formula is renamed to `getsentry/tools/sentry`. Homebrew 6 and later don't follow the rename; see [Homebrew](#homebrew). | `brew install --cask sentry-cli` |
+| npm `@sentry/cli` | Installs `@sentry/cli@4`, the `sentry` package under the old name. It is deprecated: switch to `sentry`. | `@sentry/cli@3` |
+| Homebrew `getsentry/tools/sentry-cli` | The formula is renamed to `getsentry/tools/sentry`. Homebrew 6 and later don't follow the rename; see [Homebrew](#homebrew). | `getsentry/tools/sentry-cli@3` |
 | PyPI `sentry-cli` | Installs the standalone v4 binary as `sentry`. | `sentry-cli<4` |
 | `downloads.sentry-cdn.com/sentry-cli/<version>/` | v4 versions hold the v4 binaries, named like `sentry-linux-x64` and `sentry-darwin-arm64.gz`. | Use a 3.x version in the URL |
 | Release registry `app:sentry-cli` | `latest` is v4, with download URLs on `downloads.sentry-cdn.com`. | `apps/sentry-cli/3` |
-| `https://sentry.io/get-cli/` | Installs v4 with `https://cli.sentry.dev/install`, which needs bash. | `SENTRY_CLI_VERSION=3.8.2` |
+| `https://sentry.io/get-cli/` | Installs v4 with `https://cli.sentry.dev/install`, which needs bash. | `SENTRY_CLI_VERSION=3` |
 | `sentry-cli update` | Finds no v4 binary under a v3 name, so it stops with "Could not get the latest release version." | Nothing to do |
 
 The v3 file names, such as `sentry-cli-Linux-x86_64`, exist only for v3 versions,
@@ -115,16 +115,16 @@ so there is no separate `brew trust` step. The old name doesn't get you v4:
 
 - `brew install getsentry/tools/sentry-cli` fails with "Refusing to load
   formula getsentry/tools/sentry from untrusted tap getsentry/tools."
-- An existing `sentry-cli` install stays on 3.8.2. `brew update` lists it under
-  "Deleted Installed Formulae", and `brew upgrade` skips it.
+- An existing `sentry-cli` install stays on the version it has. `brew update`
+  lists it under "Deleted Installed Formulae", and `brew upgrade` skips it.
 
-To stay on v3, use the `sentry-cli` cask from Homebrew's own repository. It
-installs 3.8.2 as `sentry-cli` on macOS and Linux, next to `sentry` if you have
-both:
+To stay on v3, install `getsentry/tools/sentry-cli@3`. It follows the newest
+3.x release and installs it as `sentry-cli` on macOS and Linux, next to
+`sentry` if you have both:
 
 ```bash
 brew uninstall sentry-cli    # if v3 is installed from getsentry/tools
-brew install --cask sentry-cli
+brew install getsentry/tools/sentry-cli@3
 ```
 
 ### Docker

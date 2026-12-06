@@ -705,7 +705,7 @@ exit 127
         "Sentry CLI v4 needs glibc 2.28 or later, and this system has glibc 2.17. Installing the last v3 release",
       );
       expect(recorded("curl-urls")).toEqual(["https://sentry.io/get-cli/"]);
-      expect(recorded("v3-install")).toEqual([`3.8.2 ${installDir}`]);
+      expect(recorded("v3-install")).toEqual([`3 ${installDir}`]);
       expect(recorded("setup-args")).toEqual([]);
     });
 
@@ -723,7 +723,7 @@ exit 127
 
       expect(result.status).not.toBe(0);
       expect(result.stderr).toContain(
-        "curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh",
+        "curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3 sh",
       );
       expect(recorded("curl-urls")).toEqual([]);
     });
