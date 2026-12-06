@@ -16,4 +16,5 @@ first. We close pull requests that add noise:
 - **Patches on symptoms.** When several bugs share a root cause, fix the cause,
   or reuse or add a shared helper, instead of patching each place.
 
-Keep at most 10 non-draft pull requests open at a time. We close the extras.
+Keep at most 10 non-draft pull requests open at a time. A workflow closes new
+ones past that. Drafts don't count.
