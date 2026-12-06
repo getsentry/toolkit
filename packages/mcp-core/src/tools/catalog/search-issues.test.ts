@@ -214,6 +214,7 @@ describe("search_issues", () => {
             "usersImpacted": 50,
           },
         ],
+        "nextCursor": null,
         "notes": [],
         "presentationHint": "Cards work well for these issues, with status, assignee, and issue ID links visible. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "is:unresolved",
@@ -828,6 +829,75 @@ describe("search_issues", () => {
       },
       mockContext,
     );
+  });
+
+  it("returns the next page's cursor and sends it back for that page", async () => {
+    mockGenerateText.mockResolvedValue(mockAIResponse());
+    let sentCursor: string | null = null;
+
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/",
+        ({ request }) => {
+          sentCursor = new URL(request.url).searchParams.get("cursor");
+          return HttpResponse.json([issueFixture], {
+            headers: {
+              Link: '<https://sentry.io/api/0/organizations/test-org/issues/?cursor=0:0:1>; rel="previous"; results="false"; cursor="0:0:1", <https://sentry.io/api/0/organizations/test-org/issues/?cursor=0:200:0>; rel="next"; results="true"; cursor="0:200:0"',
+            },
+          });
+        },
+      ),
+    );
+
+    const result = await runSearch(
+      {
+        organizationSlug: "test-org",
+        query: "is:unresolved",
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 100,
+        period: "30d",
+        cursor: "0:100:0",
+      },
+      mockContext,
+    );
+
+    expect(sentCursor).toBe("0:100:0");
+    expect(result.nextCursor).toBe("0:200:0");
+    expect(result.notes).toContain(
+      'More issues match. Pass cursor: "0:200:0" with the same inputs for the next page.',
+    );
+  });
+
+  it("returns a null cursor on the last page", async () => {
+    mockGenerateText.mockResolvedValue(mockAIResponse());
+
+    mswServer.use(
+      http.get("https://sentry.io/api/0/organizations/*/issues/", () =>
+        HttpResponse.json([issueFixture], {
+          headers: {
+            Link: '<https://sentry.io/api/0/organizations/test-org/issues/?cursor=0:0:1>; rel="previous"; results="false"; cursor="0:0:1", <https://sentry.io/api/0/organizations/test-org/issues/?cursor=0:100:0>; rel="next"; results="false"; cursor="0:100:0"',
+          },
+        }),
+      ),
+    );
+
+    const result = await runSearch(
+      {
+        organizationSlug: "test-org",
+        query: "is:unresolved",
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 100,
+        period: "30d",
+      },
+      mockContext,
+    );
+
+    expect(result.nextCursor).toBeNull();
+    expect(result.notes.join("\n")).not.toContain("cursor");
   });
 
   it("should handle empty results", async () => {
