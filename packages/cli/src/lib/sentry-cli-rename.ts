@@ -18,7 +18,7 @@ Update your scripts: https://cli.sentry.dev/migrating-from-v3/
 Or stay on v3:
   npm:     npm install @sentry/cli@3
   pip:     pip install "sentry-cli<4"
-  get-cli: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3.8.2 sh
+  get-cli: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3 sh
 `;
 
 /** Not 127, which shells use for "command not found". */

@@ -73,7 +73,7 @@ case "$expected" in
   old-glibc)
     run_installer --version 4.0.1
     expect_failure_naming "needs glibc 2.28 or later" "v4 is asked for on old glibc"
-    expect_failure_naming "SENTRY_CLI_VERSION=3.8.2" "v4 is asked for on old glibc"
+    expect_failure_naming "SENTRY_CLI_VERSION=3 sh" "v4 is asked for on old glibc"
 
     run_installer
     if [ "$status" -ne 0 ]; then
