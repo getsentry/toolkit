@@ -20,6 +20,7 @@ import {
 } from "../support/search-events/search-syntax";
 import { formatLiteralTextQueryNote } from "../support/search-events/utils";
 import { suggestSearchIssuesFix } from "../support/search-issues/agent";
+import { resolveIssueSearchPeriod } from "../support/search-issues/period";
 import {
   buildIssueResults,
   searchIssuesOutputSchema,
@@ -76,8 +77,8 @@ export default defineTool({
       .describe("Maximum issues to return."),
     period: z
       .enum(SEARCH_ISSUES_PERIOD_VALUES)
-      .default("30d")
-      .describe("Only issues with activity in this window."),
+      .optional()
+      .describe("Only issues with activity in this window (default: 30d)."),
   },
   outputSchema: searchIssuesOutputSchema,
   annotations: {
@@ -111,7 +112,7 @@ export default defineTool({
     // The query runs as written. When Sentry rejects it or it matches
     // nothing, the agent only suggests a fix, which the caller can choose to
     // run.
-    const { sort, period } = params;
+    const { sort } = params;
     const suggestFix = (problem: string) =>
       suggestSearchIssuesFix({
         query: params.query,
@@ -124,6 +125,11 @@ export default defineTool({
 
     const rewritten = rewriteIssueQuery(params.query);
     const query = rewritten.query;
+
+    const { period, note: periodNote } = resolveIssueSearchPeriod({
+      explicitPeriod: params.period,
+      query,
+    });
 
     let issues: Awaited<ReturnType<typeof apiService.listIssues>>;
     try {
@@ -178,6 +184,7 @@ export default defineTool({
       period,
       projectSlugOrId: params.projectSlugOrId ?? undefined,
       notes: [
+        ...(periodNote ? [periodNote] : []),
         ...(emptySuggestion
           ? [
               `**Note:** Nothing matched the query as written. ${emptySuggestion}`,
