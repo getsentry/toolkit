@@ -1,6 +1,7 @@
 import { inlineCode } from "@sentry/toolkit-core/markdown";
 import { z } from "zod";
 import type { ReplayDetails, SentryApiService } from "../../../api-client";
+import { retiredOutputField } from "../../../internal/tool-helpers/output-schema";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import {
   buildSuggestedToolAction,
@@ -94,6 +95,7 @@ const nameVersionSchema = z.object({
 
 export const searchReplaysOutputSchema = z.object({
   query: z.string(),
+  explanation: retiredOutputField(),
   executedSearch: z.object({
     query: z.string(),
     sort: z.string(),
@@ -190,6 +192,7 @@ export function buildStructuredReplayResults(
 
   return structuredResult({
     query: params.inputQuery,
+    explanation: null,
     executedSearch: {
       query: params.replayQuery,
       sort: params.sort,

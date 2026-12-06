@@ -99,6 +99,7 @@ describe("search_replays structured output", () => {
             "statsPeriod": "24h",
           },
         },
+        "explanation": null,
         "notes": [],
         "presentationHint": "Cards or rows work well for these replays, with replay IDs, user context, duration, click/error counts, and page URLs visible. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "count_errors:>0",

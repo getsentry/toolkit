@@ -194,6 +194,7 @@ describe("search_issues", () => {
           "query": "is:unresolved",
           "sort": "date",
         },
+        "explanation": null,
         "issues": [
           {
             "assignedTo": null,

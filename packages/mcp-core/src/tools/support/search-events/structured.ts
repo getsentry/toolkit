@@ -15,6 +15,7 @@ import {
   type SuggestedToolAction,
   suggestedToolActionSchema,
 } from "../../../internal/tool-helpers/suggested-actions";
+import { retiredOutputField } from "../../../internal/tool-helpers/output-schema";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import { omitUndefined } from "../../../internal/type-guards";
 import { logInfo } from "../../../telem/logging";
@@ -85,21 +86,19 @@ const timeSeriesSchema = z.object({
   ),
 });
 
-const timeSeriesFields = z.object({
-  timeSeries: timeSeriesSchema
-    .nullable()
-    .optional()
-    .describe(
-      "The series a timeSeries request returned; an axis without transformations has an empty list.",
-    ),
-});
+const timeSeriesField = timeSeriesSchema
+  .nullable()
+  .describe(
+    "The series a timeSeries request returned; an axis without transformations has an empty list.",
+  );
 
+/** Profiles take no timeSeries request; the key stays for older clients. */
 const TIME_SERIES_FIELDS = {
-  errors: timeSeriesFields.shape,
-  profiles: {},
-  logs: timeSeriesFields.shape,
-  spans: timeSeriesFields.shape,
-  metrics: timeSeriesFields.shape,
+  errors: {},
+  profiles: { timeSeries: retiredOutputField() },
+  logs: {},
+  spans: {},
+  metrics: {},
 };
 
 const SEARCH_RESULT_TYPES = ["samples", "aggregates", "timeSeries"] as const;
@@ -327,6 +326,7 @@ function searchEventsOutputSchema<
 >(links: TLinks) {
   return z.object({
     query: z.string(),
+    explanation: retiredOutputField(),
     executedSearch: executedSearchSchema,
     url: z.string().describe("Opens these results in Sentry."),
     presentationHint: z.string(),
@@ -341,6 +341,7 @@ function searchEventsOutputSchema<
       }),
     ),
     suggestedActions: z.array(suggestedToolActionSchema),
+    timeSeries: timeSeriesField,
   });
 }
 
@@ -352,9 +353,6 @@ export function buildSearchEventsOutputSchema<
     z.object(STRUCTURED_DATASETS[dataset].links),
   ).extend(TIME_SERIES_FIELDS[dataset]);
 }
-
-export type TraceItemSearchStructuredContent = SearchEventsStructuredContent &
-  z.output<typeof timeSeriesFields>;
 
 /** The payload of the dataset search tool that searches `TDataset`. */
 export type DatasetSearchStructuredContent<
@@ -432,6 +430,8 @@ export function buildStructuredEventsResult(params: {
 
   return structuredResult({
     query: params.inputQuery,
+    explanation: null,
+    timeSeries: null,
     executedSearch: toExecutedSearch(params.executedSearch),
     url: params.explorerUrl,
     presentationHint: `${isAggregate ? config.hints.aggregates : config.hints.samples} ${DASHBOARD_LINK_HINT}`,
@@ -458,7 +458,7 @@ export function buildStructuredTimeSeriesResult(params: {
   timeRange: { statsPeriod?: string; start?: string; end?: string };
   url: string;
   notes: string[];
-}): StructuredToolOutput<TraceItemSearchStructuredContent> {
+}): StructuredToolOutput<SearchEventsStructuredContent> {
   const { axes } = params.timeSeries;
   const returned = params.response.timeSeries;
   if (returned.length !== 0 && returned.length !== axes.length) {
@@ -537,6 +537,7 @@ export function buildStructuredTimeSeriesResult(params: {
 
   return structuredResult({
     query: params.query,
+    explanation: null,
     executedSearch: toExecutedSearch({
       dataset: params.dataset,
       query: params.query,

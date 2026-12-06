@@ -104,6 +104,7 @@ describe("search_logs structured output", () => {
             "statsPeriod": "24h",
           },
         },
+        "explanation": null,
         "notes": [],
         "presentationHint": "Console-style formatting works well for these logs, with timestamps preserved. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "severity:error",
@@ -136,6 +137,7 @@ describe("search_logs structured output", () => {
             "type": "tool_call",
           },
         ],
+        "timeSeries": null,
         "url": "https://test-org.sentry.io/explore/logs/?logsQuery=severity%3Aerror&project=-1&logsFields=timestamp&logsFields=project&logsFields=message&logsFields=severity&logsFields=trace&mode=samples&logsSortBys=-timestamp&statsPeriod=24h",
       }
     `);
