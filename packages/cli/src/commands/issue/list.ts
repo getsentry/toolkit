@@ -1631,6 +1631,7 @@ function jsonTransformIssueList(
 
 /** Output configuration for the issue list command. */
 const issueListOutput = {
+  json: "list-or-array" as const,
   human: formatIssueListHuman,
   jsonTransform: jsonTransformIssueList,
   schema: SentryIssueSchema,

@@ -110,6 +110,7 @@ export const eventsCommand = buildListCommand("issue", {
     ],
   },
   output: {
+    json: "list",
     human: formatEventsHuman,
     jsonTransform: jsonTransformEvents,
     schema: IssueEventSchema,
