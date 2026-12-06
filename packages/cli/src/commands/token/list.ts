@@ -73,6 +73,7 @@ export const listCommand = buildCommand({
     ],
   },
   output: {
+    json: "array",
     human: formatTokenList,
     schema: OrgAuthTokenSchema,
   },

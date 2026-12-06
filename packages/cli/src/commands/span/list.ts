@@ -659,6 +659,7 @@ export const listCommand = buildListCommand("span", {
     ],
   },
   output: {
+    json: "list",
     human: formatSpanListHuman,
     jsonTransform: jsonTransformSpanList,
     schema: FlatSpanSchema,

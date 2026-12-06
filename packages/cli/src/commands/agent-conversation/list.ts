@@ -187,6 +187,7 @@ export const listCommand = buildListCommand("agent-conversation", {
     ],
   },
   output: {
+    json: "list",
     human: formatListHuman,
     jsonTransform,
     schema: ConversationListItemSchema,

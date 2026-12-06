@@ -195,6 +195,7 @@ export const listCommand = buildCommand({
     ],
   },
   output: {
+    json: "array",
     human: formatTrialListHuman,
     jsonExclude: ["displayName"],
     schema: TrialListEntrySchema,

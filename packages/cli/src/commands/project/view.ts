@@ -360,6 +360,7 @@ export const viewCommand = buildCommand({
     ],
   },
   output: {
+    json: "array",
     human: formatProjectViewHuman,
     jsonTransform: jsonTransformProjectView,
     schema: ProjectViewOutputSchema,

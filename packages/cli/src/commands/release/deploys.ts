@@ -53,6 +53,7 @@ export const deploysCommand = buildCommand({
     ],
   },
   output: {
+    json: "array",
     human: formatDeployList,
     schema: SentryDeploySchema,
   },

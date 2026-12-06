@@ -418,6 +418,7 @@ export const listCommand = buildListCommand("dashboard", {
     ],
   },
   output: {
+    json: "list",
     human: formatDashboardListHuman,
     jsonTransform: jsonTransformDashboardList,
     schema: DashboardListItemSchema,

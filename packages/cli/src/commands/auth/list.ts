@@ -43,6 +43,7 @@ export const listCommand = buildCommand({
     ],
   },
   output: {
+    json: "array",
     human: formatAccountList,
     jsonTransform: (data: AccountListResult, fields?: string[]) =>
       filterFieldsIfSet(data.accounts, fields),

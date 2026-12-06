@@ -33,7 +33,10 @@ import {
   paginationHint,
   targetPatternExplanation,
 } from "../../lib/list-command.js";
-import { jsonTransformListResult, type ListJson } from "../../lib/org-list.js";
+import {
+  jsonTransformListResult,
+  type ListEnvelope,
+} from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
 import {
   type ResolvedOrgOptionalTarget,
@@ -120,7 +123,7 @@ function pageHint(
 function jsonTransformFeedbackList(
   result: FeedbackListResult,
   fields?: string[],
-): ListJson<SentryFeedback> {
+): ListEnvelope<SentryFeedback> {
   return jsonTransformListResult(
     {
       items: result.feedback,
@@ -179,6 +182,7 @@ export const listCommand = buildListCommand("feedback", {
     ],
   },
   output: {
+    json: "list",
     human: formatFeedbackList,
     jsonTransform: jsonTransformFeedbackList,
     schema: SentryFeedbackSchema,

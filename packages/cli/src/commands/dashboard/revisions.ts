@@ -139,6 +139,7 @@ export const revisionsCommand = buildCommand({
     ],
   },
   output: {
+    json: "list",
     human: formatRevisionsHuman,
     jsonTransform: jsonTransformRevisions,
     schema: DashboardRevisionSchema,

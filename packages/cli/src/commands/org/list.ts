@@ -428,7 +428,11 @@ export const listCommand = buildCommand({
       { description: "Output as JSON", run: "org list --json" },
     ],
   },
-  output: { human: formatOrgListHuman, schema: OrgListEntrySchema },
+  output: {
+    human: formatOrgListHuman,
+    json: "array",
+    schema: OrgListEntrySchema,
+  },
   parameters: {
     flags: {
       limit: buildListLimitFlag("organizations"),

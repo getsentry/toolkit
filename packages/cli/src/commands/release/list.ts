@@ -678,6 +678,7 @@ export const listCommand = buildListCommand("release", {
     ],
   },
   output: {
+    json: "list-or-array",
     human: formatListHuman,
     jsonTransform: (result: ListResult<ReleaseWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),

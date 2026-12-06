@@ -716,6 +716,8 @@ export function buildOrgListCommand<TEntity, TWithOrg>(
     human: (result: ListResult<TWithOrg>) => formatListHuman(result, config),
     jsonTransform: (result: ListResult<TWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
+    // Org-wide targets (`<org>/`) page; the others write a flat array
+    json: "list-or-array",
     schema: config.schema,
   };
   return buildListCommand(routeName, {

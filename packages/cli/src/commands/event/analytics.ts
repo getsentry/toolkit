@@ -73,6 +73,7 @@ export const analyticsCommand = buildCommand({
     ],
   },
   output: {
+    json: "array",
     human: formatEventOutcomes,
     schema: EventOutcomeRowSchema,
   },

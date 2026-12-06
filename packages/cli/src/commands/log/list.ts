@@ -233,6 +233,7 @@ export const listCommand = buildListCommand(
       ],
     },
     output: {
+      json: "list",
       human: createLogRenderer,
       jsonTransform: jsonTransformLogOutput,
       schema: SentryLogSchema,

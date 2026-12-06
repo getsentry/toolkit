@@ -904,6 +904,7 @@ export const listCommand = buildListCommand("project", {
     ],
   },
   output: {
+    json: "list-or-array",
     human: (data: ListResult<ProjectWithOrg>) => {
       const result = data as ProjectListResult;
       if (result.items.length === 0) {

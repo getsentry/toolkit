@@ -22,6 +22,7 @@ import {
 } from "../../src/lib/db/auth.js";
 import { closeDatabase, getDbPath } from "../../src/lib/db/index.js";
 import { withEnv } from "../../src/lib/env.js";
+import type { ListEnvelope } from "../../src/sdk.generated.js";
 import { mockFetch, must } from "../helpers.js";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
@@ -102,24 +103,12 @@ function sentryApi(requests: RecordedRequest[]): typeof fetch {
   });
 }
 
-/**
- * The generated SDK types a list result as one item, but a list called with
- * `limit` resolves to a page. Check that shape at runtime.
- */
-function asPage<T>(result: T): { data: T[]; nextCursor?: string } {
-  if (
-    typeof result !== "object" ||
-    result === null ||
-    !("data" in result) ||
-    !Array.isArray(result.data)
-  ) {
+/** The page of a list result; an org-wide target (`acme/`) always pages. */
+function asPage<T>(result: ListEnvelope<T> | T[]): ListEnvelope<T> {
+  if (Array.isArray(result)) {
     throw new Error("Expected a paginated list result");
   }
-  const nextCursor =
-    "nextCursor" in result && typeof result.nextCursor === "string"
-      ? result.nextCursor
-      : undefined;
-  return { data: result.data, ...(nextCursor !== undefined && { nextCursor }) };
+  return result;
 }
 
 describe("createSentrySDK() without persist", () => {

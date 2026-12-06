@@ -183,6 +183,49 @@ type TransformSchemaMatches<R, S extends GenericSchema> = [
       >;
     };
 
+/**
+ * How a command's JSON output holds its items, when it is a list: a flat
+ * array, a paginated `{ data, hasMore, ... }` envelope (`ListEnvelope` in
+ * `org-list.ts`), or either one depending on the target. `buildCommand`
+ * attaches it to the command, and the typed SDK generator wraps the
+ * schema's item type in it.
+ */
+export type JsonShape = "array" | "list" | "list-or-array";
+
+/** The {@link JsonShape} of one member of a JSON output type. */
+type MemberShape<M> = M extends readonly unknown[]
+  ? "array"
+  : M extends { readonly data: readonly unknown[]; readonly hasMore: boolean }
+    ? "list"
+    : "object";
+
+/** The {@link JsonShape} of a union of list members. */
+type ListShape<Shapes> = [Shapes] extends ["array"]
+  ? "array"
+  : [Shapes] extends ["list"]
+    ? "list"
+    : "list-or-array";
+
+/**
+ * `json` of an output config whose JSON output is `J` and schema `S`.
+ * Required when every member of `J` is a list, so the shape the SDK types
+ * cannot drift from what the command writes. Optional when `J` also has
+ * objects: `log list` writes an envelope, or bare items while it streams.
+ * Free without a schema, which the SDK types as `unknown`.
+ */
+type JsonShapeField<J, S extends GenericSchema> = GenericSchema extends S
+  ? { json?: JsonShape | undefined }
+  : 0 extends 1 & J
+    ? { json?: JsonShape | undefined }
+    : [MemberShape<J>] extends ["object"]
+      ? { json?: undefined }
+      : "object" extends MemberShape<J>
+        ? { json?: ListShape<Exclude<MemberShape<J>, "object">> | undefined }
+        : {
+            /** How the JSON output holds its items; see {@link JsonShape}. */
+            json: ListShape<MemberShape<J>>;
+          };
+
 /** Fields shared by both forms of {@link OutputConfig}. */
 type OutputConfigBase<T> = {
   /**
@@ -226,6 +269,9 @@ type OutputConfigBase<T> = {
  * (what `--fields` operates on), and every field it documents must exist on
  * that item with a matching type (see {@link TransformItem}).
  *
+ * When the JSON output is a list, `json` names its {@link JsonShape}; the
+ * compiler requires it and checks it against the data or the transform.
+ *
  * @typeParam T - Type of data the command yields (used by `human` formatter
  *   and serialized as-is to JSON)
  * @typeParam S - The valibot schema `schema` was read from, inferred by the
@@ -238,11 +284,11 @@ export type OutputConfig<
   R = unknown,
 > = OutputConfigBase<T> &
   (
-    | {
+    | ({
         jsonTransform?: undefined;
         schema?: (OutputSchemaFields<S> & SchemaMatches<T, S>) | undefined;
-      }
-    | {
+      } & JsonShapeField<T, S>)
+    | ({
         /**
          * Custom JSON serialization transform.
          *
@@ -260,7 +306,7 @@ export type OutputConfig<
         schema?:
           | (OutputSchemaFields<S> & TransformSchemaMatches<R, S>)
           | undefined;
-      }
+      } & JsonShapeField<R, S>)
   );
 
 /**

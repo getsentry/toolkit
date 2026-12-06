@@ -306,6 +306,7 @@ export const listCommand = buildListCommand("replay", {
     ],
   },
   output: {
+    json: "list",
     human: formatReplayListHuman,
     jsonTransform: jsonTransformReplayList,
     schema: ReplayListItemOutputSchema,

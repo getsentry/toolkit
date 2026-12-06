@@ -125,6 +125,7 @@ export const listCommand = buildListCommand("event", {
     ],
   },
   output: {
+    json: "list",
     human: formatEventsHuman,
     jsonTransform: jsonTransformEvents,
     schema: IssueEventSchema,

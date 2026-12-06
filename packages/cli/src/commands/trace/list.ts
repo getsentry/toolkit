@@ -226,6 +226,7 @@ export const listCommand = buildListCommand("trace", {
     ],
   },
   output: {
+    json: "list",
     human: formatTraceListHuman,
     jsonTransform: jsonTransformTraceList,
     schema: TransactionListItemSchema,
