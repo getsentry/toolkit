@@ -6392,7 +6392,7 @@
   {
     "name": "get_event_attachment",
     "title": "Get Event Attachment",
-    "description": "List or download the attachments of a Sentry event, such as screenshots, log files, and minidumps uploaded with an error report.",
+    "description": "List or download the attachments of a Sentry event, such as screenshots, log files, and minidumps uploaded with an error report. Pass downloadUrlOnly: true to get a download link without inlining large file bytes over MCP.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -6421,6 +6421,10 @@
               "type": "null"
             }
           ]
+        },
+        "downloadUrlOnly": {
+          "description": "When true, return attachment metadata and a download link (presigned URL when available) without downloading or inlining the file bytes. Recommended for large files or binary archives.",
+          "type": "boolean"
         },
         "regionUrl": {
           "default": null,
