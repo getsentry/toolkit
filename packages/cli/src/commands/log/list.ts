@@ -19,7 +19,7 @@ import {
 } from "../../lib/arg-parsing.js";
 import { textParser } from "../../lib/completion-target.js";
 import { toSearchQueryError, ValidationError } from "../../lib/errors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import {
   buildListCommand,
   LIST_MAX_LIMIT,
@@ -233,10 +233,9 @@ export const listCommand = buildListCommand(
       ],
     },
     output: {
-      json: "list",
       human: createLogRenderer,
       jsonTransform: jsonTransformLogOutput,
-      schema: SentryLogSchema,
+      schema: listOf(SentryLogSchema),
     },
     parameters: {
       positional: logTargetArguments("log list"),

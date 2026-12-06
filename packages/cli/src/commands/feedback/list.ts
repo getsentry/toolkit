@@ -21,7 +21,7 @@ import {
 } from "../../lib/db/pagination.js";
 import { toSearchQueryError } from "../../lib/errors.js";
 import { formatFeedbackList } from "../../lib/formatters/feedback.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import {
   appendQueryHint,
   buildListCommand,
@@ -182,10 +182,9 @@ export const listCommand = buildListCommand("feedback", {
     ],
   },
   output: {
-    json: "list",
     human: formatFeedbackList,
     jsonTransform: jsonTransformFeedbackList,
-    schema: SentryFeedbackSchema,
+    schema: listOf(SentryFeedbackSchema),
   },
   parameters: {
     positional: {

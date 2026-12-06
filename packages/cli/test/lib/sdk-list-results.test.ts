@@ -5,15 +5,23 @@
  * (its `--fields` schema), so `(await sdk.issue.list()).data` failed to
  * type-check while `.shortId` type-checked and was `undefined`. A list is now
  * typed as the JSON the command writes: a `ListEnvelope` page, a flat array,
- * or either one, depending on the command's `output.json` shape.
+ * or either one, depending on the list shape the command's schema is
+ * wrapped in (`listOf`, `arrayOf`, `listOrArrayOf`).
  */
 
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type InferOutput, object, string } from "valibot";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import createSentrySDK from "../../src/index.js";
 import { closeDatabase } from "../../src/lib/db/index.js";
+import {
+  arrayOf,
+  listOf,
+  type OutputConfig,
+  type OutputSchemaFields,
+} from "../../src/lib/formatters/output.js";
 import type {
   IssueListItem,
   IssueListResult,
@@ -134,5 +142,50 @@ describe("typed SDK list results", () => {
     expect(result).toEqual([
       expect.objectContaining({ slug: "web", orgSlug: "acme" }),
     ]);
+  });
+});
+
+describe("list shape of an output schema", () => {
+  const ItemSchema = object({ id: string() });
+  type Item = InferOutput<typeof ItemSchema>;
+  const item: OutputSchemaFields<typeof ItemSchema> = {
+    fields: [{ name: "id", type: "string", optional: false }],
+    paths: ["id"],
+  };
+  const human = (items: Item[]) => items.map((i) => i.id).join("\n");
+  const toPage = (items: Item[]) => ({ data: items, hasMore: false });
+  type Page = ReturnType<typeof toPage>;
+
+  test("the compiler checks the wrapper against the JSON the command writes", () => {
+    const page: OutputConfig<Item[], typeof ItemSchema, Page> = {
+      human,
+      jsonTransform: toPage,
+      schema: listOf(item),
+    };
+    const array: OutputConfig<Item[], typeof ItemSchema> = {
+      human,
+      schema: arrayOf(item),
+    };
+    const unwrapped: OutputConfig<Item[], typeof ItemSchema, Page> = {
+      human,
+      jsonTransform: toPage,
+      // @ts-expect-error -- an envelope's item schema must be wrapped in listOf
+      schema: item,
+    };
+    // @ts-expect-error -- arrayOf does not describe an envelope
+    const wrongShape: OutputConfig<Item[], typeof ItemSchema, Page> = {
+      human,
+      jsonTransform: toPage,
+      schema: arrayOf(item),
+    };
+    const oneItem: OutputConfig<Item, typeof ItemSchema> = {
+      human: (i) => i.id,
+      // @ts-expect-error -- one item is not a list
+      schema: listOf(item),
+    };
+    expect([unwrapped, wrongShape, oneItem]).toHaveLength(3);
+
+    expect(page.schema).toEqual({ ...item, shape: "list" });
+    expect(array.schema).toEqual({ ...item, shape: "array" });
   });
 });

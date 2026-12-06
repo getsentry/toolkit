@@ -8,7 +8,7 @@ import {
   PERIOD_ALIASES,
   PROJECT_TARGET_BRIEF,
 } from "../../lib/list-command.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import {
   ACCEPTED_OUTCOME,
   type EventOutcomeRow,
@@ -73,9 +73,8 @@ export const analyticsCommand = buildCommand({
     ],
   },
   output: {
-    json: "array",
     human: formatEventOutcomes,
-    schema: EventOutcomeRowSchema,
+    schema: arrayOf(EventOutcomeRowSchema),
   },
   parameters: {
     positional: {

@@ -380,7 +380,7 @@ function listResultType(shape: JsonShape, itemTypeName: string): ts.TypeNode {
 
 /**
  * Build the result type from a command's __jsonFields, which describe one
- * item when the command declares a list `output.json` shape. A list gets an
+ * item when the command's schema is wrapped in a list shape. A list gets an
  * `<Name>Item` type for the item and a `<Name>Result` type that wraps it.
  * Returns an empty list if no output schema is attached.
  */

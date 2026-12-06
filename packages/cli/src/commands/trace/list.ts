@@ -18,7 +18,7 @@ import {
 import { toSearchQueryError } from "../../lib/errors.js";
 import { formatTraceTable } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import {
   appendQueryHint,
   buildListCommand,
@@ -226,10 +226,9 @@ export const listCommand = buildListCommand("trace", {
     ],
   },
   output: {
-    json: "list",
     human: formatTraceListHuman,
     jsonTransform: jsonTransformTraceList,
-    schema: TransactionListItemSchema,
+    schema: listOf(TransactionListItemSchema),
   },
   parameters: {
     positional: {

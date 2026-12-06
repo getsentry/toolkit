@@ -18,7 +18,7 @@ import {
   resolveCursor,
 } from "../../lib/db/pagination.js";
 import { ContextError, toSearchQueryError } from "../../lib/errors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { buildListCommand, paginationHint } from "../../lib/list-command.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -125,10 +125,9 @@ export const listCommand = buildListCommand("event", {
     ],
   },
   output: {
-    json: "list",
     human: formatEventsHuman,
     jsonTransform: jsonTransformEvents,
-    schema: IssueEventSchema,
+    schema: listOf(IssueEventSchema),
   },
   parameters: {
     positional: issuePositional({

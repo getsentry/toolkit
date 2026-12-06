@@ -55,7 +55,7 @@ import {
   shouldAutoCompact,
   writeIssueTable,
 } from "../../lib/formatters/index.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import {
   appendQueryHint,
   buildListCommand,
@@ -1631,10 +1631,9 @@ function jsonTransformIssueList(
 
 /** Output configuration for the issue list command. */
 const issueListOutput = {
-  json: "list-or-array" as const,
   human: formatIssueListHuman,
   jsonTransform: jsonTransformIssueList,
-  schema: SentryIssueSchema,
+  schema: listOrArrayOf(SentryIssueSchema),
 };
 
 // ---------------------------------------------------------------------------
