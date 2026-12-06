@@ -222,6 +222,9 @@ catalogs:
     '@sentry/core':
       specifier: 11.23.0
       version: 11.23.0
+    '@sentry/mcp':
+      specifier: 11.23.0
+      version: 11.23.0
     '@sentry/node':
       specifier: 11.23.0
       version: 11.23.0
@@ -1091,6 +1094,9 @@ importers:
       '@sentry/http':
         specifier: workspace:*
         version: link:../http
+      '@sentry/mcp':
+        specifier: 'catalog:'
+        version: 11.23.0(@sentry/core@11.23.0)(zod@4.6.7)
       '@sentry/search-syntax':
         specifier: 'catalog:'
         version: 1.0.0
@@ -4654,6 +4660,16 @@ packages:
   '@sentry/feedback@11.23.0':
     resolution: {integrity: sha512-h/YRy7Rh9naFtm31SRiHPKeBzMC8EAsvkLBCZCPAspr4dnKgppsG4DZ/Ue9Hgq7Nm6b6UiirX8kNCb5s9RGpTw==}
     engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+
+  '@sentry/mcp@11.23.0':
+    resolution: {integrity: sha512-Pv2jbVkM34vVQoAq9dwSG/61CHzx9QrX9kLvsYLxmxh5kUXLjECoGKb11Z6dSmo/TiZ9e1tHuewhDOdFKh29NA==}
+    engines: {node: '>=20.19.0 <22.0.0 || >=22.12.0 <23.0.0 || >=23.2.0'}
+    peerDependencies:
+      '@sentry/core': ^11.0.0
+      zod: ^4.6.6
+    peerDependenciesMeta:
+      '@sentry/core':
+        optional: true
 
   '@sentry/node@11.23.0':
     resolution: {integrity: sha512-cSvaRzExIhbkSM+TARpR+b+ni/zcSHD2lLXYAIH2vGPfQ2nVn18uSJj1qnUwcwgbrmf3iKtV/9QIUuOilkLzbA==}
@@ -11875,6 +11891,13 @@ snapshots:
 
   '@sentry/feedback@11.23.0':
     dependencies:
+      '@sentry/core': 11.23.0
+
+  '@sentry/mcp@11.23.0(@sentry/core@11.23.0)(zod@4.6.7)':
+    dependencies:
+      '@sentry/conventions': 0.37.0
+      zod: 4.6.7
+    optionalDependencies:
       '@sentry/core': 11.23.0
 
   '@sentry/node@11.23.0(rollup@4.62.4)':
