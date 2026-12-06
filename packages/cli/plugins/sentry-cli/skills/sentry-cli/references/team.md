@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-team
-version: 4.5.0
+version: 4.6.0-dev.0
 description: Work with Sentry teams
 requires:
   bins: ["sentry"]
