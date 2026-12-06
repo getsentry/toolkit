@@ -50,10 +50,10 @@ export function getNuxtModuleFallbackTemplate(options: {
     project: "${options.project}",${
       options.selfHosted ? `\n    sentryUrl: "${options.url}",` : ""
     }
-    sourcemaps: { 
-      // This will delete all .map files in the build output after uploading them to Sentry. Modify as needed.
+    sourcemaps: {
+      // Remove the client and server source maps from the build output after the upload.
       // For more information, see: https://docs.sentry.io/platforms/javascript/guides/nuxt/sourcemaps/
-      filesToDeleteAfterUpload: ['.*/**/*.map'] 
+      delete: true,
     },
   },
   sourcemap: { client: "hidden" },`;
