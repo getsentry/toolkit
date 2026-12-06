@@ -1,5 +1,10 @@
 import { getActiveSpan } from "@sentry/core";
-import { ApiClientError, type TraceItemAttribute } from "../../../api-client";
+import {
+  ApiClientError,
+  ApiNotFoundError,
+  type TraceItemAttribute,
+  type TraceItemAttributeDetails,
+} from "../../../api-client";
 import { ConfigurationError, UserInputError } from "../../../errors";
 import { hasAgentProvider } from "../../../internal/agents/provider-factory";
 import { withProviderFallback } from "../../../internal/agents/provider-fallback";
@@ -20,6 +25,7 @@ import {
   getRecommendedKeysByDataset,
   type SearchAttributesOutput,
 } from "./format";
+import { fetchAttributeDetails, hasAttributeDetailsFeature } from "./utils";
 
 export interface SearchAttributesParams {
   organizationSlug: string;
@@ -195,14 +201,87 @@ export async function runSearchAttributes(
     );
   }
 
+  const matchedAttributeDetails: Map<string, TraceItemAttributeDetails> =
+    new Map();
+
+  const matchedAttributes = matches.best
+    ? [matches.best, ...matches.candidates]
+    : matches.candidates;
+  const hasAttributeDetailsFlag = await hasAttributeDetailsFeature(
+    apiService,
+    organizationSlug,
+  );
+  const attributeDetailsEnabled =
+    projectId !== undefined &&
+    matchedAttributes.length > 0 &&
+    hasAttributeDetailsFlag;
+  const attributesToGetDetailsFor = attributeDetailsEnabled
+    ? matchedAttributes
+    : [];
+
+  // Details only add to a match, so the requests run in parallel and a failed
+  // one leaves just its match without them. Each returns whether it got a 404.
+  const attributeDetailsNotFound = await Promise.all(
+    attributesToGetDetailsFor.map(async (attribute) => {
+      try {
+        matchedAttributeDetails.set(
+          attribute.key,
+          await fetchAttributeDetails(
+            apiService,
+            organizationSlug,
+            {
+              attributeName: attribute.name,
+              attributeType: attribute.type,
+              attributeSource: attribute.attributeSource,
+            },
+            projectId,
+            { statsPeriod: period },
+          ),
+        );
+        return false;
+      } catch (error) {
+        // 4xx, config errors and aborted calls aren't ours to report.
+        if (
+          !apiService.signal?.aborted &&
+          !(error instanceof ApiClientError) &&
+          !(error instanceof ConfigurationError)
+        ) {
+          logIssue(error, {
+            loggerScope: ["tools", "search-attributes", "attribute-details"],
+            contexts: {
+              request: {
+                organizationSlug,
+                dataset,
+                attributeName: attribute.name,
+              },
+            },
+          });
+        }
+        return error instanceof ApiNotFoundError;
+      }
+    }),
+  );
+
+  const apiNotes = attributeDetailsNotFound.some(Boolean)
+    ? ["Some additional attribute details are unavailable."]
+    : [];
+  // The details need a project, so say how to get them.
+  if (hasAttributeDetailsFlag && projectId === undefined) {
+    apiNotes.push(
+      "Pass `projectSlug` to also look up additional details for each match.",
+    );
+  }
+
   return recordResult(
     buildFindResult({
       dataset,
       period,
       query,
       matches,
+      attributeDetails: matchedAttributeDetails,
       totalAttributes: rows.length,
       mayBeIncomplete: !allSearchHintCallsSuccessful && rowsReachesLimit,
+      apiNotes,
     }),
     { keyCapReached: rowsReachesLimit },
   );

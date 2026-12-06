@@ -2,7 +2,7 @@ import searchAttributes, {
   type SearchAttributesOutput,
 } from "@sentry/mcp-core/tools/search-attributes";
 import type { ServerContext } from "@sentry/mcp-core/types";
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, organizationFixture } from "@sentry/mcp-server-mocks";
 import { http, HttpResponse } from "msw";
 import { describeEval } from "vitest-evals/legacy";
 import { z } from "zod";
@@ -11,9 +11,9 @@ import { StructuredOutputScorer } from "./utils/structuredOutputScorer";
 import "../setup-env";
 
 // These run the whole search_attributes tool: the attributes fetch, the
-// cut-off check, the hint searches, the shortlist agent, and the structured
-// output. A call that fell back to listing attributes has no best match, so it
-// scores as no match.
+// cut-off check, the hint searches, the shortlist agent, the details calls,
+// and the structured output. A call that fell back to listing attributes has
+// no best match, so it scores as no match.
 
 const context: ServerContext = {
   accessToken: "mocked-access-token",
@@ -28,6 +28,7 @@ async function searchDatasetAttributes(
   const result = await searchAttributes.handler(
     z.object(searchAttributes.inputSchema).parse({
       organizationSlug: FIXTURES.organizationSlug,
+      projectSlug: FIXTURES.projectSlug,
       dataset,
       query,
     }),
@@ -35,6 +36,16 @@ async function searchDatasetAttributes(
   );
   return result.structuredContent;
 }
+
+/** The details calls need the org's attribute-management feature. */
+const attributeManagementOrganization = http.get(
+  `https://sentry.io/api/0/organizations/${FIXTURES.organizationSlug}/`,
+  () =>
+    HttpResponse.json({
+      ...organizationFixture,
+      features: ["attribute-management"],
+    }),
+);
 
 /** The fields the expectations below check. */
 function summarize(output: SearchAttributesOutput) {
@@ -44,6 +55,7 @@ function summarize(output: SearchAttributesOutput) {
       resultType: output.resultType,
       best: output.best?.key ?? null,
       bestReplacementKey: output.best?.replacementKey ?? null,
+      bestChangelog: output.best?.changelog ?? null,
       // The listed attributes, or the candidates other than best.
       allAttributeKeys: attributeKeys,
       matchedKeys: output.best
@@ -131,14 +143,20 @@ describeEval("search-attributes-spans", {
     },
     {
       // http.method is deprecated in favor of http.request.method, and both
-      // are listed. Asking about the old one returns the deprecated key.
+      // are listed. Asking about the old one returns the deprecated key, and
+      // its details add the changelog entry for the deprecation.
       input: "Are we still sending the old, deprecated HTTP method attribute?",
       expected: {
         best: "http.method",
         bestReplacementKey: "http.request.method",
+        bestChangelog: (changelog: { description?: string }[] | null) =>
+          changelog?.[0]?.description ===
+          "Deprecated in favor of http.request.method.",
       },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "spans");
     return summarize(output);
@@ -181,6 +199,8 @@ describeEval("search-attributes-logs", {
       expected: { best: "custom.service" },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "logs");
     return summarize(output);
@@ -222,6 +242,8 @@ describeEval("search-attributes-metrics", {
       expected: { best: "retry.count" },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "metrics");
     return summarize(output);
@@ -272,7 +294,8 @@ describeEval("search-attributes-spans-large-org", {
       expected: { best: "payment.processor" },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "spans");
@@ -290,7 +313,8 @@ describeEval("search-attributes-logs-large-org", {
       expected: { best: "job.queue_name" },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "logs");
@@ -308,7 +332,8 @@ describeEval("search-attributes-metrics-large-org", {
       expected: { best: "deployment.color" },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "metrics");

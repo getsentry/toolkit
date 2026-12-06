@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { TraceItemAttribute } from "../../../api-client";
+import type {
+  TraceItemAttribute,
+  TraceItemAttributeDetails,
+} from "../../../api-client";
 import { buildFindResult, buildListResult } from "./format";
 
 function attribute(
@@ -32,6 +35,7 @@ describe("buildFindResult", () => {
           candidates: [],
           reason: null,
         },
+        attributeDetails: new Map(),
       }),
     ).toMatchObject({
       resultType: "matches",
@@ -43,10 +47,62 @@ describe("buildFindResult", () => {
         examples: [],
         aliases: ["level"],
         deprecated: true,
+        isInOtel: null,
+        hasCustomDescription: null,
         replacementKey: null,
+        changelog: null,
+        lastSeen: null,
       },
       attributes: [],
       notes: ["Use a key with `search_logs` to query its values."],
+    });
+  });
+
+  it("fills in what only the details have, and takes their context", () => {
+    const details: TraceItemAttributeDetails = {
+      // The endpoint can resolve a span key to its stored `sentry.` name.
+      name: "sentry.http.route",
+      attributeType: "string",
+      attributeSource: { source_type: "user" },
+      datasets: ["spans"],
+      context: { brief: "The matched route.", isInOtel: true, isCustom: true },
+      stats: { spans: { lastSeen: null, cardinality: 4, modifiedCount: 0 } },
+      lastSeen: "2026-11-30T10:00:00+00:00",
+      changelog: [{ version: "0.2.0", prs: [123] }],
+    };
+
+    const output = buildFindResult({
+      dataset: "spans",
+      period: "14d",
+      query: "route",
+      totalAttributes: 5,
+      matches: {
+        best: attribute("http.route", {
+          attributeSource: { source_type: "sentry" },
+          context: { brief: "Stale description." },
+        }),
+        candidates: [attribute("app.route")],
+        reason: null,
+      },
+      attributeDetails: new Map([["http.route", details]]),
+    });
+
+    expect(output.best).toMatchObject({
+      key: "http.route",
+      name: "http.route",
+      // The attribute's own source wins over the details'.
+      addedBySentry: true,
+      description: "The matched route.",
+      isInOtel: true,
+      hasCustomDescription: true,
+      changelog: [{ version: "0.2.0", prs: [123] }],
+      lastSeen: "2026-11-30T10:00:00+00:00",
+    });
+    // A candidate without details keeps its own fields and leaves the rest empty.
+    expect(output.attributes[0]).toMatchObject({
+      key: "app.route",
+      changelog: null,
+      lastSeen: null,
     });
   });
 
@@ -57,6 +113,7 @@ describe("buildFindResult", () => {
       query: "payment provider",
       totalAttributes: 0,
       matches: { candidates: [], reason: null },
+      attributeDetails: new Map(),
     });
 
     expect(output.notes).toEqual([
