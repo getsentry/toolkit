@@ -395,8 +395,10 @@ keep its other arguments) passes `requireIssueArgument(target.parsed, ...)`
 instead of the raw string.
 A command that takes several issues (`issue view`, `issue explain`,
 `issue merge`) declares `issuesPositional(...)`: every whitespace-separated
-word is an issue (no search text), parsed before `func` runs, and `func`
-resolves each `IssueArgument` from `await issues.resolved` itself.
+word is an issue, except that a line of an argument with a plain word among
+several (`"login timeout"`, not `"CLI-1 CLI-2"`) is search text. They are
+parsed before `func` runs, and `func` resolves each `IssueArgument` from
+`await issues.resolved` itself.
 
 ```typescript
 import { ID_KINDS, parseIdArgument } from "../../lib/id-arguments.js";
