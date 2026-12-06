@@ -114,6 +114,18 @@ export const getIssueDetailsOutputSchema = z.object({
     culprit: z.string().nullable(),
     firstSeen: z.string().nullable(),
     lastSeen: z.string().nullable(),
+    firstRelease: z
+      .string()
+      .nullable()
+      .describe(
+        "Version of the release where this issue was first seen. Null when Sentry has no release for it.",
+      ),
+    lastRelease: z
+      .string()
+      .nullable()
+      .describe(
+        "Version of the release where this issue was most recently seen. Null when Sentry has no release for it.",
+      ),
     occurrences: z.number().nullable(),
     usersImpacted: z.number().nullable(),
     status: z.string().nullable(),
@@ -392,6 +404,10 @@ function buildIssueDetailsPayload({
       culprit: nonEmptyString(issue.culprit),
       firstSeen: nonEmptyString(issue.firstSeen),
       lastSeen: nonEmptyString(issue.lastSeen),
+      // version, not the whole release: the details payload also carries ids,
+      // projects, and commits that are not follow-up handles
+      firstRelease: releaseVersion(issue.firstRelease),
+      lastRelease: releaseVersion(issue.lastRelease),
       occurrences: toCount(issue.count),
       usersImpacted: toCount(issue.userCount),
       status: nonEmptyString(issue.status),
@@ -485,6 +501,17 @@ function findOtherThread(
       !candidate.crashed && !candidate.current && candidate.frameCount > 0,
   );
   return thread?.id ?? thread?.name ?? null;
+}
+
+/**
+ * The release version string. Sentry omits the release when `collapse=release`
+ * is set, and returns null when the issue has none. A deleted release is only
+ * `{ version }`.
+ */
+function releaseVersion(
+  release: { version: string } | null | undefined,
+): string | null {
+  return nonEmptyString(release?.version);
 }
 
 function toCount(value: unknown): number | null {
