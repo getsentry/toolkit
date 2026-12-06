@@ -58,7 +58,10 @@ import {
   type ToolRegistry,
 } from "./tools/catalog-runtime/availability";
 import tools from "./tools/index";
-import { isCatalogInfrastructureToolName } from "./tools/surfaces";
+import {
+  isCatalogInfrastructureToolName,
+  REMOVED_TOOL_REPLACEMENTS,
+} from "./tools/surfaces";
 import type { StructuredToolOutput } from "./tools/types";
 import type { ServerContext } from "./types";
 import { registerUiResources } from "./ui-resources";
@@ -110,12 +113,13 @@ type RequestHandler = (
  * and leaves the `tools/call` span status unset, so these calls showed up as
  * successful 0ms spans without our request attributes. This marks the span as
  * failed with `error.type: unknown_tool`, which keeps the call out of Sentry
- * Issues, and explains the removed gateway tools that older sessions still
- * call.
+ * Issues, and names the replacements of removed tools that older sessions
+ * still call.
  */
 function markUnknownToolCalls(
   server: McpServer,
   registeredToolNames: ReadonlySet<string>,
+  registry: ToolRegistry,
   spanAttributes: Record<string, SpanAttributeValue>,
 ): void {
   // The SDK has no hook for unknown tool names, so this wraps its tools/call
@@ -150,14 +154,46 @@ function markUnknownToolCalls(
       });
     }
 
-    if (isCatalogInfrastructureToolName(name)) {
+    const removedToolMessage = getRemovedToolMessage(
+      name,
+      registeredToolNames,
+      registry,
+    );
+    if (removedToolMessage) {
       throw new ProtocolError(
         ProtocolErrorCode.InvalidParams,
-        `Tool ${name} was removed from the Sentry MCP server. Call Sentry tools directly by name. If they are missing from your tool list, reconnect the Sentry MCP server to refresh it.`,
+        removedToolMessage,
       );
     }
     return await handleToolsCall(request, ctx);
   });
+}
+
+/**
+ * Message for a call to a removed or deprecated tool name that this session
+ * does not register. It names only replacements that this session registers.
+ */
+function getRemovedToolMessage(
+  name: string,
+  registeredToolNames: ReadonlySet<string>,
+  registry: ToolRegistry,
+): string | undefined {
+  if (isCatalogInfrastructureToolName(name)) {
+    return `Tool ${name} was removed from the Sentry MCP server. Call Sentry tools directly by name. If they are missing from your tool list, reconnect the Sentry MCP server to refresh it.`;
+  }
+  const deprecatedTool = Object.hasOwn(registry, name)
+    ? registry[name]
+    : undefined;
+  const replacements = (
+    deprecatedTool?.deprecated?.replacedBy ??
+    REMOVED_TOOL_REPLACEMENTS.get(name)
+  )?.filter((replacement) => registeredToolNames.has(replacement));
+  if (!replacements) {
+    return undefined;
+  }
+  return replacements.length > 0
+    ? `Tool ${name} was removed from the Sentry MCP server. Use ${replacements.join(", ")} instead.`
+    : `Tool ${name} was removed from the Sentry MCP server.`;
 }
 
 function isCallToolResult(output: unknown): output is CallToolResult {
@@ -372,6 +408,7 @@ export function buildServer({
     markUnknownToolCalls(
       server,
       new Set(registrations.map(({ name }) => name)),
+      customTools ?? tools,
       toolCallSpanAttributes,
     );
   }

@@ -13,6 +13,7 @@ import {
   EXPERIMENTAL_TOP_LEVEL_TOOL_NAMES,
   isDefaultTopLevelToolName,
   isTopLevelToolName,
+  REMOVED_TOOL_REPLACEMENTS,
   TOP_LEVEL_TOOL_NAMES,
   WRAPPER_TOOL_NAMES,
 } from "./surfaces.js";
@@ -131,6 +132,30 @@ test("deprecated tools point to existing replacements", () => {
       assert(
         !replacementTool.deprecated,
         `deprecated tool '${tool.name}' points to deprecated tool '${replacement}'`,
+      );
+    }
+  }
+});
+
+test("removed tool names point to existing replacements", () => {
+  const toolsByName = new Map(
+    Object.values(tools.default).map((tool) => [tool.name, tool]),
+  );
+
+  for (const [name, replacements] of REMOVED_TOOL_REPLACEMENTS) {
+    assert(
+      !toolsByName.has(name),
+      `removed tool '${name}' still exists; mark it deprecated instead`,
+    );
+    assert(
+      replacements.length > 0,
+      `removed tool '${name}' must name at least one replacement`,
+    );
+    for (const replacement of replacements) {
+      const replacementTool = toolsByName.get(replacement);
+      assert(
+        replacementTool && !replacementTool.deprecated,
+        `removed tool '${name}' points to missing or deprecated tool '${replacement}'`,
       );
     }
   }
