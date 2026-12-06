@@ -1,5 +1,33 @@
+import { isSentryHost } from "@sentry/toolkit-core/sentry-host";
 import { UserInputError } from "../errors";
 import { isNumericId } from "../utils/slug-validation";
+
+/**
+ * Rejects a URL on a different Sentry than the one this server reads, so a
+ * self-hosted URL isn't looked up on sentry.io under a guessed organization.
+ */
+export function assertUrlOnSentryHost(url: string, sentryHost: string): void {
+  let urlHost: string;
+  try {
+    urlHost = new URL(url).host.toLowerCase();
+  } catch {
+    // parseSentryUrl reports malformed URLs.
+    return;
+  }
+
+  const baseHost = sentryHost.toLowerCase();
+  const sameSentry = isSentryHost(baseHost)
+    ? isSentryHost(urlHost)
+    : urlHost === baseHost || urlHost.endsWith(`.${baseHost}`);
+  if (sameSentry) {
+    return;
+  }
+
+  throw new UserInputError(
+    `This URL is on ${urlHost}, but this MCP server reads ${baseHost}, so it can't open the URL. ` +
+      "To read a self-hosted Sentry, run the stdio MCP server (`npx -y @sentry/mcp-server`) with `SENTRY_HOST` set to that host and a `SENTRY_AUTH_TOKEN` from it.",
+  );
+}
 
 export function resolveScopedOrganizationSlug({
   resourceLabel,
