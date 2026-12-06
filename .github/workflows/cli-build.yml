@@ -234,9 +234,15 @@ jobs:
           SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
         run: node scripts/cli-binary-smoke.mjs
 
+  # Nightlies on main diff against the preceding GHCR nightly. Release
+  # branches diff against the newest stable GitHub release, and Craft's github
+  # target attaches the `sentry-patches` artifact (`sentry-<target>.patch`) to
+  # the new `cli@` release, where `sentry cli upgrade` looks for it. binpatch
+  # does not filter by tag prefix: if another package released after the last
+  # `cli@` release, it finds no CLI binaries and this release gets no patches.
   generate-patches:
-    name: Generate nightly delta patches
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    name: Generate delta patches
+    if: github.event_name == 'push'
     needs: [nightly-version, build-binary]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -255,6 +261,7 @@ jobs:
           merge-multiple: true
       - name: Generate patches against the preceding Toolkit nightly
         id: generate
+        if: github.ref == 'refs/heads/main'
         uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
         with:
           mode: generate-ghcr
@@ -265,8 +272,18 @@ jobs:
           new-binaries-dir: new-binaries
           new-gz-dir: new-binaries
           patches-dir: patches
+      - name: Generate patches against the preceding CLI release
+        id: generate-release
+        if: startsWith(github.ref, 'refs/heads/release/cli/')
+        uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
+        with:
+          mode: generate-release
+          binary-glob: "sentry-*"
+          new-binaries-dir: new-binaries
+          new-gz-dir: new-binaries
+          patches-dir: patches
       - name: Upload patches
-        if: steps.generate.outputs.has-patches == 'true'
+        if: steps.generate.outputs.has-patches == 'true' || steps.generate-release.outputs.has-patches == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentry-patches
