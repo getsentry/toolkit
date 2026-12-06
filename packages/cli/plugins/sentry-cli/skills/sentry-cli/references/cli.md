@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-cli
-version: 4.6.0-dev.0
+version: 4.6.0
 description: CLI-related commands
 requires:
   bins: ["sentry"]
