@@ -114,7 +114,7 @@ List events for an issue
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 
 **Flags:**
 - `-n, --limit <value> - Number of events (1-1000) - (default: "25")`

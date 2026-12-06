@@ -66,9 +66,10 @@ function createMockContext() {
 async function runPlan(
   context: ReturnType<typeof createMockContext>,
   json = false,
+  issue = "IOS-1",
 ) {
   const func = await loadCommand(planCommand);
-  await func.call(context, { ...PLAN_FLAGS, json }, "IOS-1");
+  await func.call(context, { ...PLAN_FLAGS, json }, issue);
 }
 
 describe("issue plan waiting-for-user-response", () => {
@@ -372,5 +373,23 @@ describe("issue plan after root cause analysis", () => {
     );
     expect(triggerSolutionPlanning).not.toHaveBeenCalled();
     expect(writtenOutput(context)).toContain("src/ids.ts (+3 −1)");
+  });
+
+  test.each([
+    ["planning", completedState()],
+    ["a single run", singleRunState("PROCESSING")],
+  ])("quotes search text in the retry hint while %s", async (_name, state) => {
+    analyzeSpy.mockResolvedValue(state);
+    pollSpy.mockResolvedValue(fixedState());
+
+    await runPlan(createMockContext(), false, "Network request failed");
+
+    expect(pollSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        timeoutHint: expect.stringContaining(
+          "issue plan 'Network request failed'",
+        ),
+      }),
+    );
   });
 });

@@ -7,7 +7,7 @@
 import type { SentryContext } from "../../context.js";
 import { getLatestEvent, listReplayIdsForIssue } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
-import { issueSelectorHelp, spansFlag } from "../../lib/arg-parsing.js";
+import { spansFlag } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { stringifyUnknown } from "../../lib/errors.js";
@@ -35,7 +35,11 @@ import {
 } from "../../lib/replay-search.js";
 import { getSpanTreeLines } from "../../lib/span-tree.js";
 import type { SentryEvent } from "../../types/index.js";
-import { type IssuesArguments, issuesPositional } from "./positional.js";
+import {
+  ISSUE_FORMATS_HELP,
+  type IssuesArguments,
+  issuesPositional,
+} from "./positional.js";
 import { mapIssueArgsConcurrently, resolveIssue } from "./utils.js";
 import { IssueViewOutputSchema } from "../../generated/output-schemas/issue.js";
 
@@ -324,15 +328,8 @@ export const viewCommand = buildCommand({
     fullDescription:
       "View detailed information about Sentry issues by ID or short ID. " +
       "The latest event is automatically included for full context.\n\n" +
-      "Issue formats:\n" +
-      issueSelectorHelp(15) +
-      "  <org>/ID        - Explicit org: sentry/EXTENSION-7, sentry/cli-G\n" +
-      "  <org>/@selector - Selector with org: my-org/@latest\n" +
-      "  <project>-suffix - Project + suffix: cli-G, spotlight-electron-4Y\n" +
-      "  ID              - Short ID: CLI-G (uses configured org when set)\n" +
-      "  suffix          - Suffix only: G (requires DSN context)\n" +
-      "  numeric         - Numeric ID: 123456789\n" +
-      "  org/project#ID  - GitHub-style: my-org/my-project#PROJ-123\n\n" +
+      ISSUE_FORMATS_HELP +
+      "\n\n" +
       "Full short IDs use SENTRY_ORG, .sentryclirc, or 'sentry cli defaults' for the org.\n" +
       "Without a configured org, the CLI uses a matching DSN or searches accessible orgs.\n\n" +
       "Multiple issue IDs can be passed as separate arguments or newline-separated\n" +
@@ -345,6 +342,11 @@ export const viewCommand = buildCommand({
       {
         description: "View the most recent issue",
         run: "issue view @latest",
+      },
+      {
+        description:
+          "Find the one issue whose title or message matches the text",
+        run: 'issue view "Network request failed"',
       },
       {
         description: "View several issues (space-separated, not commas)",
@@ -399,7 +401,7 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: issuesPositional({
-      brief: "One or more issue IDs",
+      brief: "One or more issue IDs, or quoted search text",
       usageHint: usageHint,
       distinct: true,
     }),
