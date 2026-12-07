@@ -3,27 +3,39 @@
  *
  * Browser-safe: CLI human output and the Local viewer share it.
  *
- * Covers the four escape-sequence families that can reach a terminal:
- *   - CSI (`\x1b[`): SGR colour codes, cursor movement, screen-clear, etc.
- *   - OSC (`\x1b]`): window-title changes, hyperlinks, etc.
- *   - DCS (`\x1bP`): device-control strings.
- *   - Two-character C1 ESC: single-byte sequences like `\x1bc` (terminal reset).
+ * Covers the escape-sequence families that can reach a terminal (both 7-bit
+ * ESC-prefixed and 8-bit C1 forms):
+ *   - Control strings: DCS (`\x1bP`), SOS (`\x1bX`), PM (`\x1b^`), and APC
+ *     (`\x1b_`, e.g. Kitty graphics), including doubled-ESC tmux passthrough.
+ *   - OSC (`\x1b]` / `\x9d`): window-title changes, hyperlinks, etc.
+ *   - CSI (`\x1b[` / `\x9b`): SGR colour codes, cursor movement, screen-clear, etc.
+ *   - Standalone nF (`\x1b(B`) and two-character ESC (`\x1bc`) sequences.
  */
+// Control strings (DCS/SOS/PM/APC), including doubled-ESC tmux passthrough.
+const CONTROL_STRING_RE =
+  // oxlint-disable-next-line no-control-regex -- control string detection requires matching \x1b and C1 introducers
+  /(?:\x1b[PX^_]|[\x90\x98\x9e\x9f])(?:[^\x1b\x9c]|\x1b\x1b)*(?:\x1b\\|\x9c)/g;
+
+// OSC: \x1b] or \x9d ... terminated by BEL (\x07), ST (\x1b\), or C1 ST (\x9c).
+// oxlint-disable-next-line no-control-regex -- OSC sequences use \x1b, \x07, and C1 control bytes
+const OSC_RE = /(?:\x1b\]|\x9d)[^\x07\x1b\x9c]*(?:\x07|\x1b\\|\x9c)/g;
+
+// CSI: \x1b[ or \x9b + param bytes (0x30-0x3F) + intermediate bytes (0x20-0x2F) + final byte (0x40-0x7E).
+// oxlint-disable-next-line no-control-regex -- ANSI escape detection requires matching \x1b and \x9b
+const CSI_RE = /(?:\x1b\[|\x9b)[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/g;
+
+// Standalone nF sequences (e.g. \x1b(B) and two-character ESC sequences (e.g. \x1bc).
+// oxlint-disable-next-line no-control-regex -- ESC sequence detection requires matching \x1b
+const ESC_RE = /\x1b(?:[\x20-\x2f]+[\x30-\x7e]|[@-~])/g;
+
 export function stripAnsi(text: string): string {
   return (
     text
-      // CSI: \x1b[ + param bytes (0x30-0x3F) + intermediate bytes (0x20-0x2F) + final byte (0x40-0x7E)
-      // oxlint-disable-next-line no-control-regex -- ANSI escape detection requires matching \x1b
-      .replace(/\x1b\[[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/g, "")
-      // OSC: \x1b] ... terminated by BEL (\x07) or ST (\x1b\)
-      // oxlint-disable-next-line no-control-regex -- OSC sequences use \x1b and \x07
-      .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
-      // DCS: \x1bP ... terminated by ST (\x1b\)
-      // oxlint-disable-next-line no-control-regex -- DCS sequences use \x1b
-      .replace(/\x1bP[^\x1b]*\x1b\\/g, "")
-      // Two-character ESC sequences (C1: 0x40-0x5F, Fs: 0x60-0x7E), e.g. \x1bc (terminal reset).
-      // Applied last so CSI/OSC/DCS introducers (\x1b[, \x1b], \x1bP) are already stripped.
-      // oxlint-disable-next-line no-control-regex -- ESC sequence detection requires matching \x1b
-      .replace(/\x1b[@-~]/g, "")
+      // Control strings run before CSI so tmux DCS passthrough is removed intact.
+      .replace(CONTROL_STRING_RE, "")
+      .replace(OSC_RE, "")
+      .replace(CSI_RE, "")
+      // Applied last so multi-byte introducers above are already stripped.
+      .replace(ESC_RE, "")
   );
 }
