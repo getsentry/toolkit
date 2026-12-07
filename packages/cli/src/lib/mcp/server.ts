@@ -30,6 +30,7 @@ import {
   close,
   consoleLoggingIntegration,
   flush,
+  getGlobalScope,
   init,
   setCurrentClient,
   vercelAIIntegration,
@@ -302,18 +303,6 @@ export function initMcpTelemetry(config: McpServerConfig): void {
     enabled: isTelemetryEnabled(),
     tracesSampleRate: 1,
     beforeSend: sentryBeforeSend,
-    initialScope: {
-      tags: {
-        ...scopeContext,
-        "app.server.mode.experimental": config.experimental ? "true" : "false",
-      },
-      // SDK v11 does not copy scope tags onto streamed spans.
-      attributes: {
-        ...scopeContext,
-        "app.server.mode.experimental": config.experimental,
-      },
-      ...(user && { user }),
-    },
     // Always the running release; an env override would misreport it.
     release: CLI_VERSION,
     // Same credential redaction and request deadline as the CLI's own
@@ -349,6 +338,20 @@ export function initMcpTelemetry(config: McpServerConfig): void {
   if (client) {
     setCurrentClient(client);
   }
+  // Not `initialScope`: init applies it to the `exec` span's fork, which
+  // request spans never see. The global scope reaches every span.
+  getGlobalScope().update({
+    tags: {
+      ...scopeContext,
+      "app.server.mode.experimental": config.experimental ? "true" : "false",
+    },
+    // SDK v11 does not copy scope tags onto streamed spans.
+    attributes: {
+      ...scopeContext,
+      "app.server.mode.experimental": config.experimental,
+    },
+    ...(user && { user }),
+  });
   // Retry what earlier runs failed to send; `close()` on disconnect waits
   // for it. The breaker sends another batch whenever ingest recovers.
   storingTransport?.sendStored(STORED_ENVELOPES_PER_RUN);
