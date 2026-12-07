@@ -30,7 +30,7 @@
     "dist/index.d.cts",
     "dist/index.d.mts",
     "dist/assets/spleen-8x16.bin",
-    "dist/vendor/symbolic_bg.wasm",
+    "dist/vendor/symbolic_bg.wasm.br",
     "LICENSE.md",
     "THIRD_PARTY_LICENSES.md",
     "README.md"

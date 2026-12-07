@@ -952,6 +952,12 @@ describe("403 scope challenge guidance", () => {
       "user_preference:read user_preference:write",
       `auth refresh --scope ${[...OAUTH_SCOPES, "user_preference:read"].join(",")}`,
     ],
+    ["login", "org:read saved_query:read", "auth login --force"],
+    [
+      "login",
+      "saved_query:read saved_query:write",
+      `auth refresh --scope ${[...OAUTH_SCOPES, "saved_query:read"].join(",")}`,
+    ],
   ] as const)("%s token, accepted %s: %s", (credential, scopes, expected) => {
     expect(detailFor(credential, scopes)).toContain(expected);
   });

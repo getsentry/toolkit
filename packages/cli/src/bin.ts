@@ -26,7 +26,7 @@ if (process.env["__SENTRY_RN_WRAP_XCODE_CALL"] === "1") {
   process.exit(wrapCall());
 }
 
-if (runsAsSentryCli(process.argv0, process.execPath)) {
+if (runsAsSentryCli(process.argv0, process.execPath, process.argv[1] ?? "")) {
   // A v3 script that got this binary as `sentry-cli`: say it is `sentry` now
   // instead of running v4 commands it was not written for.
   process.stderr.write(SENTRY_CLI_RENAMED_MESSAGE);

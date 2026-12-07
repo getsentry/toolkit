@@ -7,7 +7,7 @@
 
 import { spawn } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { beforeAll, describe, expect, test } from "vitest";
@@ -290,6 +290,46 @@ describe("npm bundle", () => {
     // Not every command: well under half of the CLI's chunks
     expect(readChunks.length).toBeLessThan(chunks.length / 2);
   }, 15_000);
+
+  test("debug-files parses with the Brotli-compressed DIF parser WASM", async () => {
+    // A copy of dist/ outside the repository, run without the NODE_PATH of
+    // the pnpm bin shims, can't fall back to the installed @sentry/symbolic,
+    // so the parser must come from dist/vendor/symbolic_bg.wasm.br.
+    const dir = await mkdtemp(join(tmpdir(), "sentry-dist-"));
+    try {
+      await cp(join(ROOT_DIR, "dist"), join(dir, "dist"), { recursive: true });
+      const symbols = join(dir, "example.sym");
+      await writeFile(
+        symbols,
+        [
+          "MODULE Linux x86_64 0F13A5DA412AFBF7C8662048F3294F3D0 example",
+          "FUNC 1000 10 0 main",
+        ].join("\n"),
+      );
+      const { stdout, stderr, exitCode } = await spawnCollect(
+        "node",
+        [join(dir, "dist/bin.cjs"), "debug-files", "check", symbols, "--json"],
+        {
+          cwd: dir,
+          env: {
+            ...process.env,
+            NODE_PATH: "",
+            SENTRY_CONFIG_DIR: join(dir, "config"),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+          },
+        },
+      );
+
+      expect(stderr).toBe("");
+      expect(exitCode).toBe(0);
+      expect(JSON.parse(stdout)).toMatchObject({
+        fileFormat: "breakpad",
+        objects: [{ debugId: "0f13a5da-412a-fbf7-c866-2048f3294f3d" }],
+      });
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 30_000);
 
   // Each wizard is a lazy chunk, and a dependency that esbuild leaves as a
   // runtime require() only fails once that chunk loads. `xcode` → `simple-plist`

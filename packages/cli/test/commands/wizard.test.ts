@@ -184,7 +184,7 @@ describe("parseWizardArguments", () => {
   test("a bare slug alone is read as an integration, so it must be one", () => {
     expect(() => parseWizardArguments(["my-project"])).toThrow(
       new ValidationError(
-        "Unknown integration 'my-project'. Pick one of: reactNative, flutter, ios, appleSnapshots, angular, android, nextjs, nuxt, remix, reactRouter, sveltekit, cloudflare, sourcemaps.\n" +
+        "Unknown integration 'my-project'. Pick one of: react-native, flutter, ios, apple-snapshots, angular, android, nextjs, nuxt, remix, react-router, sveltekit, cloudflare, sourcemaps.\n" +
           "  To name an org or project instead, write it as <org>/<project>, <org>/ or /<project>.\n" +
           "  Usage: sentry wizard [<org>/<project>] [<integration>]",
         "integration",
@@ -211,9 +211,38 @@ describe("parseWizardArguments", () => {
     );
   });
 
-  test("integration ids are matched exactly", () => {
-    expect(() => parseWizardArguments(["NextJS"])).toThrow(
-      "Unknown integration 'NextJS'.",
+  test.each([
+    "react-native",
+    "reactNative",
+    "ReactNative",
+    "react_native",
+    "REACT-NATIVE",
+    "reactnative",
+  ])("%s is the react-native integration", (spelling) => {
+    expect(parseWizardArguments([spelling])).toEqual({
+      target: { type: "auto-detect" },
+      integration: "react-native",
+    });
+    expect(parseWizardArguments(["my-org/my-project", spelling])).toEqual({
+      target: { type: "explicit", org: "my-org", project: "my-project" },
+      integration: "react-native",
+    });
+  });
+
+  test("any spelling of an integration is never a target", () => {
+    expect(() => parseWizardArguments(["NextJS", "remix"])).toThrow(
+      "'NextJS' is an integration, and the wizard sets up one at a time.",
+    );
+  });
+
+  test("integrations match only case and -, _ or . differences", () => {
+    for (const spelling of ["NextJS", "next.js", "Next.js", "next-js"]) {
+      expect(parseWizardArguments([spelling])).toMatchObject({
+        integration: "nextjs",
+      });
+    }
+    expect(() => parseWizardArguments(["next js"])).toThrow(
+      "Unknown integration 'next js'.",
     );
     expect(() => parseWizardArguments(["nextjs,remix"])).toThrow(
       "Unknown integration 'nextjs,remix'.",
@@ -254,7 +283,7 @@ describe("sentry wizard", () => {
 
     await runWizardCommand(
       { "app-target": "App", "hosted-test-target": "AppTests" },
-      "appleSnapshots",
+      "apple-snapshots",
     );
 
     expect(runAppleSnapshotsWizard).toHaveBeenCalledWith(
@@ -388,7 +417,7 @@ describe("sentry wizard", () => {
 
   test.each([
     ["remix", runRemixWizard],
-    ["reactRouter", runReactRouterWizard],
+    ["react-router", runReactRouterWizard],
     ["sveltekit", runSvelteKitWizard],
   ])("runs the %s wizard", async (integration, runner) => {
     await runWizardCommand({}, "acme/my-project", integration);

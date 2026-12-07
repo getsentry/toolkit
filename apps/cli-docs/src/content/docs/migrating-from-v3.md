@@ -70,14 +70,21 @@ sentry auth status
 
 v4 is also published under the v3 names, so upgrading through the channel you
 already use gets you v4. Every channel installs a `sentry` command; none
-installs a `sentry-cli` that runs v4. Pin the major version to stay on v3.
+installs a `sentry-cli` that runs v4, except as below. Pin the major version
+to stay on v3.
 
 The v4 binary, when run as `sentry-cli`, and PyPI `sentry-cli`'s `sentry-cli`
 command print that the command is now `sentry`, link this guide and the v3
 pins, and exit 1. They never run v4 commands. From 4.3.0, the install script
 (`https://cli.sentry.dev/install`, which `https://sentry.io/get-cli/` runs) also
 puts a `sentry-cli` next to `sentry` that does the same, unless another
-`sentry-cli` is already on your `PATH`.
+`sentry-cli` is already on your `PATH`. From 4.7.0, so do `@sentry/cli`'s
+`sentry-cli` bin and the Homebrew `sentry` formula's `sentry-cli`. The formula
+leaves it out when another `sentry-cli`, such as `sentry-cli@3`'s, is on your
+`PATH`. The `sentry` npm package has no `sentry-cli` bin, so it can be
+installed next to `@sentry/cli@3`. `@sentry/cli`'s `sentry-cli` runs as `sentry`
+when pnpm or npm on Windows installed it: their bin shims don't pass on the
+name.
 
 | v3 channel | What a v4 upgrade does | Stay on v3 |
 |------------|------------------------|------------|
