@@ -912,6 +912,13 @@ export async function startCli(entry: CliEntry): Promise<void> {
   }
 
   return await runCli(args, entry).catch((err) => {
+    // A CliError from before the command runs, such as a missing SQLite
+    // driver, keeps its message and exit code.
+    if (err instanceof CliError) {
+      process.stderr.write(`Error: ${formatError(err)}\n`);
+      process.exitCode = err.exitCode;
+      return;
+    }
     process.stderr.write(`Fatal: ${redactCredentialText(String(err))}\n`);
     process.exitCode = 1;
   });

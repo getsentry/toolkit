@@ -208,6 +208,10 @@ other fields are:
 - `roles`: names that `node scripts/ci-projects.mjs --roles NAME` resolves to
   the package name and path, so a specialized workflow need not hard-code them.
 
+The `npmRuntime` job also packs and installs the package's one workspace
+optional dependency, such as the CLI's `@sentry/cli-sqlite-wasm`, so a version
+the registry doesn't have yet still installs.
+
 For example, `@sentry/logger` checks its packed tarball from a clean consumer
 project:
 

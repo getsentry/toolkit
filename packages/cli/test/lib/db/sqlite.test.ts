@@ -19,9 +19,15 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { createRequire } from "node:module";
 import { afterEach, describe, expect, test } from "vitest";
-import { __setDriverForTests, Database } from "../../../src/lib/db/sqlite.js";
+import {
+  __setDriverForTests,
+  Database,
+  NODE_SQLITE_MIN_VERSION,
+  WASM_DRIVER_PACKAGE,
+} from "../../../src/lib/db/sqlite.js";
 
 type DriverKind = "node" | "wasm";
 
@@ -48,6 +54,15 @@ function findDeadPid(): number {
 afterEach(() => {
   // Always return to automatic detection so we don't leak forced state.
   __setDriverForTests(null);
+});
+
+test("npm installs the WASM driver package only where node:sqlite is missing", () => {
+  const require = createRequire(import.meta.url);
+  const manifest = require(
+    join(dirname(require.resolve(WASM_DRIVER_PACKAGE)), "package.json"),
+  ) as { engines: { node: string } };
+
+  expect(manifest.engines.node).toBe(`<${NODE_SQLITE_MIN_VERSION.join(".")}`);
 });
 
 describe.each(DRIVERS)("sqlite adapter [%s driver]", (kind) => {

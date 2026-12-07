@@ -628,8 +628,9 @@ await sdk.release.finalize({ orgVersion: "1.0.0" });
 :::note
 The `sentry` npm package requires **Node.js 20+** (v3's `@sentry/cli` supported
 older runtimes). On Node.js 22.15+ it uses the built-in `node:sqlite` module; on
-Node.js 20–22.14 it transparently falls back to a bundled WASM SQLite driver, so
-no native module or extra install step is needed. The standalone binary bundles
+Node.js 20–22.14 it falls back to a WASM SQLite driver from the optional
+`@sentry/cli-sqlite-wasm` dependency, which npm and pnpm install only on those
+versions, so no native module or extra install step is needed. The standalone binary bundles
 its own runtime and is unaffected by your installed Node.js version.
 
 For best performance we strongly recommend the standalone binary or Node.js

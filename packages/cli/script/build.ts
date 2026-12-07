@@ -200,10 +200,9 @@ const BUNDLE_OPTIONS = {
     "@sentry/symbolic/symbolic_bg.wasm",
     // WASM SQLite fallback for Node.js < 22.15. The SEA binary always
     // embeds a modern LTS Node.js (>= 22.15) and uses the native
-    // node:sqlite driver, so this fallback branch is dead code here.
-    // Externalizing it keeps the driver (and its ~1MB .wasm) out of the
-    // binary entirely — see src/lib/db/sqlite.ts resolveDriver().
-    "node-sqlite3-wasm",
+    // node:sqlite driver, so this fallback branch is dead code here —
+    // see src/lib/db/sqlite.ts resolveDriver().
+    "@sentry/cli-sqlite-wasm",
   ],
   minify: true,
   sourcemap: true,

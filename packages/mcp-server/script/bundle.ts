@@ -48,6 +48,7 @@ const FORBIDDEN_INPUTS: ReadonlyArray<RegExp> = [
   /[\\/]packages[\\/]cli[\\/]src[\\/]generated[\\/]banner-image\.ts$/,
   /[\\/]packages[\\/]cli[\\/]src[\\/]lib[\\/](?:bash-hook|build|dif|react-native|snapshots|sourcemap|wasm)[\\/]/,
   /[\\/]node_modules[\\/](?:cli-highlight|highlight\.js|parse5|@sentry[\\/]symbolic|node-sqlite3-wasm|pngjs)[\\/]/,
+  /[\\/]packages[\\/]cli-sqlite-wasm[\\/]/,
   /[\\/]node_modules[\\/](?:zod[\\/]v3|@modelcontextprotocol[\\/]sdk)[\\/]/,
 ];
 
@@ -63,7 +64,7 @@ const NODE_VERSION_CHECK = `{let v=process.versions.node.split(".").map(Number);
  * with the CLI bundles.
  */
 const STUBBED_MODULES =
-  /^(?:node-sqlite3-wasm|@sentry\/symbolic\/symbolic_bg\.wasm)(?:\/.*)?$/;
+  /^(?:@sentry\/cli-sqlite-wasm|@sentry\/symbolic\/symbolic_bg\.wasm)(?:\/.*)?$/;
 
 const stubModulesPlugin: Plugin = {
   name: "stub-cli-only-modules",
