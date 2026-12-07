@@ -31,7 +31,7 @@
     "dist/index.d.mts",
     "dist/node-sqlite3-wasm.wasm",
     "dist/assets/spleen-8x16.bin",
-    "dist/vendor/symbolic_bg.wasm",
+    "dist/vendor/symbolic_bg.wasm.br",
     "LICENSE.md",
     "THIRD_PARTY_LICENSES.md",
     "README.md"
