@@ -200,4 +200,57 @@ describe("kittyImageSequence", () => {
       ),
     ).toBeUndefined();
   });
+
+  test("returns undefined for non-finite image dimensions", () => {
+    expect(
+      kittyImageSequence("f=100", "AAAA", { width: Number.NaN, height: 10 }),
+    ).toBeUndefined();
+    expect(
+      kittyImageSequence("f=100", "AAAA", {
+        width: 10,
+        height: Number.POSITIVE_INFINITY,
+      }),
+    ).toBeUndefined();
+  });
+
+  test("returns undefined for invalid tmux placement geometry", () => {
+    const invalidPlacements = [
+      { cellWidth: 0, cellHeight: 20, maxColumns: 80 },
+      { cellWidth: -10, cellHeight: 20, maxColumns: 80 },
+      { cellWidth: Number.NaN, cellHeight: 20, maxColumns: 80 },
+      { cellWidth: 10, cellHeight: 0, maxColumns: 80 },
+      { cellWidth: 10, cellHeight: Number.POSITIVE_INFINITY, maxColumns: 80 },
+      { cellWidth: 10, cellHeight: 20, maxColumns: 0 },
+      { cellWidth: 10, cellHeight: 20, maxColumns: 0.5 },
+      { cellWidth: 10, cellHeight: 20, maxColumns: Number.NaN },
+      { cellWidth: 10, cellHeight: 20, maxColumns: Number.POSITIVE_INFINITY },
+    ];
+    for (const placement of invalidPlacements) {
+      expect(
+        kittyImageSequence(
+          "f=100",
+          "AAAA",
+          { width: 100, height: 100 },
+          placement,
+        ),
+      ).toBeUndefined();
+    }
+  });
+
+  test("floors fractional maxColumns to an integer kitty column count", () => {
+    const out = kittyImageSequence(
+      "f=100",
+      "AAAA",
+      { width: 640, height: 155 },
+      { cellWidth: 10, cellHeight: 20, maxColumns: 32.8 },
+    ) as string;
+    expect(out).toMatch(/c=32,r=4,/);
+    const lines = out.slice(out.lastIndexOf(`${ESC}\\`) + 2).split("\n");
+    expect(lines).toHaveLength(4);
+    for (const line of lines) {
+      expect([...line.matchAll(new RegExp(PLACEHOLDER, "gu"))]).toHaveLength(
+        32,
+      );
+    }
+  });
 });
