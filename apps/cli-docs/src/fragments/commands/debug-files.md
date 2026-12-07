@@ -46,7 +46,9 @@
   no limit. `--require-all`
   fails if a requested `--id` was not found. The server-advertised maximum file
   size and maximum processing wait are honored automatically (oversized files
-  are skipped with a warning). BCSymbolMap resolution (the legacy
+  are skipped with a warning). A file whose header names a debug format but
+  that fails to parse is skipped with a warning, and the command fails when
+  that leaves nothing to upload. BCSymbolMap resolution (the legacy
   `--symbol-maps` flag) is intentionally unsupported — it only applies to Apple
   Bitcode, which Apple has deprecated and the App Store no longer accepts. Use
   the legacy Rust `sentry-cli` if you still need it.
