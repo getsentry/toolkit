@@ -278,7 +278,7 @@ sentry debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123
 sentry debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --json
 ```
 
-### `sentry debug-files wasm-split <input>`
+### `sentry debug-files wasm split <input>`
 
 Add build ids to WebAssembly modules and split out debug data
 
@@ -301,19 +301,19 @@ Add build ids to WebAssembly modules and split out debug data
 
 ```bash
 # Add a build ID to a module in place and print it
-sentry debug-files wasm-split app.wasm
+sentry debug-files wasm split app.wasm
 
 # Capture the build ID for a later upload
-BUILD_ID=$(sentry debug-files wasm-split app.wasm)
+BUILD_ID=$(sentry debug-files wasm split app.wasm)
 
 # Split debug data into a companion and ship a stripped binary
-sentry debug-files wasm-split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
 
 # Also drop function names from the shipped binary
-sentry debug-files wasm-split app.wasm -d app.debug.wasm --strip --strip-names
+sentry debug-files wasm split app.wasm -d app.debug.wasm --strip --strip-names
 
 # Point browsers at a companion served from a CDN
-sentry debug-files wasm-split app.wasm -o dist/app.wasm -d dist/app.debug.wasm --strip --external-dwarf-url https://cdn.example.com/debug/app.debug.wasm
+sentry debug-files wasm split app.wasm -o dist/app.wasm -d dist/app.debug.wasm --strip --external-dwarf-url https://cdn.example.com/debug/app.debug.wasm
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

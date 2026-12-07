@@ -89,7 +89,7 @@
   entries (alternating obfuscated/original name pairs).
 - Supported on Sentry SaaS and self-hosted >= 25.8.0.
 
-## Notes on `wasm-split`
+## Notes on `wasm split`
 
 - This is a **drop-in replacement for Symbolicator's `wasm-split` binary** —
   same flags, same behaviour, same output.

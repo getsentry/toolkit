@@ -270,8 +270,9 @@ These live under a different group now:
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
 The `proguard`, `dart-symbol-map`, and `react-native` groups are the exception:
-their v3 names still work, hidden from `--help`, so build scripts that call
-them keep running.
+their v3 names still work for now, hidden from `--help`, so build scripts that
+call them keep running. They may be removed later, so switch to the new names;
+the [shim](#drop-in-compatibility-shim) already does.
 
 `debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
@@ -463,6 +464,8 @@ sentry-cli() {
     deploys)                 shift; _scli_deploys "$@" ;;
     upload-dif|upload-dsym)  shift; "${run[@]}" debug-files upload "$@" ;;
     upload-proguard)         shift; "${run[@]}" debug-files proguard upload "$@" ;;
+    proguard|dart-symbol-map) "${run[@]}" debug-files "$@" ;;
+    react-native)            "${run[@]}" sourcemap "$@" ;;
     difutil)                 shift; "${run[@]}" debug-files "$@" ;;
 
     # Renamed groups accept v3 globals before the subcommand.
@@ -640,7 +643,8 @@ the `directory` argument of `sourcemap.upload`, and the release is optional
 ### Moved SDK methods
 
 The `proguard`, `dart-symbol-map`, `wasm-split`, and `react-native` commands
-moved under `debug-files` and `sourcemap` in v4. Their old CLI names still run,
+moved under `debug-files` and `sourcemap` in v4 (`wasm-split` is now
+`debug-files wasm split`). Their old CLI names still run,
 but the library SDK has only the new paths, so code written against earlier v4
 releases needs an update. The [codemod](#codemod) makes it for you:
 
@@ -648,7 +652,7 @@ releases needs an update. The [codemod](#codemod) makes it for you:
 |------------|-----|
 | `sdk.proguard.upload` / `.uuid` | `sdk["debug-files"].proguard.upload` / `.uuid` |
 | `sdk["dart-symbol-map"].upload` | `sdk["debug-files"]["dart-symbol-map"].upload` |
-| `sdk["wasm-split"]` | `sdk["debug-files"]["wasm-split"]` |
+| `sdk["wasm-split"]` | `sdk["debug-files"].wasm.split` |
 | `sdk["react-native"].gradle` / `.xcode` | `sdk.sourcemap["react-native"].gradle` / `.xcode` |
 
 Their parameter types are renamed the same way: `ProguardUploadParams` is now

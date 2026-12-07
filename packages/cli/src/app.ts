@@ -65,7 +65,7 @@ import { traceRoute } from "./commands/trace/index.js";
 import { listCommand as traceListCommand } from "./commands/trace/list.js";
 import { trialRoute } from "./commands/trial/index.js";
 import { listCommand as trialListCommand } from "./commands/trial/list.js";
-import { wasmSplitCommand } from "./commands/debug-files/wasm-split.js";
+import { wasmSplitCommand } from "./commands/debug-files/wasm/split.js";
 import { wizardCommand } from "./commands/wizard.js";
 import { buildSentryApp, buildSentryRoutes } from "./app-root.js";
 import { registerGraphicsBanner } from "./graphics-banner.js";

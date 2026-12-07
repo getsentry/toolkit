@@ -63,7 +63,7 @@ toolkit/
 │       │   │   ├── cli/         # completion, defaults, feedback, fix, import, setup, uninstall, upgrade
 │       │   │   ├── code-mappings/# upload
 │       │   │   ├── dashboard/   # add, create, delete, edit, list, restore, revisions, view
-│       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, upload, uuid, wasm-split
+│       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
 │       │   │   ├── docs/        # list, query
 │       │   │   ├── dsn/         # list
 │       │   │   ├── event/       # analytics, list, send, view

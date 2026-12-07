@@ -14,7 +14,7 @@ import { findCommand } from "./find.js";
 import { printSourcesCommand } from "./print-sources.js";
 import { proguardRoute } from "./proguard/index.js";
 import { uploadCommand } from "./upload.js";
-import { wasmSplitCommand } from "./wasm-split.js";
+import { wasmRoute } from "./wasm/index.js";
 
 export const debugFilesRoute = buildRouteMap({
   routes: {
@@ -26,7 +26,7 @@ export const debugFilesRoute = buildRouteMap({
     "bundle-jvm": bundleJvmCommand,
     proguard: proguardRoute,
     "dart-symbol-map": dartSymbolMapRoute,
-    "wasm-split": wasmSplitCommand,
+    wasm: wasmRoute,
   },
   docs: {
     brief: topLevelBrief("debug-files"),

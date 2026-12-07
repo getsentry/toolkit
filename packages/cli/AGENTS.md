@@ -177,7 +177,7 @@ Top-level layout:
   the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
   command for one platform, language, or build tool goes in the group for
   the artifact it handles, not at the top level: `debug-files proguard`,
-  `debug-files dart-symbol-map`, `debug-files wasm-split`, and
+  `debug-files dart-symbol-map`, `debug-files wasm split`, and
   `sourcemap react-native`. When a command moves, keep its old top-level
   name as a hidden route in `app.ts` and the manifest, because build scripts
   call it. The library SDK drops hidden routes, so add the old SDK accessor

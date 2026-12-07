@@ -160,7 +160,7 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
     "reactNativeRoute",
   ),
   "wasm-split": hidden(
-    () => import("./commands/debug-files/wasm-split.js"),
+    () => import("./commands/debug-files/wasm/split.js"),
     "wasmSplitCommand",
   ),
   "agent-conversations": hidden(

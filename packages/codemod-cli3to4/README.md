@@ -40,10 +40,10 @@ changed and needs a manual decision (it flags rather than guesses).
   `sourceMaps.inject`→`sourcemap.inject`, and `execute([...])`→`run(...)`.
   The release version moves into the options object as `orgVersion` (or
   `release` for `sourcemap.upload`).
-- Moves v4 SDK calls of commands that left the top level into their group:
+- Moves v4 SDK calls of commands that left the top level to their new path:
   `sdk.proguard`→`sdk["debug-files"].proguard`,
   `sdk["dart-symbol-map"]`→`sdk["debug-files"]["dart-symbol-map"]`,
-  `sdk["wasm-split"]`→`sdk["debug-files"]["wasm-split"]`, and
+  `sdk["wasm-split"]`→`sdk["debug-files"].wasm.split`, and
   `sdk["react-native"]`→`sdk.sourcemap["react-native"]`. Imports of their
   parameter types get the new names, aliased to the old ones
   (`ProguardUploadParams` → `DebugFilesProguardUploadParams as ProguardUploadParams`).

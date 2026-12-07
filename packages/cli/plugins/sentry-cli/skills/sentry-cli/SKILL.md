@@ -262,13 +262,13 @@ sentry agent-conversation view my-org/conv-123 --json
 
 ```bash
 # Add a build id to a wasm module (no auth required)
-sentry debug-files wasm-split app.wasm
+sentry debug-files wasm split app.wasm
 
 # Capture the build id for a later debug-files upload
-BUILD_ID=$(sentry debug-files wasm-split app.wasm)
+BUILD_ID=$(sentry debug-files wasm split app.wasm)
 
 # Split debug data into a companion and strip the shipped binary
-sentry debug-files wasm-split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
 ```
 
 #### Arbitrary API Access
@@ -574,7 +574,7 @@ Work with debug information files
 - `sentry debug-files proguard upload <path...>` — Upload ProGuard/R8 mapping files to Sentry
 - `sentry debug-files proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
 - `sentry debug-files dart-symbol-map upload <path>` — Upload a Dart/Flutter symbol map to Sentry
-- `sentry debug-files wasm-split <input>` — Add build ids to WebAssembly modules and split out debug data
+- `sentry debug-files wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
 
 → Full flags and examples: `references/debug-files.md`
 

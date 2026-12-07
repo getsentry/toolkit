@@ -4,7 +4,7 @@ const params: ProguardUploadParams = { paths: ["mapping.txt"] };
 await sdk["debug-files"].proguard.upload(params);
 await sdk["debug-files"].proguard.uuid({ path: "mapping.txt" });
 await sdk["debug-files"]["dart-symbol-map"].upload({ path: "map.json" });
-await sdk["debug-files"]["wasm-split"]({ path: "app.wasm" });
+await sdk["debug-files"].wasm.split({ path: "app.wasm" });
 const xcode: Xcode = {};
 await sdk.sourcemap["react-native"].xcode(xcode);
 await createSentrySDK().sourcemap["react-native"].gradle({});

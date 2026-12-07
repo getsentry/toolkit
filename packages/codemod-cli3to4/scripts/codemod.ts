@@ -30,12 +30,12 @@ const METHOD_MAP: Record<string, [string, string]> = {
   listDeploys: ["release", "deploys"],
 };
 
-/** v4 SDK accessors of commands that moved off the top level → their group. */
+/** v4 SDK accessors of commands that moved off the top level → their new path. */
 const MOVED_COMMANDS = new Map([
-  ["proguard", "debug-files"],
-  ["dart-symbol-map", "debug-files"],
-  ["wasm-split", "debug-files"],
-  ["react-native", "sourcemap"],
+  ["proguard", '["debug-files"].proguard'],
+  ["dart-symbol-map", '["debug-files"]["dart-symbol-map"]'],
+  ["wasm-split", '["debug-files"].wasm.split'],
+  ["react-native", '.sourcemap["react-native"]'],
 ]);
 
 /** v4 parameter types of those commands, renamed after their new path. */
@@ -606,8 +606,8 @@ const codemod: Codemod<L> = async (root) => {
     edits.push(replaceAfter(recv, call, `.sourcemap.inject(${args})`));
   }
 
-  // 5) v4 SDK calls of moved commands: insert the new group after the SDK,
-  //    `sdk.proguard.upload(…)` → `sdk["debug-files"].proguard.upload(…)`.
+  // 5) v4 SDK calls of moved commands: replace the old accessor with the new
+  //    path, `sdk.proguard.upload(…)` → `sdk["debug-files"].proguard.upload(…)`.
   //    SDK factories are the v3 bindings rewritten above plus v4 imports.
   const factories = new Set(bindings);
   const modules = new Set(nsBindings);
@@ -712,11 +712,10 @@ const codemod: Codemod<L> = async (root) => {
         : m.field("index")?.kind() === "string"
           ? unquote(m.field("index")?.text() ?? "")
           : undefined;
-    const group = key ? MOVED_COMMANDS.get(key) : undefined;
+    const path = key ? MOVED_COMMANDS.get(key) : undefined;
     const obj = m.field("object");
-    if (!group || !isSdk(obj)) continue;
-    const end = obj.range().end.index;
-    edits.push({ startPos: end, endPos: end, insertedText: accessor(group) });
+    if (!path || !isSdk(obj)) continue;
+    edits.push(replaceAfter(obj, m, path));
   }
 
   return edits.length ? rootNode.commitEdits(edits) : null;
