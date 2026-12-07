@@ -6,11 +6,13 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { cp, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { build } from "esbuild";
 import { beforeAll, describe, expect, test } from "vitest";
+import pkg from "../../package.json" with { type: "json" };
 import { hasWizardRunner, INTEGRATION_IDS } from "../../src/lib/wizard/run.js";
 import { BUNDLE_BIN_PATH, ensureBundleBuilt } from "./bundle-setup.js";
 
@@ -251,6 +253,20 @@ describe("npm bundle", () => {
     expect(loaded.filter((name) => name.startsWith("chunk-"))).toEqual([]);
   }, 15_000);
 
+  test("only dist/complete.cjs carries the completion engine", () => {
+    // `dist/bin.cjs` runs `__complete` from `dist/complete.cjs`, so no CLI
+    // chunk needs a copy. The marker is a completion description from
+    // `src/lib/complete.ts`; `complete.cjs` has it, so the check is live.
+    const marker = "every IPv4 interface";
+    const dist = join(ROOT_DIR, "dist");
+    const withMarker = readdirSync(dist).filter(
+      (name) =>
+        name.endsWith(".cjs") &&
+        readFileSync(join(dist, name), "utf-8").includes(marker),
+    );
+    expect(withMarker).toEqual(["complete.cjs"]);
+  });
+
   test("a command loads only its own chunks", async () => {
     // `dist/bin.cjs` runs `cli.cjs`, whose commands are chunks of their own
     const { stdout, stderr, exitCode } = await spawnCollect(
@@ -330,6 +346,56 @@ describe("npm bundle", () => {
       await rm(dir, { recursive: true, force: true });
     }
   }, 30_000);
+
+  test("an ES module bundle that inlines the library runs commands", async () => {
+    // A consumer that bundles `sentry` into its own ES module, instead of
+    // loading it from node_modules, has to follow every chunk require. The
+    // output lives where no chunk of dist/ is. esbuild needs the usual
+    // `require` banner for the Node built-ins in CommonJS code.
+    const dir = await mkdtemp(join(tmpdir(), "sentry-inlined-"));
+    try {
+      const entry = join(dir, "app.mjs");
+      await writeFile(
+        entry,
+        [
+          `import createSentrySDK from ${JSON.stringify(join(ROOT_DIR, "dist/index.mjs"))};`,
+          'const sdk = createSentrySDK({ token: "" });',
+          'console.log(JSON.stringify(await sdk.run("--version")));',
+        ].join("\n"),
+      );
+      const outfile = join(dir, "out/app.mjs");
+      await build({
+        entryPoints: [entry],
+        outfile,
+        bundle: true,
+        platform: "node",
+        format: "esm",
+        logLevel: "silent",
+        banner: {
+          js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
+        },
+      });
+      const { stdout, stderr, exitCode } = await spawnCollect(
+        "node",
+        [outfile],
+        {
+          cwd: dir,
+          env: {
+            ...process.env,
+            NODE_PATH: "",
+            SENTRY_CONFIG_DIR: join(dir, "config"),
+            SENTRY_CLI_NO_TELEMETRY: "1",
+          },
+        },
+      );
+
+      expect(stderr).toBe("");
+      expect(exitCode).toBe(0);
+      expect(JSON.parse(stdout)).toBe(pkg.version);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+  }, 60_000);
 
   // Each wizard is a lazy chunk, and a dependency that esbuild leaves as a
   // runtime require() only fails once that chunk loads. `xcode` → `simple-plist`

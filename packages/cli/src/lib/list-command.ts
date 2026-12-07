@@ -399,8 +399,8 @@ export const LIST_BASE_ALIASES: Aliases<string> = { n: "limit", c: "cursor" };
 
 /** The subcommand names of one route group. */
 type GroupSubcommands = {
-  /** Every subcommand name and alias. */
-  readonly all: ReadonlySet<string>;
+  /** Every subcommand name and alias, mapped to the subcommand's name. */
+  readonly all: ReadonlyMap<string, string>;
   /** `list` and its aliases (`ls`). */
   readonly list: ReadonlySet<string>;
 };
@@ -411,7 +411,7 @@ const subcommandsByRoutes = new WeakMap<
   Map<string, GroupSubcommands>
 >();
 
-const NO_SUBCOMMANDS: GroupSubcommands = { all: new Set(), list: new Set() };
+const NO_SUBCOMMANDS: GroupSubcommands = { all: new Map(), list: new Set() };
 
 /**
  * Entry shape returned by Stricli's getAllEntries().
@@ -428,12 +428,12 @@ type RouteEntry = {
 function collectChildNames(parent: {
   getAllEntries: () => readonly RouteEntry[];
 }): GroupSubcommands {
-  const all = new Set<string>();
+  const all = new Map<string, string>();
   const list = new Set<string>();
   for (const child of parent.getAllEntries()) {
     const names = [child.name.original, ...(child.aliases ?? [])];
     for (const name of names) {
-      all.add(name);
+      all.set(name, child.name.original);
       if (child.name.original === "list") {
         list.add(name);
       }
@@ -499,12 +499,15 @@ export function interceptSubcommand(
     return target;
   }
   const name = target.trim();
-  const command = sentry`${routeName} ${name}`;
-  if (!getSubcommandsForRoute(routeName).list.has(name)) {
+  const subcommands = getSubcommandsForRoute(routeName);
+  if (!subcommands.list.has(name)) {
+    // Name the subcommand, not its alias: `releases new` → `release create`
+    const command = sentry`${routeName} ${subcommands.all.get(name) ?? name}`;
     throw new ValidationError(
       `"${name}" is a subcommand of ${sentry`${routeName}`}; the plural alias only lists. Run: ${command}`,
     );
   }
+  const command = sentry`${routeName} ${name}`;
   stderr.write(
     warning(`Tip: "${name}" is a subcommand. Running: ${command}\n`),
   );

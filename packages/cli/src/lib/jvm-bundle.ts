@@ -79,11 +79,14 @@ const FILE_EXT_RE = /\.[^.]+$/;
 /** Strips the `~/` URL prefix. */
 const URL_PREFIX_RE = /^~\//;
 
-/** Manifest shape expected by Sentry's symbolicator (symbolic source bundle). */
+/**
+ * Manifest of a symbolic source bundle, as the legacy `sentry-cli` writes it.
+ * symbolic reads every top-level key besides `files` and `source_links` as a
+ * string attribute, so any other key must hold a string: a nested object makes
+ * the whole bundle unparseable.
+ */
 type SourceBundleManifest = {
   debug_id: string;
-  type: "source_bundle";
-  attributes: Record<string, string>;
   files: Record<
     string,
     { url: string; type: "source"; headers: Record<string, string> }
@@ -473,8 +476,6 @@ export async function buildJvmBundle(
   // 4. Build manifest from validated files only
   const manifest: SourceBundleManifest = {
     debug_id: debugId,
-    type: "source_bundle",
-    attributes: {},
     files: {},
   };
 
