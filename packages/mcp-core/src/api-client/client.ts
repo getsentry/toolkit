@@ -4044,6 +4044,7 @@ export class SentryApiService {
       eventId,
       attachmentId,
       maxInlineBytes = DEFAULT_MAX_INLINE_ATTACHMENT_BYTES,
+      skipDownload = false,
     }: {
       organizationSlug: string;
       projectSlug: string;
@@ -4055,6 +4056,11 @@ export class SentryApiService {
        * {@link DEFAULT_MAX_INLINE_ATTACHMENT_BYTES}.
        */
       maxInlineBytes?: number;
+      /**
+       * When true, always skip downloading the file bytes regardless of size
+       * and resolve a presigned direct download URL when available.
+       */
+      skipDownload?: boolean;
     },
     opts?: RequestOptions,
   ): Promise<{
@@ -4088,10 +4094,10 @@ export class SentryApiService {
       apiPath`/projects/${organizationSlug}/${projectSlug}/events/${eventId}/attachments/${attachmentId}/` +
       `?download=1`;
 
-    // Skip the download for oversized attachments — buffering and base64
-    // encoding them can exhaust the worker's memory. Decide from the metadata
-    // size so we never issue the request.
-    if (attachment.size > maxInlineBytes) {
+    // Skip the download when requested or for oversized attachments — buffering
+    // and base64 encoding large blobs can exhaust worker memory or exceed MCP
+    // client transport limits. Decide from metadata so we never fetch the body.
+    if (skipDownload || attachment.size > maxInlineBytes) {
       const directDownloadUrl = await this.resolveDirectDownloadUrl(
         downloadPath,
         opts,
