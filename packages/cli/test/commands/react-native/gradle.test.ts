@@ -106,6 +106,33 @@ describe("react-native gradle", () => {
     expect(await readFile(bundle, "utf8")).toContain("debugId");
   });
 
+  test("uploads sources under the project root as relative paths", async () => {
+    const original = {
+      version: 3,
+      sources: [
+        `${tmpDir}/App.tsx`,
+        `${tmpDir}/node_modules/react-native/index.js`,
+        "/elsewhere/lib.js",
+      ],
+      names: [],
+      mappings: "",
+    };
+    await writeFile(sourcemap, JSON.stringify(original));
+    const { context } = createContext();
+    const func = await loadCommand(gradleCommand);
+    await func.call(context, { sourcemap, bundle });
+
+    const files = at(uploadSpy.mock.calls, 0)[0].files;
+    const map = files.find((f) => f.type === "source_map");
+    expect(JSON.parse(map?.content?.toString("utf-8") ?? "{}").sources).toEqual(
+      ["App.tsx", "node_modules/react-native/index.js", "/elsewhere/lib.js"],
+    );
+    // Only the uploaded copy is rewritten.
+    expect(JSON.parse(await readFile(sourcemap, "utf-8")).sources).toEqual(
+      original.sources,
+    );
+  });
+
   test("uploads once per distribution when a release is given", async () => {
     const func = await loadCommand(gradleCommand);
     await func.call(createContext().context, {
