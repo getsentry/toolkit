@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { ApiNotFoundError } from "../../api-client";
 import { InboxEventSchema, InboxItemSchema } from "../../api-client/schema";
+import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
@@ -68,11 +70,43 @@ export default defineTool({
     events: z.array(InboxEventSchema).optional(),
     nextCursor: z.string().nullable(),
   }),
-  async handler(params, context) {
-    setTargetTagsAndAttributes({ organizationSlug: params.organizationSlug });
+  async handler(
+    { organizationSlug, regionUrl, itemId, cursor, limit, ...filters },
+    context,
+  ) {
+    setTargetTagsAndAttributes({ organizationSlug });
     const api = apiServiceFromContext(context, {
-      regionUrl: params.regionUrl ?? undefined,
+      regionUrl: regionUrl ?? undefined,
     });
-    return structuredResult(await api.getInbox(params));
+    const page = { organizationSlug, cursor, limit };
+    if (itemId) {
+      if (Object.values(filters).some((value) => value !== null)) {
+        throw new UserInputError(
+          "Filters apply only to the Inbox list. Remove the filters or itemId.",
+        );
+      }
+      try {
+        const { events, nextCursor } = await api.listInboxItemEvents({
+          ...page,
+          itemId,
+        });
+        return structuredResult({ itemId, events, nextCursor });
+      } catch (error) {
+        if (!(error instanceof ApiNotFoundError)) throw error;
+        throw new ApiNotFoundError(
+          `Item ${itemId} is no longer in your Inbox, or Inbox is unavailable for '${organizationSlug}'. List active items with get_inbox.`,
+          error.detail,
+          error.responseBody,
+        );
+      }
+    }
+    if (filters.subjectId && !filters.subjectType) {
+      throw new UserInputError("subjectId requires subjectType.");
+    }
+    const { items, nextCursor } = await api.listInboxItems({
+      ...page,
+      ...filters,
+    });
+    return structuredResult({ items, nextCursor });
   },
 });

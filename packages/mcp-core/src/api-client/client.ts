@@ -4680,25 +4680,31 @@ export class SentryApiService {
     organizationSlug: string,
     query: URLSearchParams,
     init?: RequestInit,
-    itemId?: string,
   ) {
-    const path = itemId
-      ? apiPath`/organizations/${organizationSlug}/inbox/${itemId}/events/`
-      : apiPath`/organizations/${organizationSlug}/inbox/`;
+    const path = apiPath`/organizations/${organizationSlug}/inbox/`;
     try {
       return await this.request(query.size ? `${path}?${query}` : path, init);
     } catch (error) {
       if (!(error instanceof ApiNotFoundError)) throw error;
-      const hint = itemId
-        ? `Item ${itemId} is no longer in your Inbox, or Inbox is unavailable for '${organizationSlug}'. List active items with get_inbox.`
-        : `Inbox is not enabled for '${organizationSlug}', or you cannot access it.`;
-      throw new ApiNotFoundError(hint, error.detail, error.responseBody);
+      throw new ApiNotFoundError(
+        `Inbox is not enabled for '${organizationSlug}', or you cannot access it.`,
+        error.detail,
+        error.responseBody,
+      );
     }
   }
 
-  async getInbox(params: {
+  async listInboxItems({
+    organizationSlug,
+    subjectType,
+    subjectId,
+    eventTypes,
+    recipient,
+    isRead,
+    cursor,
+    limit,
+  }: {
     organizationSlug: string;
-    itemId: string | null;
     subjectType: string | null;
     subjectId: string | null;
     eventTypes: string[] | null;
@@ -4707,42 +4713,41 @@ export class SentryApiService {
     cursor: string | null;
     limit: number;
   }) {
-    const {
-      organizationSlug,
-      itemId,
-      subjectType,
-      subjectId,
-      eventTypes,
-      recipient,
-      isRead,
-    } = params;
-    const query = new URLSearchParams();
+    const query = new URLSearchParams({ per_page: String(limit) });
+    if (cursor) query.set("cursor", cursor);
     if (subjectType) query.set("subject_type", subjectType);
     if (subjectId) query.set("subject_id", subjectId);
     if (recipient) query.set("recipient", recipient);
     if (isRead !== null) query.set("is_read", String(isRead));
     for (const type of eventTypes ?? []) query.append("event_type", type);
-    if (itemId && query.size) {
-      throw new UserInputError(
-        "Filters apply only to the Inbox list. Remove the filters or itemId.",
-      );
-    }
-    if (subjectId && !subjectType) {
-      throw new UserInputError("subjectId requires subjectType.");
-    }
-    query.set("per_page", String(params.limit));
-    if (params.cursor) query.set("cursor", params.cursor);
-    const response = await this.requestInbox(
-      organizationSlug,
-      query,
-      undefined,
-      itemId ?? undefined,
-    );
-    const body = await readJsonResponse(response);
-    const nextCursor = nextPageCursor(response);
-    return itemId
-      ? { itemId, events: InboxEventSchema.array().parse(body), nextCursor }
-      : { items: InboxItemSchema.array().parse(body), nextCursor };
+    const response = await this.requestInbox(organizationSlug, query);
+    return {
+      items: InboxItemSchema.array().parse(await readJsonResponse(response)),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  async listInboxItemEvents({
+    organizationSlug,
+    itemId,
+    cursor,
+    limit,
+  }: {
+    organizationSlug: string;
+    itemId: string;
+    cursor: string | null;
+    limit: number;
+  }) {
+    const query = new URLSearchParams({ per_page: String(limit) });
+    if (cursor) query.set("cursor", cursor);
+    const path = apiPath`/organizations/${organizationSlug}/inbox/${itemId}/events/`;
+    const response = await this.request(`${path}?${query}`);
+    return {
+      events: serializedList(InboxEventSchema).parse(
+        await readJsonResponse(response),
+      ),
+      nextCursor: nextPageCursor(response),
+    };
   }
 
   async updateInboxItems(
