@@ -28,16 +28,16 @@ export type V4Equivalent = {
   /** What changed that the commands don't show, such as a dropped flag. */
   readonly notes: readonly string[];
   /**
-   * The command to run instead, when there is exactly one and it needs
-   * nothing the user did not pass, such as a deploy environment.
+   * The commands to run instead, unless one needs something the user did
+   * not pass, such as a deploy environment.
    */
   readonly run?: V4Run;
 };
 
-/** A v4 command to run in place of a v3 one. */
+/** The v4 commands to run in place of a v3 one. */
 export type V4Run = {
-  /** The arguments after the program name. */
-  readonly argv: readonly string[];
+  /** Each command's arguments after the program name, run in order. */
+  readonly argvs: readonly (readonly string[])[];
   /** Environment variables that replace v3 flags (`--auth-token`, `--url`). */
   readonly env: Readonly<Record<string, string>>;
   /** v3 `--allow-failure`: exit 0 whatever the command does. */
@@ -751,6 +751,8 @@ export function findV4Equivalent(
   const urlNote = "v4 reads the Sentry URL from SENTRY_URL, not --url.";
   let movedUrl = leading.url !== undefined;
   if (leading.url !== undefined) {
+    // SENTRY_HOST wins over SENTRY_URL; v3's --url won over both
+    runEnv["SENTRY_HOST"] = leading.url;
     runEnv["SENTRY_URL"] = leading.url;
     env.push({ raw: `SENTRY_URL=${leading.url}` });
     notes.push(urlNote);
@@ -797,6 +799,7 @@ export function findV4Equivalent(
     const url = urls.at(-1);
     if (url !== undefined) {
       movedUrl = true;
+      runEnv["SENTRY_HOST"] = url;
       runEnv["SENTRY_URL"] = url;
       notes.push(urlNote);
     }
@@ -822,15 +825,15 @@ export function findV4Equivalent(
   ) {
     return;
   }
-  const [only] = lines;
   const runnable =
-    lines.length === 1 && only && !only.words.some((w) => w.placeholder);
+    lines.length > 0 &&
+    lines.every((line) => !line.words.some((w) => w.placeholder));
   return {
     commands,
     notes: [...new Set(notes)],
     ...(runnable && {
       run: {
-        argv: only.words.map((w) => w.raw),
+        argvs: lines.map((line) => line.words.map((w) => w.raw)),
         env: runEnv,
         allowFailure,
       },

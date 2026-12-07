@@ -152,8 +152,11 @@ function formatV4Equivalent(
   const { commands, notes, run } = equivalent;
   const noteLines = notes.map((note) => `Note: ${note}`);
   if (v3Rerun.enabled && run) {
+    const warn =
+      "Warning: this is sentry-cli v3 syntax, which a future release will stop accepting. Running:";
     const text = [
-      `Warning: this is sentry-cli v3 syntax, which a future release will stop accepting. Running: ${commands[0]}`,
+      commands.length === 1 ? `${warn} ${commands[0]}` : warn,
+      ...(commands.length === 1 ? [] : commands.map((c) => `  ${c}`)),
       ...noteLines,
     ].join("\n");
     // Stricli wraps the message in bold red; reset before the warning color
@@ -171,9 +174,9 @@ function formatV4Equivalent(
 
 /**
  * Run `argv` with `execute`. When v4 rejects it as sentry-cli v3 syntax and
- * {@link findV4Equivalent} builds the one v4 command for it, run that
- * instead: the argument error printed a warning naming it, not the error.
- * The exit code is the v4 command's.
+ * {@link findV4Equivalent} builds the v4 commands for it, run those instead,
+ * in order, until one fails: the argument error printed a warning naming
+ * them, not the error. The exit code is the last v4 command's.
  *
  * @returns Whether it ran the v4 command
  */
@@ -193,10 +196,27 @@ export async function runWithV4Equivalent(
     return false;
   }
   process.exitCode = undefined;
+  const env = { ...getEnv(), ...pending.env };
+  const { inheritEnvTokenHost, scopeEnvTokenToBootHost } =
+    await import("./env-token-host.js");
+  if (pending.env["SENTRY_AUTH_TOKEN"] === undefined) {
+    // A v3 --url must not re-scope a token it did not come with
+    inheritEnvTokenHost(env);
+  } else if (pending.env["SENTRY_URL"] === undefined) {
+    // A v3 --auth-token is scoped as if it were set at startup
+    scopeEnvTokenToBootHost(env);
+  }
+  // A token and URL both from argv: the copy scopes the token to that URL
   try {
-    await withEnv({ ...getEnv(), ...pending.env }, () =>
-      execute([...pending.argv]),
-    );
+    await withEnv(env, async () => {
+      for (const command of pending.argvs) {
+        // oxlint-disable-next-line no-await-in-loop -- each runs after the one before succeeds
+        await execute([...command]);
+        if (Number(process.exitCode ?? 0) !== 0) {
+          break;
+        }
+      }
+    });
   } catch (exc) {
     if (!pending.allowFailure) {
       throw exc;
