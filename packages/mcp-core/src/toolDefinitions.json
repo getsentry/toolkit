@@ -152,7 +152,7 @@
   {
     "name": "analyze_issue_with_seer",
     "title": "Analyze Issue with Seer",
-    "description": "Run Seer AI root cause analysis on a Sentry issue and return the root cause, affected code locations, and a suggested code fix. Returns an existing analysis at once; a new one takes minutes, so call it only when the user asks for Seer or a fix, or the issue details do not show the cause. Does not support metric alert issues.",
+    "description": "Run Seer AI root cause analysis on a Sentry issue and return the root cause, affected code locations, and a suggested code fix. Returns an existing analysis at once; a new one takes minutes and spends Seer credits, so call it only when the user asks for Seer or a fix, or the issue details do not show the cause. Does not support metric alert issues.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -184,6 +184,10 @@
         "instruction": {
           "type": "string",
           "description": "Extra guidance for the analysis."
+        },
+        "force": {
+          "type": "boolean",
+          "description": "Start a new Seer analysis even when a completed run already exists (spends Seer credits). Omit to reuse an existing analysis."
         }
       }
     },
