@@ -119,8 +119,8 @@ function unknownIntegration(value: string, hint = ""): ValidationError {
  *   target form, including a bare project or org slug, except an
  *   integration id.
  *
- * Integrations match in any case and with or without `-`/`_` separators
- * (`react-native`, `reactNative`, `react_native`). A bare integration, in
+ * Integrations match in any case and with or without `-`/`_`/`.` separators
+ * (`react-native`, `reactNative`, `react_native`, `next.js`). A bare integration, in
  * any of these spellings, is never a target, in either position: an org or
  * project spelled like one is written `<org>/nextjs`, `nextjs/` or
  * `/nextjs`.
@@ -198,8 +198,8 @@ export const wizardCommand = buildCommand({
       "first to skip those questions, or `<org>/` to pick only the project. " +
       "Pass an integration, such as `nextjs`, to skip the integration " +
       `picker. Integrations: ${INTEGRATION_IDS.join(", ")}. Any case and ` +
-      "`-` or `_` separators work, so `reactNative` and `react_native` are " +
-      "`react-native`.\n\n" +
+      "`-`, `_` or `.` separators work, so `reactNative` and `react_native` " +
+      "are `react-native`, and `next.js` is `nextjs`.\n\n" +
       "An integration id is never read as a project or org, and a single " +
       "bare word is always read as an integration. To name a project or " +
       "org, write it with a `/`: `my-org/my-project`, `my-org/`, or " +

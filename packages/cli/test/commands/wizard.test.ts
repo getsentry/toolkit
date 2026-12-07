@@ -235,12 +235,14 @@ describe("parseWizardArguments", () => {
     );
   });
 
-  test("integrations match only case and - or _ differences", () => {
-    expect(parseWizardArguments(["NextJS"])).toMatchObject({
-      integration: "nextjs",
-    });
-    expect(() => parseWizardArguments(["next.js"])).toThrow(
-      "Unknown integration 'next.js'.",
+  test("integrations match only case and -, _ or . differences", () => {
+    for (const spelling of ["NextJS", "next.js", "Next.js", "next-js"]) {
+      expect(parseWizardArguments([spelling])).toMatchObject({
+        integration: "nextjs",
+      });
+    }
+    expect(() => parseWizardArguments(["next js"])).toThrow(
+      "Unknown integration 'next js'.",
     );
     expect(() => parseWizardArguments(["nextjs,remix"])).toThrow(
       "Unknown integration 'nextjs,remix'.",

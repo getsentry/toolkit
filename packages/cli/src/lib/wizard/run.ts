@@ -47,9 +47,9 @@ export type WizardIntegration = (typeof WIZARD_INTEGRATIONS)[number]["id"];
 export const INTEGRATION_IDS: readonly WizardIntegration[] =
   WIZARD_INTEGRATIONS.map((integration) => integration.id);
 
-/** `value` without case or `-`/`_` separators, so spellings of one id match. */
+/** `value` without case or `-`/`_`/`.` separators, so spellings of one id match. */
 function integrationKey(value: string): string {
-  return value.toLowerCase().replace(/[-_]/g, "");
+  return value.toLowerCase().replace(/[-_.]/g, "");
 }
 
 const INTEGRATIONS_BY_KEY: ReadonlyMap<string, WizardIntegration> = new Map(
@@ -58,8 +58,9 @@ const INTEGRATIONS_BY_KEY: ReadonlyMap<string, WizardIntegration> = new Map(
 
 /**
  * The integration id that `value` spells, in any case and with or without
- * `-`/`_` separators: `react-native`, `reactNative`, `react_native` and
- * `ReactNative` all resolve to `react-native`.
+ * `-`/`_`/`.` separators: `react-native`, `reactNative`, `react_native` and
+ * `ReactNative` all resolve to `react-native`, and `next.js` and `NextJS`
+ * to `nextjs`.
  *
  * @returns The id, or `undefined` when `value` spells none
  */
