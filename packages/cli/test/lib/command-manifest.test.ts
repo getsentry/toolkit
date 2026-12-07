@@ -52,26 +52,17 @@ describe("COMMAND_MANIFEST", () => {
 describe("moved commands", () => {
   // Build scripts call the old names, such as the React Native SDK's
   // `sentry-cli react-native xcode` in its Xcode build phase.
-  const moved = Object.entries(COMMAND_MANIFEST).flatMap(([name, entry]) =>
-    entry.movedTo ? [[name, entry.movedTo] as const] : [],
-  );
-
-  test("lists the moved commands", () => {
-    expect(moved.map(([name]) => name)).toEqual([
-      "dart-symbol-map",
-      "proguard",
-      "react-native",
-      "wasm-split",
-    ]);
-  });
-
-  test.each(moved)("`%s` is a hidden route to `%s`", (name, movedTo) => {
-    let target: unknown = routes;
-    for (const part of movedTo.split(" ")) {
-      target = (target as typeof routes).getRoutingTargetForInput(part);
-    }
-    expect(target).toBeDefined();
-    expect(routes.getRoutingTargetForInput(name)).toBe(target);
+  test.each([
+    ["react-native", "sourcemap"],
+    ["proguard", "debug-files"],
+    ["dart-symbol-map", "debug-files"],
+    ["wasm-split", "debug-files"],
+  ])("`%s` still routes to its command under `%s`", (name, group) => {
+    const moved = routes.getRoutingTargetForInput(group);
+    expect(moved && "getRoutingTargetForInput" in moved).toBe(true);
+    expect(routes.getRoutingTargetForInput(name)).toBe(
+      (moved as typeof routes).getRoutingTargetForInput(name),
+    );
     expect(COMMAND_MANIFEST[name]?.hidden).toBe(true);
   });
 });

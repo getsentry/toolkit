@@ -23,13 +23,10 @@ export type RouteLoader = () => Promise<SentryRoutes[string]>;
 
 /**
  * A top-level route. `hidden` leaves it out of help: plural aliases,
- * shortcuts, and old names. `movedTo` is the path, such as
- * `debug-files proguard`, of a command that moved off the top level. The
- * library SDK keeps its old name as a deprecated method.
+ * shortcuts, and old names.
  */
 export type ManifestEntry = {
   readonly hidden?: true;
-  readonly movedTo?: string;
   readonly load: RouteLoader;
 };
 
@@ -55,15 +52,6 @@ function hidden<N extends string>(
   name: N,
 ): ManifestEntry {
   return { hidden: true, load: loader(load, name) };
-}
-
-/** The old top-level name of a command that moved to the path `movedTo`. */
-function moved<N extends string>(
-  load: () => Promise<Record<N, SentryRoutes[string]>>,
-  name: N,
-  movedTo: string,
-): ManifestEntry {
-  return { hidden: true, movedTo, load: loader(load, name) };
 }
 
 /** Every top-level route of the `sentry` CLI, by name. */
@@ -159,25 +147,21 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   ),
   // Old top-level names of commands that moved into a group. Build tooling
   // still calls them, such as the React Native SDK's Xcode and Gradle scripts.
-  "dart-symbol-map": moved(
+  "dart-symbol-map": hidden(
     () => import("./commands/debug-files/dart-symbol-map/index.js"),
     "dartSymbolMapRoute",
-    "debug-files dart-symbol-map",
   ),
-  proguard: moved(
+  proguard: hidden(
     () => import("./commands/debug-files/proguard/index.js"),
     "proguardRoute",
-    "debug-files proguard",
   ),
-  "react-native": moved(
+  "react-native": hidden(
     () => import("./commands/sourcemap/react-native/index.js"),
     "reactNativeRoute",
-    "sourcemap react-native",
   ),
-  "wasm-split": moved(
+  "wasm-split": hidden(
     () => import("./commands/debug-files/wasm-split.js"),
     "wasmSplitCommand",
-    "debug-files wasm-split",
   ),
   "agent-conversations": hidden(
     () => import("./commands/agent-conversation/list.js"),

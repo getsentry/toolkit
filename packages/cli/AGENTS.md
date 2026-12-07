@@ -179,8 +179,11 @@ Top-level layout:
   the artifact it handles, not at the top level: `debug-files proguard`,
   `debug-files dart-symbol-map`, `debug-files wasm-split`, and
   `sourcemap react-native`. When a command moves, keep its old top-level
-  name in `app.ts`, and in the manifest as a `moved()` entry, because build
-  scripts call it. The library SDK keeps it as a deprecated method.
+  name as a hidden route in `app.ts` and the manifest, because build scripts
+  call it. The library SDK drops hidden routes, so add the old SDK accessor
+  and parameter types to `MOVED_COMMANDS` and `MOVED_TYPES` in
+  `packages/codemod-cli3to4/scripts/codemod.ts`, and list them in the
+  migration guide.
 - **`src/lib/`** — shared utilities. Key subtrees: `api/` (domain API modules),
   `db/` (SQLite layer), `dsn/` (DSN detection with one language-agnostic regex),
   `scan/` (file walker and scanned extensions), and `formatters/` (output

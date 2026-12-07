@@ -637,11 +637,31 @@ Note the argument reshaping: the v3 `uploadSourceMaps` `include` array becomes
 the `directory` argument of `sourcemap.upload`, and the release is optional
 (sourcemap upload is keyed by debug ID, as it has been since v2).
 
+### Moved SDK methods
+
+The `proguard`, `dart-symbol-map`, `wasm-split`, and `react-native` commands
+moved under `debug-files` and `sourcemap` in v4. Their old CLI names still run,
+but the library SDK has only the new paths, so code written against earlier v4
+releases needs an update. The [codemod](#codemod) makes it for you:
+
+| Earlier v4 | Now |
+|------------|-----|
+| `sdk.proguard.upload` / `.uuid` | `sdk["debug-files"].proguard.upload` / `.uuid` |
+| `sdk["dart-symbol-map"].upload` | `sdk["debug-files"]["dart-symbol-map"].upload` |
+| `sdk["wasm-split"]` | `sdk["debug-files"]["wasm-split"]` |
+| `sdk["react-native"].gradle` / `.xcode` | `sdk.sourcemap["react-native"].gradle` / `.xcode` |
+
+Their parameter types are renamed the same way: `ProguardUploadParams` is now
+`DebugFilesProguardUploadParams`, and `ReactNativeXcodeParams` is now
+`SourcemapReactNativeXcodeParams`. `sdk.run("proguard", "upload", …)` still
+works, because it goes through the CLI's routes.
+
 ### Codemod
 
 To automate the mechanical parts of this migration, run the
 [Codemod](https://codemod.com) from your project root (it rewrites the import,
-constructor, and method chain, and inserts `// TODO(sentry-v4): …` comments where
+constructor, and method chain, moves the [SDK methods](#moved-sdk-methods)
+of moved commands, and inserts `// TODO(sentry-v4): …` comments where
 option shapes changed and need a manual check).
 
 It's published to the [Codemod registry](https://codemod.com) as
