@@ -19,6 +19,7 @@
 import { writeFile } from "node:fs/promises";
 import ts from "@typescript/typescript6";
 import { routes } from "../src/app.js";
+import { COMMAND_MANIFEST } from "../src/command-manifest.js";
 import type { JsonShape } from "../src/lib/formatters/output.js";
 import {
   type Command,
@@ -30,6 +31,7 @@ import {
 import {
   access,
   f,
+  isIdentifierText,
   optionalAccess,
   printNodes,
   propertyName,
@@ -71,6 +73,8 @@ type DiscoveredCommand = {
   path: string[];
   /** The Stricli command object */
   command: Command;
+  /** Path the command moved to, when `path` is its old, deprecated name */
+  movedTo?: string[] | undefined;
 };
 
 /** Extracted SDK flag info. */
@@ -88,14 +92,16 @@ type SdkFlagInfo = {
 
 /**
  * Recursively discover all visible commands in the route tree.
- * Skips hidden routes (plural aliases, internal commands).
+ * Skips hidden routes (plural aliases, internal commands), except the old
+ * top-level names of moved commands, which SDK callers still use.
  */
 function discoverCommands(
   target: RouteMap | Command,
   pathPrefix: string[],
+  movedTo?: string[],
 ): DiscoveredCommand[] {
   if (isCommand(target)) {
-    return [{ path: pathPrefix, command: target }];
+    return [{ path: pathPrefix, command: target, movedTo }];
   }
 
   if (!isRouteMap(target)) {
@@ -104,13 +110,28 @@ function discoverCommands(
 
   const results: DiscoveredCommand[] = [];
   for (const entry of target.getAllEntries()) {
+    const name = entry.name.original;
+    let childMovedTo = movedTo && [...movedTo, name];
     if (entry.hidden) {
-      continue;
+      const newPath =
+        pathPrefix.length === 0 ? COMMAND_MANIFEST[name]?.movedTo : undefined;
+      if (!newPath) {
+        continue;
+      }
+      childMovedTo = newPath.split(" ");
     }
-    const childPath = [...pathPrefix, entry.name.original];
-    results.push(...discoverCommands(entry.target, childPath));
+    results.push(
+      ...discoverCommands(entry.target, [...pathPrefix, name], childMovedTo),
+    );
   }
   return results;
+}
+
+/** How an SDK caller reaches the command at `path`: `sdk["debug-files"].check` */
+function sdkAccessor(path: readonly string[]): string {
+  return `sdk${path
+    .map((part) => (isIdentifierText(part) ? `.${part}` : `["${part}"]`))
+    .join("")}`;
 }
 
 // ---------------------------------------------------------------------------
@@ -894,7 +915,7 @@ export async function emit(): Promise<void> {
   const returnTypes: ts.Statement[] = [];
   const sdkTree = createNamespaceNode();
 
-  for (const { path, command } of allCommands) {
+  for (const { path, command, movedTo } of allCommands) {
     const flags = extractSdkFlags(command);
     const streaming = streamingModeOf(command);
     const positional = derivePositional(command);
@@ -913,7 +934,9 @@ export async function emit(): Promise<void> {
 
     insertMethod(sdkTree, {
       path,
-      brief: command.brief || path.join(" "),
+      brief: movedTo
+        ? `${command.brief || path.join(" ")}\n\n@deprecated Use \`${sdkAccessor(movedTo)}\`.`
+        : command.brief || path.join(" "),
       positional,
       flags,
       streamingFlags: flags.filter(

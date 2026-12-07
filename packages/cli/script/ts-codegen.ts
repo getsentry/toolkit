@@ -25,7 +25,7 @@ const NEWLINE_RE = /\r?\n/g;
 const IDENTIFIER_NAME_RE = /^[\p{ID_Start}$_][\p{ID_Continue}$\u200C\u200D]*$/u;
 
 /** Whether `name` can be written as a bare identifier (keywords included). */
-function isIdentifierText(name: string): boolean {
+export function isIdentifierText(name: string): boolean {
   return IDENTIFIER_NAME_RE.test(name);
 }
 
