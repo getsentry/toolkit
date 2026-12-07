@@ -236,17 +236,21 @@ export async function nameTargets(
 }
 
 /**
- * Rebuild a DSN detection footer from the named targets. Footers that name
- * no renamed target, such as a project search footer, stay as they are.
+ * Rebuild a DSN detection footer from the named targets, leaving out the
+ * targets whose fetch failed, so it lists only the projects the command
+ * showed. Other footers, such as a project search footer, stay as they are.
  */
 export function nameFooter(
   footer: string | undefined,
   targets: readonly ResolvedTarget[],
+  failed: readonly ResolvedTarget[],
   name: (target: ResolvedTarget) => ResolvedTarget,
 ): string | undefined {
-  return footer && targets.some((t) => name(t) !== t)
-    ? formatMultipleProjectsFooter(targets.map(name))
-    : footer;
+  if (!footer || footer !== formatMultipleProjectsFooter(targets)) {
+    return footer;
+  }
+  const shown = targets.filter((t) => !failed.includes(t));
+  return formatMultipleProjectsFooter(shown.map(name)) || undefined;
 }
 
 /** Look up project identity across numeric-key and discovery caches. */
