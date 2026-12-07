@@ -50,6 +50,7 @@ allowedTools:
   - get_event_attachment
   - get_event_stacktrace
   - get_explore_saved_query
+  - get_inbox
   - get_issue_activity
   - get_issue_breadcrumbs
   - get_issue_details
@@ -91,6 +92,7 @@ allowedTools:
   - update_dashboard
   - update_dsn
   - update_explore_saved_query
+  - update_inbox_items
   - update_issue
   - update_metric_monitor
   - update_project
