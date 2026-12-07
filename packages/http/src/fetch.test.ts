@@ -204,4 +204,18 @@ describe("fetchWithCache", () => {
 
     expect(await response.json()).toEqual({ v: "b" });
   });
+
+  it("drops a stale entry when a 200 response sets Cache-Control: no-store", async () => {
+    const { send } = server(
+      json({ v: 1 }),
+      json({ v: 2 }, { "cache-control": "no-store" }),
+      json({ detail: "down" }, {}, 503),
+    );
+    const options = { staleIfError: true, ttlMs: 0 };
+    await read(store, send, options);
+
+    expect(await (await read(store, send, options)).json()).toEqual({ v: 2 });
+    expect(store.stats().entries).toBe(0);
+    expect((await read(store, send, options)).status).toBe(503);
+  });
 });
