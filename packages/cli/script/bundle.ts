@@ -9,6 +9,7 @@ import {
 } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
+import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { type BuildOptions, build, type Plugin } from "esbuild";
 import pkg from "../package.json" with { type: "json" };
 import {
@@ -277,17 +278,26 @@ await writeFile("./dist/index.d.mts", TYPE_DECLARATIONS);
 logger.log("  -> dist/bin.cjs (CLI main script)");
 logger.log("  -> dist/index.d.cts + dist/index.d.mts (type declarations)");
 
-// Ship the DIF parser WASM as a sibling of the bundle. The runtime loads it
-// (non-SEA path) via new URL("./vendor/symbolic_bg.wasm", import.meta.url),
-// which resolves relative to the chunk in dist/ (see src/lib/dif/index.ts).
+// Ship the DIF parser WASM as a Brotli-compressed sibling of the bundle,
+// under a third of its size. The runtime reads it (non-SEA path) via
+// new URL("./vendor/symbolic_bg.wasm.br", import.meta.url), relative to the
+// chunk in dist/, and decompresses it in memory (see src/lib/dif/index.ts).
 await mkdir("./dist/vendor", { recursive: true });
-await copyFile(
+const symbolicWasm = await readFile(
   // Resolve via module resolution rather than a fixed node_modules path:
   // in the pnpm workspace @sentry/symbolic may live in the isolated store.
   createRequire(import.meta.url).resolve("@sentry/symbolic/symbolic_bg.wasm"),
-  "./dist/vendor/symbolic_bg.wasm",
 );
-logger.log("  -> dist/vendor/symbolic_bg.wasm (DIF parser)");
+await writeFile(
+  "./dist/vendor/symbolic_bg.wasm.br",
+  brotliCompressSync(symbolicWasm, {
+    params: {
+      [zlibConstants.BROTLI_PARAM_QUALITY]: zlibConstants.BROTLI_MAX_QUALITY,
+      [zlibConstants.BROTLI_PARAM_SIZE_HINT]: symbolicWasm.length,
+    },
+  }),
+);
+logger.log("  -> dist/vendor/symbolic_bg.wasm.br (DIF parser)");
 
 // Ship the Spleen glyph subset next to the npm bundle. The formatter resolves
 // it via new URL("./assets/spleen-8x16.bin", import.meta.url), relative to
