@@ -16,7 +16,11 @@ import { colorTag } from "./markdown.js";
  * Omits fractional seconds and never depends on the machine's local timezone.
  */
 export function formatUtcTimestamp(timestamp: number): string {
-  return new Date(timestamp)
+  const date = new Date(timestamp);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
+  return date
     .toISOString()
     .replace("T", " ")
     .replace(/\.\d{3}Z$/, "");
@@ -89,6 +93,9 @@ export function formatAxisTimestamp(
   spanDays: number,
 ): string {
   const date = new Date(epochSeconds * 1000);
+  if (Number.isNaN(date.getTime())) {
+    return "—";
+  }
   if (spanDays < 2) {
     const hh = String(date.getHours()).padStart(2, "0");
     const mm = String(date.getMinutes()).padStart(2, "0");
@@ -193,7 +200,7 @@ function pluralize(value: number, singular: string): string {
 export function formatDurationCompact(
   seconds: number | null | undefined,
 ): string {
-  if (seconds === null || seconds === undefined) {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds)) {
     return "—";
   }
 
@@ -239,6 +246,9 @@ export function formatDurationCompactMs(milliseconds: number): string {
  * @returns Verbose duration string
  */
 export function formatDurationVerbose(seconds: number): string {
+  if (!Number.isFinite(seconds)) {
+    return "—";
+  }
   const parts = splitDuration(seconds);
   if (parts.days > 0) {
     return parts.hours > 0
@@ -273,9 +283,13 @@ export function computeSpanDurationMs(span: TraceSpan): number | undefined {
     return span.duration;
   }
   const endTs = span.end_timestamp || span.timestamp;
-  if (endTs !== undefined && Number.isFinite(endTs)) {
+  if (
+    endTs !== undefined &&
+    Number.isFinite(endTs) &&
+    Number.isFinite(span.start_timestamp)
+  ) {
     const ms = (endTs - span.start_timestamp) * 1000;
-    return ms >= 0 ? ms : undefined;
+    return Number.isFinite(ms) && ms >= 0 ? ms : undefined;
   }
   return;
 }
