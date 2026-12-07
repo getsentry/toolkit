@@ -1,10 +1,331 @@
 import {
+  isEquation,
+  isTracemetricsAggregate,
+} from "@sentry/toolkit-core/events-fields";
+import { z } from "zod";
+import {
   ApiPermissionError,
   ApiValidationError,
   type Dashboard,
+  type DashboardWidgetQueryWrite,
+  type DashboardWidgetWrite,
 } from "../../../api-client";
 import { UserInputError } from "../../../errors";
 import { isPlainObject } from "../../../internal/type-guards";
+
+// Widget rules mirror getsentry/sentry
+// src/sentry/api/serializers/rest_framework/dashboard.py and
+// src/sentry/models/dashboard_widget.py. Sentry validates display types per
+// dataset, limit maximums, and query syntax itself, with clear messages, so
+// those checks are left to it.
+
+/** Sentry's dashboard grid width, in columns. */
+const GRID_COLUMNS = 6;
+
+/** `Dashboard.MAX_WIDGETS` in Sentry. */
+export const MAX_DASHBOARD_WIDGETS = 30;
+
+/** Sentry's limit for grouped chart widgets: series across all aggregates. */
+const MAX_GROUPED_CHART_SERIES = 10;
+
+const SHORT_DISPLAY_TYPES = new Set(["big_number", "text"]);
+const UNGROUPED_LIMIT_DISPLAY_TYPES = new Set(["table", "big_number"]);
+
+const DEFAULT_SIZES: Record<string, { w: number; h: number }> = {
+  big_number: { w: 2, h: 1 },
+  table: { w: 6, h: 2 },
+};
+const FALLBACK_SIZE = { w: 3, h: 2 };
+
+const TRACEMETRICS_FORMAT =
+  "aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)";
+
+const ParamWidgetDisplayType = z.enum([
+  "line",
+  "area",
+  "bar",
+  "categorical_bar",
+  "table",
+  "big_number",
+  "text",
+]);
+
+const ParamWidgetType = z
+  .enum(["error-events", "spans", "logs", "tracemetrics", "issue"])
+  .describe(
+    "Dataset: error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none.",
+  );
+
+const ParamWidgetLayout = z
+  .object({
+    x: z
+      .number()
+      .int()
+      .min(0)
+      .max(GRID_COLUMNS - 1),
+    y: z.number().int().min(0),
+    w: z.number().int().min(1).max(GRID_COLUMNS),
+    h: z.number().int().min(1),
+  })
+  .refine((layout) => layout.x + layout.w <= GRID_COLUMNS, {
+    message: `x + w must not exceed ${GRID_COLUMNS}.`,
+  })
+  .describe(
+    "Position in the 6-column grid. Omit to place the widget after the existing ones.",
+  );
+
+const widgetFields = {
+  title: z.string().trim().min(1).max(255),
+  description: z
+    .string()
+    .max(15000)
+    .describe(
+      "Shown under the title, up to 350 characters. For a text widget, its markdown content.",
+    ),
+  displayType: ParamWidgetDisplayType,
+  widgetType: ParamWidgetType,
+  aggregates: z
+    .array(z.string().trim().min(1))
+    .describe(
+      `Aggregates to plot, such as count() or p95(span.duration). tracemetrics uses ${TRACEMETRICS_FORMAT}.`,
+    ),
+  groupBy: z
+    .array(z.string().trim().min(1))
+    .describe(
+      "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet.",
+    ),
+  query: z
+    .string()
+    .describe("Sentry search filter, such as `level:error url:*checkout*`."),
+  sort: z
+    .string()
+    .describe("Field or aggregate to sort by, `-` first for descending."),
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .describe(
+      "Groups or rows to show. Grouped charts default to the most Sentry allows.",
+    ),
+  layout: ParamWidgetLayout,
+};
+
+/** A widget to add to a dashboard. */
+export const ParamNewDashboardWidget = z.object({
+  title: widgetFields.title,
+  description: widgetFields.description.optional(),
+  displayType: widgetFields.displayType,
+  widgetType: widgetFields.widgetType.optional(),
+  aggregates: widgetFields.aggregates.optional(),
+  groupBy: widgetFields.groupBy.optional(),
+  query: widgetFields.query.optional(),
+  sort: widgetFields.sort.optional(),
+  limit: widgetFields.limit.optional(),
+  layout: widgetFields.layout.optional(),
+});
+
+export type NewDashboardWidget = z.infer<typeof ParamNewDashboardWidget>;
+
+type WidgetLayout = NonNullable<DashboardWidgetWrite["layout"]>;
+
+function minHeight(displayType: string | null | undefined): number {
+  return displayType && SHORT_DISPLAY_TYPES.has(displayType) ? 1 : 2;
+}
+
+function widgetError(title: string, message: string): UserInputError {
+  return new UserInputError(`Widget "${title}": ${message}`);
+}
+
+/** The widget fields that decide whether a widget is valid. */
+type EffectiveWidget = {
+  title: string;
+  description?: string | null | undefined;
+  displayType: string;
+  widgetType?: string | null | undefined;
+  aggregates: string[];
+  groupBy: string[];
+  query?: string | undefined;
+  sort?: string | undefined;
+  layout?: z.infer<typeof ParamWidgetLayout> | undefined;
+};
+
+/**
+ * Checks what Sentry would reject with an unclear message, or accept and then
+ * fail to render, before anything is written.
+ */
+function assertValidWidget(widget: EffectiveWidget): void {
+  const { title } = widget;
+  if (widget.displayType === "text") {
+    if (
+      widget.widgetType ||
+      widget.aggregates.length > 0 ||
+      widget.groupBy.length > 0 ||
+      widget.query ||
+      widget.sort
+    ) {
+      throw widgetError(
+        title,
+        "text widgets have only a title and a markdown description, with no widgetType or query fields.",
+      );
+    }
+  } else {
+    if (!widget.widgetType) {
+      throw widgetError(title, "widgetType is required.");
+    }
+    if (widget.description && widget.description.length > 350) {
+      throw widgetError(title, "description must be at most 350 characters.");
+    }
+    if (
+      widget.aggregates.length === 0 &&
+      (widget.widgetType !== "issue" || widget.groupBy.length === 0)
+    ) {
+      throw widgetError(
+        title,
+        widget.widgetType === "issue"
+          ? "issue widgets need aggregates or groupBy fields, such as issue, title, and assignee."
+          : "add at least one aggregate, such as count().",
+      );
+    }
+    if (widget.widgetType === "tracemetrics") {
+      const invalid = widget.aggregates.find(
+        (aggregate) =>
+          !isEquation(aggregate) && !isTracemetricsAggregate(aggregate),
+      );
+      if (invalid) {
+        throw widgetError(
+          title,
+          `"${invalid}" is not a metric aggregate. tracemetrics aggregates use ${TRACEMETRICS_FORMAT}; search_metrics shows a metric's type and unit.`,
+        );
+      }
+    }
+  }
+  if (widget.layout && widget.layout.h < minHeight(widget.displayType)) {
+    throw widgetError(
+      title,
+      `layout.h must be at least ${minHeight(widget.displayType)} for ${widget.displayType} widgets.`,
+    );
+  }
+}
+
+/**
+ * Sentry requires a limit on grouped charts, at most 10 series across the
+ * aggregates. Use the most it allows so no group is cut unexpectedly.
+ */
+function defaultLimit(widget: EffectiveWidget): number | undefined {
+  if (
+    widget.groupBy.length === 0 ||
+    UNGROUPED_LIMIT_DISPLAY_TYPES.has(widget.displayType) ||
+    widget.displayType === "text"
+  ) {
+    return undefined;
+  }
+  return Math.max(
+    1,
+    Math.floor(
+      MAX_GROUPED_CHART_SERIES / Math.max(widget.aggregates.length, 1),
+    ),
+  );
+}
+
+function toLayout(
+  layout: z.infer<typeof ParamWidgetLayout>,
+  displayType: string,
+): WidgetLayout {
+  return { ...layout, minH: minHeight(displayType) };
+}
+
+function buildQuery(
+  widget: EffectiveWidget,
+  id?: string,
+): DashboardWidgetQueryWrite {
+  return {
+    ...(id === undefined ? {} : { id }),
+    name: "",
+    aggregates: widget.aggregates,
+    columns: widget.groupBy,
+    fields: [...widget.groupBy, ...widget.aggregates],
+    conditions: widget.query ?? "",
+    orderby: widget.sort ?? "",
+  };
+}
+
+/** Builds the create payload of a new widget, without its layout when none is given. */
+export function buildNewWidget(
+  input: NewDashboardWidget,
+): DashboardWidgetWrite {
+  const widget: EffectiveWidget = {
+    ...input,
+    aggregates: input.aggregates ?? [],
+    groupBy: input.groupBy ?? [],
+  };
+  assertValidWidget(widget);
+  const limit = input.limit ?? defaultLimit(widget);
+  return {
+    title: input.title,
+    displayType: input.displayType,
+    ...(input.description === undefined
+      ? {}
+      : { description: input.description }),
+    ...(input.widgetType === undefined ? {} : { widgetType: input.widgetType }),
+    ...(limit === undefined ? {} : { limit }),
+    ...(input.layout === undefined
+      ? {}
+      : { layout: toLayout(input.layout, input.displayType) }),
+    queries: input.displayType === "text" ? [] : [buildQuery(widget)],
+  };
+}
+
+function readLayout(
+  layout: Record<string, unknown> | null | undefined,
+): { x: number; y: number; w: number; h: number } | null {
+  const { x, y, w, h } = layout ?? {};
+  return typeof x === "number" &&
+    typeof y === "number" &&
+    typeof w === "number" &&
+    typeof h === "number"
+    ? { x, y, w, h }
+    : null;
+}
+
+/**
+ * Gives each widget without a layout a slot below every placed widget, filling
+ * rows left to right, the way a person adds widgets in the dashboard editor.
+ */
+export function assignWidgetLayouts(
+  placed: Array<Record<string, unknown> | null | undefined>,
+  widgets: DashboardWidgetWrite[],
+): DashboardWidgetWrite[] {
+  let rowY = 0;
+  for (const layout of [...placed, ...widgets.map((widget) => widget.layout)]) {
+    const read = readLayout(layout);
+    if (read) {
+      rowY = Math.max(rowY, read.y + read.h);
+    }
+  }
+  let cursorX = 0;
+  let rowHeight = 0;
+  return widgets.map((widget) => {
+    if (widget.layout) {
+      return widget;
+    }
+    const displayType = widget.displayType ?? "";
+    const size = DEFAULT_SIZES[displayType] ?? FALLBACK_SIZE;
+    if (cursorX + size.w > GRID_COLUMNS) {
+      rowY += rowHeight;
+      cursorX = 0;
+      rowHeight = 0;
+    }
+    const layout = {
+      x: cursorX,
+      y: rowY,
+      ...size,
+      minH: minHeight(displayType),
+    };
+    cursorX += size.w;
+    rowHeight = Math.max(rowHeight, size.h);
+    return { ...widget, layout };
+  });
+}
 
 /** Throws for a dashboard that Sentry does not let anyone edit. */
 export function assertEditableDashboard(dashboard: Dashboard): void {
