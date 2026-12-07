@@ -31,6 +31,7 @@ import {
   WAIT_FLAG,
 } from "../../lib/upload-flags.js";
 import { injectDebugId } from "../../lib/sourcemap/debug-id.js";
+import { stripProjectRoot } from "../../lib/sourcemap/strip-sources.js";
 import { sentry } from "../../lib/app-identity.js";
 
 const log = logger.withTag("react-native.gradle");
@@ -205,6 +206,8 @@ export const gradleCommand = buildCommand({
     log.info("Processing React Native sourcemaps for Sentry upload.");
     const { debugId } = await injectDebugId(bundlePath, sourcemapPath);
     const files = buildArtifacts(bundlePath, sourcemapPath, debugId);
+    // Gradle runs this from the project root (as sentry-cli assumed).
+    await stripProjectRoot(files, this.cwd);
 
     const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
     const dists = flags.dist ?? [];

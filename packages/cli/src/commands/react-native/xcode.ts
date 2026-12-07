@@ -26,11 +26,12 @@ import {
 } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { SentryContext } from "../../context.js";
 import type { ArtifactFile } from "../../lib/api/sourcemaps.js";
 import { uploadSourcemaps } from "../../lib/api/sourcemaps.js";
+import { stripProjectRoot } from "../../lib/sourcemap/strip-sources.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   parseFilePath,
@@ -382,6 +383,9 @@ async function uploadPair(
       url: `~/${basename(pair.sourcemap)}`,
     },
   ];
+  // Xcode runs this from `ios/`, so the project root is its parent (as
+  // sentry-cli assumed).
+  await stripProjectRoot(files, dirname(ctx.cwd));
 
   const { release, dist } = await resolveReleaseAndDist(
     ctx.env,

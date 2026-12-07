@@ -7,7 +7,13 @@
  */
 
 import { type SpawnSyncOptions, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -144,6 +150,73 @@ describe("react-native xcode", () => {
     ]);
     // The debug id comes from the sourcemap — the bundle is never mutated.
     expect(opts.files.every((f) => f.debugId === "dead-beef")).toBe(true);
+  });
+
+  test("uploads sources under the project root as relative paths", async () => {
+    // Xcode runs the command from `ios/`; the project root is its parent.
+    const ios = join(dir, "ios");
+    mkdirSync(ios);
+    const bundle = join(dir, "main.jsbundle");
+    const map = join(dir, "main.jsbundle.map");
+    const sources = [
+      `${dir}/App.tsx`,
+      `${dir}/node_modules/react-native/index.js`,
+      "/elsewhere/lib.js",
+    ];
+    writeFileSync(
+      map,
+      JSON.stringify({ version: 3, debugId: "dead-beef", sources }),
+    );
+    spawnMock.mockImplementation(
+      (
+        _cmd: string,
+        _args: readonly string[] | undefined,
+        spawnOpts?: SpawnSyncOptions,
+      ) => {
+        const reportPath = spawnOpts?.env?.["SENTRY_RN_SOURCEMAP_REPORT"];
+        if (reportPath) {
+          writeFileSync(
+            reportPath,
+            JSON.stringify({
+              packager_bundle_path: bundle,
+              packager_sourcemap_path: map,
+            }),
+          );
+        }
+        return {
+          status: 0,
+          stdout: "",
+          stderr: "",
+          pid: 1,
+          output: [],
+          signal: null,
+        };
+      },
+    );
+
+    const func = await loadCommand(xcodeCommand);
+    await func.call(
+      {
+        ...createContext({
+          CONFIGURATION: "Release",
+          SENTRY_RELEASE: "app@1.0.0",
+        }),
+        cwd: ios,
+      },
+      { "build-script": script },
+    );
+
+    const opts = at(vi.mocked(sourcemaps.uploadSourcemaps).mock.calls, 0)[0];
+    const uploaded = opts.files.find((f) => f.type === "source_map");
+    expect(
+      JSON.parse(uploaded?.content?.toString("utf-8") ?? "{}").sources,
+    ).toEqual([
+      "App.tsx",
+      "node_modules/react-native/index.js",
+      "/elsewhere/lib.js",
+    ]);
+    // Only the uploaded copy is rewritten.
+    expect(JSON.parse(readFileSync(map, "utf-8")).sources).toEqual(sources);
   });
 
   test("does not upload when the wrapped build fails", async () => {
