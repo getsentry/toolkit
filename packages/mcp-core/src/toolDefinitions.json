@@ -13733,6 +13733,7 @@
                   "type": ["boolean", "null"]
                 },
                 "changelog": {
+                  "description": "Changes to the attribute's Sentry convention, newest first. Null when unknown.",
                   "anyOf": [
                     {
                       "type": "array",
@@ -13761,14 +13762,14 @@
                     {
                       "type": "null"
                     }
-                  ],
-                  "description": "Changes to the attribute's Sentry convention, newest first. Null when unknown."
+                  ]
                 },
                 "lastSeen": {
                   "description": "With matches, when the attribute was last seen within period, in any dataset.",
                   "type": ["string", "null"]
                 },
                 "datasets": {
+                  "description": "All datasets the attribute is used in",
                   "anyOf": [
                     {
                       "type": "array",
@@ -13779,8 +13780,7 @@
                     {
                       "type": "null"
                     }
-                  ],
-                  "description": "All datasets the attribute is used in"
+                  ]
                 },
                 "unit": {
                   "description": "Unit of measurement for numeric attributes",
@@ -13796,13 +13796,7 @@
                 "examples",
                 "aliases",
                 "deprecated",
-                "replacementKey",
-                "isInOtel",
-                "hasCustomDescription",
-                "changelog",
-                "lastSeen",
-                "datasets",
-                "unit"
+                "replacementKey"
               ],
               "additionalProperties": false
             },

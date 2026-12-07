@@ -62,34 +62,40 @@ const attributeDetailedOutputSchema = attributeOutputSchema.extend({
   isInOtel: z
     .boolean()
     .nullable()
+    .optional()
     .describe(
       "True when this Sentry convention is also an OpenTelemetry semantic convention.",
     ),
   hasCustomDescription: z
     .boolean()
     .nullable()
+    .optional()
     .describe(
       "True when someone in the organization wrote the description, rather than Sentry.",
     ),
   changelog: z
     .array(changelogEntryOutputSchema)
     .nullable()
+    .optional()
     .describe(
       "Changes to the attribute's Sentry convention, newest first. Null when unknown.",
     ),
   lastSeen: z
     .string()
     .nullable()
+    .optional()
     .describe(
       "With matches, when the attribute was last seen within period, in any dataset.",
     ),
   datasets: z
     .array(z.string())
     .nullable()
+    .optional()
     .describe("All datasets the attribute is used in"),
   unit: z
     .string()
     .nullable()
+    .optional()
     .describe("Unit of measurement for numeric attributes"),
 });
 
