@@ -1756,6 +1756,26 @@ describe("isProcessRunning", () => {
       spy.mockRestore();
     }
   });
+
+  test("returns false without calling process.kill for non-positive or non-integer PIDs", () => {
+    const spy = vi.spyOn(process, "kill");
+
+    try {
+      for (const invalidPid of [
+        0,
+        -1,
+        -process.pid,
+        1.5,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+      ]) {
+        expect(isProcessRunning(invalidPid)).toBe(false);
+      }
+      expect(spy).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
+  });
 });
 
 describe("acquireLock", () => {
