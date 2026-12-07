@@ -3,6 +3,67 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.7.0
+
+CLI and SDK updates broaden packaging and workflows, improve diagnostics and validation, and require targeted compatibility migrations for older syntax, types, and accessors.
+
+### New Features ✨
+
+CLI adds optional WASM packaging, v3 compatibility handling, scoped saved queries, distribution updates, flexible wizard names, account listing, and SDK aliases.
+
+#### CLI
+
+The CLI moves the WASM SQLite driver to optional package @​sentry/cli-sqlite-wasm for Node.js versions below 22.15 and Bun, reducing installed package size. The ESM library becomes a thin CommonJS wrapper, while its exports and engines stay unchanged. CLI chunks no longer include the completion engine; built \_\_complete behavior is unchanged. v3 syntax can run its single runnable v4 equivalent with a warning, but incompatible or ambiguous cases still fail with exit 252. DIF parser WASM is Brotli-compressed in npm and standalone binaries. Saved-query API access can use opt-in saved\_query:read and saved\_query:write scopes. @​sentry/cli adds sentry-cli to npm and Homebrew with documented v3 compatibility limits. Wizard integration names now accept kebab-case, camelCase, underscores, dots, and case differences. whoami lists switchable accounts on separate lines. SDKs gain camelCase aliases for kebab-case commands and groups without removing existing names.
+
+- Move the WASM SQLite driver to an optional package by @BYK with @sentry-junior in [#2973](https://github.com/getsentry/toolkit/pull/2973)
+- Ship the ESM library as a thin wrapper of the CommonJS one by @BYK with @sentry-junior in [#2970](https://github.com/getsentry/toolkit/pull/2970)
+- Leave the completion engine out of the CLI chunks by @BYK with @sentry-junior in [#2972](https://github.com/getsentry/toolkit/pull/2972)
+- Run the v4 command for v3 syntax, with a warning by @BYK with @sentry-junior in [#2969](https://github.com/getsentry/toolkit/pull/2969)
+- Embed the DIF parser WASM Brotli-compressed in the binary too by @sentry-junior in [#2975](https://github.com/getsentry/toolkit/pull/2975)
+- Accept saved_query scopes as opt-in login scopes by @DominikB2014 in [#2700](https://github.com/getsentry/toolkit/pull/2700)
+- Ship the DIF parser WASM Brotli-compressed in the npm package by @BYK with @sentry-junior in [#2971](https://github.com/getsentry/toolkit/pull/2971)
+- Add sentry-cli to npm @sentry/cli and the Homebrew formula by @BYK with @sentry-junior in [#2968](https://github.com/getsentry/toolkit/pull/2968)
+- Accept any case and separator for sentry wizard integrations by @BYK with @sentry-junior in [#2961](https://github.com/getsentry/toolkit/pull/2961)
+- List switchable accounts in the whoami hint by @BYK with @sentry-junior in [#2967](https://github.com/getsentry/toolkit/pull/2967)
+- Add camelCase names for kebab-case SDK commands by @sentry-junior in [#2965](https://github.com/getsentry/toolkit/pull/2965)
+
+### Bug Fixes 🐛
+
+CLI fixes uploads, paths, manifests, diagnostics, and strict-mode wizards; list-result types now require XxxListItem for item access.
+
+#### CLI
+
+CLI fixes skip colocated test and fixture files during DSN detection, while retaining supported source files. v4 reruns multi-path uploads one directory at a time, stops on the first failure, and preserves environment-token host scoping; v3 --url also sets SENTRY\_HOST. Invalid requested debug files now warn, and exit 1 when none upload, except archive entries and non-requested embedded reads. JVM bundle manifests now match symbolic. Issue aliases use real short IDs, Hermes bytecode uploads as an empty minified source, and React Native paths are made relative. Xcode wizards work in strict mode. Issue help documents quoted search text and examples.
+
+- Skip colocated test files in DSN auto-detection by @BYK with @sentry-junior in [#2988](https://github.com/getsentry/toolkit/pull/2988)
+- Run each directory for v3 multi-path uploads, and keep env tokens scoped by @sentry-junior in [#2983](https://github.com/getsentry/toolkit/pull/2983)
+- Warn on invalid debug files and fail when none upload by @sentry-junior in [#2982](https://github.com/getsentry/toolkit/pull/2982)
+- Write JVM source bundle manifests symbolic can parse by @BYK with @sentry-junior in [#2976](https://github.com/getsentry/toolkit/pull/2976)
+- Build issue list aliases from issue short IDs, not project IDs by @BYK with @sentry-junior in [#2964](https://github.com/getsentry/toolkit/pull/2964)
+- Upload Hermes bytecode as an empty minified source by @antonis with @claude in [#2953](https://github.com/getsentry/toolkit/pull/2953)
+- Patch xcode so the wizards work in strict mode by @antonis with @claude in [#2957](https://github.com/getsentry/toolkit/pull/2957)
+- Strip the project root from React Native source paths by @antonis with @claude in [#2958](https://github.com/getsentry/toolkit/pull/2958)
+- Mention search text in issue command help by @BYK with @sentry-junior in [#2946](https://github.com/getsentry/toolkit/pull/2946)
+
+#### Other
+
+- (sdk) Type list results as the envelope or array they return by @BYK with @sentry-junior in [#2947](https://github.com/getsentry/toolkit/pull/2947)
+
+### Internal Changes 🔧
+
+For createSentrySDK() consumers, SDK accessors move; update paths or run cli3to4 0.2.0. Configurable Symbolicator validation and MCP evaluation history improve workflows.
+
+#### CLI
+
+CLI validation now checks uploaded source maps and debug files with Symbolicator, with configurable binary selection through SYMBOLICATOR\_BIN. Platform-specific commands and SDK methods move into sourcemap and debug-files groups, with updated documentation and codemod support.
+
+- Check uploaded source maps and debug files with Symbolicator by @BYK with @sentry-junior in [#2963](https://github.com/getsentry/toolkit/pull/2963)
+- Move platform-specific top-level commands into their groups by @BYK with @sentry-junior in [#2962](https://github.com/getsentry/toolkit/pull/2962)
+
+#### Other
+
+- (evals) Upload MCP eval results to Sentry Evals by @dcramer with @sentry-junior in [#2989](https://github.com/getsentry/toolkit/pull/2989)
+
 ## 4.6.0
 
 Developers gain optional Sentry log capture with terminal visibility, leaner CLI upgrades, better issue lookup, and clearer piping guidance.
