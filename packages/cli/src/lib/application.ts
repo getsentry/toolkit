@@ -30,6 +30,7 @@ import {
 import { CLI_VERSION } from "./constants.js";
 import { redactCredentialText } from "./credential-redaction.js";
 import { detectAgent } from "./detect-agent.js";
+import { getEnv, withEnv } from "./env.js";
 import { reportArgumentError, reportCliError } from "./error-reporting.js";
 import {
   ApiError,
@@ -45,7 +46,7 @@ import { buildTopLevelFlags } from "./global-flags.js";
 import { renderJsonHelp } from "./help.js";
 import { isRouteMap, type RouteMap } from "./introspect.js";
 import { type CliRoutes, setRoutes } from "./route-registry.js";
-import { findV4Equivalent } from "./v3-equivalents.js";
+import { findV4Equivalent, type V4Run } from "./v3-equivalents.js";
 
 /** A Stricli application over the CLI's context. */
 export type CliApplication = Application<SentryContext>;
@@ -111,16 +112,36 @@ function detectBareRouteGroup(
 }
 
 /**
+ * The v4 command that {@link runWithV4Equivalent} runs in place of a v3 one.
+ * `enabled` is set only while it runs the user's command, so library and MCP
+ * calls, and the v4 command itself, keep the argument error.
+ */
+const v3Rerun: { enabled: boolean; pending: V4Run | undefined } = {
+  enabled: false,
+  pending: undefined,
+};
+
+/** Clear the pending v4 command, returning it. */
+function takeV3Rerun(): V4Run | undefined {
+  const { pending } = v3Rerun;
+  v3Rerun.pending = undefined;
+  return pending;
+}
+
+/**
  * The v4 command for v3 syntax that v4 rejects, such as a subcommand after a
  * plural alias (`sentry releases new 1.0` → `sentry release create 1.0`), a
- * v3 flag (`-o`, `--auth-token`), or a flag v4 dropped. The error and its
- * exit code stay; this only says what to run instead.
+ * v3 flag (`-o`, `--auth-token`), or a flag v4 dropped.
+ *
+ * Returns the warning and the command when {@link runWithV4Equivalent} can
+ * run it, else a hint that names the command, which the argument error
+ * keeps.
  */
 function formatV4Equivalent(
   pluralAliases: Readonly<Record<string, string>>,
   exc: unknown,
   ansiColor: boolean,
-): string | undefined {
+): { text: string; run?: V4Run } | undefined {
   const equivalent = findV4Equivalent(process.argv.slice(2), {
     pluralAliases,
     extraPositional: exc instanceof UnexpectedPositionalError,
@@ -128,15 +149,57 @@ function formatV4Equivalent(
   if (!equivalent) {
     return;
   }
-  const { commands, notes } = equivalent;
+  const { commands, notes, run } = equivalent;
+  const noteLines = notes.map((note) => `Note: ${note}`);
+  if (v3Rerun.enabled && run) {
+    const text = [
+      `Warning: this is sentry-cli v3 syntax, which a future release will stop accepting. Running: ${commands[0]}`,
+      ...noteLines,
+    ].join("\n");
+    // Stricli wraps the message in bold red; reset before the warning color
+    return { text: ansiColor ? `\x1B[39m\x1B[22m${warning(text)}` : text, run };
+  }
   const lines =
     commands.length === 1
       ? [`Did you mean: ${commands[0]}`]
       : commands.length > 1
         ? ["Did you mean:", ...commands.map((command) => `  ${command}`)]
         : [];
-  const hint = `\n${[...lines, ...notes.map((note) => `Note: ${note}`)].join("\n")}\n`;
-  return ansiColor ? warning(hint) : hint;
+  const hint = `\n${[...lines, ...noteLines].join("\n")}\n`;
+  return { text: ansiColor ? warning(hint) : hint };
+}
+
+/**
+ * Run `argv` with `execute`. When v4 rejects it as sentry-cli v3 syntax and
+ * {@link findV4Equivalent} builds the one v4 command for it, run that
+ * instead: the argument error printed a warning naming it, not the error.
+ * The exit code is the v4 command's.
+ *
+ * @returns Whether it ran the v4 command
+ */
+export async function runWithV4Equivalent(
+  argv: readonly string[],
+  execute: (argv: string[]) => Promise<void>,
+): Promise<boolean> {
+  takeV3Rerun();
+  v3Rerun.enabled = true;
+  try {
+    await execute([...argv]);
+  } finally {
+    v3Rerun.enabled = false;
+  }
+  const pending = takeV3Rerun();
+  if (!pending) {
+    return false;
+  }
+  process.exitCode = undefined;
+  await withEnv({ ...getEnv(), ...pending.env }, () =>
+    execute([...pending.argv]),
+  );
+  if (pending.allowFailure) {
+    process.exitCode = 0;
+  }
+  return true;
 }
 
 /**
@@ -217,9 +280,15 @@ function formatArgumentError(
     exc instanceof FlagNotFoundError ||
     exc instanceof AliasNotFoundError
   ) {
-    const v4Hint = formatV4Equivalent(options.pluralAliases, exc, ansiColor);
-    if (v4Hint) {
-      return `${text_en.exceptionWhileParsingArguments(exc, ansiColor)}${v4Hint}`;
+    const v4 = formatV4Equivalent(options.pluralAliases, exc, ansiColor);
+    if (v4?.run) {
+      // Stricli reports each bad argument; warn once
+      const first = v3Rerun.pending === undefined;
+      v3Rerun.pending = v4.run;
+      return first ? v4.text : "";
+    }
+    if (v4) {
+      return `${text_en.exceptionWhileParsingArguments(exc, ansiColor)}${v4.text}`;
     }
   }
 
@@ -257,6 +326,10 @@ function buildApplicationText(options: ArgumentHintOptions): ApplicationText {
       const message = redactCredentialText(
         formatArgumentError(options, exc, ansiColor),
       );
+      // The v4 command runs instead: not an argument error
+      if (v3Rerun.pending) {
+        return message;
+      }
       // Exit 252 never reaches reportCliError; record it for UX research
       reportArgumentError(exc, stripAnsi(message));
       return `${message}${formatAgentFeedbackHint(ansiColor)}`;

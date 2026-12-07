@@ -13,6 +13,8 @@ import { afterEach, describe, expect, test, vi } from "vitest";
 import { app } from "../../src/app.js";
 import { PLURAL_TO_SINGULAR } from "../../src/app-root.js";
 import { getInvocationCommand } from "../../src/lib/app-identity.js";
+import { runWithV4Equivalent } from "../../src/lib/application.js";
+import { getEnv } from "../../src/lib/env.js";
 import { EXIT } from "../../src/lib/errors.js";
 import {
   findV4Equivalent,
@@ -20,21 +22,26 @@ import {
 } from "../../src/lib/v3-equivalents.js";
 import { useTestConfigDir } from "../helpers.js";
 
-/** `findV4Equivalent` as the argument error calls it, with `sentry` as the program. */
-function equivalent(
-  args: string[],
-  extraPositional = false,
-): V4Equivalent | undefined {
-  const found = findV4Equivalent(args, {
+/** `findV4Equivalent` as the argument error calls it. */
+function find(args: string[], extraPositional = false) {
+  return findV4Equivalent(args, {
     pluralAliases: PLURAL_TO_SINGULAR,
     extraPositional,
   });
+}
+
+/** What {@link find} prints, with `sentry` as the program. */
+function equivalent(
+  args: string[],
+  extraPositional = false,
+): Omit<V4Equivalent, "run"> | undefined {
+  const found = find(args, extraPositional);
   // The program is `npx -y sentry` when the tests run through npx
   const program = getInvocationCommand();
   return (
     found && {
-      ...found,
       commands: found.commands.map((c) => c.replace(program, "sentry")),
+      notes: found.notes,
     }
   );
 }
@@ -342,6 +349,38 @@ describe("findV4Equivalent", () => {
     });
   });
 
+  describe("the command to run", () => {
+    test("is the v4 argv, with v3 flags that became variables in env", () => {
+      expect(
+        find([
+          "--auth-token",
+          "sntrys_secret",
+          "releases",
+          "-o",
+          "acme",
+          "new",
+          "1.0.0",
+        ])?.run,
+      ).toEqual({
+        argv: ["release", "create", "acme/1.0.0"],
+        env: { SENTRY_AUTH_TOKEN: "sntrys_secret" },
+        allowFailure: false,
+      });
+    });
+
+    test.each([
+      // A placeholder for what v3 defaulted
+      [["releases", "deploys", "1.0.0", "new"]],
+      [["releases", "new"]],
+      // More than one v4 command
+      [["sourcemaps", "upload", "./a", "./b"]],
+      // No v4 command
+      [["releases", "files", "1.0.0", "list"]],
+    ])("is unset for %j", (args) => {
+      expect(find(args, true)?.run).toBeUndefined();
+    });
+  });
+
   describe("v4 syntax", () => {
     test.each([
       [["release", "create", "1.0.0", "--bogus"]],
@@ -424,13 +463,16 @@ describe("argument errors for v3 syntax", () => {
       ["release", "set-commits", "1.0.0", "--ignore-missing"],
       "--ignore-missing is the default in v4",
     ],
-  ])("%j still fails with 252 and names %s", async (args, expected) => {
-    const { stdout, stderr, exitCode } = await runCli(args);
-    expect(exitCode).toBe(ExitCode.InvalidArgument);
-    expect(stdout).toBe("");
-    expect(stderr).toContain(expected);
-    expect(stderr).not.toContain("sntrys_secret");
-  });
+  ])(
+    "%j fails with 252 under Stricli's run and names %s",
+    async (args, expected) => {
+      const { stdout, stderr, exitCode } = await runCli(args);
+      expect(exitCode).toBe(ExitCode.InvalidArgument);
+      expect(stdout).toBe("");
+      expect(stderr).toContain(expected);
+      expect(stderr).not.toContain("sntrys_secret");
+    },
+  );
 
   test("`releases propose-version` still fails with 21 and names the v4 command", async () => {
     const { stdout, stderr, exitCode } = await runCli([
@@ -447,5 +489,96 @@ describe("argument errors for v3 syntax", () => {
     expect(exitCode).toBe(EXIT.VALIDATION);
     expect(stderr).toContain("Run: ");
     expect(stderr).toContain("release create");
+  });
+
+  /**
+   * Run `args` the way the CLI runner does. The v4 command is recorded with
+   * its environment and exits 1, rather than calling Sentry.
+   */
+  async function runAsCli(args: string[]) {
+    let stderr = "";
+    process.exitCode = undefined;
+    process.argv = ["node", "sentry", ...args];
+    vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+      stderr += String(chunk);
+      return true;
+    });
+    const reruns: { argv: string[]; env: NodeJS.ProcessEnv }[] = [];
+    let calls = 0;
+    const ran = await runWithV4Equivalent(args, async (argv) => {
+      calls += 1;
+      if (calls > 1) {
+        reruns.push({ argv, env: getEnv() });
+        process.exitCode = 1;
+        return;
+      }
+      await run(app, argv, {
+        process,
+        env: process.env,
+        cwd: getConfigDir(),
+        homeDir: homedir(),
+        configDir: getConfigDir(),
+        stdout: { write: () => true },
+        stderr: process.stderr,
+        stdin: process.stdin,
+      });
+    });
+    return { ran, reruns, stderr, exitCode: process.exitCode };
+  }
+
+  test("the CLI runs the v4 command instead, with a warning", async () => {
+    const { ran, reruns, stderr, exitCode } = await runAsCli([
+      "releases",
+      "new",
+      "1.0.0",
+    ]);
+    expect(ran).toBe(true);
+    expect(reruns.map((r) => r.argv)).toEqual([["release", "create", "1.0.0"]]);
+    expect(stderr).toContain("sentry-cli v3 syntax");
+    expect(stderr).toContain("Running: ");
+    expect(stderr).toContain("release create 1.0.0");
+    expect(stderr).not.toContain("No flag registered");
+    // The v4 command's exit code, not 252
+    expect(exitCode).toBe(1);
+  });
+
+  test("v3 flags that became variables run with the variables set", async () => {
+    const { reruns, stderr } = await runAsCli([
+      "--auth-token",
+      "sntrys_secret",
+      "--url",
+      "https://sentry.example.com",
+      "releases",
+      "-p",
+      "web",
+    ]);
+    expect(reruns.map((r) => r.argv)).toEqual([["release", "list", "web"]]);
+    expect(reruns[0]?.env["SENTRY_AUTH_TOKEN"]).toBe("sntrys_secret");
+    expect(reruns[0]?.env["SENTRY_URL"]).toBe("https://sentry.example.com");
+    expect(stderr).not.toContain("sntrys_secret");
+  });
+
+  test("--allow-failure exits 0 whatever the v4 command does", async () => {
+    const { reruns, exitCode } = await runAsCli([
+      "--allow-failure",
+      "releases",
+      "new",
+      "1.0.0",
+    ]);
+    expect(reruns).toHaveLength(1);
+    expect(exitCode).toBe(0);
+  });
+
+  test.each([
+    // v4 needs a deploy environment that v3 defaulted
+    [["releases", "deploys", "1.0.0", "new"]],
+    // One v4 run per directory
+    [["sourcemaps", "upload", "./a", "./b"]],
+  ])("%j still fails with 252 and names the v4 command", async (args) => {
+    const { ran, reruns, stderr, exitCode } = await runAsCli(args);
+    expect(ran).toBe(false);
+    expect(reruns).toEqual([]);
+    expect(exitCode).toBe(ExitCode.InvalidArgument);
+    expect(stderr).toContain("Did you mean");
   });
 });

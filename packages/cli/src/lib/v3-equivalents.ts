@@ -4,10 +4,10 @@
  * v4 rejects much of v3's syntax: subcommands after a plural alias
  * (`releases new 1.0`), `-o`/`-p` and other v3 short flags, flags that
  * became environment variables (`--auth-token`, `--url`), and flags v4
- * dropped (`sourcemaps upload --validate`). They still fail with exit 252;
- * the argument error text in `application.ts` adds the command to run
- * instead, built here from the arguments the user passed. Nothing here
- * runs a command or accepts v3 syntax.
+ * dropped (`sourcemaps upload --validate`). When v4 rejects such a line,
+ * `application.ts` runs the v4 command built here from the user's
+ * arguments, with a warning that v3 syntax is going away, or names it when
+ * it can't be run as is. Nothing here runs a command.
  *
  * Mappings follow the migration guide
  * (`apps/cli-docs/src/content/docs/migrating-from-v3.md`) and its shim.
@@ -27,6 +27,21 @@ export type V4Equivalent = {
   readonly commands: readonly string[];
   /** What changed that the commands don't show, such as a dropped flag. */
   readonly notes: readonly string[];
+  /**
+   * The command to run instead, when there is exactly one and it needs
+   * nothing the user did not pass, such as a deploy environment.
+   */
+  readonly run?: V4Run;
+};
+
+/** A v4 command to run in place of a v3 one. */
+export type V4Run = {
+  /** The arguments after the program name. */
+  readonly argv: readonly string[];
+  /** Environment variables that replace v3 flags (`--auth-token`, `--url`). */
+  readonly env: Readonly<Record<string, string>>;
+  /** v3 `--allow-failure`: exit 0 whatever the command does. */
+  readonly allowFailure: boolean;
 };
 
 /** Options of {@link findV4Equivalent}. */
@@ -653,17 +668,23 @@ export function findV4Equivalent(
 ): V4Equivalent | undefined {
   const all = [...args];
   const env: Word[] = [];
+  const runEnv: Record<string, string> = {};
   const notes: string[] = [];
   let changed = false;
   let allowFailure = false;
 
-  if (takeFlag(all, ["--auth-token"], true).length > 0) {
+  const tokens = takeFlag(all, ["--auth-token"], true);
+  const token = tokens.at(-1);
+  if (token !== undefined) {
+    runEnv["SENTRY_AUTH_TOKEN"] = token;
     env.push(placeholder("SENTRY_AUTH_TOKEN=<token>"));
     notes.push(
       "v4 has no --auth-token flag; it reads the token from SENTRY_AUTH_TOKEN.",
     );
   }
-  if (takeFlag(all, ["--header"], true).length > 0) {
+  const headers = takeFlag(all, ["--header"], true);
+  if (headers.length > 0) {
+    runEnv["SENTRY_CUSTOM_HEADERS"] = headers.join("; ");
     env.push(placeholder("SENTRY_CUSTOM_HEADERS='<name>: <value>'"));
     notes.push(
       "v4 has no --header flag; it reads custom headers from SENTRY_CUSTOM_HEADERS.",
@@ -688,6 +709,7 @@ export function findV4Equivalent(
   const urlNote = "v4 reads the Sentry URL from SENTRY_URL, not --url.";
   let movedUrl = leading.url !== undefined;
   if (leading.url !== undefined) {
+    runEnv["SENTRY_URL"] = leading.url;
     env.push({ raw: `SENTRY_URL=${leading.url}` });
     notes.push(urlNote);
   }
@@ -720,24 +742,30 @@ export function findV4Equivalent(
   );
   notes.push(...translation.notes);
 
-  const commands = translation.commands.map((command) => {
+  const lines = translation.commands.map((command) => {
     const tail = [...command];
-    const urls = takesOwnUrl(command)
-      ? []
-      : takeWordFlag(tail, "--url").map((u) => ({ raw: `SENTRY_URL=${u}` }));
-    if (urls.length > 0) {
+    const urls = takesOwnUrl(command) ? [] : takeWordFlag(tail, "--url");
+    const url = urls.at(-1);
+    if (url !== undefined) {
       movedUrl = true;
+      runEnv["SENTRY_URL"] = url;
       notes.push(urlNote);
     }
-    const prefix = [...env, ...urls].map(renderWord);
-    const line = [...leading.globals.map((raw) => ({ raw })), ...tail]
-      .map(renderWord)
-      .join(" ");
+    const prefix = [
+      ...env,
+      ...urls.map((u) => ({ raw: `SENTRY_URL=${u}` })),
+    ].map(renderWord);
+    const words: Word[] = [...leading.globals.map((raw) => ({ raw })), ...tail];
+    const line = words.map(renderWord).join(" ");
     const commandLine = sentry`${line}`;
     const full =
       prefix.length > 0 ? `${prefix.join(" ")} ${commandLine}` : commandLine;
-    return allowFailure ? `${full} || true` : full;
+    return {
+      text: allowFailure ? `${full} || true` : full,
+      words,
+    };
   });
+  const commands = lines.map((l) => l.text);
 
   if (
     !(changed || translation.changed || env.length > 0 || allowFailure) &&
@@ -745,7 +773,20 @@ export function findV4Equivalent(
   ) {
     return;
   }
-  return { commands, notes: [...new Set(notes)] };
+  const [only] = lines;
+  const runnable =
+    lines.length === 1 && only && !only.words.some((w) => w.placeholder);
+  return {
+    commands,
+    notes: [...new Set(notes)],
+    ...(runnable && {
+      run: {
+        argv: only.words.map((w) => w.raw),
+        env: runEnv,
+        allowFailure,
+      },
+    }),
+  };
 }
 
 /** Remove `name` and its value from `command`'s words, returning the values. */
