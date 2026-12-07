@@ -32,7 +32,7 @@ export default defineTool({
     projectSlug: ParamProjectSlug.nullable()
       .default(null)
       .describe(
-        "The project slug. Omit to search all accessible projects. Set it to also look up additional details for each match.",
+        "The project slug. Omit to search all accessible projects. Set it to also look up additional details for the best match.",
       ),
     query: z
       .string()
