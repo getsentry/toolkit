@@ -8,6 +8,7 @@ import {
   ApiPermissionError,
   ApiValidationError,
   type Dashboard,
+  type DashboardWidget,
   type DashboardWidgetQueryWrite,
   type DashboardWidgetWrite,
 } from "../../../api-client";
@@ -186,6 +187,17 @@ export const ParamNewDashboardWidget = z.object({
 });
 
 export type NewDashboardWidget = z.infer<typeof ParamNewDashboardWidget>;
+
+/** Changes to one existing widget; omitted fields stay unchanged. */
+export const ParamDashboardWidgetChange =
+  ParamNewDashboardWidget.partial().extend({
+    widgetId: z
+      .string()
+      .regex(/^\d+$/)
+      .describe("Widget ID from get_dashboard_details."),
+  });
+
+export type DashboardWidgetChange = z.infer<typeof ParamDashboardWidgetChange>;
 
 type WidgetLayout = NonNullable<DashboardWidgetWrite["layout"]>;
 
@@ -405,6 +417,123 @@ export function buildNewWidget(
   };
 }
 
+const QUERY_FIELDS = ["aggregates", "groupBy", "query", "sort"] as const;
+
+/**
+ * Sentry's alias for an aggregate, which saved sorts use, such as `count`
+ * for `count()` and `p95_transaction_duration` for `p95(transaction.duration)`.
+ * Mirrors `get_function_alias` in Sentry's `search/events/fields.py`.
+ */
+function fieldAlias(field: string): string {
+  const match = /^(\w+)\((.*)\)$/.exec(field);
+  if (!match) {
+    return field;
+  }
+  const columns = (match[2] ?? "")
+    .split(",")
+    .map((column) => column.trim())
+    .filter((column) => column !== "")
+    .join("_")
+    .replace(/\W/g, "_");
+  return `${match[1]}_${columns}`.replace(/_+$/, "");
+}
+
+/**
+ * Builds the update payload of one existing widget. Fields the change omits are
+ * left out, so Sentry keeps them, along with the query ID and its saved
+ * transformations.
+ */
+export function buildWidgetChange(
+  existing: DashboardWidget,
+  change: DashboardWidgetChange,
+): DashboardWidgetWrite {
+  const title = change.title ?? existing.title;
+  const changesQuery = QUERY_FIELDS.some(
+    (field) => change[field] !== undefined,
+  );
+  const [query, ...otherQueries] = existing.queries;
+  if (changesQuery && otherQueries.length > 0) {
+    throw widgetError(
+      title,
+      "it has several queries, so its query fields cannot be edited here. Remove it and add a replacement instead.",
+    );
+  }
+  const displayType = change.displayType ?? existing.displayType ?? "";
+  const aggregates = change.aggregates ?? query?.aggregates ?? [];
+  // A sort on a field the widget no longer selects would break it.
+  const previousSort = query?.orderby ?? "";
+  const sortedField = previousSort.replace(/^-/, "");
+  const keepsSort =
+    (change.aggregates === undefined && change.groupBy === undefined) ||
+    [...(change.groupBy ?? query?.columns ?? []), ...aggregates].some(
+      (field) => field === sortedField || fieldAlias(field) === sortedField,
+    );
+  // Sentry drops the queries of a widget that becomes a text widget.
+  const widget: EffectiveWidget =
+    displayType === "text" && change.displayType !== undefined
+      ? {
+          ...change,
+          title,
+          displayType,
+          aggregates: change.aggregates ?? [],
+          groupBy: change.groupBy ?? [],
+        }
+      : {
+          title,
+          description: change.description ?? existing.description,
+          displayType,
+          widgetType: change.widgetType ?? existing.widgetType,
+          aggregates,
+          groupBy: change.groupBy ?? query?.columns ?? [],
+          query: change.query ?? query?.conditions,
+          sort: change.sort ?? (keepsSort ? previousSort : undefined),
+          layout: change.layout,
+        };
+  assertValidWidget(widget);
+
+  // A new display type can need a taller widget, and sets its minimum height.
+  const currentLayout = readLayout(existing.layout);
+  const layout =
+    change.layout ??
+    (change.displayType !== undefined && currentLayout
+      ? {
+          ...currentLayout,
+          h: Math.max(currentLayout.h, minHeight(displayType)),
+        }
+      : undefined);
+  const regroups = changesQuery || change.displayType !== undefined;
+  const limit =
+    change.limit ??
+    (regroups && (existing.limit === null || existing.limit === undefined)
+      ? defaultLimit(widget)
+      : undefined);
+  return {
+    id: String(existing.id),
+    ...(change.title === undefined ? {} : { title: change.title }),
+    ...(change.description === undefined
+      ? {}
+      : { description: change.description }),
+    ...(change.displayType === undefined
+      ? {}
+      : { displayType: change.displayType }),
+    ...(change.widgetType === undefined
+      ? {}
+      : { widgetType: change.widgetType }),
+    ...(limit === undefined ? {} : { limit }),
+    ...(layout === undefined ? {} : { layout: toLayout(layout, displayType) }),
+    ...(changesQuery
+      ? {
+          queries: [
+            buildQuery(
+              widget,
+              query?.id === undefined ? undefined : String(query.id),
+            ),
+          ],
+        }
+      : {}),
+  };
+}
+
 function readLayout(
   layout: Record<string, unknown> | null | undefined,
 ): { x: number; y: number; w: number; h: number } | null {
@@ -462,6 +591,15 @@ export function assertEditableDashboard(dashboard: Dashboard): void {
   if (dashboard.prebuiltId !== null && dashboard.prebuiltId !== undefined) {
     throw new UserInputError(
       `Dashboard "${dashboard.title}" is a prebuilt Sentry dashboard and cannot be changed. Use create_dashboard to build an editable copy.`,
+    );
+  }
+}
+
+/** Throws when a dashboard would go over Sentry's widget limit. */
+export function assertWidgetCount(count: number): void {
+  if (count > MAX_DASHBOARD_WIDGETS) {
+    throw new UserInputError(
+      `A dashboard holds at most ${MAX_DASHBOARD_WIDGETS} widgets; this change leaves ${count}.`,
     );
   }
 }
