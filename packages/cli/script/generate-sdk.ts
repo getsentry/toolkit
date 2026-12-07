@@ -818,20 +818,59 @@ function insertMethod(tree: NamespaceNode, method: SdkMethod): void {
   node.methods.set(leafName, method);
 }
 
+/**
+ * The camelCase aliases of a node's kebab-case commands and groups, such as
+ * `debugFiles` for `debug-files`, as `[alias, name]` pairs.
+ */
+function camelAliases(node: NamespaceNode, path: string[]): [string, string][] {
+  const aliases: [string, string][] = [];
+  for (const name of [...node.methods.keys(), ...node.children.keys()]) {
+    const alias = camelCase(name);
+    if (alias === name) {
+      continue;
+    }
+    if (node.methods.has(alias) || node.children.has(alias)) {
+      throw new Error(
+        `SDK alias \`${alias}\` of \`${[...path, name].join(" ")}\` collides with a command`,
+      );
+    }
+    aliases.push([alias, name]);
+  }
+  return aliases;
+}
+
 /** Build the `SentrySDK` object type for a namespace node (recursive). */
-function namespaceType(node: NamespaceNode): ts.TypeLiteralNode {
+function namespaceType(
+  node: NamespaceNode,
+  path: string[] = [],
+): ts.TypeLiteralNode {
   const members: ts.TypeElement[] = [];
   for (const [name, method] of node.methods) {
     members.push(methodTypeMember(method, name));
   }
   for (const [name, child] of node.children) {
-    members.push(propertySignature(name, false, namespaceType(child)));
+    members.push(
+      propertySignature(name, false, namespaceType(child, [...path, name])),
+    );
+  }
+  for (const [alias, name] of camelAliases(node, path)) {
+    members.push(
+      propertySignature(
+        alias,
+        false,
+        sdkMemberType([...path, name]),
+        `Alias of \`${name}\`.`,
+      ),
+    );
   }
   return f.createTypeLiteralNode(members);
 }
 
 /** Build the method-tree object literal for a namespace node (recursive). */
-function namespaceObject(node: NamespaceNode): ts.ObjectLiteralExpression {
+function namespaceObject(
+  node: NamespaceNode,
+  path: string[] = [],
+): ts.ObjectLiteralExpression {
   const properties: ts.ObjectLiteralElementLike[] = [];
   for (const [name, method] of node.methods) {
     properties.push(
@@ -846,7 +885,22 @@ function namespaceObject(node: NamespaceNode): ts.ObjectLiteralExpression {
   }
   for (const [name, child] of node.children) {
     properties.push(
-      f.createPropertyAssignment(propertyName(name), namespaceObject(child)),
+      f.createPropertyAssignment(
+        propertyName(name),
+        namespaceObject(child, [...path, name]),
+      ),
+    );
+  }
+  // `get debugFiles() { return this["debug-files"]; }`
+  for (const [alias, name] of camelAliases(node, path)) {
+    properties.push(
+      f.createGetAccessorDeclaration(
+        undefined,
+        alias,
+        [],
+        undefined,
+        f.createBlock([f.createReturnStatement(access("this", name))], true),
+      ),
     );
   }
   return f.createObjectLiteralExpression(properties, true);

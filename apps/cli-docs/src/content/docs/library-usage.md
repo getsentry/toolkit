@@ -36,6 +36,10 @@ import createSentrySDK from "sentry";
 const sdk = createSentrySDK({ token: "sntrys_..." });
 ```
 
+Commands and groups with a dash in their name also have a camelCase name, so
+`sdk.release.setCommits` is the same method as `sdk.release["set-commits"]`,
+and `sdk.debugFiles` is the same group as `sdk["debug-files"]`.
+
 ### Organizations
 
 ```typescript
