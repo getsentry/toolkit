@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 51,
+    "toolCount": 50,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -253,11 +253,6 @@
         "requiredScopes": ["event:read"]
       },
       {
-        "name": "submit_feedback_to_sentry_team",
-        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
-        "requiredScopes": []
-      },
-      {
         "name": "whoami",
         "description": "Identify the authenticated Sentry user: name and email.",
         "requiredScopes": []
@@ -270,7 +265,7 @@
     "description": "Sentry's AI debugger that helps you analyze, root cause, and fix issues",
     "defaultEnabled": true,
     "order": 2,
-    "toolCount": 19,
+    "toolCount": 18,
     "tools": [
       {
         "name": "analyze_issue_with_seer",
@@ -358,11 +353,6 @@
         "requiredScopes": ["event:read"]
       },
       {
-        "name": "submit_feedback_to_sentry_team",
-        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
-        "requiredScopes": []
-      },
-      {
         "name": "whoami",
         "description": "Identify the authenticated Sentry user: name and email.",
         "requiredScopes": []
@@ -376,7 +366,7 @@
     "defaultEnabled": false,
     "deprecated": true,
     "order": 3,
-    "toolCount": 7,
+    "toolCount": 6,
     "tools": [
       {
         "name": "find_organizations",
@@ -404,11 +394,6 @@
         "requiredScopes": []
       },
       {
-        "name": "submit_feedback_to_sentry_team",
-        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
-        "requiredScopes": []
-      },
-      {
         "name": "whoami",
         "description": "Identify the authenticated Sentry user: name and email.",
         "requiredScopes": []
@@ -421,7 +406,7 @@
     "description": "Resolve, assign, and update issues",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 28,
+    "toolCount": 27,
     "tools": [
       {
         "name": "add_issue_note",
@@ -544,11 +529,6 @@
         "requiredScopes": ["event:read"]
       },
       {
-        "name": "submit_feedback_to_sentry_team",
-        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
-        "requiredScopes": []
-      },
-      {
         "name": "unlink_issue",
         "description": "Remove a linked external ticket or GitHub pull request from a Sentry issue by URL. Deletes only the association, not the ticket or the issue; safe to repeat.",
         "requiredScopes": ["event:write", "org:read"]
@@ -571,7 +551,7 @@
     "description": "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, and alert rules",
     "defaultEnabled": false,
     "order": 5,
-    "toolCount": 25,
+    "toolCount": 24,
     "tools": [
       {
         "name": "add_team_to_project",
@@ -664,11 +644,6 @@
         "requiredScopes": ["project:write", "team:read", "org:read"]
       },
       {
-        "name": "submit_feedback_to_sentry_team",
-        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
-        "requiredScopes": []
-      },
-      {
         "name": "update_alert_rule",
         "description": "Update a Sentry Alert (notification workflow): name, status, owner, environment, notification frequency, triggers, notification actions, and connected projects or monitors.\nRead it with get_alert_rule first; get_alert_options lists valid actions, conditions, and sources. Omitted fields stay unchanged.\nMetric Monitor queries and thresholds change with update_metric_monitor; cron and uptime monitors have their own tools.",
         "requiredScopes": ["org:read", "project:read", "alerts:write"]
@@ -706,7 +681,7 @@
     "description": "Approve snapshot changes so their status check passes",
     "defaultEnabled": false,
     "order": 6,
-    "toolCount": 7,
+    "toolCount": 6,
     "tools": [
       {
         "name": "approve_snapshot",
@@ -732,11 +707,6 @@
         "name": "get_snapshot",
         "description": "Get a preprod snapshot comparison by ID, such as a failed visual regression or screenshot test from CI: its metadata, image counts, and changed images with the percent of pixels that differ. For an app's latest baseline screenshots, use get_latest_base_snapshot.",
         "requiredScopes": ["project:read"]
-      },
-      {
-        "name": "submit_feedback_to_sentry_team",
-        "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
-        "requiredScopes": []
       },
       {
         "name": "whoami",

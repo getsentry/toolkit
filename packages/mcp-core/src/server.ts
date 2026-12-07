@@ -48,6 +48,7 @@ import {
 } from "./internal/error-handling";
 import type { Skill } from "./skills";
 import { type LogIssueOptions, logIssue, logWarn } from "./telem/logging";
+import { FEEDBACK_TOOL_NAME } from "./telem/feedback";
 import { isClientTransportRejection } from "./telem/sentry";
 import {
   executeToolHandler,
@@ -371,7 +372,9 @@ export function buildServer({
     server.server.registerCapabilities({ tools: { listChanged: false } });
     markUnknownToolCalls(
       server,
-      new Set(registrations.map(({ name }) => name)),
+      // mcpFeedbackIntegration registers the feedback tool when
+      // wrapMcpServerWithSentry runs below, after this.
+      new Set([...registrations.map(({ name }) => name), FEEDBACK_TOOL_NAME]),
       toolCallSpanAttributes,
     );
   }

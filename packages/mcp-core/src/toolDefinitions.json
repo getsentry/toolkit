@@ -16753,65 +16753,6 @@
     "surface": "direct"
   },
   {
-    "name": "submit_feedback_to_sentry_team",
-    "title": "Submit Feedback to Sentry Team",
-    "description": "Report friction with the Sentry MCP server to its maintainers (not the user's Sentry organization): a missing tool, a tool that failed or returned wrong data, a confusing tool, or an idea. Call it at most once per task, only when a Sentry MCP tool was missing, failed, or got in the way. Skip it if the task went fine or did not need Sentry; never use it to log progress or to test it. Do not include secrets or personal data.",
-    "inputSchema": {
-      "type": "object",
-      "properties": {
-        "task": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 200,
-          "description": "A short phrase naming what the user asked you to do."
-        },
-        "kind": {
-          "type": "string",
-          "enum": ["missing", "broken", "confusing", "idea"],
-          "description": "missing: no tool could do it; broken: a tool failed or returned something wrong; confusing: a tool or its docs were unclear; idea: a suggestion."
-        },
-        "impact": {
-          "type": "string",
-          "enum": ["blocked", "worked_around", "friction"],
-          "description": "blocked: you could not finish; worked_around: you finished another way; friction: you finished, but it was harder than it should be."
-        },
-        "description": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 4096,
-          "description": "What you tried, including tool calls and any error, and what went wrong."
-        },
-        "toolName": {
-          "description": "The Sentry MCP tool the feedback is about, if any.",
-          "type": "string",
-          "maxLength": 100
-        }
-      },
-      "required": ["task", "kind", "impact", "description"]
-    },
-    "outputSchema": {
-      "type": "object",
-      "properties": {
-        "feedbackId": {
-          "type": "string",
-          "description": "ID of the feedback sent to the Sentry MCP maintainers."
-        }
-      },
-      "required": ["feedbackId"],
-      "additionalProperties": false
-    },
-    "requiredScopes": [],
-    "skills": [
-      "inspect",
-      "seer",
-      "docs",
-      "triage",
-      "project-management",
-      "snapshots"
-    ],
-    "surface": "direct"
-  },
-  {
     "name": "unlink_issue",
     "title": "Unlink Issue",
     "description": "Remove a linked external ticket or GitHub pull request from a Sentry issue by URL. Deletes only the association, not the ticket or the issue; safe to repeat.",

@@ -18,6 +18,7 @@ const toolsModule = await import("../src/tools/index.ts");
 const surfacesModule = await import("../src/tools/surfaces.ts");
 const skillsModule = await import("../src/skills.ts");
 const toolTypesModule = await import("../src/tools/types.ts");
+const { FEEDBACK_TOOL_NAME } = await import("../src/telem/feedback.ts");
 
 function writeJson(file: string, data: unknown) {
   fs.writeFileSync(file, JSON.stringify(data, null, 2));
@@ -431,10 +432,15 @@ async function main() {
     const experimentalDirectTools = experimentalTools.filter(
       (tool) => tool.surface === "direct",
     );
-    const toolNames = directTools.filter(isAgentAllowedTool).map((t) => t.name);
-    const experimentalToolNames = experimentalDirectTools
-      .filter(isAgentAllowedTool)
-      .map((t) => t.name);
+    // mcpFeedbackIntegration registers the feedback tool outside the catalog.
+    const toolNames = [
+      ...directTools.filter(isAgentAllowedTool).map((t) => t.name),
+      FEEDBACK_TOOL_NAME,
+    ].sort();
+    const experimentalToolNames = [
+      ...experimentalDirectTools.filter(isAgentAllowedTool).map((t) => t.name),
+      FEEDBACK_TOOL_NAME,
+    ].sort();
 
     let agentsSynced = 0;
     for (const agentConfig of agentConfigs()) {

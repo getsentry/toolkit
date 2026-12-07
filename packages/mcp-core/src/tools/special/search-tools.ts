@@ -1,7 +1,7 @@
 import { getActiveSpan } from "@sentry/core";
+import { feedbackHint } from "@sentry/mcp";
 import { z } from "zod";
 import { defineTool } from "../../internal/tool-helpers/define";
-import { formatFeedbackSuggestion } from "../../internal/tool-helpers/feedback-suggestion";
 import { structuredResult } from "../../internal/tool-helpers/results";
 import { ALL_SKILLS } from "../../skills";
 import type { ServerContext } from "../../types";
@@ -93,11 +93,10 @@ export function createSearchToolsTool(getTools: () => ToolRegistry) {
 
       const feedbackSuggestion =
         results.length === 0
-          ? formatFeedbackSuggestion(
+          ? feedbackHint(
               "No Sentry tool matched. Try other keywords first. If no Sentry tool can do this task",
-              context,
             )
-          : null;
+          : "";
 
       return createSearchToolsResult({
         query: params.query,

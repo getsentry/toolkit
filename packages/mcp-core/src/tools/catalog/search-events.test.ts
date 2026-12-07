@@ -173,7 +173,6 @@ describe("search_events", () => {
         grantedSkills: new Set(),
         constraints: {},
         sentryHost: "sentry.io",
-        availableToolNames: new Set(["submit_feedback_to_sentry_team"]),
       },
     );
 

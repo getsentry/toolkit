@@ -15,6 +15,7 @@ import { ServerRuntimeClient } from "@sentry/core/server";
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { buildServer } from "../server";
 import { getServerContext } from "../test-setup";
+import { FEEDBACK_TOOL_NAME, sentryMcpFeedbackIntegration } from "./feedback";
 
 // Sentry's MCP instrumentation leaves the span status unset for -32602
 // errors, so calls to unregistered tools used to be recorded as `ok` spans.
@@ -62,7 +63,7 @@ beforeAll(() => {
   setAsyncLocalStorageStrategy();
   sentry = new ServerRuntimeClient({
     dsn: "https://public@example.com/1",
-    integrations: [],
+    integrations: [sentryMcpFeedbackIntegration()],
     stackParser: () => [],
     tracesSampleRate: 1,
     transport: () => ({
@@ -86,7 +87,10 @@ afterAll(async () => {
   setAsyncContextStrategy(undefined);
 });
 
-async function callToolSpan(name: string): Promise<StreamedSpanJSON> {
+async function callToolSpan(
+  name: string,
+  args: Record<string, unknown> = { organizationSlug: "sentry-mcp-evals" },
+): Promise<StreamedSpanJSON> {
   const server = buildServer({
     context: getServerContext({
       transport: "http",
@@ -99,9 +103,7 @@ async function callToolSpan(name: string): Promise<StreamedSpanJSON> {
   try {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
-    await client
-      .callTool({ name, arguments: { organizationSlug: "sentry-mcp-evals" } })
-      .catch(() => undefined);
+    await client.callTool({ name, arguments: args }).catch(() => undefined);
   } finally {
     await client.close();
     await server.close();
@@ -134,4 +136,16 @@ it("leaves registered tool spans alone", async () => {
   expect(span.status).toBe("ok");
   expect(span.attributes["error.type"]).toBeUndefined();
   expect(span.attributes).toMatchObject({ "app.transport": "http" });
+});
+
+it("leaves feedback tool spans alone", async () => {
+  const span = await callToolSpan(FEEDBACK_TOOL_NAME, {
+    task: "find the latest errors",
+    kind: "idea",
+    impact: "friction",
+    description: "A search_errors filter for releases would help.",
+  });
+
+  expect(span.status).toBe("ok");
+  expect(span.attributes["error.type"]).toBeUndefined();
 });
