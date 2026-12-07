@@ -1,0 +1,119 @@
+import { mswServer } from "@sentry/mcp-server-mocks";
+import { HttpResponse, http } from "msw";
+import { expect, it } from "vitest";
+import { z } from "zod";
+import { getServerContext } from "../../test-setup";
+import getInbox from "./get-inbox";
+
+const org = "sentry-mcp-evals";
+const url = `https://sentry.io/api/0/organizations/${org}/inbox/`;
+
+function get(args: Record<string, unknown>) {
+  const params = z
+    .object(getInbox.inputSchema)
+    .parse({ organizationSlug: org, ...args });
+  return getInbox.handler(params, getServerContext());
+}
+
+it("lists filtered items and reads one item's history", async () => {
+  const event = {
+    id: "9001",
+    type: "issue.user_mentioned",
+    actor: { type: "user", id: "42", name: "Jane Doe" },
+    data: { commentId: "555" },
+    summary: "Mentioned you in a comment",
+    isUnread: true,
+    dateAdded: "2026-11-15T10:00:00Z",
+  };
+  const item = {
+    id: "101",
+    subject: {
+      id: "123",
+      type: "issue",
+      title: "TypeError",
+      metadata: { shortId: "API-1", project: { id: "11", slug: "api" } },
+    },
+    url: "https://sentry-mcp-evals.sentry.io/inbox/issue/123/",
+    subtitle: event.summary,
+    eventTypes: [event.type],
+    eventCount: 1,
+    unreadEventCount: 1,
+    latestEvent: event,
+    isUnread: true,
+    lastActivityAt: event.dateAdded,
+    lastReadAt: null,
+  };
+  mswServer.use(
+    http.get(url, ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      expect(query.getAll("event_type")).toEqual([
+        event.type,
+        "issue.user_assigned",
+      ]);
+      expect(Object.fromEntries(query)).toMatchObject({
+        subject_type: "issue",
+        subject_id: "123",
+        recipient: "user",
+        is_read: "false",
+        cursor: "before",
+        per_page: "10",
+      });
+      return HttpResponse.json([{ ...item, internalField: "hidden" }], {
+        headers: {
+          Link: `<${url}?cursor=after>; rel="next"; results="true"; cursor="after"`,
+        },
+      });
+    }),
+    http.get(`${url}101/events/`, () =>
+      HttpResponse.json([
+        { ...event, actor: { ...event.actor, avatar: null } },
+      ]),
+    ),
+  );
+  const list = await get({
+    limit: 10,
+    cursor: "before",
+    isRead: false,
+    recipient: "user",
+    subjectType: "issue",
+    subjectId: "123",
+    eventTypes: [event.type, "issue.user_assigned"],
+  });
+  expect(list.structuredContent).toEqual({
+    items: [item],
+    nextCursor: "after",
+  });
+  const history = await get({ itemId: "101" });
+  expect(history.structuredContent).toMatchInlineSnapshot(`
+    {
+      "events": [
+        {
+          "actor": {
+            "id": "42",
+            "name": "Jane Doe",
+            "type": "user",
+          },
+          "data": {
+            "commentId": "555",
+          },
+          "dateAdded": "2026-11-15T10:00:00Z",
+          "id": "9001",
+          "isUnread": true,
+          "summary": "Mentioned you in a comment",
+          "type": "issue.user_mentioned",
+        },
+      ],
+      "itemId": "101",
+      "nextCursor": null,
+    }
+  `);
+});
+
+it("rejects list filters on an item and a subject ID without a type", async () => {
+  await expect(get({ itemId: "101", isRead: false })).rejects.toThrow(
+    "Filters apply only",
+  );
+  await expect(get({ subjectId: "123" })).rejects.toThrow(
+    "subjectId requires subjectType",
+  );
+});

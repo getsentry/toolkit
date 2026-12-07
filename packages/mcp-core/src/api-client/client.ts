@@ -88,7 +88,7 @@ import {
 } from "@sentry/api/client/endpoints";
 import { z } from "zod";
 import { DEFAULT_SEARCH_ISSUES_PERIOD } from "../constants";
-import { ConfigurationError } from "../errors";
+import { ConfigurationError, UserInputError } from "../errors";
 import { isFreshRead } from "../internal/fresh-reads";
 import { omitUndefined } from "../internal/type-guards";
 import { logIssue, logWarn } from "../telem/logging";
@@ -154,6 +154,8 @@ import {
   ExternalIssueListSchema,
   ExternalIssueSchema,
   FlamegraphSchema,
+  InboxEventSchema,
+  InboxItemSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
   IssueAlertRuleSchema,
@@ -4672,6 +4674,101 @@ export class SentryApiService {
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
     return DroppedEventsResponseSchema.parse(body);
+  }
+
+  private async requestInbox(
+    organizationSlug: string,
+    query: URLSearchParams,
+    init?: RequestInit,
+    itemId?: string,
+  ) {
+    const path = itemId
+      ? apiPath`/organizations/${organizationSlug}/inbox/${itemId}/events/`
+      : apiPath`/organizations/${organizationSlug}/inbox/`;
+    try {
+      return await this.request(query.size ? `${path}?${query}` : path, init);
+    } catch (error) {
+      if (!(error instanceof ApiNotFoundError)) throw error;
+      const hint = itemId
+        ? `Item ${itemId} is no longer in your Inbox, or Inbox is unavailable for '${organizationSlug}'. List active items with get_inbox.`
+        : `Inbox is not enabled for '${organizationSlug}', or you cannot access it.`;
+      throw new ApiNotFoundError(hint, error.detail, error.responseBody);
+    }
+  }
+
+  async getInbox(params: {
+    organizationSlug: string;
+    itemId: string | null;
+    subjectType: string | null;
+    subjectId: string | null;
+    eventTypes: string[] | null;
+    recipient: "team" | "user" | null;
+    isRead: boolean | null;
+    cursor: string | null;
+    limit: number;
+  }) {
+    const {
+      organizationSlug,
+      itemId,
+      subjectType,
+      subjectId,
+      eventTypes,
+      recipient,
+      isRead,
+    } = params;
+    const query = new URLSearchParams();
+    if (subjectType) query.set("subject_type", subjectType);
+    if (subjectId) query.set("subject_id", subjectId);
+    if (recipient) query.set("recipient", recipient);
+    if (isRead !== null) query.set("is_read", String(isRead));
+    for (const type of eventTypes ?? []) query.append("event_type", type);
+    if (itemId && query.size) {
+      throw new UserInputError(
+        "Filters apply only to the Inbox list. Remove the filters or itemId.",
+      );
+    }
+    if (subjectId && !subjectType) {
+      throw new UserInputError("subjectId requires subjectType.");
+    }
+    query.set("per_page", String(params.limit));
+    if (params.cursor) query.set("cursor", params.cursor);
+    const response = await this.requestInbox(
+      organizationSlug,
+      query,
+      undefined,
+      itemId ?? undefined,
+    );
+    const body = await readJsonResponse(response);
+    const nextCursor = nextPageCursor(response);
+    return itemId
+      ? { itemId, events: InboxEventSchema.array().parse(body), nextCursor }
+      : { items: InboxItemSchema.array().parse(body), nextCursor };
+  }
+
+  async updateInboxItems(
+    organizationSlug: string,
+    selection: string[] | "all",
+    action: "mark_read" | "mark_unread" | "remove",
+  ) {
+    const query = new URLSearchParams();
+    // A request without id filters changes every active item in the user's inbox.
+    if (selection !== "all") {
+      if (!selection.length || selection.some((id) => !/^\d+$/.test(id))) {
+        throw new UserInputError("Select at least one numeric inbox item ID.");
+      }
+      for (const id of selection) query.append("id", id);
+    }
+    if (action === "remove") {
+      await this.requestInbox(organizationSlug, query, { method: "DELETE" });
+      return;
+    }
+    const response = await this.requestInbox(organizationSlug, query, {
+      method: "PUT",
+      body: JSON.stringify({ isRead: action === "mark_read" }),
+    });
+    return z
+      .object({ updatedCount: z.number() })
+      .parse(await readJsonResponse(response)).updatedCount;
   }
 
   // POST https://us.sentry.io/api/0/issues/5485083130/autofix/
