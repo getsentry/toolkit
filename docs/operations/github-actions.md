@@ -91,7 +91,11 @@ prove that the environment copy works before the repository copy is deleted.
 
 ### eval.yml
 
-Runs evaluation tests against the MCP server.
+Runs evaluation tests against the MCP server. `scripts/sentry-evals.mjs` then
+uploads the results to [Sentry Evals](https://evals.sentry.dev) as one run of
+the `sentry-mcp` dataset, tagged with the PR or commit. It needs the
+`SENTRY_EVALS_API_KEY` secret; without it, as on fork PRs, the upload is
+skipped.
 
 ### pr-risk-jev.yml
 
