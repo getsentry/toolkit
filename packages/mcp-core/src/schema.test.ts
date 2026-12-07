@@ -39,6 +39,10 @@ describe("ParamPlatform", () => {
     ["csharp", "dotnet"],
     ["javascript-cloudflare", "node-cloudflare-workers"],
     ["javascript-cloudflare-workers", "node-cloudflare-workers"],
+    ["cloudflare", "node-cloudflare-workers"],
+    ["javascript-bun", "bun"],
+    ["javascript-capacitor", "capacitor"],
+    ["javascript-deno", "deno"],
   ])("maps rejected platform %s to %s", (platform, expected) => {
     expect(ParamPlatform.parse(platform)).toBe(expected);
   });

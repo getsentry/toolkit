@@ -27,11 +27,9 @@ it("search_metrics runs the shared handler locked to metrics", async () => {
         "period",
         "regionUrl",
         "limit",
-        "includeExplanation",
         "timeSeries",
       ],
       "options": {
-        "lockDataset": true,
         "output": "structured",
       },
     }

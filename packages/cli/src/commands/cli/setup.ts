@@ -22,6 +22,7 @@ import { completeAgentHandoff } from "../../lib/agent-handoff.js";
 import { installAgentSkills } from "../../lib/agent-skills.js";
 import { sentry } from "../../lib/app-identity.js";
 import { assertAutoLoginHostTrusted } from "../../lib/auto-auth.js";
+import { isCi } from "../../lib/ci.js";
 import {
   determineInstallDir,
   getBinaryFilename,
@@ -909,13 +910,17 @@ export const setupCommand = buildCommand({
       });
     }
 
+    // CI jobs often run in a PTY, so the TTY checks alone would start a
+    // device login there that waits for its code to expire.
+    const ci = isCi(getEnv());
     if (
       !freshInstall ||
       flags.method !== "curl" ||
       flags.quiet ||
       flags["ensure-auth-scopes"] ||
       Boolean(handoffCode || setupCode) ||
-      !(interactivePromptsAllowed() && isatty(0) && isatty(1) && isatty(2))
+      !interactivePromptsAllowed() ||
+      !(ci || (isatty(0) && isatty(1) && isatty(2)))
     ) {
       return;
     }
@@ -923,11 +928,16 @@ export const setupCommand = buildCommand({
     await bestEffort(
       "Authentication",
       async () => {
-        if (
-          getAuthConfig() ||
-          detectAgent() ||
-          (await detectAgentFromProcessTree())
-        ) {
+        if (getAuthConfig()) {
+          return;
+        }
+        if (ci) {
+          log.info(
+            "Skipped login in CI. Set SENTRY_AUTH_TOKEN to authenticate.",
+          );
+          return;
+        }
+        if (detectAgent() || (await detectAgentFromProcessTree())) {
           return;
         }
         assertAutoLoginHostTrusted();

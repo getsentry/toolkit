@@ -15,26 +15,18 @@ import { SdkInventory } from "./components/sdk-inventory.tsx";
 import { CliLogo } from "./components/cli-logo.tsx";
 import { useReceiverProbe } from "./lib/use-receiver-probe.ts";
 import { ReceiverDialog } from "./components/receiver-dialog.tsx";
-import {
-  readConnectionHistory,
-  rememberConnection,
-  saveConnectionHistory,
-  receiverAddress,
-  getInitialDisconnected,
-  saveDisconnected,
-} from "./lib/connection-history.ts";
+import { receiverAddress, hasStartupConnectionLink } from "./lib/connection.ts";
 import { SessionSwitcher } from "./components/session-switcher.tsx";
 import {
   type ViewerSession,
   getInitialSessionDirectory,
   parseSessionDirectoryUrl,
-  saveSessionDirectory,
 } from "./lib/session-directory.ts";
 import { LocalSettings } from "./components/local-settings.tsx";
 import {
   isHostedUiOrigin,
-  LOCAL_DIRECTORY_EVENT,
   LOCAL_SESSION_EVENT,
+  LOCAL_SESSIONS_EVENT,
   envelopeReceivedAt,
 } from "../../../packages/cli/src/commands/local/viewer-protocol.ts";
 import {
@@ -61,6 +53,8 @@ import {
 import { ReceiverControls } from "@/components/receiver-controls.tsx";
 import { TraceWorkspace } from "@/components/trace-workspace.tsx";
 import { EventDetail } from "@/components/event-detail.tsx";
+import { LogLevelBadge } from "@/components/log-level-badge.tsx";
+import { logLevelTone } from "@/lib/log-level.ts";
 import { ResizableWorkspace } from "@/components/resizable-workspace.tsx";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar.tsx";
 import { CaptureHeader } from "@/components/capture-header.tsx";
@@ -95,10 +89,10 @@ import {
   readConnectionLink,
   parseStreamEndpoint,
   isLoopbackHost,
-  REMOTE_STREAM_STORAGE_KEY,
+  isSessionStreamPath,
   resolveInitialStreamUrl,
+  sessionActionUrl,
   SENTRY_ENVELOPE_EVENT,
-  STREAM_STORAGE_KEY,
   type EventMetadata,
   type LocalFeedItem,
 } from "@/lib/spotlight.ts";
@@ -112,6 +106,7 @@ import {
   eventListLabel,
   isErrorEvent,
   matchesSearch,
+  pickDefaultSelection,
   type WorkspaceView,
   workspaceForItem,
 } from "@/lib/workspace.ts";
@@ -120,6 +115,8 @@ import { useLocalWorkspaceRoute } from "@/routes/local-workspace-context.ts";
 type EventEntryProps = {
   item: LocalFeedItem;
   isSelected: boolean;
+  /** Scroll this row into view, for selections the viewer made itself. */
+  reveal?: boolean;
   showTypeBadge: boolean;
   columns?: EventColumn[];
   onSelect: (id: string) => void;
@@ -127,12 +124,6 @@ type EventEntryProps = {
 
 const CONNECTION_TIMEOUT_MS = 10_000;
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "sentry.local.sidebar-collapsed";
-const SCOPED_SESSION_STREAM_PATH_RE = /^\/_local\/v1\/sessions\/[^/]+\/stream$/;
-
-function isScopedSessionStream(pathname: string): boolean {
-  return SCOPED_SESSION_STREAM_PATH_RE.test(pathname);
-}
-
 function formatDuration(durationMs: number | undefined): string | undefined {
   if (durationMs === undefined) {
     return undefined;
@@ -157,43 +148,6 @@ function getStatusClass(statusCode: number | undefined): string {
   return "text-emerald-600 dark:text-emerald-400";
 }
 
-function getSavedStream(): string | null {
-  try {
-    return window.localStorage.getItem(STREAM_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function getSavedRemoteStream(): string | null {
-  try {
-    return window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveStreamUrl(streamUrl: string): void {
-  try {
-    window.localStorage.setItem(STREAM_STORAGE_KEY, streamUrl);
-  } catch {
-    // Private browsing or browser policy can disable storage; the current tab still works.
-  }
-  try {
-    window.sessionStorage.removeItem(REMOTE_STREAM_STORAGE_KEY);
-  } catch {
-    // A successful local choice must supersede this tab's older remote preference when possible.
-  }
-}
-
-function saveRemoteStreamUrl(streamUrl: string): void {
-  try {
-    window.sessionStorage.setItem(REMOTE_STREAM_STORAGE_KEY, streamUrl);
-  } catch {
-    // Browser policies can disable storage; the active tab still works.
-  }
-}
-
 const MAX_LABEL_TITLE = 100;
 
 /** Keep row labels short; the full title stays visible in the row. */
@@ -206,34 +160,53 @@ function shortLabel(title: string): string {
 function EventEntry({
   item,
   isSelected,
+  reveal = false,
   showTypeBadge,
   columns = defaultEventFilters.columns,
   onSelect,
 }: EventEntryProps) {
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (reveal) rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [reveal]);
   const metadata = getMetadata(item);
   const duration = formatDuration(metadata.durationMs);
   const isError = isErrorEvent(item);
   const label = eventListLabel(item);
+  const logLevel = item.type === "log" ? metadata.level : undefined;
+  const levelTone = logLevelTone(logLevel);
+  const accent =
+    levelTone === "danger"
+      ? "before:bg-destructive"
+      : levelTone === "warning"
+        ? "before:bg-amber-500"
+        : "";
 
   return (
-    <li>
+    <li ref={rowRef}>
       <button
         type="button"
         aria-label={`View ${item.type.replaceAll("_", " ")}: ${shortLabel(label.title)}`}
         aria-current={isSelected ? "true" : undefined}
-        className={`flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+        className={`relative flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
           isSelected ? "bg-muted text-foreground" : "hover:bg-muted/60"
-        }`}
+        } ${accent ? `before:absolute before:inset-y-0 before:left-0 before:w-0.5 ${accent}` : ""}`}
         onClick={() => onSelect(item.id)}
       >
         <div className="min-w-0 space-y-1">
           <div className="flex min-w-0 items-center gap-2">
-            {showTypeBadge && columns.includes("type") ? (
+            {logLevel && columns.includes("level") ? (
+              <LogLevelBadge level={logLevel} />
+            ) : showTypeBadge && columns.includes("type") ? (
               <Badge variant={isError ? "destructive" : "default"}>
                 {label.badge}
               </Badge>
             ) : null}
-            <span className="line-clamp-2 min-w-0 break-words text-sm [overflow-wrap:anywhere]">
+            <span
+              className={`line-clamp-2 min-w-0 break-words text-sm [overflow-wrap:anywhere] ${
+                levelTone === "muted" ? "text-muted-foreground" : ""
+              }`}
+            >
               {label.title}
             </span>
           </div>
@@ -248,11 +221,6 @@ function EventEntry({
             ) : null}
             {isError && item.type === "transaction" ? (
               <span className="font-sans text-destructive">Failed request</span>
-            ) : null}
-            {item.type === "log" &&
-            metadata.level &&
-            columns.includes("level") ? (
-              <span className="font-sans">{metadata.level}</span>
             ) : null}
           </div>
         </div>
@@ -302,14 +270,11 @@ export default function App() {
   } = useLocalWorkspaceRoute();
   const [commandSearchQuery, setCommandSearchQuery] = useState("");
   const [streamUrl, setStreamUrl] = useState(() =>
-    resolveInitialStreamUrl(
-      window.location.hash,
-      getSavedStream(),
-      getSavedRemoteStream(),
-      window.location.search,
-    ),
+    resolveInitialStreamUrl(window.location.hash, window.location.search),
   );
-  const [isDisconnected, setIsDisconnected] = useState(getInitialDisconnected);
+  const [isDisconnected, setIsDisconnected] = useState(
+    () => !hasStartupConnectionLink(),
+  );
   const [hasEstablishedConnection, setHasEstablishedConnection] =
     useState(false);
   const [isClearing, setIsClearing] = useState(false);
@@ -319,6 +284,8 @@ export default function App() {
   const [currentSession, setCurrentSession] = useState<ViewerSession>();
   const [sessionExpiresAt, setSessionExpiresAt] = useState<number>();
   const [latestEventTime, setLatestEventTime] = useState<number>();
+  // When the current stream connected. Envelopes received before it are replays.
+  const [streamOpenedAt, setStreamOpenedAt] = useState<number>();
   const [isViewCleared, setIsViewCleared] = useState(false);
   const clearingGeneration = useRef<number | undefined>(undefined);
   const [directoryUrl, setDirectoryUrl] = useState(() =>
@@ -345,9 +312,6 @@ export default function App() {
     receiverAddress(streamUrl),
   );
   const receiverEndpointEdited = useRef(false);
-  const [recentConnections, setRecentConnections] = useState(
-    readConnectionHistory,
-  );
   const [receiverError, setReceiverError] = useState<string>();
   const {
     isPending: isAddingReceiver,
@@ -405,10 +369,6 @@ export default function App() {
     receiverEndpointEdited.current = false;
     setReceiverDialogOpen(true);
   };
-  useEffect(
-    () => saveConnectionHistory(recentConnections),
-    [recentConnections],
-  );
   const traces = useMemo(() => buildTraceGroups(items), [items]);
   const searchQuery = workspaceQuery.query;
   const filterKey = `${workspaceView}:${streamUrl}`;
@@ -456,9 +416,40 @@ export default function App() {
             ? "saved"
             : "capturing",
   });
+  const visibleItemIds = new Set(searchedItems.map((item) => item.id));
+  const linkedItem = searchedItems.find(
+    (item) => item.id === workspaceQuery.eventId,
+  );
+  // With no selection in the URL, Events opens the newest error, else the
+  // newest request or log, and keeps that pick as more events stream in.
+  const [autoSelection, setAutoSelection] = useState<{
+    key: string;
+    id: string | undefined;
+  }>({ key: "", id: undefined });
+  let autoSelectedItem: LocalFeedItem | undefined;
+  if (workspaceView === "live" && !linkedItem) {
+    const pinned =
+      autoSelection.key === filterKey
+        ? searchedItems.find((item) => item.id === autoSelection.id)
+        : undefined;
+    autoSelectedItem = pickDefaultSelection(
+      workspaceItems.filter((item) => visibleItemIds.has(item.id)),
+      pinned,
+      streamOpenedAt,
+    );
+    if (
+      autoSelection.key !== filterKey ||
+      autoSelection.id !== autoSelectedItem?.id
+    ) {
+      setAutoSelection({ key: filterKey, id: autoSelectedItem?.id });
+    }
+  } else if (autoSelection.id !== undefined) {
+    // Outside the pick, forget it, so coming back opens the newest again.
+    setAutoSelection({ key: "", id: undefined });
+  }
   const selectedItem =
-    searchedItems.find((item) => item.id === workspaceQuery.eventId) ??
-    searchedItems[0];
+    linkedItem ??
+    (workspaceView === "live" ? autoSelectedItem : searchedItems[0]);
   const selectedEventTrace = selectedItem?.metadata?.traceId
     ? traces.find((trace) => trace.id === selectedItem.metadata?.traceId)
     : undefined;
@@ -472,7 +463,6 @@ export default function App() {
       : lastViewedIndex === -1
         ? workspaceItems
         : workspaceItems.slice(lastViewedIndex + 1);
-  const visibleItemIds = new Set(searchedItems.map((item) => item.id));
   const newItems = unseenItems.filter((item) => visibleItemIds.has(item.id));
   const newItemCount = newItems.length;
 
@@ -488,6 +478,11 @@ export default function App() {
     void workspaceQuery.selectEvent(id);
     markItemsSeen();
   };
+
+  const autoSelectedId = autoSelectedItem?.id;
+  const pinAutoSelection = autoSelectedId
+    ? () => selectItem(autoSelectedId)
+    : undefined;
 
   const selectWorkspace = (nextWorkspace: WorkspaceView) => {
     navigateToWorkspace(nextWorkspace);
@@ -533,7 +528,6 @@ export default function App() {
     setIsConnecting(false);
     setHasEstablishedConnection(false);
     setIsDisconnected(true);
-    saveDisconnected(true);
     setConnection("missing");
     setClosedSessionUrl(undefined);
     setConnectionError(undefined);
@@ -570,14 +564,10 @@ export default function App() {
     setIsClearing(true);
     setIsConnectionEnabled(false);
     setIsConnecting(false);
-    const clearUrl = new URL(endpoint.url);
-    const scopedSession = isScopedSessionStream(clearUrl.pathname);
-    if (scopedSession) {
-      clearUrl.pathname = clearUrl.pathname.replace(/\/stream$/, "/ui/reset");
-    } else {
-      clearUrl.pathname = "/clear";
-      clearUrl.search = "";
-    }
+    const scopedSession = isSessionStreamPath(new URL(endpoint.url).pathname);
+    const clearUrl = scopedSession
+      ? sessionActionUrl(endpoint.url, "reset")
+      : new URL("/clear", endpoint.url);
     void fetch(clearUrl, {
       method: scopedSession ? "POST" : "DELETE",
       signal: AbortSignal.timeout(5000),
@@ -614,11 +604,10 @@ export default function App() {
     ) {
       return;
     }
-    const closeUrl = new URL(endpoint.url);
-    if (!isScopedSessionStream(closeUrl.pathname)) {
+    if (!isSessionStreamPath(new URL(endpoint.url).pathname)) {
       return;
     }
-    closeUrl.pathname = closeUrl.pathname.replace(/\/stream$/, "/ui/close");
+    const closeUrl = sessionActionUrl(endpoint.url, "close");
     const generation = connectionGeneration.current;
     if (closingGeneration.current === generation) return;
     closingGeneration.current = generation;
@@ -655,7 +644,7 @@ export default function App() {
   const hasScopedSession =
     currentEndpoint?.kind === "loopback" &&
     isLoopbackHost(window.location.hostname) &&
-    isScopedSessionStream(new URL(currentEndpoint.url).pathname);
+    isSessionStreamPath(new URL(currentEndpoint.url).pathname);
 
   const connectToEndpoint = (nextStreamUrl: string) => {
     const endpoint = parseStreamEndpoint(nextStreamUrl);
@@ -680,7 +669,6 @@ export default function App() {
     setLinkedSessionNotice(undefined);
     setIsViewCleared(false);
     setIsDisconnected(false);
-    saveDisconnected(false);
     setIsClearing(false);
     clearingGeneration.current = undefined;
     connectionGeneration.current += 1;
@@ -742,13 +730,10 @@ export default function App() {
           link.directory,
           linkedStreamUrl,
         );
-        if (directory) {
-          saveSessionDirectory(directory);
-          setDirectoryUrl(directory);
-        }
+        if (directory) setDirectoryUrl(directory);
       }
-      // The link carries capabilities, even a refused one; keep them out of
-      // the address bar.
+      // Older CLIs put keys in this link, even a refused one; keep them out
+      // of the address bar.
       void navigate(
         { pathname: window.location.pathname, search: window.location.search },
         { replace: true },
@@ -803,19 +788,13 @@ export default function App() {
     },
     onConnect: () =>
       connectReceiver(
-        // The form hides local session capabilities. Retrying its unchanged
-        // address must keep the selected run rather than rediscovering one.
+        // The form shows the daemon address, not the session stream. Retrying
+        // its unchanged address must keep the selected run, not rediscover one.
         // An explicitly edited address can re-pair after a daemon restart.
         !receiverEndpointEdited.current &&
           draftEndpoint === receiverAddress(streamUrl)
           ? streamUrl
           : draftEndpoint,
-      ),
-    recentConnections,
-    onReconnect: connectReceiver,
-    onForget: (url: string) =>
-      setRecentConnections((history) =>
-        history.filter((entry) => entry !== url),
       ),
   };
 
@@ -853,36 +832,14 @@ export default function App() {
         /* Ignore malformed optional metadata from external receivers. */
       }
     };
-    const onDirectory = (event: Event) => {
+    // The daemon's /stream sends its session list; the picker then follows
+    // that list on its own connection.
+    const onSessions = () => {
       if (!isActiveConnection()) return;
-      const endpoint = parseStreamEndpoint(streamUrl);
-      if (
-        endpoint?.kind !== "loopback" ||
-        new URL(endpoint.url).pathname !== "/stream"
-      )
-        return;
-      try {
-        const value: unknown = JSON.parse((event as MessageEvent<string>).data);
-        if (
-          value &&
-          typeof value === "object" &&
-          "directoryUrl" in value &&
-          typeof value.directoryUrl === "string"
-        ) {
-          const directory = parseSessionDirectoryUrl(
-            value.directoryUrl,
-            streamUrl,
-          );
-          if (directory) {
-            saveSessionDirectory(directory);
-            setDirectoryUrl(directory);
-          }
-        }
-      } catch {
-        /* Optional metadata from legacy/external receivers may be malformed. */
-      }
+      const directory = parseSessionDirectoryUrl(streamUrl, streamUrl);
+      if (directory) setDirectoryUrl(directory);
     };
-    source.addEventListener(LOCAL_DIRECTORY_EVENT, onDirectory);
+    source.addEventListener(LOCAL_SESSIONS_EVENT, onSessions);
     source.addEventListener(LOCAL_RETENTION_EVENT, onRetention);
     const timeoutId = window.setTimeout(() => {
       if (!isActiveConnection()) {
@@ -991,18 +948,9 @@ export default function App() {
         return;
       }
       window.clearTimeout(timeoutId);
+      setStreamOpenedAt(Date.now());
       setIsConnecting(false);
       setHasEstablishedConnection(true);
-      // A successfully opened explicit CLI link also replaces the tab's prior
-      // Disconnect choice after its URL fragment has been removed.
-      saveDisconnected(false);
-      const endpoint = parseStreamEndpoint(streamUrl);
-      if (endpoint?.kind === "loopback") {
-        saveStreamUrl(endpoint.url);
-      } else if (endpoint?.kind === "remote") {
-        saveRemoteStreamUrl(endpoint.url);
-      }
-      setRecentConnections((history) => rememberConnection(history, streamUrl));
       setConnection("connected");
       setConnectionError(undefined);
       setMessage(undefined);
@@ -1019,7 +967,7 @@ export default function App() {
       setConnection("failed");
       setConnectionError(
         streamUrl === DEFAULT_STREAM_URL
-          ? "Could not connect to the default receiver. Start it with the command below or enter another endpoint."
+          ? "Could not connect to localhost:8969. Make sure sentry local is running, then try again."
           : "Could not connect to this receiver. Check the endpoint and try again.",
       );
     };
@@ -1030,7 +978,7 @@ export default function App() {
       source.removeEventListener(SENTRY_ENVELOPE_EVENT, onEnvelope);
       source.removeEventListener(LOCAL_SESSION_EVENT, onSession);
       source.removeEventListener(LOCAL_RETENTION_EVENT, onRetention);
-      source.removeEventListener(LOCAL_DIRECTORY_EVENT, onDirectory);
+      source.removeEventListener(LOCAL_SESSIONS_EVENT, onSessions);
       source.close();
     };
   }, [connectionAttempt, isConnectionEnabled, streamUrl, telemetryStore]);
@@ -1409,11 +1357,11 @@ export default function App() {
               ) : null}
               {!showConnectionLanding ? (
                 <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-                  <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
-                    <Search className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="shrink-0">
-                      Filter {activeWorkspace.label}
-                    </span>
+                  <div className="relative flex min-w-48 flex-1 items-center">
+                    <Search
+                      className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+                      aria-hidden="true"
+                    />
                     <input
                       type="search"
                       aria-label={`Filter ${activeWorkspace.label}`}
@@ -1421,14 +1369,14 @@ export default function App() {
                       onChange={(event) => {
                         void workspaceQuery.setSearchQuery(event.target.value);
                       }}
-                      placeholder={`Within ${activeWorkspace.label.toLowerCase()}`}
-                      className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder={`Filter ${activeWorkspace.label.toLowerCase()}…`}
+                      className="h-8 w-full min-w-0 rounded-md border bg-background pr-2 pl-8 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
                     />
-                  </label>
+                  </div>
                   {searchQuery.trim() ? (
                     <Button
                       variant="ghost"
-                      className="h-8 shrink-0 text-xs"
+                      className="h-8 shrink-0 px-2 text-xs"
                       onClick={() => {
                         void workspaceQuery.setSearchQuery("");
                       }}
@@ -1436,19 +1384,19 @@ export default function App() {
                       Clear filter
                     </Button>
                   ) : null}
+                  {supportsFacets && hasRetainedItems ? (
+                    <EventFilterControls
+                      items={workspaceItems}
+                      filters={eventFilters}
+                      showLogger={
+                        workspaceView === "logs" || workspaceView === "live"
+                      }
+                      onChange={(filters) =>
+                        setEventFilterState({ key: filterKey, filters })
+                      }
+                    />
+                  ) : null}
                 </div>
-              ) : null}
-              {!showConnectionLanding && supportsFacets && hasRetainedItems ? (
-                <EventFilterControls
-                  items={workspaceItems}
-                  filters={eventFilters}
-                  showLogger={
-                    workspaceView === "logs" || workspaceView === "live"
-                  }
-                  onChange={(filters) =>
-                    setEventFilterState({ key: filterKey, filters })
-                  }
-                />
               ) : null}
               {message ? (
                 <div
@@ -1568,6 +1516,7 @@ export default function App() {
                               key={item.id}
                               item={item}
                               isSelected={item.id === selectedItem?.id}
+                              reveal={item.id === autoSelectedItem?.id}
                               showTypeBadge={workspaceView !== "envelopes"}
                               columns={eventFilters.columns}
                               onSelect={selectItem}
@@ -1585,15 +1534,28 @@ export default function App() {
                     {searchedItems.length === 0 ? (
                       <WorkspaceEmptyState {...workspaceEmptyState} />
                     ) : selectedItem ? (
-                      <EventDetail
-                        key={selectedItem.id}
-                        item={selectedItem}
-                        relatedItems={items}
-                        trace={selectedEventTrace}
-                        onSelectSpan={selectSpan}
-                        onSelectRelatedItem={selectCommandItem}
+                      // Using the detail of the viewer's own pick selects it,
+                      // so newer events can't replace what is being read.
+                      <div
+                        className="contents"
+                        onPointerDown={pinAutoSelection}
+                        onFocus={pinAutoSelection}
+                      >
+                        <EventDetail
+                          key={selectedItem.id}
+                          item={selectedItem}
+                          relatedItems={items}
+                          trace={selectedEventTrace}
+                          onSelectSpan={selectSpan}
+                          onSelectRelatedItem={selectCommandItem}
+                        />
+                      </div>
+                    ) : (
+                      <WorkspaceEmptyState
+                        title="Select an event"
+                        description="Pick one from the list to inspect it."
                       />
-                    ) : null}
+                    )}
                   </ResizableWorkspace>
                 </>
               )}

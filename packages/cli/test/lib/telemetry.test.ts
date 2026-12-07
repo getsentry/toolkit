@@ -691,6 +691,30 @@ describe("setOrgProjectContext", () => {
       setOrgProjectContext(["org1", "org2"], ["proj1", "proj2"]),
     ).not.toThrow();
   });
+
+  test("sets organization.slug for a single org", () => {
+    const setTagSpy = vi.spyOn(Sentry, "setTag");
+    try {
+      setOrgProjectContext(["my-org"], []);
+      expect(setTagSpy).toHaveBeenCalledWith("organization.slug", "my-org");
+    } finally {
+      setTagSpy.mockRestore();
+    }
+  });
+
+  test("leaves organization.slug unset for multiple orgs", () => {
+    const setTagSpy = vi.spyOn(Sentry, "setTag");
+    try {
+      setOrgProjectContext(["org1", "org2"], []);
+      expect(setTagSpy).toHaveBeenCalledWith("sentry.org", "org1,org2");
+      expect(setTagSpy).not.toHaveBeenCalledWith(
+        "organization.slug",
+        expect.anything(),
+      );
+    } finally {
+      setTagSpy.mockRestore();
+    }
+  });
 });
 
 describe("setFlagContext", () => {

@@ -5,13 +5,33 @@
  * holds one platform's binary as a data script, so pip puts a `sentry` (or
  * `sentry.exe`) command on PATH and needs no Python code to run it.
  * See https://packaging.python.org/en/latest/specifications/binary-distribution-format/
+ *
+ * The `sentry-cli` command only says the command is now `sentry` (see
+ * src/lib/sentry-cli-rename.ts). It is a console script, so pip writes a launcher for
+ * it on every platform, `sentry-cli.exe` on Windows.
  */
 
 import { createHash } from "node:crypto";
 import { type Zippable, zipSync } from "fflate";
+import {
+  SENTRY_CLI_RENAMED_EXIT_CODE,
+  SENTRY_CLI_RENAMED_MESSAGE,
+} from "../../src/lib/sentry-cli-rename.js";
 
 /** Distribution name, normalized for wheel file names. */
 const DISTRIBUTION = "sentry_cli";
+
+/** Python module behind the `sentry-cli` console script. */
+const SHIM_MODULE = "sentry_cli_renamed";
+
+// A JSON string of ASCII text is also a valid Python string literal.
+const SHIM_SOURCE = `import sys
+
+
+def main():
+    sys.stderr.write(${JSON.stringify(SENTRY_CLI_RENAMED_MESSAGE)})
+    return ${SENTRY_CLI_RENAMED_EXIT_CODE}
+`;
 
 type WheelTarget = {
   /** Wheel platform tag. */
@@ -119,10 +139,14 @@ export function buildWheel(input: WheelInput): {
     "",
   ].join("\n");
 
+  const entryPoints = `[console_scripts]\nsentry-cli = ${SHIM_MODULE}:main\n`;
+
   const files: [path: string, data: Uint8Array][] = [
     [`${prefix}.data/scripts/${target.exe}`, input.binary],
+    [`${SHIM_MODULE}.py`, encoder.encode(SHIM_SOURCE)],
     [`${distInfo}/METADATA`, encoder.encode(metadata)],
     [`${distInfo}/WHEEL`, encoder.encode(wheel)],
+    [`${distInfo}/entry_points.txt`, encoder.encode(entryPoints)],
     [`${distInfo}/LICENSE.md`, encoder.encode(input.license)],
   ];
   const recordPath = `${distInfo}/RECORD`;

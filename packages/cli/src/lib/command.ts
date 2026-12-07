@@ -1036,6 +1036,11 @@ export function buildCommand<
   if (outputConfig?.schema) {
     (cmd as unknown as Record<string, unknown>)["__jsonFields"] =
       outputConfig.schema.fields;
+    // The typed SDK generator wraps the schema's item type in this shape
+    if (outputConfig.schema.shape) {
+      (cmd as unknown as Record<string, unknown>)["__jsonShape"] =
+        outputConfig.schema.shape;
+    }
   }
 
   // Expose the unwrapped generator for internal dispatchers (e.g. bare

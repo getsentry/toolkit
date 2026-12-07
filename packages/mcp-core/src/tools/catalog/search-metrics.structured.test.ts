@@ -16,12 +16,6 @@ vi.mock("../../internal/agents/provider-factory", async (importOriginal) => ({
   hasAgentProvider: () => false,
 }));
 
-vi.mock("../support/search-events/seer", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../support/search-events/seer")>()),
-  translateWithSeer: vi.fn(async () => null),
-  trackAiQueryOutcome: vi.fn(),
-}));
-
 type SearchParams = Parameters<typeof searchMetrics.handler>[0];
 
 const baseParams: Omit<SearchParams, "query"> = {
@@ -32,7 +26,6 @@ const baseParams: Omit<SearchParams, "query"> = {
   sort: null,
   period: "24h",
   limit: 10,
-  includeExplanation: false,
 };
 
 function mockEvents(data: Record<string, unknown>[]) {
@@ -118,7 +111,6 @@ describe("search_metrics structured output", () => {
             "statsPeriod": "24h",
           },
         },
-        "explanation": null,
         "notes": [],
         "presentationHint": "Concise summaries work well for these metric samples, highlighting metric name, type, value, and trace context. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "metric.name:http.request.duration",
@@ -152,7 +144,6 @@ describe("search_metrics structured output", () => {
             "type": "tool_call",
           },
         ],
-        "timeSeries": null,
         "url": "https://test-org.sentry.io/explore/metrics/?project=-1&statsPeriod=24h&metric=%7B%22metric%22%3A%7B%22name%22%3A%22http.request.duration%22%2C%22type%22%3A%22distribution%22%2C%22unit%22%3A%22millisecond%22%7D%2C%22query%22%3A%22metric.name%3Ahttp.request.duration%22%2C%22aggregateFields%22%3A%5B%7B%22yAxes%22%3A%5B%22sum%28value%29%22%5D%7D%5D%2C%22aggregateSortBys%22%3A%5B%7B%22field%22%3A%22sum%28value%29%22%2C%22kind%22%3A%22desc%22%7D%5D%2C%22mode%22%3A%22samples%22%7D",
       }
     `);

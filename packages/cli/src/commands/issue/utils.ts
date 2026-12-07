@@ -55,6 +55,7 @@ import {
   resolveOrg,
   resolveOrgAndProject,
   resolveProjectIdsInOrg,
+  resolveTargetSlugs,
 } from "../../lib/resolve-target.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
 import { buildIssueUrl } from "../../lib/sentry-web-urls.js";
@@ -481,7 +482,9 @@ async function resolveProjectSearch(
 }
 
 /**
- * Resolve suffix-only type using DSN detection for project context.
+ * Resolve suffix-only type using DSN detection for project context. A short
+ * ID starts with the project slug, so a target detected by numeric IDs (a
+ * SaaS DSN not in the cache) is resolved to its slugs first.
  *
  * @param suffix - The issue suffix (uppercase)
  * @param cwd - Current working directory for DSN detection
@@ -500,11 +503,12 @@ async function resolveSuffixOnly(
       commandHint,
     );
   }
-  const fullShortId = expandToFullShortId(suffix, target.project);
-  const issue = await getIssueByShortId(target.org, fullShortId, {
+  const { org, project } = await resolveTargetSlugs(target);
+  const fullShortId = expandToFullShortId(suffix, project);
+  const issue = await getIssueByShortId(org, fullShortId, {
     collapse: ISSUE_DETAIL_COLLAPSE,
   });
-  return { org: target.org, issue };
+  return { org, issue };
 }
 
 /**

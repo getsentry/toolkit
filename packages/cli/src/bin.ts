@@ -9,6 +9,11 @@
 // Must stay the first import: later imports can load node:sqlite.
 import "./lib/suppress-sqlite-warning.js";
 import { wrapCall } from "./lib/react-native/wrap-call.js";
+import {
+  runsAsSentryCli,
+  SENTRY_CLI_RENAMED_EXIT_CODE,
+  SENTRY_CLI_RENAMED_MESSAGE,
+} from "./lib/sentry-cli-rename.js";
 import { installStreamErrorHandlers } from "./lib/stream-errors.js";
 import { SENTRY_CLI } from "./sentry-cli.js";
 
@@ -21,9 +26,14 @@ if (process.env["__SENTRY_RN_WRAP_XCODE_CALL"] === "1") {
   process.exit(wrapCall());
 }
 
-// Shell completion runs on every TAB press: load only the completion engine,
-// never the full CLI (`@sentry/node`, the command tree).
-if (process.argv[2] === "__complete") {
+if (runsAsSentryCli(process.argv0, process.execPath)) {
+  // A v3 script that got this binary as `sentry-cli`: say it is `sentry` now
+  // instead of running v4 commands it was not written for.
+  process.stderr.write(SENTRY_CLI_RENAMED_MESSAGE);
+  process.exitCode = SENTRY_CLI_RENAMED_EXIT_CODE;
+} else if (process.argv[2] === "__complete") {
+  // Shell completion runs on every TAB press: load only the completion
+  // engine, never the full CLI (`@sentry/node`, the command tree).
   import("./complete-bin.js").catch(() => {
     // Completions should never crash — silently return no results
     process.exitCode = 0;

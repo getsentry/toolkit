@@ -10,7 +10,6 @@
 import type { SentryContext } from "../../context.js";
 import { listIssueEvents } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
-import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import {
   advancePaginationState,
   buildPaginationContextKey,
@@ -18,14 +17,18 @@ import {
   resolveCursor,
 } from "../../lib/db/pagination.js";
 import { ContextError, toSearchQueryError } from "../../lib/errors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { buildListCommand, paginationHint } from "../../lib/list-command.js";
 import { withProgress } from "../../lib/polling.js";
 import {
   serializeTimeRange,
   timeRangeToApiParams,
 } from "../../lib/time-range.js";
-import { type IssueTarget, issuePositional } from "../issue/positional.js";
+import {
+  ISSUE_FORMATS_HELP,
+  type IssueTarget,
+  issuePositional,
+} from "../issue/positional.js";
 import { buildCommandHint } from "../issue/utils.js";
 import {
   appendEventsFlags,
@@ -78,13 +81,7 @@ export const listCommand = buildListCommand("event", {
   docs: {
     brief: "List events for an issue",
     fullDescription:
-      "List events belonging to a Sentry issue.\n\n" +
-      "Issue formats:\n" +
-      issueSelectorHelp() +
-      "  <org>/ID         - Explicit org: sentry/EXTENSION-7\n" +
-      "  <project>-suffix - Project + suffix: cli-G\n" +
-      "  ID               - Short ID: CLI-G\n" +
-      "  numeric          - Numeric ID: 123456789",
+      "List events belonging to a Sentry issue.\n\n" + ISSUE_FORMATS_HELP,
     examples: [
       {
         description: "List events for an issue (short ID)",
@@ -127,7 +124,7 @@ export const listCommand = buildListCommand("event", {
   output: {
     human: formatEventsHuman,
     jsonTransform: jsonTransformEvents,
-    schema: IssueEventSchema,
+    schema: listOf(IssueEventSchema),
   },
   parameters: {
     positional: issuePositional({

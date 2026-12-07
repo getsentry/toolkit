@@ -10,11 +10,11 @@ import { text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
 import { triggerSolutionPlanning } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
-import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
 import { ApiError, CliError, SeerError } from "../../lib/errors.js";
 import { renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { issueArgumentInHint } from "../../lib/issue-arguments.js";
 import {
   formatSolution,
   handleSeerApiError,
@@ -44,6 +44,7 @@ import {
   type SolutionArtifact,
 } from "../../types/seer.js";
 import {
+  ISSUE_FORMATS_HELP,
   type IssueTarget,
   issuePositional,
   requireIssueArgument,
@@ -225,7 +226,7 @@ async function waitForSingleRun(
   org: string,
   issueId: string,
   json: boolean,
-  issueText: string,
+  issueInHint: string,
 ): Promise<PlanData> {
   const finalState = isTerminalStatus(state.status)
     ? state
@@ -237,7 +238,7 @@ async function waitForSingleRun(
           "Seer is still working on the fix after 6 minutes. Try again or check the issue in Sentry web UI.",
         timeoutHint:
           "The fix may still be in progress.\n" +
-          `  Or retry: ${sentry`issue plan ${issueText}`}`,
+          `  Or retry: ${sentry`issue plan ${issueInHint}`}`,
       });
 
   if (finalState.status === "ERROR") {
@@ -315,14 +316,8 @@ export const planCommand = buildCommand({
       "This command automatically runs root cause analysis if needed, then " +
       "generates a solution plan with specific implementation steps to fix the issue.\n\n" +
       "Use --force to regenerate a plan even if one already exists.\n\n" +
-      "Issue formats:\n" +
-      issueSelectorHelp() +
-      "  <org>/ID         - Explicit org: sentry/EXTENSION-7, sentry/cli-G\n" +
-      "  <org>/@selector  - Selector with org: my-org/@latest\n" +
-      "  <project>-suffix - Project + suffix: cli-G, spotlight-electron-4Y\n" +
-      "  ID               - Short ID: CLI-G (uses configured org when set)\n" +
-      "  suffix           - Suffix only: G (requires DSN context)\n" +
-      "  numeric          - Numeric ID: 123456789\n\n" +
+      ISSUE_FORMATS_HELP +
+      "\n\n" +
       "Full short IDs use SENTRY_ORG, .sentryclirc, or 'sentry cli defaults' for the org.\n" +
       "Without a configured org, the CLI uses a matching DSN or searches accessible orgs.\n\n" +
       "Prerequisites:\n" +
@@ -366,6 +361,7 @@ export const planCommand = buildCommand({
     applyFreshFlag(flags);
     const { cwd } = this;
     const issueArg = requireIssueArgument(target.parsed, { command: "plan" });
+    const issueInHint = issueArgumentInHint(issueArg);
 
     let resolvedOrg: string | undefined;
 
@@ -391,7 +387,7 @@ export const planCommand = buildCommand({
             org,
             numericId,
             flags.json,
-            issueArg.text,
+            issueInHint,
           ),
         );
       }
@@ -434,7 +430,7 @@ export const planCommand = buildCommand({
           "Plan creation timed out after 6 minutes. Try again or check the issue in Sentry web UI.",
         timeoutHint:
           "The plan may still be generated in the background.\n" +
-          `  Or retry: ${sentry`issue plan ${issueArg.text}`}`,
+          `  Or retry: ${sentry`issue plan ${issueInHint}`}`,
       });
 
       if (finalState.status === "ERROR") {

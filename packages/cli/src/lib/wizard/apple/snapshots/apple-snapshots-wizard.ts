@@ -1,5 +1,5 @@
 /**
- * The Apple Snapshots wizard (`sentry wizard appleSnapshots`): links
+ * The Apple Snapshots wizard (`sentry wizard apple-snapshots`): links
  * SnapshotPreviews to a hosted XCTest target, adds a snapshot test, and
  * prints how to export and upload the snapshots.
  */

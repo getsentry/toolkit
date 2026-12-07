@@ -16,12 +16,6 @@ vi.mock("../../internal/agents/provider-factory", async (importOriginal) => ({
   hasAgentProvider: () => false,
 }));
 
-vi.mock("../support/search-events/seer", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../support/search-events/seer")>()),
-  translateWithSeer: vi.fn(async () => null),
-  trackAiQueryOutcome: vi.fn(),
-}));
-
 type SearchParams = Parameters<typeof searchTraces.handler>[0];
 
 const baseParams: Omit<SearchParams, "query"> = {
@@ -32,7 +26,6 @@ const baseParams: Omit<SearchParams, "query"> = {
   sort: null,
   period: "24h",
   limit: 10,
-  includeExplanation: false,
 };
 
 function mockEvents(data: Record<string, unknown>[]) {
@@ -116,7 +109,6 @@ describe("search_traces structured output", () => {
             "statsPeriod": "24h",
           },
         },
-        "explanation": null,
         "notes": [
           "span.duration values are in milliseconds.",
         ],
@@ -152,7 +144,6 @@ describe("search_traces structured output", () => {
             "type": "tool_call",
           },
         ],
-        "timeSeries": null,
         "url": "https://test-org.sentry.io/explore/traces/?query=span.op%3Ahttp.client&project=-1&field=id&field=span.op&field=span.description&field=span.duration&field=transaction&field=timestamp&field=project&field=trace&sort=-timestamp&statsPeriod=24h&table=span",
       }
     `);
@@ -214,5 +205,32 @@ describe("search_traces structured output", () => {
       "No results found. Try being more specific or using different terms in your search.",
     ]);
     expect(structuredContent.suggestedActions).toEqual([]);
+  });
+
+  it("sends crossEventQueries as written with the row search", async () => {
+    const requests: URLSearchParams[] = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          requests.push(new URL(request.url).searchParams);
+          return HttpResponse.json({ data: [] });
+        },
+      ),
+    );
+
+    await runSearch({
+      query: "span.op:http.server",
+      crossEventQueries: {
+        logQuery: "severity:error",
+        metricQuery: "metric.name:queue.depth",
+      },
+    });
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0]?.get("query")).toBe("span.op:http.server");
+    expect(requests[0]?.get("logQuery")).toBe("severity:error");
+    expect(requests[0]?.get("metricQuery")).toBe("metric.name:queue.depth");
+    expect(requests[0]?.has("spanQuery")).toBe(false);
   });
 });

@@ -11,7 +11,7 @@ import { getCustomerTrialInfo } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { withProgress } from "../../lib/polling.js";
 import { type OrgTarget, orgTarget } from "../../lib/target-positional.js";
@@ -197,7 +197,7 @@ export const listCommand = buildCommand({
   output: {
     human: formatTrialListHuman,
     jsonExclude: ["displayName"],
-    schema: TrialListEntrySchema,
+    schema: arrayOf(TrialListEntrySchema),
   },
   parameters: {
     positional: {

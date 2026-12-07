@@ -19,13 +19,20 @@ import {
   ParamUptimeTimeoutMs,
   toUptimeHeaderPairs,
   toUptimeMonitorSummary,
+  UPTIME_SEAT_REMEDY,
   uptimeMonitorSummarySchema,
 } from "./support/uptime-monitors";
 import { omitUndefined } from "../../internal/type-guards";
 
 export const createUptimeMonitorOutputSchema = z.object({
   monitor: uptimeMonitorSummarySchema,
+  notes: z.array(z.string()).optional(),
 });
+
+// Sentry still creates the monitor when it cannot assign an uptime seat, but
+// leaves it disabled and does not say why (create_uptime_detector in
+// getsentry/sentry). A disabled result for an active request means no seat.
+const NO_SEAT_NOTE = `Created disabled: the organization has no uptime monitor seat, so it runs no checks. Enabling it fails until ${UPTIME_SEAT_REMEDY}.`;
 
 export default defineTool({
   name: "create_uptime_monitor",
@@ -124,11 +131,15 @@ export default defineTool({
       }),
     );
 
+    const createdWithoutSeat =
+      params.status !== "disabled" && monitor.status === "disabled";
+
     return structuredResult({
       monitor: toUptimeMonitorSummary(
         monitor,
         apiService.getUptimeMonitorUrl(organizationSlug, monitor.id),
       ),
+      ...(createdWithoutSeat ? { notes: [NO_SEAT_NOTE] } : {}),
     });
   },
 });

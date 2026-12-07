@@ -140,8 +140,17 @@ export type ListJson<T> = ListEnvelope<T> | Partial<T>[];
  * Field filtering is applied per-element inside `data`, not to the wrapper.
  *
  * This is the canonical implementation used by all list commands — callers
- * should not duplicate this logic.
+ * should not duplicate this logic. A result that always sets `hasMore` is
+ * typed as the envelope.
  */
+export function jsonTransformListResult<T>(
+  result: ListResult<T> & { hasMore: boolean },
+  fields?: string[],
+): ListEnvelope<T>;
+export function jsonTransformListResult<T>(
+  result: ListResult<T>,
+  fields?: string[],
+): ListJson<T>;
 export function jsonTransformListResult<T>(
   result: ListResult<T>,
   fields?: string[],
