@@ -184,10 +184,9 @@ describe.skipIf("skip" in found)(
       expect(frame!["abs_path"]).toMatch(/app\.js$/);
     });
 
-    // Fails until getsentry/toolkit#2953 lands: the CLI uploads the bytecode
-    // itself, which Symbolicator can't read as text, so it never applies the
-    // map. Drop `.fails` with that change.
-    test.fails("a Hermes bytecode bundle maps back to its source", async () => {
+    // getsentry/toolkit#2953: Symbolicator reads a minified source as text,
+    // so uploaded bytecode counts as missing and the map is never applied.
+    test("a Hermes bytecode bundle maps back to its source", async () => {
       const dir = await mkdtemp(join(workDir, "hermes-"));
       // React Native builds a JS bundle and map, then Hermes compiles the
       // bundle to bytecode and keeps the map. Sentry's Metro plugin has already
@@ -196,11 +195,10 @@ describe.skipIf("skip" in found)(
       // Reusing the JS map's column as the "offset" is enough for Symbolicator.
       const outfile = await minify(dir, "index.android.js");
       const position = await throwPosition(outfile);
+      // Zeros, like a real Hermes header, so the CLI sees a binary file.
+      const bytecode = Buffer.concat([HERMES_MAGIC, Buffer.alloc(1024, 0)]);
       const bundle = join(dir, "index.android.bundle");
-      await writeFile(
-        bundle,
-        Buffer.concat([HERMES_MAGIC, Buffer.alloc(1024, 0x7f)]),
-      );
+      await writeFile(bundle, bytecode);
       const map = JSON.parse(await readFile(`${outfile}.map`, "utf-8"));
       await writeFile(
         `${bundle}.map`,
@@ -209,16 +207,9 @@ describe.skipIf("skip" in found)(
       await rm(outfile);
       await rm(`${outfile}.map`);
 
-      // `react-native gradle` and `xcode` upload without injecting, as
-      // bytecode can't take a JS snippet; `--no-rewrite` does the same here.
-      await run([
-        "sourcemap",
-        "upload",
-        dir,
-        "--ext",
-        "bundle",
-        "--no-rewrite",
-      ]);
+      await run(["sourcemap", "upload", dir, "--ext", "bundle"]);
+      // A JS snippet would corrupt the bytecode, so the upload leaves it be.
+      expect((await readFile(bundle)).equals(bytecode)).toBe(true);
 
       const response = await symbolicateJs(
         "app:///index.android.bundle",
