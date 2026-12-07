@@ -32,7 +32,7 @@
  */
 
 import { execSync } from "node:child_process";
-import { readFileSync, readlinkSync } from "node:fs";
+import { readFileSync, readlinkSync, realpathSync } from "node:fs";
 
 /** IANA name the runtime reports when it has no real timezone data. */
 const UTC_FALLBACK = "UTC";
@@ -63,18 +63,29 @@ export function runtimeTimezone(): string {
 }
 
 /**
+ * Optional tzdata subdirectory prefix used by some Linux distributions
+ * (e.g. `/usr/share/zoneinfo/posix/America/New_York` or `.../right/...`).
+ * ICU rejects these prefixes, so strip them to get the canonical IANA name.
+ */
+const ZONEINFO_SUBTREE_PREFIX = /^(?:posix|right)\//;
+
+/**
  * Extract an IANA zone name from a resolved `/etc/localtime` symlink target.
  *
+ * @internal Exported for testing.
  * @param linkTarget - The path `/etc/localtime` points at
  * @returns The IANA name (e.g. `"America/Los_Angeles"`) or `null` if the
  *   target does not contain a zoneinfo path.
  */
-function ianaFromZoneinfoPath(linkTarget: string): string | null {
-  const idx = linkTarget.indexOf(ZONEINFO_MARKER);
+export function ianaFromZoneinfoPath(linkTarget: string): string | null {
+  const idx = linkTarget.lastIndexOf(ZONEINFO_MARKER);
   if (idx === -1) {
     return null;
   }
-  const name = linkTarget.slice(idx + ZONEINFO_MARKER.length).trim();
+  const name = linkTarget
+    .slice(idx + ZONEINFO_MARKER.length)
+    .trim()
+    .replace(ZONEINFO_SUBTREE_PREFIX, "");
   return name.length > 0 ? name : null;
 }
 
@@ -117,12 +128,17 @@ function detectUnixTimezone(): string | null {
     // Not present on macOS and some distros — fall through to the symlink.
   }
 
-  // /etc/localtime is a symlink into the zoneinfo database on macOS and most
-  // Linux distros. Its target encodes the IANA name.
+  // /etc/localtime is a symlink (possibly chained) into the zoneinfo database
+  // on macOS and most Linux distros. Its target encodes the IANA name.
   // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    const target = readlinkSync("/etc/localtime");
-    return ianaFromZoneinfoPath(target);
+    return ianaFromZoneinfoPath(realpathSync("/etc/localtime"));
+  } catch {
+    // Fall back to direct symlink read if realpath fails (e.g. dangling link).
+  }
+  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+  try {
+    return ianaFromZoneinfoPath(readlinkSync("/etc/localtime"));
   } catch {
     return null;
   }
@@ -139,7 +155,7 @@ function detectWindowsTimezone(): string | null {
       encoding: "utf-8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-    return WINDOWS_TO_IANA[windowsName] ?? null;
+    return WINDOWS_TO_IANA.get(windowsName) ?? null;
   } catch {
     return null;
   }
@@ -151,20 +167,20 @@ function detectWindowsTimezone(): string | null {
  * zone via {@link fixedOffsetZone}, so this map is deliberately small rather
  * than exhaustive.
  */
-const WINDOWS_TO_IANA: Record<string, string> = {
-  "Pacific Standard Time": "America/Los_Angeles",
-  "Mountain Standard Time": "America/Denver",
-  "Central Standard Time": "America/Chicago",
-  "Eastern Standard Time": "America/New_York",
-  "US Mountain Standard Time": "America/Phoenix",
-  "Alaskan Standard Time": "America/Anchorage",
-  "Hawaiian Standard Time": "Pacific/Honolulu",
-  "GMT Standard Time": "Europe/London",
-  "W. Europe Standard Time": "Europe/Berlin",
-  "Central Europe Standard Time": "Europe/Budapest",
-  "Romance Standard Time": "Europe/Paris",
-  UTC: "UTC",
-};
+const WINDOWS_TO_IANA: ReadonlyMap<string, string> = new Map([
+  ["Pacific Standard Time", "America/Los_Angeles"],
+  ["Mountain Standard Time", "America/Denver"],
+  ["Central Standard Time", "America/Chicago"],
+  ["Eastern Standard Time", "America/New_York"],
+  ["US Mountain Standard Time", "America/Phoenix"],
+  ["Alaskan Standard Time", "America/Anchorage"],
+  ["Hawaiian Standard Time", "Pacific/Honolulu"],
+  ["GMT Standard Time", "Europe/London"],
+  ["W. Europe Standard Time", "Europe/Berlin"],
+  ["Central Europe Standard Time", "Europe/Budapest"],
+  ["Romance Standard Time", "Europe/Paris"],
+  ["UTC", "UTC"],
+]);
 
 /**
  * Build a fixed-offset IANA zone name from a UTC offset in minutes.
@@ -178,7 +194,7 @@ const WINDOWS_TO_IANA: Record<string, string> = {
  * symptom that the bug report is about.
  *
  * @param offsetMinutes - Value from `getTimezoneOffset()` (minutes behind UTC)
- * @returns A fixed-offset zone name like `"Etc/GMT+8"`, or `null` for UTC.
+ * @returns A fixed-offset zone name like `"Etc/GMT+8"`, or `null` for UTC or out-of-range offsets.
  */
 export function fixedOffsetZone(offsetMinutes: number): string | null {
   if (!Number.isFinite(offsetMinutes) || offsetMinutes === 0) {
@@ -186,7 +202,8 @@ export function fixedOffsetZone(offsetMinutes: number): string | null {
   }
   // Whole-hour offsets only; the Etc/GMT zones don't express minutes.
   const hours = Math.trunc(offsetMinutes / 60);
-  if (hours === 0) {
+  // IANA defines Etc/GMT-14 (UTC+14) through Etc/GMT+12 (UTC-12).
+  if (hours === 0 || hours < -14 || hours > 12) {
     return null;
   }
   // getTimezoneOffset is positive west of UTC; Etc/GMT+N is also west of UTC,
