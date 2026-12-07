@@ -70,6 +70,7 @@ import { viewCommand as traceViewCommand } from "../../src/commands/trace/view.j
 import { listCommand as trialListCommand } from "../../src/commands/trial/list.js";
 import { startCommand as trialStartCommand } from "../../src/commands/trial/start.js";
 import { ContextError, ValidationError } from "../../src/lib/errors.js";
+import { buildCommandInfo, type Command } from "../../src/lib/introspect.js";
 import {
   applyBoundPositionals,
   BoundPositional,
@@ -562,7 +563,7 @@ describe("issue arguments", () => {
 
 /**
  * Commands that take several issues, through `issuesPositional`: each in
- * any form the single-issue commands take, but no search text.
+ * any form the single-issue commands take.
  */
 const MULTI_ISSUE_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["issue view", issueViewCommand],
@@ -582,10 +583,8 @@ describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
   const [[, reference]] = ISSUE_COMMANDS;
 
   test("reads each issue as issue resolve does", () => {
-    // Search text is one of the single-issue inputs; see below
-    const issues = ISSUE_INPUTS.filter((input) => !input.includes(" "));
-    expect(parseIssues(command, issues)).toEqual(
-      issues.map((input) => parseIssue(reference, input).parsed),
+    expect(parseIssues(command, ISSUE_INPUTS)).toEqual(
+      ISSUE_INPUTS.map((input) => parseIssue(reference, input).parsed),
     );
   });
 
@@ -595,8 +594,10 @@ describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
     ).toEqual(["CLI-1", "CLI-2", "CLI-3"]);
   });
 
-  test("takes no search text: each word is an issue", () => {
-    expect(parseIssues(command, ["login timeout"])).toHaveLength(2);
+  test("takes search text next to IDs", () => {
+    expect(
+      parseIssues(command, ["login timeout", "CLI-1"]).map(({ text }) => text),
+    ).toEqual(["login timeout", "CLI-1"]);
   });
 
   test("a malformed issue fails to parse, before the command runs", () => {
@@ -613,6 +614,30 @@ describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
       expect((error as ArgumentParseError).exception).toBeInstanceOf(
         ContextError,
       );
+    },
+  );
+});
+
+/** The issue commands, whose help says an issue can be search text. */
+const ISSUE_HELP_COMMANDS = [
+  ...ISSUE_COMMANDS.filter(([name]) => !name.startsWith("feedback ")),
+  ...MULTI_ISSUE_COMMANDS,
+];
+
+describe.each(ISSUE_HELP_COMMANDS)("%s --help", (name, command) => {
+  const { fullDescription, positionals } = buildCommandInfo(
+    command as Command,
+    `sentry ${name}`,
+  );
+
+  test("says the issue can be quoted search text", () => {
+    expect(positionals[0]?.brief).toContain("quoted search text");
+  });
+
+  test.runIf(fullDescription?.includes("Issue formats:"))(
+    "lists search text with the other issue formats",
+    () => {
+      expect(fullDescription).toMatch(/^ {2}"<text>" +- Search text/m);
     },
   );
 });

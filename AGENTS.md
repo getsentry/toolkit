@@ -43,6 +43,7 @@ toolkit/
 │   ├── mcp-server-evals/    # AI evaluation tests
 │   ├── mcp-server-mocks/    # MSW mocks
 │   ├── mcp-test-client/     # CLI test client
+│   ├── spotlight/           # Deprecated @spotlightjs/spotlight, forwards to `sentry local`
 │   └── wizard/              # Deprecated @sentry/wizard, forwards to `sentry wizard`
 └── docs/                    # Toolkit contributor docs for CLI and MCP
 ```

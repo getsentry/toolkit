@@ -18,7 +18,9 @@ import {
 import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, sep } from "node:path";
+import { Duplex } from "node:stream";
 import { setTimeout } from "node:timers/promises";
+import { createZstdDecompress } from "node:zlib";
 import { prerelease as semverPrerelease, valid as semverValid } from "semver";
 import { sentry } from "./app-identity.js";
 import {
@@ -906,6 +908,29 @@ function writeChunkSync(fd: number, chunk: Uint8Array): void {
   }
 }
 
+/** Creates a fresh web-stream decompressor for one download. */
+type Decompressor = () => ReadableWritablePair<
+  Uint8Array<ArrayBuffer>,
+  Uint8Array<ArrayBuffer>
+>;
+
+const gunzip: Decompressor = () => new DecompressionStream("gzip");
+
+/**
+ * zstd decompressor, or `undefined` on runtimes without zstd in `node:zlib`
+ * (Node < 22.15), where downloads use gzip instead.
+ */
+const unzstd: Decompressor | undefined =
+  typeof createZstdDecompress === "function"
+    ? () => {
+        const { readable, writable } = Duplex.toWeb(createZstdDecompress());
+        return {
+          readable: readable as ReadableStream<Uint8Array<ArrayBuffer>>,
+          writable,
+        };
+      }
+    : undefined;
+
 /**
  * Drain a decompressed body into `fd`, awaiting the underlying stream
  * pipeline. Returns the terminal stream error (if any) and any error
@@ -916,6 +941,7 @@ async function drainBodyToFd(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
   fd: number,
   onBytes: (n: number) => void,
+  decompress: Decompressor,
 ): Promise<{
   streamError: Error | undefined;
   writeError: Error | undefined;
@@ -923,9 +949,7 @@ async function drainBodyToFd(
   let writeError: Error | undefined;
   let streamError: Error | undefined;
   try {
-    for await (const chunk of body.pipeThrough(
-      new DecompressionStream("gzip"),
-    )) {
+    for await (const chunk of body.pipeThrough(decompress())) {
       if (writeError) {
         break;
       }
@@ -960,11 +984,13 @@ async function drainBodyToFd(
  *
  * @param body - Readable stream from a fetch response
  * @param destPath - File path to write the decompressed output
+ * @param decompress - Decompressor for the body's format (gzip by default)
  */
 async function streamDecompressToFile(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
   destPath: string,
   setMessage?: SetMessage,
+  decompress: Decompressor = gunzip,
 ): Promise<void> {
   // Indeterminate byte counter: the decompressed size isn't known ahead of
   // time (Content-Length covers only the compressed stream), so we show a live
@@ -975,8 +1001,11 @@ async function streamDecompressToFile(
 
   // Drain the body to the fd. Awaited so we know before closeSync whether
   // the drain terminated with an error.
-  const { streamError, writeError } = await drainBodyToFd(body, fd, (n) =>
-    progress.onProgress(n),
+  const { streamError, writeError } = await drainBodyToFd(
+    body,
+    fd,
+    (n) => progress.onProgress(n),
+    decompress,
   );
   progress.done();
 
@@ -1061,13 +1090,14 @@ async function downloadNightlyToPath(
 /**
  * Download a stable binary from GitHub Releases and write it to `destPath`.
  *
- * Tries the gzip-compressed URL first (`{url}.gz`, ~37 MB vs ~99 MB),
- * falling back to the raw binary URL on any failure. The compressed
- * download is streamed through DecompressionStream for minimal memory usage.
+ * Tries the compressed URLs first, zstd (`{url}.zst`) when the runtime
+ * supports it and then gzip (`{url}.gz`), falling back to the raw binary
+ * URL when both fail. Compressed downloads are streamed through a
+ * decompressor for minimal memory usage.
  *
  * @param version - Stable version string (without 'v' prefix)
- * @param destPath - File path to write the binary (decompressed if gzip)
- * @throws {UpgradeError} When both download attempts fail
+ * @param destPath - File path to write the binary (decompressed if compressed)
+ * @throws {UpgradeError} When every download attempt fails
  */
 async function downloadStableToPath(
   version: string,
@@ -1078,20 +1108,41 @@ async function downloadStableToPath(
   const url = getBinaryDownloadUrl(version, source);
   const headers = getGitHubHeaders();
 
-  // Try gzip-compressed download first (~60% smaller)
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-  try {
-    const gzResponse = await fetchWithUpgradeError(
-      `${url}.gz`,
-      { headers },
-      "GitHub",
-    );
-    if (gzResponse.ok && gzResponse.body) {
-      await streamDecompressToFile(gzResponse.body, destPath, setMessage);
-      return;
+  /** Downloads `{url}{ext}` into `destPath`; false when it is unavailable. */
+  const tryCompressed = async (
+    ext: string,
+    decompress: Decompressor,
+  ): Promise<boolean> => {
+    try {
+      const response = await fetchWithUpgradeError(
+        `${url}${ext}`,
+        { headers },
+        "GitHub",
+      );
+      if (response.ok && response.body) {
+        await streamDecompressToFile(
+          response.body,
+          destPath,
+          setMessage,
+          decompress,
+        );
+        return true;
+      }
+      log.debug(`${ext} download returned HTTP ${response.status}`);
+    } catch (error) {
+      log.debug(`${ext} download failed, trying the next format`, error);
     }
-  } catch {
-    // Fall through to raw download
+    return false;
+  };
+
+  // Try compressed downloads first: zstd is ~28% smaller than gzip, and
+  // gzip is ~60% smaller than the raw binary. Releases published before an
+  // asset existed return 404 for it and fall through to the next one.
+  if (unzstd && (await tryCompressed(".zst", unzstd))) {
+    return;
+  }
+  if (await tryCompressed(".gz", gunzip)) {
+    return;
   }
 
   // Fall back to raw (uncompressed) binary

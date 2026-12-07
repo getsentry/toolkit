@@ -122,6 +122,11 @@ import {
   isPublicSentryHost,
   type TraceMetricIdentifier,
 } from "../utils/url-utils";
+import {
+  toExploreVisualize,
+  type TimeSeriesAxis,
+  type TimeSeriesQuery,
+} from "../utils/time-series";
 import { getUserAgent } from "../version";
 import { fetchEveryPage } from "./pagination";
 import { isLegacySpeedscopeProfile } from "./types";
@@ -180,8 +185,6 @@ import {
   ReplayListResponseSchema,
   ReplayRecordingSegmentPageSchema,
   RepositoryListSchema,
-  SearchAgentStartSchema,
-  SearchAgentStateSchema,
   SentryAppComponentListSchema,
   SentryAppExternalRequestOptionsSchema,
   SentryAppInstallationListSchema,
@@ -258,8 +261,6 @@ import type {
   ReleaseList,
   ReplayDetails,
   ReplayList,
-  SearchAgentStart,
-  SearchAgentState,
   SentryAppComponentList,
   SentryAppExternalRequestOptions,
   SentryAppInstallationList,
@@ -287,18 +288,30 @@ const SENTRY_MCP_SEARCH_EVENTS_REFERRER = "api.mcp.search-events";
 
 /**
  * Filters on other events in the same trace, e.g. spans whose trace also has a
- * matching log. Only the spans and logs datasets support them.
+ * matching log. Sentry reads them in get_additional_queries for the events and
+ * events-timeseries endpoints.
  */
 export type CrossEventQueries = {
-  spanQuery?: string;
-  logQuery?: string;
-  metricQuery?: string;
+  spanQuery?: string | undefined;
+  logQuery?: string | undefined;
+  metricQuery?: string | undefined;
 };
+
+function applyCrossEventQueries(
+  queryParams: URLSearchParams,
+  crossEventQueries: CrossEventQueries | undefined,
+): void {
+  const { spanQuery, logQuery, metricQuery } = crossEventQueries ?? {};
+  if (spanQuery) queryParams.set("spanQuery", spanQuery);
+  if (logQuery) queryParams.set("logQuery", logQuery);
+  if (metricQuery) queryParams.set("metricQuery", metricQuery);
+}
 
 type ExplorerAggregateParams = {
   fields?: string[] | undefined;
   aggregateFunctions?: string[] | undefined;
   groupByFields?: string[] | undefined;
+  timeSeries?: TimeSeriesQuery | undefined;
 };
 
 type ExplorerUrlParams = ExplorerAggregateParams & {
@@ -1145,6 +1158,7 @@ export class SentryApiService {
 
   private isAggregateExplorerQuery(params: ExplorerAggregateParams): boolean {
     return Boolean(
+      params.timeSeries ||
       params.aggregateFunctions?.length ||
       params.fields?.some(isAggregateFieldOrEquation),
     );
@@ -1162,7 +1176,17 @@ export class SentryApiService {
     urlParams: URLSearchParams,
     params: ExplorerAggregateParams,
   ): void {
-    const { fields, aggregateFunctions, groupByFields } = params;
+    const { fields, aggregateFunctions, groupByFields, timeSeries } = params;
+
+    if (timeSeries) {
+      for (const axis of timeSeries.axes) {
+        urlParams.append(
+          "aggregateField",
+          JSON.stringify(toExploreVisualize(axis)),
+        );
+      }
+      return;
+    }
 
     if (aggregateFunctions?.length || groupByFields?.length) {
       // Prefer the structured aggregate metadata returned by search_events.
@@ -1203,6 +1227,7 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      timeSeries?: TimeSeriesQuery | undefined;
     },
   ): void {
     if (params.start && params.end) {
@@ -1210,6 +1235,9 @@ export class SentryApiService {
       urlParams.set("end", params.end);
     } else {
       urlParams.set("statsPeriod", params.statsPeriod || "24h");
+    }
+    if (params.timeSeries?.interval) {
+      urlParams.set("interval", params.timeSeries.interval);
     }
   }
 
@@ -1352,6 +1380,7 @@ export class SentryApiService {
     start?: string,
     end?: string,
     eventData?: Record<string, unknown>[],
+    timeSeries?: TimeSeriesQuery,
   ): string {
     if (dataset === "errors") {
       // Route to legacy Discover API
@@ -1383,6 +1412,7 @@ export class SentryApiService {
           aggregateFunctions,
           groupByFields,
           traceMetrics: this.extractTraceMetricsFromResults(eventData),
+          timeSeries,
         },
         this.protocol,
       );
@@ -1418,6 +1448,7 @@ export class SentryApiService {
       end,
       aggregateFunctions,
       groupByFields,
+      timeSeries,
     };
 
     return dataset === "logs"
@@ -4406,10 +4437,7 @@ export class SentryApiService {
       queryParams.set("sampling", "NORMAL");
     }
 
-    const { spanQuery, logQuery, metricQuery } = params.crossEventQueries ?? {};
-    if (spanQuery) queryParams.set("spanQuery", spanQuery);
-    if (logQuery) queryParams.set("logQuery", logQuery);
-    if (metricQuery) queryParams.set("metricQuery", metricQuery);
+    applyCrossEventQueries(queryParams, params.crossEventQueries);
 
     queryParams.set("sort", params.sort);
 
@@ -4502,7 +4530,7 @@ export class SentryApiService {
   }
 
   /**
-   * Fetch a timeseries (events-timeseries) for a single yAxis, bucketed over
+   * Fetch a timeseries (events-timeseries) for one or more axes, bucketed over
    * time. Buckets that may still receive data are flagged `incomplete`, and
    * `meta.ingestion` reports the measured ingestion delay when available.
    *
@@ -4515,6 +4543,7 @@ export class SentryApiService {
       organizationSlug,
       query,
       yAxis,
+      axes,
       interval,
       projectId,
       dataset = "errors",
@@ -4522,11 +4551,10 @@ export class SentryApiService {
       start,
       end,
       topEvents,
+      crossEventQueries,
     }: {
       organizationSlug: string;
       query: string;
-      /** One aggregate, or several to fetch one series each. */
-      yAxis: string | readonly [string, ...string[]];
       interval?: string | undefined;
       projectId?: string | undefined;
       /** `issuePlatform` holds the events of every non-error issue. */
@@ -4545,7 +4573,15 @@ export class SentryApiService {
       topEvents?:
         | { groupBy: string; limit: number; rankBy?: string | undefined }
         | undefined;
-    },
+      crossEventQueries?: CrossEventQueries | undefined;
+    } & (
+      | { yAxis: string | readonly [string, ...string[]]; axes?: never }
+      | {
+          axes: readonly [TimeSeriesAxis, ...TimeSeriesAxis[]];
+          yAxis?: never;
+          topEvents?: never;
+        }
+    ),
     opts?: RequestOptions,
   ) {
     const queryParams = new URLSearchParams();
@@ -4554,10 +4590,16 @@ export class SentryApiService {
       dataset === "issuePlatform" ? dataset : normalizeEventsDataset(dataset),
     );
     queryParams.set("query", query);
-    const yAxes: readonly [string, ...string[]] =
-      typeof yAxis === "string" ? [yAxis] : yAxis;
-    for (const axis of yAxes) queryParams.append("yAxis", axis);
-    if (topEvents) {
+    const yAxes = typeof yAxis === "string" ? ([yAxis] as const) : yAxis;
+    const requestAxes: readonly TimeSeriesAxis[] =
+      axes ?? yAxes?.map((axis) => ({ yAxis: axis })) ?? [];
+    for (const [index, axis] of requestAxes.entries()) {
+      queryParams.append("yAxis", axis.yAxis);
+      for (const transformation of axis.transformations ?? []) {
+        queryParams.append(`transformations[${index}]`, transformation);
+      }
+    }
+    if (topEvents && yAxes) {
       const rankBy = topEvents.rankBy ?? yAxes[0];
       if (!yAxes.includes(rankBy)) queryParams.append("yAxis", rankBy);
       queryParams.set("topEvents", String(topEvents.limit));
@@ -4570,6 +4612,7 @@ export class SentryApiService {
     if (interval) {
       queryParams.set("interval", interval);
     }
+    applyCrossEventQueries(queryParams, crossEventQueries);
     applyTimeParams(queryParams, statsPeriod, start, end);
     if (projectId) {
       queryParams.set("project", projectId);
@@ -4677,55 +4720,6 @@ export class SentryApiService {
       throwOnError: true,
     });
     return AutofixRunStateSchema.parse(data);
-  }
-
-  // POST https://us.sentry.io/api/0/organizations/my-org/search-agent/start/
-  async startSearchAgent(
-    {
-      organizationSlug,
-      projectIds,
-      naturalLanguageQuery,
-      strategy,
-    }: {
-      organizationSlug: string;
-      projectIds: number[];
-      naturalLanguageQuery: string;
-      strategy: "Traces" | "Issues" | "Logs" | "Errors" | "Metrics";
-    },
-    opts?: RequestOptions,
-  ): Promise<SearchAgentStart> {
-    const body = await this.requestJSON(
-      apiPath`/organizations/${organizationSlug}/search-agent/start/`,
-      {
-        method: "POST",
-        body: JSON.stringify({
-          project_ids: projectIds,
-          natural_language_query: naturalLanguageQuery,
-          strategy,
-        }),
-      },
-      opts,
-    );
-    return SearchAgentStartSchema.parse(body);
-  }
-
-  // GET https://us.sentry.io/api/0/organizations/my-org/search-agent/state/{runId}/
-  async getSearchAgentState(
-    {
-      organizationSlug,
-      runId,
-    }: {
-      organizationSlug: string;
-      runId: string;
-    },
-    opts?: RequestOptions,
-  ): Promise<SearchAgentState> {
-    const body = await this.requestJSON(
-      apiPath`/organizations/${organizationSlug}/search-agent/state/${runId}/`,
-      undefined,
-      opts,
-    );
-    return SearchAgentStateSchema.parse(body);
   }
 
   /**
@@ -5092,6 +5086,24 @@ export class SentryApiService {
     compactMetadata?: boolean;
   }): Promise<unknown> {
     return await getSnapshot(this.target(), params);
+  }
+
+  async approveSnapshot(
+    {
+      organizationSlug,
+      snapshotId,
+    }: { organizationSlug: string; snapshotId: string },
+    opts?: RequestOptions,
+  ): Promise<string> {
+    const body = await this.requestJSON(
+      apiPath`/organizations/${organizationSlug}/preprodartifacts/${snapshotId}/approve/`,
+      {
+        method: "POST",
+        body: JSON.stringify({ feature_type: "snapshots" }),
+      },
+      opts,
+    );
+    return z.object({ detail: z.string() }).parse(body).detail;
   }
 
   async getSnapshotImageDetail(params: {

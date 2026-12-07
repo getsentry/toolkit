@@ -36,6 +36,10 @@ import createSentrySDK from "sentry";
 const sdk = createSentrySDK({ token: "sntrys_..." });
 ```
 
+Commands and groups with a dash in their name also have a camelCase name, so
+`sdk.release.setCommits` is the same method as `sdk.release["set-commits"]`,
+and `sdk.debugFiles` is the same group as `sdk["debug-files"]`.
+
 ### Organizations
 
 ```typescript
@@ -187,12 +191,24 @@ by default, or a trimmed string for commands without JSON support.
 
 ```typescript
 // Typed methods → typed return
-const issues = await sdk.issue.list({ orgProject: "acme/frontend" });
-// IssueListResult type with known fields
+const org = await sdk.org.view({ org: "acme" });
+// OrgViewResult type with known fields
 
 // run() → parsed JSON or string
 const version = await sdk.run("--version");
 // "sentry 0.21.0"
+```
+
+A list method returns what its command prints with `--json`: a page
+(`ListEnvelope<Item>`, with `data`, `hasMore`, `hasPrev`, and `nextCursor`), a
+flat array of items, or either one, depending on the command and its target.
+Its result type says which, and `<Command>Item` types one item:
+
+```typescript
+const result = await sdk.issue.list({ orgProject: "acme/", limit: 10 });
+// IssueListResult = ListEnvelope<IssueListItem> | IssueListItem[]
+const issues = Array.isArray(result) ? result : result.data;
+const nextCursor = Array.isArray(result) ? undefined : result.nextCursor;
 ```
 
 ## Error Handling

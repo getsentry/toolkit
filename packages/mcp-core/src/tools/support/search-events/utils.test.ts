@@ -10,10 +10,12 @@ import {
   fetchCustomAttributes,
   formatEventsValidationResults,
   formatEventValue,
+  formatSearchSuggestion,
   formatKnownUserValue,
   isSemanticFilterDowngrade,
   looksLikeSentrySearchSyntax,
   normalizeNumericIssueFilters,
+  timeRangeFromTimestampFilters,
 } from "./utils";
 
 describe("validateSearch tool contract", () => {
@@ -704,6 +706,80 @@ describe("search query helpers", () => {
         "logs",
       ),
     ).toBe(true);
+  });
+});
+
+describe("formatSearchSuggestion", () => {
+  const ran = {
+    query: "spon.duration:>1s",
+    fields: ["spon.duration"],
+    sort: "-spon.duration",
+  };
+
+  it("names only what the suggestion changes", () => {
+    expect(
+      formatSearchSuggestion({
+        ran,
+        suggestion: {
+          query: "span.duration:>1s",
+          fields: ["span.duration"],
+          sort: "-spon.duration",
+        },
+        dataset: "spans",
+      }),
+    ).toBe(
+      "Suggested request, not run: query `span.duration:>1s`, fields `span.duration`. Check that it matches what you meant before you retry with it.",
+    );
+  });
+
+  it.each([
+    ["no suggestion", null],
+    ["the same request", ran],
+    ["an empty query", { query: "" }],
+    ["a full-text downgrade", { query: 'message:"*1s*"' }],
+  ])("returns null for %s", (_, suggestion) => {
+    expect(
+      formatSearchSuggestion({ ran, suggestion, dataset: "spans" }),
+    ).toBeNull();
+  });
+});
+
+describe("timeRangeFromTimestampFilters", () => {
+  it("uses the tightest absolute bounds", () => {
+    expect(
+      timeRangeFromTimestampFilters(
+        "level:error timestamp:>=2026-01-01T00:00:00Z timestamp:>2026-01-02T00:00:00Z timestamp:<2026-01-05T00:00:00Z",
+      ),
+    ).toEqual({
+      start: "2026-01-02T00:00:00.000Z",
+      end: "2026-01-05T00:00:00.000Z",
+    });
+  });
+
+  it("runs an open start until now", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-02-01T00:00:00.000Z"));
+    try {
+      expect(
+        timeRangeFromTimestampFilters("timestamp:>=2026-01-01T00:00:00Z"),
+      ).toEqual({
+        start: "2026-01-01T00:00:00.000Z",
+        end: "2026-02-01T00:00:00.000Z",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    "level:error",
+    "timestamp:-24h",
+    "timestamp:<2026-01-01T00:00:00Z",
+    "!timestamp:>=2026-01-01T00:00:00Z",
+    "(timestamp:>=2026-01-01T00:00:00Z OR level:error)",
+    "timestamp:>=2026-01-01T00:00:00Z OR level:error",
+  ])("leaves %s to the default period", (query) => {
+    expect(timeRangeFromTimestampFilters(query)).toBeNull();
   });
 });
 

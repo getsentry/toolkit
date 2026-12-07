@@ -58,13 +58,13 @@ export const WIZARD_ANSWER_FLAGS = {
     label: "User Feedback Widget",
     question:
       "Do you want to enable the User Feedback Widget to collect feedback from your users?",
-    only: "reactNative",
+    only: "react-native",
   },
   "instrumentation-api": {
     label: "Instrumentation API",
     question:
       "Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?",
-    only: "reactRouter",
+    only: "react-router",
   },
   "example-page": {
     label: "example page",
@@ -80,7 +80,7 @@ export const WIZARD_ANSWER_FLAGS = {
   "pod-install": {
     label: "pod install",
     question: "Do you want to run pod install now?",
-    only: "reactNative",
+    only: "react-native",
   },
   mcp: {
     label: "MCP server configuration",

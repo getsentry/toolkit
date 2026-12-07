@@ -26,7 +26,7 @@ import {
   sessionReplayOnErrorSampleRate,
 } from "./templates.js";
 import { featureSelectionPrompt } from "../utils/clack/index.js";
-import { gitignoreHasEntry } from "../utils/git.js";
+import { gitignoreHasEntry } from "../../git.js";
 
 export function patchPubspec(
   pubspecFile: string | null,

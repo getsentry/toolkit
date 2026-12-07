@@ -7,11 +7,19 @@ import {
 import { createDatasetFieldsTool } from "../../../internal/agents/tools/dataset-fields";
 import { createOtelLookupTool } from "../../../internal/agents/tools/otel-semantics";
 import { createWhoamiTool } from "../../../internal/agents/tools/whoami";
-import { PUBLIC_EVENTS_DATASETS } from "../../../utils/events-datasets";
+import { hasAgentProvider } from "../../../internal/agents/provider-factory";
+import {
+  PUBLIC_EVENTS_DATASETS,
+  type PublicEventsDataset,
+} from "../../../utils/events-datasets";
 import { systemPrompt } from "./config";
+import { EVENT_QUERY_DESCRIPTIONS, EVENT_SEARCH_SYNTAX } from "./search-syntax";
 import {
   createDatasetAttributesTool,
   createValidateEventsSearchTool,
+  formatSearchSuggestion,
+  type SearchSuggestion,
+  suggestWithAgent,
 } from "./utils";
 
 const SEARCH_EVENTS_DATASETS = [...PUBLIC_EVENTS_DATASETS, "replays"] as const;
@@ -30,7 +38,7 @@ export function hasSuccessfulSearchValidation(
   );
 }
 
-// .default("") on explanation is safe because structuredOutputs: false is set via providerOptions.
+// .default() is safe because structuredOutputs: false is set via providerOptions.
 // If structuredOutputs is re-enabled, remove .default() calls (OpenAI requires all fields in 'required').
 // Tracking: https://github.com/getsentry/sentry-mcp/issues/623
 export const searchEventsAgentOutputSchema = z
@@ -86,10 +94,6 @@ export const searchEventsAgentOutputSchema = z
       .describe(
         "Time range for filtering events. Use either statsPeriod for relative time or start/end for absolute time.",
       ),
-    explanation: z
-      .string()
-      .default("")
-      .describe("Brief explanation of how you translated this query."),
   })
   .refine(
     (data) => {
@@ -187,8 +191,9 @@ export async function fetchEnvironmentNames(options: {
 }
 
 /**
- * Search events agent - single entry point for translating natural language queries to Sentry search syntax
- * This returns both the translated query result AND the tool calls made by the agent
+ * Search events agent: builds a Sentry event search request. The search tools
+ * use it only to suggest a fix, through `suggestSearchEventsFix`.
+ * Returns the request and the tool calls the agent made.
  */
 export async function searchEventsAgent(
   options: SearchEventsAgentOptions,
@@ -238,5 +243,93 @@ export async function searchEventsAgent(
     isReadyToFinalize: ({ toolResults }) =>
       hasSuccessfulSearchValidation(toolResults),
     abortSignal: options.apiService.signal,
+  });
+}
+
+interface SearchEventsSuggestionRequest {
+  ran: SearchSuggestion;
+  dataset: PublicEventsDataset | "replays";
+  problem: string;
+  statsPeriod?: string | undefined;
+  environment?: string | string[] | null | undefined;
+}
+
+/**
+ * The prompt that asks the agent to fix an event search request. Exported so
+ * evals score the same prompt the tools send.
+ */
+export function buildSearchEventsSuggestionPrompt({
+  ran,
+  dataset,
+  problem,
+  statsPeriod,
+  environment,
+}: SearchEventsSuggestionRequest): string {
+  return [
+    "Suggest a fix for this Sentry event search request. The suggestion is shown to the caller and is not run.",
+    problem,
+    "Change only what would fix that. Keep every other filter, field, and sort exactly as written.",
+    `The dataset is fixed to ${dataset}. Keep dataset=${dataset}.`,
+    ...(dataset === "replays"
+      ? []
+      : [
+          `Write the query in ${EVENT_SEARCH_SYNTAX} ${EVENT_QUERY_DESCRIPTIONS[dataset]}`,
+        ]),
+    "Treat the query's filters as authoritative unless validateSearch proves a field is invalid.",
+    "Never replace a structured field filter with message/log.body/full-text matching. If no valid attribute exists for an explicit field:value filter, keep the field and let validation fail.",
+    "For spans, logs, and metrics, use datasetAttributes to discover likely fields with substringMatch, query, and attributeTypes before dropping or renaming explicit fields.",
+    "A broad datasetAttributes result may be truncated, so absence from that preview does not prove an explicit field is invalid.",
+    "For non-replay datasets, call validateSearch on the suggested request before returning.",
+    "",
+    `Query: ${ran.query || "(empty)"}`,
+    "Current parameters:",
+    JSON.stringify(
+      {
+        dataset,
+        fields: ran.fields ?? null,
+        sort: ran.sort ?? null,
+        statsPeriod: statsPeriod ?? null,
+        environment: environment ?? null,
+      },
+      null,
+      2,
+    ),
+  ].join("\n");
+}
+
+/**
+ * Ask the agent for a fix to an event search that ran as written and that
+ * Sentry rejected or that matched nothing. Returns the hint to show the
+ * caller, or null when there is no agent or the suggestion would not help.
+ * The suggestion never runs.
+ */
+export async function suggestSearchEventsFix(
+  options: SearchEventsSuggestionRequest & {
+    organizationSlug: string;
+    apiService: SentryApiService;
+    projectId?: string | undefined;
+    environmentNames: string[];
+  },
+): Promise<string | null> {
+  if (!hasAgentProvider()) {
+    return null;
+  }
+  const suggestion = await suggestWithAgent(
+    "search_events.suggest",
+    async () =>
+      (
+        await searchEventsAgent({
+          query: buildSearchEventsSuggestionPrompt(options),
+          organizationSlug: options.organizationSlug,
+          apiService: options.apiService,
+          projectId: options.projectId,
+          environmentNames: options.environmentNames,
+        })
+      ).result,
+  );
+  return formatSearchSuggestion({
+    ran: options.ran,
+    suggestion,
+    dataset: options.dataset,
   });
 }

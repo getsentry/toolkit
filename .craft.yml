@@ -40,6 +40,7 @@ workspaces:
         artifacts:
           Build:
             - "/^sentry-.*$/"
+            - "/^zst-.*$/"
             - "npm-package"
             - "npm-package-sentry-cli"
             - "/^pypi-wheel-.*$/"
@@ -75,7 +76,7 @@ workspaces:
       # v3: the v3 releases' files, and the 3.x files left in latest/.
       - name: gcs
         bucket: sentry-sdk-assets
-        includeNames: &cdn-binaries '/^sentry-(darwin|linux|windows)-(arm64|x64)(\.exe)?(\.gz)?$/'
+        includeNames: &cdn-binaries '/^sentry-(darwin|linux|windows)-(arm64|x64)(-musl)?(\.exe)?(\.gz)?$/'
         paths:
           - path: /sentry-cli/{{version}}/
             metadata:
@@ -198,7 +199,9 @@ workspaces:
   # Craft bumps package.json through the npm target. `wizard` is the
   # deprecated @sentry/wizard forwarder; it starts at 10.0.0 so npm's `latest`
   # moves forward from 9.x, and CLI releases don't bump or publish it.
-  packages/{http,logger,wizard}:
+  # `spotlight` is the deprecated @spotlightjs/spotlight forwarder to
+  # `sentry local`, which starts at 5.0.0 after Spotlight's 4.x the same way.
+  packages/{http,logger,wizard,spotlight}:
     changelog:
       policy: auto
     releaseBranchPrefix: "release/{{workspaceName}}"

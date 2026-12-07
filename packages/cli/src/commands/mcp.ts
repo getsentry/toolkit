@@ -34,6 +34,7 @@ export const MCP_SKILL_NAMES = [
   "docs",
   "triage",
   "project-management",
+  "snapshots",
 ] as const;
 
 /** An optional string flag. */

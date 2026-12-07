@@ -37,7 +37,7 @@ import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { buildCarExtract } from "./build-car-extract.js";
 import { promisify } from "node:util";
-import { gzip } from "node:zlib";
+import { constants as zlibConstants, gzip, zstdCompress } from "node:zlib";
 import { type BuildOptions, build as esbuild } from "esbuild";
 import { fossilize } from "fossilize";
 import {
@@ -59,16 +59,33 @@ import { textImportPlugin } from "./text-import-plugin.js";
 import { logger } from "../src/lib/logger.js";
 
 const gzipAsync = promisify(gzip);
+const zstdCompressAsync = promisify(zstdCompress);
+
+/**
+ * zstd settings for release downloads: level 19 with a 128 MiB window. The
+ * window spans (nearly) the whole binary, and 2^27 is the largest window
+ * that the `zstd` CLI and `node:zlib` decode without extra flags.
+ */
+const ZSTD_PARAMS = {
+  [zlibConstants.ZSTD_c_compressionLevel]: 19,
+  [zlibConstants.ZSTD_c_windowLog]: 27,
+};
 
 const pkg = JSON.parse(await readFile("package.json", "utf-8"));
 const VERSION: string = pkg.version;
 
-/** Node version for SEA binaries. "lts" resolves to the latest LTS via fossilize. */
-const NODE_VERSION = "lts";
-
-/** Releases of the Node.js unofficial builds, with the platforms each has. */
-const UNOFFICIAL_NODE_INDEX_URL =
-  "https://unofficial-builds.nodejs.org/download/release/index.json";
+/**
+ * Node version for SEA binaries. fossilize resolves "24" to the newest 24.x
+ * release that nodejs.org or the Node.js unofficial builds have for every
+ * platform in the build, so a linux-arm64-musl build can embed an older
+ * release than the others. CI builds each target on its own.
+ *
+ * Not "lts": Node 25 and later build Linux glibc binaries with clang and link
+ * libatomic.so.1 dynamically, which slim Debian and Ubuntu images don't have
+ * (https://github.com/nodejs/node/issues/60790). Move to a newer major once
+ * its official Linux builds no longer need libatomic.
+ */
+const NODE_VERSION = "24";
 
 /**
  * Optional OAuth client ID override baked into the binary. When unset, the
@@ -84,16 +101,11 @@ type BuildTarget = {
   os: "darwin" | "linux" | "win32";
   arch: "arm64" | "x64";
   libc?: "musl";
-  /**
-   * nodejs.org has no build for this target, so fossilize downloads it from
-   * the Node.js unofficial builds. See getNodeVersion().
-   */
-  unofficialNode?: true;
 };
 
 /**
- * Each target needs a Node.js build: an official one, or one from the
- * unofficial builds for `unofficialNode` targets. Platforms with no target,
+ * Each target needs a Node.js build from nodejs.org or, for targets such as
+ * linux-arm64-musl, the Node.js unofficial builds. Platforms with no target,
  * such as 32-bit x86 or armv7, use the npm package instead.
  */
 const ALL_TARGETS: BuildTarget[] = [
@@ -102,7 +114,7 @@ const ALL_TARGETS: BuildTarget[] = [
   { os: "linux", arch: "arm64" },
   { os: "linux", arch: "x64" },
   { os: "linux", arch: "x64", libc: "musl" },
-  { os: "linux", arch: "arm64", libc: "musl", unofficialNode: true },
+  { os: "linux", arch: "arm64", libc: "musl" },
   { os: "win32", arch: "arm64" },
   { os: "win32", arch: "x64" },
 ];
@@ -128,44 +140,6 @@ function getFossilizePlatform(target: BuildTarget): string {
   const os = target.os === "win32" ? "win" : target.os;
   const libcSuffix = target.libc ? `-${target.libc}` : "";
   return `${os}-${target.arch}${libcSuffix}`;
-}
-
-/**
- * The Node.js version fossilize embeds. The unofficial builds publish a
- * release days after nodejs.org and skip some releases on some platforms, so
- * a build with an `unofficialNode` target embeds the newest LTS release they
- * have for it. CI builds each target on its own, so only those binaries get
- * the older release.
- */
-async function getNodeVersion(targets: BuildTarget[]): Promise<string> {
-  const unofficialPlatforms = targets
-    .filter((target) => target.unofficialNode)
-    .map(getFossilizePlatform);
-  if (unofficialPlatforms.length === 0) {
-    return NODE_VERSION;
-  }
-  const response = await fetch(UNOFFICIAL_NODE_INDEX_URL);
-  if (!response.ok) {
-    throw new Error(
-      `Failed to fetch ${UNOFFICIAL_NODE_INDEX_URL}: ${response.status} ${response.statusText}`,
-    );
-  }
-  const releases = (await response.json()) as {
-    version: string;
-    lts: string | false;
-    files: string[];
-  }[];
-  const release = releases.find(
-    (r) =>
-      r.lts &&
-      unofficialPlatforms.every((platform) => r.files.includes(platform)),
-  );
-  if (!release) {
-    throw new Error(
-      `No LTS release in ${UNOFFICIAL_NODE_INDEX_URL} has ${unofficialPlatforms.join(", ")}`,
-    );
-  }
-  return release.version.slice(1);
 }
 
 /**
@@ -373,7 +347,6 @@ async function compileAllTargets(
   bundle: Bundle,
 ): Promise<{ successes: number; failures: number }> {
   const platforms = targets.map((t) => getFossilizePlatform(t));
-  const nodeVersion = await getNodeVersion(targets);
 
   // The SEA main script (SEA_MAIN_JS) reads the chunks back with
   // node:sea.getAsset() under the same keys.
@@ -439,7 +412,7 @@ async function compileAllTargets(
   try {
     await fossilize(
       {
-        nodeVersion,
+        nodeVersion: NODE_VERSION,
         platforms,
         assets,
         outDir: "dist-bin",
@@ -509,17 +482,31 @@ async function postProcessTarget(target: BuildTarget): Promise<void> {
 
   logger.log(`  -> ${outfile}`);
 
-  // On main and release branches (RELEASE_BUILD=1), create gzip-compressed
-  // copies for release downloads / GHCR nightly (~70% smaller with hole-punch).
+  // On main and release branches (RELEASE_BUILD=1), create compressed copies
+  // for downloads. `.gz` serves GHCR nightlies, the CDN, Homebrew, and hosts
+  // without zstd; `.zst` is ~28% smaller and preferred by `install` and
+  // `cli upgrade`.
   if (process.env["RELEASE_BUILD"]) {
     const binary = await readFile(outfile);
-    const compressed = await gzipAsync(Buffer.from(binary), { level: 6 });
-    await writeFile(`${outfile}.gz`, compressed);
-    const ratio = (
-      (1 - compressed.byteLength / binary.byteLength) *
-      100
-    ).toFixed(0);
-    logger.log(`  -> ${outfile}.gz (${ratio}% smaller)`);
+    const [gz, zst] = await Promise.all([
+      gzipAsync(binary, { level: 6 }),
+      zstdCompressAsync(binary, { params: ZSTD_PARAMS }),
+    ]);
+    await Promise.all(
+      (
+        [
+          [".gz", gz],
+          [".zst", zst],
+        ] as const
+      ).map(async ([ext, compressed]) => {
+        await writeFile(`${outfile}${ext}`, compressed);
+        const ratio = (
+          (1 - compressed.byteLength / binary.byteLength) *
+          100
+        ).toFixed(0);
+        logger.log(`  -> ${outfile}${ext} (${ratio}% smaller)`);
+      }),
+    );
   }
 }
 

@@ -23,7 +23,7 @@ import {
 } from "../../lib/db/pagination.js";
 import { filterFields } from "../../lib/formatters/json.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { fuzzyMatch } from "../../lib/fuzzy.js";
 import {
@@ -420,7 +420,7 @@ export const listCommand = buildListCommand("dashboard", {
   output: {
     human: formatDashboardListHuman,
     jsonTransform: jsonTransformDashboardList,
-    schema: DashboardListItemSchema,
+    schema: listOf(DashboardListItemSchema),
   },
   parameters: {
     positional: dashboardListArguments(() => sentry`dashboard list <org>/`),
