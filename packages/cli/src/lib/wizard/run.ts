@@ -16,19 +16,21 @@ import { CLI_VERSION } from "../constants.js";
 
 /**
  * The integrations `sentry wizard` accepts, in the order the picker lists
- * them. The ids are the ones `@sentry/wizard -i` took.
+ * them. The ids are kebab-case, like the CLI's commands; any other spelling
+ * of one, such as `@sentry/wizard -i`'s `reactNative`, resolves through
+ * {@link resolveIntegrationId}.
  */
 export const WIZARD_INTEGRATIONS = [
-  { id: "reactNative", label: "React Native" },
+  { id: "react-native", label: "React Native" },
   { id: "flutter", label: "Flutter" },
   { id: "ios", label: "iOS" },
-  { id: "appleSnapshots", label: "Apple Snapshots" },
+  { id: "apple-snapshots", label: "Apple Snapshots" },
   { id: "angular", label: "Angular" },
   { id: "android", label: "Android" },
   { id: "nextjs", label: "Next.js" },
   { id: "nuxt", label: "Nuxt" },
   { id: "remix", label: "Remix" },
-  { id: "reactRouter", label: "React Router" },
+  { id: "react-router", label: "React Router" },
   { id: "sveltekit", label: "SvelteKit" },
   { id: "cloudflare", label: "Cloudflare" },
   { id: "sourcemaps", label: "Configure Source Maps Upload" },
@@ -44,6 +46,29 @@ export type WizardIntegration = (typeof WIZARD_INTEGRATIONS)[number]["id"];
  */
 export const INTEGRATION_IDS: readonly WizardIntegration[] =
   WIZARD_INTEGRATIONS.map((integration) => integration.id);
+
+/** `value` without case or `-`/`_`/`.` separators, so spellings of one id match. */
+function integrationKey(value: string): string {
+  return value.toLowerCase().replace(/[-_.]/g, "");
+}
+
+const INTEGRATIONS_BY_KEY: ReadonlyMap<string, WizardIntegration> = new Map(
+  INTEGRATION_IDS.map((id) => [integrationKey(id), id]),
+);
+
+/**
+ * The integration id that `value` spells, in any case and with or without
+ * `-`/`_`/`.` separators: `react-native`, `reactNative`, `react_native` and
+ * `ReactNative` all resolve to `react-native`, and `next.js` and `NextJS`
+ * to `nextjs`.
+ *
+ * @returns The id, or `undefined` when `value` spells none
+ */
+export function resolveIntegrationId(
+  value: string,
+): WizardIntegration | undefined {
+  return INTEGRATIONS_BY_KEY.get(integrationKey(value));
+}
 
 /** `--app-target` and `--hosted-test-target`, which only Apple Snapshots reads. */
 type AppleSnapshotsTargets = Pick<
@@ -88,7 +113,7 @@ const WIZARD_RUNNERS: Partial<Record<WizardIntegration, WizardRunner>> = {
     const { runRemixWizard } = await import("./remix/remix-wizard.js");
     await runRemixWizard(options);
   },
-  reactRouter: async (options) => {
+  "react-router": async (options) => {
     const { runReactRouterWizard } =
       await import("./react-router/react-router-wizard.js");
     await runReactRouterWizard(options);
@@ -110,7 +135,7 @@ const WIZARD_RUNNERS: Partial<Record<WizardIntegration, WizardRunner>> = {
     const { runAppleWizard } = await import("./apple/apple-wizard.js");
     await runAppleWizard(options);
   },
-  appleSnapshots: async (options, appleSnapshotsTargets) => {
+  "apple-snapshots": async (options, appleSnapshotsTargets) => {
     const { runAppleSnapshotsWizard } =
       await import("./apple/snapshots/apple-snapshots-wizard.js");
     // Without a terminal to prompt on, pick the only target or fail with
@@ -121,7 +146,7 @@ const WIZARD_RUNNERS: Partial<Record<WizardIntegration, WizardRunner>> = {
       nonInteractive: !isatty(0),
     });
   },
-  reactNative: async (options) => {
+  "react-native": async (options) => {
     const { runReactNativeWizard } =
       await import("./react-native/react-native-wizard.js");
     await runReactNativeWizard(options);
