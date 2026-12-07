@@ -51,6 +51,10 @@ describe("sentryMcpFeedbackIntegration", () => {
     const captureEvent = vi.spyOn(client, "captureEvent");
 
     const result = await withClient(async (mcp) => {
+      // The tool is registered after buildServer turns listChanged off.
+      expect(mcp.getServerCapabilities()?.tools).toEqual({
+        listChanged: false,
+      });
       const { tools } = await mcp.listTools();
       expect(
         tools.find((tool) => tool.name === FEEDBACK_TOOL_NAME)?.description,
