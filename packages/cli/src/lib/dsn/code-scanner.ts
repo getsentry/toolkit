@@ -34,7 +34,11 @@ import { logger } from "../logger.js";
 import { collectGrep, normalizePath, walkFiles } from "../scan/index.js";
 import { withTracingSpan } from "../telemetry.js";
 import { createDetectedDsn, inferPackagePath, parseDsn } from "./parser.js";
-import { DSN_MAX_DEPTH, dsnScanOptions } from "./scan-options.js";
+import {
+  DSN_MAX_DEPTH,
+  dsnScanOptions,
+  isDsnTestFile,
+} from "./scan-options.js";
 import type { DetectedDsn } from "./types.js";
 
 const log = logger.withTag("dsn-scan");
@@ -164,6 +168,9 @@ export function scanCodeForFirstDsn(cwd: string): Promise<DetectedDsn | null> {
           // (parallel) on the large bench fixture.
           concurrency: 1,
         })) {
+          if (isDsnTestFile(entry.relativePath)) {
+            continue;
+          }
           filesScanned += 1;
           let content: string;
           try {
@@ -327,7 +334,7 @@ type MatchProcessingContext = {
 };
 
 /**
- * Process one `GrepMatch`: skip commented lines, extract all DSNs on
+ * Process one `GrepMatch`: skip test files and commented lines, extract all DSNs on
  * the line, validate hosts, dedup into `seen`, and record the file's
  * mtime in `sourceMtimes` on first-match-per-file.
  */
@@ -340,7 +347,7 @@ function processMatch(
   },
   ctx: MatchProcessingContext,
 ): void {
-  if (isCommentedLine(match.line.trim())) {
+  if (isDsnTestFile(match.path) || isCommentedLine(match.line.trim())) {
     return;
   }
   const dsns = extractDsnsOnLine(match.line);

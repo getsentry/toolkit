@@ -97,7 +97,7 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     name: "SENTRY_DSN",
     description:
       "Sentry DSN for project auto-detection. This is the same DSN you use in `Sentry.init()`. The CLI resolves it to determine your organization and project.\n\nThe CLI also detects DSNs from `.env` files and source code automatically — see [DSN Auto-Detection](../features/#dsn-auto-detection).",
-    example: "https://key@o123.ingest.us.sentry.io/456",
+    example: "https://examplePublicKey@o0.ingest.sentry.io/0",
     topLevel: true,
     briefDescription: "DSN used to auto-detect org + project.",
   },
