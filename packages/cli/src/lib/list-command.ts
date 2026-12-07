@@ -29,7 +29,11 @@ import { disableOrgCache } from "./db/regions.js";
 import { disableDsnCache } from "./dsn/index.js";
 import { ValidationError } from "./errors.js";
 import { warning } from "./formatters/colors.js";
-import { CommandOutput, type OutputConfig } from "./formatters/output.js";
+import {
+  CommandOutput,
+  listOrArrayOf,
+  type OutputConfig,
+} from "./formatters/output.js";
 import {
   dispatchOrgScopedList,
   jsonTransformListResult,
@@ -716,7 +720,8 @@ export function buildOrgListCommand<TEntity, TWithOrg>(
     human: (result: ListResult<TWithOrg>) => formatListHuman(result, config),
     jsonTransform: (result: ListResult<TWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
-    schema: config.schema,
+    // Org-wide targets (`<org>/`) page; the others write a flat array
+    schema: config.schema && listOrArrayOf(config.schema),
   };
   return buildListCommand(routeName, {
     docs,

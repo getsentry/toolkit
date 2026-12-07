@@ -21,7 +21,7 @@ import {
   getCompletionTarget,
 } from "./completion-target.js";
 import type { ApiReference, CommandApiReference } from "./api-schema.js";
-import type { SchemaFieldInfo } from "./formatters/output.js";
+import type { JsonShape, SchemaFieldInfo } from "./formatters/output.js";
 import { fuzzyMatch } from "./fuzzy.js";
 
 // ---------------------------------------------------------------------------
@@ -63,6 +63,11 @@ export type Command = {
    * introspection reads it to populate {@link CommandInfo.jsonFields}.
    */
   __jsonFields?: readonly SchemaFieldInfo[];
+  /**
+   * How the JSON output holds items of `__jsonFields`, attached by
+   * `buildCommand` from `output.json`. Absent when the output is one object.
+   */
+  __jsonShape?: JsonShape;
   /**
    * Primary Stricli custom usage line, retained by `buildCommand` for
    * introspection because Stricli does not expose it on the built command.
