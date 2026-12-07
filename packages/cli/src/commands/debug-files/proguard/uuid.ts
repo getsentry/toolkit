@@ -1,19 +1,19 @@
 /**
- * sentry proguard uuid <path>
+ * sentry debug-files proguard uuid <path>
  *
  * Compute and print the deterministic UUID for a ProGuard/R8 mapping file.
- * This is the same UUID that `sentry proguard upload` assigns, derived purely
+ * This is the same UUID that `sentry debug-files proguard upload` assigns, derived purely
  * from the file contents. Matches legacy `sentry-cli proguard uuid`.
  */
 
 import { readFile } from "node:fs/promises";
-import type { SentryContext } from "../../context.js";
-import { sentry } from "../../lib/app-identity.js";
-import { buildCommand } from "../../lib/command.js";
-import { parseFilePath } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
-import { computeProguardUuid } from "../../lib/proguard.js";
+import type { SentryContext } from "../../../context.js";
+import { sentry } from "../../../lib/app-identity.js";
+import { buildCommand } from "../../../lib/command.js";
+import { parseFilePath } from "../../../lib/completion-target.js";
+import { ContextError, ValidationError } from "../../../lib/errors.js";
+import { CommandOutput } from "../../../lib/formatters/output.js";
+import { computeProguardUuid } from "../../../lib/proguard.js";
 
 /** Structured result for the proguard uuid command. */
 type ProguardUuidResult = {
@@ -29,15 +29,15 @@ export const uuidCommand = buildCommand({
     fullDescription:
       "Compute and print the UUID of a ProGuard/R8 mapping file. The UUID is " +
       "deterministically derived from the file contents and matches the " +
-      "value assigned by `sentry proguard upload`.",
+      "value assigned by `sentry debug-files proguard upload`.",
     examples: [
       {
         description: "Compute the UUID for a ProGuard/R8 mapping file",
-        run: "proguard uuid ./app/build/outputs/mapping/release/mapping.txt",
+        run: "debug-files proguard uuid ./app/build/outputs/mapping/release/mapping.txt",
       },
       {
         description: "Output as JSON (includes the file path)",
-        run: "proguard uuid mapping.txt --json",
+        run: "debug-files proguard uuid mapping.txt --json",
       },
     ],
   },
@@ -70,7 +70,7 @@ export const uuidCommand = buildCommand({
     if (!path.trim()) {
       throw new ContextError(
         "Mapping file path",
-        sentry`proguard uuid <path>`,
+        sentry`debug-files proguard uuid <path>`,
         [],
       );
     }

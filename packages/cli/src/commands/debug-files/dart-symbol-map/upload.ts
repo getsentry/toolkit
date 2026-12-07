@@ -1,5 +1,5 @@
 /**
- * sentry dart-symbol-map upload <path>
+ * sentry debug-files dart-symbol-map upload <path>
  *
  * Upload a Dart/Flutter obfuscation map to Sentry for deobfuscating
  * Dart exception types. The map must be a JSON array of strings with
@@ -12,16 +12,16 @@
 
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
-import type { SentryContext } from "../../context.js";
-import { uploadDartSymbolMap } from "../../lib/api/dart-symbols.js";
-import { buildCommand } from "../../lib/command.js";
-import { parseFilePath, parseText } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
-import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
-import { logger } from "../../lib/logger.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { sentry } from "../../lib/app-identity.js";
+import type { SentryContext } from "../../../context.js";
+import { uploadDartSymbolMap } from "../../../lib/api/dart-symbols.js";
+import { buildCommand } from "../../../lib/command.js";
+import { parseFilePath, parseText } from "../../../lib/completion-target.js";
+import { ContextError, ValidationError } from "../../../lib/errors.js";
+import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
+import { CommandOutput } from "../../../lib/formatters/output.js";
+import { logger } from "../../../lib/logger.js";
+import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
+import { sentry } from "../../../lib/app-identity.js";
 
 const log = logger.withTag("dart-symbol-map.upload");
 
@@ -43,7 +43,8 @@ type DartSymbolMapUploadResult = {
 
 // Formatter
 
-const usageHint = () => sentry`dart-symbol-map upload --debug-id <uuid> <path>`;
+const usageHint = () =>
+  sentry`debug-files dart-symbol-map upload --debug-id <uuid> <path>`;
 
 /** Format human-readable output for upload results. */
 function formatUploadResult(data: DartSymbolMapUploadResult): string {
@@ -173,15 +174,15 @@ export const uploadCommand = buildCommand({
     examples: [
       {
         description: "Upload a Dart symbol map with a debug ID",
-        run: "dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json",
+        run: "debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json",
       },
       {
         description: "Validate without uploading",
-        run: "dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --no-upload",
+        run: "debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --no-upload",
       },
       {
         description: "Output as JSON",
-        run: "dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --json",
+        run: "debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --json",
       },
     ],
   },

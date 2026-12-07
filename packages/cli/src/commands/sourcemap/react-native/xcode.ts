@@ -1,5 +1,5 @@
 /**
- * sentry react-native xcode
+ * sentry sourcemap react-native xcode
  *
  * Upload React Native sourcemaps from an Xcode build phase. Runs in three modes:
  *
@@ -28,40 +28,40 @@ import { readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { SentryContext } from "../../context.js";
-import type { ArtifactFile } from "../../lib/api/sourcemaps.js";
-import { uploadSourcemaps } from "../../lib/api/sourcemaps.js";
-import { stripProjectRoot } from "../../lib/sourcemap/strip-sources.js";
-import { buildCommand } from "../../lib/command.js";
+import type { SentryContext } from "../../../context.js";
+import type { ArtifactFile } from "../../../lib/api/sourcemaps.js";
+import { uploadSourcemaps } from "../../../lib/api/sourcemaps.js";
+import { stripProjectRoot } from "../../../lib/sourcemap/strip-sources.js";
+import { buildCommand } from "../../../lib/command.js";
 import {
   parseFilePath,
   parseText,
   parseUrl,
-} from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
-import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
-import { logger } from "../../lib/logger.js";
+} from "../../../lib/completion-target.js";
+import { ContextError, ValidationError } from "../../../lib/errors.js";
+import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
+import { CommandOutput } from "../../../lib/formatters/output.js";
+import { logger } from "../../../lib/logger.js";
 import {
   isSea,
   type SourceMapReport,
-} from "../../lib/react-native/wrap-call.js";
+} from "../../../lib/react-native/wrap-call.js";
 import {
   findHermesc,
   findNode,
   resolveReleaseAndDist,
-} from "../../lib/react-native/xcode-env.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+} from "../../../lib/react-native/xcode-env.js";
+import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
 import {
   NO_WAIT_FLAG,
   resolveUploadWait,
   WAIT_FLAG,
-} from "../../lib/upload-flags.js";
-import { sentry } from "../../lib/app-identity.js";
+} from "../../../lib/upload-flags.js";
+import { sentry } from "../../../lib/app-identity.js";
 
 const log = logger.withTag("react-native.xcode");
 
-const usageHint = () => sentry`react-native xcode`;
+const usageHint = () => sentry`sourcemap react-native xcode`;
 const DEFAULT_PACKAGER_URL = "http://127.0.0.1:8081/";
 const DEFAULT_BUILD_SCRIPT =
   "../node_modules/react-native/scripts/react-native-xcode.sh";
@@ -493,7 +493,7 @@ export const xcodeCommand = buildCommand({
       {
         description:
           "Run as the Xcode build phase (usually added automatically to your build script)",
-        run: "react-native xcode",
+        run: "sourcemap react-native xcode",
       },
     ],
   },

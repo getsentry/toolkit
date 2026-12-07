@@ -212,8 +212,6 @@ These are identical, or the old plural form still works as a shortcut:
 | `sentry-cli bash-hook` | `sentry bash-hook` |
 | `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
 | `sentry-cli debug-files …` | `sentry debug-files …` |
-| `sentry-cli react-native gradle` | `sentry react-native gradle` |
-| `sentry-cli react-native xcode` | `sentry react-native xcode` |
 
 ### Renamed groups (plural → singular)
 
@@ -263,18 +261,25 @@ These live under a different group now:
 | `sentry-cli upload-dif …` | `sentry debug-files upload …` |
 | `sentry-cli upload-dsym …` | `sentry debug-files upload …` |
 | `sentry-cli difutil check …` | `sentry debug-files check …` |
-| `sentry-cli upload-proguard …` | `sentry proguard upload …` |
+| `sentry-cli upload-proguard …` | `sentry debug-files proguard upload …` |
+| `sentry-cli proguard …` | `sentry debug-files proguard …` |
+| `sentry-cli dart-symbol-map …` | `sentry debug-files dart-symbol-map …` |
+| `sentry-cli react-native gradle` | `sentry sourcemap react-native gradle` |
+| `sentry-cli react-native xcode` | `sentry sourcemap react-native xcode` |
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
+The `proguard`, `dart-symbol-map`, and `react-native` groups are the exception:
+their v3 names still work, hidden from `--help`, so build scripts that call
+them keep running.
 
-`debug-files upload`, `react-native gradle` and `react-native xcode` take the
+`debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
 with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
 with `=`, because `--wait 600` reads `600` as a positional argument. Like
 `sourcemap upload`, they now wait by default in CI; pass `--no-wait` to skip it.
 
-`react-native xcode` takes the build script as `--build-script <path>` and
+`sourcemap react-native xcode` takes the build script as `--build-script <path>` and
 passes its positional arguments to the script. v3's form, with the script as
 the first positional argument, still works: without `--build-script`, a first
 argument that is an executable file is taken as the script. When both are
@@ -457,7 +462,7 @@ sentry-cli() {
     uninstall)               shift; "${run[@]}" cli uninstall "$@" ;;
     deploys)                 shift; _scli_deploys "$@" ;;
     upload-dif|upload-dsym)  shift; "${run[@]}" debug-files upload "$@" ;;
-    upload-proguard)         shift; "${run[@]}" proguard upload "$@" ;;
+    upload-proguard)         shift; "${run[@]}" debug-files proguard upload "$@" ;;
     difutil)                 shift; "${run[@]}" debug-files "$@" ;;
 
     # Renamed groups accept v3 globals before the subcommand.
@@ -561,7 +566,7 @@ don't exist in v4 yet. A few notable ones:
 - `sourcemap resolve` scans a directory and reports how each JavaScript file's
   sourcemap resolves. It no longer maps a line and column to the original
   source.
-- `debug-files upload` and `react-native xcode` drop `--force-foreground`.
+- `debug-files upload` and `sourcemap react-native xcode` drop `--force-foreground`.
 - `release list` drops `--raw`, `--delimiter`, and `--show-projects`; use
   `--json` (see [Output and scripting](#output-and-scripting)).
 - `debug-files check --json` prints v3's keys (`type`, `variants`, `features`,

@@ -1,5 +1,5 @@
 /**
- * sentry proguard upload <path>...
+ * sentry debug-files proguard upload <path>...
  *
  * Upload ProGuard/R8 mapping files to Sentry using the DIF
  * chunk-upload protocol. Each mapping file is bundled as
@@ -9,23 +9,23 @@
  */
 
 import { readFile } from "node:fs/promises";
-import type { SentryContext } from "../../context.js";
-import type { ProguardMapping } from "../../lib/api/proguard.js";
-import { uploadProguardMappings } from "../../lib/api/proguard.js";
-import { buildCommand } from "../../lib/command.js";
-import { parseFilePath, parseText } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
-import { mapBounded } from "../../lib/fan-out.js";
-import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
-import { logger } from "../../lib/logger.js";
+import type { SentryContext } from "../../../context.js";
+import type { ProguardMapping } from "../../../lib/api/proguard.js";
+import { uploadProguardMappings } from "../../../lib/api/proguard.js";
+import { buildCommand } from "../../../lib/command.js";
+import { parseFilePath, parseText } from "../../../lib/completion-target.js";
+import { ContextError, ValidationError } from "../../../lib/errors.js";
+import { mapBounded } from "../../../lib/fan-out.js";
+import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
+import { CommandOutput } from "../../../lib/formatters/output.js";
+import { logger } from "../../../lib/logger.js";
 import {
   computeProguardUuid,
   writeProguardUuidsProperty,
-} from "../../lib/proguard.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
-import { sentry } from "../../lib/app-identity.js";
+} from "../../../lib/proguard.js";
+import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
+import { CONCURRENCY_LIMIT } from "../../../lib/scan/constants.js";
+import { sentry } from "../../../lib/app-identity.js";
 
 const log = logger.withTag("proguard.upload");
 
@@ -51,7 +51,7 @@ type ProguardUploadResult = {
 
 // ── Formatter ───────────────────────────────────────────────────────
 
-const usageHint = () => sentry`proguard upload <path>...`;
+const usageHint = () => sentry`debug-files proguard upload <path>...`;
 
 /** Format human-readable output for upload results. */
 function formatUploadResult(data: ProguardUploadResult): string {
@@ -167,23 +167,23 @@ export const uploadCommand = buildCommand({
     examples: [
       {
         description: "Upload a ProGuard/R8 mapping file",
-        run: "proguard upload ./app/build/outputs/mapping/release/mapping.txt",
+        run: "debug-files proguard upload ./app/build/outputs/mapping/release/mapping.txt",
       },
       {
         description: "Upload multiple mapping files",
-        run: "proguard upload mapping-release.txt mapping-debug.txt",
+        run: "debug-files proguard upload mapping-release.txt mapping-debug.txt",
       },
       {
         description: "Validate without uploading",
-        run: "proguard upload mapping.txt --no-upload",
+        run: "debug-files proguard upload mapping.txt --no-upload",
       },
       {
         description: "Fail if no mapping files are found (useful in CI)",
-        run: "proguard upload ./mapping/ --require-one",
+        run: "debug-files proguard upload ./mapping/ --require-one",
       },
       {
         description: "Upload with an explicit UUID",
-        run: "proguard upload mapping.txt --uuid 5db7294d-87fc-5726-a5c0-4a90679657a5",
+        run: "debug-files proguard upload mapping.txt --uuid 5db7294d-87fc-5726-a5c0-4a90679657a5",
       },
     ],
   },

@@ -1,11 +1,10 @@
 /**
- * sentry dart-symbol-map
+ * sentry debug-files dart-symbol-map
  *
  * Route map for Dart/Flutter symbol map commands.
  */
 
-import { buildRouteMap } from "../../lib/route-map.js";
-import { topLevelBrief } from "../../top-level-briefs.js";
+import { buildRouteMap } from "../../../lib/route-map.js";
 import { uploadCommand } from "./upload.js";
 
 export const dartSymbolMapRoute = buildRouteMap({
@@ -13,7 +12,7 @@ export const dartSymbolMapRoute = buildRouteMap({
     upload: uploadCommand,
   },
   docs: {
-    brief: topLevelBrief("dart-symbol-map"),
+    brief: "Work with Dart/Flutter symbol maps",
     fullDescription:
       "Upload Dart/Flutter obfuscation maps for deobfuscating Dart " +
       "exception types in Sentry.",

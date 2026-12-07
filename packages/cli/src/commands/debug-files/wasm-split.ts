@@ -1,12 +1,12 @@
 /**
- * sentry wasm-split <input>
+ * sentry debug-files wasm-split <input>
  *
  * Add a build id to a WebAssembly module, and optionally split its debug data
  * into a companion file.
  *
  * A drop-in replacement for Symbolicator's Rust `wasm-split` binary: same
  * flags, same behaviour, and the same stdout contract of a single lowercase hex
- * build id, so `BUILD_ID=$(sentry wasm-split app.wasm)` keeps working for
+ * build id, so `BUILD_ID=$(sentry debug-files wasm-split app.wasm)` keeps working for
  * anyone moving off the Rust tool.
  *
  * "Drop-in" is meant to cover which files are rejected too, not just what the
@@ -17,21 +17,20 @@
 
 import { readFile, writeFile } from "node:fs/promises";
 import { basename } from "node:path";
-import type { SentryContext } from "../context.js";
-import { sentry } from "../lib/app-identity.js";
-import { buildCommand } from "../lib/command.js";
+import type { SentryContext } from "../../context.js";
+import { sentry } from "../../lib/app-identity.js";
+import { buildCommand } from "../../lib/command.js";
 import {
   parseFilePath,
   parseText,
   parseUrl,
-} from "../lib/completion-target.js";
-import { ValidationError } from "../lib/errors.js";
-import { CommandOutput } from "../lib/formatters/output.js";
-import { formatBuildId, uuidToBytes } from "../lib/wasm/build-id.js";
-import { splitWasm } from "../lib/wasm/split.js";
-import { topLevelBrief } from "../top-level-briefs.js";
+} from "../../lib/completion-target.js";
+import { ValidationError } from "../../lib/errors.js";
+import { CommandOutput } from "../../lib/formatters/output.js";
+import { formatBuildId, uuidToBytes } from "../../lib/wasm/build-id.js";
+import { splitWasm } from "../../lib/wasm/split.js";
 
-/** Flags accepted by `sentry wasm-split`. */
+/** Flags accepted by `sentry debug-files wasm-split`. */
 type WasmSplitFlags = {
   out?: string;
   "debug-out"?: string;
@@ -57,7 +56,7 @@ type WasmSplitResult = {
 
 export const wasmSplitCommand = buildCommand({
   docs: {
-    brief: topLevelBrief("wasm-split"),
+    brief: "Add build ids to WebAssembly modules and split out debug data",
     fullDescription:
       "Add a build id to a WebAssembly module and optionally split its debug " +
       "data into a companion file. Sentry matches a wasm stack frame to its " +
@@ -74,28 +73,28 @@ export const wasmSplitCommand = buildCommand({
     examples: [
       {
         description: "Add a build ID to a module in place and print it",
-        run: "wasm-split app.wasm",
+        run: "debug-files wasm-split app.wasm",
       },
       {
         description: "Capture the build ID for a later upload",
         run: {
           prefix: "BUILD_ID=$(",
-          args: "wasm-split app.wasm",
+          args: "debug-files wasm-split app.wasm",
           suffix: ")",
         },
       },
       {
         description:
           "Split debug data into a companion and ship a stripped binary",
-        run: "wasm-split app.wasm --debug-out app.debug.wasm --strip",
+        run: "debug-files wasm-split app.wasm --debug-out app.debug.wasm --strip",
       },
       {
         description: "Also drop function names from the shipped binary",
-        run: "wasm-split app.wasm -d app.debug.wasm --strip --strip-names",
+        run: "debug-files wasm-split app.wasm -d app.debug.wasm --strip --strip-names",
       },
       {
         description: "Point browsers at a companion served from a CDN",
-        run: "wasm-split app.wasm -o dist/app.wasm -d dist/app.debug.wasm --strip --external-dwarf-url https://cdn.example.com/debug/app.debug.wasm",
+        run: "debug-files wasm-split app.wasm -o dist/app.wasm -d dist/app.debug.wasm --strip --external-dwarf-url https://cdn.example.com/debug/app.debug.wasm",
       },
     ],
   },
@@ -171,7 +170,7 @@ export const wasmSplitCommand = buildCommand({
   async *func(this: SentryContext, flags: WasmSplitFlags, input: string) {
     if (!input.trim()) {
       throw new ValidationError(
-        `Wasm file path is required: ${sentry`wasm-split <input>`}`,
+        `Wasm file path is required: ${sentry`debug-files wasm-split <input>`}`,
         "input",
       );
     }

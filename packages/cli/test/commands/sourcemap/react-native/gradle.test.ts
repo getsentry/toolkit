@@ -17,13 +17,13 @@ import {
   test,
   vi,
 } from "vitest";
-import { gradleCommand } from "../../../src/commands/react-native/gradle.js";
+import { gradleCommand } from "../../../../src/commands/sourcemap/react-native/gradle.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as sourcemaps from "../../../src/lib/api/sourcemaps.js";
-import { ValidationError } from "../../../src/lib/errors.js";
+import * as sourcemaps from "../../../../src/lib/api/sourcemaps.js";
+import { ValidationError } from "../../../../src/lib/errors.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as resolveTarget from "../../../src/lib/resolve-target.js";
-import { loadCommand, at } from "../../helpers.js";
+import * as resolveTarget from "../../../../src/lib/resolve-target.js";
+import { loadCommand, at } from "../../../helpers.js";
 
 let tmpDir: string;
 let bundle: string;

@@ -10,13 +10,13 @@ import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
-import { wasmSplitCommand } from "../../src/commands/wasm-split.js";
-import { ValidationError } from "../../src/lib/errors.js";
-import { parseSections } from "../../src/lib/wasm/binary.js";
+import { wasmSplitCommand } from "../../../src/commands/debug-files/wasm-split.js";
+import { ValidationError } from "../../../src/lib/errors.js";
+import { parseSections } from "../../../src/lib/wasm/binary.js";
 import {
   buildIdFromSections,
   formatBuildId,
-} from "../../src/lib/wasm/build-id.js";
+} from "../../../src/lib/wasm/build-id.js";
 import {
   byteVector,
   CODE_SECTION_ID,
@@ -26,8 +26,8 @@ import {
   section,
   toHex,
   wasmModule,
-} from "../lib/wasm/helpers.js";
-import { loadCommand } from "../helpers.js";
+} from "../../lib/wasm/helpers.js";
+import { loadCommand } from "../../helpers.js";
 
 /** Flags the command sees when the user passes none. */
 const NO_FLAGS = {

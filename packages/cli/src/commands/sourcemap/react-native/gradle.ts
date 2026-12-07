@@ -1,5 +1,5 @@
 /**
- * sentry react-native gradle
+ * sentry sourcemap react-native gradle
  *
  * Upload a React Native bundle + sourcemap during a Gradle build step (invoked
  * by the sentry-android-gradle-plugin). Injects a debug ID into the bundle and
@@ -11,33 +11,33 @@
 
 import { readFile, stat } from "node:fs/promises";
 import { basename, resolve } from "node:path";
-import type { SentryContext } from "../../context.js";
-import type { ArtifactFile } from "../../lib/api/sourcemaps.js";
-import { uploadSourcemaps } from "../../lib/api/sourcemaps.js";
-import { buildCommand } from "../../lib/command.js";
+import type { SentryContext } from "../../../context.js";
+import type { ArtifactFile } from "../../../lib/api/sourcemaps.js";
+import { uploadSourcemaps } from "../../../lib/api/sourcemaps.js";
+import { buildCommand } from "../../../lib/command.js";
 import {
   parseFilePath,
   parseRelease,
   parseText,
-} from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
-import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
-import { logger } from "../../lib/logger.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+} from "../../../lib/completion-target.js";
+import { ContextError, ValidationError } from "../../../lib/errors.js";
+import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
+import { CommandOutput } from "../../../lib/formatters/output.js";
+import { logger } from "../../../lib/logger.js";
+import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
 import {
   NO_WAIT_FLAG,
   resolveUploadWait,
   WAIT_FLAG,
-} from "../../lib/upload-flags.js";
-import { injectDebugId } from "../../lib/sourcemap/debug-id.js";
-import { stripProjectRoot } from "../../lib/sourcemap/strip-sources.js";
-import { sentry } from "../../lib/app-identity.js";
+} from "../../../lib/upload-flags.js";
+import { injectDebugId } from "../../../lib/sourcemap/debug-id.js";
+import { stripProjectRoot } from "../../../lib/sourcemap/strip-sources.js";
+import { sentry } from "../../../lib/app-identity.js";
 
 const log = logger.withTag("react-native.gradle");
 
 const usageHint = () =>
-  sentry`react-native gradle --sourcemap <path> --bundle <path>`;
+  sentry`sourcemap react-native gradle --sourcemap <path> --bundle <path>`;
 
 /** Little-endian magic (0xFB0BD1E5) that starts an indexed RAM bundle. */
 const RAM_BUNDLE_MAGIC = [0xe5, 0xd1, 0x0b, 0xfb];
@@ -147,11 +147,11 @@ export const gradleCommand = buildCommand({
       {
         description:
           "Upload a bundle and sourcemap by debug ID (called by the Gradle plugin)",
-        run: "react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map",
+        run: "sourcemap react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map",
       },
       {
         description: "Also associate with a release and distribution",
-        run: "react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map --release com.example.app@1.0.0 --dist 1000",
+        run: "sourcemap react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map --release com.example.app@1.0.0 --dist 1000",
       },
     ],
   },

@@ -10,9 +10,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { app } from "../../../src/app.js";
-import type { SentryContext } from "../../../src/context.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { app } from "../../../../src/app.js";
+import type { SentryContext } from "../../../../src/context.js";
+import { useTestConfigDir } from "../../../helpers.js";
 
 useTestConfigDir("dart-symbol-map-");
 
@@ -62,7 +62,11 @@ async function runUpload(args: string[]): Promise<{
     stdin: process.stdin,
   };
 
-  await run(app, ["dart-symbol-map", "upload", ...args], mockContext);
+  await run(
+    app,
+    ["debug-files", "dart-symbol-map", "upload", ...args],
+    mockContext,
+  );
   return { output, exitCode: mockContext.process.exitCode, error };
 }
 
