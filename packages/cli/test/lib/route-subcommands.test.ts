@@ -62,22 +62,25 @@ describe("interceptSubcommand", () => {
   });
 
   test.each([
-    ["propose-version", "release"],
-    ["finalize", "release"],
-    // `new` is the standard alias of `create`
-    ["new", "release"],
-    ["view", "issue"],
-    ["explain", "issue"],
-  ])("rejects %s, a %s subcommand other than list", (name, route) => {
-    const stderr = makeStderr();
-    // The command prefix depends on how the CLI was started (`npx -y sentry`)
-    expect(() => interceptSubcommand(name, stderr, route)).toThrow(
-      new RegExp(
-        `^"${name}" is a subcommand of .*sentry ${route}; the plural alias only lists\\. Run: .*sentry ${route} ${name}$`,
-      ),
-    );
-    expect(stderr.output).toBe("");
-  });
+    ["propose-version", "release", "propose-version"],
+    ["finalize", "release", "finalize"],
+    // `new` is the standard alias of `create`, which the error names
+    ["new", "release", "create"],
+    ["view", "issue", "view"],
+    ["explain", "issue", "explain"],
+  ])(
+    "rejects %s, a %s subcommand other than list",
+    (name, route, canonical) => {
+      const stderr = makeStderr();
+      // The command prefix depends on how the CLI was started (`npx -y sentry`)
+      expect(() => interceptSubcommand(name, stderr, route)).toThrow(
+        new RegExp(
+          `^"${name}" is a subcommand of .*sentry ${route}; the plural alias only lists\\. Run: .*sentry ${route} ${canonical}$`,
+        ),
+      );
+      expect(stderr.output).toBe("");
+    },
+  );
 
   test("does not intercept subcommands from unrelated routes", () => {
     const stderr = makeStderr();

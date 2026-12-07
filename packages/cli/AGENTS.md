@@ -65,6 +65,11 @@ pnpm exec vitest                         # Watch mode
 
 When adding a package, always use `pnpm add -D <package>` (the `-D` flag).
 
+The one exception is the optional dependency `@sentry/cli-sqlite-wasm`
+(`packages/cli-sqlite-wasm`), the WASM SQLite driver that only Node.js < 22.15
+and Bun load. Its `engines` range keeps npm from installing it elsewhere, and
+`check:deps` rejects any other optional dependency. Don't add more.
+
 When the `@sentry/api` SDK provides types for an API response, import them directly from `@sentry/api` instead of creating redundant Valibot schemas in `src/types/sentry.ts`.
 
 Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A route that has no generated operation, or a request to a non-API host, goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list with a one-line reason.
@@ -162,20 +167,28 @@ Top-level layout:
 - **`src/index.ts`** — the library (`createSentrySDK`). It imports no command
   and no CLI runner: each SDK call loads only the top-level routes it runs
   (`src/sdk-app.ts`, the SDK's `app-for-args.ts`), from the same split chunks
-  in `dist/index.cjs` and `dist/index.mjs`.
+  as the CLI. `dist/index.mjs` only re-exports `dist/index.cjs`.
 - **`src/mcp-server.ts`** — entry point for the standalone `@sentry/mcp-server`
   bundle (built by `packages/mcp-server/script/bundle.ts`). It must not import anything that
   only the CLI needs; the bundle script fails on commands, markdown rendering,
   agent skills, completions, terminal images, and the SQLite WASM fallback.
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
-  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dart-symbol-map`,
-  `dashboard`, `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`, `local`,
-  `log`, `monitor`, `org`, `platform`, `proguard`, `project`, `react-native`,
-  `release`, `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`,
-  `team`, `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
-  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`,
-  `wasm-split.ts`, plus the hidden `bash-hook.ts`, `send-event.ts`, and
-  `send-envelope.ts`).
+  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
+  `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
+  `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
+  `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
+  `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
+  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
+  the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
+  command for one platform, language, or build tool goes in the group for
+  the artifact it handles, not at the top level: `debug-files proguard`,
+  `debug-files dart-symbol-map`, `debug-files wasm split`, and
+  `sourcemap react-native`. When a command moves, keep its old top-level
+  name as a hidden route in `app.ts` and the manifest, because build scripts
+  call it. The library SDK drops hidden routes, so add the old SDK accessor
+  and parameter types to `MOVED_COMMANDS` and `MOVED_TYPES` in
+  `packages/codemod-cli3to4/scripts/codemod.ts`, and list them in the
+  migration guide.
 - **`src/lib/`** — shared utilities. Key subtrees: `api/` (domain API modules),
   `db/` (SQLite layer), `dsn/` (DSN detection with one language-agnostic regex),
   `scan/` (file walker and scanned extensions), and `formatters/` (output
@@ -263,6 +276,7 @@ The schemas live in `src/output-schemas/<area>.ts` (one module per top-level com
 - Type the `human` formatter's parameter (and `jsonTransform`'s, when set) with the derived type. `buildCommand`, `buildListCommand`, and `buildDeleteCommand` infer the output type from `output` and check every `CommandOutput` that `func` yields against it. Annotate a yield (`new CommandOutput<Output>(…)`) only when it builds a discriminated-union literal (`kind: "endpoints"`) that would otherwise widen to `string`.
 - Without `jsonTransform`, the data (each item, for array data) must also satisfy `output.schema`: a field the schema documents but the command doesn't produce, or documents with another type, is a compile error. Keep the data typed: an API response typed `Record<string, unknown>` can't satisfy a schema built from `@sentry/api/valibot`, so type it with its `@sentry/api` response type.
 - With `jsonTransform`, the schema describes the transform's item: each item of a `{ data: [...] }` envelope or an array, otherwise the result itself. Every field the schema documents must exist on that item with a matching type; optionality isn't compared, since `--fields` makes items `Partial`. So the transform must return a typed result, not `unknown` or `Record<string, unknown>`: return `ListJson<Item>` from `jsonTransformListResult`, type a hand-built envelope as `ListEnvelope<Item>` (`lib/org-list.ts`), and let a single object's type come from its spread with `filterFieldsIfSet`. The error names the mismatched fields under `~outputMismatch`.
+- When the JSON output is a list, wrap the item schema in its shape: `schema: arrayOf(ItemSchema)` for a flat array, `listOf(ItemSchema)` for a `ListEnvelope`, `listOrArrayOf(ItemSchema)` for `ListJson` (`jsonTransformListResult` on a result that may leave `hasMore` unset). `--fields`, help, and the field tables still use the item; the typed SDK wraps the item type in the shape. The compiler requires the wrapper, and checks it against the data or the transform's result. `buildOrgListCommand` adds it.
 - An `OrgListConfig` takes the item's schema data (`orgListItemSchema(Entity)`, exported from the area's module) and checks its entity against it when you pass its type: `OrgListConfig<SentryTeam, TeamWithOrg, typeof TeamListItemSchema>`. Don't annotate an output config as `OutputConfig<T>` or check it with `satisfies OutputConfig<T>`: that erases the schema's type, and the check passes without comparing anything.
 - Reuse the shared fields: `DryRunOutputField` and `opaque<T>()` (`src/output-schemas/output.ts`; `opaque` is for a field the docs leave opaque but the code types, such as a full event payload), and `orgListItemSchema` (`src/output-schemas/org-list.ts`) with `WithOrg` (`lib/org-list.ts`) for org-scoped lists.
 - Data only the human formatter needs (pre-rendered lines, a resolved target) stays out of the schema; keep it outside the derived type or strip it with `jsonExclude`.
@@ -395,8 +409,10 @@ keep its other arguments) passes `requireIssueArgument(target.parsed, ...)`
 instead of the raw string.
 A command that takes several issues (`issue view`, `issue explain`,
 `issue merge`) declares `issuesPositional(...)`: every whitespace-separated
-word is an issue (no search text), parsed before `func` runs, and `func`
-resolves each `IssueArgument` from `await issues.resolved` itself.
+word is an issue, except that a line of an argument with a plain word among
+several (`"login timeout"`, not `"CLI-1 CLI-2"`) is search text. They are
+parsed before `func` runs, and `func` resolves each `IssueArgument` from
+`await issues.resolved` itself.
 
 ```typescript
 import { ID_KINDS, parseIdArgument } from "../../lib/id-arguments.js";
@@ -528,7 +544,7 @@ takes:
 | Issue as a flag value (`issue merge --into`) | `parseIssueReference` | what `ISSUE_TARGET` completes |
 | Git ref, commit, or repository (`--base-ref`, `--head-sha`, `--repo`, `--commit REPO@SHA`, `set-commits --from`) | `parseVcsRef` (branch and tag names as the remote knows them), `parseGitRef` (refs git resolves locally), `parseGitCommit`, `parseGitRepo` (`owner/repo` of the remotes), `parseRepoCommitList` | read from git in the shell's directory; nothing outside a work tree |
 | A structured value with its own grammar (`issue archive --until`, `api <endpoint>`) | `parseArchiveUntil`, `parseApiEndpoint` | the grammar: `forever`, `auto`, `10x`, `10x/5m`, …; API schema paths one segment at a time, with cached orgs and projects for their placeholders |
-| Local session (`local session view`, `local event list`, …) | `parseLocalSession` | the running Local daemon's session IDs, described by label and state, then labels only one session has (none with whitespace). Read from `local-sessions.json`, an owner-only snapshot the daemon rewrites when a session is created, closed, or expires and removes on shutdown; it holds IDs, labels, states, and expiries, never capabilities, and is ignored once its daemon's PID has exited. `<session envelope>` and `<session event>` complete only the session: envelope and event IDs exist only in the daemon's memory |
+| Local session (`local session view`, `local event list`, …) | `parseLocalSession` | the running Local daemon's session IDs, described by label and state, then labels only one session has (none with whitespace). Read from `local-sessions.json`, an owner-only snapshot the daemon rewrites when a session is created, closed, or expires and removes on shutdown; it holds IDs, labels, states, and expiries, and is ignored once its daemon's PID has exited. `<session envelope>` and `<session event>` complete only the session: envelope and event IDs exist only in the daemon's memory |
 | Stored account | `parseAccountSelector` | stored accounts (`auth switch`, `auth logout`, `org list --account`) |
 | CLI command path | `parseCommandPath` | route names, one segment per word (`help`) |
 | URL | `parseUrl` (the command validates it) | nothing |

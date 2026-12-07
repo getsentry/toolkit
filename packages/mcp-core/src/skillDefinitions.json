@@ -214,32 +214,32 @@
       },
       {
         "name": "search_errors",
-        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_issue_events",
-        "description": "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. Accepts natural language or Sentry event search syntax. Use search_issues to search across issues.",
+        "description": "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use search_issues to search across issues.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. Accepts natural language or Sentry issue search syntax. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected or empty search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_logs",
-        "description": "Search Sentry logs: application log lines at any severity, including trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors; for requests whose trace has a matching log, use search_traces.",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use severity, not level: `severity:[error,fatal]`.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_metrics",
-        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces.",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots.",
+        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -249,7 +249,7 @@
       },
       {
         "name": "search_traces",
-        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Also finds spans whose trace has a matching log, metric, or span. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -324,27 +324,27 @@
       },
       {
         "name": "search_errors",
-        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. Accepts natural language or Sentry issue search syntax. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected or empty search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_logs",
-        "description": "Search Sentry logs: application log lines at any severity, including trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors; for requests whose trace has a matching log, use search_traces.",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use severity, not level: `severity:[error,fatal]`.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_metrics",
-        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces.",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots.",
+        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -354,7 +354,7 @@
       },
       {
         "name": "search_traces",
-        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Also finds spans whose trace has a matching log, metric, or span. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -505,32 +505,32 @@
       },
       {
         "name": "search_errors",
-        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs.",
+        "description": "Search Sentry error events: exceptions, crashes, and stack traces, including top errors. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For log lines, including error-level logs, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_issue_events",
-        "description": "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. Accepts natural language or Sentry event search syntax. Use search_issues to search across issues.",
+        "description": "Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use search_issues to search across issues.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. Accepts natural language or Sentry issue search syntax. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected or empty search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_logs",
-        "description": "Search Sentry logs: application log lines at any severity, including trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors; for requests whose trace has a matching log, use search_traces.",
+        "description": "Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix. Use severity, not level: `severity:[error,fatal]`.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_metrics",
-        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces.",
+        "description": "Search Sentry metrics: counters, gauges, and distributions, for values, percentiles, totals, and trends over time. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For latency recorded on spans, use search_traces. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
         "name": "search_profiles",
-        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots.",
+        "description": "Search Sentry profiles: transaction and continuous profiles, to find profile IDs and profiled transactions. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. Open a result with get_profile or get_profile_details for flamegraphs and hotspots. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -540,7 +540,7 @@
       },
       {
         "name": "search_traces",
-        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency, throughput, and slowness over time. Also finds spans whose trace has a matching log, metric, or span. Returns individual events, counts, and aggregates; for grouped issue lists, use search_issues. For exceptions, use search_errors; for log lines, use search_logs.",
+        "description": "Search Sentry traces and spans: requests, endpoints, HTTP and DB calls, and AI/LLM calls, for latency and throughput. Returns events, counts, aggregates, or a time series, optionally only for traces with a matching log, metric, or span. For exceptions, use search_errors; for log lines, use search_logs. The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written; a rejected or empty search suggests a fix.",
         "requiredScopes": ["event:read"]
       },
       {

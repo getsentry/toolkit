@@ -75,6 +75,7 @@ const usageHint = () => sentry`project create [<org>/]<name>:<platform>...`;
 
 type CreateFlags = {
   readonly team?: string;
+  readonly "default-rules"?: boolean;
   readonly "dry-run": boolean;
   readonly json: boolean;
   readonly fields?: string[];
@@ -255,6 +256,8 @@ type CreateProjectBaseOpts = {
   name: string;
   /** Validated Sentry platform identifier. */
   platform: string;
+  /** Pass `false` to skip creating the default alert rule. */
+  defaultRules?: boolean | undefined;
 };
 
 /** Inputs required by the team-scoped project-creation endpoint. */
@@ -281,10 +284,14 @@ async function createProjectWithAutoTeamFallback(
     teamSource: ResolvedTeam["source"];
   }
 > {
-  const { orgSlug, name, platform } = opts;
+  const { orgSlug, name, platform, defaultRules } = opts;
   let result: Awaited<ReturnType<typeof createProjectWithAutoTeam>>;
   try {
-    result = await createProjectWithAutoTeam(orgSlug, { name, platform });
+    result = await createProjectWithAutoTeam(orgSlug, {
+      name,
+      platform,
+      ...(defaultRules !== undefined && { default_rules: defaultRules }),
+    });
   } catch (error) {
     if (!(error instanceof ApiError)) {
       throw error;
@@ -361,9 +368,13 @@ function handleCreateApiError(
 async function createProjectWithErrors(
   opts: CreateProjectOpts,
 ): Promise<CreatedProjectDetails> {
-  const { orgSlug, teamSlug, name, platform } = opts;
+  const { orgSlug, teamSlug, name, platform, defaultRules } = opts;
   try {
-    return await createProjectWithDsn(orgSlug, teamSlug, { name, platform });
+    return await createProjectWithDsn(orgSlug, teamSlug, {
+      name,
+      platform,
+      ...(defaultRules !== undefined && { default_rules: defaultRules }),
+    });
   } catch (error) {
     if (!(error instanceof ApiError)) {
       throw error;
@@ -617,6 +628,7 @@ async function createOneProject(opts: {
   let teamSlug: string;
   let teamSource: ResolvedTeam["source"];
   let projectDetails: CreatedProjectDetails;
+  const defaultRules = flags["default-rules"];
 
   try {
     const team: ResolvedTeam = await resolveOrCreateTeam(orgSlug, {
@@ -632,6 +644,7 @@ async function createOneProject(opts: {
       teamSlug,
       name,
       platform,
+      defaultRules,
       detectedFrom,
     });
   } catch (error) {
@@ -652,6 +665,7 @@ async function createOneProject(opts: {
       orgSlug,
       name,
       platform,
+      defaultRules,
     });
     teamSlug = fallback.teamSlug;
     teamSource = fallback.teamSource;
@@ -700,6 +714,10 @@ export const createCommand = buildCommand({
         run: "project create my-org/my-new-app:python --team backend-team",
       },
       {
+        description: "Create a project without the default alert rule",
+        run: "project create my-app:node --no-default-rules",
+      },
+      {
         description: "Preview without creating",
         run: "project create my-new-app:node --dry-run",
       },
@@ -732,6 +750,11 @@ export const createCommand = buildCommand({
         kind: "parsed",
         parse: parseTeam,
         brief: "Team to create the project under",
+        optional: true,
+      },
+      "default-rules": {
+        kind: "boolean",
+        brief: "Create the default alert rule for the project (on by default)",
         optional: true,
       },
       "dry-run": DRY_RUN_FLAG,

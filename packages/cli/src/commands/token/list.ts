@@ -12,7 +12,7 @@ import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { selectAccountForOrg } from "../../lib/db/auth.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
 import { type OrgTarget, orgTarget } from "../../lib/target-positional.js";
@@ -74,7 +74,7 @@ export const listCommand = buildCommand({
   },
   output: {
     human: formatTokenList,
-    schema: OrgAuthTokenSchema,
+    schema: arrayOf(OrgAuthTokenSchema),
   },
   parameters: {
     positional: {

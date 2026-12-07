@@ -3,6 +3,7 @@ import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { getServerContext } from "../../test-setup";
+import searchErrors, { searchErrorsOutputSchema } from "./search-errors";
 import searchLogs, { searchLogsOutputSchema } from "./search-logs";
 import searchMetrics, { searchMetricsOutputSchema } from "./search-metrics";
 import searchTraces, { searchTracesOutputSchema } from "./search-traces";
@@ -40,7 +41,7 @@ function searchArgs(yAxis: string) {
   };
 }
 
-describe("explicit transformed time-series searches", () => {
+describe("explicit time-series searches", () => {
   beforeEach(() => {
     for (const key of [
       "ANTHROPIC_API_KEY",
@@ -168,8 +169,7 @@ describe("explicit transformed time-series searches", () => {
       }
 
       expect(output.resultType).toBe("timeSeries");
-      expect(output.timeSeries).toBeNull();
-      const timeSeries = output.transformedTimeSeries;
+      const timeSeries = output.timeSeries;
       if (!timeSeries) throw new Error("Expected transformed series");
       const [raw, transformed, reversed] = timeSeries.series;
       expect(raw?.buckets[0]?.value).toBe(0);
@@ -281,12 +281,105 @@ describe("explicit transformed time-series searches", () => {
     },
   );
 
-  it("requires at least one transformation across the axes", () => {
-    const args = searchArgs("count()");
-    args.timeSeries.axes = [{ yAxis: "count()", transformations: [] }];
-    expect(() => z.object(searchLogs.inputSchema).parse(args)).toThrow(
-      /Specify at least one transformation/,
+  it.each([
+    {
+      tool: searchErrors,
+      outputSchema: searchErrorsOutputSchema,
+      dataset: "errors",
+      query: "level:error",
+    },
+    {
+      tool: searchLogs,
+      outputSchema: searchLogsOutputSchema,
+      dataset: "logs",
+      query: "severity:error",
+    },
+  ])(
+    "runs an untransformed $tool.name series as written",
+    async ({ tool, outputSchema, dataset, query }) => {
+      const requests: URLSearchParams[] = [];
+      mswServer.use(
+        http.get(endpoint, ({ request }) => {
+          requests.push(new URL(request.url).searchParams);
+          return HttpResponse.json({
+            timeSeries: [
+              {
+                yAxis: "count()",
+                meta: { interval: hour },
+                values: [
+                  { timestamp, value: 3, incomplete: false },
+                  { timestamp: timestamp + hour, value: 7, incomplete: false },
+                ],
+              },
+            ],
+          });
+        }),
+      );
+
+      const result = await tool.handler(
+        z.object(tool.inputSchema).parse({
+          organizationSlug: "test-org",
+          query,
+          period: "24h",
+          timeSeries: { interval: "1h", axes: [{ yAxis: "count()" }] },
+        }),
+        context,
+      );
+
+      expect(requests).toHaveLength(1);
+      const request = requests[0];
+      expect(request?.get("dataset")).toBe(dataset);
+      expect(request?.get("query")).toBe(query);
+      expect(request?.getAll("yAxis")).toEqual(["count()"]);
+      expect(request?.get("interval")).toBe("1h");
+      expect([...(request?.keys() ?? [])]).not.toContainEqual(
+        expect.stringMatching(/^transformations/),
+      );
+      const output = outputSchema.parse(
+        (result as { structuredContent: unknown }).structuredContent,
+      );
+      expect(output.resultType).toBe("timeSeries");
+      const [series] = output.timeSeries?.series ?? [];
+      expect(series?.transformations).toEqual([]);
+      expect(series?.maximumBucket).toEqual({
+        time: new Date(timestamp + hour).toISOString(),
+        value: 7,
+        derivedFromTransformedValues: false,
+      });
+    },
+  );
+
+  it("rejects transformations on the errors dataset", () => {
+    expect(() =>
+      z.object(searchErrors.inputSchema).parse({
+        organizationSlug: "test-org",
+        timeSeries: { axes: [{ yAxis: "count()", transformations }] },
+      }),
+    ).toThrow();
+  });
+
+  it("sends search_traces crossEventQueries with the series", async () => {
+    const requests: URLSearchParams[] = [];
+    mswServer.use(
+      http.get(endpoint, ({ request }) => {
+        requests.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ timeSeries: [] });
+      }),
     );
+
+    await searchTraces.handler(
+      z.object(searchTraces.inputSchema).parse({
+        organizationSlug: "test-org",
+        query: "span.op:http.server",
+        period: "24h",
+        timeSeries: { axes: [{ yAxis: "count()" }] },
+        crossEventQueries: { logQuery: "severity:error" },
+      }),
+      context,
+    );
+
+    expect(requests[0]?.get("logQuery")).toBe("severity:error");
+    expect(requests[0]?.get("query")).toBe("span.op:http.server");
   });
 
   it("caps returned buckets across axes and retains earlier maxima with a provider configured", async () => {
@@ -335,8 +428,7 @@ describe("explicit transformed time-series searches", () => {
         expect.arrayContaining([endpoint, droppedEndpoint]),
       );
       const output = searchLogsOutputSchema.parse(result.structuredContent);
-      expect(output.timeSeries).toBeNull();
-      const timeSeries = output.transformedTimeSeries;
+      const timeSeries = output.timeSeries;
       if (!timeSeries) throw new Error("Expected transformed series");
       expect(timeSeries.series).toHaveLength(2);
       for (const entry of timeSeries.series) {
@@ -366,8 +458,7 @@ describe("explicit transformed time-series searches", () => {
       context,
     );
     expect(
-      searchLogsOutputSchema.parse(result.structuredContent)
-        .transformedTimeSeries,
+      searchLogsOutputSchema.parse(result.structuredContent).timeSeries,
     ).toMatchObject({ series: [] });
   });
 
@@ -408,8 +499,7 @@ describe("explicit transformed time-series searches", () => {
     );
     const output = searchTracesOutputSchema.parse(result.structuredContent);
     expect(new URL(output.url).searchParams.get("interval")).toBe("1h");
-    expect(output.timeSeries).toBeNull();
-    expect(output.transformedTimeSeries).toMatchObject({
+    expect(output.timeSeries).toMatchObject({
       requestedInterval: null,
       series: [
         {

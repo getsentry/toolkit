@@ -2,18 +2,16 @@
  * Code-split builds of the CLI, shared by the npm package (`script/bundle.ts`)
  * and the standalone binary (`script/build.ts`).
  *
- * esbuild only splits ESM, so a CommonJS build takes two passes:
+ * esbuild only splits ESM, so the CommonJS build takes two passes:
  *
  * 1. Bundle the entry points as ESM with splitting, and write the result to
  *    a scratch directory. Every `import()` becomes its own chunk, and so does
  *    every module that a lazy `require()` loads (see {@link lazyRequirePlugin}):
- *    the CLI loads telemetry, syntax highlighting, the `--fields` parser, and
- *    the WASM SQLite driver with `require()` on first use, so they stay out of
- *    the chunks a command loads at startup.
+ *    the CLI loads telemetry, syntax highlighting, and the `--fields` parser
+ *    with `require()` on first use, so they stay out of the chunks a command
+ *    loads at startup.
  * 2. Convert each chunk to CommonJS without bundling. esbuild reads the
  *    sourcemaps of pass 1, so the final sourcemaps point at the sources.
- *
- * An ESM build (the library's `index.mjs`) is a single pass with splitting.
  *
  * Chunks require each other by file name (`require("./chunk-ABC.cjs")`), so
  * Node loads them from the package directory, and `src/lib/chunk-loader.ts`
@@ -36,10 +34,8 @@ export type SplitBundleOptions<Name extends string = string> = {
   /** Entry modules by output name: `{ cli: "./src/bin.ts" }` writes `cli.cjs`. */
   readonly entryPoints: Readonly<Record<Name, string>>;
   readonly outdir: string;
-  /** `cjs` writes `.cjs` files, `esm` writes `.mjs` files. */
-  readonly format: "cjs" | "esm";
   /**
-   * CommonJS only: files whose `require()` calls of bundled modules are lazy,
+   * Files whose `require()` calls of bundled modules are lazy,
    * the ones the `require-alias` plugin rewrites. Each module they require
    * becomes an entry point of its own.
    */
@@ -78,12 +74,21 @@ const SCRATCH_PREFIX = ".split-";
 const LOAD_HELPER = "__load";
 
 /**
- * Defines {@link LOAD_HELPER} in each CommonJS chunk. Same result as
- * `import()` of a chunk: a promise of its exports. A function declaration
- * is hoisted, so it can go after the code, where it leaves the chunk's
- * `"use strict"` directive and line numbers alone.
+ * Defines {@link LOAD_HELPER} for the chunks in `targets`. Same result as
+ * `import()` of a chunk: a promise of its exports. Each chunk is a literal
+ * `require()`, so a bundler that inlines the package can follow it. A
+ * function declaration is hoisted, so it can go after the code, where it
+ * leaves the chunk's `"use strict"` directive and line numbers alone.
  */
-const LOAD_HELPER_FOOTER = `function ${LOAD_HELPER}(s){return Promise.resolve().then(()=>require(s))}`;
+function loadHelper(targets: Iterable<string>): string {
+  const loaders = [...targets]
+    .map((target) => `"./${target}":()=>require("./${target}")`)
+    .join(",");
+  return `function ${LOAD_HELPER}(s){return Promise.resolve().then({${loaders}}[s])}`;
+}
+
+/** The sourcemap comment that ends a pass 1 output. */
+const SOURCEMAP_COMMENT_RE = /\n\/\/# sourceMappingURL=[^\n]*\n?$/;
 
 /** JavaScript files of an earlier build, and their sourcemaps. */
 const BUNDLE_OUTPUT_RE = /\.[cm]js(?:\.map)?$/;
@@ -222,7 +227,8 @@ async function buildEsmChunks(options: SplitBundleOptions): Promise<{
 /**
  * Replace each `import("./chunk-ABC.cjs")` in a pass 1 output with
  * `__load("./chunk-ABC.cjs")`, which `require`s the chunk once it is
- * CommonJS. Other `import()` calls stay as they are.
+ * CommonJS, and define `__load` after the code. Other `import()` calls stay
+ * as they are.
  *
  * `__load` is as long as `import`, so the sourcemap of pass 1 stays valid.
  * Every chunk the metafile says `file` imports dynamically must be replaced.
@@ -249,7 +255,12 @@ function lowerChunkImports(
       `${LOAD_HELPER}${call.slice("import".length)}`,
     );
   }
-  return lowered;
+  if (targets.size === 0) {
+    return lowered;
+  }
+  // Before the sourcemap comment, which must stay last
+  const comment = SOURCEMAP_COMMENT_RE.exec(lowered)?.[0] ?? "";
+  return `${lowered.slice(0, lowered.length - comment.length)}\n${loadHelper(targets)}${comment}`;
 }
 
 /**
@@ -310,19 +321,12 @@ async function convertToCommonJs(
     ...(logLevel !== undefined && { logLevel }),
     loader: { ".cjs": "js" },
     outExtension: { ".js": ".cjs" },
-    footer: {
-      js: footer ? `${LOAD_HELPER_FOOTER}\n${footer}` : LOAD_HELPER_FOOTER,
-    },
+    ...(footer !== undefined && { footer: { js: footer } }),
     metafile: true,
   });
   return Object.keys(result.metafile.outputs).filter((file) =>
     file.endsWith(".cjs"),
   );
-}
-
-/** Files written by a build, without sourcemaps. */
-function jsOutputs(metafile: Metafile): string[] {
-  return Object.keys(metafile.outputs).filter((file) => !file.endsWith(".map"));
 }
 
 /**
@@ -342,29 +346,12 @@ export async function removeBundleOutputs(dir: string): Promise<void> {
 export async function buildSplitBundle<Name extends string>(
   options: SplitBundleOptions<Name>,
 ): Promise<SplitBundle<Name>> {
-  const extension = options.format === "cjs" ? ".cjs" : ".mjs";
   const entries = Object.fromEntries(
     Object.keys(options.entryPoints).map((name) => [
       name,
-      join(options.outdir, `${name}${extension}`),
+      join(options.outdir, `${name}.cjs`),
     ]),
   ) as Record<Name, string>;
-
-  if (options.format === "esm") {
-    const result = await build({
-      ...options.options,
-      entryPoints: options.entryPoints,
-      bundle: true,
-      format: "esm",
-      splitting: true,
-      outdir: options.outdir,
-      entryNames: "[name]",
-      chunkNames: "chunk-[hash]",
-      outExtension: { ".js": ".mjs" },
-      metafile: true,
-    });
-    return { entries, files: jsOutputs(result.metafile) };
-  }
 
   const scratch = join(
     dirname(options.outdir),

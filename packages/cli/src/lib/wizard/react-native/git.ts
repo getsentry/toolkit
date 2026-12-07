@@ -3,7 +3,7 @@
  */
 
 import { existsSync, promises } from "node:fs";
-import { gitignoreHasEntry } from "../utils/git.js";
+import { gitignoreHasEntry } from "../../git.js";
 import { debug } from "../utils/debug.js";
 
 const GITIGNORE_FILENAME = ".gitignore";

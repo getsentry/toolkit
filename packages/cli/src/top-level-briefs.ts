@@ -22,7 +22,6 @@ export const TOP_LEVEL_BRIEFS = {
   cli: "CLI-related commands",
   "code-mappings": "Manage code mappings for stack trace linking",
   "agent-conversation": "List and view agent conversations",
-  "dart-symbol-map": "Work with Dart/Flutter symbol maps",
   "debug-files": "Work with debug information files",
   dashboard: "Manage Sentry dashboards",
   docs: "Search and query current Sentry documentation",
@@ -30,8 +29,6 @@ export const TOP_LEVEL_BRIEFS = {
   org: "Work with Sentry organizations",
   platform: "List valid Sentry platform identifiers",
   project: "Work with Sentry projects",
-  proguard: "Work with ProGuard/R8 mapping files",
-  "react-native": "Upload React Native sourcemaps from build steps",
   replay: "Search and inspect Session Replays",
   release: "Work with Sentry releases",
   repo: "Work with Sentry repositories",
@@ -57,7 +54,6 @@ export const TOP_LEVEL_BRIEFS = {
   local: "Sentry for local development",
   api: "Make an authenticated API request",
   schema: "Browse the Sentry API schema",
-  "wasm-split": "Add build ids to WebAssembly modules and split out debug data",
 } as const satisfies Readonly<Record<string, string>>;
 
 /** The name of a visible top-level route. */

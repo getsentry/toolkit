@@ -22,7 +22,7 @@ takes an optional `<org>/<project>` first, then an optional integration:
   asking it, in every wizard that asks it, and their `--no-` forms, such as
   `--no-replay`, answer no. The wizard still asks the questions no flag
   answers.
-- For `appleSnapshots`, `--app-target` and `--hosted-test-target` name the
+- For `apple-snapshots`, `--app-target` and `--hosted-test-target` name the
   Xcode app target and hosted XCTest target to use instead of picking them.
   Without a terminal, the wizard uses the only target or stops with the list,
   so pass these when the project has several.

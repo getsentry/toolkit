@@ -9,12 +9,14 @@ on:
       - "packages/mcp-server-evals/**"
       - "packages/mcp-server-mocks/**"
       - ".github/workflows/eval.yml"
+      - "scripts/sentry-evals.mjs"
   pull_request:
     paths:
       - "packages/mcp-core/src/tools/**"
       - "packages/mcp-server-evals/**"
       - "packages/mcp-server-mocks/**"
       - ".github/workflows/eval.yml"
+      - "scripts/sentry-evals.mjs"
 
 jobs:
   eval:
@@ -199,3 +201,10 @@ jobs:
 
             console.log(`✅ Check run created with conclusion: ${conclusion}`);
             console.log(`   Average Score: ${avgScore.toFixed(2)}`);
+
+      - name: Report evals to Sentry Evals
+        if: ${{ !cancelled() && hashFiles('packages/mcp-server-evals/eval-results.json') != '' }}
+        env:
+          # Fork PRs get no secrets, so the script skips the upload.
+          SENTRY_EVALS_API_KEY: ${{ secrets.SENTRY_EVALS_API_KEY }}
+        run: node scripts/sentry-evals.mjs packages/mcp-server-evals/eval-results.json

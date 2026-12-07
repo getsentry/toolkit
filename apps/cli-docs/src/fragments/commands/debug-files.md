@@ -46,7 +46,9 @@
   no limit. `--require-all`
   fails if a requested `--id` was not found. The server-advertised maximum file
   size and maximum processing wait are honored automatically (oversized files
-  are skipped with a warning). BCSymbolMap resolution (the legacy
+  are skipped with a warning). A file whose header names a debug format but
+  that fails to parse is skipped with a warning, and the command fails when
+  that leaves nothing to upload. BCSymbolMap resolution (the legacy
   `--symbol-maps` flag) is intentionally unsupported — it only applies to Apple
   Bitcode, which Apple has deprecated and the App Store no longer accepts. Use
   the legacy Rust `sentry-cli` if you still need it.
@@ -72,3 +74,40 @@
   automatically excluded unless they appear under a `src/` ancestor.
 - Source-set prefixes (e.g., `src/main/java/`) are stripped to produce
   package-relative paths matching JVM stack traces.
+
+## Notes on `proguard`
+
+- The UUID is **deterministically derived from the mapping file contents** —
+  identical files always produce the same UUID. This is the same value
+  Sentry uses to associate a mapping with obfuscated Android stack traces.
+- This matches the UUID computed by the legacy `sentry-cli proguard uuid`
+  command byte-for-byte.
+
+## Notes on `dart-symbol-map`
+
+- The `--debug-id` flag is **required** — it associates the map with a native
+  debug file (dSYM/ELF). The sentry-dart-plugin extracts this automatically.
+- The mapping file must be a **JSON array of strings** with an even number of
+  entries (alternating obfuscated/original name pairs).
+- Supported on Sentry SaaS and self-hosted >= 25.8.0.
+
+## Notes on `wasm split`
+
+- This is a **drop-in replacement for Symbolicator's `wasm-split` binary** —
+  same flags, same behaviour, same output.
+- **Only the build id is printed**, as lowercase hex, so it can be captured in
+  a shell variable. Pass `--quiet` to print nothing. `--quiet` cannot be
+  combined with `--json`.
+- A build id the module **already carries is reused**. Rewriting it would
+  orphan debug files uploaded against the old one. `--build-id` applies only
+  when the module has none.
+- The debug companion is a **complete copy** of the module, captured before
+  stripping. DWARF offsets are relative to the code section, so a companion
+  missing it cannot be symbolicated. Expect it to be about the size of the
+  input.
+- `--strip-names` takes effect **only alongside `--strip`**.
+- `external_debug_info` is written when `--external-dwarf-url` is given, or
+  else from the basename of `--debug-out`. A bare filename resolves relative to
+  the main wasm file, which is how Emscripten reads it.
+- The file is **left untouched when nothing changed** — no new build id, no
+  stripping, no `external_debug_info` — so reruns do not disturb build caches.

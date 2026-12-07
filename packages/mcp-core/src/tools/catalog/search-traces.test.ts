@@ -27,11 +27,10 @@ it("search_traces runs the shared handler locked to spans", async () => {
         "period",
         "regionUrl",
         "limit",
-        "includeExplanation",
         "timeSeries",
+        "crossEventQueries",
       ],
       "options": {
-        "lockDataset": true,
         "output": "structured",
       },
     }

@@ -390,6 +390,19 @@ describe("truncate option", () => {
     // oxlint-disable-next-line no-control-regex -- ANSI escape detection
     expect(dataLine).toMatch(/\u2026\x1b\[/);
   });
+
+  test("truncateFrom start keeps the end of the value", () => {
+    const path = "/Users/me/src/acme/packages/cli";
+    const out = renderTextTable(["DIR"], [[path]], {
+      maxWidth: 20,
+      truncate: true,
+      truncateFrom: ["start"],
+    });
+    const dataLine = out.split("\n").find((l) => l.includes("\u2026")) ?? "";
+    // 20 columns leave 16 for content: "…" plus the last 14 characters.
+    expect(dataLine).toContain(`\u2026${path.slice(-14)} `);
+    expect(dataLine).not.toContain("/Users");
+  });
 });
 
 describe("minWidths option", () => {

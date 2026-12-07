@@ -21,7 +21,7 @@ import { buildCommand } from "../../lib/command.js";
 import { AuthError, ContextError, withAuthGuard } from "../../lib/errors.js";
 import { divider, formatProjectDetails } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import {
   applyFreshFlag,
   FRESH_ALIASES,
@@ -362,7 +362,7 @@ export const viewCommand = buildCommand({
   output: {
     human: formatProjectViewHuman,
     jsonTransform: jsonTransformProjectView,
-    schema: ProjectViewOutputSchema,
+    schema: arrayOf(ProjectViewOutputSchema),
   },
   parameters: {
     positional: {

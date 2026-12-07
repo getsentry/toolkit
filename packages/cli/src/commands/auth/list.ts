@@ -19,7 +19,7 @@ import {
   formatAccountList,
 } from "../../lib/formatters/accounts.js";
 import { filterFieldsIfSet } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { AccountSummarySchema } from "../../generated/output-schemas/account.js";
 
 export const listCommand = buildCommand({
@@ -46,7 +46,7 @@ export const listCommand = buildCommand({
     human: formatAccountList,
     jsonTransform: (data: AccountListResult, fields?: string[]) =>
       filterFieldsIfSet(data.accounts, fields),
-    schema: AccountSummarySchema,
+    schema: arrayOf(AccountSummarySchema),
   },
   parameters: {
     flags: {},

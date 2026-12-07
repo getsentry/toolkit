@@ -341,7 +341,7 @@ function extractNodeVersion(): string {
  * `devEngines.runtime.version`, falling back to `engines.node`.
  *
  * The published package supports a lower Node.js floor than local
- * development: consumers on older Node.js use a bundled WASM SQLite driver,
+ * development: consumers on older Node.js use a WASM SQLite driver,
  * but contributors run the sources directly (Node type stripping) against `node:sqlite`,
  * which requires Node.js 22.15+. This keeps the two floors independent.
  */
@@ -545,12 +545,12 @@ const PLATFORM_ROWS: readonly [string, string, string][] = [
   [
     "Linux (glibc)",
     "x64, arm64",
-    "Debian, Ubuntu, Fedora, Arch, and most others",
+    "glibc 2.28 or later: Debian 10, Ubuntu 20.04, RHEL 8, and most others. Older systems get the newest v3 (<code>sentry-cli</code> 3.x)",
   ],
   [
     "Linux (musl)",
     "x64, arm64",
-    "Alpine: run <code>apk add libstdc++ libatomic</code> first",
+    "Alpine: needs <code>bash</code> and <code>libstdc++</code>; the installer prints the exact <code>apk add</code> line",
   ],
   ["Windows", "x64, arm64", "Via PowerShell, Git Bash, MSYS2, or WSL"],
 ];

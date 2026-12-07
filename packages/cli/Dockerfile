@@ -4,18 +4,16 @@
 # `script/build.ts` outputs, renamed from x64 to Docker's amd64).
 
 # distroless has no package manager, so take the extra files from Debian 12,
-# which distroless/cc-debian12 is built from. The Node runtime in the binary
-# links libatomic. `release set-commits --auto`, `release propose-version`, and
-# `code-mappings upload` read the mounted checkout with git, which needs
-# libpcre2 and zlib. A checkout mounted from the host belongs to another user,
-# so git must trust the /work mount point.
+# which distroless/cc-debian12 is built from. `release set-commits --auto`,
+# `release propose-version`, and `code-mappings upload` read the mounted
+# checkout with git, which needs libpcre2 and zlib. A checkout mounted from the
+# host belongs to another user, so git must trust the /work mount point.
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS deps
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git libatomic1 \
+    && apt-get install -y --no-install-recommends git \
     && git config --system --add safe.directory /work \
     && mkdir /deps \
     && cp -L --parents /etc/gitconfig /usr/bin/git \
-        /usr/lib/*-linux-gnu/libatomic.so.1 \
         /lib/*-linux-gnu/libpcre2-8.so.0 \
         /lib/*-linux-gnu/libz.so.1 \
         /deps/

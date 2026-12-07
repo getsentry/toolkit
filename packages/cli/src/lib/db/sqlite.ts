@@ -10,10 +10,12 @@
  * - **`node:sqlite`** (`DatabaseSync`) on Node.js 22.15+ — the built-in,
  *   native driver. This is the fast path used by the standalone binary
  *   (which always embeds a modern LTS Node.js) and by modern npm installs.
- * - **`node-sqlite3-wasm`** on Node.js 18–22.14 — a pure-WASM fallback so
- *   the npm package works on older runtimes that lack `node:sqlite`. It is
- *   lazily `require()`d only in the fallback branch, which lets the binary
- *   build externalize (and therefore drop) it entirely.
+ * - **`node-sqlite3-wasm`** on Node.js 18–22.14 and Bun — a pure-WASM
+ *   fallback for runtimes that lack `node:sqlite`. It comes from the
+ *   `@sentry/cli-sqlite-wasm` package, an optional dependency whose `engines`
+ *   range makes npm install it only on those Node.js versions. It is lazily
+ *   `require()`d only in the fallback branch, and every bundle leaves it
+ *   external.
  *
  * The two drivers have subtly different APIs; this adapter normalises them
  * behind a single surface. See {@link wrapStatement} for the parameter and
@@ -32,6 +34,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { ConfigError } from "../errors.js";
 import { logger } from "../logger.js";
 import { isProcessRunning } from "../process-utils.js";
 
@@ -58,11 +61,15 @@ export type SQLQueryBindings =
 type DriverKind = "node" | "wasm";
 
 /**
- * Minimum Node.js version that ships a usable built-in `node:sqlite`
- * (`DatabaseSync`). Below this the WASM fallback is used.
+ * Minimum Node.js version (major, minor) that ships a usable built-in
+ * `node:sqlite` (`DatabaseSync`). Below this the WASM fallback is used.
+ * The `engines` range of {@link WASM_DRIVER_PACKAGE} must be every version
+ * below it (`test/lib/db/sqlite.test.ts` checks this).
  */
-const NODE_SQLITE_MIN_MAJOR = 22;
-const NODE_SQLITE_MIN_MINOR = 15;
+export const NODE_SQLITE_MIN_VERSION = [22, 15] as const;
+
+/** The optional dependency that provides the WASM driver. */
+export const WASM_DRIVER_PACKAGE = "@sentry/cli-sqlite-wasm";
 
 /**
  * Prepared statement wrapper exposing `.get()`, `.all()`, `.run()`.
@@ -192,10 +199,11 @@ function hasNativeNodeSqlite(): boolean {
   const [major = 0, minor = 0] = process.versions.node
     .split(".")
     .map((n) => Number.parseInt(n, 10));
-  if (major > NODE_SQLITE_MIN_MAJOR) {
+  const [minMajor, minMinor] = NODE_SQLITE_MIN_VERSION;
+  if (major > minMajor) {
     return true;
   }
-  return major === NODE_SQLITE_MIN_MAJOR && minor >= NODE_SQLITE_MIN_MINOR;
+  return major === minMajor && minor >= minMinor;
 }
 
 let resolvedDriver: ResolvedDriver | null = null;
@@ -223,17 +231,47 @@ export function __setDriverForTests(kind: DriverKind | null): void {
 }
 
 /**
+ * Load the WASM driver from {@link WASM_DRIVER_PACKAGE}.
+ *
+ * npm skips the package when the CLI was installed on Node.js 22.15+ (such
+ * as an `npx` cache or a global install shared with an older Node.js), so a
+ * missing package gets a {@link ConfigError} that says how to fix it.
+ */
+// oxlint-disable-next-line typescript/no-explicit-any -- driver types loaded lazily
+function loadWasmDriver(): any {
+  try {
+    // A literal specifier, not WASM_DRIVER_PACKAGE, so bundlers see it.
+    return (_require("@sentry/cli-sqlite-wasm") as { Database: unknown })
+      .Database;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") {
+      throw error;
+    }
+    log.debug(`Could not load ${WASM_DRIVER_PACKAGE}`, error);
+    const runtime = process.versions["bun"]
+      ? `Bun ${process.versions["bun"]}`
+      : `Node.js ${process.version}`;
+    throw new ConfigError(
+      `${runtime} has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed.`,
+      `Run the CLI on Node.js ${NODE_SQLITE_MIN_VERSION.join(".")} or later, or install the standalone binary: curl -fsSL https://cli.sentry.dev/install | bash`,
+    );
+  }
+}
+
+/**
  * Resolve the SQLite database constructor for the current runtime.
  *
- * Prefers native `node:sqlite` (`DatabaseSync`); falls back to the bundled
- * `node-sqlite3-wasm` on older Node.js. Memoised after first resolution.
+ * Prefers native `node:sqlite` (`DatabaseSync`); falls back to the WASM
+ * driver on older Node.js and Bun. Memoised after first resolution.
  *
- * The WASM driver is `require()`d only inside the fallback branch. The
- * standalone binary build (`script/build.ts`) marks `node-sqlite3-wasm`
- * external, so this branch is dead code there and adds zero bytes to the
- * SEA binary (which always runs Node.js ≥ 22.15).
+ * The WASM driver is `require()`d only inside the fallback branch, and every
+ * bundle marks {@link WASM_DRIVER_PACKAGE} external. The standalone binary
+ * always runs Node.js ≥ 22.15, so the branch is dead code there.
+ *
+ * @throws {ConfigError} When the runtime needs the WASM driver and it is not
+ *   installed.
  */
-function resolveDriver(): ResolvedDriver {
+export function resolveDriver(): ResolvedDriver {
   if (resolvedDriver) {
     return resolvedDriver;
   }
@@ -261,11 +299,7 @@ function resolveDriver(): ResolvedDriver {
     }
   }
 
-  const { Database: WasmDatabase } = _require("node-sqlite3-wasm") as {
-    // oxlint-disable-next-line typescript/no-explicit-any -- driver types loaded lazily
-    Database: any;
-  };
-  resolvedDriver = { Ctor: WasmDatabase, kind: "wasm" };
+  resolvedDriver = { Ctor: loadWasmDriver(), kind: "wasm" };
   return resolvedDriver;
 }
 

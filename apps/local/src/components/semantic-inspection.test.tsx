@@ -53,8 +53,10 @@ test("errors expose captured breadcrumbs, contexts, locals and editor actions", 
   expect(screen.getByText("Firefox")).toBeDefined();
   expect(screen.getByText("cartSize")).toBeDefined();
   expect(
-    screen.getByRole("link", { name: /Open in VS Code/ }).getAttribute("href"),
-  ).toContain("checkout.ts:12");
+    screen
+      .getByRole("link", { name: "Open in Grok Build" })
+      .getAttribute("href"),
+  ).toBe("cursor://file/app/checkout.ts:12");
   expect(screen.getByRole("button", { name: "Copy for AI" })).toBeDefined();
 });
 

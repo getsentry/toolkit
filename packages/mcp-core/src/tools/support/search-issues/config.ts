@@ -2,7 +2,7 @@
  * Configuration for the search-issues agent
  */
 
-export const systemPrompt = `You translate or repair Sentry issue search requests.
+export const systemPrompt = `You suggest fixes for Sentry issue search requests that Sentry rejected or that matched nothing. The suggestion is shown to the caller and never runs.
 
 PRIMARY INVARIANT:
 Preserve every valid explicit Sentry search token exactly as written.
@@ -22,7 +22,7 @@ BEHAVIOR:
    - assigned_or_suggested, not assignedOrSuggested
    - issue.category, not issueCategory
 8. Sort is returned only in the sort field, never inside query
-9. AND, OR, NOT, and parentheses are invalid in issue search even when written explicitly. Rewrite them using the forms in SYNTAX.
+9. Issue search rejects AND, OR, and parentheses. Rewrite an OR into an in-list only when every operand uses the same field, such as level:error OR level:fatal → level:[error,fatal]. Otherwise keep the OR and parentheses exactly as written; the tool reports that issue search cannot express them. Never turn OR into AND, and never drop an operand.
 
 SYNTAX:
 - Time ranges use relative notation: -24h, -7d, -30d

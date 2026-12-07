@@ -22,7 +22,7 @@ import {
   parseRelativePeriod,
 } from "../../lib/completion-target.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import { sparkline } from "../../lib/formatters/sparkline.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
@@ -681,7 +681,7 @@ export const listCommand = buildListCommand("release", {
     human: formatListHuman,
     jsonTransform: (result: ListResult<ReleaseWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
-    schema: ReleaseListItemSchema,
+    schema: listOrArrayOf(ReleaseListItemSchema),
   },
   parameters: {
     positional: LIST_ORG_TARGET_POSITIONAL,

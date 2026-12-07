@@ -34,6 +34,8 @@ export interface ServedAsset {
   name: string;
   gz: Buffer;
   raw: string | Buffer;
+  /** zstd download, listed in the registry only when set (bash only). */
+  zst?: Buffer;
 }
 
 type RegistryResponse =
@@ -67,6 +69,9 @@ export function registryTemplate(
   const entries: [string, string | Buffer][] = options.missing
     ? [["sentry-other-platform", "other"]]
     : [
+        ...(served.zst
+          ? [[`${served.name}.zst`, served.zst] as [string, Buffer]]
+          : []),
         [`${served.name}.gz`, served.gz],
         [served.name, served.raw],
       ];

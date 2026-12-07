@@ -24,15 +24,15 @@ import { sentry } from "../../../app-identity.js";
 import { CLI_VERSION } from "../../../constants.js";
 import { reportCliError } from "../../../error-reporting.js";
 import { WizardExitError } from "../../../errors.js";
+import {
+  getUncommittedOrUntrackedFilePaths,
+  gitignoreHasEntry,
+  isInsideGitWorkTree,
+} from "../../../git.js";
 import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
-import {
-  getUncommittedOrUntrackedFilePaths,
-  gitignoreHasEntry,
-  isInGitRepo,
-} from "../git.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
@@ -203,12 +203,7 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
   nonInteractive?: boolean | undefined;
 }): Promise<void> {
   return await traceStep("check-git-status", async () => {
-    if (
-      !isInGitRepo({
-        cwd: cwd,
-      }) &&
-      ignoreGitChanges !== true
-    ) {
+    if (!isInsideGitWorkTree(cwd) && ignoreGitChanges !== true) {
       if (nonInteractive) {
         clack.log.error(
           "Project is not inside a git repository in non-interactive mode. Run from a git repository or pass --force to skip this safety check.",
@@ -233,9 +228,8 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
       return;
     }
 
-    const uncommittedOrUntrackedFilePaths = getUncommittedOrUntrackedFilePaths({
-      cwd: cwd,
-    });
+    const uncommittedOrUntrackedFilePaths =
+      getUncommittedOrUntrackedFilePaths(cwd);
 
     if (uncommittedOrUntrackedFilePaths.length && ignoreGitChanges !== true) {
       clack.log.warn(
@@ -785,10 +779,26 @@ SENTRY_AUTH_TOKEN=${authToken}
   await addCliConfigFileToGitIgnore(SENTRY_DOT_ENV_FILE);
 }
 
+/**
+ * Adds `filename` to the project's `.gitignore`, creating the file when it does
+ * not exist, so the auth token in `filename` is not committed.
+ */
 async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
   const gitignorePath = join(process.cwd(), ".gitignore");
+  const entry = `# Sentry Config File\n${filename}\n`;
 
   try {
+    if (!existsSync(gitignorePath)) {
+      await promises.writeFile(gitignorePath, entry, {
+        encoding: "utf8",
+        flag: "wx",
+      });
+      clack.log.success(
+        `Created ${chalk.cyan(".gitignore")} with ${chalk.cyan(filename)}.`,
+      );
+      return;
+    }
+
     const gitignoreContent = await promises.readFile(gitignorePath, "utf8");
     if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
@@ -799,11 +809,9 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
       return;
     }
 
-    await promises.appendFile(
-      gitignorePath,
-      `\n# Sentry Config File\n${filename}\n`,
-      { encoding: "utf8" },
-    );
+    await promises.appendFile(gitignorePath, `\n${entry}`, {
+      encoding: "utf8",
+    });
     clack.log.success(
       `Added ${chalk.cyan(filename)} to ${chalk.cyan(".gitignore")}.`,
     );
@@ -821,7 +829,7 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
  * in a git repo or nothing changed.
  */
 function getFormatterTargetFiles(): string[] | null {
-  if (!isInGitRepo({ cwd: undefined })) {
+  if (!isInsideGitWorkTree()) {
     return null;
   }
 

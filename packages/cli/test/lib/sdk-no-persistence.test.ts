@@ -102,24 +102,15 @@ function sentryApi(requests: RecordedRequest[]): typeof fetch {
   });
 }
 
-/**
- * The generated SDK types a list result as one item, but a list called with
- * `limit` resolves to a page. Check that shape at runtime.
- */
-function asPage<T>(result: T): { data: T[]; nextCursor?: string } {
-  if (
-    typeof result !== "object" ||
-    result === null ||
-    !("data" in result) ||
-    !Array.isArray(result.data)
-  ) {
+/** One page of a paginated list result. */
+type Page<T> = { data: T[]; nextCursor?: string };
+
+/** The page of a list result; an org-wide target (`acme/`) always pages. */
+function asPage<T>(result: Page<T> | T[]): Page<T> {
+  if (Array.isArray(result)) {
     throw new Error("Expected a paginated list result");
   }
-  const nextCursor =
-    "nextCursor" in result && typeof result.nextCursor === "string"
-      ? result.nextCursor
-      : undefined;
-  return { data: result.data, ...(nextCursor !== undefined && { nextCursor }) };
+  return result;
 }
 
 describe("createSentrySDK() without persist", () => {

@@ -8,6 +8,7 @@
  */
 
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import Module, { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import {
@@ -19,9 +20,13 @@ import {
   resetReadonlyWarning,
   silenceReadonlyHandling,
 } from "../../../src/lib/db/resilient.js";
-import { __setDriverForTests } from "../../../src/lib/db/sqlite.js";
+import {
+  __setDriverForTests,
+  WASM_DRIVER_PACKAGE,
+} from "../../../src/lib/db/sqlite.js";
 import { getMetadata, setMetadata } from "../../../src/lib/db/utils.js";
 import { NO_PERSISTENCE_ENV_VAR, withEnv } from "../../../src/lib/env.js";
+import { ConfigError, EXIT } from "../../../src/lib/errors.js";
 import { useTestConfigDir } from "../../helpers.js";
 
 const getConfigDir = useTestConfigDir("db-open-fallback-");
@@ -38,6 +43,35 @@ afterEach(() => {
 function captureStderr(): () => string {
   const spy = vi.spyOn(process.stderr, "write").mockImplementation(() => true);
   return () => spy.mock.calls.map((call) => String(call[0])).join("");
+}
+
+type ResolveFilename = (
+  this: unknown,
+  request: string,
+  ...rest: unknown[]
+) => string;
+
+/**
+ * Make `require()` fail to find the WASM SQLite package, as in an install
+ * that npm made on Node.js 22.15+, until the returned function runs.
+ */
+function hideWasmDriverPackage(): () => void {
+  const loader = Module as unknown as { _resolveFilename: ResolveFilename };
+  const resolveFilename = loader._resolveFilename;
+  const require = createRequire(import.meta.url);
+  // A loaded copy would be returned without resolving the package again.
+  delete require.cache[require.resolve(WASM_DRIVER_PACKAGE)];
+  loader._resolveFilename = function (request, ...rest) {
+    if (request === WASM_DRIVER_PACKAGE) {
+      throw Object.assign(new Error(`Cannot find module '${request}'`), {
+        code: "MODULE_NOT_FOUND",
+      });
+    }
+    return resolveFilename.call(this, request, ...rest);
+  };
+  return () => {
+    loader._resolveFilename = resolveFilename;
+  };
 }
 
 /** Write a metadata key and read it back through `getDatabase()`. */
@@ -115,6 +149,39 @@ describe("getDatabase when cli.db can't be opened", () => {
     captureStderr();
 
     __setDriverForTests("wasm");
+    expect(writeAndReadMetadata()).toBe("ok");
+  });
+});
+
+describe("getDatabase without the WASM SQLite package", () => {
+  test("fails with a ConfigError instead of the in-memory fallback", () => {
+    __setDriverForTests("wasm");
+    const restore = hideWasmDriverPackage();
+    const stderr = captureStderr();
+    let error: unknown;
+    try {
+      getDatabase();
+    } catch (thrown) {
+      error = thrown;
+    } finally {
+      restore();
+    }
+
+    expect(error).toBeInstanceOf(ConfigError);
+    const configError = error as ConfigError;
+    expect(configError.exitCode).toBe(EXIT.CONFIG);
+    expect(configError.message).toContain(
+      `${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed`,
+    );
+    expect(configError.format()).toContain("Node.js 22.15 or later");
+    expect(configError.format()).toContain("https://cli.sentry.dev/install");
+    expect(stderr()).not.toContain("Could not open the local database");
+  });
+
+  test("opens cli.db once the package is there", () => {
+    __setDriverForTests("wasm");
+    hideWasmDriverPackage()();
+
     expect(writeAndReadMetadata()).toBe("ok");
   });
 });

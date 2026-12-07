@@ -147,6 +147,15 @@ function issueIndexResponse(
   if (query.includes("issue.category:feedback")) {
     return feedbackIssueIndexResponse(url, orgSlug, serverUrl);
   }
+  // Free text (no `key:value` filter) matches issue titles, as in Sentry
+  if (query && !query.includes(":")) {
+    const text = query.toLowerCase();
+    return {
+      body: issuesFixture.filter((issue) =>
+        issue.title.toLowerCase().includes(text),
+      ),
+    };
+  }
   return { body: issuesFixture };
 }
 
@@ -243,14 +252,42 @@ export const apiRoutes: MockRoute[] = [
   {
     method: "GET",
     path: "/api/0/projects/:orgSlug/:projectSlug/",
+    // Takes the slugs or the numeric IDs, as Sentry does
     response: (_req, params) => {
       if (
-        params["orgSlug"] === TEST_ORG &&
-        params["projectSlug"] === TEST_PROJECT
+        [TEST_ORG, organizationFixture.id].includes(
+          routeParam(params, "orgSlug"),
+        ) &&
+        [TEST_PROJECT, projectFixture.id].includes(
+          routeParam(params, "projectSlug"),
+        )
       ) {
         return { body: projectFixture };
       }
       return { status: 404, body: notFoundFixture };
+    },
+  },
+  // Only the DSN's public key counts, as in Sentry
+  {
+    method: "GET",
+    path: "/api/0/organizations/:orgSlug/dsn-lookup/",
+    response: (req, params) => {
+      const dsn = new URL(req.url).searchParams.get("dsn") ?? "";
+      if (
+        params["orgSlug"] === TEST_ORG &&
+        URL.canParse(dsn) &&
+        new URL(dsn).username === new URL(TEST_DSN).username
+      ) {
+        return {
+          body: {
+            organizationSlug: TEST_ORG,
+            projectSlug: TEST_PROJECT,
+            projectId: projectFixture.id,
+            projectName: projectFixture.name,
+          },
+        };
+      }
+      return { status: 404, body: { detail: "DSN not found" } };
     },
   },
   {
