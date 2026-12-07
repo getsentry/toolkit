@@ -13,8 +13,10 @@ import { isEnabled as isSentryEnabled } from "@sentry/node";
 import {
   type Application,
   type ApplicationText,
+  AliasNotFoundError,
   ArgumentScannerError,
   buildApplication,
+  FlagNotFoundError,
   text_en,
   UnexpectedPositionalError,
   UnsatisfiedPositionalError,
@@ -43,6 +45,7 @@ import { buildTopLevelFlags } from "./global-flags.js";
 import { renderJsonHelp } from "./help.js";
 import { isRouteMap, type RouteMap } from "./introspect.js";
 import { type CliRoutes, setRoutes } from "./route-registry.js";
+import { findV4Equivalent } from "./v3-equivalents.js";
 
 /** A Stricli application over the CLI's context. */
 export type CliApplication = Application<SentryContext>;
@@ -55,7 +58,7 @@ type ArgumentHintOptions = {
 export type CliApplicationOptions = {
   /**
    * Plural route aliases mapped to their singular route, for the
-   * "Did you mean" hint when an alias gets extra arguments.
+   * "Did you mean" hint when an alias gets a subcommand.
    */
   readonly pluralAliases?: Readonly<Record<string, string>>;
 };
@@ -108,22 +111,32 @@ function detectBareRouteGroup(
 }
 
 /**
- * Detect when a plural alias received extra positional args and suggest the
- * singular form. E.g., `sentry projects view cli` → `sentry project view cli`.
+ * The v4 command for v3 syntax that v4 rejects, such as a subcommand after a
+ * plural alias (`sentry releases new 1.0` → `sentry release create 1.0`), a
+ * v3 flag (`-o`, `--auth-token`), or a flag v4 dropped. The error and its
+ * exit code stay; this only says what to run instead.
  */
-function detectPluralAliasMisuse(
+function formatV4Equivalent(
   pluralAliases: Readonly<Record<string, string>>,
+  exc: unknown,
   ansiColor: boolean,
 ): string | undefined {
-  const args = process.argv.slice(2);
-  const firstArg = args[0];
-  if (firstArg && firstArg in pluralAliases) {
-    const singular = pluralAliases[firstArg];
-    const rest = args.slice(1).join(" ");
-    const hint = `\nDid you mean: ${getAppIdentity().name} ${singular} ${rest}\n`;
-    return ansiColor ? warning(hint) : hint;
+  const equivalent = findV4Equivalent(process.argv.slice(2), {
+    pluralAliases,
+    extraPositional: exc instanceof UnexpectedPositionalError,
+  });
+  if (!equivalent) {
+    return;
   }
-  return;
+  const { commands, notes } = equivalent;
+  const lines =
+    commands.length === 1
+      ? [`Did you mean: ${commands[0]}`]
+      : commands.length > 1
+        ? ["Did you mean:", ...commands.map((command) => `  ${command}`)]
+        : [];
+  const hint = `\n${[...lines, ...notes.map((note) => `Note: ${note}`)].join("\n")}\n`;
+  return ansiColor ? warning(hint) : hint;
 }
 
 /**
@@ -198,16 +211,19 @@ function formatArgumentError(
     }
   }
 
-  // Case B + plural alias: extra args that Stricli can't consume
-  if (exc instanceof UnexpectedPositionalError) {
-    const pluralHint = detectPluralAliasMisuse(
-      options.pluralAliases,
-      ansiColor,
-    );
-    if (pluralHint) {
-      return `${text_en.exceptionWhileParsingArguments(exc, ansiColor)}${pluralHint}`;
+  // v3 syntax: a plural alias with a subcommand, or a v3 flag
+  if (
+    exc instanceof UnexpectedPositionalError ||
+    exc instanceof FlagNotFoundError ||
+    exc instanceof AliasNotFoundError
+  ) {
+    const v4Hint = formatV4Equivalent(options.pluralAliases, exc, ansiColor);
+    if (v4Hint) {
+      return `${text_en.exceptionWhileParsingArguments(exc, ansiColor)}${v4Hint}`;
     }
+  }
 
+  if (exc instanceof UnexpectedPositionalError) {
     // With defaultCommand: "view", unknown tokens like "metrics" fill the
     // positional slot, then extra args (e.g., CLI-AB) trigger this error.
     // Check if the first non-route token is a known synonym.

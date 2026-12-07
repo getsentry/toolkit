@@ -221,9 +221,14 @@ for the bare **list** (`sentry releases` → lists releases), but any
 fails instead of running it:
 
 - `sentry releases new 1.0.0` exits with code 252 and suggests
-  `sentry release new 1.0.0`.
+  `sentry release create 1.0.0`.
 - `sentry releases propose-version` exits with code 21 and names
   `sentry release propose-version`.
+
+The same goes for other v3 syntax that v4 rejects, such as `-o`/`-p`,
+`--auth-token`, `--url` before the command, `releases files … upload-sourcemaps`,
+`releases deploys … new`, and flags v4 dropped: the command still fails with
+code 252, and the error names the v4 command to run, with your arguments.
 
 | v3 | v4 |
 |----|----|
