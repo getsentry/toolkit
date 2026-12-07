@@ -10,7 +10,15 @@
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,9 +61,14 @@ function runs(bin: string): boolean {
   return spawnSync(bin, ["--version"], { stdio: "ignore" }).status === 0;
 }
 
+function sha256Of(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
 async function download(asset: string, sha256: string): Promise<string> {
   const bin = join(CACHE_DIR, asset);
-  if (existsSync(bin)) {
+  // CI restores this directory from its cache, so check the copy too.
+  if (existsSync(bin) && sha256Of(await readFile(bin)) === sha256) {
     return bin;
   }
   const url = `https://github.com/getsentry/symbolicator/releases/download/${VERSION}/${asset}`;
@@ -64,7 +77,7 @@ async function download(asset: string, sha256: string): Promise<string> {
     throw new Error(`Downloading ${url} failed: HTTP ${response.status}`);
   }
   const bytes = Buffer.from(await response.arrayBuffer());
-  const actual = createHash("sha256").update(bytes).digest("hex");
+  const actual = sha256Of(bytes);
   if (actual !== sha256) {
     throw new Error(`${url} has SHA-256 ${actual}, expected ${sha256}`);
   }
