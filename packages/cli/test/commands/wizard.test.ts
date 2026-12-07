@@ -328,6 +328,8 @@ describe("sentry wizard", () => {
       "example-page": false,
       "example-component": "asked",
       "pod-install": "asked",
+      "update-packages": "asked",
+      "run-formatters": "asked",
       mcp: "asked",
     });
   });

@@ -611,8 +611,14 @@ async function patchXcodeFiles(
       traceStep("add-modular-headers", () => addModularHeaders("ios"));
     }
 
-    if (platform() === "darwin" && (await confirmPodInstall())) {
-      await traceStep("pod-install", () => podInstall("ios"));
+    if (platform() === "darwin") {
+      if (await confirmPodInstall()) {
+        await traceStep("pod-install", () => podInstall("ios"));
+      } else {
+        clack.log.info(
+          `Run ${chalk.cyan("cd ios && pod install")} before building.`,
+        );
+      }
     }
   }
 
