@@ -228,12 +228,7 @@ async function handleResolvedTargets(
 
   const { targets, footer, detectedDsns } = await resolveProjectBoundTargets(
     parsed,
-    {
-      cwd,
-      usageHint: usageHint(),
-      projectSearchResolution,
-      resolveSlugs: true,
-    },
+    { cwd, usageHint: usageHint(), projectSearchResolution },
   );
 
   if (targets.length === 0) {

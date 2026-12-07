@@ -404,10 +404,26 @@ function formatListFooter(mode: "single" | "multi" | "none"): string {
 };
 
 /**
+ * The project part of a fetch result's issue short IDs (`CLI-WEBSITE-4` →
+ * `cli-website`). Aliases start from the short IDs, since those are what
+ * people read and type, and an alias built from them always expands back to
+ * a real short ID. The target's `project` is not reliable for this: a DSN
+ * target missing from the project cache carries the DSN's numeric project
+ * ID. A result with no issues falls back to the target's project.
+ */
+function shortIdProject(result: IssueListFetchResult): string {
+  const shortId = result.issues[0]?.shortId;
+  const end = shortId?.lastIndexOf("-") ?? -1;
+  return shortId && end > 0
+    ? shortId.slice(0, end).toLowerCase()
+    : result.target.project;
+}
+
+/**
  * Attach formatting options to each issue based on alias map.
  *
  * @param results - Issue list results with targets
- * @param aliasMap - Map from "org:project" to alias
+ * @param aliasMap - Map from "org/short ID project" to alias
  * @param isMultiProject - Whether in multi-project mode (shows each issue's alias)
  */
 function attachFormatOptions(
@@ -415,21 +431,15 @@ function attachFormatOptions(
   aliasMap: Map<string, string>,
   isMultiProject: boolean,
 ): IssueTableRow[] {
-  return results.flatMap((result) =>
-    result.issues.map((issue) => {
-      const key = `${result.target.org}/${result.target.project}`;
-      const alias = aliasMap.get(key);
-      return {
-        issue,
-        orgSlug: result.target.org,
-        formatOptions: {
-          projectSlug: result.target.project,
-          projectAlias: alias,
-          isMultiProject,
-        },
-      };
-    }),
-  );
+  return results.flatMap((result) => {
+    const projectSlug = shortIdProject(result);
+    const alias = aliasMap.get(`${result.target.org}/${projectSlug}`);
+    return result.issues.map((issue) => ({
+      issue,
+      orgSlug: result.target.org,
+      formatOptions: { projectSlug, projectAlias: alias, isMultiProject },
+    }));
+  });
 }
 
 /**
@@ -1224,7 +1234,6 @@ async function handleResolvedTargets(
       usageHint: usageHint(),
       formatRecoveryCommand: (target) => contextRecoveryCommand(target, flags),
       projectSearchResolution,
-      resolveSlugs: true,
       enrichProjectIds: true,
       checkIssueShortId: true,
       orgWideFallback: true,
@@ -1370,7 +1379,14 @@ async function handleResolvedTargets(
   const firstTarget = validResults[0]?.target;
 
   const { aliasMap, entries } = isMultiProject
-    ? buildProjectAliasMap(validResults)
+    ? buildProjectAliasMap(
+        validResults.map((result) => ({
+          target: {
+            org: result.target.org,
+            project: shortIdProject(result),
+          },
+        })),
+      )
     : { aliasMap: new Map<string, string>(), entries: {} };
 
   if (isMultiProject) {

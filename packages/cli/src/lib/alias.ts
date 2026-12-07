@@ -350,11 +350,11 @@ export type AliasMapResult = {
  * prefix. The returned `aliasMap` is keyed by `"org/project"` composite key;
  * `entries` is suitable for passing to `setProjectAliases`.
  *
- * A target whose project is a numeric ID (an uncached DSN target whose slug
- * lookup failed) gets no alias: Sentry slugs are never all digits, and an
- * alias such as `451077-17r` built from an ID is neither memorable nor a
- * valid short ID prefix. It is also left out of the prefix computation so
- * it cannot lengthen the aliases of the other projects.
+ * A target whose project is a numeric ID (such as an uncached DSN target that
+ * returned no issues to read a short ID from) gets no alias: Sentry slugs are
+ * never all digits, and an alias such as `451077-17r` built from an ID is
+ * neither memorable nor a valid short ID prefix. It is also left out of the
+ * prefix computation so it cannot lengthen the aliases of the other projects.
  *
  * @param results - Fetch results that each carry at least the `org` and
  *   `project` slugs of a {@link ResolvedTarget}
