@@ -109,7 +109,7 @@
       },
       {
         "name": "get_issue_breadcrumbs",
-        "description": "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error.",
+        "description": "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error. Pass breadcrumbIndex to return a single breadcrumb with its full untruncated message and pretty-printed data.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -470,7 +470,7 @@
       },
       {
         "name": "get_issue_breadcrumbs",
-        "description": "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error.",
+        "description": "Get the breadcrumb trail of a Sentry issue event: the navigation, console, HTTP, and user actions leading up to the error. Pass breadcrumbIndex to return a single breadcrumb with its full untruncated message and pretty-printed data.",
         "requiredScopes": ["event:read"]
       },
       {
