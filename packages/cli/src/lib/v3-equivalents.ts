@@ -338,7 +338,7 @@ function translateReleaseFiles(
 ): Translation {
   const version = takePositional(args);
   const action = takePositional(args);
-  if (action !== "upload-sourcemaps" && action !== "upload") {
+  if (action !== "upload-sourcemaps") {
     return {
       commands: [],
       notes: [
@@ -357,23 +357,51 @@ function translateReleaseFiles(
   );
 }
 
-/** `sentry-cli releases deploys <version> new|list` */
+const DEPLOY_ACTIONS = new Set(["new", "list"]);
+
+/** The v3 deploys action, before or after the version, and the version. */
+function takeDeployAction(args: string[]): {
+  action: string | undefined;
+  version: string | undefined;
+} {
+  const first = takePositional(args);
+  if (first !== undefined && DEPLOY_ACTIONS.has(first)) {
+    return { action: first, version: takePositional(args) };
+  }
+  const index = firstPositional(args);
+  const second = index === -1 ? undefined : args[index];
+  if (second !== undefined && DEPLOY_ACTIONS.has(second)) {
+    args.splice(index, 1);
+    return { action: second, version: first };
+  }
+  return { action: undefined, version: first };
+}
+
+/** `sentry-cli releases deploys <version> new|list`, either order. */
 function translateDeploys(
   args: string[],
   org: string | undefined,
 ): Translation {
   const [environment] = takeFlag(args, ["-e", "--env"], true);
   const [name] = takeFlag(args, ["-n", "--name"], true);
-  const { notes } = applyFlagRules(args, DEPLOY_RULES, () => []);
-  const version = takePositional(args);
-  const action = takePositional(args);
+  const { notes, changed: renamed } = applyFlagRules(
+    args,
+    DEPLOY_RULES,
+    () => [],
+  );
+  const { action, version } = takeDeployAction(args);
   if (action !== "new") {
     return {
       commands: [
         words("release", "deploys", orgVersion(org, version), ...args),
       ],
       notes: [],
-      changed: true,
+      changed:
+        action !== undefined ||
+        org !== undefined ||
+        environment !== undefined ||
+        name !== undefined ||
+        renamed,
     };
   }
   return {
@@ -423,7 +451,11 @@ function translateRelease(
     return translateReleaseFiles(args, org, projects);
   }
   if (sub === "deploys") {
-    return translateDeploys(args, org);
+    const deploys = translateDeploys(args, org);
+    return {
+      ...deploys,
+      changed: fromPlural || targetFlags || deploys.changed,
+    };
   }
   if (sub === "list" || sub === "ls") {
     const project = projects[0] ?? "";

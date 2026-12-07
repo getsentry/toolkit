@@ -78,6 +78,10 @@ describe("findV4Equivalent", () => {
         ["releases", "deploys", "1.0.0", "list"],
         "sentry release deploys 1.0.0",
       ],
+      [
+        ["releases", "deploys", "list", "1.0.0"],
+        "sentry release deploys 1.0.0",
+      ],
     ])("%j → %s", (args, command) => {
       expect(equivalent(args, true)).toEqual({
         commands: [command],
@@ -123,13 +127,19 @@ describe("findV4Equivalent", () => {
       });
     });
 
-    test("releases files without an upload has no v4 command", () => {
-      const found = equivalent(["releases", "files", "1.0.0", "list"], true);
-      expect(found?.commands).toEqual([]);
-      expect(found?.notes[0]).toContain(
-        "sourcemap upload <directory> --release 1.0.0",
-      );
-    });
+    test.each([["list"], ["upload", "./app.js"]])(
+      "releases files %s has no v4 command",
+      (...action) => {
+        const found = equivalent(
+          ["releases", "files", "1.0.0", ...action],
+          true,
+        );
+        expect(found?.commands).toEqual([]);
+        expect(found?.notes[0]).toContain(
+          "sourcemap upload <directory> --release 1.0.0",
+        );
+      },
+    );
 
     test("quotes words the shell would change", () => {
       expect(
@@ -336,6 +346,7 @@ describe("findV4Equivalent", () => {
     test.each([
       [["release", "create", "1.0.0", "--bogus"]],
       [["release", "list", "--bogus"]],
+      [["release", "deploys", "1.0.0", "--bogus"]],
       [["releases", "--bogus"]],
       [["sourcemap", "upload", "./dist", "--bogus"]],
       [["issue", "list", "--bogus"]],
