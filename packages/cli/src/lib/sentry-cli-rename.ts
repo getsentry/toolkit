@@ -6,9 +6,11 @@
  * runs `sentry`: commands and flags changed since v3, so v4 cannot stand in
  * for v3.
  *
- * Three places show it: `bin.ts`, when this binary runs as `sentry-cli`, the
- * `sentry-cli` console script of the PyPI wheels (script/lib/python-wheel.ts),
- * and the `sentry-cli` that the `install` script writes next to `sentry`.
+ * Three places show it: `bin.ts`, when this binary or the npm package runs as
+ * `sentry-cli` (`@sentry/cli`'s `sentry-cli` bin, script/lib/npm-alias.ts, and
+ * the Homebrew formula's `sentry-cli` symlink, `.craft.yml`), the `sentry-cli`
+ * console script of the PyPI wheels (script/lib/python-wheel.ts), and the
+ * `sentry-cli` that the `install` script writes next to `sentry`.
  */
 
 import { basename } from "node:path";
@@ -30,10 +32,17 @@ const SENTRY_CLI_NAME_RE = /^sentry-cli(\.exe)?$/i;
  * Whether this process runs as `sentry-cli`. `argv0` is the name it was
  * invoked by, which keeps a symlink's name. `execPath` is the file itself,
  * which covers Windows, where `argv0` may lack the `.exe`. When the npm
- * package runs, both name Node.
+ * package runs, both name Node, and `scriptPath` (`process.argv[1]`) is the
+ * bin link that npm runs it through, such as `node_modules/.bin/sentry-cli`.
+ * pnpm's bin scripts and npm's Windows `.cmd` shims pass the package file
+ * instead, so there `sentry-cli` runs as `sentry`.
  */
-export function runsAsSentryCli(argv0: string, execPath: string): boolean {
-  return [argv0, execPath].some((path) =>
+export function runsAsSentryCli(
+  argv0: string,
+  execPath: string,
+  scriptPath: string,
+): boolean {
+  return [argv0, execPath, scriptPath].some((path) =>
     SENTRY_CLI_NAME_RE.test(basename(path)),
   );
 }
