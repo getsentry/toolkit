@@ -78,6 +78,21 @@ describe("parsePeriod: relative durations", () => {
   test("rejects bare date without operator or range", () => {
     expect(() => parsePeriod("2024-01-01")).toThrow("Invalid period");
   });
+
+  test("rejects non-decimal numeric literals in relative periods", () => {
+    for (const invalid of [
+      "0x10d",
+      "0b10d",
+      "0o10d",
+      "1e2d",
+      "+7d",
+      "7.0d",
+      "7 d",
+      "99999999999999999999d",
+    ]) {
+      expect(() => parsePeriod(invalid)).toThrow("Invalid period");
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------
@@ -258,6 +273,16 @@ describe("parseDate: output format", () => {
 
   test("rejects invalid date", () => {
     expect(() => parseDate("not-a-date", "start")).toThrow("Invalid");
+  });
+
+  test("rejects impossible calendar dates instead of rolling over", () => {
+    expect(() => parseDate("2024-02-30", "start")).toThrow("Invalid date");
+    expect(() => parseDate("2023-02-29", "end")).toThrow("Invalid date");
+    expect(() => parseDate("2024-04-31", "start")).toThrow("Invalid date");
+    // Valid leap-day date still parses normally
+    expect(parseDate("2024-02-29", "start")).toMatch(
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/,
+    );
   });
 
   test("rejects empty string", () => {
