@@ -36,6 +36,7 @@ import { withTracingSpan } from "../telemetry.js";
 import { createDetectedDsn, inferPackagePath, parseDsn } from "./parser.js";
 import {
   DSN_MAX_DEPTH,
+  DSN_TEST_FILE_GLOBS,
   dsnScanOptions,
   isDsnTestFile,
 } from "./scan-options.js";
@@ -283,6 +284,7 @@ function scanDirectory(cwd: string): Promise<CodeScanResult> {
           cwd,
           pattern: DSN_PATTERN,
           ...dsnScanOptions(),
+          exclude: DSN_TEST_FILE_GLOBS,
           recordMtimes: true,
           onDirectoryVisit: (absDir, mtimeMs) => {
             const rel = normalizePath(path.relative(cwd, absDir)) || ".";
@@ -334,7 +336,7 @@ type MatchProcessingContext = {
 };
 
 /**
- * Process one `GrepMatch`: skip test files and commented lines, extract all DSNs on
+ * Process one `GrepMatch`: skip commented lines, extract all DSNs on
  * the line, validate hosts, dedup into `seen`, and record the file's
  * mtime in `sourceMtimes` on first-match-per-file.
  */
@@ -347,7 +349,7 @@ function processMatch(
   },
   ctx: MatchProcessingContext,
 ): void {
-  if (isDsnTestFile(match.path) || isCommentedLine(match.line.trim())) {
+  if (isCommentedLine(match.line.trim())) {
     return;
   }
   const dsns = extractDsnsOnLine(match.line);
