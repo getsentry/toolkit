@@ -15,16 +15,17 @@ function get(args: Record<string, unknown>) {
   return getInbox.handler(params, getServerContext());
 }
 
-it("lists filtered items and reads one item's history", async () => {
-  const event = {
-    id: "9001",
-    type: "issue.user_mentioned",
-    actor: { type: "user", id: "42", name: "Jane Doe" },
-    data: { commentId: "555" },
-    summary: "Mentioned you in a comment",
-    isUnread: true,
-    dateAdded: "2026-11-15T10:00:00Z",
-  };
+const event = {
+  id: "9001",
+  type: "issue.user_mentioned",
+  actor: { type: "user", id: "42", name: "Jane Doe" },
+  data: { commentId: "555" },
+  summary: "Mentioned you in a comment",
+  isUnread: true,
+  dateAdded: "2026-11-15T10:00:00Z",
+};
+
+it("lists filtered items", async () => {
   const item = {
     id: "101",
     subject: {
@@ -38,10 +39,8 @@ it("lists filtered items and reads one item's history", async () => {
     eventTypes: [event.type],
     eventCount: 1,
     unreadEventCount: 1,
-    latestEvent: event,
     isUnread: true,
     lastActivityAt: event.dateAdded,
-    lastReadAt: null,
   };
   mswServer.use(
     http.get(url, ({ request }) => {
@@ -58,17 +57,15 @@ it("lists filtered items and reads one item's history", async () => {
         cursor: "before",
         per_page: "10",
       });
-      return HttpResponse.json([{ ...item, internalField: "hidden" }], {
-        headers: {
-          Link: `<${url}?cursor=after>; rel="next"; results="true"; cursor="after"`,
+      return HttpResponse.json(
+        [{ ...item, latestEvent: event, lastReadAt: null }],
+        {
+          headers: {
+            Link: `<${url}?cursor=after>; rel="next"; results="true"; cursor="after"`,
+          },
         },
-      });
+      );
     }),
-    http.get(`${url}101/events/`, () =>
-      HttpResponse.json([
-        { ...event, actor: { ...event.actor, avatar: null } },
-      ]),
-    ),
   );
   const list = await get({
     limit: 10,
@@ -83,7 +80,27 @@ it("lists filtered items and reads one item's history", async () => {
     items: [item],
     nextCursor: "after",
   });
-  const history = await get({ itemId: "101" });
+});
+
+it("keeps valid history events and the next cursor when Sentry returns a null event", async () => {
+  const eventsUrl = `${url}101/events/`;
+  mswServer.use(
+    http.get(eventsUrl, ({ request }) => {
+      expect(Object.fromEntries(new URL(request.url).searchParams)).toEqual({
+        cursor: "before",
+        per_page: "10",
+      });
+      return HttpResponse.json(
+        [null, { ...event, actor: { ...event.actor, avatar: null } }],
+        {
+          headers: {
+            Link: `<${eventsUrl}?cursor=after>; rel="next"; results="true"; cursor="after"`,
+          },
+        },
+      );
+    }),
+  );
+  const history = await get({ itemId: "101", cursor: "before", limit: 10 });
   expect(history.structuredContent).toMatchInlineSnapshot(`
     {
       "events": [
@@ -104,7 +121,7 @@ it("lists filtered items and reads one item's history", async () => {
         },
       ],
       "itemId": "101",
-      "nextCursor": null,
+      "nextCursor": "after",
     }
   `);
 });
@@ -115,5 +132,17 @@ it("rejects list filters on an item and a subject ID without a type", async () =
   );
   await expect(get({ subjectId: "123" })).rejects.toThrow(
     "subjectId requires subjectType",
+  );
+});
+
+it("points to the Inbox list when a history item is missing", async () => {
+  mswServer.use(
+    http.get(
+      `${url}101/events/`,
+      () => new HttpResponse(null, { status: 404 }),
+    ),
+  );
+  await expect(get({ itemId: "101" })).rejects.toThrow(
+    "List active items with get_inbox.",
   );
 });
