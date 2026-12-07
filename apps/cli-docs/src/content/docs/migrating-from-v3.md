@@ -224,13 +224,20 @@ These are identical, or the old plural form still works as a shortcut:
 
 Command **groups** are singular now. The plural name still works as a shortcut
 for the bare **list** (`sentry releases` → lists releases), but any
-**subcommand** must use the singular form. The plural form with a subcommand
-fails instead of running it:
+**subcommand** must use the singular form. For now, the CLI runs the singular
+command for you and warns that a future release will stop accepting the
+plural form:
 
-- `sentry releases new 1.0.0` exits with code 252 and suggests
-  `sentry release new 1.0.0`.
+- `sentry releases new 1.0.0` warns and runs `sentry release create 1.0.0`.
 - `sentry releases propose-version` exits with code 21 and names
   `sentry release propose-version`.
+
+The same goes for other v3 syntax that v4 rejects, such as `-o`/`-p`,
+`--auth-token`, `--url` before the command, `releases files … upload-sourcemaps`,
+`releases deploys … new`, and flags v4 dropped: the CLI warns and runs the v4
+command built from your arguments. When that command needs something v3
+defaulted, such as a deploy environment, or takes one run per directory, the
+command fails with code 252 and the error names the v4 command to run.
 
 | v3 | v4 |
 |----|----|
