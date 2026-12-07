@@ -5,6 +5,8 @@
  * in src/commands/issue/list.ts
  */
 
+import { mkdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { listCommand } from "../../../src/commands/issue/list.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- namespace needed for vi.spyOn on mocked module
@@ -2360,3 +2362,131 @@ describe("issue list: comma-separated project slugs", () => {
 // ---------------------------------------------------------------------------
 // sanitizeQuery — tests moved to test/lib/search-query.test.ts
 // ---------------------------------------------------------------------------
+
+describe("issue list: aliases for DSN projects missing from the cache", () => {
+  // A SaaS DSN carries numeric org and project IDs. On a cold cache the
+  // targets kept those IDs, so the aliases became `451077-17r` instead of
+  // `c-17r`. Aliases must always come from project slugs.
+  const PROJECTS = [
+    { id: "4510776311808000", slug: "cli", shortId: "CLI-17R" },
+    { id: "4510798755856384", slug: "cli-website", shortId: "CLI-WEBSITE-4" },
+  ];
+
+  beforeEach(async () => {
+    setDefaultOrganization(null);
+    setDefaultProject(null);
+    const root = getConfigDir();
+    await writeFile(
+      join(root, "package.json"),
+      JSON.stringify({ private: true, workspaces: ["apps/*"] }),
+    );
+    await Promise.all(
+      PROJECTS.map(async (project) => {
+        const dir = join(root, "apps", project.slug);
+        await mkdir(dir, { recursive: true });
+        await writeFile(
+          join(dir, ".env"),
+          `SENTRY_DSN=https://${"a".repeat(32)}@o1.ingest.us.sentry.io/${project.id}\n`,
+        );
+      }),
+    );
+
+    globalThis.fetch = mockFetch(async (input, init) => {
+      const url = new URL(new Request(input, init).url);
+      const org = {
+        id: "1",
+        slug: "test-org",
+        name: "Test Org",
+        links: { regionUrl: DEFAULT_SENTRY_URL },
+      };
+      if (url.pathname === "/api/0/organizations/") {
+        return Response.json([org]);
+      }
+      if (/^\/api\/0\/organizations\/(1|test-org)\/$/.test(url.pathname)) {
+        return Response.json(org);
+      }
+      const projectMatch = /^\/api\/0\/projects\/[^/]+\/([^/]+)\/$/.exec(
+        url.pathname,
+      );
+      const project = PROJECTS.find(
+        (p) => p.id === projectMatch?.[1] || p.slug === projectMatch?.[1],
+      );
+      if (project) {
+        return Response.json({
+          id: project.id,
+          slug: project.slug,
+          name: project.slug,
+          organization: org,
+        });
+      }
+      if (url.pathname.endsWith("/issues/")) {
+        const ids = url.searchParams.getAll("project");
+        return Response.json(
+          PROJECTS.filter((p) => ids.includes(p.id)).map((p) =>
+            mockIssue({
+              id: p.id,
+              shortId: p.shortId,
+              project: issueProject(p.slug, { id: p.id }),
+            }),
+          ),
+        );
+      }
+      return Response.json({ detail: "Not found" }, { status: 404 });
+    });
+  });
+
+  test("builds aliases and the footer from project slugs", async () => {
+    const { context, stdout, stderr } = createContext();
+    await func.call(
+      context,
+      {
+        limit: 10,
+        sort: "date",
+        period: parsePeriod("90d"),
+        json: false,
+        compact: true,
+      },
+      undefined,
+    );
+    const output = `${stdout.output}\n${stderr.output}`;
+
+    expect(stdout.output).toMatch(/\bc-17r\b/);
+    expect(stdout.output).toMatch(/\bw-4\b/);
+    expect(output).toContain("Test Org / cli (from");
+    expect(output).toContain("Test Org / cli-website (from");
+    expect(output).not.toMatch(/\b\d{3,}-[0-9a-z]+\b|\b1 \/ \d+/);
+    expect(stdout.output).not.toContain("ALIAS column");
+    expect(getProjectByAlias("c")).toEqual({
+      orgSlug: "test-org",
+      projectSlug: "cli",
+    });
+  });
+
+  test("keeps listing when a detected DSN names no reachable project", async () => {
+    // Placeholder DSNs in source code (`o123.ingest…/456`) fail the slug
+    // lookup; they must not stop the other projects from listing.
+    const dir = join(getConfigDir(), "apps", "fixture");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, ".env"),
+      `SENTRY_DSN=https://${"b".repeat(32)}@o123.ingest.us.sentry.io/456\n`,
+    );
+
+    const { context, stdout } = createContext();
+    await func.call(
+      context,
+      {
+        limit: 10,
+        sort: "date",
+        period: parsePeriod("90d"),
+        json: false,
+        compact: true,
+      },
+      undefined,
+    );
+
+    expect(stdout.output).toMatch(/\bc-17r\b/);
+    expect(stdout.output).toMatch(/\bw-4\b/);
+    expect(stdout.output).not.toMatch(/\b\d{3,}-[0-9a-z]+\b/);
+  });
+});

@@ -2582,6 +2582,14 @@ export type ResolveProjectBoundTargetsOptions = {
   /** Request-scoped project-search classification from a dispatcher. */
   projectSearchResolution?: ProjectSearchTargetResolution | undefined;
   /**
+   * Auto-detect mode only: replace the numeric org and project IDs that an
+   * uncached DSN target carries with their slugs ({@link resolveTargetSlugs}).
+   * Needed by commands that build project aliases from the targets, since an
+   * alias derived from a project ID is useless. A target whose lookup fails
+   * keeps its IDs.
+   */
+  resolveSlugs?: boolean;
+  /**
    * Auto-detect mode only: enrich targets that lack a numeric `projectId` by
    * fetching from the project API. Useful when env-var / config-default paths
    * do not carry IDs (needed for issue list query filters, not needed for alert list).
@@ -2623,6 +2631,7 @@ export async function resolveProjectBoundTargets(
     usageHint,
     formatRecoveryCommand,
     projectSearchResolution,
+    resolveSlugs,
     enrichProjectIds,
     checkIssueShortId,
     orgWideFallback,
@@ -2657,6 +2666,27 @@ export async function resolveProjectBoundTargets(
             formatRecoveryCommand,
           }),
         ];
+      }
+      if (resolveSlugs) {
+        const limit = pLimit(ORG_FANOUT_CONCURRENCY);
+        result.targets = await Promise.all(
+          result.targets.map((t) =>
+            limit(async () => {
+              try {
+                return await resolveTargetSlugs(t);
+              } catch (error) {
+                log.debug(
+                  `Failed to resolve slugs for ${t.org}/${t.project}`,
+                  error,
+                );
+                return t;
+              }
+            }),
+          ),
+        );
+        if (result.footer) {
+          result.footer = formatMultipleProjectsFooter(result.targets);
+        }
       }
       if (enrichProjectIds) {
         result.targets = await Promise.all(

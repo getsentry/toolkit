@@ -387,7 +387,7 @@ function formatListFooter(mode: "single" | "multi" | "none"): string {
     case "single":
       return `\nTip: Use '${sentry`issue view <ID>`}' to view details (bold part works as shorthand).`;
     case "multi":
-      return `\nTip: Use '${sentry`issue view <ALIAS>`}' to view details (see ALIAS column).`;
+      return `\nTip: Use '${sentry`issue view <ALIAS>`}' to view details (alias shown next to each SHORT ID).`;
     default:
       return `\nTip: Use '${sentry`issue view <SHORT_ID>`}' to view issue details.`;
   }
@@ -408,7 +408,7 @@ function formatListFooter(mode: "single" | "multi" | "none"): string {
  *
  * @param results - Issue list results with targets
  * @param aliasMap - Map from "org:project" to alias
- * @param isMultiProject - Whether in multi-project mode (shows ALIAS column)
+ * @param isMultiProject - Whether in multi-project mode (shows each issue's alias)
  */
 function attachFormatOptions(
   results: IssueListFetchResult[],
@@ -817,8 +817,8 @@ type OrganizationIssuesOptions = {
 
 /**
  * Compute and persist project aliases for a comma-separated selector so the
- * ALIAS column and `sentry issue view <ALIAS>` work exactly as they do for
- * multi-target listings.
+ * alias next to each short ID and `sentry issue view <ALIAS>` work exactly as
+ * they do for multi-target listings.
  *
  * An explicit selector does not depend on the working directory, so the
  * aliases are stored without a DSN fingerprint and resolve from any
@@ -957,7 +957,7 @@ async function handleOrganizationIssues(
   }
 
   // Org-wide and explicit project-list queries can contain several projects,
-  // so the ALIAS column identifies which project each issue belongs to.
+  // so each issue's alias identifies which project it belongs to.
   const displayRows: IssueTableRow[] = issues.map((issue) => {
     const projectSlug = issue.project?.slug ?? "";
     return {
@@ -992,7 +992,7 @@ async function handleOrganizationIssues(
     displayRows,
     title: projects ? `Issues in ${target}` : `Issues in ${org}`,
     // Org-all never showed a footer tip; a project selector spans several
-    // projects, so point at the ALIAS-based `issue view` form.
+    // projects, so point at the alias-based `issue view` form.
     ...(projects && { footerMode: "multi" as const }),
     compact: resolveCompact(flags.compact, displayRows.length),
   };
@@ -1224,6 +1224,7 @@ async function handleResolvedTargets(
       usageHint: usageHint(),
       formatRecoveryCommand: (target) => contextRecoveryCommand(target, flags),
       projectSearchResolution,
+      resolveSlugs: true,
       enrichProjectIds: true,
       checkIssueShortId: true,
       orgWideFallback: true,
