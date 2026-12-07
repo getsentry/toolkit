@@ -155,6 +155,9 @@ const commonDefine: Record<string, string> = {
   // `true` only in `dist/complete.cjs`: drops the lazy telemetry `require`
   // (and `@sentry/node`) from `src/lib/db/index.ts` there.
   SENTRY_CLI_COMPLETION_BUILD: "false",
+  // `dist/bin.cjs` runs `__complete` from `dist/complete.cjs`, so
+  // `src/bin.ts` drops its own completion branch.
+  SENTRY_CLI_SEPARATE_COMPLETION: "true",
 };
 
 /** Options of the CommonJS builds, which shim `import.meta.url`. */

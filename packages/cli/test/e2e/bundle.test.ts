@@ -6,7 +6,7 @@
  */
 
 import { spawn } from "node:child_process";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
@@ -226,6 +226,20 @@ describe("npm bundle", () => {
     expect(loaded).not.toContain("cli.cjs");
     expect(loaded.filter((name) => name.startsWith("chunk-"))).toEqual([]);
   }, 15_000);
+
+  test("only dist/complete.cjs carries the completion engine", () => {
+    // `dist/bin.cjs` runs `__complete` from `dist/complete.cjs`, so no CLI
+    // chunk needs a copy. The marker is a completion description from
+    // `src/lib/complete.ts`; `complete.cjs` has it, so the check is live.
+    const marker = "every IPv4 interface";
+    const dist = join(ROOT_DIR, "dist");
+    const withMarker = readdirSync(dist).filter(
+      (name) =>
+        name.endsWith(".cjs") &&
+        readFileSync(join(dist, name), "utf-8").includes(marker),
+    );
+    expect(withMarker).toEqual(["complete.cjs"]);
+  });
 
   test("a command loads only its own chunks", async () => {
     // `dist/bin.cjs` runs `cli.cjs`, whose commands are chunks of their own

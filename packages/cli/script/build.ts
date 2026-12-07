@@ -218,6 +218,9 @@ const BUNDLE_OPTIONS = {
     // Tree-shakes the SDK's runtime module hooks, which can't instrument a
     // bundle and would hook the host app in library mode.
     __SENTRY_CHANNEL_INJECTION__: "false",
+    // The SEA main script runs `__complete` from `complete.cjs`, so
+    // `src/bin.ts` drops its own completion branch.
+    SENTRY_CLI_SEPARATE_COMPLETION: "true",
   },
   plugins: [
     textImportPlugin,
