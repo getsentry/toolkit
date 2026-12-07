@@ -5,6 +5,7 @@ packages:
 patchedDependencies:
   "@cloudflare/workers-oauth-provider@0.10.3": patches/@cloudflare__workers-oauth-provider@0.10.3.patch
   "@stricli/core@1.2.8": packages/cli/patches/@stricli%2Fcore@1.2.8.patch
+  "xcode@3.0.1": packages/cli/patches/xcode@3.0.1.patch
 
 packageExtensions:
   "@openrouter/ai-sdk-provider@1.5.4":
