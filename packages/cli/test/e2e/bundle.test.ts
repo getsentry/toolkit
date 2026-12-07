@@ -50,6 +50,7 @@ async function spawnCollect(
 }
 
 const ROOT_DIR = join(import.meta.dirname, "../..");
+const JS_FILE_RE = /\.[cm]?js$/;
 
 describe("npm bundle", () => {
   beforeAll(async () => {
@@ -134,6 +135,29 @@ describe("npm bundle", () => {
     const output = stdout + stderr;
     expect(output.length).toBeGreaterThan(0);
   }, 15_000); // Allow up to 15s for cold Node.js JIT startup on slow CI runners
+
+  test("npm package leaves the WASM SQLite driver to its optional dependency", async () => {
+    const { stdout, exitCode } = await spawnCollect(
+      "npm",
+      ["pack", "--dry-run", "--json", "--ignore-scripts"],
+      { cwd: ROOT_DIR },
+    );
+    expect(exitCode).toBe(0);
+    const [pack] = JSON.parse(stdout) as [{ files: { path: string }[] }];
+    const paths = pack.files.map((file) => file.path);
+    expect(paths).toContain("dist/bin.cjs");
+    expect(paths.filter((path) => path.includes("sqlite3-wasm"))).toEqual([]);
+
+    // The driver's Emscripten glue calls sqlite3_open_v2 through cwrap.
+    const scripts = paths.filter((path) => JS_FILE_RE.test(path));
+    const sources = await Promise.all(
+      scripts.map((path) => readFile(join(ROOT_DIR, path), "utf-8")),
+    );
+    const withGlue = scripts.filter((_, index) =>
+      sources[index]?.includes("open_v2"),
+    );
+    expect(withGlue).toEqual([]);
+  }, 60_000);
 
   test("bundle exercises SQLite and auth DB (auth status)", async () => {
     // Run `auth status` without a token — exercises SQLite initialization,

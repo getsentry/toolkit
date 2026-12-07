@@ -341,7 +341,7 @@ function extractNodeVersion(): string {
  * `devEngines.runtime.version`, falling back to `engines.node`.
  *
  * The published package supports a lower Node.js floor than local
- * development: consumers on older Node.js use a bundled WASM SQLite driver,
+ * development: consumers on older Node.js use a WASM SQLite driver,
  * but contributors run the sources directly (Node type stripping) against `node:sqlite`,
  * which requires Node.js 22.15+. This keeps the two floors independent.
  */

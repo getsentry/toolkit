@@ -396,6 +396,7 @@ overrides:
   zod: ^4.6.6
   '@sentry/wizard>sentry': workspace:*
   '@spotlightjs/spotlight>sentry': workspace:*
+  sentry>@sentry/cli-sqlite-wasm: workspace:*
 
 packageExtensionsChecksum: sha256-PIoL2jn0sFpFHgcMKW97dNeqBXVNxH6qFIzsWIBFOMY=
 
@@ -814,9 +815,6 @@ importers:
       marked:
         specifier: 'catalog:'
         version: 15.0.12
-      node-sqlite3-wasm:
-        specifier: 0.8.59
-        version: 0.8.59
       p-limit:
         specifier: ^7.3.0
         version: 7.3.2
@@ -874,6 +872,16 @@ importers:
       yauzl:
         specifier: 3.4.0
         version: 3.4.0
+    optionalDependencies:
+      '@sentry/cli-sqlite-wasm':
+        specifier: workspace:*
+        version: link:../cli-sqlite-wasm
+
+  packages/cli-sqlite-wasm:
+    dependencies:
+      node-sqlite3-wasm:
+        specifier: 0.8.59
+        version: 0.8.59
 
   packages/codemod-cli3to4:
     devDependencies:

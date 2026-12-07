@@ -7,9 +7,9 @@
  * 1. Bundle the entry points as ESM with splitting, and write the result to
  *    a scratch directory. Every `import()` becomes its own chunk, and so does
  *    every module that a lazy `require()` loads (see {@link lazyRequirePlugin}):
- *    the CLI loads telemetry, syntax highlighting, the `--fields` parser, and
- *    the WASM SQLite driver with `require()` on first use, so they stay out of
- *    the chunks a command loads at startup.
+ *    the CLI loads telemetry, syntax highlighting, and the `--fields` parser
+ *    with `require()` on first use, so they stay out of the chunks a command
+ *    loads at startup.
  * 2. Convert each chunk to CommonJS without bundling. esbuild reads the
  *    sourcemaps of pass 1, so the final sourcemaps point at the sources.
  *

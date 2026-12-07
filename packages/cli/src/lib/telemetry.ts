@@ -1233,7 +1233,9 @@ export function withDbSpan<T>(operation: string, fn: () => T): T {
  * Wrap a SQLite Database to trace every query, on top of the schema
  * auto-repair and read-only handling from {@link createResilientDatabase}.
  *
- * Each get/run/all/values call gets a span named after the SQL query.
+ * Each get/run/all/values call gets a span named after the SQL query. Also
+ * tags the run with the SQLite driver (`cli.sqlite_driver`: `native` or
+ * `wasm`).
  *
  * @param db - The SQLite Database to wrap
  * @returns A proxied Database with automatic query tracing
@@ -1248,6 +1250,10 @@ export function withDbSpan<T>(operation: string, fn: () => T): T {
  * ```
  */
 export function createTracedDatabase(db: Database): Database {
+  Sentry.setTag(
+    "cli.sqlite_driver",
+    db.driverKind === "node" ? "native" : "wasm",
+  );
   return createResilientDatabase(db, (sql, execute) =>
     Sentry.startSpan(
       {

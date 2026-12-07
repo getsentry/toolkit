@@ -29,7 +29,6 @@
     "dist/*.mjs",
     "dist/index.d.cts",
     "dist/index.d.mts",
-    "dist/node-sqlite3-wasm.wasm",
     "dist/assets/spleen-8x16.bin",
     "dist/vendor/symbolic_bg.wasm",
     "LICENSE.md",
@@ -39,6 +38,9 @@
   "license": "FSL-1.1-Apache-2.0",
   "engines": {
     "node": ">=20.0"
+  },
+  "optionalDependencies": {
+    "@sentry/cli-sqlite-wasm": "0.8.59"
   },
   "devEngines": {
     "runtime": {
@@ -136,7 +138,6 @@
     "jpeg-js": "^0.4.4",
     "magicast": "0.2.11",
     "marked": "catalog:",
-    "node-sqlite3-wasm": "0.8.59",
     "p-limit": "^7.3.0",
     "peggy": "^5.1.0",
     "picomatch": "^4.0.4",
