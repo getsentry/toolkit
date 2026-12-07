@@ -202,6 +202,53 @@ export async function resolveTargetSlugs(
   };
 }
 
+/**
+ * Resolve the slugs of targets that carry numeric IDs, for display and
+ * aliases, while the IDs already serve the API calls. Start it before the
+ * fetch so the lookups run alongside it. It never rejects: a target whose
+ * lookup fails keeps its IDs. Resolved slugs are cached, so later runs need
+ * no lookup.
+ *
+ * @returns A function from a target to its named version
+ */
+export async function nameTargets(
+  targets: readonly ResolvedTarget[],
+): Promise<(target: ResolvedTarget) => ResolvedTarget> {
+  const limit = pLimit(ORG_FANOUT_CONCURRENCY);
+  const named = await Promise.all(
+    targets.map((target) =>
+      limit(async () => {
+        try {
+          return await resolveTargetSlugs(target);
+        } catch (error) {
+          log.debug(
+            `Failed to resolve slugs for ${target.org}/${target.project}`,
+            error,
+          );
+          return target;
+        }
+      }),
+    ),
+  );
+  const key = (t: ResolvedTarget) => `${t.org}/${t.project}`;
+  const byKey = new Map(targets.map((t, i) => [key(t), named[i] ?? t]));
+  return (target) => byKey.get(key(target)) ?? target;
+}
+
+/**
+ * Rebuild a DSN detection footer from the named targets. Footers that name
+ * no renamed target, such as a project search footer, stay as they are.
+ */
+export function nameFooter(
+  footer: string | undefined,
+  targets: readonly ResolvedTarget[],
+  name: (target: ResolvedTarget) => ResolvedTarget,
+): string | undefined {
+  return footer && targets.some((t) => name(t) !== t)
+    ? formatMultipleProjectsFooter(targets.map(name))
+    : footer;
+}
+
 /** Look up project identity across numeric-key and discovery caches. */
 function getCachedTargetProject(
   target: ResolvedTarget,
