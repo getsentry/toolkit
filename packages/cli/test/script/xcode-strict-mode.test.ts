@@ -2,10 +2,10 @@
  * Tests that the `xcode` package works in strict mode.
  *
  * The built CLI is CommonJS chunks that start with `"use strict"`, so every
- * bundled dependency runs in strict mode. `xcode` 3.0.1 assigns to variables
- * it never declares, which throws there; `patches/xcode@3.0.1.patch` declares
- * them. Running from source loads `xcode` as its own sloppy-mode module, so
- * only a bundle shows the problem.
+ * bundled dependency runs in strict mode. `xcode` 3.0.1 assigned to variables
+ * it never declared, which throws there; 4.0.0 declares them. Running from
+ * source loads `xcode` as its own sloppy-mode module, so only a bundle shows
+ * the problem.
  */
 
 import { cpSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
