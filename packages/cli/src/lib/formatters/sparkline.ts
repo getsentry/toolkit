@@ -47,21 +47,25 @@ export function downsample<T extends number | null>(
   values: T[],
   targetLen: number,
 ): T[] {
-  if (values.length <= targetLen) {
+  const limit = Math.floor(targetLen);
+  if (Number.isNaN(limit) || limit <= 0) {
+    return [];
+  }
+  if (values.length <= limit) {
     return values;
   }
 
-  const bucketSize = values.length / targetLen;
+  const bucketSize = values.length / limit;
   const result: (number | null)[] = [];
 
-  for (let i = 0; i < targetLen; i++) {
+  for (let i = 0; i < limit; i++) {
     const start = Math.floor(i * bucketSize);
     const end = Math.floor((i + 1) * bucketSize);
     let sum = 0;
     let measured = 0;
     for (let j = start; j < end; j++) {
       const value = values[j];
-      if (value !== null && value !== undefined) {
+      if (value !== null && value !== undefined && Number.isFinite(value)) {
         sum += value;
         measured += 1;
       }
@@ -69,7 +73,7 @@ export function downsample<T extends number | null>(
     result.push(measured > 0 ? sum / measured : null);
   }
 
-  // Only all-null source buckets produce null, so number input stays number.
+  // Only all-unmeasured source buckets produce null, so finite number input stays number.
   return result as T[];
 }
 
@@ -83,14 +87,18 @@ export function downsampleFlags(
   flags: boolean[],
   targetLen: number,
 ): boolean[] {
-  if (flags.length <= targetLen) {
+  const limit = Math.floor(targetLen);
+  if (Number.isNaN(limit) || limit <= 0) {
+    return [];
+  }
+  if (flags.length <= limit) {
     return flags;
   }
 
-  const bucketSize = flags.length / targetLen;
+  const bucketSize = flags.length / limit;
   const result: boolean[] = [];
 
-  for (let i = 0; i < targetLen; i++) {
+  for (let i = 0; i < limit; i++) {
     const start = Math.floor(i * bucketSize);
     const end = Math.floor((i + 1) * bucketSize);
     result.push(flags.slice(start, end).some(Boolean));
@@ -129,15 +137,20 @@ export function sparkline(
 
   const sampled = downsample(values, width);
   // -Infinity when nothing was measured, but then every point is a gap.
-  const max = Math.max(...sampled.filter((v) => v !== null));
+  let max = Number.NEGATIVE_INFINITY;
+  for (const v of sampled) {
+    if (v !== null && Number.isFinite(v) && v > max) {
+      max = v;
+    }
+  }
 
   return sampled
     .map((v) => {
-      if (v === null) {
+      if (v === null || !Number.isFinite(v)) {
         return GAP_CHAR;
       }
-      // Zero, or every measured value is zero: flat baseline
-      if (v === 0 || max === 0) {
+      // Zero, negative, or no positive measured value: flat baseline
+      if (v <= 0 || max <= 0) {
         return ZERO_CHAR;
       }
       const normalized = Math.round((v / max) * 7);
