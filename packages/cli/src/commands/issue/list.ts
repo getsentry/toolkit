@@ -36,6 +36,7 @@ import {
   encodeCompoundCursor,
   hasPreviousPage,
   resolveCursor,
+  targetCursorKey,
 } from "../../lib/db/pagination.js";
 import {
   clearProjectAliases,
@@ -81,6 +82,8 @@ import {
 import { withProgress } from "../../lib/polling.js";
 import {
   type ProjectSearchTargetResolution,
+  nameFooter,
+  nameTargets,
   type ResolvedTarget,
   resolveProjectBoundTargets,
   resolveProjectIdsInOrg,
@@ -409,14 +412,15 @@ function formatListFooter(mode: "single" | "multi" | "none"): string {
  * people read and type, and an alias built from them always expands back to
  * a real short ID. The target's `project` is not reliable for this: a DSN
  * target missing from the project cache carries the DSN's numeric project
- * ID. A result with no issues falls back to the target's project.
+ * ID. A result with no issues falls back to the named target's project.
  */
-function shortIdProject(result: IssueListFetchResult): string {
+function shortIdProject(
+  result: IssueListFetchResult,
+  fallback: string,
+): string {
   const shortId = result.issues[0]?.shortId;
   const end = shortId?.lastIndexOf("-") ?? -1;
-  return shortId && end > 0
-    ? shortId.slice(0, end).toLowerCase()
-    : result.target.project;
+  return shortId && end > 0 ? shortId.slice(0, end).toLowerCase() : fallback;
 }
 
 /**
@@ -425,18 +429,21 @@ function shortIdProject(result: IssueListFetchResult): string {
  * @param results - Issue list results with targets
  * @param aliasMap - Map from "org/short ID project" to alias
  * @param isMultiProject - Whether in multi-project mode (shows each issue's alias)
+ * @param named - Maps a target to its named version (see nameTargets)
  */
 function attachFormatOptions(
   results: IssueListFetchResult[],
   aliasMap: Map<string, string>,
   isMultiProject: boolean,
+  named: (target: ResolvedTarget) => ResolvedTarget,
 ): IssueTableRow[] {
   return results.flatMap((result) => {
-    const projectSlug = shortIdProject(result);
-    const alias = aliasMap.get(`${result.target.org}/${projectSlug}`);
+    const { org, project } = named(result.target);
+    const projectSlug = shortIdProject(result, project);
+    const alias = aliasMap.get(`${org}/${projectSlug}`);
     return result.issues.map((issue) => ({
       issue,
-      orgSlug: result.target.org,
+      orgSlug: org,
       formatOptions: { projectSlug, projectAlias: alias, isMultiProject },
     }));
   });
@@ -657,7 +664,7 @@ async function fetchWithBudget(
       fetchIssuesForTarget(t, {
         ...options,
         limit: quotas[i] ?? 1,
-        startCursor: startCursors?.get(`${t.org}/${t.project}`),
+        startCursor: startCursors?.get(targetCursorKey(t)),
       }),
     ),
   );
@@ -1267,7 +1274,7 @@ async function handleResolvedTargets(
 
   // Resolve per-target start cursors from the stored compound cursor (--cursor resume).
   // Sorted target keys must match the order used in buildMultiTargetContextKey.
-  const sortedTargetKeys = targets.map((t) => `${t.org}/${t.project}`).sort();
+  const sortedTargetKeys = targets.map(targetCursorKey).sort();
   const { cursor: rawCursor, direction } = resolveCursor(
     flags.cursor,
     PAGINATION_KEY,
@@ -1280,8 +1287,12 @@ async function handleResolvedTargets(
 
   const activeTargets =
     exhaustedTargets.size > 0
-      ? targets.filter((t) => !exhaustedTargets.has(`${t.org}/${t.project}`))
+      ? targets.filter((t) => !exhaustedTargets.has(targetCursorKey(t)))
       : targets;
+
+  // Uncached DSN targets carry numeric IDs. The fetch uses them as is, and
+  // the slugs for display and aliases resolve alongside it.
+  const naming = nameTargets(targets);
 
   const targetCount = activeTargets.length;
   const baseMessage =
@@ -1374,18 +1385,18 @@ async function handleResolvedTargets(
     throw new Error(`${prefix}: ${first.message}`);
   }
 
+  const named = await naming;
   const isMultiProject = validResults.length > 1;
   const isSingleProject = validResults.length === 1;
-  const firstTarget = validResults[0]?.target;
+  const firstTarget = validResults[0] && named(validResults[0].target);
+  const namedFooter = nameFooter(footer, targets, named);
 
   const { aliasMap, entries } = isMultiProject
     ? buildProjectAliasMap(
-        validResults.map((result) => ({
-          target: {
-            org: result.target.org,
-            project: shortIdProject(result),
-          },
-        })),
+        validResults.map((result) => {
+          const { org, project } = named(result.target);
+          return { target: { org, project: shortIdProject(result, project) } };
+        }),
       )
     : { aliasMap: new Map<string, string>(), entries: {} };
 
@@ -1400,6 +1411,7 @@ async function handleResolvedTargets(
     validResults,
     aliasMap,
     isMultiProject,
+    named,
   );
 
   // Only re-sort when merging results from multiple separately-fetched
@@ -1432,7 +1444,7 @@ async function handleResolvedTargets(
       if (!r.success) {
         return false;
       }
-      return `${r.data.target.org}/${r.data.target.project}` === key;
+      return targetCursorKey(r.data.target) === key;
     });
     if (result?.success) {
       // Successful fetch: null = exhausted (no more pages), string = has more
@@ -1484,7 +1496,9 @@ async function handleResolvedTargets(
   }
 
   if (issuesWithOptions.length === 0) {
-    const hint = footer ? `No issues found.\n\n${footer}` : "No issues found.";
+    const hint = namedFooter
+      ? `No issues found.\n\n${namedFooter}`
+      : "No issues found.";
     return { items: [], hint, hasMore: false, hasPrev, errors };
   }
 
@@ -1532,7 +1546,7 @@ async function handleResolvedTargets(
     footerMode,
     compact: resolveCompact(flags.compact, issuesWithOptions.length),
     moreHint,
-    footer,
+    footer: namedFooter,
   };
 }
 
