@@ -1780,6 +1780,58 @@
     "surface": "direct"
   },
   {
+    "name": "delete_dashboard",
+    "title": "Delete Dashboard",
+    "description": "Permanently delete a Sentry dashboard and all of its widgets. It cannot be restored.\nTo remove only some widgets, use update_dashboard.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dashboardId": {
+          "type": "string",
+          "pattern": "^\\d+$",
+          "description": "Numeric dashboard ID from find_dashboards."
+        }
+      },
+      "required": ["organizationSlug", "dashboardId"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "success": {
+          "type": "boolean",
+          "const": true
+        },
+        "dashboardId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": ["success", "dashboardId", "title"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["org:read"],
+    "skills": ["project-management"],
+    "surface": "direct"
+  },
+  {
     "name": "delete_metric_monitor",
     "title": "Delete Metric Monitor",
     "description": "Permanently delete a Sentry Metric Monitor, and its legacy metric alert and incident history if present. Connected Alerts are kept.\nTo pause detection instead, use update_metric_monitor. Cron jobs: find_monitors. URL checks: find_uptime_monitors.",

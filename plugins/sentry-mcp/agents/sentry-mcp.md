@@ -22,6 +22,7 @@ allowedTools:
   - create_team
   - create_uptime_monitor
   - delete_alert_rule
+  - delete_dashboard
   - delete_metric_monitor
   - delete_monitor_environment
   - delete_uptime_monitor

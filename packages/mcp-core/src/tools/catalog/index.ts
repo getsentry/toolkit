@@ -8,6 +8,7 @@ import findReleases from "./find-releases";
 import getReleaseDetails from "./get-release-details";
 import findDashboards from "./find-dashboards";
 import getDashboardDetails from "./get-dashboard-details";
+import deleteDashboard from "./delete-dashboard";
 import findMonitors from "./find-monitors";
 import getMonitorDetails from "./get-monitor-details";
 import createMonitor from "./create-monitor";
@@ -142,6 +143,7 @@ const catalogTools = withFreshReadInputs({
   get_release_details: getReleaseDetails,
   find_dashboards: findDashboards,
   get_dashboard_details: getDashboardDetails,
+  delete_dashboard: deleteDashboard,
   find_monitors: findMonitors,
   get_monitor_details: getMonitorDetails,
   create_monitor: createMonitor,

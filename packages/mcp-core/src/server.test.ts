@@ -2056,6 +2056,7 @@ describe("buildServer", () => {
         ["update_alert_rule", ["project-management"]],
         ["create_alert_rule", ["project-management"]],
         ["delete_alert_rule", ["project-management"]],
+        ["delete_dashboard", ["project-management"]],
         ["create_metric_monitor", ["project-management"]],
         ["update_metric_monitor", ["project-management"]],
         ["delete_metric_monitor", ["project-management"]],
