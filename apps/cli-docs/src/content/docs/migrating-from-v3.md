@@ -235,9 +235,11 @@ plural form:
 The same goes for other v3 syntax that v4 rejects, such as `-o`/`-p`,
 `--auth-token`, `--url` before the command, `releases files … upload-sourcemaps`,
 `releases deploys … new`, and flags v4 dropped: the CLI warns and runs the v4
-command built from your arguments. When that command needs something v3
-defaulted, such as a deploy environment, or takes one run per directory, the
-command fails with code 252 and the error names the v4 command to run.
+command built from your arguments. Where v4 takes one directory per run, as
+`sourcemap upload` does, it runs one command per directory and stops at the
+first that fails. When an argument v3 also required is missing, such as a
+deploy environment, the command fails with code 252 and the error names the v4
+command to run.
 
 | v3 | v4 |
 |----|----|

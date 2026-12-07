@@ -14,7 +14,9 @@ import { app } from "../../src/app.js";
 import { PLURAL_TO_SINGULAR } from "../../src/app-root.js";
 import { getInvocationCommand } from "../../src/lib/app-identity.js";
 import { runWithV4Equivalent } from "../../src/lib/application.js";
+import { DEFAULT_SENTRY_URL } from "../../src/lib/constants.js";
 import { getEnv } from "../../src/lib/env.js";
+import { getEnvTokenHost } from "../../src/lib/env-token-host.js";
 import { EXIT } from "../../src/lib/errors.js";
 import {
   findV4Equivalent,
@@ -362,7 +364,7 @@ describe("findV4Equivalent", () => {
           "1.0.0",
         ])?.run,
       ).toEqual({
-        argv: ["release", "create", "acme/1.0.0"],
+        argvs: [["release", "create", "acme/1.0.0"]],
         // v3's --auth-token beat a stored login
         env: {
           SENTRY_AUTH_TOKEN: "sntrys_secret",
@@ -383,7 +385,7 @@ describe("findV4Equivalent", () => {
           "https://sentry.example.com",
         ])?.run,
       ).toMatchObject({
-        argv: ["auth", "login", "--url", "https://sentry.example.com"],
+        argvs: [["auth", "login", "--url", "https://sentry.example.com"]],
         env: { SENTRY_AUTH_TOKEN: "x" },
       });
     });
@@ -391,22 +393,21 @@ describe("findV4Equivalent", () => {
     test("drops set-commits --ignore-empty, which v4 does not have", () => {
       expect(
         find(["releases", "set-commits", "1.0.0", "--auto", "--ignore-empty"])
-          ?.run?.argv,
-      ).toEqual(["release", "set-commits", "1.0.0", "--auto"]);
+          ?.run?.argvs,
+      ).toEqual([["release", "set-commits", "1.0.0", "--auto"]]);
     });
 
     test("reads a subcommand after a plural alias when a flag failed first", () => {
       expect(
-        find(["projects", "--auth-token", "x", "view", "cli"])?.run?.argv,
-      ).toEqual(["project", "view", "cli"]);
+        find(["projects", "--auth-token", "x", "view", "cli"])?.run?.argvs,
+      ).toEqual([["project", "view", "cli"]]);
     });
 
     test.each([
       // A placeholder for what v3 defaulted
+      // No environment or version: v3 required them too
       [["releases", "deploys", "1.0.0", "new"]],
       [["releases", "new"]],
-      // More than one v4 command
-      [["sourcemaps", "upload", "./a", "./b"]],
       // No v4 command
       [["releases", "files", "1.0.0", "list"]],
     ])("is unset for %j", (args) => {
@@ -444,6 +445,7 @@ describe("argument errors for v3 syntax", () => {
     process.argv = originalArgv;
     process.exitCode = originalExitCode;
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
   });
 
   /** Run the CLI; return stdout, stderr, and the exit code. */
@@ -536,12 +538,16 @@ describe("argument errors for v3 syntax", () => {
       stderr += String(chunk);
       return true;
     });
-    const reruns: { argv: string[]; env: NodeJS.ProcessEnv }[] = [];
+    const reruns: {
+      argv: string[];
+      env: NodeJS.ProcessEnv;
+      tokenHost: string;
+    }[] = [];
     let calls = 0;
     const ran = await runWithV4Equivalent(args, async (argv) => {
       calls += 1;
       if (calls > 1) {
-        reruns.push({ argv, env: getEnv() });
+        reruns.push({ argv, env: getEnv(), tokenHost: getEnvTokenHost() });
         process.exitCode = 1;
         if (rerunError) {
           throw rerunError;
@@ -594,6 +600,33 @@ describe("argument errors for v3 syntax", () => {
     expect(stderr).not.toContain("sntrys_secret");
   });
 
+  test("a v3 --url does not re-scope a token from the environment", async () => {
+    vi.stubEnv("SENTRY_AUTH_TOKEN", "opaque-env-token");
+    vi.stubEnv("SENTRY_HOST", "");
+    vi.stubEnv("SENTRY_URL", "");
+    const { reruns } = await runAsCli([
+      "--url",
+      "https://sentry.example.com",
+      "releases",
+      "list",
+    ]);
+    expect(reruns[0]?.env["SENTRY_URL"]).toBe("https://sentry.example.com");
+    expect(reruns[0]?.tokenHost).toBe(DEFAULT_SENTRY_URL);
+  });
+
+  test("a v3 --auth-token and --url scope that token to that URL", async () => {
+    const { reruns } = await runAsCli([
+      "--auth-token",
+      "opaque-argv-token",
+      "--url",
+      "https://sentry.example.com",
+      "releases",
+      "list",
+    ]);
+    expect(reruns[0]?.env["SENTRY_HOST"]).toBe("https://sentry.example.com");
+    expect(reruns[0]?.tokenHost).toBe("https://sentry.example.com");
+  });
+
   test("--allow-failure exits 0 whatever the v4 command does", async () => {
     const { reruns, exitCode } = await runAsCli([
       "--allow-failure",
@@ -614,6 +647,19 @@ describe("argument errors for v3 syntax", () => {
     expect(stderr).toContain("not authenticated");
   });
 
+  test("one v4 run per directory, stopping at the first failure", async () => {
+    const { reruns, stderr, exitCode } = await runAsCli([
+      "sourcemaps",
+      "upload",
+      "./a",
+      "./b",
+    ]);
+    // The recorded v4 command exits 1, so ./b never runs
+    expect(reruns.map((r) => r.argv)).toEqual([["sourcemap", "upload", "./a"]]);
+    expect(stderr).toContain("sourcemap upload ./b");
+    expect(exitCode).toBe(1);
+  });
+
   test("a v4 command that throws without --allow-failure rethrows", async () => {
     await expect(
       runAsCli(["releases", "new", "1.0.0"], new Error("not authenticated")),
@@ -621,15 +667,15 @@ describe("argument errors for v3 syntax", () => {
   });
 
   test.each([
-    // v4 needs a deploy environment that v3 defaulted
+    // No environment: v3 required one too
     [["releases", "deploys", "1.0.0", "new"]],
-    // One v4 run per directory
-    [["sourcemaps", "upload", "./a", "./b"]],
+    // No v4 command
+    [["releases", "files", "1.0.0", "list"]],
   ])("%j still fails with 252 and names the v4 command", async (args) => {
     const { ran, reruns, stderr, exitCode } = await runAsCli(args);
     expect(ran).toBe(false);
     expect(reruns).toEqual([]);
     expect(exitCode).toBe(ExitCode.InvalidArgument);
-    expect(stderr).toContain("Did you mean");
+    expect(stderr).toMatch(/Did you mean|v4 has no/);
   });
 });
