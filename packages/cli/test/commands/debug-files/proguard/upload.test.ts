@@ -12,13 +12,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { app } from "../../../src/app.js";
-import { uploadCommand } from "../../../src/commands/proguard/upload.js";
-import type { SentryContext } from "../../../src/context.js";
+import { app } from "../../../../src/app.js";
+import { uploadCommand } from "../../../../src/commands/debug-files/proguard/upload.js";
+import type { SentryContext } from "../../../../src/context.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as proguardApi from "../../../src/lib/api/proguard.js";
-import { ContextError, ValidationError } from "../../../src/lib/errors.js";
-import type { Writer } from "../../../src/types/index.js";
+import * as proguardApi from "../../../../src/lib/api/proguard.js";
+import { ContextError, ValidationError } from "../../../../src/lib/errors.js";
+import type { Writer } from "../../../../src/types/index.js";
 
 type UploadFuncFlags = {
   uuid?: string;
@@ -202,7 +202,16 @@ describe("sentry proguard upload", () => {
 
     await run(
       app,
-      ["proguard", "upload", f, "-u", VOID_UUID, "--no-upload", "--json"],
+      [
+        "debug-files",
+        "proguard",
+        "upload",
+        f,
+        "-u",
+        VOID_UUID,
+        "--no-upload",
+        "--json",
+      ],
       ctx,
     );
 

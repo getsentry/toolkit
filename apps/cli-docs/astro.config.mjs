@@ -13,6 +13,17 @@ const base = process.env.DOCS_BASE_PATH || "/";
 export default defineConfig({
   site: "https://cli.sentry.dev",
   base,
+  // Pages of commands that moved into a group. Other docs, such as
+  // docs.sentry.io, link to them.
+  redirects: {
+    "/commands/dart-symbol-map":
+      "/commands/debug-files/#sentry-debug-files-dart-symbol-map-upload-path",
+    "/commands/proguard":
+      "/commands/debug-files/#sentry-debug-files-proguard-upload-path",
+    "/commands/react-native": "/commands/sourcemap/#react-native-build-steps",
+    "/commands/wasm-split":
+      "/commands/debug-files/#sentry-debug-files-wasm-split-input",
+  },
   markdown: {
     smartypants: false,
     shikiConfig: {

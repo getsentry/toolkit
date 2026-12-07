@@ -252,13 +252,13 @@ sentry agent-conversation view my-org/conv-123 --json
 
 ```bash
 # Add a build id to a wasm module (no auth required)
-sentry wasm-split app.wasm
+sentry debug-files wasm split app.wasm
 
 # Capture the build id for a later debug-files upload
-BUILD_ID=$(sentry wasm-split app.wasm)
+BUILD_ID=$(sentry debug-files wasm split app.wasm)
 
 # Split debug data into a companion and strip the shipped binary
-sentry wasm-split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
 ```
 
 ### Arbitrary API Access

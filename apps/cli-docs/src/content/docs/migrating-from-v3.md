@@ -212,8 +212,6 @@ These are identical, or the old plural form still works as a shortcut:
 | `sentry-cli bash-hook` | `sentry bash-hook` |
 | `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
 | `sentry-cli debug-files …` | `sentry debug-files …` |
-| `sentry-cli react-native gradle` | `sentry react-native gradle` |
-| `sentry-cli react-native xcode` | `sentry react-native xcode` |
 
 ### Renamed groups (plural → singular)
 
@@ -263,18 +261,26 @@ These live under a different group now:
 | `sentry-cli upload-dif …` | `sentry debug-files upload …` |
 | `sentry-cli upload-dsym …` | `sentry debug-files upload …` |
 | `sentry-cli difutil check …` | `sentry debug-files check …` |
-| `sentry-cli upload-proguard …` | `sentry proguard upload …` |
+| `sentry-cli upload-proguard …` | `sentry debug-files proguard upload …` |
+| `sentry-cli proguard …` | `sentry debug-files proguard …` |
+| `sentry-cli dart-symbol-map …` | `sentry debug-files dart-symbol-map …` |
+| `sentry-cli react-native gradle` | `sentry sourcemap react-native gradle` |
+| `sentry-cli react-native xcode` | `sentry sourcemap react-native xcode` |
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
+The `proguard`, `dart-symbol-map`, and `react-native` groups are the exception:
+their v3 names still work for now, hidden from `--help`, so build scripts that
+call them keep running. They may be removed later, so switch to the new names;
+the [shim](#drop-in-compatibility-shim) already does.
 
-`debug-files upload`, `react-native gradle` and `react-native xcode` take the
+`debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
 with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
 with `=`, because `--wait 600` reads `600` as a positional argument. Like
 `sourcemap upload`, they now wait by default in CI; pass `--no-wait` to skip it.
 
-`react-native xcode` takes the build script as `--build-script <path>` and
+`sourcemap react-native xcode` takes the build script as `--build-script <path>` and
 passes its positional arguments to the script. v3's form, with the script as
 the first positional argument, still works: without `--build-script`, a first
 argument that is an executable file is taken as the script. When both are
@@ -457,7 +463,9 @@ sentry-cli() {
     uninstall)               shift; "${run[@]}" cli uninstall "$@" ;;
     deploys)                 shift; _scli_deploys "$@" ;;
     upload-dif|upload-dsym)  shift; "${run[@]}" debug-files upload "$@" ;;
-    upload-proguard)         shift; "${run[@]}" proguard upload "$@" ;;
+    upload-proguard)         shift; "${run[@]}" debug-files proguard upload "$@" ;;
+    proguard|dart-symbol-map) "${run[@]}" debug-files "$@" ;;
+    react-native)            "${run[@]}" sourcemap "$@" ;;
     difutil)                 shift; "${run[@]}" debug-files "$@" ;;
 
     # Renamed groups accept v3 globals before the subcommand.
@@ -561,7 +569,7 @@ don't exist in v4 yet. A few notable ones:
 - `sourcemap resolve` scans a directory and reports how each JavaScript file's
   sourcemap resolves. It no longer maps a line and column to the original
   source.
-- `debug-files upload` and `react-native xcode` drop `--force-foreground`.
+- `debug-files upload` and `sourcemap react-native xcode` drop `--force-foreground`.
 - `release list` drops `--raw`, `--delimiter`, and `--show-projects`; use
   `--json` (see [Output and scripting](#output-and-scripting)).
 - `debug-files check --json` prints v3's keys (`type`, `variants`, `features`,
@@ -632,11 +640,32 @@ Note the argument reshaping: the v3 `uploadSourceMaps` `include` array becomes
 the `directory` argument of `sourcemap.upload`, and the release is optional
 (sourcemap upload is keyed by debug ID, as it has been since v2).
 
+### Moved SDK methods
+
+The `proguard`, `dart-symbol-map`, `wasm-split`, and `react-native` commands
+moved under `debug-files` and `sourcemap` in v4 (`wasm-split` is now
+`debug-files wasm split`). Their old CLI names still run,
+but the library SDK has only the new paths, so code written against earlier v4
+releases needs an update. The [codemod](#codemod) makes it for you:
+
+| Earlier v4 | Now |
+|------------|-----|
+| `sdk.proguard.upload` / `.uuid` | `sdk["debug-files"].proguard.upload` / `.uuid` |
+| `sdk["dart-symbol-map"].upload` | `sdk["debug-files"]["dart-symbol-map"].upload` |
+| `sdk["wasm-split"]` | `sdk["debug-files"].wasm.split` |
+| `sdk["react-native"].gradle` / `.xcode` | `sdk.sourcemap["react-native"].gradle` / `.xcode` |
+
+Their parameter types are renamed the same way: `ProguardUploadParams` is now
+`DebugFilesProguardUploadParams`, and `ReactNativeXcodeParams` is now
+`SourcemapReactNativeXcodeParams`. `sdk.run("proguard", "upload", …)` still
+works, because it goes through the CLI's routes.
+
 ### Codemod
 
 To automate the mechanical parts of this migration, run the
 [Codemod](https://codemod.com) from your project root (it rewrites the import,
-constructor, and method chain, and inserts `// TODO(sentry-v4): …` comments where
+constructor, and method chain, moves the [SDK methods](#moved-sdk-methods)
+of moved commands, and inserts `// TODO(sentry-v4): …` comments where
 option shapes changed and need a manual check).
 
 It's published to the [Codemod registry](https://codemod.com) as

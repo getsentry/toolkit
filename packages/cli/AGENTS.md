@@ -168,14 +168,22 @@ Top-level layout:
   only the CLI needs; the bundle script fails on commands, markdown rendering,
   agent skills, completions, terminal images, and the SQLite WASM fallback.
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
-  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dart-symbol-map`,
-  `dashboard`, `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`, `local`,
-  `log`, `monitor`, `org`, `platform`, `proguard`, `project`, `react-native`,
-  `release`, `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`,
-  `team`, `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
-  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`,
-  `wasm-split.ts`, plus the hidden `bash-hook.ts`, `send-event.ts`, and
-  `send-envelope.ts`).
+  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
+  `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
+  `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
+  `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
+  `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
+  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
+  the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
+  command for one platform, language, or build tool goes in the group for
+  the artifact it handles, not at the top level: `debug-files proguard`,
+  `debug-files dart-symbol-map`, `debug-files wasm split`, and
+  `sourcemap react-native`. When a command moves, keep its old top-level
+  name as a hidden route in `app.ts` and the manifest, because build scripts
+  call it. The library SDK drops hidden routes, so add the old SDK accessor
+  and parameter types to `MOVED_COMMANDS` and `MOVED_TYPES` in
+  `packages/codemod-cli3to4/scripts/codemod.ts`, and list them in the
+  migration guide.
 - **`src/lib/`** — shared utilities. Key subtrees: `api/` (domain API modules),
   `db/` (SQLite layer), `dsn/` (DSN detection with one language-agnostic regex),
   `scan/` (file walker and scanned extensions), and `formatters/` (output

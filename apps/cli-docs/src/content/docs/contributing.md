@@ -62,9 +62,8 @@ toolkit/
 │       │   │   ├── build/       # download, upload
 │       │   │   ├── cli/         # completion, defaults, feedback, fix, import, setup, uninstall, upgrade
 │       │   │   ├── code-mappings/# upload
-│       │   │   ├── dart-symbol-map/# upload
 │       │   │   ├── dashboard/   # add, create, delete, edit, list, restore, revisions, view
-│       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, upload
+│       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
 │       │   │   ├── docs/        # list, query
 │       │   │   ├── dsn/         # list
 │       │   │   ├── event/       # analytics, list, send, view
@@ -76,14 +75,12 @@ toolkit/
 │       │   │   ├── monitor/     # list, run
 │       │   │   ├── org/         # list, view
 │       │   │   ├── platform/    # list
-│       │   │   ├── proguard/    # upload, uuid
 │       │   │   ├── project/     # create, delete, list, view
-│       │   │   ├── react-native/# gradle, xcode
 │       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
 │       │   │   ├── replay/      # download, list, view
 │       │   │   ├── repo/        # list
 │       │   │   ├── snapshots/   # diff, download, upload
-│       │   │   ├── sourcemap/   # inject, resolve, upload
+│       │   │   ├── sourcemap/   # gradle, inject, resolve, upload, xcode
 │       │   │   ├── span/        # list, view
 │       │   │   ├── status/      # show
 │       │   │   ├── team/        # list
@@ -97,7 +94,6 @@ toolkit/
 │       │   │   ├── init.ts      # Print instructions for a coding agent to set up Sentry
 │       │   │   ├── mcp.ts       # Start a local Sentry MCP server
 │       │   │   ├── schema.ts    # Browse the Sentry API schema
-│       │   │   ├── wasm-split.ts# Add build ids to WebAssembly modules and split out debug data
 │       │   │   └── wizard.ts    # Set up the Sentry SDK in your project interactively
 │       │   ├── lib/            # Shared utilities
 │       │   └── types/          # TypeScript types and Valibot schemas

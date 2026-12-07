@@ -17,13 +17,13 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import type { SentryContext } from "../../../src/context.js";
-import { xcodeCommand } from "../../../src/commands/react-native/xcode.js";
+import type { SentryContext } from "../../../../src/context.js";
+import { xcodeCommand } from "../../../../src/commands/sourcemap/react-native/xcode.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as sourcemaps from "../../../src/lib/api/sourcemaps.js";
+import * as sourcemaps from "../../../../src/lib/api/sourcemaps.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as resolveTarget from "../../../src/lib/resolve-target.js";
-import { loadCommand, at } from "../../helpers.js";
+import * as resolveTarget from "../../../../src/lib/resolve-target.js";
+import { loadCommand, at } from "../../../helpers.js";
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
