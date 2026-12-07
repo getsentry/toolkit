@@ -24,8 +24,13 @@ describe("formatOtherIdentitiesHint", () => {
     expect(
       formatOtherIdentitiesHint({ id: "2", name: "Jane", email: "x" }),
     ).toBe(
-      "You are Jane, but you can be whoever you want — as long as it's one of: " +
-        "jane@acme.com on sentry.acme.com. Run 'sentry auth switch'.",
+      [
+        "You are Jane, but you can be whoever you want — as long as it's one of:",
+        "",
+        " - jane@acme.com on sentry.acme.com",
+        "",
+        "Run 'sentry auth switch' to change, no need for a phonebooth.",
+      ].join("\n"),
     );
   });
 
