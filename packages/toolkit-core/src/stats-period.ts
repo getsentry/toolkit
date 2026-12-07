@@ -32,11 +32,20 @@ export function statsIntervalToSeconds(interval: string): number | undefined {
 
 function parseSeconds(pattern: RegExp, value: string): number | undefined {
   const match = pattern.exec(value);
-  const unitSeconds = match
-    ? STATS_PERIOD_UNIT_SECONDS[match[2] || "s"]
-    : undefined;
-  if (!match || unitSeconds === undefined) {
+  if (!match) {
     return undefined;
   }
-  return Number(match[1]) * unitSeconds;
+  const unit = match[2] || "s";
+  const unitSeconds = Object.hasOwn(STATS_PERIOD_UNIT_SECONDS, unit)
+    ? STATS_PERIOD_UNIT_SECONDS[unit]
+    : undefined;
+  if (unitSeconds === undefined) {
+    return undefined;
+  }
+  const amount = Number(match[1]);
+  const seconds = amount * unitSeconds;
+  if (!Number.isSafeInteger(amount) || !Number.isSafeInteger(seconds)) {
+    return undefined;
+  }
+  return seconds;
 }
