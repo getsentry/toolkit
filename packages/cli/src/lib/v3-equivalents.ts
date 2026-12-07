@@ -15,7 +15,7 @@
 
 import { sentry } from "./app-identity.js";
 import { GLOBAL_FLAGS } from "./global-flags.js";
-import { findRoutes } from "./route-registry.js";
+import { type CliRoutes, findRoutes } from "./route-registry.js";
 import { shellQuote } from "./utils.js";
 
 /** What to run in v4 instead of a v3 command line. */
@@ -312,6 +312,7 @@ const SET_COMMITS_RULES: readonly FlagRule[] = [
     note: () =>
       "--ignore-missing is the default in v4: when the previous release's commit is not in the local history, set-commits reads the last --initial-depth commits instead.",
   },
+  { from: ["--ignore-empty"], value: false },
 ];
 
 /** `sentry-cli releases deploys <version> new` flags that v4 renamed. */
@@ -573,13 +574,52 @@ function translateCommand(
   };
 }
 
-/** v4 commands whose own `--url` is not the Sentry server. */
+type RoutingTarget = ReturnType<CliRoutes["getRoutingTargetForInput"]>;
+
+/** The registered command that `words` run, if any. */
+function findCommand(words: readonly string[]) {
+  let target: RoutingTarget = findRoutes();
+  for (const word of words) {
+    if (!target || !("getRoutingTargetForInput" in target)) {
+      break;
+    }
+    const next = target.getRoutingTargetForInput(word);
+    if (!next) {
+      break;
+    }
+    target = next;
+  }
+  return target && "getRoutingTargetForInput" in target
+    ? target.getDefaultCommand()
+    : target;
+}
+
+/**
+ * v4 commands with a `--url` of their own, such as a release's URL or
+ * `auth login --url`. Elsewhere, v3's `--url` is the Sentry server.
+ */
 function takesOwnUrl(command: readonly Word[]): boolean {
-  const [route, sub] = command.map((w) => w.raw);
+  return findCommand(command.map((w) => w.raw))?.usesFlag("url") ?? false;
+}
+
+/** Whether `word` is a subcommand of the top-level `route`. */
+function isSubcommand(route: string, word: string): boolean {
+  const target = findRoutes()?.getRoutingTargetForInput(route);
   return (
-    route === "release" &&
-    (sub === "create" || sub === "finalize" || sub === "deploy")
+    target !== undefined &&
+    "getRoutingTargetForInput" in target &&
+    target.getRoutingTargetForInput(word) !== undefined
   );
+}
+
+/** How many positionals `words` holds. */
+function positionalCount(words: readonly string[]): number {
+  const rest = [...words];
+  let count = 0;
+  while (takePositional(rest) !== undefined) {
+    count += 1;
+  }
+  return count;
 }
 
 /** Global flags v4 accepts before the command, by token. */
@@ -676,7 +716,9 @@ export function findV4Equivalent(
   const tokens = takeFlag(all, ["--auth-token"], true);
   const token = tokens.at(-1);
   if (token !== undefined) {
+    // v3's flag beat a stored login; the variable alone does not
     runEnv["SENTRY_AUTH_TOKEN"] = token;
+    runEnv["SENTRY_FORCE_ENV_TOKEN"] = "1";
     env.push(placeholder("SENTRY_AUTH_TOKEN=<token>"));
     notes.push(
       "v4 has no --auth-token flag; it reads the token from SENTRY_AUTH_TOKEN.",
@@ -731,9 +773,16 @@ export function findV4Equivalent(
   ];
   // Past `releases`, the release translator knows v3's subcommands. Past
   // another plural alias, a word is a subcommand only when the list command
-  // got more positionals than it takes.
+  // got more positionals than it takes. A bad flag fails first, so count
+  // them here too (`projects --auth-token T view cli`).
+  const sub = rest[firstPositional(rest)];
   const fromPlural =
-    singular !== undefined && (options.extraPositional || route === "release");
+    singular !== undefined &&
+    (options.extraPositional ||
+      route === "release" ||
+      (sub !== undefined &&
+        positionalCount(rest) > 1 &&
+        isSubcommand(route, sub)));
   const translation = translateCommand(
     route,
     rest,

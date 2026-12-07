@@ -193,9 +193,16 @@ export async function runWithV4Equivalent(
     return false;
   }
   process.exitCode = undefined;
-  await withEnv({ ...getEnv(), ...pending.env }, () =>
-    execute([...pending.argv]),
-  );
+  try {
+    await withEnv({ ...getEnv(), ...pending.env }, () =>
+      execute([...pending.argv]),
+    );
+  } catch (exc) {
+    if (!pending.allowFailure) {
+      throw exc;
+    }
+    process.stderr.write(`${errorColor("Error:")} ${formatError(exc)}\n`);
+  }
   if (pending.allowFailure) {
     process.exitCode = 0;
   }

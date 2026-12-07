@@ -363,9 +363,42 @@ describe("findV4Equivalent", () => {
         ])?.run,
       ).toEqual({
         argv: ["release", "create", "acme/1.0.0"],
-        env: { SENTRY_AUTH_TOKEN: "sntrys_secret" },
+        // v3's --auth-token beat a stored login
+        env: {
+          SENTRY_AUTH_TOKEN: "sntrys_secret",
+          SENTRY_FORCE_ENV_TOKEN: "1",
+        },
         allowFailure: false,
       });
+    });
+
+    test("keeps a --url the v4 command has itself", () => {
+      expect(
+        find([
+          "--auth-token",
+          "x",
+          "auth",
+          "login",
+          "--url",
+          "https://sentry.example.com",
+        ])?.run,
+      ).toMatchObject({
+        argv: ["auth", "login", "--url", "https://sentry.example.com"],
+        env: { SENTRY_AUTH_TOKEN: "x" },
+      });
+    });
+
+    test("drops set-commits --ignore-empty, which v4 does not have", () => {
+      expect(
+        find(["releases", "set-commits", "1.0.0", "--auto", "--ignore-empty"])
+          ?.run?.argv,
+      ).toEqual(["release", "set-commits", "1.0.0", "--auto"]);
+    });
+
+    test("reads a subcommand after a plural alias when a flag failed first", () => {
+      expect(
+        find(["projects", "--auth-token", "x", "view", "cli"])?.run?.argv,
+      ).toEqual(["project", "view", "cli"]);
     });
 
     test.each([
@@ -495,7 +528,7 @@ describe("argument errors for v3 syntax", () => {
    * Run `args` the way the CLI runner does. The v4 command is recorded with
    * its environment and exits 1, rather than calling Sentry.
    */
-  async function runAsCli(args: string[]) {
+  async function runAsCli(args: string[], rerunError?: Error) {
     let stderr = "";
     process.exitCode = undefined;
     process.argv = ["node", "sentry", ...args];
@@ -510,6 +543,9 @@ describe("argument errors for v3 syntax", () => {
       if (calls > 1) {
         reruns.push({ argv, env: getEnv() });
         process.exitCode = 1;
+        if (rerunError) {
+          throw rerunError;
+        }
         return;
       }
       await run(app, argv, {
@@ -567,6 +603,21 @@ describe("argument errors for v3 syntax", () => {
     ]);
     expect(reruns).toHaveLength(1);
     expect(exitCode).toBe(0);
+  });
+
+  test("--allow-failure exits 0 when the v4 command throws", async () => {
+    const { stderr, exitCode } = await runAsCli(
+      ["--allow-failure", "releases", "new", "1.0.0"],
+      new Error("not authenticated"),
+    );
+    expect(exitCode).toBe(0);
+    expect(stderr).toContain("not authenticated");
+  });
+
+  test("a v4 command that throws without --allow-failure rethrows", async () => {
+    await expect(
+      runAsCli(["releases", "new", "1.0.0"], new Error("not authenticated")),
+    ).rejects.toThrow("not authenticated");
   });
 
   test.each([
