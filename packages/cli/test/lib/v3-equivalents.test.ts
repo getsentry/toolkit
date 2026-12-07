@@ -258,6 +258,30 @@ describe("findV4Equivalent", () => {
       });
     });
 
+    test("command flags before the command are translated too", () => {
+      expect(
+        equivalent(["-o", "acme", "-p", "web", "releases", "new", "1.0.0"]),
+      ).toEqual({
+        commands: ["sentry release create acme/1.0.0 -p web"],
+        notes: ["v4 reads command flags only after the command."],
+      });
+      expect(
+        equivalent(["-o", "acme", "debug-files", "upload", "./b"])?.commands,
+      ).toEqual(["sentry debug-files upload ./b --org acme"]);
+    });
+
+    test("a route name as a flag value is not the command", () => {
+      expect(
+        equivalent(["-p", "project", "releases", "new", "1.0.0"])?.commands,
+      ).toEqual(["sentry release create 1.0.0 -p project"]);
+    });
+
+    test("a plural alias without a subcommand names the list command", () => {
+      expect(equivalent(["projects", "-o", "acme"])?.commands).toEqual([
+        "sentry project list --org acme",
+      ]);
+    });
+
     test("debug-files upload -o/-p become --org/--project", () => {
       expect(
         equivalent(["debug-files", "upload", "-o", "acme", "-p", "ios", "./b"])

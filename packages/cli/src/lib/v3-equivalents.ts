@@ -489,11 +489,18 @@ function translateSourcemapUpload(
   };
 }
 
-/** Translate the words after the command name, by v4 route. */
+/**
+ * Translate the words after the command name, by v4 route.
+ *
+ * @param fromPlural - A plural alias stood for the route, and its first
+ *   positional is a subcommand.
+ * @param listAlias - A plural alias stood for the route's list command.
+ */
 function translateCommand(
   route: string,
   rest: readonly string[],
   fromPlural: boolean,
+  listAlias: boolean,
 ): Translation {
   if (route === "release") {
     return translateRelease(rest, fromPlural);
@@ -511,7 +518,9 @@ function translateCommand(
       : [ORG_RULE];
   const { notes, changed } = applyFlagRules(args, rules, () => []);
   return {
-    commands: [words(route, ...args)],
+    commands: [
+      words(route, listAlias && sub !== "list" ? "list" : undefined, ...args),
+    ],
     notes,
     changed: fromPlural || changed,
   };
@@ -584,8 +593,8 @@ function readLeading(args: readonly string[]): Leading {
         kind === "value" ||
         (kind === undefined &&
           next !== undefined &&
-          !next.startsWith("-") &&
-          !isRouteName(next)));
+          (VALUE_FLAGS.has(name) ||
+            (!next.startsWith("-") && !isRouteName(next)))));
     const value = inline ?? (takesValue ? next : undefined);
     const tokens = takesValue && next !== undefined ? [word, next] : [word];
     if (name === "--url") {
@@ -657,13 +666,26 @@ export function findV4Equivalent(
 
   const singular = options.pluralAliases[commandName];
   const route = singular ?? commandName;
-  const rest = all.slice(leading.commandIndex + 1);
+  // The command flags v3 took before the command go through the same
+  // translation as the ones after it, ahead of any `--`.
+  const after = all.slice(leading.commandIndex + 1);
+  const escape = after.includes("--") ? after.indexOf("--") : after.length;
+  const rest = [
+    ...after.slice(0, escape),
+    ...leading.misplaced,
+    ...after.slice(escape),
+  ];
   // Past `releases`, the release translator knows v3's subcommands. Past
   // another plural alias, a word is a subcommand only when the list command
   // got more positionals than it takes.
   const fromPlural =
     singular !== undefined && (options.extraPositional || route === "release");
-  const translation = translateCommand(route, rest, fromPlural);
+  const translation = translateCommand(
+    route,
+    rest,
+    fromPlural,
+    singular !== undefined && !fromPlural,
+  );
   notes.push(...translation.notes);
 
   const commands = translation.commands.map((command) => {
@@ -676,11 +698,7 @@ export function findV4Equivalent(
       notes.push(urlNote);
     }
     const prefix = [...env, ...urls].map(renderWord);
-    const line = [
-      ...leading.globals.map((raw) => ({ raw })),
-      ...tail,
-      ...leading.misplaced.map((raw) => ({ raw })),
-    ]
+    const line = [...leading.globals.map((raw) => ({ raw })), ...tail]
       .map(renderWord)
       .join(" ");
     const commandLine = sentry`${line}`;
