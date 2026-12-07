@@ -50,6 +50,11 @@ const BREAKPAD_FIXTURE = [
 
 const KNOWN_DEBUG_ID = "0f13a5da-412a-fbf7-c866-2048f3294f3d";
 
+/** symbolic's source bundle header: `SYSB` magic, then version 2 (u32 LE). */
+const SOURCE_BUNDLE_HEADER = Buffer.from([
+  0x53, 0x59, 0x53, 0x42, 0x02, 0x00, 0x00, 0x00,
+]);
+
 /** Numeric org/project IDs, as DSN auto-detection yields on a cold cache. */
 const NUMERIC_ORG_ID = "1234567";
 const NUMERIC_PROJECT_ID = "4500000000000042";
@@ -112,6 +117,23 @@ async function writeBreakpadZip(name = "symbols.zip"): Promise<string> {
     zipSync({ "example.sym": new TextEncoder().encode(BREAKPAD_FIXTURE) }),
   );
   return path;
+}
+
+/**
+ * Write a source bundle whose manifest symbolic rejects: a nested object where
+ * it expects string attributes, as `bundle-jvm` once wrote.
+ */
+async function writeInvalidSourceBundle(): Promise<void> {
+  const manifest = { debug_id: KNOWN_DEBUG_ID, attributes: {}, files: {} };
+  await writeFile(
+    join(tempDir, "broken.zip"),
+    Buffer.concat([
+      SOURCE_BUNDLE_HEADER,
+      zipSync({
+        "manifest.json": new TextEncoder().encode(JSON.stringify(manifest)),
+      }),
+    ]),
+  );
 }
 
 /** Debug id of the managed PE fixture (shared by its embedded Portable PDB). */
@@ -892,6 +914,33 @@ describe("sentry debug-files upload", () => {
     const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles");
     const { exitCode } = await runUpload([tempDir]);
     expect(spy).not.toHaveBeenCalled();
+    expect(exitCode).toBe(0);
+  });
+
+  test("fails when every debug file of the requested type is invalid", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    await writeInvalidSourceBundle();
+
+    const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles");
+    const { exitCode } = await runUpload([tempDir, "--type", "jvm"]);
+    expect(spy).not.toHaveBeenCalled();
+    expect(exitCode).toBe(1);
+  });
+
+  test("uploads the valid files next to an invalid one", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    await writeBreakpad();
+    await writeInvalidSourceBundle();
+
+    const spy = vi
+      .spyOn(debugFilesApi, "uploadDebugFiles")
+      .mockResolvedValue([uploadedResult()]);
+    const { exitCode } = await runUpload([tempDir]);
+    expect(spy.mock.calls[0]?.[0].difs.map((d) => d.debugId)).toEqual([
+      KNOWN_DEBUG_ID,
+    ]);
     expect(exitCode).toBe(0);
   });
 
