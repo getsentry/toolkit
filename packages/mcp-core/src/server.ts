@@ -98,30 +98,63 @@ function getToolCallSpanAttributes(
   return attributes;
 }
 
+/**
+ * Sets the session's user, tags, and attributes on the scope and span of a
+ * `tools/call` request.
+ */
+function setToolCallContext(
+  context: ServerContext,
+  experimentalMode: boolean,
+  spanAttributes: Record<string, SpanAttributeValue>,
+): void {
+  getActiveSpan()?.setAttributes(spanAttributes);
+
+  if (context.userId) {
+    setUser({
+      id: context.userId,
+      ...(context.userIpAddress ? { ip_address: context.userIpAddress } : {}),
+    });
+  }
+  const requestContext = {
+    ...(context.clientId ? { "client.id": context.clientId } : {}),
+    ...(context.clientFamily
+      ? { "app.client.family": context.clientFamily }
+      : {}),
+    ...(context.transport ? { "app.transport": context.transport } : {}),
+    "app.server.mode.experimental": experimentalMode,
+  };
+  setTags(requestContext);
+  setAttributes(requestContext);
+}
+
 type RequestHandler = (
   request: JSONRPCRequest,
   ctx: unknown,
 ) => Promise<Result>;
 
 /**
- * Makes calls to tool names this server did not register visible.
+ * Wraps the SDK's `tools/call` handler, so every tool call gets the session
+ * context, and calls to unknown tool names are visible.
  *
- * The SDK rejects them with a -32602 JSON-RPC error before any of our
- * handlers run. Sentry's MCP instrumentation treats -32602 as a client error
- * and leaves the `tools/call` span status unset, so these calls showed up as
- * successful 0ms spans without our request attributes. This marks the span as
- * failed with `error.type: unknown_tool`, which keeps the call out of Sentry
- * Issues, and explains the removed gateway tools that older sessions still
- * call.
+ * The context is set here rather than in each catalog tool's handler, so tools
+ * that are not in the catalog, such as the feedback tool that
+ * `mcpFeedbackIntegration` registers, get it too.
+ *
+ * The SDK rejects unknown tool names with a -32602 JSON-RPC error before any
+ * tool handler runs. Sentry's MCP instrumentation treats -32602 as a client
+ * error and leaves the `tools/call` span status unset, so these calls showed
+ * up as successful 0ms spans. This marks the span as failed with
+ * `error.type: unknown_tool`, which keeps the call out of Sentry Issues, and
+ * explains the removed gateway tools that older sessions still call.
  */
-function markUnknownToolCalls(
+function instrumentToolCalls(
   server: McpServer,
   registeredToolNames: ReadonlySet<string>,
-  spanAttributes: Record<string, SpanAttributeValue>,
+  setContext: () => void,
 ): void {
-  // The SDK has no hook for unknown tool names, so this wraps its tools/call
-  // handler in the Protocol's private handler map.
-  // If an SDK upgrade changes it, this is a no-op.
+  // The SDK has no hook around tool calls, so this wraps its tools/call
+  // handler in the Protocol's private handler map. If an SDK upgrade changes
+  // it, this is a no-op and telem/tool-calls.test.ts fails.
   const handlers = (server.server as unknown as { _requestHandlers?: unknown })
     ._requestHandlers;
   if (!(handlers instanceof Map)) {
@@ -134,6 +167,7 @@ function markUnknownToolCalls(
   }
 
   requestHandlers.set("tools/call", async (request, ctx) => {
+    setContext();
     const name = request.params?.["name"];
     if (typeof name !== "string" || registeredToolNames.has(name)) {
       return await handleToolsCall(request, ctx);
@@ -141,10 +175,7 @@ function markUnknownToolCalls(
 
     const activeSpan = getActiveSpan();
     if (activeSpan) {
-      activeSpan.setAttributes({
-        ...spanAttributes,
-        "error.type": "unknown_tool",
-      });
+      activeSpan.setAttribute("error.type", "unknown_tool");
       activeSpan.setStatus({
         code: 2, // error
         message: "not_found",
@@ -314,7 +345,6 @@ export function buildServer({
     context: contextWithModes,
     experimentalMode,
     tools: customTools,
-    toolCallSpanAttributes,
   });
   const instructions = buildServerInstructions(
     new Set(registrations.map(({ name }) => name)),
@@ -370,12 +400,17 @@ export function buildServer({
   // Registration enables this by default, but each server's tool catalog is fixed.
   if (registrations.length > 0) {
     server.server.registerCapabilities({ tools: { listChanged: false } });
-    markUnknownToolCalls(
+    instrumentToolCalls(
       server,
       // mcpFeedbackIntegration registers the feedback tool when
       // wrapMcpServerWithSentry runs below, after this.
       new Set([...registrations.map(({ name }) => name), FEEDBACK_TOOL_NAME]),
-      toolCallSpanAttributes,
+      () =>
+        setToolCallContext(
+          contextWithModes,
+          experimentalMode,
+          toolCallSpanAttributes,
+        ),
     );
   }
   return wrapMcpServerWithSentry(server);
@@ -392,12 +427,10 @@ function configureServer({
   context,
   experimentalMode = false,
   tools: customTools,
-  toolCallSpanAttributes,
 }: {
   context: ServerContext;
   experimentalMode?: boolean;
   tools?: ToolRegistry | undefined;
-  toolCallSpanAttributes: Record<string, SpanAttributeValue>;
 }) {
   const registrations = [];
   const registry: ToolRegistry = customTools ?? tools;
@@ -446,30 +479,7 @@ function configureServer({
       // session keep running.
       const signal = mcpContext?.mcpReq?.signal;
       const callContext = withCallSignal(contextWithToolAvailability, signal);
-      // Get the active MCP server span and attach request-scoped attributes.
       const activeSpan = getActiveSpan();
-
-      activeSpan?.setAttributes(toolCallSpanAttributes);
-
-      if (context.userId) {
-        const user = {
-          id: context.userId,
-          ...(context.userIpAddress
-            ? { ip_address: context.userIpAddress }
-            : {}),
-        };
-        setUser(user);
-      }
-      const requestContext = {
-        ...(context.clientId ? { "client.id": context.clientId } : {}),
-        ...(context.clientFamily
-          ? { "app.client.family": context.clientFamily }
-          : {}),
-        ...(context.transport ? { "app.transport": context.transport } : {}),
-        "app.server.mode.experimental": experimentalMode,
-      };
-      setTags(requestContext);
-      setAttributes(requestContext);
 
       // Hoisted so both the handler path and the catch (onError) share one
       // narrowing instead of re-casting `params`.
