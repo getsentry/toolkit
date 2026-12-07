@@ -320,7 +320,12 @@ async function handleResolvedTargets(
   const isMultiProject = validResults.length > 1;
   const isSingleProject = validResults.length === 1;
   const firstTarget = validResults[0] && named(validResults[0].target);
-  const namedFooter = nameFooter(footer, targets, named);
+  const namedFooter = nameFooter(
+    footer,
+    targets,
+    failures.map((f) => f.target),
+    named,
+  );
 
   const { entries } = isMultiProject
     ? buildProjectAliasMap(

@@ -154,7 +154,9 @@ type ProjectInfo = {
  * Use <org>/<project> to target a specific project.
  * ```
  */
-export function formatMultipleProjectsFooter(projects: ProjectInfo[]): string {
+export function formatMultipleProjectsFooter(
+  projects: readonly ProjectInfo[],
+): string {
   if (projects.length <= 1) {
     return "";
   }

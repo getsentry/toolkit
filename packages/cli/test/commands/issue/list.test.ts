@@ -2481,6 +2481,35 @@ describe("issue list: DSN projects missing from the cache", () => {
     });
   });
 
+  test("leaves projects whose fetch failed out of the footer", async () => {
+    // A DSN for a project the user cannot read, such as a docs example
+    // (`123 / 456`), fails its fetch and must not be listed as found.
+    const dir = join(getConfigDir(), "apps", "example");
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, ".env"),
+      `SENTRY_DSN=https://${"b".repeat(32)}@o123.ingest.us.sentry.io/456\n`,
+    );
+    mockApi();
+    const served = globalThis.fetch;
+    globalThis.fetch = mockFetch(async (input, init) => {
+      if (new Request(input, init).url.includes("/organizations/123/issues/")) {
+        return Response.json({ detail: "Not found" }, { status: 404 });
+      }
+      return await served(input, init);
+    });
+
+    const { context, stdout, stderr } = createContext();
+    await func.call(context, flags, undefined);
+    const output = `${stdout.output}\n${stderr.output}`;
+
+    expect(output).toContain("Issues from 2 projects");
+    expect(output).toContain("Found 2 Sentry projects:");
+    expect(output).toContain("Test Org / cli (from");
+    expect(output).toContain("Test Org / cli-website (from");
+    expect(output).not.toContain("123 / 456");
+  });
+
   test("resumes the cursor once the slugs are cached", async () => {
     // The first page runs on a cold cache and caches the slugs, so the next
     // page starts from slug targets. Their cursor must still be found.
