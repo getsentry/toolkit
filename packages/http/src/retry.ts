@@ -168,7 +168,11 @@ export function nextRetryDelayMs({
   }
 
   let delayMs: number;
-  if (serverDelayMs !== undefined) {
+  if (
+    serverDelayMs !== undefined &&
+    !Number.isNaN(serverDelayMs) &&
+    serverDelayMs >= 0
+  ) {
     if (serverDelayMs > policy.maxDelayMs) {
       return undefined;
     }
@@ -302,6 +306,9 @@ export async function fetchWithRetry(
       return response;
     }
     response.body?.cancel().catch(() => undefined);
+    if (signal?.aborted) {
+      throw signal.reason;
+    }
     options.onRetry?.({ attempt, delayMs, status: response.status });
     // oxlint-disable-next-line no-await-in-loop -- waits out the backoff before the next attempt
     await sleep(delayMs, signal);
