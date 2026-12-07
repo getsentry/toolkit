@@ -51,6 +51,7 @@ import {
   REQUIRE_ALIAS_FILTER,
   requireAliasPlugin,
 } from "./lib/require-alias-plugin.js";
+import { brotliMax } from "./lib/brotli.js";
 import { buildSplitBundle } from "./lib/split-bundle.js";
 import { umdRequirePlugin } from "./lib/umd-require-plugin.js";
 import { zodEnglishLocalesPlugin } from "./lib/zod-locales-plugin.js";
@@ -351,9 +352,10 @@ async function compileAllTargets(
   // node:sea.getAsset() under the same keys.
   const assets = [...bundle.files];
 
-  // Embed the DIF parser WASM (from @sentry/symbolic) as a SEA asset. The
-  // runtime loads it via node:sea.getRawAsset(DIF_WASM_ASSET_KEY) — the asset
-  // key MUST equal this path string (see src/lib/dif/index.ts).
+  // Embed the DIF parser WASM (from @sentry/symbolic) as a Brotli-compressed
+  // SEA asset, the same file the npm package ships. The runtime loads it via
+  // node:sea.getRawAsset(DIF_WASM_ASSET_KEY) and decompresses it in memory —
+  // the asset key MUST equal this path string (see src/lib/dif/index.ts).
   //
   // Resolve via Node module resolution rather than a hardcoded
   // node_modules path: in the pnpm workspace @sentry/symbolic may live in the
@@ -374,8 +376,8 @@ async function compileAllTargets(
       `Missing @sentry/symbolic WASM at ${DIF_WASM_SRC}. Run: pnpm install`,
     );
   }
-  const DIF_WASM = `${BUILD_DIR}/symbolic_bg.wasm`;
-  copyFileSync(DIF_WASM_SRC, DIF_WASM);
+  const DIF_WASM = `${BUILD_DIR}/symbolic_bg.wasm.br`;
+  await writeFile(DIF_WASM, brotliMax(await readFile(DIF_WASM_SRC)));
   assets.push(DIF_WASM);
 
   // Embed the Spleen dashboard glyph subset. The asset key matches the path
