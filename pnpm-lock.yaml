@@ -404,6 +404,7 @@ pnpmfileChecksum: sha256-Ov3KZHuKeE0QxRj4zRZgvSDmIYPKMRpTDJcVa6X3RPs=
 patchedDependencies:
   '@cloudflare/workers-oauth-provider@0.10.3': b344570966186aa3fd016da543e99aabf3abd9a7b1cb6ba1ad038239e4305efa
   '@stricli/core@1.2.8': e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1
+  xcode@3.0.1: b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415
 
 importers:
 
@@ -869,7 +870,7 @@ importers:
         version: 10.0.1
       xcode:
         specifier: 3.0.1
-        version: 3.0.1
+        version: 3.0.1(patch_hash=b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415)
       yauzl:
         specifier: 3.4.0
         version: 3.4.0
@@ -16750,7 +16751,7 @@ snapshots:
 
   ws@8.22.0: {}
 
-  xcode@3.0.1:
+  xcode@3.0.1(patch_hash=b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415):
     dependencies:
       simple-plist: 1.3.1
       uuid: 11.1.1
