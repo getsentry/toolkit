@@ -1,7 +1,7 @@
 /**
  * SQLite database connection manager for CLI configuration storage.
  * Uses the sqlite.ts adapter, which selects `node:sqlite` (Node 22.15+) or a
- * bundled WASM driver (`node-sqlite3-wasm`, Node < 22.15) behind one API.
+ * WASM driver (`@sentry/cli-sqlite-wasm`, Node < 22.15) behind one API.
  */
 
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
@@ -24,7 +24,7 @@ import {
   isReadonlyHandlingSilenced,
 } from "./resilient.js";
 import { initSchema, runMigrations } from "./schema.js";
-import { Database, type DatabaseHandle } from "./sqlite.js";
+import { Database, type DatabaseHandle, resolveDriver } from "./sqlite.js";
 
 export {
   CONFIG_DIR_ENV_VAR,
@@ -187,6 +187,9 @@ function getSharedDatabase({ fallback }: { fallback: boolean }): Database {
     return db;
   }
 
+  // The in-memory fallback needs a driver too. Without one, fail with the
+  // driver's error rather than a warning followed by the same failure.
+  resolveDriver();
   try {
     db = openDatabase(dbPath);
   } catch (error) {

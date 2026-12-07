@@ -219,7 +219,10 @@ workspaces:
   # moves forward from 9.x, and CLI releases don't bump or publish it.
   # `spotlight` is the deprecated @spotlightjs/spotlight forwarder to
   # `sentry local`, which starts at 5.0.0 after Spotlight's 4.x the same way.
-  packages/{http,logger,wizard,spotlight}:
+  # `cli-sqlite-wasm` is the CLI's optional WASM SQLite driver. Its version is
+  # the node-sqlite3-wasm version it pins, so release it with that exact
+  # `version`, before the CLI release that pins it.
+  packages/{http,logger,wizard,spotlight,cli-sqlite-wasm}:
     changelog:
       policy: auto
     releaseBranchPrefix: "release/{{workspaceName}}"

@@ -289,6 +289,14 @@ jobs:
           test -s "${packages[0]}"
           [[ "$(stat -c %s "${packages[0]}")" -le 52428800 ]]
           mv "${packages[0]}" "$RUNNER_TEMP/npm-package/package.tgz"
+      # validate-npm-runtime.mjs installs these with the package, since the
+      # registry may not have this version yet.
+      - name: Pack the workspace optional dependency
+        if: matrix.runtimeOptional != ''
+        env:
+          OPTIONAL_PACKAGE: ${{ matrix.runtimeOptional }}
+          PACK_DESTINATION: ${{ runner.temp }}/npm-package/optional
+        run: pnpm --filter "$OPTIONAL_PACKAGE" pack --pack-destination "$PACK_DESTINATION"
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_20 }}
@@ -296,7 +304,7 @@ jobs:
         env:
           RUNTIME_BIN: ${{ matrix.runtimeBin }}
           RUNTIME_PACKAGE: ${{ matrix.name }}
-        run: bash scripts/validate-npm-runtime.sh
+        run: node scripts/validate-npm-runtime.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_22 }}
@@ -304,7 +312,7 @@ jobs:
         env:
           RUNTIME_BIN: ${{ matrix.runtimeBin }}
           RUNTIME_PACKAGE: ${{ matrix.name }}
-        run: bash scripts/validate-npm-runtime.sh
+        run: node scripts/validate-npm-runtime.mjs
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION_24 }}
@@ -312,7 +320,7 @@ jobs:
         env:
           RUNTIME_BIN: ${{ matrix.runtimeBin }}
           RUNTIME_PACKAGE: ${{ matrix.name }}
-        run: bash scripts/validate-npm-runtime.sh
+        run: node scripts/validate-npm-runtime.mjs
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
         with:
           bun-version: ${{ env.BUN_VERSION }}
@@ -321,7 +329,7 @@ jobs:
           RUNTIME_BIN: ${{ matrix.runtimeBin }}
           RUNTIME_EXEC: bun
           RUNTIME_PACKAGE: ${{ matrix.name }}
-        run: bash scripts/validate-npm-runtime.sh
+        run: node scripts/validate-npm-runtime.mjs
 
   test:
     name: test

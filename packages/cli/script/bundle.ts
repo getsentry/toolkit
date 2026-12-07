@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import {
   chmod,
   copyFile,
@@ -64,13 +63,16 @@ const commonBuildOptions = {
   sourcemap: true,
   platform: "node",
   // Target Node.js 18 — the published package's floor (engines.node).
-  // Older Node.js uses the bundled WASM SQLite driver (node-sqlite3-wasm);
-  // 22.15+ uses the native node:sqlite. Downlevels newer syntax accordingly.
+  // Older Node.js uses the WASM SQLite driver; 22.15+ uses the native
+  // node:sqlite. Downlevels newer syntax accordingly.
   target: "node18",
   external: [
     "node:*",
     // The DIF loader resolves this .wasm at runtime (dev only); never bundle it.
     "@sentry/symbolic/symbolic_bg.wasm",
+    // The WASM SQLite driver, an optional dependency that npm installs only
+    // on Node.js < 22.15 (see src/lib/db/sqlite.ts resolveDriver()).
+    "@sentry/cli-sqlite-wasm",
   ],
   plugins,
 } satisfies BuildOptions;
@@ -216,30 +218,6 @@ await copyFile(
   "./dist/assets/spleen-8x16.bin",
 );
 logger.log("  -> dist/assets/spleen-8x16.bin (dashboard font)");
-
-// Ship the WASM SQLite driver's .wasm next to the bundle. The driver JS
-// (node-sqlite3-wasm) is a chunk in dist/ (lazy-node-sqlite3-wasm.cjs), and its
-// Emscripten glue locates the .wasm via `__dirname + "/node-sqlite3-wasm.wasm"`.
-// Once bundled, `__dirname` is `dist/`, so the file must sit at
-// dist/node-sqlite3-wasm.wasm. Only loaded on Node.js < 22.15 (see
-// src/lib/db/sqlite.ts resolveDriver()); harmless dead weight on newer Node.
-let sqliteWasmSrc: string;
-try {
-  sqliteWasmSrc = createRequire(import.meta.url).resolve(
-    "node-sqlite3-wasm/dist/node-sqlite3-wasm.wasm",
-  );
-} catch {
-  throw new Error(
-    "Missing node-sqlite3-wasm WASM (node-sqlite3-wasm/dist/node-sqlite3-wasm.wasm). Run: pnpm install",
-  );
-}
-if (!existsSync(sqliteWasmSrc)) {
-  throw new Error(
-    `Missing node-sqlite3-wasm WASM at ${sqliteWasmSrc}. Run: pnpm install`,
-  );
-}
-await copyFile(sqliteWasmSrc, "./dist/node-sqlite3-wasm.wasm");
-logger.log("  -> dist/node-sqlite3-wasm.wasm (WASM SQLite fallback)");
 
 /** Total size of `files` in KB. */
 async function sizeKb(files: readonly string[]): Promise<string> {

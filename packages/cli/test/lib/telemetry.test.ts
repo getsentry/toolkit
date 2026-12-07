@@ -18,7 +18,7 @@ import {
   type MockInstance,
 } from "vitest";
 import { formatAuthHeader } from "../../src/lib/auth-header.js";
-import { Database } from "../../src/lib/db/sqlite.js";
+import { __setDriverForTests, Database } from "../../src/lib/db/sqlite.js";
 import {
   ApiError,
   AuthError,
@@ -1038,6 +1038,23 @@ describe("withTracingSpan", () => {
 });
 
 describe("createTracedDatabase", () => {
+  test.each([
+    ["node", "native"],
+    ["wasm", "wasm"],
+  ] as const)("tags a %s driver run as cli.sqlite_driver=%s", (kind, tag) => {
+    const setTagSpy = vi.spyOn(Sentry, "setTag");
+    __setDriverForTests(kind);
+    const db = new Database(":memory:");
+    try {
+      createTracedDatabase(db);
+      expect(setTagSpy).toHaveBeenCalledWith("cli.sqlite_driver", tag);
+    } finally {
+      db.close();
+      __setDriverForTests(null);
+      setTagSpy.mockRestore();
+    }
+  });
+
   test("wraps database and traces query().get()", () => {
     const db = new Database(":memory:");
     db.exec("CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT)");
