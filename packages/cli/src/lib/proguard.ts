@@ -102,7 +102,7 @@ const PROGUARD_NAMESPACE_BYTES = uuidToBytes(PROGUARD_NAMESPACE);
  *
  * The UUID is a deterministic content checksum: `uuidv5(PROGUARD_NAMESPACE,
  * <raw file bytes>)`. Identical file contents always yield the same UUID,
- * matching the value assigned by `sentry proguard upload` and the legacy
+ * matching the value assigned by `sentry debug-files proguard upload` and the legacy
  * `sentry-cli proguard uuid`.
  *
  * @param content - Raw bytes of the mapping file

@@ -64,6 +64,10 @@ const INTERNAL_ENV_VARS = new Map<string, string>([
   ],
   ["SENTRY_DIST", "react-native xcode build var, mirrors legacy sentry-cli"],
   [
+    "SENTRY_LOCAL_CAPTURING_OUTPUT",
+    "set by `local run` for the app whose output it records, not a user setting",
+  ],
+  [
     "SENTRY_SCAN_DISABLE_WORKERS",
     "internal scanner performance tuning, not user-facing",
   ],

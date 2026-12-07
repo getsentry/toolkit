@@ -11,6 +11,16 @@ const timeSeriesAxisSchema = z.strictObject({
     ),
 });
 
+const intervalParam = z
+  .string()
+  .regex(/^[1-9]\d*[smhdw]$/)
+  .optional()
+  .describe("Bucket size such as 5m or 1h. Omit to let Sentry choose.");
+
+const TIME_SERIES_DESCRIPTION =
+  "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.";
+
+/** `timeSeries` input for datasets that support fill and smooth. */
 export function buildTransformedTimeSeriesParam(
   yAxisDescription = "Aggregate such as count() or p95(span.duration).",
 ) {
@@ -24,22 +34,34 @@ export function buildTransformedTimeSeriesParam(
         .min(1)
         .max(8)
         .describe(
-          "Axes in request order. Repeat an aggregate to apply different transformations. At least one axis must specify transformations.",
+          "Axes in request order. Repeat an aggregate to apply different transformations.",
         ),
-      interval: z
-        .string()
-        .regex(/^[1-9]\d*[smhdw]$/)
-        .optional()
-        .describe("Bucket size such as 5m or 1h. Omit to let Sentry choose."),
-    })
-    .refine(({ axes }) => axes.some((axis) => axis.transformations?.length), {
-      path: ["axes"],
-      message: "Specify at least one transformation in timeSeries.axes.",
+      interval: intervalParam,
     })
     .optional()
-    .describe(
-      "Run an ungrouped transformed time series using Sentry search syntax in query. Omit fields and sort.",
-    );
+    .describe(TIME_SERIES_DESCRIPTION);
+}
+
+/**
+ * `timeSeries` input for the errors dataset, where Sentry rejects
+ * transformations.
+ */
+export function buildTimeSeriesParam(yAxisDescription: string) {
+  return z
+    .strictObject({
+      axes: z
+        .array(
+          z.strictObject({
+            yAxis: timeSeriesAxisSchema.shape.yAxis.describe(yAxisDescription),
+          }),
+        )
+        .min(1)
+        .max(8)
+        .describe("Axes in request order."),
+      interval: intervalParam,
+    })
+    .optional()
+    .describe(TIME_SERIES_DESCRIPTION);
 }
 
 export type TimeSeriesAxis = z.output<typeof timeSeriesAxisSchema>;

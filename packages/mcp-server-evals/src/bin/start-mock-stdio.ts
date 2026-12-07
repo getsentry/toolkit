@@ -34,6 +34,7 @@ const context: ServerContext = {
     organizationSlug: null,
     projectSlug: null,
   },
+  distribution: "stdio",
 };
 
 const server = buildServer({

@@ -10,7 +10,7 @@ import { bashHookCommand } from "./commands/bash-hook.js";
 import { buildRoute } from "./commands/build/index.js";
 import { cliRoute } from "./commands/cli/index.js";
 import { codeMappingsRoute } from "./commands/code-mappings/index.js";
-import { dartSymbolMapRoute } from "./commands/dart-symbol-map/index.js";
+import { dartSymbolMapRoute } from "./commands/debug-files/dart-symbol-map/index.js";
 import { dashboardRoute } from "./commands/dashboard/index.js";
 import { listCommand as dashboardListCommand } from "./commands/dashboard/list.js";
 import { debugFilesRoute } from "./commands/debug-files/index.js";
@@ -39,10 +39,10 @@ import { orgRoute } from "./commands/org/index.js";
 import { listCommand as orgListCommand } from "./commands/org/list.js";
 import { platformRoute } from "./commands/platform/index.js";
 import { listCommand as platformListCommand } from "./commands/platform/list.js";
-import { proguardRoute } from "./commands/proguard/index.js";
+import { proguardRoute } from "./commands/debug-files/proguard/index.js";
 import { projectRoute } from "./commands/project/index.js";
 import { listCommand as projectListCommand } from "./commands/project/list.js";
-import { reactNativeRoute } from "./commands/react-native/index.js";
+import { reactNativeRoute } from "./commands/sourcemap/react-native/index.js";
 import { releaseRoute } from "./commands/release/index.js";
 import { listCommand as releaseListCommand } from "./commands/release/list.js";
 import { replayRoute } from "./commands/replay/index.js";
@@ -65,7 +65,7 @@ import { traceRoute } from "./commands/trace/index.js";
 import { listCommand as traceListCommand } from "./commands/trace/list.js";
 import { trialRoute } from "./commands/trial/index.js";
 import { listCommand as trialListCommand } from "./commands/trial/list.js";
-import { wasmSplitCommand } from "./commands/wasm-split.js";
+import { wasmSplitCommand } from "./commands/debug-files/wasm/split.js";
 import { wizardCommand } from "./commands/wizard.js";
 import { buildSentryApp, buildSentryRoutes } from "./app-root.js";
 import { registerGraphicsBanner } from "./graphics-banner.js";
@@ -84,7 +84,6 @@ export const routes = buildSentryRoutes({
   cli: cliRoute,
   "code-mappings": codeMappingsRoute,
   "agent-conversation": conversationRoute,
-  "dart-symbol-map": dartSymbolMapRoute,
   "debug-files": debugFilesRoute,
   dashboard: dashboardRoute,
   docs: docsRoute,
@@ -92,8 +91,6 @@ export const routes = buildSentryRoutes({
   org: orgRoute,
   platform: platformRoute,
   project: projectRoute,
-  proguard: proguardRoute,
-  "react-native": reactNativeRoute,
   replay: replayRoute,
   release: releaseRoute,
   repo: repoRoute,
@@ -122,11 +119,15 @@ export const routes = buildSentryRoutes({
   local: localRoute,
   api: apiCommand,
   schema: schemaCommand,
-  "wasm-split": wasmSplitCommand,
   // Backward-compat aliases for old sentry-cli — hidden from help
   "send-event": sendEventCommand,
   "send-envelope": sendEnvelopeCommand,
   "bash-hook": bashHookCommand,
+  // Old top-level names of commands that moved into a group
+  "dart-symbol-map": dartSymbolMapRoute,
+  proguard: proguardRoute,
+  "react-native": reactNativeRoute,
+  "wasm-split": wasmSplitCommand,
   "agent-conversations": conversationListCommand,
   attributes: attributeListCommand,
   dashboards: dashboardListCommand,

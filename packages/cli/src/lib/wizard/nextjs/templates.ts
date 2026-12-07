@@ -157,7 +157,7 @@ function getSpotlightOption(spotlight: boolean): string {
 
   return `
 
-  // Spotlight enabled for local development (https://spotlightjs.com)
+  // Spotlight enabled for local development (https://cli.sentry.dev/commands/local/)
   spotlight: true,`;
 }
 

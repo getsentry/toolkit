@@ -7,14 +7,16 @@
  * `sentry-cli`.
  *
  * `@sentry/symbolic` is a build-time (dev) dependency: the JS glue is bundled
- * by esbuild, and the `.wasm` bytes are loaded lazily on first use:
+ * by esbuild, and the `.wasm` bytes are loaded lazily on first use. Builds
+ * ship them Brotli-compressed (`.wasm.br`) and decompress them in memory:
  *   - SEA binary: embedded asset via `node:sea.getRawAsset()`
- *   - npm bundle: the `.wasm` copied next to the bundle at build time
- *   - dev (from source): resolved from the installed `@sentry/symbolic` package
+ *   - npm bundle: file written next to the bundle at build time
+ *   - dev (from source): the raw `.wasm` of the installed `@sentry/symbolic`
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { brotliDecompressSync } from "node:zlib";
 import {
   Archive,
   il2cppLineMapping,
@@ -33,7 +35,7 @@ const _require = createRequire(import.meta.url);
  * SEA asset key for the embedded WASM bytes. Must match the `--assets`
  * argument passed to fossilize in `script/build.ts`.
  */
-const DIF_WASM_ASSET_KEY = "dist-build/symbolic_bg.wasm";
+const DIF_WASM_ASSET_KEY = "dist-build/symbolic_bg.wasm.br";
 
 /**
  * Package subpath for the WASM file, resolved at runtime only in dev (where
@@ -78,17 +80,18 @@ let initialized = false;
  * Load the WASM bytes for the current runtime mode.
  *
  * In a SEA binary the bytes come from the embedded asset (fatal on error — no
- * fallback exists). In the npm bundle the `.wasm` is a sibling copied at build
- * time. In dev it is resolved from the installed `@sentry/symbolic` package.
+ * fallback exists). In the npm bundle they come from a sibling file written
+ * at build time. Both are Brotli-compressed. In dev the raw `.wasm` is
+ * resolved from the installed `@sentry/symbolic` package.
  */
 function loadWasmBytes(): Uint8Array {
   const seaAsset = getSeaRawAsset(DIF_WASM_ASSET_KEY);
   if (seaAsset) {
-    return seaAsset;
+    return brotliDecompressSync(seaAsset);
   }
-  const sibling = new URL("./vendor/symbolic_bg.wasm", import.meta.url);
+  const sibling = new URL("./vendor/symbolic_bg.wasm.br", import.meta.url);
   if (existsSync(sibling)) {
-    return readFileSync(sibling);
+    return brotliDecompressSync(readFileSync(sibling));
   }
   // dev: resolve from the installed @sentry/symbolic package.
   try {

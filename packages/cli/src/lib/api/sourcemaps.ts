@@ -119,6 +119,36 @@ function urlToBundlePath(url: string): string {
   return url.startsWith("~/") ? `_/_/${url.slice(2)}` : `_/${url}`;
 }
 
+/** First bytes of a Hermes bytecode file (`sentry-cli`'s `is_hermes_bytecode`). */
+const HERMES_MAGIC = Buffer.from([
+  0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f,
+]);
+
+/** Whether `bytes` is a Hermes bytecode bundle, by its magic number. */
+export function isHermesBytecode(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= HERMES_MAGIC.length &&
+    HERMES_MAGIC.equals(bytes.subarray(0, HERMES_MAGIC.length))
+  );
+}
+
+/**
+ * Read the bytes to store for `file`.
+ *
+ * Hermes bytecode is stored as an empty entry. Symbolicator reads a minified
+ * source as UTF-8 text, so bytecode counts as a missing source and the frame
+ * is never mapped. With an empty entry it applies the source map, which is
+ * all a Hermes frame (`1:<bytecode offset>`) needs.
+ */
+async function readEntry(file: ArtifactFile): Promise<Buffer> {
+  // Prefer in-memory content (inline sourcemaps); otherwise read from disk.
+  const bytes = file.content ?? (await readFile(file.path));
+  if (file.type === "minified_source" && isHermesBytecode(bytes)) {
+    return Buffer.alloc(0);
+  }
+  return bytes;
+}
+
 // ── API Functions ───────────────────────────────────────────────────
 
 /**
@@ -188,8 +218,7 @@ export async function buildArtifactBundle(
     await zip.addEntries(
       files.map((file) => ({
         name: urlToBundlePath(file.url),
-        // Prefer in-memory content (inline sourcemaps); otherwise read from disk.
-        read: async () => file.content ?? (await readFile(file.path)),
+        read: () => readEntry(file),
       })),
     );
 

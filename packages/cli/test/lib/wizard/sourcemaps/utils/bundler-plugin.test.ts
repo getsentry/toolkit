@@ -18,6 +18,7 @@ vi.mock("../../../../../src/lib/wizard/telemetry.js", () => ({
   Sentry: { setTag: mocks.setTag },
 }));
 
+import { clack } from "../../../../../src/lib/wizard/utils/clack/prompts.js";
 import { ensureBundlerPlugin } from "../../../../../src/lib/wizard/sourcemaps/utils/bundler-plugin.js";
 
 type Deps = Record<string, string>;
@@ -25,7 +26,7 @@ type Deps = Record<string, string>;
 function mockPackageJson(before: Deps, after: Deps = before) {
   mocks.getPackageDotJson
     .mockResolvedValueOnce({ dependencies: before })
-    .mockResolvedValueOnce({ dependencies: after });
+    .mockResolvedValue({ dependencies: after });
 }
 
 describe("ensureBundlerPlugin", () => {
@@ -57,7 +58,7 @@ describe("ensureBundlerPlugin", () => {
   });
 
   it("marks @sentry/bundler-plugins as already installed", async () => {
-    mockPackageJson({ "@sentry/bundler-plugins": "^11.0.0" });
+    mockPackageJson({ "@sentry/bundler-plugins": "^11.13.0" });
 
     await ensureBundlerPlugin("rollup");
 
@@ -70,9 +71,9 @@ describe("ensureBundlerPlugin", () => {
   });
 
   it.each(["vite", "webpack", "rollup", "esbuild"] as const)(
-    "imports the %s plugin from @sentry/node when it is installed at v11",
+    "imports the %s plugin from @sentry/node when it is installed at 11.13.0 or later",
     async (bundler) => {
-      mockPackageJson({ "@sentry/node": "^11.0.0" });
+      mockPackageJson({ "@sentry/node": "^11.13.0" });
 
       const importPath = await ensureBundlerPlugin(bundler);
 
@@ -90,7 +91,7 @@ describe("ensureBundlerPlugin", () => {
   it("updates an outdated SDK and imports from it after the update", async () => {
     mockPackageJson(
       { "@sentry/node": "^9.0.0" },
-      { "@sentry/node": "^11.10.0" },
+      { "@sentry/node": "^11.13.0" },
     );
 
     const importPath = await ensureBundlerPlugin("vite");
@@ -141,8 +142,8 @@ describe("ensureBundlerPlugin", () => {
 
   it("imports the webpack plugin from @sentry/nestjs", async () => {
     mockPackageJson({
-      "@sentry/nestjs": "^11.10.0",
-      "@sentry/node": "^11.10.0",
+      "@sentry/nestjs": "^11.13.0",
+      "@sentry/node": "^11.13.0",
     });
 
     const importPath = await ensureBundlerPlugin("webpack");
@@ -160,8 +161,8 @@ describe("ensureBundlerPlugin", () => {
 
   it("uses @sentry/node for bundlers that @sentry/nestjs does not ship", async () => {
     mockPackageJson({
-      "@sentry/nestjs": "^11.10.0",
-      "@sentry/node": "^11.10.0",
+      "@sentry/nestjs": "^11.13.0",
+      "@sentry/node": "^11.13.0",
     });
 
     const importPath = await ensureBundlerPlugin("vite");
@@ -170,7 +171,7 @@ describe("ensureBundlerPlugin", () => {
   });
 
   it("installs @sentry/bundler-plugins for bundlers the installed SDK does not ship", async () => {
-    mockPackageJson({ "@sentry/aws-serverless": "^11.10.0" });
+    mockPackageJson({ "@sentry/aws-serverless": "^11.13.0" });
 
     const importPath = await ensureBundlerPlugin("vite");
 
@@ -179,10 +180,48 @@ describe("ensureBundlerPlugin", () => {
   });
 
   it("imports the esbuild plugin from @sentry/aws-serverless", async () => {
-    mockPackageJson({ "@sentry/aws-serverless": "^11.10.0" });
+    mockPackageJson({ "@sentry/aws-serverless": "^11.13.0" });
 
     const importPath = await ensureBundlerPlugin("esbuild");
 
     expect(importPath).toBe("@sentry/aws-serverless/esbuild");
   });
+
+  it("falls back to @sentry/bundler-plugins when the SDK stays on a version that turns on no source maps", async () => {
+    mockPackageJson({ "@sentry/node": "^11.10.0" });
+
+    const importPath = await ensureBundlerPlugin("esbuild");
+
+    expect(importPath).toBe("@sentry/bundler-plugins/esbuild");
+    expect(mocks.installPackage).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        packageName: "@sentry/bundler-plugins@^11",
+      }),
+    );
+  });
+
+  it("warns when @sentry/bundler-plugins stays on a version that turns on no source maps", async () => {
+    const warn = vi.spyOn(clack.log, "warn").mockImplementation(() => {});
+    mockPackageJson({ "@sentry/bundler-plugins": "^11.11.0" });
+
+    await ensureBundlerPlugin("vite");
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("doesn't turn on source maps"),
+    );
+    warn.mockRestore();
+  });
+
+  it.each(["^11.13.0", "latest"])(
+    "does not warn for @sentry/bundler-plugins %s",
+    async (version) => {
+      const warn = vi.spyOn(clack.log, "warn").mockImplementation(() => {});
+      mockPackageJson({ "@sentry/bundler-plugins": version });
+
+      await ensureBundlerPlugin("vite");
+
+      expect(warn).not.toHaveBeenCalled();
+      warn.mockRestore();
+    },
+  );
 });

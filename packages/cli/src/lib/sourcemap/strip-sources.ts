@@ -7,7 +7,11 @@
  * source's directory.
  */
 
+import { readFile } from "node:fs/promises";
+import type { ArtifactFile } from "../api/sourcemaps.js";
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
+import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 
 const log = logger.withTag("sourcemap.strip-sources");
 
@@ -196,4 +200,44 @@ export function stripSourcemapSources(
     }
   }
   return changed ? JSON.stringify(map) : undefined;
+}
+
+/**
+ * Strip prefixes from the `sources` inside every sourcemap to upload, in the
+ * uploaded copy only (the map on disk is left as it is). Sets `content` on
+ * each `source_map` artifact whose sources changed.
+ */
+export async function stripArtifactSources(
+  files: ArtifactFile[],
+  strip: SourcesStrip,
+): Promise<void> {
+  await mapBounded(
+    files.filter((file) => file.type === "source_map"),
+    async (file) => {
+      const json = file.content
+        ? file.content.toString("utf-8")
+        : await readFile(file.path, "utf-8");
+      const stripped = stripSourcemapSources(json, strip);
+      if (stripped !== undefined) {
+        file.content = Buffer.from(stripped);
+      }
+    },
+    CONCURRENCY_LIMIT,
+  );
+}
+
+/**
+ * Strip a project root from the `sources` of the sourcemaps to upload, so
+ * frames carry `App.tsx` and not the build machine's path. Metro writes
+ * absolute source paths; sentry-cli's `react-native` commands stripped the
+ * project root the same way.
+ */
+export async function stripProjectRoot(
+  files: ArtifactFile[],
+  projectRoot: string,
+): Promise<void> {
+  // `sources` are compared with `/` separators, also on Windows.
+  await stripArtifactSources(files, {
+    prefixes: [projectRoot.replaceAll("\\", "/")],
+  });
 }

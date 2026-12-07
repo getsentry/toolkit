@@ -37,7 +37,7 @@ import { getAllOrgRegions } from "../../lib/db/regions.js";
 import { ApiError, AuthError, TimeoutError } from "../../lib/errors.js";
 import { formatAccountLabel } from "../../lib/formatters/accounts.js";
 import { getNestedValue } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { filterByName } from "../../lib/list-filter.js";
 import {
@@ -428,7 +428,10 @@ export const listCommand = buildCommand({
       { description: "Output as JSON", run: "org list --json" },
     ],
   },
-  output: { human: formatOrgListHuman, schema: OrgListEntrySchema },
+  output: {
+    human: formatOrgListHuman,
+    schema: arrayOf(OrgListEntrySchema),
+  },
   parameters: {
     flags: {
       limit: buildListLimitFlag("organizations"),

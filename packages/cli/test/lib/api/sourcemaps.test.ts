@@ -151,6 +151,75 @@ describe("buildArtifactBundle", () => {
     expect(proc.status).toBe(0);
     expect(Buffer.from(proc.stdout).equals(mapBytes)).toBe(true);
   });
+
+  test("stores Hermes bytecode as an empty entry and keeps its debug ID", async () => {
+    const debugId = "00000000-0000-0000-0000-000000000003";
+    const bundlePath = join(tmpDir, "index.android.bundle");
+    const mapPath = join(tmpDir, "index.android.bundle.map");
+    const bytecode = Buffer.concat([
+      Buffer.from([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f]),
+      Buffer.alloc(256, 0x7f),
+    ]);
+    const mapBytes = Buffer.from(JSON.stringify({ version: 3, sources: [] }));
+    await writeFile(bundlePath, bytecode);
+    await writeFile(mapPath, mapBytes);
+
+    const out = join(tmpDir, "bundle-hermes.zip");
+    await buildArtifactBundle(
+      out,
+      [
+        {
+          path: bundlePath,
+          debugId,
+          type: "minified_source" as const,
+          url: "~/index.android.bundle",
+          sourcemapFilename: "index.android.bundle.map",
+        },
+        {
+          path: mapPath,
+          debugId,
+          type: "source_map" as const,
+          url: "~/index.android.bundle.map",
+        },
+      ],
+      { org: "o", project: "p" },
+    );
+
+    const unzip = (entry: string) => {
+      const proc = spawnSync("unzip", ["-p", out, entry], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      expect(proc.status).toBe(0);
+      return Buffer.from(proc.stdout);
+    };
+    expect(unzip("_/_/index.android.bundle").length).toBe(0);
+    expect(unzip("_/_/index.android.bundle.map").equals(mapBytes)).toBe(true);
+    const manifest = JSON.parse(unzip("manifest.json").toString("utf-8"));
+    expect(manifest.files["_/_/index.android.bundle"]).toEqual({
+      url: "~/index.android.bundle",
+      type: "minified_source",
+      headers: { "debug-id": debugId, Sourcemap: "index.android.bundle.map" },
+    });
+    // The file on disk is left as it was.
+    expect((await readFile(bundlePath)).equals(bytecode)).toBe(true);
+  });
+
+  test("keeps the content of a binary file without the Hermes magic", async () => {
+    const jsPath = join(tmpDir, "app.js");
+    const bytes = Buffer.concat([Buffer.from("var a;"), Buffer.alloc(8)]);
+    await writeFile(jsPath, bytes);
+    const out = join(tmpDir, "bundle-binary.zip");
+    await buildArtifactBundle(
+      out,
+      [{ path: jsPath, type: "minified_source" as const, url: "~/app.js" }],
+      { org: "o", project: "p" },
+    );
+    const proc = spawnSync("unzip", ["-p", out, "_/_/app.js"], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    expect(proc.status).toBe(0);
+    expect(Buffer.from(proc.stdout).equals(bytes)).toBe(true);
+  });
 });
 
 describe("ChunkServerOptionsSchema", () => {

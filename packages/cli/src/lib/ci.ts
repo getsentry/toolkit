@@ -2,12 +2,16 @@
 
 import { normalizeSha, parseRemoteUrl } from "./git.js";
 
-/** Environment variables commonly set by CI providers. */
-const CI_ENV_VARS = [
+/**
+ * Environment variables commonly set by CI providers. The installer
+ * (`packages/cli/install`) keeps a copy, and its test checks each one.
+ */
+export const CI_ENV_VARS = [
   "CI",
   "JENKINS_URL",
   "HUDSON_URL",
   "TEAMCITY_VERSION",
+  "CIRCLECI",
   "CIRCLE_BUILD_URL",
   "bamboo_resultsUrl",
   "GITHUB_ACTIONS",
@@ -17,6 +21,7 @@ const CI_ENV_VARS = [
   "GO_SERVER_URL",
   "TF_BUILD",
   "BUILDKITE",
+  "BITBUCKET_BUILD_NUMBER",
 ];
 
 /**

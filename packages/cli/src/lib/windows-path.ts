@@ -135,14 +135,19 @@ export async function addToWindowsUserPath(
     });
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
+    const firstLine =
+      reason
+        .split(/\r?\n/)
+        .find((line) => line.trim().length > 0)
+        ?.trim() ?? reason.trim();
     return {
       modified: false,
-      message: `Could not update your user PATH: ${reason.split("\n")[0]}`,
+      message: `Could not update your user PATH: ${firstLine}`,
       manualCommand,
     };
   }
 
-  const status = output.trim().split(/\r?\n/).at(-1);
+  const status = output.trim().split(/\r?\n/).at(-1)?.trim();
   if (status === "present") {
     return {
       modified: false,

@@ -97,6 +97,24 @@ function Invoke-WebRequest {
 Get-Content -Raw -LiteralPath $env:SENTRY_TEST_INSTALL_SCRIPT | Invoke-Expression
 `;
 
+const OPT_OUT_CASES = ["SENTRY_CLI_NO_TELEMETRY", "DO_NOT_TRACK"].flatMap(
+  (name) => [
+    ...["1", "true", "TRUE", "yes", "on"].map((value) => ({
+      name,
+      value,
+      reports: false,
+    })),
+    ...["0", "false", "FALSE", "no", "off", ""].map((value) => ({
+      name,
+      value,
+      reports: true,
+    })),
+  ],
+);
+
+const ENVELOPE_URL =
+  "https://o1.ingest.us.sentry.io/api/4510776311808000/envelope/";
+
 const asset = "sentry-windows-x64.exe";
 const served: ServedAsset = {
   name: asset,
@@ -256,6 +274,22 @@ describe.skipIf(!hasPwsh)("PowerShell install script", () => {
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(recorded("setup-args").at(-1)).toBe("--no-modify-path");
   });
+
+  test.each(OPT_OUT_CASES)(
+    "$name=$value sends the error report: $reports",
+    ({ name, value, reports }) => {
+      env["SENTRY_TEST_SETUP_EXIT"] = "3";
+      delete env["SENTRY_CLI_NO_TELEMETRY"];
+      env[name] = value;
+
+      const result = run();
+
+      expect(result.status).not.toBe(0);
+      expect(recorded("urls").some((url) => url === ENVELOPE_URL)).toBe(
+        reports,
+      );
+    },
+  );
 
   test.each([
     {
