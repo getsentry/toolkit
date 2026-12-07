@@ -9,9 +9,9 @@ import {
 } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
-import { brotliCompressSync, constants as zlibConstants } from "node:zlib";
 import { type BuildOptions, build, type Plugin } from "esbuild";
 import pkg from "../package.json" with { type: "json" };
+import { brotliMax } from "./lib/brotli.js";
 import {
   buildMainScript,
   chunkBuild,
@@ -288,15 +288,7 @@ const symbolicWasm = await readFile(
   // in the pnpm workspace @sentry/symbolic may live in the isolated store.
   createRequire(import.meta.url).resolve("@sentry/symbolic/symbolic_bg.wasm"),
 );
-await writeFile(
-  "./dist/vendor/symbolic_bg.wasm.br",
-  brotliCompressSync(symbolicWasm, {
-    params: {
-      [zlibConstants.BROTLI_PARAM_QUALITY]: zlibConstants.BROTLI_MAX_QUALITY,
-      [zlibConstants.BROTLI_PARAM_SIZE_HINT]: symbolicWasm.length,
-    },
-  }),
-);
+await writeFile("./dist/vendor/symbolic_bg.wasm.br", brotliMax(symbolicWasm));
 logger.log("  -> dist/vendor/symbolic_bg.wasm.br (DIF parser)");
 
 // Ship the Spleen glyph subset next to the npm bundle. The formatter resolves
