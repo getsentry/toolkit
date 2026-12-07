@@ -264,7 +264,6 @@ async function bundleJs(): Promise<Bundle | undefined> {
     const cli = await buildSplitBundle({
       entryPoints: { cli: "./src/bin.ts" },
       outdir: BUILD_DIR,
-      format: "cjs",
       lazyRequireImporters: REQUIRE_ALIAS_FILTER,
       options: BUNDLE_OPTIONS,
     });

@@ -2,7 +2,7 @@
  * Code-split builds of the CLI, shared by the npm package (`script/bundle.ts`)
  * and the standalone binary (`script/build.ts`).
  *
- * esbuild only splits ESM, so a CommonJS build takes two passes:
+ * esbuild only splits ESM, so the CommonJS build takes two passes:
  *
  * 1. Bundle the entry points as ESM with splitting, and write the result to
  *    a scratch directory. Every `import()` becomes its own chunk, and so does
@@ -12,8 +12,6 @@
  *    the chunks a command loads at startup.
  * 2. Convert each chunk to CommonJS without bundling. esbuild reads the
  *    sourcemaps of pass 1, so the final sourcemaps point at the sources.
- *
- * An ESM build (the library's `index.mjs`) is a single pass with splitting.
  *
  * Chunks require each other by file name (`require("./chunk-ABC.cjs")`), so
  * Node loads them from the package directory, and `src/lib/chunk-loader.ts`
@@ -36,10 +34,8 @@ export type SplitBundleOptions<Name extends string = string> = {
   /** Entry modules by output name: `{ cli: "./src/bin.ts" }` writes `cli.cjs`. */
   readonly entryPoints: Readonly<Record<Name, string>>;
   readonly outdir: string;
-  /** `cjs` writes `.cjs` files, `esm` writes `.mjs` files. */
-  readonly format: "cjs" | "esm";
   /**
-   * CommonJS only: files whose `require()` calls of bundled modules are lazy,
+   * Files whose `require()` calls of bundled modules are lazy,
    * the ones the `require-alias` plugin rewrites. Each module they require
    * becomes an entry point of its own.
    */
@@ -320,11 +316,6 @@ async function convertToCommonJs(
   );
 }
 
-/** Files written by a build, without sourcemaps. */
-function jsOutputs(metafile: Metafile): string[] {
-  return Object.keys(metafile.outputs).filter((file) => !file.endsWith(".map"));
-}
-
 /**
  * Delete the JavaScript files and sourcemaps in `dir`. Chunk names hash
  * their content, so a build does not overwrite the chunks of the last one.
@@ -342,29 +333,12 @@ export async function removeBundleOutputs(dir: string): Promise<void> {
 export async function buildSplitBundle<Name extends string>(
   options: SplitBundleOptions<Name>,
 ): Promise<SplitBundle<Name>> {
-  const extension = options.format === "cjs" ? ".cjs" : ".mjs";
   const entries = Object.fromEntries(
     Object.keys(options.entryPoints).map((name) => [
       name,
-      join(options.outdir, `${name}${extension}`),
+      join(options.outdir, `${name}.cjs`),
     ]),
   ) as Record<Name, string>;
-
-  if (options.format === "esm") {
-    const result = await build({
-      ...options.options,
-      entryPoints: options.entryPoints,
-      bundle: true,
-      format: "esm",
-      splitting: true,
-      outdir: options.outdir,
-      entryNames: "[name]",
-      chunkNames: "chunk-[hash]",
-      outExtension: { ".js": ".mjs" },
-      metafile: true,
-    });
-    return { entries, files: jsOutputs(result.metafile) };
-  }
 
   const scratch = join(
     dirname(options.outdir),
