@@ -29,6 +29,7 @@ import { applySentryUrlContext } from "../lib/sentry-url-parser.js";
 import { isTelemetryEnabled } from "../lib/telemetry.js";
 import {
   INTEGRATION_IDS,
+  resolveIntegrationId,
   runWizard,
   type WizardIntegration,
 } from "../lib/wizard/run.js";
@@ -94,11 +95,6 @@ export type WizardInput = {
 /** The arguments of `sentry wizard`. */
 export type WizardArguments = BoundArguments<WizardInput, WizardInput>;
 
-/** Whether `value` is exactly one of {@link INTEGRATION_IDS}. */
-function isIntegrationId(value: string): value is WizardIntegration {
-  return (INTEGRATION_IDS as readonly string[]).includes(value);
-}
-
 /**
  * The error for an argument in the integration position that names none.
  *
@@ -123,7 +119,9 @@ function unknownIntegration(value: string, hint = ""): ValidationError {
  *   target form, including a bare project or org slug, except an
  *   integration id.
  *
- * A bare integration id is never a target, in either position: an org or
+ * Integrations match in any case and with or without `-`/`_`/`.` separators
+ * (`react-native`, `reactNative`, `react_native`, `next.js`). A bare integration, in
+ * any of these spellings, is never a target, in either position: an org or
  * project spelled like one is written `<org>/nextjs`, `nextjs/` or
  * `/nextjs`.
  *
@@ -141,9 +139,11 @@ export function parseWizardArguments(args: readonly string[]): WizardInput {
   if (first === undefined) {
     return { target: { type: "auto-detect" } };
   }
+  const firstIntegration = resolveIntegrationId(first);
+  let integration: WizardIntegration | undefined;
   if (second === undefined) {
-    if (isIntegrationId(first)) {
-      return { target: { type: "auto-detect" }, integration: first };
+    if (firstIntegration) {
+      return { target: { type: "auto-detect" }, integration: firstIntegration };
     }
     if (!first.includes("/")) {
       throw unknownIntegration(
@@ -151,21 +151,24 @@ export function parseWizardArguments(args: readonly string[]): WizardInput {
         "  To name an org or project instead, write it as <org>/<project>, <org>/ or /<project>.\n",
       );
     }
-  } else if (isIntegrationId(first)) {
+  } else if (firstIntegration) {
     throw new ValidationError(
       `'${first}' is an integration, and the wizard sets up one at a time.\n` +
         `  To name a project or org called '${first}', write it as <org>/${first}, ${first}/ or /${first}.\n` +
         `  Usage: ${usageHint()}`,
       "integration",
     );
-  } else if (!isIntegrationId(second)) {
-    throw unknownIntegration(second);
+  } else {
+    integration = resolveIntegrationId(second);
+    if (!integration) {
+      throw unknownIntegration(second);
+    }
   }
   const { parsed, baseUrl } = parseOrgProjectInput(first);
   return {
     target: parsed,
     ...(baseUrl && { baseUrl }),
-    ...(second !== undefined && { integration: second }),
+    ...(integration && { integration }),
   };
 }
 
@@ -194,7 +197,9 @@ export const wizardCommand = buildCommand({
       "create the Sentry project to send data to. Pass `<org>/<project>` " +
       "first to skip those questions, or `<org>/` to pick only the project. " +
       "Pass an integration, such as `nextjs`, to skip the integration " +
-      `picker. Integrations: ${INTEGRATION_IDS.join(", ")}.\n\n` +
+      `picker. Integrations: ${INTEGRATION_IDS.join(", ")}. Any case and ` +
+      "`-`, `_` or `.` separators work, so `reactNative` and `react_native` " +
+      "are `react-native`, and `next.js` is `nextjs`.\n\n" +
       "An integration id is never read as a project or org, and a single " +
       "bare word is always read as an integration. To name a project or " +
       "org, write it with a `/`: `my-org/my-project`, `my-org/`, or " +
@@ -253,14 +258,14 @@ export const wizardCommand = buildCommand({
         parse: parseText,
         optional: true,
         brief:
-          "Xcode app target that SnapshotPreviews uses, instead of picking one (appleSnapshots only)",
+          "Xcode app target that SnapshotPreviews uses, instead of picking one (apple-snapshots only)",
       },
       "hosted-test-target": {
         kind: "parsed",
         parse: parseText,
         optional: true,
         brief:
-          "Hosted XCTest target that renders the snapshots, instead of picking one (appleSnapshots only)",
+          "Hosted XCTest target that renders the snapshots, instead of picking one (apple-snapshots only)",
       },
       ...answerFlags,
     },
