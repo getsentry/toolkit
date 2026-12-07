@@ -272,7 +272,7 @@ describe("search_attributes", () => {
       expect(mockGenerateText).not.toHaveBeenCalled();
     });
 
-    it("fetches each match's details with its name, type, project, and period", async () => {
+    it("fetches only the best match's details, with its name, type, project, and period", async () => {
       serveAttributes(() => HTTP_ATTRIBUTES);
       const requests = serveAttributeDetails(bareDetails);
       mockGenerateText.mockResolvedValueOnce(
@@ -289,54 +289,42 @@ describe("search_attributes", () => {
         period: "7d",
       });
 
-      // The requests run in parallel, so they can arrive in any order. The
-      // endpoint searches every dataset, so none is sent.
-      expect(requests).toHaveLength(2);
-      expect(requests).toEqual(
-        expect.arrayContaining(
-          ["http.request.method", "http.method"].map((attributeName) => ({
-            attributeName,
-            attributeType: "string",
-            attributeSource: "sentry",
-            project: "4509109104082945",
-            statsPeriod: "7d",
-          })),
-        ),
-      );
+      // The endpoint searches every dataset, so none is sent.
+      expect(requests).toEqual([
+        {
+          attributeName: "http.request.method",
+          attributeType: "string",
+          attributeSource: "sentry",
+          project: "4509109104082945",
+          statsPeriod: "7d",
+        },
+      ]);
     });
 
-    it("still fills in the other matches when one details request fails", async () => {
+    it("skips the feature check and the details without a best match", async () => {
+      const organizationRequests = serveOrganizationFeatures([
+        "attribute-management",
+      ]);
       serveAttributes(() => HTTP_ATTRIBUTES);
-      serveAttributeDetails((name, attributeType) =>
-        name === "http.request.method"
-          ? HttpResponse.json(
-              { detail: "Attribute not found." },
-              { status: 404 },
-            )
-          : {
-              ...bareDetails(name, attributeType),
-              lastSeen: "2026-11-30T10:00:00+00:00",
-            },
-      );
+      const detailsRequests = serveAttributeDetails(bareDetails);
       mockGenerateText.mockResolvedValueOnce(
         mockAgentResponse({
-          best: "http.request.method",
-          candidates: ["http.method"],
+          best: null,
+          candidates: ["http.request.method", "http.method"],
         }),
       );
 
-      const output = await search({ query: "HTTP method", dataset: "spans" });
-
-      expect(output.best).toMatchObject({
-        key: "http.request.method",
-        lastSeen: null,
+      const output = await search({
+        projectSlug: null,
+        query: "HTTP method",
+        dataset: "spans",
       });
-      expect(output.attributes).toMatchObject([
-        { key: "http.method", lastSeen: "2026-11-30T10:00:00+00:00" },
-      ]);
+
+      expect(organizationRequests).toEqual([]);
+      expect(detailsRequests).toEqual([]);
+      // Nothing to look up, so there's no note asking for a project.
       expect(output.notes).toEqual([
         "Use a key with `search_traces` to query its values.",
-        "Some additional attribute details are unavailable.",
       ]);
     });
 
@@ -359,6 +347,7 @@ describe("search_attributes", () => {
       });
       expect(output.notes).toEqual([
         "Use a key with `search_traces` to query its values.",
+        "Some additional attribute details are unavailable.",
       ]);
       expect(logIssue).toHaveBeenCalledExactlyOnceWith(
         expect.any(Error),
@@ -387,7 +376,7 @@ describe("search_attributes", () => {
       expect(output.best).toMatchObject({
         key: "http.request.method",
         description: "The HTTP request method.",
-        changelog: null,
+        changelog: [],
         lastSeen: null,
       });
       expect(output.notes).toEqual([
@@ -476,7 +465,7 @@ describe("search_attributes", () => {
       });
       expect(output.notes).toEqual([
         "Use a key with `search_traces` to query its values.",
-        "Pass `projectSlug` to also look up additional details for each match.",
+        "Pass `projectSlug` to also look up additional details for the best match.",
       ]);
     });
 
@@ -547,15 +536,10 @@ describe("search_attributes", () => {
             {
               "addedBySentry": true,
               "aliases": [],
-              "changelog": null,
-              "datasets": null,
               "deprecated": true,
               "description": "The HTTP method used.",
               "examples": [],
-              "hasCustomDescription": null,
-              "isInOtel": null,
               "key": "http.method",
-              "lastSeen": null,
               "name": "http.method",
               "replacementKey": "http.request.method",
               "type": "string",
@@ -563,15 +547,10 @@ describe("search_attributes", () => {
             {
               "addedBySentry": false,
               "aliases": [],
-              "changelog": null,
-              "datasets": null,
               "deprecated": false,
               "description": null,
               "examples": [],
-              "hasCustomDescription": null,
-              "isInOtel": null,
               "key": "app.tier",
-              "lastSeen": null,
               "name": "app.tier",
               "replacementKey": null,
               "type": "string",
@@ -581,18 +560,13 @@ describe("search_attributes", () => {
               "aliases": [
                 "method",
               ],
-              "changelog": null,
-              "datasets": null,
               "deprecated": false,
               "description": "The HTTP request method.",
               "examples": [
                 "GET",
                 "POST",
               ],
-              "hasCustomDescription": null,
-              "isInOtel": null,
               "key": "http.request.method",
-              "lastSeen": null,
               "name": "http.request.method",
               "replacementKey": null,
               "type": "string",
@@ -694,7 +668,7 @@ describe("search_attributes", () => {
       );
     });
 
-    it("fills in each match's details from the details API", async () => {
+    it("fills in the best match's details from the details API", async () => {
       // Uses the shared mock. It looks attributes up by name, and
       // http.status_code's name is "HTTP Status Code".
       mockGenerateText.mockResolvedValueOnce(
@@ -720,14 +694,10 @@ describe("search_attributes", () => {
           },
         ],
       });
-      // Not deprecated, so the mock has no changelog for it.
-      expect(output.attributes).toMatchObject([
-        {
-          key: "span.status",
-          lastSeen: "2025-07-15T09:30:00+00:00",
-          changelog: null,
-        },
-      ]);
+      // Candidates leave out the fields only the best match gets.
+      expect(keys(output.attributes)).toEqual(["span.status"]);
+      expect(output.attributes[0]).not.toHaveProperty("lastSeen");
+      expect(output.attributes[0]).not.toHaveProperty("changelog");
       expect(output.notes).toEqual([
         "Use a key with `search_traces` to query its values.",
       ]);
@@ -766,17 +736,10 @@ describe("search_attributes", () => {
               {
                 "addedBySentry": true,
                 "aliases": [],
-                "changelog": null,
-                "datasets": [
-                  "spans",
-                ],
                 "deprecated": true,
                 "description": "The HTTP method used.",
                 "examples": [],
-                "hasCustomDescription": null,
-                "isInOtel": null,
                 "key": "http.method",
-                "lastSeen": null,
                 "name": "http.method",
                 "replacementKey": "http.request.method",
                 "type": "string",
@@ -811,6 +774,7 @@ describe("search_attributes", () => {
               "name": "http.request.method",
               "replacementKey": null,
               "type": "string",
+              "unit": null,
             },
             "dataset": "spans",
             "notes": [

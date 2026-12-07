@@ -52,6 +52,13 @@ const attributeOutputSchema = z.object({
   examples: z.array(z.union([z.string(), z.number(), z.boolean()])),
   aliases: z.array(z.string()),
   deprecated: z.boolean(),
+  replacementKey: z
+    .string()
+    .nullable()
+    .describe("The key that replaces this one, when it's deprecated."),
+});
+
+const attributeDetailedOutputSchema = attributeOutputSchema.extend({
   isInOtel: z
     .boolean()
     .nullable()
@@ -64,10 +71,6 @@ const attributeOutputSchema = z.object({
     .describe(
       "True when someone in the organization wrote the description, rather than Sentry.",
     ),
-  replacementKey: z
-    .string()
-    .nullable()
-    .describe("The key that replaces this one, when it's deprecated."),
   changelog: z
     .array(changelogEntryOutputSchema)
     .nullable()
@@ -84,6 +87,10 @@ const attributeOutputSchema = z.object({
     .array(z.string())
     .nullable()
     .describe("All datasets the attribute is used in"),
+  unit: z
+    .string()
+    .nullable()
+    .describe("Unit of measurement for numeric attributes"),
 });
 
 export const searchAttributesOutputSchema = z.object({
@@ -95,7 +102,7 @@ export const searchAttributesOutputSchema = z.object({
     .describe(
       "list: the dataset's attributes. matches: the attributes that answer query.",
     ),
-  best: attributeOutputSchema
+  best: attributeDetailedOutputSchema
     .nullable()
     .describe("With matches, the one key that clearly answers query, if any."),
   attributes: z
@@ -119,6 +126,7 @@ export type SearchAttributesOutput = z.output<
 >;
 
 type AttributeOutput = z.output<typeof attributeOutputSchema>;
+type AttributeDetailedOutput = z.output<typeof attributeDetailedOutputSchema>;
 
 interface ResultSettings {
   dataset: SearchAttributesDataset;
@@ -191,9 +199,11 @@ function appendAttributeDetail(
   attributeDetails: TraceItemAttributeDetails | undefined,
 ): AttributeWithDetails {
   return {
-    ...attributeDetails,
     ...attribute,
     ...(attributeDetails?.context && { context: attributeDetails.context }),
+    changelog: attributeDetails?.changelog ?? [],
+    lastSeen: attributeDetails?.lastSeen ?? null,
+    datasets: attributeDetails?.datasets ?? [],
   };
 }
 
@@ -203,25 +213,22 @@ export function buildFindResult({
   period,
   query,
   matches,
-  attributeDetails,
+  bestMatchAttributeDetails,
   totalAttributes,
   mayBeIncomplete,
   apiNotes,
 }: ResultSettings & {
   query: string;
   matches: AttributeMatches;
-  attributeDetails: Map<string, TraceItemAttributeDetails>;
+  bestMatchAttributeDetails: TraceItemAttributeDetails | undefined;
   totalAttributes: number;
   apiNotes?: string[];
 }): SearchAttributesOutput {
   const { noun, associatedTool } = DATASET_LABELS[dataset];
   const { best, candidates } = matches;
   const bestDetails: AttributeWithDetails | undefined = best
-    ? appendAttributeDetail(best, attributeDetails.get(best.key))
+    ? appendAttributeDetail(best, bestMatchAttributeDetails)
     : undefined;
-  const candidateDetails: AttributeWithDetails[] = candidates.map((candidate) =>
-    appendAttributeDetail(candidate, attributeDetails.get(candidate.key)),
-  );
   let notes: string[];
   if (totalAttributes === 0) {
     notes = noneSeenNotes(noun, period);
@@ -240,8 +247,8 @@ export function buildFindResult({
     period,
     query,
     resultType: "matches",
-    best: bestDetails ? toAttributeOutput(bestDetails) : null,
-    attributes: candidateDetails.map(toAttributeOutput),
+    best: bestDetails ? toAttributeDetailedOutput(bestDetails) : null,
+    attributes: candidates.map(toAttributeOutput),
     totalAttributes,
     presentationHint: best
       ? "Separate the best result from the rest of the candidates for clarity."
@@ -266,8 +273,7 @@ function toAttributeOutput({
   attributeSource,
   secondaryAliases,
   context,
-  ...attribute
-}: AttributeWithDetails): AttributeOutput {
+}: TraceItemAttribute): AttributeOutput {
   const description = flatten(context?.brief) || null;
   return {
     key,
@@ -278,12 +284,21 @@ function toAttributeOutput({
     examples: context?.examples ?? [],
     aliases: secondaryAliases ?? [],
     deprecated: context?.isDeprecated ?? false,
-    isInOtel: context?.isInOtel ?? null,
-    hasCustomDescription: context?.isCustom ?? null,
     replacementKey: context?.replacementAttribute ?? null,
+  };
+}
+
+function toAttributeDetailedOutput(
+  attribute: AttributeWithDetails,
+): AttributeDetailedOutput {
+  return {
+    ...toAttributeOutput(attribute),
+    isInOtel: attribute.context?.isInOtel ?? null,
+    hasCustomDescription: attribute.context?.isCustom ?? null,
     changelog: attribute.changelog ?? null,
     lastSeen: attribute.lastSeen ?? null,
     datasets: attribute.datasets ?? null,
+    unit: attribute.context?.unit ?? null,
   };
 }
 

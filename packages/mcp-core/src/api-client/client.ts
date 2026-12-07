@@ -427,7 +427,7 @@ export type TraceItemAttributeDetails = {
   changelog?: TraceItemAttributeChangelogEntry[];
   context?: TraceItemAttributeContext;
   datasets: TraceItemType[];
-  lastSeen: string | null;
+  lastSeen?: string | null | undefined;
   name: string;
   stats: Partial<Record<TraceItemType, TraceItemAttributeDatasetStats>>;
 };
@@ -608,7 +608,7 @@ const TraceItemAttributeDatasetStatsSchema = z
     ...(modifiedCount !== undefined && { modifiedCount }),
   }));
 
-export const TraceItemAttributeChangelogEntrySchema = z
+const TraceItemAttributeChangelogEntrySchema = z
   .object({
     version: z.string(),
     prs: z.array(z.number()).optional(),
@@ -633,7 +633,7 @@ const TraceItemAttributeDetailsSchema = z
       TraceItemTypeSchema,
       TraceItemAttributeDatasetStatsSchema,
     ),
-    lastSeen: z.string().nullable(),
+    lastSeen: z.string().nullable().optional(),
     changelog: z.array(TraceItemAttributeChangelogEntrySchema).optional(),
   })
   .transform(
@@ -3143,8 +3143,9 @@ export class SentryApiService {
    *
    * @param params Query parameters
    * @param params.organizationSlug Organization identifier
-   * @param attributeName Name of the attribute to query for
-   * @param attributeType The data type of the attribute
+   * @param parmas.attributeName Name of the attribute to query for
+   * @param params.attributeType The data type of the attribute
+   * @param params.attributeSource Source of the attribute's defintion
    * @param params.projectId Numeric project ID to filter attributes
    * @param params.statsPeriod Time range for attribute statistics (e.g., "24h", "7d")
    * @param params.start Start time for time range

@@ -1,7 +1,6 @@
 import { getActiveSpan } from "@sentry/core";
 import {
   ApiClientError,
-  ApiNotFoundError,
   type TraceItemAttribute,
   type TraceItemAttributeDetails,
 } from "../../../api-client";
@@ -201,44 +200,33 @@ export async function runSearchAttributes(
     );
   }
 
-  const matchedAttributeDetails: Map<string, TraceItemAttributeDetails> =
-    new Map();
+  let bestMatchAttributeDetails: TraceItemAttributeDetails | undefined =
+    undefined;
 
-  const matchedAttributes = matches.best
-    ? [matches.best, ...matches.candidates]
-    : matches.candidates;
-  const hasAttributeDetailsFlag = await hasAttributeDetailsFeature(
-    apiService,
-    organizationSlug,
-  );
-  const attributeDetailsEnabled =
-    projectId !== undefined &&
-    matchedAttributes.length > 0 &&
-    hasAttributeDetailsFlag;
-  const attributesToGetDetailsFor = attributeDetailsEnabled
-    ? matchedAttributes
-    : [];
+  const apiNotes: string[] = [];
 
-  // Details only add to a match, so the requests run in parallel and a failed
-  // one leaves just its match without them. Each returns whether it got a 404.
-  const attributeDetailsNotFound = await Promise.all(
-    attributesToGetDetailsFor.map(async (attribute) => {
+  if (matches.best) {
+    const hasAttributeDetailsFlag = await hasAttributeDetailsFeature(
+      apiService,
+      organizationSlug,
+    );
+    const attributeDetailsEnabled =
+      projectId !== undefined && hasAttributeDetailsFlag;
+
+    if (attributeDetailsEnabled) {
+      const bestMatchAttribute = matches.best;
       try {
-        matchedAttributeDetails.set(
-          attribute.key,
-          await fetchAttributeDetails(
-            apiService,
-            organizationSlug,
-            {
-              attributeName: attribute.name,
-              attributeType: attribute.type,
-              attributeSource: attribute.attributeSource,
-            },
-            projectId,
-            { statsPeriod: period },
-          ),
+        bestMatchAttributeDetails = await fetchAttributeDetails(
+          apiService,
+          organizationSlug,
+          {
+            attributeName: bestMatchAttribute.name,
+            attributeType: bestMatchAttribute.type,
+            attributeSource: bestMatchAttribute.attributeSource,
+          },
+          projectId,
+          { statsPeriod: period },
         );
-        return false;
       } catch (error) {
         // 4xx, config errors and aborted calls aren't ours to report.
         if (
@@ -252,24 +240,18 @@ export async function runSearchAttributes(
               request: {
                 organizationSlug,
                 dataset,
-                attributeName: attribute.name,
+                attributeName: bestMatchAttribute.name,
               },
             },
           });
         }
-        return error instanceof ApiNotFoundError;
+        apiNotes.push("Some additional attribute details are unavailable.");
       }
-    }),
-  );
-
-  const apiNotes = attributeDetailsNotFound.some(Boolean)
-    ? ["Some additional attribute details are unavailable."]
-    : [];
-  // The details need a project, so say how to get them.
-  if (hasAttributeDetailsFlag && projectId === undefined) {
-    apiNotes.push(
-      "Pass `projectSlug` to also look up additional details for each match.",
-    );
+    } else if (hasAttributeDetailsFlag && projectId === undefined) {
+      apiNotes.push(
+        "Pass `projectSlug` to also look up additional details for the best match.",
+      );
+    }
   }
 
   return recordResult(
@@ -278,7 +260,7 @@ export async function runSearchAttributes(
       period,
       query,
       matches,
-      attributeDetails: matchedAttributeDetails,
+      bestMatchAttributeDetails,
       totalAttributes: rows.length,
       mayBeIncomplete: !allSearchHintCallsSuccessful && rowsReachesLimit,
       apiNotes,

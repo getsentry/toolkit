@@ -35,7 +35,7 @@ describe("buildFindResult", () => {
           candidates: [],
           reason: null,
         },
-        attributeDetails: new Map(),
+        bestMatchAttributeDetails: undefined,
       }),
     ).toMatchObject({
       resultType: "matches",
@@ -50,8 +50,10 @@ describe("buildFindResult", () => {
         isInOtel: null,
         hasCustomDescription: null,
         replacementKey: null,
-        changelog: null,
+        changelog: [],
         lastSeen: null,
+        datasets: [],
+        unit: null,
       },
       attributes: [],
       notes: ["Use a key with `search_logs` to query its values."],
@@ -84,7 +86,7 @@ describe("buildFindResult", () => {
         candidates: [attribute("app.route")],
         reason: null,
       },
-      attributeDetails: new Map([["http.route", details]]),
+      bestMatchAttributeDetails: details,
     });
 
     expect(output.best).toMatchObject({
@@ -98,11 +100,17 @@ describe("buildFindResult", () => {
       changelog: [{ version: "0.2.0", prs: [123] }],
       lastSeen: "2026-11-30T10:00:00+00:00",
     });
-    // A candidate without details keeps its own fields and leaves the rest empty.
-    expect(output.attributes[0]).toMatchObject({
+    // Candidates leave out the fields only the best match gets.
+    expect(output.attributes[0]).toEqual({
       key: "app.route",
-      changelog: null,
-      lastSeen: null,
+      name: "app.route",
+      type: "string",
+      addedBySentry: false,
+      description: null,
+      examples: [],
+      aliases: [],
+      deprecated: false,
+      replacementKey: null,
     });
   });
 
@@ -113,7 +121,7 @@ describe("buildFindResult", () => {
       query: "payment provider",
       totalAttributes: 0,
       matches: { candidates: [], reason: null },
-      attributeDetails: new Map(),
+      bestMatchAttributeDetails: undefined,
     });
 
     expect(output.notes).toEqual([
