@@ -8,7 +8,7 @@
  */
 
 import { readFileSync } from "node:fs";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { run } from "@stricli/core";
@@ -23,6 +23,7 @@ import * as chunkUpload from "../../../src/lib/api/chunk-upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as debugFilesApi from "../../../src/lib/api/debug-files.js";
 import { parseDebugFile } from "../../../src/lib/dif/index.js";
+import { buildJvmBundle } from "../../../src/lib/jvm-bundle.js";
 import {
   WATCH_ARM64_32_DEBUG_ID,
   WATCH_ARM64_DEBUG_ID,
@@ -409,6 +410,47 @@ describe("sentry debug-files upload", () => {
     // The server options fetched for the scan gate are threaded through so
     // uploadDebugFiles does not re-fetch them.
     expect(callArgs?.serverOptions).toBeDefined();
+    expect(exitCode).toBe(0);
+  });
+
+  test("uploads a bundle-jvm source bundle with --type jvm", async () => {
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    const pkgDir = join(tempDir, "src", "main", "java", "com", "example");
+    await mkdir(pkgDir, { recursive: true });
+    await writeFile(join(pkgDir, "App.java"), "class App {}");
+    const debugId = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
+    const outDir = join(tempDir, "out");
+    await mkdir(outDir);
+    await buildJvmBundle({
+      sourcePath: join(tempDir, "src"),
+      outputPath: join(outDir, `${debugId}.zip`),
+      debugId,
+    });
+
+    const spy = vi.spyOn(debugFilesApi, "uploadDebugFiles").mockResolvedValue([
+      {
+        name: `${debugId}.zip`,
+        debugId,
+        checksum: "a".repeat(40),
+        state: "ok",
+        detail: null,
+      },
+    ]);
+
+    // The scan skips a bundle whose manifest symbolic cannot parse, so a
+    // broken manifest never reaches uploadDebugFiles.
+    const { exitCode } = await runUpload([outDir, "--type", "jvm"]);
+    expect(spy).toHaveBeenCalledTimes(1);
+    const difs = spy.mock.calls[0]?.[0].difs;
+    expect(difs).toHaveLength(1);
+    expect(difs?.[0]?.debugId).toBe(debugId);
+    expect(parseDebugFile(difs?.[0]?.content ?? Buffer.alloc(0))).toMatchObject(
+      {
+        fileFormat: "sourcebundle",
+        objects: [{ debugId, hasSources: true }],
+      },
+    );
     expect(exitCode).toBe(0);
   });
 
