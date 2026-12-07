@@ -194,4 +194,65 @@ describe("createAsyncChannel", () => {
 
     expect(results).toEqual([1]);
   });
+
+  test("concurrent next() calls settle in FIFO order without hanging", async () => {
+    const ch = createAsyncChannel<number>();
+    const iter = ch[Symbol.asyncIterator]();
+
+    const p1 = iter.next();
+    const p2 = iter.next();
+    const p3 = iter.next();
+
+    ch.push(10);
+    ch.push(20);
+    ch.close();
+
+    const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+    expect(r1).toEqual({ value: 10, done: false });
+    expect(r2).toEqual({ value: 20, done: false });
+    expect(r3.done).toBe(true);
+  });
+
+  test("error() rejects once and subsequent next() calls return done", async () => {
+    const ch1 = createAsyncChannel<number>();
+    const iter1 = ch1[Symbol.asyncIterator]();
+    ch1.error(new Error("once"));
+    await expect(iter1.next()).rejects.toThrow("once");
+    expect((await iter1.next()).done).toBe(true);
+
+    const ch2 = createAsyncChannel<number>();
+    const iter2 = ch2[Symbol.asyncIterator]();
+    const p1 = iter2.next();
+    const p2 = iter2.next();
+    ch2.error(new Error("pending once"));
+    await expect(p1).rejects.toThrow("pending once");
+    expect((await p2).done).toBe(true);
+    expect((await iter2.next()).done).toBe(true);
+  });
+
+  test("return() clears buffered error so subsequent next() returns done", async () => {
+    const ch = createAsyncChannel<number>();
+    const iter = ch[Symbol.asyncIterator]();
+
+    ch.push(1);
+    ch.error(new Error("after item"));
+
+    expect(await iter.next()).toEqual({ value: 1, done: false });
+    expect((await iter.return!()).done).toBe(true);
+    expect((await iter.next()).done).toBe(true);
+  });
+
+  test("repeated return() calls invoke onReturn at most once", async () => {
+    let calls = 0;
+    const ch = createAsyncChannel<number>({
+      onReturn: () => {
+        calls += 1;
+      },
+    });
+    const iter = ch[Symbol.asyncIterator]();
+
+    await iter.return!();
+    await iter.return!();
+    expect(calls).toBe(1);
+  });
 });
