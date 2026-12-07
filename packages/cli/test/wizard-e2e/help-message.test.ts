@@ -28,7 +28,7 @@ describe("sentry wizard --help", () => {
         SENTRY_SPOTLIGHT=1 sentry wizard nextjs # Set up Next.js for Spotlight, without a Sentry account
 
       FLAGS
-        -f [--force]                                         Change a project with uncommitted changes without asking, and install the SDK even when the package manager's checks fail                                                                       [default = false]
+        -f [--force]                                         Change a project with uncommitted changes without asking, and install the SDK even when the package manager's checks fail                                                                        [default = false]
            [--app-target]                                    Xcode app target that SnapshotPreviews uses, instead of picking one (apple-snapshots only)
            [--hosted-test-target]                            Hosted XCTest target that renders the snapshots, instead of picking one (apple-snapshots only)
            [--tracing/--no-tracing]                          Answer yes to "Do you want to enable Tracing to track the performance of your application?" instead of asking; --no-tracing answers no
