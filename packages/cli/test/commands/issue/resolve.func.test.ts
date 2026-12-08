@@ -257,6 +257,61 @@ describe("resolveCommand.func()", () => {
     expect(parsed["resolved_in"]).toBeUndefined();
     expect(parsed["status"]).toBe("resolved");
   });
+
+  test("resolves several issues, looking up an @commit once per org", async () => {
+    resolveIssueSpy.mockImplementation(async ({ issueArg }) => {
+      const shortId = String(issueArg.text);
+      return {
+        org: "test-org",
+        issue: makeMockIssue({ id: `id-${shortId}`, shortId }),
+      };
+    });
+    updateSpy.mockImplementation(async (id) =>
+      makeMockIssue({ id, shortId: id.replace("id-", "") }),
+    );
+    const commitSpy = vi
+      .spyOn(commitSpec, "resolveCommitSpec")
+      .mockResolvedValue({ commit: "abc123", repository: "getsentry/cli" });
+
+    try {
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(resolveCommand);
+      await func.call(context, { json: true, in: "@commit" }, "CLI-A", "CLI-B");
+
+      expect(commitSpy).toHaveBeenCalledTimes(1);
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+      const output = stdoutWrite.mock.calls.map((c) => String(c[0])).join("");
+      const parsed = JSON.parse(output) as Record<string, unknown>[];
+      expect(parsed.map((issue) => issue["shortId"])).toEqual([
+        "CLI-A",
+        "CLI-B",
+      ]);
+      expect(parsed[1]?.["resolved_in"]).toEqual({
+        inCommit: { commit: "abc123", repository: "getsentry/cli" },
+      });
+    } finally {
+      commitSpy.mockRestore();
+    }
+  });
+
+  test("resolves the issues it can find and warns about the rest", async () => {
+    resolveIssueSpy.mockImplementation(async ({ issueArg }) => {
+      if (issueArg.text === "CLI-MISSING") {
+        throw new Error("not found");
+      }
+      return { org: "test-org", issue: makeMockIssue() };
+    });
+    updateSpy.mockResolvedValue(makeMockIssue());
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(resolveCommand);
+    await func.call(context, { json: true }, "CLI-G5", "CLI-MISSING");
+
+    expect(updateSpy).toHaveBeenCalledTimes(1);
+    const output = stdoutWrite.mock.calls.map((c) => String(c[0])).join("");
+    const parsed = JSON.parse(output) as unknown[];
+    expect(parsed).toHaveLength(1);
+  });
 });
 
 describe("unresolveCommand.func()", () => {
