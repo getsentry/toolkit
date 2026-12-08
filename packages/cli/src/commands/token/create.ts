@@ -7,6 +7,7 @@
 
 import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
+import { parseOrgScopedArg } from "../../lib/arg-parsing.js";
 import { createOrgAuthToken } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
 import { ORG_TARGET } from "../../lib/completion-target.js";
@@ -24,7 +25,6 @@ import {
   CREATE_SCOPES,
   ensureTokenScopes,
   explainTokenForbidden,
-  parseOrgScopedArg,
 } from "./shared.js";
 import { sentry } from "../../lib/app-identity.js";
 

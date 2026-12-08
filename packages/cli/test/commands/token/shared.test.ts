@@ -14,56 +14,10 @@ import {
   CREATE_SCOPES,
   ensureTokenScopes,
   explainTokenForbidden,
-  parseOrgScopedArg,
 } from "../../../src/commands/token/shared.js";
-import { ApiError, AuthError, ContextError } from "../../../src/lib/errors.js";
+import { ApiError, AuthError } from "../../../src/lib/errors.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for vi.mocked access
 import * as scopeRecovery from "../../../src/lib/scope-recovery.js";
-
-const USAGE = "sentry token create [<org>/]<name>";
-
-describe("parseOrgScopedArg", () => {
-  test("splits an org prefix", () => {
-    expect(parseOrgScopedArg("my-org/ci", "Token name", USAGE)).toEqual({
-      orgSlug: "my-org",
-      value: "ci",
-    });
-  });
-
-  test("splits an org prefix with an underscore", () => {
-    expect(parseOrgScopedArg("my_org/ci", "Token name", USAGE)).toEqual({
-      orgSlug: "my_org",
-      value: "ci",
-    });
-  });
-
-  test("keeps a bare value", () => {
-    expect(parseOrgScopedArg("ci", "Token name", USAGE)).toEqual({
-      value: "ci",
-    });
-  });
-
-  test("only splits on the first slash, so names can contain slashes", () => {
-    expect(
-      parseOrgScopedArg("my-org/deploy/prod", "Token name", USAGE),
-    ).toEqual({ orgSlug: "my-org", value: "deploy/prod" });
-  });
-
-  test("keeps a prefix that isn't an org slug in the value", () => {
-    expect(parseOrgScopedArg("My Token/prod", "Token name", USAGE)).toEqual({
-      value: "My Token/prod",
-    });
-  });
-
-  test("rejects an empty value", () => {
-    expect(() => parseOrgScopedArg("", "Token name", USAGE)).toThrow(
-      ContextError,
-    );
-    expect(() => parseOrgScopedArg("my-org/", "Token name", USAGE)).toThrow(
-      ContextError,
-    );
-  });
-});
 
 describe("ensureTokenScopes", () => {
   const ensureScopesSpy = vi.mocked(scopeRecovery.ensureScopesForAction);

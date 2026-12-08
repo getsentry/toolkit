@@ -151,6 +151,83 @@ sentry project list my-org/ --limit 50
 sentry project list my-org/ --json
 ```
 
+### `sentry project team add <org/project> <team>`
+
+Give a team access to a project
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
+| `<team>` | Team slug |
+
+**Flags:**
+- `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `team` | string | Slug of the team added or removed |
+| `changed` | boolean | False when the team already had access (add), or with --dry-run |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `teams` | array | Teams with access to the project (current ones with --dry-run) |
+
+**Examples:**
+
+```bash
+# Give a team access
+sentry project team add my-org/web frontend
+
+# Preview without changing access
+sentry project team add my-org/web frontend --dry-run
+```
+
+### `sentry project team remove <org/project> <team>`
+
+Remove a team's access to a project
+
+**Destructive:** This command deletes data or makes changes that can't easily be undone. Use `--dry-run` to preview the changes first. Confirm with the user before running it.
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/project>` | &lt;org&gt;/&lt;project&gt; or &lt;project&gt; (search across orgs) |
+| `<team>` | Team slug |
+
+**Flags:**
+- `-y, --yes - Skip confirmation prompt`
+- `-f, --force - Force the operation without confirmation`
+- `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `project` | string | Project slug |
+| `team` | string | Slug of the team added or removed |
+| `changed` | boolean | False when the team already had access (add), or with --dry-run |
+| `dryRun` | boolean | True when --dry-run made no change |
+| `teams` | array | Teams with access to the project (current ones with --dry-run) |
+
+**Examples:**
+
+```bash
+# Remove a team's access (prompts for confirmation)
+sentry project team remove my-org/web frontend
+
+# Remove without confirmation
+sentry project team remove my-org/web frontend --yes
+
+# Preview the change
+sentry project team remove my-org/web frontend --dry-run
+```
+
 ### `sentry project view [<org/project>]`
 
 View details of a project

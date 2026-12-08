@@ -4,15 +4,21 @@
 
 import { vOrganizationProjectResponseDict } from "@sentry/api/valibot";
 import {
+  array,
+  boolean,
   description,
+  type InferOutput,
   looseObject,
   nullable,
   object,
   optional,
+  pick,
   pipe,
   string,
 } from "valibot";
 import { orgListItemSchema } from "./org-list.js";
+import { DryRunOutputField } from "./output.js";
+import { SentryTeamSchema } from "./team.js";
 
 const sdkProject = vOrganizationProjectResponseDict.item.entries;
 
@@ -64,3 +70,31 @@ export const ProjectViewOutputSchema = looseObject({
   ...SentryProjectSchema.entries,
   ...ProjectViewOutputFields.entries,
 });
+
+/**
+ * JSON output of `project team add` and `project team remove`: the team
+ * that changed and the teams with access to the project afterwards.
+ */
+export const ProjectTeamChangeOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  project: pipe(string(), description("Project slug")),
+  team: pipe(string(), description("Slug of the team added or removed")),
+  changed: pipe(
+    boolean(),
+    description(
+      "False when the team already had access (add), or with --dry-run",
+    ),
+  ),
+  dryRun: DryRunOutputField,
+  teams: pipe(
+    array(pick(SentryTeamSchema, ["id", "slug", "name"])),
+    description(
+      "Teams with access to the project (current ones with --dry-run)",
+    ),
+  ),
+});
+
+/** JSON output of `project team add` and `project team remove`. */
+export type ProjectTeamChangeOutput = InferOutput<
+  typeof ProjectTeamChangeOutputSchema
+>;

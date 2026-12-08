@@ -1,9 +1,11 @@
 import { buildRouteMap } from "../../lib/route-map.js";
 import { topLevelBrief } from "../../top-level-briefs.js";
+import { createCommand } from "./create.js";
 import { listCommand } from "./list.js";
 
 export const teamRoute = buildRouteMap({
   routes: {
+    create: createCommand,
     list: listCommand,
   },
   docs: {

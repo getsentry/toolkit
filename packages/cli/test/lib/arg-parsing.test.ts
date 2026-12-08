@@ -15,13 +15,14 @@ import {
   parseCursorFlag,
   parseListTargetInput,
   parseOrgProjectArg,
+  parseOrgScopedArg,
   parseSlashSeparatedArg,
   rejectIssueCommandTokenListTarget,
   splitNewlineArg,
 } from "../../src/lib/arg-parsing.js";
 import { parseIssueArg } from "../../src/lib/issue-arguments.js";
 import { stripDsnOrgPrefix } from "../../src/lib/dsn/index.js";
-import { ValidationError } from "../../src/lib/errors.js";
+import { ContextError, ValidationError } from "../../src/lib/errors.js";
 
 const PROJECT_LIST_OPTIONS = { multi: true } as const;
 
@@ -1956,5 +1957,50 @@ describe("parseCursorFlag", () => {
   test("accepts strings with digits and other characters", () => {
     expect(parseCursorFlag("123abc")).toBe("123abc");
     expect(parseCursorFlag("abc123")).toBe("abc123");
+  });
+});
+
+describe("parseOrgScopedArg", () => {
+  const USAGE = "sentry token create [<org>/]<name>";
+
+  test("splits an org prefix", () => {
+    expect(parseOrgScopedArg("my-org/ci", "Token name", USAGE)).toEqual({
+      orgSlug: "my-org",
+      value: "ci",
+    });
+  });
+
+  test("splits an org prefix with an underscore", () => {
+    expect(parseOrgScopedArg("my_org/ci", "Token name", USAGE)).toEqual({
+      orgSlug: "my_org",
+      value: "ci",
+    });
+  });
+
+  test("keeps a bare value", () => {
+    expect(parseOrgScopedArg("ci", "Token name", USAGE)).toEqual({
+      value: "ci",
+    });
+  });
+
+  test("only splits on the first slash, so names can contain slashes", () => {
+    expect(
+      parseOrgScopedArg("my-org/deploy/prod", "Token name", USAGE),
+    ).toEqual({ orgSlug: "my-org", value: "deploy/prod" });
+  });
+
+  test("keeps a prefix that isn't an org slug in the value", () => {
+    expect(parseOrgScopedArg("My Token/prod", "Token name", USAGE)).toEqual({
+      value: "My Token/prod",
+    });
+  });
+
+  test("rejects an empty value", () => {
+    expect(() => parseOrgScopedArg("", "Token name", USAGE)).toThrow(
+      ContextError,
+    );
+    expect(() => parseOrgScopedArg("my-org/", "Token name", USAGE)).toThrow(
+      ContextError,
+    );
   });
 });
