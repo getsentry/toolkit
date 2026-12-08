@@ -14,7 +14,9 @@ owners and managers).
 
 Re-authorization only happens in interactive runs: with `--yes`, `--json`, or
 `--dry-run` the CLI never starts the authorization flow, so run a
-`sentry token` command once without those flags first.
+`sentry token` command once without those flags first. A coding agent is the
+exception: the CLI prints the approval URL and code for the agent to pass on to
+its user, and waits for the approval.
 
 New tokens always get the `org:ci` scope. Sentry returns a token's value only
 when it's created, so save it right away.

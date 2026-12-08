@@ -77,7 +77,8 @@ export const createCommand = buildCommand({
       "slug. Add the org when the name itself contains a `/`.\n\n" +
       "Needs a CLI login (`sentry auth login`). The first run asks you to " +
       "re-authorize so the login can manage org auth tokens (interactive runs " +
-      "only; skipped with --json).",
+      "only; skipped with --json). A coding agent gets an approval URL to pass " +
+      "on to its user instead.",
     examples: [
       {
         description: "Create a token (auto-detect org)",
