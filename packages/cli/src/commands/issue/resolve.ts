@@ -31,6 +31,7 @@ import { choiceParser } from "../../lib/completion-target.js";
 import {
   ApiError,
   ISSUE_RESOLVE_FIELD,
+  lookupKnownKey,
   ResolutionError,
   validationError,
 } from "../../lib/errors.js";
@@ -51,6 +52,34 @@ import {
 const log = logger.withTag("issue.resolve");
 
 /**
+ * Sentry's `code`s for a resolve it rejects (getsentry/sentry#134047), each
+ * with the message text that identifies it on servers that don't send codes
+ * yet, such as older self-hosted ones.
+ */
+const RESOLVE_FAILURES = {
+  release_not_found: "Unable to find a release with the given version",
+  no_releases: "No release data present",
+  commit_not_found: "Unable to find the given commit",
+  issue_not_manually_resolvable: "Cannot manually resolve",
+} as const;
+
+type ResolveFailure = keyof typeof RESOLVE_FAILURES;
+
+/** Which known resolve failure a 400 is: by its `code`, else by its message. */
+function resolveFailure(error: ApiError): ResolveFailure | undefined {
+  if (lookupKnownKey(RESOLVE_FAILURES, error.code)) {
+    return error.code as ResolveFailure;
+  }
+  const { detail } = error;
+  if (!detail) {
+    return;
+  }
+  return (Object.keys(RESOLVE_FAILURES) as ResolveFailure[]).find((failure) =>
+    detail.includes(RESOLVE_FAILURES[failure]),
+  );
+}
+
+/**
  * Turn Sentry's 400s for a `--in` value or an issue it won't resolve into
  * errors that say what to change (CLI-48K). Any other error, including other
  * 400s, is returned unchanged so real CLI bugs stay reported.
@@ -61,12 +90,12 @@ function explainResolveError(
   shortId: string,
   statusDetails: ResolveStatusDetails | undefined,
 ): unknown {
-  if (!(error instanceof ApiError && error.status === 400 && error.detail)) {
+  if (!(error instanceof ApiError && error.status === 400)) {
     return error;
   }
-  const { detail } = error;
+  const failure = resolveFailure(error);
   if (
-    detail.includes("Unable to find a release with the given version") &&
+    failure === "release_not_found" &&
     statusDetails &&
     "inRelease" in statusDetails
   ) {
@@ -80,7 +109,7 @@ function explainResolveError(
       ],
     );
   }
-  if (detail.includes("No release data present")) {
+  if (failure === "no_releases") {
     return validationError(
       `Can't resolve ${shortId} in the next release: its project has no releases in Sentry yet.`,
       [
@@ -91,7 +120,7 @@ function explainResolveError(
     );
   }
   if (
-    detail.includes("Unable to find the given commit") &&
+    failure === "commit_not_found" &&
     statusDetails &&
     "inCommit" in statusDetails
   ) {
@@ -103,7 +132,7 @@ function explainResolveError(
       "Push the commit and wait for Sentry to receive it, or associate it with a release first.",
     );
   }
-  if (detail.includes("Cannot manually resolve")) {
+  if (failure === "issue_not_manually_resolvable") {
     return validationError(
       `Sentry doesn't let you resolve ${shortId} by hand: it resolves on its own, for example when its monitor recovers.`,
       [sentry`issue archive ${shortId}`],

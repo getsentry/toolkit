@@ -343,9 +343,13 @@ describe("resolveCommand.func() 400s", () => {
     updateSpy.mockRestore();
   });
 
-  async function resolveWith(detail: string, flags: { in?: string }) {
+  async function resolveWith(
+    detail: string,
+    flags: { in?: string },
+    code?: string,
+  ) {
     updateSpy.mockRejectedValue(
-      new ApiError("Failed to update issue", 400, detail),
+      new ApiError("Failed to update issue", 400, detail, undefined, { code }),
     );
     const { context } = createMockContext();
     const func = await loadCommand(resolveCommand);
@@ -387,6 +391,26 @@ describe("resolveCommand.func() 400s", () => {
     expect(error).toBeInstanceOf(ValidationError);
     expect((error as Error).message).toContain("issue archive CLI-G5");
     expect(classifySilenced(error)).toBe("user_validation");
+  });
+
+  test("Sentry's error code wins over the message text", async () => {
+    const error = await resolveWith(
+      '{"statusDetails":{"inNextRelease":["Reworded message"]},"code":"no_releases"}',
+      { in: "@next" },
+      "no_releases",
+    );
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as Error).message).toContain("has no releases");
+  });
+
+  test("an unknown error code with no known message stays an ApiError", async () => {
+    const error = await resolveWith(
+      '{"statusDetails":{"inRelease":["Something new."]},"code":"something_new"}',
+      { in: "1.2.3" },
+      "something_new",
+    );
+    expect(error).toBeInstanceOf(ApiError);
+    expect(classifySilenced(error)).toBeNull();
   });
 
   test("any other 400 stays a reported ApiError", async () => {
