@@ -142,12 +142,11 @@ keeps working once you update the [command names](#command-changes). `latest`
 is v4. To stay on v3, use `getsentry/sentry-cli:3`, which follows the newest
 3.x release, or a 3.x version tag. What changed:
 
-- The entrypoint runs `sentry` directly. The v3 entrypoint dropped a leading
-  `sentry-cli` argument and ran `sh` when asked; v4 passes every argument to
-  `sentry`.
-- The base image is distroless instead of Alpine, so there is no shell. Jobs
-  that clear the entrypoint and run a script in the image, such as GitLab CI
-  jobs, need another way to install the CLI.
+- The entrypoint runs `sentry`. Like v3, it runs `sh` instead when that's the
+  first argument; unlike v3, it doesn't drop a leading `sentry-cli` argument.
+- The base image is distroless with a BusyBox shell instead of Alpine. Images
+  from 4.0.0 through 4.7.0 have no shell, so GitLab CI jobs need 4.8.0 or
+  later.
 - The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`. The image
   includes `git`.
 
@@ -163,8 +162,7 @@ COPY --from=getsentry/sentry-cli:3 /bin/sentry-cli /usr/local/bin/sentry-cli
 COPY --from=getsentry/sentry-cli /usr/local/bin/sentry /usr/local/bin/sentry
 ```
 
-A GitLab CI job can't use the v4 image, because GitLab runs the job's script
-with a shell. Pin `getsentry/sentry-cli:3`, or run v4 in an image that has one:
+A GitLab CI job keeps the same shape; rename the binary and the command:
 
 ```yaml
 # v3
@@ -177,9 +175,11 @@ upload-sourcemaps:
 
 # v4
 upload-sourcemaps:
-  image: node:22
+  image:
+    name: getsentry/sentry-cli:4.8.0
+    entrypoint: [""]
   script:
-    - npx --yes sentry@4 sourcemap upload ./dist
+    - sentry sourcemap upload ./dist
 ```
 
 See [Docker](../getting-started/#docker) for usage.

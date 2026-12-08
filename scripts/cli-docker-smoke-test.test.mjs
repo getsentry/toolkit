@@ -7,10 +7,17 @@ const HEAD = "abc123";
 const PLATFORMS = ["linux/amd64", "linux/arm64"];
 
 /** A fake `docker` that records its calls and answers like a working image. */
-function fakeDocker({ version = "4.0.0", mountedHead = HEAD } = {}) {
+function fakeDocker({
+  version = "4.0.0",
+  shellVersion = version,
+  mountedHead = HEAD,
+} = {}) {
   const calls = [];
   const docker = (args) => {
     calls.push(args);
+    if (args.includes("sh")) {
+      return `${shellVersion}\n`;
+    }
     return args.includes("--version")
       ? `${version}\n`
       : JSON.stringify({ version: mountedHead, source: "git" });
@@ -34,6 +41,16 @@ test("runs the CLI and reads the mounted checkout on every platform", () => {
     calls,
     PLATFORMS.flatMap((platform) => [
       ["run", "--rm", "--platform", platform, IMAGE, "--version"],
+      [
+        "run",
+        "--rm",
+        "--platform",
+        platform,
+        IMAGE,
+        "sh",
+        "-c",
+        "sentry --version",
+      ],
       [
         "run",
         "--rm",
@@ -81,5 +98,21 @@ test("fails when the CLI prints no version", () => {
         docker,
       }),
     /linux\/amd64: sentry --version printed nothing/,
+  );
+});
+
+test("fails when a script run with sh can't run the CLI", () => {
+  const { docker } = fakeDocker({ shellVersion: "" });
+
+  assert.throws(
+    () =>
+      smokeTestImage({
+        image: IMAGE,
+        platforms: PLATFORMS,
+        checkout: "/repo",
+        head: HEAD,
+        docker,
+      }),
+    /linux\/amd64: sh -c "sentry --version" printed "", expected 4\.0\.0/,
   );
 });

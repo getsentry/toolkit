@@ -211,9 +211,17 @@ caches are not kept between runs, so use `SENTRY_AUTH_TOKEN` rather than
 `sentry auth login`.
 
 The image is built on [distroless](https://github.com/GoogleContainerTools/distroless)
-and has no shell, so CI systems that run a script inside the job's image, such
-as GitLab CI, can't use it as the job image. Install the CLI in the job instead,
-or copy the binary into your own glibc-based image:
+with a BusyBox `sh`, so CI systems that run a script inside the job's image,
+such as GitLab CI, can use it as the job image from 4.8.0 on:
+
+```yaml
+upload-sourcemaps:
+  image: getsentry/sentry-cli:4.8.0
+  script:
+    - sentry sourcemap upload ./dist
+```
+
+To use the CLI in your own glibc-based image, copy the binary:
 
 ```dockerfile
 COPY --from=getsentry/sentry-cli /usr/local/bin/sentry /usr/local/bin/sentry
