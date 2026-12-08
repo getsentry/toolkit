@@ -11,7 +11,7 @@
  * CLI-16G / CLI-M0 / CLI-197, and the over-nested path from CLI-16G.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ResolutionError, ValidationError } from "../../src/lib/errors.js";
 import {
   ADAPTERS,
@@ -607,6 +607,30 @@ describe("handleRecoveryResult", () => {
       opts,
     );
     expect(id).toBe(VALID_32);
+  });
+
+  test("stripped warns to pass the ID alone", () => {
+    const stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    try {
+      handleRecoveryResult(
+        {
+          kind: "stripped",
+          id: VALID_32,
+          original: `id=${VALID_32}`,
+          stripped: "id=",
+        },
+        fallback,
+        opts,
+      );
+      const text = stderr.mock.calls.map((call) => String(call[0])).join("");
+      expect(text).toContain(
+        `Stripped 'id=' from the event ID. Pass the ID alone next time: ${VALID_32}`,
+      );
+    } finally {
+      stderr.mockRestore();
+    }
   });
 
   test("fuzzy returns the ID", () => {
