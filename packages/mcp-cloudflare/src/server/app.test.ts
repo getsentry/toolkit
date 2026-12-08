@@ -4,6 +4,16 @@ import app from "./app";
 // RFC 5737 TEST-NET-1 address; required by the IP-extraction middleware
 const TEST_HEADERS = { "CF-Connecting-IP": "192.0.2.1" } as const;
 
+const EXPECTED_OAUTH_SCOPES = [
+  "org:read",
+  "project:write",
+  "team:write",
+  "event:write",
+  "alerts:write",
+  "saved_query:read",
+  "saved_query:write",
+];
+
 describe("app", () => {
   describe("GET /", () => {
     it("should return markdown when Accept includes text/markdown", async () => {
@@ -139,13 +149,7 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "http://localhost/mcp",
         authorization_servers: ["http://localhost"],
-        scopes_supported: [
-          "org:read",
-          "project:write",
-          "team:write",
-          "event:write",
-          "alerts:write",
-        ],
+        scopes_supported: EXPECTED_OAUTH_SCOPES,
         bearer_methods_supported: ["header"],
       });
     });
@@ -162,13 +166,7 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: [
-          "org:read",
-          "project:write",
-          "team:write",
-          "event:write",
-          "alerts:write",
-        ],
+        scopes_supported: EXPECTED_OAUTH_SCOPES,
         bearer_methods_supported: ["header"],
       });
     });
@@ -185,13 +183,7 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: [
-          "org:read",
-          "project:write",
-          "team:write",
-          "event:write",
-          "alerts:write",
-        ],
+        scopes_supported: EXPECTED_OAUTH_SCOPES,
         bearer_methods_supported: ["header"],
       });
     });
@@ -208,13 +200,7 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp/sentry",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: [
-          "org:read",
-          "project:write",
-          "team:write",
-          "event:write",
-          "alerts:write",
-        ],
+        scopes_supported: EXPECTED_OAUTH_SCOPES,
         bearer_methods_supported: ["header"],
       });
     });
@@ -231,13 +217,7 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp/sentry/mcp-server?experimental=1",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: [
-          "org:read",
-          "project:write",
-          "team:write",
-          "event:write",
-          "alerts:write",
-        ],
+        scopes_supported: EXPECTED_OAUTH_SCOPES,
         bearer_methods_supported: ["header"],
       });
     });
@@ -257,13 +237,7 @@ describe("app", () => {
       expect(json).toEqual({
         resource: "https://mcp.sentry.dev/mcp?utm_source=plugin",
         authorization_servers: ["https://mcp.sentry.dev"],
-        scopes_supported: [
-          "org:read",
-          "project:write",
-          "team:write",
-          "event:write",
-          "alerts:write",
-        ],
+        scopes_supported: EXPECTED_OAUTH_SCOPES,
         bearer_methods_supported: ["header"],
       });
     });
@@ -286,13 +260,7 @@ describe("app", () => {
         token_endpoint: "https://mcp.sentry.dev/oauth/token",
         registration_endpoint: "https://mcp.sentry.dev/oauth/register",
         client_id_metadata_document_supported: true,
-        scopes_supported: [
-          "org:read",
-          "project:write",
-          "team:write",
-          "event:write",
-          "alerts:write",
-        ],
+        scopes_supported: EXPECTED_OAUTH_SCOPES,
         response_types_supported: ["code"],
         response_modes_supported: ["query"],
         grant_types_supported: ["authorization_code", "refresh_token"],

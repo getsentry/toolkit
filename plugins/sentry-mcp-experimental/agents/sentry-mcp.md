@@ -16,6 +16,7 @@ allowedTools:
   - approve_snapshot
   - create_alert_rule
   - create_dsn
+  - create_explore_saved_query
   - create_metric_monitor
   - create_monitor
   - create_project
@@ -45,6 +46,7 @@ allowedTools:
   - get_doc
   - get_event_attachment
   - get_event_stacktrace
+  - get_explore_saved_query
   - get_issue_activity
   - get_issue_breadcrumbs
   - get_issue_details
@@ -82,6 +84,7 @@ allowedTools:
   - unlink_issue
   - update_alert_rule
   - update_dsn
+  - update_explore_saved_query
   - update_issue
   - update_metric_monitor
   - update_project

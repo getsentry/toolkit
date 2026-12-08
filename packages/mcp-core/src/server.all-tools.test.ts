@@ -262,6 +262,9 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     );
 
     expect(toolNames).toContain("get_issue_details");
+    expect(toolNames).toContain("get_explore_saved_query");
+    expect(toolNames).not.toContain("create_explore_saved_query");
+    expect(toolNames).not.toContain("update_explore_saved_query");
     expect(toolNames).not.toContain("create_project");
     expect(toolNames).not.toContain("update_issue");
     expect(toolNames).not.toContain("search_sentry_tools");

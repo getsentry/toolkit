@@ -103,8 +103,8 @@ export const OAUTH_SCOPES: readonly string[] = [
 ];
 
 /**
- * Opt-in scopes the default login also requests, so `sentry token` commands
- * work without re-authorizing. They stay out of {@link OAUTH_SCOPES}, so a
+ * Opt-in scopes the default login also requests for token commands and saved
+ * Explore queries. They stay out of {@link OAUTH_SCOPES}, so a
  * login without them isn't stale and isn't re-authorized on upgrade. Servers
  * that don't know one (older self-hosted) reject the whole device-flow
  * request, so {@link requestDeviceCode} drops it and asks again.
@@ -112,6 +112,8 @@ export const OAUTH_SCOPES: readonly string[] = [
 const OAUTH_OPTIONAL_SCOPES: ReadonlySet<string> = new Set([
   "org:tokens",
   "org:ci",
+  "saved_query:read",
+  "saved_query:write",
 ]);
 
 /** Space-joined scope string for OAuth requests (full default set). */
