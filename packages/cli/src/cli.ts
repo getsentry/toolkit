@@ -684,8 +684,13 @@ export async function runCli(
   async function runCommand(argv: string[]): Promise<void> {
     await withTelemetry(async (span) => {
       // v3 syntax that v4 rejects runs as its v4 command, with a warning
-      const ranV4Equivalent = await runWithV4Equivalent(argv, (args) =>
-        run(app, args, buildContext(process, span)),
+      const ranV4Equivalent = await runWithV4Equivalent(
+        argv,
+        async (args, rerun) => {
+          // The app for `argv` may hold only its own route (CLI-3YD)
+          const target = rerun ? (await entry.loadApp(args)).app : app;
+          await run(target, args, buildContext(process, span));
+        },
       );
       if (ranV4Equivalent) {
         span?.setAttribute("cli.v3_syntax", true);

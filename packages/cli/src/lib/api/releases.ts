@@ -384,9 +384,15 @@ export async function updateRelease(
 ): Promise<SentryRelease> {
   // Resending a metadata update leaves the same release: Sentry sets the
   // fields again and records the release Activity only on the first
-  // dateReleased. A commits update can answer a resend with 409 while the
-  // first attempt still holds the commit lock, so it does not retry.
-  const config = getOrgSdkConfig({ idempotent: body.commits === undefined });
+  // dateReleased. A commits update does not retry a 5xx or timeout: the
+  // first attempt may still hold the commit lock. It retries the 409 Sentry
+  // sends while another request, such as a parallel CI job's set-commits on
+  // the same release, holds that lock: Sentry sends it before changing
+  // anything, so the retry is the first time these commits are set.
+  const config = getOrgSdkConfig({
+    idempotent: body.commits === undefined,
+    retryLockConflict: body.commits !== undefined,
+  });
 
   const result = await updateOrganizationRelease({
     ...config,

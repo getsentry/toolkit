@@ -13614,6 +13614,7 @@
         },
         "projectSlug": {
           "default": null,
+          "description": "The project slug. Omit to search all accessible projects. Set it to also look up additional details for the best match.",
           "anyOf": [
             {
               "type": "string",
@@ -13690,6 +13691,10 @@
                   "type": "string",
                   "description": "The exact key to use with search_traces, search_logs, or search_metrics."
                 },
+                "name": {
+                  "type": "string",
+                  "description": "The user facing name of the attribute in the Sentry product"
+                },
                 "type": {
                   "type": "string",
                   "enum": ["string", "number", "boolean", "array"]
@@ -13718,10 +13723,73 @@
                 "replacementKey": {
                   "description": "The key that replaces this one, when it's deprecated.",
                   "type": ["string", "null"]
+                },
+                "isInOtel": {
+                  "description": "True when this Sentry convention is also an OpenTelemetry semantic convention.",
+                  "type": ["boolean", "null"]
+                },
+                "hasCustomDescription": {
+                  "description": "True when someone in the organization wrote the description, rather than Sentry.",
+                  "type": ["boolean", "null"]
+                },
+                "changelog": {
+                  "description": "Changes to the attribute's Sentry convention, newest first. Null when unknown.",
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "version": {
+                            "type": "string",
+                            "description": "The Sentry conventions release that made the change."
+                          },
+                          "description": {
+                            "type": "string"
+                          },
+                          "prs": {
+                            "description": "Pull request numbers in Sentry's conventions repository.",
+                            "type": "array",
+                            "items": {
+                              "type": "number"
+                            }
+                          }
+                        },
+                        "required": ["version"],
+                        "additionalProperties": false
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "lastSeen": {
+                  "description": "With matches, when the attribute was last seen within period, in any dataset.",
+                  "type": ["string", "null"]
+                },
+                "datasets": {
+                  "description": "All datasets the attribute is used in",
+                  "anyOf": [
+                    {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "unit": {
+                  "description": "Unit of measurement for numeric attributes",
+                  "type": ["string", "null"]
                 }
               },
               "required": [
                 "key",
+                "name",
                 "type",
                 "addedBySentry",
                 "description",
@@ -13746,6 +13814,10 @@
               "key": {
                 "type": "string",
                 "description": "The exact key to use with search_traces, search_logs, or search_metrics."
+              },
+              "name": {
+                "type": "string",
+                "description": "The user facing name of the attribute in the Sentry product"
               },
               "type": {
                 "type": "string",
@@ -13779,6 +13851,7 @@
             },
             "required": [
               "key",
+              "name",
               "type",
               "addedBySentry",
               "description",

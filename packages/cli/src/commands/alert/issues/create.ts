@@ -45,6 +45,7 @@ import {
   triggerLogicType,
   validateIssueActions,
   validateIssueTriggers,
+  validateFrequency,
 } from "../mutation-utils.js";
 import type {
   IssueAlertCreateBody,
@@ -236,12 +237,7 @@ export const createCommand = buildCommand({
     if (!flags.name.trim()) {
       throw new ValidationError("Rule name cannot be empty.", "name");
     }
-    if (flags.frequency <= 0) {
-      throw new ValidationError(
-        "frequency must be greater than 0.",
-        "frequency",
-      );
-    }
+    validateFrequency(flags.frequency);
 
     const conditions = parseIssueConditions(flags.condition);
     const actions = parseJsonObjectList(flags.action, "action");
