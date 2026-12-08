@@ -166,7 +166,7 @@
     "generate-definitions": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-definitions.ts && oxfmt --write src/toolDefinitions.json src/skillDefinitions.json",
     "generate-chart-app": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-chart-app.ts",
     "ci:policy": "pnpm run generate-chart-app --check",
-    "generate-platform-setup": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-platform-setup.ts && oxfmt --write src/tools/support/project-setup/platforms.json",
+    "generate-platform-setup": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-platform-setup.ts && oxfmt --write ../toolkit-core/src/project-setup-platforms.json",
     "generate-otel-namespaces": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/generate-otel-namespaces.ts",
     "measure-ui": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/measure-ui-views.ts",
     "measure-tokens": "node --experimental-strip-types --import ../../scripts/strip-types-resolve.mjs scripts/measure-token-cost.ts",

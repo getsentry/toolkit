@@ -9,8 +9,11 @@
  * 1. Parse one or more name:platform pairs and extract any org prefix
  * 2. Resolve org → positional prefix > env vars > config defaults > DSN auto-detection
  *    (all names must share one org)
- * 3. For each name: resolve team + create project (fetch DSN, build URL)
- * 4. Display results (one block per project)
+ * 3. With --repo, find the repository in the org before creating anything
+ * 4. For each name: resolve team + create project (fetch DSN, build URL),
+ *    then link the repository with a root code mapping
+ * 5. Display results (one block per project), with the platform's setup
+ *    guide and supported signals
  *
  * Every project is a `name:platform` pair (e.g. `sentry project create
  * web:javascript api:python-django`). The platform must always be attached
@@ -18,19 +21,31 @@
  * org. Project names cannot contain whitespace.
  */
 
+import {
+  buildProjectSetup,
+  type ProjectSetup,
+} from "@sentry/toolkit-core/project-setup";
 import type { SentryContext } from "../../context.js";
 import {
   type CreatedProjectDetails,
   createProjectWithAutoTeam,
   createProjectWithDsn,
+  findSentryRepository,
+  getOrganizationFeatures,
   listTeams,
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
 } from "../../lib/api-client.js";
+import { uploadCodeMappings } from "../../lib/api/code-mappings.js";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseOrgProjectInput } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
-import { parseTeam, PROJECT_SPEC_TARGET } from "../../lib/completion-target.js";
+import {
+  parseGitRepo,
+  parseTeam,
+  parseText,
+  PROJECT_SPEC_TARGET,
+} from "../../lib/completion-target.js";
 import {
   ApiError,
   CliError,
@@ -65,7 +80,9 @@ import {
   resolveOrCreateTeam,
 } from "../../lib/resolve-team.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
+import { buildRepositorySettingsUrl } from "../../lib/sentry-web-urls.js";
 import { slugify } from "../../lib/utils.js";
+import type { SentryRepository } from "../../types/index.js";
 
 const log = logger.withTag("project.create");
 const WHITESPACE_RE = /\s/;
@@ -75,6 +92,8 @@ const usageHint = () => sentry`project create [<org>/]<name>:<platform>...`;
 
 type CreateFlags = {
   readonly team?: string;
+  readonly slug?: string;
+  readonly repo?: string;
   readonly "default-rules"?: boolean;
   readonly "dry-run": boolean;
   readonly json: boolean;
@@ -258,6 +277,8 @@ type CreateProjectBaseOpts = {
   platform: string;
   /** Pass `false` to skip creating the default alert rule. */
   defaultRules?: boolean | undefined;
+  /** Requested project slug; Sentry derives one from the name when omitted. */
+  slug?: string | undefined;
 };
 
 /** Inputs required by the team-scoped project-creation endpoint. */
@@ -284,12 +305,13 @@ async function createProjectWithAutoTeamFallback(
     teamSource: ResolvedTeam["source"];
   }
 > {
-  const { orgSlug, name, platform, defaultRules } = opts;
+  const { orgSlug, name, platform, defaultRules, slug } = opts;
   let result: Awaited<ReturnType<typeof createProjectWithAutoTeam>>;
   try {
     result = await createProjectWithAutoTeam(orgSlug, {
       name,
       platform,
+      ...(slug !== undefined && { slug }),
       ...(defaultRules !== undefined && { default_rules: defaultRules }),
     });
   } catch (error) {
@@ -322,14 +344,19 @@ async function createProjectWithAutoTeamFallback(
 }
 
 /**
- * A project with this name already exists in the org (HTTP 409). Shared by the
- * team-scoped and org-scoped fallback create paths so the "already exists"
- * message and the `project view` hint stay in one place.
+ * A project with this name (or `--slug`) already exists in the org (HTTP
+ * 409). Shared by the team-scoped and org-scoped fallback create paths so the
+ * "already exists" message and the `project view` hint stay in one place.
  */
-function projectExistsError(orgSlug: string, name: string): CliError {
-  const slug = slugify(name);
+function projectExistsError(
+  orgSlug: string,
+  name: string,
+  requestedSlug: string | undefined,
+): CliError {
+  const slug = requestedSlug ?? slugify(name);
+  const what = requestedSlug ? `with the slug '${slug}'` : `named '${name}'`;
   return new CliError(
-    `A project named '${name}' already exists in ${orgSlug}.\n\n` +
+    `A project ${what} already exists in ${orgSlug}.\n\n` +
       `View it: ${sentry`project view ${orgSlug}/${slug}`}`,
   );
 }
@@ -344,7 +371,7 @@ function handleCreateApiError(
 ): never {
   const { orgSlug, name, platform } = opts;
   if (error.status === 409) {
-    throw projectExistsError(orgSlug, name);
+    throw projectExistsError(orgSlug, name, opts.slug);
   }
   if (error.status === 400 && isPlatformError(error)) {
     throw new CliError(buildPlatformError(`${orgSlug}/${name}`, platform));
@@ -368,11 +395,12 @@ function handleCreateApiError(
 async function createProjectWithErrors(
   opts: CreateProjectOpts,
 ): Promise<CreatedProjectDetails> {
-  const { orgSlug, teamSlug, name, platform, defaultRules } = opts;
+  const { orgSlug, teamSlug, name, platform, defaultRules, slug } = opts;
   try {
     return await createProjectWithDsn(orgSlug, teamSlug, {
       name,
       platform,
+      ...(slug !== undefined && { slug }),
       ...(defaultRules !== undefined && { default_rules: defaultRules }),
     });
   } catch (error) {
@@ -573,6 +601,84 @@ async function resolveProjectSpecsOrg(
 }
 
 /**
+ * Find the `--repo` repository among the org's repositories, before any
+ * project is created, so a typo cannot leave an unwanted project behind.
+ *
+ * @throws {ResolutionError} When the org has no repository with that name
+ */
+async function resolveRepository(
+  orgSlug: string,
+  repository: string,
+): Promise<SentryRepository> {
+  const { match, candidates } = await findSentryRepository(orgSlug, repository);
+  if (match) {
+    return match;
+  }
+  const similar = [...new Set(candidates.map((r) => r.name))].slice(0, 3);
+  throw new ResolutionError(
+    `Repository '${repository}'`,
+    `not found in ${orgSlug}`,
+    sentry`repo list ${orgSlug}/`,
+    [
+      ...(similar.length > 0
+        ? [`Similar repositories: ${similar.join(", ")}`]
+        : []),
+      `Connect it through a source code integration first: ${buildRepositorySettingsUrl(orgSlug)}`,
+    ],
+  );
+}
+
+/**
+ * Link a repository to a new project with a root code mapping (empty stack
+ * and source roots), so stack frames resolve to files in the repository.
+ *
+ * Best-effort: the project already exists, so a failure is logged and
+ * reported as not linked instead of failing the command.
+ */
+async function linkRepository(
+  orgSlug: string,
+  projectSlug: string,
+  repository: SentryRepository,
+): Promise<boolean> {
+  try {
+    const result = await uploadCodeMappings({
+      org: orgSlug,
+      project: projectSlug,
+      repository: repository.name,
+      provider:
+        repository.provider.id.replace(/^integrations:/, "") || undefined,
+      mappings: [{ stackRoot: "", sourceRoot: "" }],
+    });
+    return (
+      result.errors === 0 &&
+      result.mappings.some(
+        (m) => m.status === "created" || m.status === "updated",
+      )
+    );
+  } catch (error) {
+    log.warn(
+      `Created project '${projectSlug}' but could not link repository '${repository.name}': ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return false;
+  }
+}
+
+/**
+ * Get the org's feature flags, which decide the setup signals to list.
+ * Best-effort: without them every signal the platform supports is listed.
+ */
+async function loadOrganizationFeatures(
+  orgSlug: string,
+): Promise<string[] | null> {
+  try {
+    return await getOrganizationFeatures(orgSlug);
+  } catch (error) {
+    log.debug(`Could not read the features of ${orgSlug}`, error);
+    return null;
+  }
+}
+
+/**
  * Preserve the existing object shape for a single create while giving every
  * batch—complete or partial—a stable array shape.
  */
@@ -600,9 +706,17 @@ async function createOneProject(opts: {
    * one team the first project creates — rather than each resolving its own.
    */
   teamAutoCreateSlug?: string | undefined;
+  /** Repository from `--repo`, already found in the org. */
+  repository?: SentryRepository | undefined;
+  /** The org's feature flags, or null when unknown. */
+  organizationFeatures: readonly string[] | null;
 }): Promise<ProjectCreatedResult> {
-  const { orgSlug, name, platform, flags, detectedFrom } = opts;
-  const expectedSlug = slugify(name);
+  const { orgSlug, name, platform, flags, detectedFrom, repository } = opts;
+  const expectedSlug = flags.slug ?? slugify(name);
+  const setup: ProjectSetup = buildProjectSetup(
+    platform,
+    opts.organizationFeatures,
+  );
   const autoCreateSlug = opts.teamAutoCreateSlug ?? expectedSlug;
 
   if (flags["dry-run"]) {
@@ -622,6 +736,8 @@ async function createOneProject(opts: {
       slugDiverged: false,
       expectedSlug,
       dryRun: true,
+      repository: repository ? { name: repository.name, linked: false } : null,
+      setup,
     };
   }
 
@@ -645,6 +761,7 @@ async function createOneProject(opts: {
       name,
       platform,
       defaultRules,
+      slug: flags.slug,
       detectedFrom,
     });
   } catch (error) {
@@ -666,6 +783,7 @@ async function createOneProject(opts: {
       name,
       platform,
       defaultRules,
+      slug: flags.slug,
     });
     teamSlug = fallback.teamSlug;
     teamSource = fallback.teamSource;
@@ -673,6 +791,9 @@ async function createOneProject(opts: {
   }
 
   const { project, dsn, url } = projectDetails;
+  const linked = repository
+    ? await linkRepository(orgSlug, project.slug, repository)
+    : false;
   return {
     project,
     orgSlug,
@@ -683,6 +804,8 @@ async function createOneProject(opts: {
     url,
     slugDiverged: project.slug !== expectedSlug,
     expectedSlug,
+    repository: repository ? { name: repository.name, linked } : null,
+    setup,
   };
 }
 
@@ -699,7 +822,11 @@ export const createCommand = buildCommand({
       "by passing multiple pairs as separate arguments. All projects share one org.\n\n" +
       "Projects are created under a team. Without --team, a default team is\n" +
       "chosen: your teams first, preferring ones you administer, then the oldest.\n" +
-      "If no teams exist, one is created.",
+      "If no teams exist, one is created.\n\n" +
+      "--repo links a repository already connected to the org through a source\n" +
+      "code integration, with a root code mapping. The output lists the setup\n" +
+      "guide and the signals (errors, traces, logs, ...) the platform supports,\n" +
+      "each with a docs link.",
     examples: [
       {
         description: "Create a project (every project is a name:platform pair)",
@@ -712,6 +839,14 @@ export const createCommand = buildCommand({
       {
         description: "Create under a specific organization and team",
         run: "project create my-org/my-new-app:python --team backend-team",
+      },
+      {
+        description: "Pick the slug instead of deriving it from the name",
+        run: "project create my-org/web:javascript-nextjs --slug web-frontend",
+      },
+      {
+        description: "Link a connected repository with a root code mapping",
+        run: "project create my-org/api:python-django --repo my-org/api",
       },
       {
         description: "Create a project without the default alert rule",
@@ -752,6 +887,20 @@ export const createCommand = buildCommand({
         brief: "Team to create the project under",
         optional: true,
       },
+      slug: {
+        kind: "parsed",
+        parse: parseText,
+        brief:
+          "Project slug, unique in the org (one project only; derived from the name by default)",
+        optional: true,
+      },
+      repo: {
+        kind: "parsed",
+        parse: parseGitRepo,
+        brief:
+          "Repository to link, as owner/repo; must already be connected to the org",
+        optional: true,
+      },
       "default-rules": {
         kind: "boolean",
         brief: "Create the default alert rule for the project (on by default)",
@@ -767,10 +916,21 @@ export const createCommand = buildCommand({
     args: ProjectCreateArguments,
   ) {
     const { parsed } = args.parsed;
+    if (flags.slug !== undefined && parsed.length > 1) {
+      throw new ValidationError(
+        "--slug names one project, so it can't be used when creating several.",
+        "slug",
+      );
+    }
 
     // Resolve organization once — all projects are created in the same org.
     const resolved = await args.resolved;
     const orgSlug = resolved.org;
+
+    const [repository, organizationFeatures] = await Promise.all([
+      flags.repo ? resolveRepository(orgSlug, flags.repo) : undefined,
+      loadOrganizationFeatures(orgSlug),
+    ]);
 
     // If the org has no teams, the first project auto-creates one and the rest
     // reuse it. Pin that team slug up front so a real run and a --dry-run
@@ -791,6 +951,8 @@ export const createCommand = buildCommand({
         flags,
         detectedFrom: resolved.detectedFrom,
         teamAutoCreateSlug,
+        repository,
+        organizationFeatures,
       });
 
     // The first project goes alone: in an org with no teams it creates the

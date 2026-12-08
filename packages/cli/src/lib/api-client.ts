@@ -143,6 +143,7 @@ export { listMonitors, listMonitorsPaginated } from "./api/monitors.js";
 export {
   checkTokenAccess,
   getOrganization,
+  getOrganizationFeatures,
   listOrganizations,
   listOrganizationsPage,
   listOrganizationsUncached,
@@ -214,6 +215,7 @@ export {
   listOrgAuthTokens,
 } from "./api/org-auth-tokens.js";
 export {
+  findSentryRepository,
   listAllRepositories,
   listRepositories,
   listRepositoriesCached,

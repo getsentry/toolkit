@@ -10,8 +10,7 @@ import { pathToFileURL } from "node:url";
  * default branch and force-pushes it.
  */
 
-const DATA_FILE =
-  "packages/mcp-core/src/tools/support/project-setup/platforms.json";
+const DATA_FILE = "packages/toolkit-core/src/project-setup-platforms.json";
 const BRANCH = "bot/regenerate-platform-setup";
 const TITLE = "chore(mcp-core): Regenerate create_project platform setup data";
 const BODY = `Regenerates \`create_project\` platform setup data from Sentry's platform list and the published docs tree with \`pnpm --filter @sentry/mcp-core run generate-platform-setup\`.
@@ -66,7 +65,13 @@ function main() {
   let branch;
   if (pr && remote) {
     run("git", ["fetch", "--quiet", "--depth=1", "origin", remote]);
-    branch = run("git", ["show", `${remote}:${DATA_FILE}`]);
+    // A branch from before the data file moved has no copy at DATA_FILE.
+    // Treat it as stale so the PR is rebuilt from main.
+    try {
+      branch = run("git", ["show", `${remote}:${DATA_FILE}`]);
+    } catch {
+      branch = "";
+    }
   }
 
   const plan = planRegeneration({ generated, base, branch });

@@ -145,7 +145,9 @@ workflows.
 
 ### regenerate-platform-setup.yml
 
-Keeps one PR with the regenerated `create_project` platform setup data, on the
+Keeps one PR with the regenerated platform setup data, which the MCP
+`create_project` tool and `sentry project create` share from
+`packages/toolkit-core/src/project-setup-platforms.json`, on the
 `bot/regenerate-platform-setup` branch. It runs daily and on manual dispatch
 from `main`, runs `pnpm --filter @sentry/mcp-core run generate-platform-setup`,
 and hands the result to `scripts/platform-setup-pr.mjs`. The release bot's
@@ -155,9 +157,9 @@ token pushes the branch and opens the PR, so `test.yml` runs on it.
   nothing.
 - With no open PR, it commits the data on a branch from `main`, force-pushes
   it, and opens a PR. A leftover branch from a closed PR is overwritten.
-- When the open PR has older data, it rebuilds the branch from `main` and
-  force-pushes it. It never opens a second PR, and commits pushed to the
-  branch by hand are lost.
+- When the open PR has older data, or its branch has no data file at the
+  current path, it rebuilds the branch from `main` and force-pushes it. It
+  never opens a second PR, and commits pushed to the branch by hand are lost.
 - The PR is never merged automatically.
 
 ### release.yml and merge-jobs.yml

@@ -66,6 +66,29 @@ describe("uploadCodeMappings", () => {
     });
   });
 
+  test("sends the provider and leaves out an unset default branch", async () => {
+    let body: unknown;
+    globalThis.fetch = mockFetch(async (input, init) => {
+      body = await new Request(input, init).json();
+      return Response.json({ created: 1, updated: 0, errors: 0, mappings: [] });
+    });
+
+    await uploadCodeMappings({
+      org: "test-org",
+      project: "test-project",
+      repository: "owner/repo",
+      provider: "github",
+      mappings: [{ stackRoot: "", sourceRoot: "" }],
+    });
+
+    expect(body).toEqual({
+      provider: "github",
+      project: "test-project",
+      repository: "owner/repo",
+      mappings: [{ stack_root: "", source_root: "" }],
+    });
+  });
+
   test("returns per-mapping errors from a 207 response", async () => {
     globalThis.fetch = mockFetch(async () =>
       Response.json(
