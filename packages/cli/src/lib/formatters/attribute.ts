@@ -152,11 +152,15 @@ export function toAttributeViewOutput(
     key:
       view.details === "basic"
         ? view.attribute.key
-        : buildAttributeKey(
+        : // Prefer the typed key that was looked up: Sentry also types logs'
+          // non-string `message.parameter.N` and custom attributes that share a
+          // Sentry alias's name, which the name, type, and source can't tell.
+          (view.key ??
+          buildAttributeKey(
             attribute.name,
             attribute.attributeType,
             attribute.attributeSource.source_type,
-          ),
+          )),
     type: attribute.attributeType,
     source: attribute.attributeSource.source_type,
     datasets: attribute.datasets,

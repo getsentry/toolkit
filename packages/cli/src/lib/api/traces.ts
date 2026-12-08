@@ -391,6 +391,10 @@ export type GetTraceItemAttributeDetailsOptions = {
   attributeName: string;
   /** Attribute value type */
   attributeType: TraceItemAttributeValueType;
+  /** Only match attributes from this source (default: prefer `sentry`) */
+  attributeSource?:
+    | TraceItemAttributeDefinition["attributeSource"]["source_type"]
+    | undefined;
   /** Datasets to search (default: all) */
   datasets?: TraceItemAttributeDataset[] | undefined;
   /** Project ID or slug to scope to */
@@ -407,8 +411,10 @@ export type GetTraceItemAttributeDetailsOptions = {
  * Fetch one attribute's details via the
  * `GET /organizations/{org}/trace-items/attributes/details/` endpoint.
  *
- * @returns The details, or `undefined` when there's no detailed view
- * @throws {ApiError} for other failures, including a not-found 404
+ * @returns The details, or `undefined` on a 404: the endpoint is feature
+ * flagged, and it only scans the first keys per dataset, so a listed
+ * attribute can still be "not found" here
+ * @throws {ApiError} for other failures
  */
 export async function getTraceItemAttributeDetails(
   orgSlug: string,
@@ -424,6 +430,7 @@ export async function getTraceItemAttributeDetails(
         params: {
           attributeName: options.attributeName,
           attributeType: options.attributeType,
+          attributeSource: options.attributeSource,
           dataset: options.datasets?.length ? options.datasets : undefined,
           project: options.project,
           statsPeriod: options.statsPeriod,
@@ -433,11 +440,7 @@ export async function getTraceItemAttributeDetails(
       },
     ));
   } catch (error) {
-    if (
-      error instanceof ApiError &&
-      error.status === 404 &&
-      error.detail === undefined
-    ) {
+    if (error instanceof ApiError && error.status === 404) {
       return;
     }
     throw error;

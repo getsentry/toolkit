@@ -32,8 +32,23 @@ export type BasicAttributeDetails = TraceItemAttributeDefinition & {
 
 /** Full details from the details endpoint, or basic ones from the list. */
 export type AttributeView =
-  | { details: "full"; attribute: TraceItemAttributeDetails }
+  | {
+      details: "full";
+      attribute: TraceItemAttributeDetails;
+      /** The typed key that was looked up, e.g. `tags[cart.total,number]` */
+      key?: string;
+    }
   | { details: "basic"; attribute: BasicAttributeDetails };
+
+/** Options for {@link fetchAttributeView} */
+export type FetchAttributeViewOptions = GetTraceItemAttributeDetailsOptions & {
+  /**
+   * The typed key the user passed, e.g. `tags[http.response_status_code,number]`.
+   * A project's own attribute can share a name and type with a Sentry one, so
+   * this looks for the `user` attribute first and matches the list on `key`.
+   */
+  key?: string | undefined;
+};
 
 /**
  * Fetch an attribute's detailed view, or its basic view from the attributes
@@ -43,25 +58,34 @@ export type AttributeView =
  */
 export async function fetchAttributeView(
   org: string,
-  options: GetTraceItemAttributeDetailsOptions,
+  options: FetchAttributeViewOptions,
 ): Promise<AttributeView | undefined> {
-  const details = await getTraceItemAttributeDetails(org, options);
+  const { key, ...detailsOptions } = options;
+  // Typed keys are usually custom attributes, but logs' non-string
+  // `message.parameter.N` keys are `sentry`, so retry without the source.
+  const details = key
+    ? ((await getTraceItemAttributeDetails(org, {
+        ...detailsOptions,
+        attributeSource: "user",
+      })) ?? (await getTraceItemAttributeDetails(org, detailsOptions)))
+    : await getTraceItemAttributeDetails(org, detailsOptions);
   if (details) {
-    return { details: "full", attribute: details };
+    return { details: "full", attribute: details, ...(key && { key }) };
   }
   const attribute = await findListedAttribute(org, options);
   return attribute && { details: "basic", attribute };
 }
 
 /**
- * Find the attribute in each dataset's list and merge the hits. Like the
- * details endpoint, prefers the `sentry` source when both exist.
+ * Find the attribute in each dataset's list and merge the hits. A typed key
+ * matches the listed `key` exactly; otherwise, like the details endpoint,
+ * prefers the `sentry` source when both exist.
  */
 async function findListedAttribute(
   org: string,
-  options: GetTraceItemAttributeDetailsOptions,
+  options: FetchAttributeViewOptions,
 ): Promise<BasicAttributeDetails | undefined> {
-  const { attributeName, attributeType } = options;
+  const { attributeName, attributeType, key } = options;
   const hits = await Promise.all(
     (options.datasets?.length ? options.datasets : ATTRIBUTE_DATASETS).map(
       async (dataset) => {
@@ -81,7 +105,9 @@ async function findListedAttribute(
               cursor,
             }),
         );
-        const matches = data.filter((a) => a.name === attributeName);
+        const matches = data.filter((a) =>
+          key ? a.key === key : a.name === attributeName,
+        );
         return { dataset, matches };
       },
     ),

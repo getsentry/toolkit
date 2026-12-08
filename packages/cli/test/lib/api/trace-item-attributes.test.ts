@@ -223,20 +223,18 @@ describe("getTraceItemAttributeDetails", () => {
     ).resolves.toBeUndefined();
   });
 
-  test("throws a 404 that has a body", async () => {
+  test("returns undefined for an attribute-not-found 404", async () => {
+    // The endpoint only scans the first keys per dataset, so a listed
+    // attribute can 404 here and the caller falls back to the list.
     mockStatus(404, { detail: "Attribute not found." });
 
-    const promise = getTraceItemAttributeDetails("test-org", {
-      attributeName: "missing",
-      attributeType: "string",
-      project: "backend",
-    });
-
-    await expect(promise).rejects.toBeInstanceOf(ApiError);
-    await expect(promise).rejects.toMatchObject({
-      status: 404,
-      detail: "Attribute not found.",
-    });
+    await expect(
+      getTraceItemAttributeDetails("test-org", {
+        attributeName: "missing",
+        attributeType: "string",
+        project: "backend",
+      }),
+    ).resolves.toBeUndefined();
   });
 
   test("returns undefined for a response shape it doesn't know", async () => {

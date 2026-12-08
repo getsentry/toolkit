@@ -231,6 +231,7 @@ export const viewCommand = buildCommand({
         fetchAttributeView(org, {
           attributeName: name,
           attributeType: type,
+          key: parseTypedAttributeKey(attribute) ? attribute : undefined,
           datasets: flags.dataset ? [flags.dataset] : undefined,
           project,
           ...timeRangeToApiParams(flags.period),

@@ -40,12 +40,16 @@ type Route = { status: number; body?: unknown };
 
 let originalFetch: typeof globalThis.fetch;
 let listRequests: URL[];
+let detailsRequests: URL[];
 
 /**
  * Route the details endpoint to `details` and each list request to
  * `lists[dataset]` (an empty list when unset).
  */
-function mockRoutes(details: Route, lists: Record<string, Route> = {}) {
+function mockRoutes(
+  details: Route | ((url: URL) => Route),
+  lists: Record<string, Route> = {},
+) {
   globalThis.fetch = mockFetch(async (input, init) => {
     const url = new URL(new Request(input, init).url);
     const respond = ({ status, body }: Route) =>
@@ -53,7 +57,8 @@ function mockRoutes(details: Route, lists: Record<string, Route> = {}) {
         ? new Response(null, { status })
         : Response.json(body, { status });
     if (url.pathname === DETAILS_PATH) {
-      return respond(details);
+      detailsRequests.push(url);
+      return respond(typeof details === "function" ? details(url) : details);
     }
     if (url.pathname === LIST_PATH) {
       listRequests.push(url);
@@ -67,6 +72,25 @@ function mockRoutes(details: Route, lists: Record<string, Route> = {}) {
 /** A 404 with an empty body: no detailed view, so the basic one is used. */
 const NO_DETAILS: Route = { status: 404 };
 
+const TYPED_KEY = "tags[http.response_status_code,number]";
+
+const TYPED_OPTIONS = {
+  attributeName: "http.response_status_code",
+  attributeType: "number" as const,
+  key: TYPED_KEY,
+  project: "web",
+};
+
+function typedListed(source: "sentry" | "user") {
+  const name = TYPED_OPTIONS.attributeName;
+  return {
+    key: source === "user" ? TYPED_KEY : name,
+    name,
+    attributeType: "number",
+    attributeSource: { source_type: source },
+  };
+}
+
 const OPTIONS = {
   attributeName: "http.request.method",
   attributeType: "string" as const,
@@ -77,6 +101,7 @@ const OPTIONS = {
 beforeEach(() => {
   originalFetch = globalThis.fetch;
   listRequests = [];
+  detailsRequests = [];
   resetAuthenticatedFetch();
   setAuthToken("test-token");
   setOrgRegion("test-org", DEFAULT_SENTRY_URL);
@@ -156,6 +181,51 @@ describe("fetchAttributeView", () => {
     expect(view?.attribute).toEqual({
       ...listed(OPTIONS.attributeName, "sentry"),
       datasets: ["logs"],
+    });
+  });
+
+  test("retries a typed key without the source for sentry attributes", async () => {
+    const details = {
+      ...DETAILS,
+      name: "message.parameter.0",
+      attributeType: "number",
+      datasets: ["logs"],
+    };
+    mockRoutes((url) =>
+      url.searchParams.has("attributeSource")
+        ? { status: 404, body: { detail: "Attribute not found." } }
+        : { status: 200, body: details },
+    );
+
+    const view = await fetchAttributeView("test-org", {
+      ...TYPED_OPTIONS,
+      attributeName: "message.parameter.0",
+      key: "tags[message.parameter.0,number]",
+    });
+
+    expect(view).toEqual({
+      details: "full",
+      attribute: details,
+      key: "tags[message.parameter.0,number]",
+    });
+    expect(
+      detailsRequests.map((url) => url.searchParams.get("attributeSource")),
+    ).toEqual(["user", null]);
+  });
+
+  test("matches a typed key on the listed key, not the sentry attribute", async () => {
+    mockRoutes(NO_DETAILS, {
+      spans: {
+        status: 200,
+        body: [typedListed("sentry"), typedListed("user")],
+      },
+    });
+
+    const view = await fetchAttributeView("test-org", TYPED_OPTIONS);
+
+    expect(view).toEqual({
+      details: "basic",
+      attribute: { ...typedListed("user"), datasets: ["spans"] },
     });
   });
 

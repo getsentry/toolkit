@@ -86,6 +86,23 @@ describe("toAttributeViewOutput", () => {
     });
   });
 
+  test("uses the typed key that was looked up for full details", () => {
+    const output = toAttributeViewOutput(
+      {
+        ...FULL,
+        attribute: {
+          ...FULL.attribute,
+          name: "message.parameter.0",
+          attributeType: "number",
+        },
+        key: "tags[message.parameter.0,number]",
+      },
+      TARGET,
+    );
+
+    expect(output.key).toBe("tags[message.parameter.0,number]");
+  });
+
   test("flattens basic details with the key and aliases, without a url", () => {
     expect(toAttributeViewOutput(BASIC, TARGET)).toEqual({
       name: "cart.total",

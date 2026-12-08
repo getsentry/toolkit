@@ -40,7 +40,7 @@ import {
   ValidationError,
 } from "../../../src/lib/errors.js";
 import { parsePeriod } from "../../../src/lib/time-range.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { loadCommand, useTestConfigDir } from "../../helpers.js";
 
 useTestConfigDir("attribute-view-");
 
@@ -82,18 +82,12 @@ function flags(overrides: Record<string, unknown> = {}) {
   };
 }
 
-type ViewFunc = (
-  this: unknown,
-  flags: Record<string, unknown>,
-  ...args: string[]
-) => Promise<void>;
-
 async function run(
   flagOverrides: Record<string, unknown>,
   ...args: string[]
 ): Promise<string> {
   const { context, stdoutWrite } = createMockContext();
-  const func = (await viewCommand.loader()) as unknown as ViewFunc;
+  const func = await loadCommand(viewCommand);
   await func.call(context, flags(flagOverrides), ...args);
   return stdoutWrite.mock.calls.map((c) => c[0]).join("");
 }
