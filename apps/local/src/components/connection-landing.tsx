@@ -188,7 +188,16 @@ export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
             copyLabel="Copy npx local run command"
           />
           <p className="text-xs text-muted-foreground">
-            Or, with Sentry CLI installed:
+            With{" "}
+            <a
+              className="text-primary underline"
+              href="https://cli.sentry.dev/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Sentry CLI
+            </a>{" "}
+            installed:
           </p>
           <CommandLine
             command={RUN_COMMAND}

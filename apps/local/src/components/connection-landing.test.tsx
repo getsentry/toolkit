@@ -37,6 +37,9 @@ test("first run copies a capture command and can connect to a running receiver",
     "sentry local run --session web --open",
   );
   expect(
+    screen.getByRole("link", { name: "Sentry CLI" }).getAttribute("href"),
+  ).toBe("https://cli.sentry.dev/");
+  expect(
     screen.getByRole("heading", { name: "Connect to a running app" }),
   ).not.toBeNull();
   fireEvent.submit(
