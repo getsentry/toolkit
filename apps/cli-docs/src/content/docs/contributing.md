@@ -65,7 +65,7 @@ toolkit/
 │       │   │   ├── dashboard/   # add, create, delete, edit, list, restore, revisions, view
 │       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
 │       │   │   ├── docs/        # list, query
-│       │   │   ├── dsn/         # list
+│       │   │   ├── dsn/         # create, edit, list
 │       │   │   ├── event/       # analytics, list, send, view
 │       │   │   ├── feedback/    # list, resolve, spam, unresolve, view
 │       │   │   ├── integration/ # delete, list

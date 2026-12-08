@@ -6,12 +6,15 @@
 
 import {
   createOrganizationProject,
+  createProjectKey,
   createTeamProject,
   listOrganizationProjectKeys,
   listOrganizationProjects,
   listProjectKeys,
   resolveOrganizationDsn,
   type ProjectKey as SdkProjectKey,
+  type UpdateProjectKeyData,
+  updateProjectKey,
   deleteProject as sdkDeleteProject,
   getProject as sdkGetProject,
 } from "@sentry/api";
@@ -862,6 +865,61 @@ export async function getProjectKeys(
   });
 
   return unwrapResult<ProjectKey[]>(result, "Failed to get project keys");
+}
+
+/**
+ * Create a client key (DSN) for a project. Sentry names the key after its
+ * public key when no name is given.
+ *
+ * @param orgSlug - Organization slug
+ * @param projectSlug - Project slug
+ * @param name - Key name, or `undefined` for Sentry's default
+ * @returns The created key
+ */
+export async function createProjectDsn(
+  orgSlug: string,
+  projectSlug: string,
+  name: string | undefined,
+): Promise<SdkProjectKey> {
+  const result = await createProjectKey({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+    },
+    body: omitUndefined({ name }),
+  });
+  return unwrapResult<SdkProjectKey>(result, "Failed to create DSN");
+}
+
+/** Settings `updateProjectDsn` changes; omitted fields stay as they are. */
+export type ProjectDsnUpdate = NonNullable<UpdateProjectKeyData["body"]>;
+
+/**
+ * Update a project's client key (DSN).
+ *
+ * @param orgSlug - Organization slug
+ * @param projectSlug - Project slug
+ * @param keyId - Client key ID, which is the key's public key
+ * @param body - Settings to change
+ * @returns The key as Sentry saved it
+ */
+export async function updateProjectDsn(
+  orgSlug: string,
+  projectSlug: string,
+  keyId: string,
+  body: ProjectDsnUpdate,
+): Promise<SdkProjectKey> {
+  const result = await updateProjectKey({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+      key_id: keyId,
+    },
+    body,
+  });
+  return unwrapResult<SdkProjectKey>(result, "Failed to update DSN");
 }
 
 /**
