@@ -51,26 +51,28 @@ const tools = {
 };
 
 // The support agent: one HTTP request, several model calls and tool calls.
+async function chat(req, res) {
+  const url = new URL(req.url, "http://localhost");
+  if (url.pathname !== "/chat") return res.writeHead(404).end();
+  const question = url.searchParams.get("q") ?? "Where is my order #1042?";
+  Sentry.logger.info("support chat started", { question });
+  const result = await generateText({
+    model,
+    system:
+      "You are Acme's support agent. Use tools to answer questions about orders.",
+    prompt: question,
+    tools,
+    stopWhen: isStepCount(6),
+    telemetry: { functionId: "support-agent" },
+  });
+  Sentry.logger.info("support chat finished", { steps: result.steps.length });
+  res
+    .writeHead(200, { "content-type": "application/json" })
+    .end(JSON.stringify({ answer: result.text }));
+}
+
 http
-  .createServer(async (req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    if (url.pathname !== "/chat") return res.writeHead(404).end();
-    const question = url.searchParams.get("q") ?? "Where is my order #1042?";
-    Sentry.logger.info("support chat started", { question });
-    const result = await generateText({
-      model,
-      system:
-        "You are Acme's support agent. Use tools to answer questions about orders.",
-      prompt: question,
-      tools,
-      stopWhen: isStepCount(6),
-      telemetry: { functionId: "support-agent" },
-    });
-    Sentry.logger.info("support chat finished", { steps: result.steps.length });
-    res
-      .writeHead(200, { "content-type": "application/json" })
-      .end(JSON.stringify({ answer: result.text }));
-  })
+  .createServer((req, res) => void chat(req, res))
   .listen(port, () =>
     console.log(`support agent listening on http://localhost:${port}/chat`),
   );

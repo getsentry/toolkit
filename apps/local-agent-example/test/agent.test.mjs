@@ -53,7 +53,7 @@ test(
 
     // The SDK streams spans in batches, so wait for the request's root span.
     const delivered = Promise.withResolvers();
-    const receiver = http.createServer(async (req, res) => {
+    const receive = async (req, res) => {
       let body = "";
       for await (const chunk of req) body += chunk;
       received.push(...items(body));
@@ -64,7 +64,8 @@ test(
       ) {
         delivered.resolve();
       }
-    });
+    };
+    const receiver = http.createServer((req, res) => void receive(req, res));
     const receiverPort = await listen(receiver);
     t.after(() => receiver.close());
 
