@@ -763,7 +763,7 @@ async function fetchSpansPage(
       per_page: perPage,
       sort: options.sort === "duration" ? "-span.duration" : "-timestamp",
     },
-    ...(options.signal && { signal: options.signal }),
+    signal: options.signal ?? null,
   });
   const page = unwrapPaginatedResult<unknown>(result, "Failed to list spans");
   const response: SpansResponse = validateResponse(
