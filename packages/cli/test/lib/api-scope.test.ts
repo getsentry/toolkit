@@ -144,6 +144,8 @@ describe("extractRequiredScopes", () => {
       "event:admin",
       "alerts:read",
       "alerts:write",
+      "inbox:read",
+      "inbox:write",
       "user_preference:read",
       "user_preference:write",
       "saved_query:read",

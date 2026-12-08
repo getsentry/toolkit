@@ -149,6 +149,8 @@ describe("worker entrypoint", () => {
         "team:write",
         "event:write",
         "alerts:write",
+        "inbox:read",
+        "inbox:write",
       ],
       bearer_methods_supported: ["header"],
     });

@@ -145,6 +145,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "inbox:read",
+          "inbox:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -168,6 +170,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "inbox:read",
+          "inbox:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -191,6 +195,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "inbox:read",
+          "inbox:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -214,6 +220,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "inbox:read",
+          "inbox:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -237,6 +245,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "inbox:read",
+          "inbox:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -263,6 +273,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "inbox:read",
+          "inbox:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -292,6 +304,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "inbox:read",
+          "inbox:write",
         ],
         response_types_supported: ["code"],
         response_modes_supported: ["query"],
