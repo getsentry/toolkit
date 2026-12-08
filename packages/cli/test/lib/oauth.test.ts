@@ -153,7 +153,7 @@ describe("device code request scopes", () => {
     vi.stubGlobal("fetch", fetchMock);
     const onUserCode = vi.fn();
 
-    void performDeviceFlow({ onUserCode }, 30_000, resolveOAuthScopeString());
+    void performDeviceFlow({ onUserCode }, 30_000);
     await vi.waitFor(() => expect(onUserCode).toHaveBeenCalledOnce());
     const [first, second, third] = requestedScopes(fetchMock);
     expect(first).toEqual([...OAUTH_SCOPES, "org:tokens", "org:ci"]);
@@ -163,6 +163,11 @@ describe("device code request scopes", () => {
 
   test.each([
     ["an elevation that needs it", [...OAUTH_SCOPES, "org:tokens"].join(" ")],
+    // `token create` and the wizard need exactly the default set.
+    [
+      "an elevation that needs every default scope",
+      [...OAUTH_SCOPES, "org:tokens", "org:ci"].join(" "),
+    ],
     ["an explicit scope list", "org:read org:tokens"],
   ])("keeps an unknown token scope in %s", async (_case, scope) => {
     const fetchMock = vi.fn().mockResolvedValue(unknownScope("org:tokens"));
@@ -179,11 +184,7 @@ describe("device code request scopes", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     await expect(
-      performDeviceFlow(
-        { onUserCode: vi.fn() },
-        30_000,
-        resolveOAuthScopeString(),
-      ),
+      performDeviceFlow({ onUserCode: vi.fn() }, 30_000),
     ).rejects.toMatchObject({ status: 400 });
     expect(fetchMock).toHaveBeenCalledOnce();
   });
