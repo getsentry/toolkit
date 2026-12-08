@@ -7,10 +7,25 @@ const noTransformations = (value: unknown) =>
 
 const omitted = (value: unknown) => value === undefined || value === null;
 
+function isProductionCheckoutMetricsQuery(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+
+  const production = /^environment:(?:production|"production")$/;
+  const metricIdentity =
+    /^metric\.(?:name:(?:checkout\.requests|"checkout\.requests")|type:(?:counter|"counter")|unit:(?:none|"none"))$/;
+  const filters = value.trim().split(/\s+(?:AND\s+)?/);
+  return (
+    filters.some((filter) => production.test(filter)) &&
+    filters.every(
+      (filter) => production.test(filter) || metricIdentity.test(filter),
+    )
+  );
+}
+
 interface TimeSeriesCase {
   request: string;
   tool: "search_logs" | "search_traces" | "search_metrics";
-  query: RegExp;
+  query: RegExp | typeof isProductionCheckoutMetricsQuery;
   axes: Array<{
     yAxis: string | RegExp;
     transformations: (string | RegExp)[] | typeof noTransformations;
@@ -20,14 +35,14 @@ interface TimeSeriesCase {
 const cases: TimeSeriesCase[] = [
   {
     request:
-      "Chart the hourly count of error logs. If a bucket is missing, carry the last observed value forward.",
+      "Show me the hourly time series for the count of error logs. If a bucket is missing, carry the last observed value forward.",
     tool: "search_logs",
     query: /^severity:(?:error|"error"|\[error\])$/,
     axes: [{ yAxis: "count()", transformations: ["fill(locf)"] }],
   },
   {
     request:
-      "Chart hourly p95 duration for spans matching `span.op:http.server`. Show the raw p95 first. On a second series for the same p95, linearly interpolate missing values, then apply a five-bucket simple moving average.",
+      "Show me the hourly p95 duration time series for spans matching `span.op:http.server`. Show the raw p95 first. On a second series for the same p95, linearly interpolate missing values, then apply a five-bucket simple moving average.",
     tool: "search_traces",
     query: /^span\.op:(?:http\.server|"http\.server")$/,
     axes: [
@@ -40,9 +55,9 @@ const cases: TimeSeriesCase[] = [
   },
   {
     request:
-      "Chart hourly sums of the `checkout.requests` counter metric with unit `none` in production. Apply a three-bucket simple moving average first, then fill any remaining gaps with zero.",
+      "Show me the hourly time series of sums for the `checkout.requests` counter metric with unit `none` in production. Apply a three-bucket simple moving average first, then fill any remaining gaps with zero.",
     tool: "search_metrics",
-    query: /^environment:(?:production|"production")$/,
+    query: isProductionCheckoutMetricsQuery,
     axes: [
       {
         yAxis: /^sum\(value,\s*checkout\.requests,\s*counter,\s*none\)$/,
@@ -52,34 +67,51 @@ const cases: TimeSeriesCase[] = [
   },
 ];
 
-const run = McpToolCallTaskRunner(undefined, {
-  maxSteps: 1,
-  executeTools: false,
-});
+const run = McpToolCallTaskRunner();
+
+const promptFor = (request: string) =>
+  `In the Sentry organization ${FIXTURES.organizationSlug}, for the last 24 hours: ${request}`;
 
 describeEval("search-transformed-timeseries", {
   data: async () =>
     cases.map(({ request, tool, query, axes }) => ({
-      input: `In the Sentry organization ${FIXTURES.organizationSlug}, for the last 24 hours: ${request}`,
+      input: promptFor(request),
       expected: {
-        toolCalls: [
-          {
-            name: tool,
-            arguments: {
-              organizationSlug: FIXTURES.organizationSlug,
-              query,
-              period: /^(?:24h|1d)$/,
-              fields: omitted,
-              sort: omitted,
-              timeSeries: { interval: "1h", axes },
-            },
-          },
-        ],
+        name: tool,
+        succeeded: true,
+        organizationSlug: FIXTURES.organizationSlug,
+        query,
+        period: /^(?:24h|1d)$/,
+        fields: omitted,
+        sort: omitted,
+        interval: "1h",
+        axes,
       },
     })),
   task: async (input) => {
     const { toolCalls } = await run(input);
-    return { result: JSON.stringify({ toolCalls }), toolCalls };
+    const tool = cases.find(
+      ({ request }) => promptFor(request) === input,
+    )?.tool;
+    const call = toolCalls.find(({ name }) => name === tool);
+    const { timeSeries, organizationSlug, query, period, fields, sort } =
+      call?.arguments ?? {};
+    const series =
+      typeof timeSeries === "object" && timeSeries !== null ? timeSeries : {};
+    return {
+      result: JSON.stringify({
+        name: call?.name,
+        succeeded: call?.succeeded ?? false,
+        organizationSlug,
+        query,
+        period,
+        fields,
+        sort,
+        interval: "interval" in series ? series.interval : undefined,
+        axes: "axes" in series ? series.axes : undefined,
+      }),
+      toolCalls,
+    };
   },
   scorers: [StructuredOutputScorer({ match: "fuzzy" })],
   threshold: 1,

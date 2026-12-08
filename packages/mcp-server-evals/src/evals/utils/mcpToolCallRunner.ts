@@ -3,7 +3,10 @@ import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import { getOpenRouterModel } from "@sentry/mcp-core/internal/agents/openrouter-provider";
 import { generateText, stepCountIs, type LanguageModel } from "ai";
 
-function toToolCall(call: { toolName: string; input: unknown }) {
+function toToolCall(
+  call: { toolName: string; input: unknown },
+  output: unknown,
+) {
   const input =
     call.input && typeof call.input === "object" && !Array.isArray(call.input)
       ? (call.input as Record<string, unknown>)
@@ -12,12 +15,16 @@ function toToolCall(call: { toolName: string; input: unknown }) {
   return {
     name: call.toolName,
     arguments: input,
+    succeeded:
+      typeof output === "object" &&
+      output !== null &&
+      !("isError" in output && output.isError === true),
   };
 }
 
 export function McpToolCallTaskRunner(
   model: LanguageModel = getOpenRouterModel(),
-  { maxSteps = 6, executeTools = true } = {},
+  maxSteps = 6,
 ) {
   return async function McpToolCallTaskRunner(input: string) {
     const transport = new Experimental_StdioMCPTransport({
@@ -31,17 +38,7 @@ export function McpToolCallTaskRunner(
     const client = await experimental_createMCPClient({ transport });
 
     try {
-      const availableTools = await client.tools();
-      const tools = executeTools
-        ? availableTools
-        : Object.fromEntries(
-            Object.entries(availableTools).map(
-              ([name, { execute: _execute, ...definition }]) => [
-                name,
-                definition,
-              ],
-            ),
-          );
+      const tools = await client.tools();
       const result = await generateText({
         model,
         tools,
@@ -60,7 +57,12 @@ export function McpToolCallTaskRunner(
       return {
         result: result.text,
         toolCalls: result.steps.flatMap((step) =>
-          step.toolCalls.map(toToolCall),
+          step.toolCalls.map((call) => {
+            const result = step.toolResults.find(
+              (entry) => entry.toolCallId === call.toolCallId,
+            );
+            return toToolCall(call, result?.output);
+          }),
         ),
       };
     } finally {
