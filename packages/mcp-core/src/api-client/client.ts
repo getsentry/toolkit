@@ -20,6 +20,7 @@ import { operations } from "@sentry/api/operations";
 import {
   API_BASE_PATH,
   ApiNotFoundError,
+  ApiPermissionError,
   apiPath,
   type ApiClientCore,
   type ApiTarget,
@@ -154,7 +155,7 @@ import {
   ExternalIssueListSchema,
   ExternalIssueSchema,
   FlamegraphSchema,
-  InboxEventSchema,
+  InboxEventResponseSchema,
   InboxItemSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
@@ -4678,19 +4679,30 @@ export class SentryApiService {
 
   private async requestInbox(
     organizationSlug: string,
+    path: string,
     query: URLSearchParams,
     init?: RequestInit,
   ) {
-    const path = apiPath`/organizations/${organizationSlug}/inbox/`;
     try {
       return await this.request(query.size ? `${path}?${query}` : path, init);
     } catch (error) {
-      if (!(error instanceof ApiNotFoundError)) throw error;
-      throw new ApiNotFoundError(
-        `Inbox is not enabled for '${organizationSlug}', or you cannot access it.`,
-        error.detail,
-        error.responseBody,
-      );
+      if (error instanceof ApiNotFoundError) {
+        throw new ApiNotFoundError(
+          `Inbox is not enabled for '${organizationSlug}', or you cannot access it.`,
+          error.detail,
+          error.responseBody,
+        );
+      }
+      // Inbox checks its own inbox:read and inbox:write scopes and answers a
+      // token without them with DRF's generic 403.
+      if (
+        error instanceof ApiPermissionError &&
+        !error.isInsufficientScopeError()
+      ) {
+        const scope = init?.method ? "inbox:write" : "inbox:read";
+        error.message += `\n${init?.method ? "Changing" : "Reading"} your Inbox needs the ${scope} scope. Retrying with the same token will not help: reconnect Sentry with this scope.`;
+      }
+      throw error;
     }
   }
 
@@ -4734,7 +4746,11 @@ export class SentryApiService {
     for (const [key, values] of Object.entries(listFilters)) {
       for (const value of values ?? []) query.append(key, value);
     }
-    const response = await this.requestInbox(organizationSlug, query);
+    const response = await this.requestInbox(
+      organizationSlug,
+      apiPath`/organizations/${organizationSlug}/inbox/`,
+      query,
+    );
     return {
       items: InboxItemSchema.array().parse(await readJsonResponse(response)),
       nextCursor: nextPageCursor(response),
@@ -4754,11 +4770,17 @@ export class SentryApiService {
   }) {
     const query = new URLSearchParams({ per_page: String(limit) });
     if (cursor) query.set("cursor", cursor);
-    const path = apiPath`/organizations/${organizationSlug}/inbox/${itemId}/events/`;
-    const response = await this.request(`${path}?${query}`);
+    const response = await this.requestInbox(
+      organizationSlug,
+      apiPath`/organizations/${organizationSlug}/inbox/${itemId}/events/`,
+      query,
+    );
+    const events = serializedList(InboxEventResponseSchema).parse(
+      await readJsonResponse(response),
+    );
     return {
-      events: serializedList(InboxEventSchema).parse(
-        await readJsonResponse(response),
+      events: events.map(({ data, ...event }) =>
+        data.prUrls?.length ? { ...event, prUrls: data.prUrls } : event,
       ),
       nextCursor: nextPageCursor(response),
     };
@@ -4769,6 +4791,7 @@ export class SentryApiService {
     selection: string[] | "all",
     action: "mark_read" | "mark_unread" | "remove",
   ) {
+    const path = apiPath`/organizations/${organizationSlug}/inbox/`;
     const query = new URLSearchParams();
     // A request without id filters changes every active item in the user's inbox.
     if (selection !== "all") {
@@ -4778,10 +4801,12 @@ export class SentryApiService {
       for (const id of selection) query.append("id", id);
     }
     if (action === "remove") {
-      await this.requestInbox(organizationSlug, query, { method: "DELETE" });
+      await this.requestInbox(organizationSlug, path, query, {
+        method: "DELETE",
+      });
       return;
     }
-    const response = await this.requestInbox(organizationSlug, query, {
+    const response = await this.requestInbox(organizationSlug, path, query, {
       method: "PUT",
       body: JSON.stringify({ isRead: action === "mark_read" }),
     });

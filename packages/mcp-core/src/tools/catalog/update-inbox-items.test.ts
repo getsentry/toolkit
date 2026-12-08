@@ -1,12 +1,17 @@
 import { mswServer } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
+import { UserInputError } from "../../errors";
 import { getServerContext } from "../../test-setup";
 import updateInboxItems from "./update-inbox-items";
 
 const org = "sentry-mcp-evals";
 const url = `https://sentry.io/api/0/organizations/${org}/inbox/`;
+
+afterEach(() => {
+  mswServer.resetHandlers();
+});
 
 async function update(args: Record<string, unknown>) {
   const params = z
@@ -69,3 +74,23 @@ it.each([
     expect(requests).toBe(0);
   },
 );
+
+it("asks for a selection when neither itemIds nor all is set", async () => {
+  await expect(update({ action: "mark_read" })).rejects.toThrow(
+    new UserInputError("Pass either itemIds or all: true."),
+  );
+});
+
+it("names the missing scope when Sentry denies an Inbox change", async () => {
+  mswServer.use(
+    http.delete(url, () =>
+      HttpResponse.json(
+        { detail: "You do not have permission to perform this action." },
+        { status: 403 },
+      ),
+    ),
+  );
+  await expect(update({ action: "remove", itemIds: ["101"] })).rejects.toThrow(
+    "Changing your Inbox needs the inbox:write scope.",
+  );
+});

@@ -27,7 +27,7 @@ export default defineTool({
   experimental: true,
   includeInSkillDefinitions: false,
   skills: ["inspect"],
-  requiredScopes: ["org:read"],
+  requiredScopes: ["inbox:read"],
   description:
     "List your personal Sentry Inbox (assignments, mentions, PRs and Seer updates) or one item's events, newest first. Reading preserves read state.",
   inputSchema: {
