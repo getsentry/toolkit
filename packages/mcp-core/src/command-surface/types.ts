@@ -8,8 +8,8 @@ export type CommandCall = {
   /** By CLI flag name (`dry-run`), without the injected `json`. */
   flags: Record<string, string | number | boolean | (string | number)[]>;
   /**
-   * The session's organization and project, for the SDK to use when the call
-   * names no target.
+   * The session's organization and project. The SDK uses them when the call
+   * names no target, and refuses any request outside them.
    */
   org?: string;
   project?: string;

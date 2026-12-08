@@ -1,7 +1,8 @@
 /**
  * Everything a command tool call is checked against before it runs:
- * exposure, refused flags, the parameter schema, read-only sessions, and the
- * session's constraints.
+ * exposure, refused flags, the parameter schema, and read-only sessions.
+ * The session's organization and project are enforced by the CLI SDK's
+ * target scope, which the runner gets as the call's `org` and `project`.
  */
 
 import { UserInputError } from "../errors";
@@ -17,9 +18,10 @@ import {
   isInjectedFlag,
   refusedFlagReason,
 } from "./commands";
-import { pinConstraints, URL_PATTERN } from "./constraints";
 import type { CommandCall } from "./types";
 import { validateJsonSchema } from "./validate";
+
+const URL_PATTERN = /^https?:\/\//i;
 
 /**
  * Pagination keywords that need the CLI's stored cursor stack, with their
@@ -109,8 +111,7 @@ function readFlags(
  * Check a command tool call and build the call to run.
  *
  * @throws {UserInputError} When the command is unavailable, the params fail
- *   the schema, a read-only session gets a write call, or a target is
- *   outside the session's constraints
+ *   the schema, or a read-only session gets a write call
  */
 export function prepareCommandCall({
   entry,
@@ -164,7 +165,8 @@ export function prepareCommandCall({
     );
   }
 
-  // `sentry api` sends an absolute URL to that URL's own host.
+  // `sentry api` sends an absolute URL to that URL's own host. The CLI would
+  // not send its credential there either; this says what to pass instead.
   const endpoint = positional?.at(0);
   if (
     entry.permission === "method" &&
@@ -188,12 +190,7 @@ export function prepareCommandCall({
   const { organizationSlug, projectSlug } = context.constraints;
   return {
     path: commandSegments(entry),
-    positional: pinConstraints(
-      entry,
-      positional ?? [],
-      flags,
-      context.constraints,
-    ),
+    positional: positional ?? [],
     flags: flags as CommandCall["flags"],
     ...(organizationSlug ? { org: organizationSlug } : {}),
     ...(organizationSlug && projectSlug ? { project: projectSlug } : {}),
