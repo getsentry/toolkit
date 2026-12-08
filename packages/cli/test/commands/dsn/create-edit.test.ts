@@ -1,13 +1,12 @@
 /** `dsn edit` and `dsn create` through the real route, SDK, and HTTP boundary. */
 
 import { ExitCode, run } from "@stricli/core";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { app } from "../../../src/app.js";
 import { buildContext } from "../../../src/context.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegions } from "../../../src/lib/db/regions.js";
 import { EXIT } from "../../../src/lib/errors.js";
-import { logger } from "../../../src/lib/logger.js";
 import {
   disableResponseCache,
   resetCacheState,
@@ -275,24 +274,45 @@ describe("dsn edit", () => {
     expect(JSON.parse(set.stdout).rateLimit).toEqual(limit);
   });
 
-  test("warns when Sentry keeps the old rate limit", async () => {
+  test("reports a rate limit Sentry did not save", async () => {
     // Plans without DSN rate limits get a 200 with the limit unchanged
     mockKeys(() => json(key()));
-    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
-
-    await dsn(
+    const args = [
       "edit",
       `test-org/web/${KEY_ID}`,
       "--rate-limit-count",
       "10",
       "--rate-limit-window",
       "60",
+    ];
+
+    const human = await dsn(...args);
+    const machine = await dsn(...args, "--json");
+
+    expect(human.stdout).toContain("Sentry did not save the rate limit change");
+    expect(JSON.parse(machine.stdout)).toMatchObject({
+      rateLimit: null,
+      warnings: [
+        expect.stringContaining("Sentry did not save the rate limit change"),
+      ],
+    });
+  });
+
+  test("leaves out warnings when Sentry saved every change", async () => {
+    const limit = { count: 10, window: 60 };
+    mockKeys(() => json(key({ rateLimit: limit })));
+
+    const { stdout } = await dsn(
+      "edit",
+      `test-org/web/${KEY_ID}`,
+      "--rate-limit-count",
+      "10",
+      "--rate-limit-window",
+      "60",
+      "--json",
     );
 
-    expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining("Sentry did not save the rate limit change"),
-    );
-    warn.mockRestore();
+    expect(JSON.parse(stdout)).not.toHaveProperty("warnings");
   });
 
   test("turns Loader Script options on and off, and sets its SDK version", async () => {

@@ -5,6 +5,7 @@
  * Loader Script settings.
  */
 
+import { text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
 import { DsnEditOutputSchema } from "../../generated/output-schemas/dsn.js";
 import {
@@ -29,6 +30,7 @@ import {
   ValidationError,
 } from "../../lib/errors.js";
 import { formatDsnKey, toDsnKeyOutput } from "../../lib/formatters/dsn.js";
+import { colorTag, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { ID_KINDS, parseIdArgument } from "../../lib/id-arguments.js";
 import { logger } from "../../lib/logger.js";
@@ -39,7 +41,7 @@ import {
 } from "../../lib/positional-parse.js";
 import { resolveProjectBoundTarget } from "../../lib/resolve-target.js";
 import { applySentryUrlContext } from "../../lib/sentry-url-parser.js";
-import type { DsnKeyOutput } from "../../output-schemas/dsn.js";
+import type { DsnEditOutput, DsnKeyOutput } from "../../output-schemas/dsn.js";
 
 const usageHint = () => sentry`dsn edit <org>/<project> <key-id-or-dsn>`;
 
@@ -185,32 +187,37 @@ function buildUpdate(flags: EditFlags): ProjectDsnUpdate {
   return update;
 }
 
+/** Why `dsn edit` reports a rate limit change Sentry did not save. */
+const RATE_LIMIT_NOT_SAVED =
+  "Sentry did not save the rate limit change, which needs a plan with DSN rate limits. The other settings were saved.";
+
 /**
- * Warn when Sentry kept the old rate limit. It answers 200 and ignores
- * rate limit changes when the project's plan has no per-key rate limits.
+ * Whether Sentry kept the old rate limit. It answers 200 and ignores rate
+ * limit changes when the project's plan has no per-key rate limits.
  */
-function warnIfRateLimitIgnored(
+function rateLimitIgnored(
   requested: ProjectDsnUpdate["rateLimit"],
   saved: DsnKeyOutput["rateLimit"],
-): void {
+): boolean {
   if (requested === undefined) {
-    return;
+    return false;
   }
-  const kept =
-    requested.count === null
-      ? saved !== null
-      : saved === null ||
+  return requested.count === null
+    ? saved !== null
+    : saved === null ||
         saved.count !== requested.count ||
         saved.window !== requested.window;
-  if (kept) {
-    logger.warn(
-      "Sentry did not save the rate limit change, which needs a plan with DSN rate limits. The other settings were saved.",
-    );
-  }
 }
 
-function formatEdited(key: DsnKeyOutput): string {
-  return formatDsnKey(key, "DSN updated");
+/** The saved key, then each change Sentry did not save, as `cli upgrade` shows them. */
+function formatEdited(result: DsnEditOutput): string {
+  const warnings = (result.warnings ?? []).map(
+    (warning) => `${colorTag("yellow", "⚠")} ${text(warning)}`,
+  );
+  const key = formatDsnKey(result, "DSN updated");
+  return warnings.length > 0
+    ? `${key}\n\n${renderMarkdown(warnings.join("\n"))}`
+    : key;
 }
 
 export const editCommand = buildCommand({
@@ -223,7 +230,8 @@ export const editCommand = buildCommand({
       "ID is the DSN's public key, the part before `@`.\n\n" +
       "`--status disabled` makes Sentry reject events sent with the key. Rate " +
       "limits need a plan that includes DSN rate limits; Sentry ignores them " +
-      "otherwise. Each `--loader-*` flag turns a Loader Script option on, and " +
+      "otherwise, and the JSON output lists the change under `warnings`. " +
+      "Each `--loader-*` flag turns a Loader Script option on, and " +
       "its `--no-loader-*` form turns it off.\n\n" +
       "Needs the project:write scope.",
     examples: [
@@ -365,7 +373,10 @@ export const editCommand = buildCommand({
       throw error;
     }
 
-    warnIfRateLimitIgnored(update.rateLimit, saved.rateLimit);
-    yield new CommandOutput(saved);
+    yield new CommandOutput<DsnEditOutput>(
+      rateLimitIgnored(update.rateLimit, saved.rateLimit)
+        ? { ...saved, warnings: [RATE_LIMIT_NOT_SAVED] }
+        : saved,
+    );
   },
 });

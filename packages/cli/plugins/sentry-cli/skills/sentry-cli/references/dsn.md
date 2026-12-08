@@ -131,6 +131,7 @@ Edit a DSN
 | `org` | string | Organization slug |
 | `project` | string | Project slug |
 | `dsn` | string | Public DSN to configure SDKs with |
+| `warnings` | array | Requested changes Sentry did not save, such as a rate limit on a plan without DSN rate limits. Omitted when every change was saved. |
 
 **Examples:**
 

@@ -4,9 +4,11 @@
 
 import { vProjectKey } from "@sentry/api/valibot";
 import {
+  array,
   description,
   type InferOutput,
   object,
+  optional,
   partial,
   pipe,
   string,
@@ -23,10 +25,10 @@ const DsnKeyOutputFields = object({
 });
 
 /**
- * JSON output of `dsn edit`: a client key (DSN) as Sentry saved it,
- * without the secret key or the legacy secret DSN.
+ * A client key (DSN) as Sentry saved it, without the secret key or the
+ * legacy secret DSN.
  */
-export const DsnEditOutputSchema = object({
+const DsnKeySchema = object({
   id: sdkKey.id,
   name: sdkKey.name,
   isActive: sdkKey.isActive,
@@ -38,14 +40,31 @@ export const DsnEditOutputSchema = object({
 });
 
 /** A client key in `dsn` command output. */
-export type DsnKeyOutput = InferOutput<typeof DsnEditOutputSchema>;
+export type DsnKeyOutput = InferOutput<typeof DsnKeySchema>;
+
+/**
+ * JSON output of `dsn edit`: the key as Sentry saved it, and the changes
+ * Sentry did not save, like `cli upgrade`'s `warnings`.
+ */
+export const DsnEditOutputSchema = object({
+  ...DsnKeySchema.entries,
+  warnings: pipe(
+    optional(array(string())),
+    description(
+      "Requested changes Sentry did not save, such as a rate limit on a plan without DSN rate limits. Omitted when every change was saved.",
+    ),
+  ),
+});
+
+/** JSON output of `dsn edit`. */
+export type DsnEditOutput = InferOutput<typeof DsnEditOutputSchema>;
 
 /**
  * JSON output of `dsn create`: the created key, or with `--dry-run` the
  * target and the name it would get.
  */
 export const DsnCreateOutputSchema = object({
-  ...partial(DsnEditOutputSchema).entries,
+  ...partial(DsnKeySchema).entries,
   org: DsnKeyOutputFields.entries.org,
   project: DsnKeyOutputFields.entries.project,
   dryRun: DryRunOutputField,
