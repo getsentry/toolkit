@@ -5,7 +5,6 @@ export const SCOPES = {
   "team:write": "Write team data",
   "event:write": "Write event data",
   "alerts:write": "Write alert rules",
-  // Sentry's granular scopes: inbox:write does not grant inbox:read.
   "inbox:read": "Read your personal Inbox",
   "inbox:write": "Mark and remove items in your personal Inbox",
 };
