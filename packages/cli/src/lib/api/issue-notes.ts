@@ -30,6 +30,8 @@ const NoteUserSchema = looseObject({
 /** A note as the notes endpoint returns it: a serialized `note` activity. */
 const IssueNoteSchema = looseObject({
   id: union([string(), number()]),
+  /** The reference the notes endpoints take; can differ from `id` */
+  commentId: nullish(union([string(), number()])),
   type: nullish(string()),
   dateCreated: nullish(string()),
   data: nullish(looseObject({ text: nullish(string()) })),

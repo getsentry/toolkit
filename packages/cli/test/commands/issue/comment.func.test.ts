@@ -72,7 +72,8 @@ describe("issue comment", () => {
       requests.push(request.clone());
       return Response.json(
         {
-          id: "991",
+          id: "activity-991",
+          commentId: "991",
           type: "note",
           dateCreated: "2026-12-08T10:00:00Z",
           data: { text: "Started after 2.4.0" },

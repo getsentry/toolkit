@@ -108,7 +108,8 @@ export const commentCommand = buildCommand({
       shortId: issue.shortId,
       permalink: issue.permalink ?? null,
       note: {
-        id: String(note.id),
+        // The notes endpoints take `commentId`, which can differ from `id`
+        id: String(note.commentId ?? note.id),
         text: note.data?.text ?? text,
         author: noteAuthor(note),
         dateCreated: note.dateCreated ?? null,

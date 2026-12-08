@@ -153,7 +153,10 @@ export const IssueCommentOutputSchema = object({
   permalink: pipe(nullable(string()), description("Issue URL")),
   note: pipe(
     object({
-      id: pipe(string(), description("Note ID")),
+      id: pipe(
+        string(),
+        description("Comment ID, as the issue notes endpoints take it"),
+      ),
       text: pipe(nullable(string()), description("Note text")),
       author: pipe(
         nullable(string()),
