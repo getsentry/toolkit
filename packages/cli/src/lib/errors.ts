@@ -736,6 +736,14 @@ export function validationError(
 export const HOST_NOT_LOOPBACK_FIELD = "host.not_loopback";
 
 /**
+ * `ValidationError` field for alert rule input that Sentry rejects or would
+ * reject, such as an environment that doesn't exist, a filter passed as a
+ * trigger, or a rule in the legacy format (CLI-1ZF). The message says what to
+ * pass instead. Error reporting silences it.
+ */
+export const ALERT_RULE_INPUT_FIELD = "alert.input";
+
+/**
  * `ValidationError` field for an argument with a line break that a `.cmd` or
  * `.bat` command cannot be given safely on Windows.
  */
