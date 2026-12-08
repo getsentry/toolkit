@@ -105,6 +105,7 @@ import {
   getAIConversationUrl as getAIConversationUrlUtil,
   getContinuousProfileUrl as getContinuousProfileUrlUtil,
   getDashboardUrl as getDashboardUrlUtil,
+  getExploreSavedQueriesUrl,
   getInvestigationUrl as getInvestigationUrlUtil,
   getIssueUrl as getIssueUrlUtil,
   getLogUrl as getLogUrlUtil,
@@ -129,6 +130,10 @@ import {
 } from "../utils/time-series";
 import { getUserAgent } from "../version";
 import { fetchEveryPage } from "./pagination";
+import {
+  type ExploreSavedQueryDefinition,
+  exploreSavedQueryResponse,
+} from "./explore-saved-query";
 import { isLegacySpeedscopeProfile } from "./types";
 import {
   AgenticOnboardingRunSchema,
@@ -1734,6 +1739,38 @@ export class SentryApiService {
       { organizationSlug, dashboardId },
       DashboardSchema,
     );
+  }
+
+  async getExploreSavedQuery(organizationSlug: string, id: string) {
+    const body = await this.requestJSON(
+      apiPath`/organizations/${organizationSlug}/explore/saved/${id}/`,
+    );
+    return exploreSavedQueryResponse.parse(body);
+  }
+
+  getExploreSavedQueriesUrl(organizationSlug: string, name: string) {
+    return getExploreSavedQueriesUrl(
+      this.host,
+      organizationSlug,
+      name,
+      this.protocol,
+    );
+  }
+
+  async saveExploreQuery(
+    organizationSlug: string,
+    definition: ExploreSavedQueryDefinition,
+    id?: string,
+  ) {
+    const path = id
+      ? apiPath`/organizations/${organizationSlug}/explore/saved/${id}/`
+      : apiPath`/organizations/${organizationSlug}/explore/saved/`;
+    const body = await this.requestJSON(path, {
+      method: id ? "PUT" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(definition),
+    });
+    return exploreSavedQueryResponse.parse(body);
   }
 
   /**

@@ -87,6 +87,22 @@ function getSentryWebBaseUrl(
     : `${protocol}://${host}/organizations/${organizationSlug}${path}`;
 }
 
+export function getExploreSavedQueriesUrl(
+  host: string,
+  organizationSlug: string,
+  name: string,
+  protocol: SentryProtocol,
+) {
+  const base = getSentryWebBaseUrl(
+    host,
+    organizationSlug,
+    "/explore/saved-queries/",
+    protocol,
+  );
+  const params = new URLSearchParams({ query: name });
+  return `${base}?${params}`;
+}
+
 function normalizeTraceMetric(
   metric: TraceMetricIdentifier | null | undefined,
 ): TraceMetricIdentifier | null {
