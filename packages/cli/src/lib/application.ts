@@ -178,16 +178,20 @@ function formatV4Equivalent(
  * in order, until one fails: the argument error printed a warning naming
  * them, not the error. The exit code is the last v4 command's.
  *
+ * `execute` gets `rerun: true` for a v4 command. It can name a route `argv`
+ * didn't, such as `sourcemap` for `sourcemaps upload`, so the caller must
+ * run it in an application that has that route.
+ *
  * @returns Whether it ran the v4 command
  */
 export async function runWithV4Equivalent(
   argv: readonly string[],
-  execute: (argv: string[]) => Promise<void>,
+  execute: (argv: string[], rerun: boolean) => Promise<void>,
 ): Promise<boolean> {
   takeV3Rerun();
   v3Rerun.enabled = true;
   try {
-    await execute([...argv]);
+    await execute([...argv], false);
   } finally {
     v3Rerun.enabled = false;
   }
@@ -211,7 +215,7 @@ export async function runWithV4Equivalent(
     await withEnv(env, async () => {
       for (const command of pending.argvs) {
         // oxlint-disable-next-line no-await-in-loop -- each runs after the one before succeeds
-        await execute([...command]);
+        await execute([...command], true);
         if (Number(process.exitCode ?? 0) !== 0) {
           break;
         }
