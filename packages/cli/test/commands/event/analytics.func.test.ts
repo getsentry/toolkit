@@ -162,4 +162,78 @@ describe("event analytics", () => {
     expect(rows[0].reason).toBe("key_quota");
     expect(rows[0].events).toBe(5);
   });
+
+  test("sends --interval, --outcome, and --reason, and adds a series to each row", async () => {
+    getDroppedEventsSpy.mockResolvedValue(
+      response({
+        meta: {
+          dataset: "errors",
+          start: 0,
+          end: 7_200_000,
+          interval: 3_600_000,
+          suppressedDrops: [],
+        },
+        droppedEvents: [
+          {
+            type: "system",
+            category: "error",
+            outcome: "rate_limited",
+            reason: "spike_protection",
+            start: 3_600_000,
+            end: 7_200_000,
+            count: 5,
+            tags: ["unintentional"],
+          },
+        ],
+      }),
+    );
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(analyticsCommand);
+    await func.call(
+      context,
+      {
+        dataset: "errors",
+        period: parsePeriod("2h"),
+        interval: "1h",
+        outcome: "rate_limited",
+        reason: "spike_protection",
+        json: true,
+      },
+      boundTarget("my-org", "my-proj"),
+    );
+
+    expect(getDroppedEventsSpy).toHaveBeenCalledWith(
+      "my-org",
+      expect.objectContaining({
+        statsPeriod: "2h",
+        interval: "1h",
+        outcome: "rate_limited",
+        reason: "spike_protection",
+      }),
+    );
+    const rows = JSON.parse(stdoutWrite.mock.calls.map((c) => c[0]).join(""));
+    expect(rows[0].series).toEqual([
+      { start: 0, end: 3_600_000, count: 0 },
+      { start: 3_600_000, end: 7_200_000, count: 5 },
+    ]);
+  });
+
+  test("rejects an interval that splits the period into too many buckets", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(analyticsCommand);
+    await expect(
+      func.call(
+        context,
+        {
+          dataset: "errors",
+          period: parsePeriod("7d"),
+          interval: "5m",
+          json: true,
+        },
+        boundTarget("my-org", "my-proj"),
+      ),
+    ).rejects.toThrow("more than 1000 buckets");
+    expect(getDroppedEventsSpy).not.toHaveBeenCalled();
+  });
 });

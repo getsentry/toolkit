@@ -144,6 +144,20 @@ export const EventOutcomeRowSchema = pipe(
         "Drop classification: intentional or unintentional; empty for accepted",
       ),
     ),
+    series: optional(
+      pipe(
+        array(
+          object({
+            start: _DroppedEventsBucket.start,
+            end: _DroppedEventsBucket.end,
+            count: pipe(number(), description("Events in the bucket")),
+          }),
+        ),
+        description(
+          "With --interval: the slice's events per bucket over the whole range, oldest first; 0 when none",
+        ),
+      ),
+    ),
   }),
   description("An event-outcome row: one outcome/reason slice"),
 );
