@@ -37,6 +37,7 @@ export const PLURAL_TO_SINGULAR: Readonly<Record<string, string>> = {
 
   spans: "span",
   traces: "trace",
+  "timeseries-annotations": "timeseries-annotation",
   trials: "trial",
 };
 

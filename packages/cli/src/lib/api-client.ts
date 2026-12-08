@@ -19,6 +19,7 @@
  * - traces: trace details and transactions
  * - logs: log listing, detailed fetch, trace-logs
  * - seer: Seer AI root cause analysis and planning
+ * - timeseries-annotations: organization timeseries annotation reads
  * - trials: product trial management
  * - users: current user info
  */
@@ -254,6 +255,11 @@ export {
   normalizeTraceSpan,
   REDUNDANT_DETAIL_ATTRS,
 } from "./api/traces.js";
+export {
+  listTimeseriesAnnotations,
+  type TimeseriesAnnotationListOptions,
+  type TimeseriesAnnotationSort,
+} from "./api/timeseries-annotations.js";
 export {
   getCustomerTrialInfo,
   getProductTrials,

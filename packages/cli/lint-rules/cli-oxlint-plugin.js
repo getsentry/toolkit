@@ -486,6 +486,8 @@ const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   ["lib/api/replays.ts", ["fetchReplayPage"]],
   // `attributes/details/` isn't in the SDK.
   ["lib/api/traces.ts", ["getTraceItemAttributeDetails"]],
+  // `GET /organizations/{org}/timeseries-annotations/` is experimental and not in the public catalog.
+  ["lib/api/timeseries-annotations.ts", ["fetchTimeseriesAnnotationPage"]],
   // getsentry billing (`/customers/{org}/`, `/product-trial/`) stays private.
   ["lib/api/trials.ts", ["getCustomerTrialInfo", "startProductTrial"]],
   [

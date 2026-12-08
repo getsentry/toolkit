@@ -768,6 +768,14 @@ Check Sentry service status
 
 → Full flags and examples: `references/status.md`
 
+### Timeseries-annotation
+
+External events that could change the shape of your data
+
+- `sentry timeseries-annotation list [<org/project>]` — List external events overlapping a time window.
+
+→ Full flags and examples: `references/timeseries-annotation.md`
+
 ### Trace
 
 View distributed traces
