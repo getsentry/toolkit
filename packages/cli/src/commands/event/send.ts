@@ -124,7 +124,7 @@ a DSN from the current project.
 \`\`\`
 sentry event send -m "Something went wrong" -l error --tag env:prod
 sentry event send sentry/cli -m "Something went wrong"
-sentry event send "https://key@o123.ingest.us.sentry.io/456" -m "Test"
+sentry event send "https://examplePublicKey@o0.ingest.sentry.io/0" -m "Test"
 \`\`\`
 
 ## Sending from a JSON file
@@ -191,7 +191,7 @@ built entirely from the file contents.
       },
       {
         description: "Send with an explicit DSN",
-        run: 'event send "https://key@o123.ingest.us.sentry.io/456" -m "Test"',
+        run: 'event send "https://examplePublicKey@o0.ingest.sentry.io/0" -m "Test"',
       },
       {
         description:

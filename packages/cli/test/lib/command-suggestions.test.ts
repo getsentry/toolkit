@@ -154,11 +154,17 @@ describe("command error suggestions", () => {
     return stderr;
   }
 
-  test.each(["resolve", "ignore", "events"])(
+  // `resolve` and `ignore` take several issues, so the extra argument is a
+  // malformed issue rather than a surplus positional.
+  test.each([
+    ["resolve", "my-org/", "Missing issue ID after slash"],
+    ["ignore", "my-org/", "Missing issue ID after slash"],
+    ["events", "extra", "extra"],
+  ])(
     "preserves the parse error for native issue %s",
-    async (command) => {
-      const output = await runIssue([command, "TEST-1", "extra"]);
-      expect(output).toContain("extra");
+    async (command, extra, error) => {
+      const output = await runIssue([command, "TEST-1", extra]);
+      expect(output).toContain(error);
       expect(output).not.toContain("Tip:");
     },
   );

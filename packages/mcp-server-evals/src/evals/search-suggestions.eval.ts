@@ -5,9 +5,9 @@ import { describeEval } from "vitest-evals/legacy";
 import "../setup-env";
 import { StructuredOutputScorer } from "./utils/structuredOutputScorer";
 
-// The search tools run every query as written. When nothing matches, the
-// agent suggests a corrected request, shown as a hint that never runs. These
-// evals score that hint for requests that ran as literal words.
+// The search tools run every query as written. When Sentry rejects it, or an
+// event search matches nothing, the agent suggests a corrected request, shown
+// as a hint that never runs. These evals score that hint.
 const EMPTY_RESULT_PROBLEM =
   "It ran as written and matched nothing. If a filter key or value looks wrong for this dataset, such as a misspelled or nonexistent attribute, or words that should be a key:value filter, suggest a corrected request. Otherwise return the request unchanged.";
 
@@ -78,18 +78,21 @@ describeEval("search-events-suggestions", {
 describeEval("search-issues-suggestions", {
   data: async () => [
     {
-      input: "resolved high priority issues",
+      input: "is:unresolved issue.type:cron",
       expected: {
-        hint: hintMatching(/is:resolved/, /issue\.priority:high/),
+        hint: hintMatching(
+          /is:unresolved/,
+          /issue\.type:monitor_check_in_failure|issue\.category:cron/,
+        ),
       },
     },
   ],
   task: async (input) => {
     const hint = await suggestSearchIssuesFix({
       query: input,
-      sort: "new",
+      sort: "date",
       problem:
-        "It ran as written and matched no issues. If a filter key or value looks wrong for issue search, or words should be a key:value filter, suggest a corrected query. Otherwise return the query unchanged.",
+        "Sentry rejected it as written: Error parsing search query: Invalid type value of 'cron'",
       organizationSlug: "sentry-mcp-evals",
       apiService: new SentryApiService({ accessToken: "test-token" }),
     });

@@ -363,6 +363,28 @@ describe("Code Scanner", () => {
       expect(result.dsns).toHaveLength(0);
     });
 
+    test("skips test and fixture files that sit next to source", async () => {
+      mkdirSync(join(testDir, "src/__tests__"), { recursive: true });
+      mkdirSync(join(testDir, "pkg"), { recursive: true });
+      const fakes = {
+        "src/create-project.test.ts": "https://a@o111.ingest.sentry.io/1",
+        "src/app.spec.tsx": "https://b@o111.ingest.sentry.io/2",
+        "src/fixtures.ts": "https://c@o111.ingest.sentry.io/3",
+        "src/__tests__/app.ts": "https://d@o111.ingest.sentry.io/4",
+        "pkg/client_test.go": "https://e@o111.ingest.sentry.io/5",
+        "pkg/test_settings.py": "https://f@o111.ingest.sentry.io/6",
+        "pkg/user_spec.rb": "https://g@o111.ingest.sentry.io/7",
+      };
+      for (const [file, dsn] of Object.entries(fakes)) {
+        writeFileSync(join(testDir, file), `const DSN = "${dsn}";`);
+      }
+
+      expect(await scanCodeForFirstDsn(testDir)).toBeNull();
+      const result = await scanCodeForDsns(testDir);
+      expect(result.dsns).toHaveLength(0);
+      expect(result.sourceMtimes).toEqual({});
+    });
+
     test("still finds DSNs in src/ when test/ is skipped", async () => {
       // Ensure test/ skipping doesn't affect real source directories
       mkdirSync(join(testDir, "src"), { recursive: true });
@@ -540,6 +562,30 @@ describe("Code Scanner", () => {
         "https://spotlight@o123.ingest.sentry.io/111",
       );
       expect(result.dsns[0]?.packagePath).toBe("packages/spotlight");
+    });
+
+    test("finds every package DSN when packages also have colocated tests", async () => {
+      mkdirSync(join(testDir, "packages/frontend/src"), { recursive: true });
+      mkdirSync(join(testDir, "packages/backend/src"), { recursive: true });
+      writeFileSync(
+        join(testDir, "packages/frontend/src/sentry.ts"),
+        'const DSN = "https://fe@o123.ingest.sentry.io/111";',
+      );
+      writeFileSync(
+        join(testDir, "packages/frontend/src/sentry.test.ts"),
+        'const DSN = "https://fake@o999.ingest.sentry.io/999";',
+      );
+      writeFileSync(
+        join(testDir, "packages/backend/src/sentry.ts"),
+        'const DSN = "https://be@o456.ingest.sentry.io/222";',
+      );
+
+      const result = await scanCodeForDsns(testDir);
+
+      expect(result.dsns.map((d) => d.raw).sort()).toEqual([
+        "https://be@o456.ingest.sentry.io/222",
+        "https://fe@o123.ingest.sentry.io/111",
+      ]);
     });
 
     test("finds DSNs from multiple monorepo packages", async () => {

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli
-version: 4.7.0-dev.0
+version: 4.8.0-dev.0
 description: Guide for using the Sentry CLI to interact with Sentry from the command line. Use when the user asks about viewing issues, events, projects, organizations, making API calls, or authenticating with Sentry via CLI.
 requires:
   bins: ["sentry"]
@@ -467,9 +467,9 @@ Manage Sentry issues
 - `sentry issue explain <issue...>` — Analyze one or more issues using Seer AI
 - `sentry issue plan <issue>` — Generate a solution plan using Seer AI
 - `sentry issue view <issue...>` — View details of one or more issues
-- `sentry issue resolve <issue>` — Mark an issue as resolved
-- `sentry issue unresolve <issue>` — Reopen a resolved issue
-- `sentry issue archive <issue>` — Archive (ignore) an issue
+- `sentry issue resolve <issue...>` — Mark one or more issues as resolved
+- `sentry issue unresolve <issue...>` — Reopen one or more resolved issues
+- `sentry issue archive <issue...>` — Archive (ignore) one or more issues
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
 - `sentry issue unlink <issue> <url>` — Unlink an external issue
@@ -517,6 +517,7 @@ Manage Sentry alert rules
 Explore span, log, and metric attributes
 
 - `sentry attribute list [<target>] [<filter>]` — List attribute keys for spans, logs, or metrics
+- `sentry attribute view <attribute...>` — View an attribute's details
 
 → Full flags and examples: `references/attribute.md`
 

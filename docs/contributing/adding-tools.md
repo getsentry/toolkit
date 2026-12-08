@@ -392,6 +392,8 @@ never changes what runs. The handler runs the caller's parameters exactly as
 written. Only when Sentry rejects the request or it matches nothing does the
 handler ask the agent for a corrected request, and it shows that request as a
 hint that did not run. The calling agent decides whether to run it.
+`search_issues` asks only on a rejection: a valid issue query that matches
+nothing rarely has anything to fix.
 
 ### When to Use This Pattern
 

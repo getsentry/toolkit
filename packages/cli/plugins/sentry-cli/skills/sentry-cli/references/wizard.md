@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-wizard
-version: 4.7.0-dev.0
+version: 4.8.0-dev.0
 description: Set up the Sentry SDK in your project interactively
 requires:
   bins: ["sentry"]

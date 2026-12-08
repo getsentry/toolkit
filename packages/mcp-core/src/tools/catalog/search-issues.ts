@@ -108,20 +108,11 @@ export default defineTool({
       }
     }
 
-    // The query runs as written. When Sentry rejects it or it matches
-    // nothing, the agent only suggests a fix, which the caller can choose to
-    // run.
+    // The query runs as written. When Sentry rejects it, the agent only
+    // suggests a fix, which the caller can choose to run. An empty result
+    // gets no agent call: a valid query that matches nothing usually has
+    // nothing to fix.
     const { sort, period } = params;
-    const suggestFix = (problem: string) =>
-      suggestSearchIssuesFix({
-        query: params.query,
-        sort,
-        problem,
-        organizationSlug: params.organizationSlug,
-        apiService,
-        projectId,
-      });
-
     const rewritten = rewriteIssueQuery(params.query);
     const query = rewritten.query;
 
@@ -139,9 +130,14 @@ export default defineTool({
       if (!(error instanceof ApiValidationError)) {
         throw error;
       }
-      const suggestion = await suggestFix(
-        `Sentry rejected it as written: ${error.toUserMessage()}`,
-      );
+      const suggestion = await suggestSearchIssuesFix({
+        query: params.query,
+        sort,
+        problem: `Sentry rejected it as written: ${error.toUserMessage()}`,
+        organizationSlug: params.organizationSlug,
+        apiService,
+        projectId,
+      });
       if (!suggestion) {
         throw error;
       }
@@ -149,19 +145,12 @@ export default defineTool({
         cause: error,
       });
     }
-    const emptySuggestion =
-      issues.length === 0
-        ? await suggestFix(
-            "It ran as written and matched no issues. If a filter key or value looks wrong for issue search, such as a misspelled key or a value in the wrong format, suggest a corrected query. Otherwise return the query unchanged.",
-          )
-        : null;
-
     getActiveSpan()?.setAttribute(
       "gen_ai.tool.call.result.count",
       issues.length,
     );
     const literalTextNote =
-      issues.length === 0 && !emptySuggestion
+      issues.length === 0
         ? formatLiteralTextQueryNote(
             params.query,
             "is:unresolved level:error",
@@ -178,11 +167,6 @@ export default defineTool({
       period,
       projectSlugOrId: params.projectSlugOrId ?? undefined,
       notes: [
-        ...(emptySuggestion
-          ? [
-              `**Note:** Nothing matched the query as written. ${emptySuggestion}`,
-            ]
-          : []),
         ...(rewritten.notes.length > 0
           ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
           : []),

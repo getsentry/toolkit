@@ -151,8 +151,9 @@ is v4. To stay on v3, use `getsentry/sentry-cli:3`, which follows the newest
 - The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`. The image
   includes `git`.
 
-Copying the binary into your own image needs the new path. The v4 binary needs
-glibc and `libatomic1`, so it doesn't run on Alpine:
+Copying the binary into your own image needs the new path. The image's binary
+needs glibc, so it doesn't run on Alpine; there, use the
+[musl build](../getting-started/#direct-download) instead:
 
 ```dockerfile
 # v3

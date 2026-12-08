@@ -1,5 +1,6 @@
 /**
- * Tests for listTraceItemAttributes (trace-items attribute key discovery).
+ * Tests for listTraceItemAttributes (trace-items attribute key discovery)
+ * and getTraceItemAttributeDetails (single-attribute details).
  *
  * Verifies URL construction, query parameter encoding (including repeated
  * array params and omission of empty filters), "has more" detection,
@@ -7,7 +8,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { listTraceItemAttributes } from "../../../src/lib/api/traces.js";
+import {
+  getTraceItemAttributeDetails,
+  listTraceItemAttributes,
+} from "../../../src/lib/api/traces.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
@@ -153,5 +157,95 @@ describe("listTraceItemAttributes", () => {
 
     await expect(promise).rejects.toBeInstanceOf(ApiError);
     await expect(promise).rejects.toThrow(/logs attributes/);
+  });
+});
+
+const DETAILS = {
+  name: "http.request.method",
+  attributeType: "string",
+  attributeSource: { source_type: "sentry" },
+  datasets: ["spans", "logs"],
+  context: { brief: "HTTP request method", isConvention: true },
+  stats: {
+    spans: {
+      lastSeen: "2026-11-25T12:00:00+00:00",
+      cardinality: 7,
+      modifiedCount: 0,
+    },
+    logs: { lastSeen: null, cardinality: 3 },
+  },
+  lastSeen: "2026-11-25T12:00:00+00:00",
+  changelog: [{ version: "0.1.0", prs: [42], description: "Added" }],
+};
+
+function mockStatus(status: number, body?: unknown) {
+  globalThis.fetch = mockFetch(async (input, init) => {
+    capturedUrl = new URL(new Request(input, init).url);
+    return body === undefined
+      ? new Response(null, { status })
+      : Response.json(body, { status });
+  });
+}
+
+describe("getTraceItemAttributeDetails", () => {
+  test("calls the details endpoint with the name, type, datasets, projects, and period", async () => {
+    mockOk(DETAILS);
+
+    const details = await getTraceItemAttributeDetails("test-org", {
+      attributeName: "http.request.method",
+      attributeType: "string",
+      datasets: ["spans", "logs"],
+      project: "backend",
+      statsPeriod: "14d",
+    });
+
+    expect(capturedUrl!.pathname).toBe(
+      "/api/0/organizations/test-org/trace-items/attributes/details/",
+    );
+    const params = capturedUrl!.searchParams;
+    expect(params.get("attributeName")).toBe("http.request.method");
+    expect(params.get("attributeType")).toBe("string");
+    expect(params.getAll("dataset")).toEqual(["spans", "logs"]);
+    expect(params.getAll("project")).toEqual(["backend"]);
+    expect(params.get("statsPeriod")).toBe("14d");
+    expect(details).toEqual(DETAILS);
+  });
+
+  test("returns undefined for a 404 with an empty body", async () => {
+    mockStatus(404);
+
+    await expect(
+      getTraceItemAttributeDetails("test-org", {
+        attributeName: "a",
+        attributeType: "string",
+        project: "backend",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  test("returns undefined for an attribute-not-found 404", async () => {
+    // The endpoint only scans the first keys per dataset, so a listed
+    // attribute can 404 here and the caller falls back to the list.
+    mockStatus(404, { detail: "Attribute not found." });
+
+    await expect(
+      getTraceItemAttributeDetails("test-org", {
+        attributeName: "missing",
+        attributeType: "string",
+        project: "backend",
+      }),
+    ).resolves.toBeUndefined();
+  });
+
+  test("returns undefined for a response shape it doesn't know", async () => {
+    mockOk({ name: "a" });
+
+    await expect(
+      getTraceItemAttributeDetails("test-org", {
+        attributeName: "a",
+        attributeType: "string",
+        project: "backend",
+      }),
+    ).resolves.toBeUndefined();
   });
 });

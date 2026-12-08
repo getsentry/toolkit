@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, inject, it } from "vitest";
 import { runCli } from "./utils.js";
 
 describe("sentry wizard --help", () => {
@@ -59,7 +59,6 @@ describe("sentry wizard --help", () => {
     ["--promo-code", "CODE"],
     ["--coming-from", "partner"],
     ["-i", "nextjs"],
-    ["--url", "https://sentry.example.com"],
     ["--saas"],
     ["--spotlight"],
     ["--force-install"],
@@ -71,5 +70,18 @@ describe("sentry wizard --help", () => {
 
     expect(exitCode).not.toBe(0);
     expect(stderr).toMatch(/^No (flag|alias) registered for /);
+  });
+
+  // `--url` is also a sentry-cli v3 flag, so it runs as its v4 equivalent
+  // with a warning (`v3-equivalents.ts`) instead of failing to parse. The URL
+  // is the mock Sentry API's, so the rerun never reaches another host.
+  it("runs --url as SENTRY_URL, with the v3 syntax warning", () => {
+    const url = inject("sentryUrl");
+    const { stderr } = runCli(["wizard", "--url", url]);
+
+    expect(stderr).toContain(
+      `Warning: this is sentry-cli v3 syntax, which a future release will stop accepting. Running: SENTRY_URL=${url} sentry wizard\n` +
+        "Note: v4 reads the Sentry URL from SENTRY_URL, not --url.",
+    );
   });
 });
