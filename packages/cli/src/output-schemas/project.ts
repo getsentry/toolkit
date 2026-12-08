@@ -4,15 +4,20 @@
 
 import { vOrganizationProjectResponseDict } from "@sentry/api/valibot";
 import {
+  array,
   description,
+  type InferOutput,
   looseObject,
   nullable,
+  number,
   object,
   optional,
+  pick,
   pipe,
   string,
 } from "valibot";
 import { orgListItemSchema } from "./org-list.js";
+import { SentryTeamSchema } from "./team.js";
 
 const sdkProject = vOrganizationProjectResponseDict.item.entries;
 
@@ -51,6 +56,9 @@ export const SentryProjectSchema = looseObject({
   ),
 });
 
+/** JSON output of `project edit`: the updated project. */
+export const ProjectEditOutputSchema = SentryProjectSchema;
+
 /** JSON output of `project list`: a project and the org it came from. */
 export const ProjectListItemSchema = orgListItemSchema(SentryProjectSchema);
 
@@ -64,3 +72,49 @@ export const ProjectViewOutputSchema = looseObject({
   ...SentryProjectSchema.entries,
   ...ProjectViewOutputFields.entries,
 });
+
+/** A member of a team with access to the project. */
+const ProjectMemberSchema = object({
+  userId: pipe(string(), description("User ID")),
+  name: pipe(string(), description("Member name")),
+  email: pipe(string(), description("Member email")),
+  role: pipe(string(), description("Organization role")),
+  actor: pipe(
+    string(),
+    description("Assignee value for the member, `user:<id>`"),
+  ),
+});
+
+/**
+ * JSON output of `project members`: the users and teams that can be
+ * assigned the project's issues.
+ */
+export const ProjectMembersOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  project: pipe(string(), description("Project slug")),
+  members: pipe(
+    array(ProjectMemberSchema),
+    description("Members of the teams with access, up to --limit"),
+  ),
+  omittedMembers: pipe(
+    number(),
+    description("Matching members left out by --limit"),
+  ),
+  teams: pipe(
+    array(
+      object({
+        ...pick(SentryTeamSchema, ["id", "slug", "name"]).entries,
+        actor: pipe(
+          string(),
+          description("Assignee value for the team, `team:<id>`"),
+        ),
+      }),
+    ),
+    description("Teams with access to the project"),
+  ),
+});
+
+/** JSON output of `project members`. */
+export type ProjectMembersOutput = InferOutput<
+  typeof ProjectMembersOutputSchema
+>;

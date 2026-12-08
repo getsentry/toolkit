@@ -7,6 +7,7 @@
 import {
   createOrganizationProject,
   createTeamProject,
+  type ListProjectMembersResponse,
   listOrganizationProjectKeys,
   listOrganizationProjects,
   listProjectKeys,
@@ -14,6 +15,9 @@ import {
   type ProjectKey as SdkProjectKey,
   deleteProject as sdkDeleteProject,
   getProject as sdkGetProject,
+  listProjectMembers as sdkListProjectMembers,
+  updateProject as sdkUpdateProject,
+  type UpdateProjectData,
 } from "@sentry/api";
 
 import pLimit from "p-limit";
@@ -890,4 +894,58 @@ export async function tryGetPrimaryDsn(
     );
     return null;
   }
+}
+
+/** Project fields `updateProject` can change. */
+export type ProjectUpdate = Pick<
+  NonNullable<UpdateProjectData["body"]>,
+  "name" | "slug" | "platform"
+>;
+
+/**
+ * Update a project's name, slug, or platform.
+ *
+ * @returns The updated project; after a slug change, under the new slug
+ * @throws {ApiError} 400 if the slug is taken or invalid
+ */
+export async function updateProject(
+  orgSlug: string,
+  projectSlug: string,
+  update: ProjectUpdate,
+): Promise<SentryProject> {
+  const config = getOrgSdkConfig();
+  const result = await sdkUpdateProject({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+    },
+    body: update,
+  });
+  return unwrapResult<SentryProject>(result, "Failed to update project");
+}
+
+/** An org member on a team with access to a project. */
+export type ProjectMember = ListProjectMembersResponse[number];
+
+/**
+ * List the org members on the teams with access to a project, sorted by
+ * email. Sentry returns them all in one response.
+ */
+export async function listProjectMembers(
+  orgSlug: string,
+  projectSlug: string,
+): Promise<ProjectMember[]> {
+  const config = getOrgSdkConfig();
+  const result = await sdkListProjectMembers({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+    },
+  });
+  return unwrapResult<ProjectMember[]>(
+    result,
+    "Failed to list project members",
+  );
 }
