@@ -147,8 +147,10 @@ is v4. To stay on v3, use `getsentry/sentry-cli:3`, which follows the newest
 - The base image is distroless with a BusyBox shell instead of Alpine. Images
   from 4.0.0 through 4.7.0 have no shell, so GitLab CI jobs need 4.8.0 or
   later.
-- The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`. The image
-  includes `git`.
+- The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`, so scripts
+  that run in the image must call `sentry`. v3 command syntax that has a
+  single v4 equivalent runs under `sentry` with a warning. The image includes
+  `git`.
 
 Copying the binary into your own image needs the new path. The image's binary
 needs glibc, so it doesn't run on Alpine; there, use the

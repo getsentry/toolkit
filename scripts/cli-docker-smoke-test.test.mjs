@@ -10,13 +10,16 @@ const PLATFORMS = ["linux/amd64", "linux/arm64"];
 function fakeDocker({
   version = "4.0.0",
   shellVersion = version,
+  overriddenShellVersion = shellVersion,
   mountedHead = HEAD,
 } = {}) {
   const calls = [];
   const docker = (args) => {
     calls.push(args);
     if (args.includes("sh")) {
-      return `${shellVersion}\n`;
+      return args.includes("--entrypoint")
+        ? `${overriddenShellVersion}\n`
+        : `${shellVersion}\n`;
     }
     return args.includes("--version")
       ? `${version}\n`
@@ -46,6 +49,18 @@ test("runs the CLI and reads the mounted checkout on every platform", () => {
         "--rm",
         "--platform",
         platform,
+        IMAGE,
+        "sh",
+        "-c",
+        "sentry --version",
+      ],
+      [
+        "run",
+        "--rm",
+        "--platform",
+        platform,
+        "--entrypoint",
+        "",
         IMAGE,
         "sh",
         "-c",
@@ -114,5 +129,21 @@ test("fails when a script run with sh can't run the CLI", () => {
         docker,
       }),
     /linux\/amd64: sh -c "sentry --version" printed "", expected 4\.0\.0/,
+  );
+});
+
+test("fails when a script can't run the CLI with the entrypoint cleared", () => {
+  const { docker } = fakeDocker({ overriddenShellVersion: "" });
+
+  assert.throws(
+    () =>
+      smokeTestImage({
+        image: IMAGE,
+        platforms: PLATFORMS,
+        checkout: "/repo",
+        head: HEAD,
+        docker,
+      }),
+    /linux\/amd64: sh -c "sentry --version" with --entrypoint "" printed "", expected 4\.0\.0/,
   );
 });
