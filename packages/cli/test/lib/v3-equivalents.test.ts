@@ -543,27 +543,25 @@ describe("argument errors for v3 syntax", () => {
       env: NodeJS.ProcessEnv;
       tokenHost: string;
     }[] = [];
-    let calls = 0;
-    const ran = await runWithV4Equivalent(args, async (argv) => {
-      calls += 1;
-      if (calls > 1) {
+    const ran = await runWithV4Equivalent(args, {
+      run: (argv) =>
+        run(app, argv, {
+          process,
+          env: process.env,
+          cwd: getConfigDir(),
+          homeDir: homedir(),
+          configDir: getConfigDir(),
+          stdout: { write: () => true },
+          stderr: process.stderr,
+          stdin: process.stdin,
+        }),
+      runV4: async (argv) => {
         reruns.push({ argv, env: getEnv(), tokenHost: getEnvTokenHost() });
         process.exitCode = 1;
         if (rerunError) {
           throw rerunError;
         }
-        return;
-      }
-      await run(app, argv, {
-        process,
-        env: process.env,
-        cwd: getConfigDir(),
-        homeDir: homedir(),
-        configDir: getConfigDir(),
-        stdout: { write: () => true },
-        stderr: process.stderr,
-        stdin: process.stdin,
-      });
+      },
     });
     return { ran, reruns, stderr, exitCode: process.exitCode };
   }
