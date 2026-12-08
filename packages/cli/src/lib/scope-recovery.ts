@@ -87,11 +87,11 @@ const KNOWN_SCOPE_SET = new Set<string>(SENTRY_SCOPES);
 /**
  * Scope string for an elevation that needs scopes outside the CLI's defaults.
  *
- * Opt-in scopes such as `org:tokens` stay out of {@link OAUTH_SCOPES} because
- * Sentry rejects the whole device-flow request when it doesn't know one of the
- * requested scopes, which would break `sentry auth login` on older self-hosted
- * servers. Keeping the opt-in scopes the grant already holds means elevating
- * for one action doesn't take away what an earlier elevation added.
+ * Opt-in scopes such as `org:tokens` stay out of {@link OAUTH_SCOPES}: a new
+ * login asks for them but drops any the server doesn't know, so logins made
+ * before them, or on older self-hosted servers, can lack them. Keeping the
+ * opt-in scopes the grant already holds means elevating for one action
+ * doesn't take away what an earlier elevation added.
  *
  * @returns `undefined` when `required` only names default scopes, so the
  *   device flow requests the defaults as usual

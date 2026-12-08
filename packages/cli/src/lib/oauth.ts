@@ -11,7 +11,7 @@ import {
 } from "@sentry/toolkit-core/oauth-device";
 import { advanceDevicePoll } from "@sentry/toolkit-core/oauth-poll";
 import { safeParse } from "valibot";
-import type { TokenResponse } from "../types/index.js";
+import type { DeviceCodeResponse, TokenResponse } from "../types/index.js";
 import {
   DeviceCodeResponseSchema,
   TokenErrorResponseSchema,
@@ -102,8 +102,45 @@ export const OAUTH_SCOPES: readonly string[] = [
   "alerts:write",
 ];
 
+/**
+ * Opt-in scopes the default login also requests, so `sentry token` commands
+ * work without re-authorizing. They stay out of {@link OAUTH_SCOPES}, so a
+ * login without them isn't stale and isn't re-authorized on upgrade. Servers
+ * that don't know one (older self-hosted) reject the whole device-flow
+ * request, so {@link requestDeviceCode} drops it and asks again.
+ */
+const OAUTH_OPTIONAL_SCOPES: ReadonlySet<string> = new Set([
+  "org:tokens",
+  "org:ci",
+]);
+
 /** Space-joined scope string for OAuth requests (full default set). */
-const SCOPES = OAUTH_SCOPES.join(" ");
+const SCOPES = [...OAUTH_SCOPES, ...OAUTH_OPTIONAL_SCOPES].join(" ");
+
+const UNKNOWN_SCOPE_RE = /^Unknown scope: (\S+)$/;
+
+/**
+ * The opt-in scope a device-code error rejects as unknown, if any.
+ *
+ * @param errorText - Body of the failed device-code response
+ */
+function unknownOptionalScope(errorText: string): string | undefined {
+  let body: unknown;
+  try {
+    body = JSON.parse(errorText);
+  } catch (error) {
+    logger.debug("Non-JSON error from device code endpoint", error);
+    return;
+  }
+  const parsed = safeParse(TokenErrorResponseSchema, body);
+  if (!parsed.success || parsed.output.error !== "invalid_scope") {
+    return;
+  }
+  const scope = UNKNOWN_SCOPE_RE.exec(
+    parsed.output.error_description ?? "",
+  )?.[1];
+  return scope && OAUTH_OPTIONAL_SCOPES.has(scope) ? scope : undefined;
+}
 
 /**
  * Read-only subset of {@link OAUTH_SCOPES}.
@@ -273,8 +310,14 @@ function assertRefreshHostTrusted(refreshUrl: string): string {
  * @param scope - Space-joined scope string to request. Defaults to the full
  *   {@link SCOPES} set. Use {@link resolveOAuthScopeString} to build it.
  * @param loginHint - Email of the account expected to approve the request
+ * @param dropUnknownOptional - Retry without an opt-in scope the server
+ *   doesn't know. On for the default login.
  */
-async function requestDeviceCode(scope: string = SCOPES, loginHint?: string) {
+async function requestDeviceCode(
+  scope: string = SCOPES,
+  loginHint?: string,
+  dropUnknownOptional = scope === SCOPES,
+): Promise<DeviceCodeResponse> {
   const clientId = getClientId();
   const host = getSentryUrl();
   const response = await fetchWithConnectionError(
@@ -290,6 +333,22 @@ async function requestDeviceCode(scope: string = SCOPES, loginHint?: string) {
 
   if (!response.ok) {
     const errorText = await response.text();
+    // Only the default login drops opt-in scopes: an elevation asks for them
+    // because the action needs them.
+    const requested = scope.split(" ");
+    const unknown = dropUnknownOptional
+      ? unknownOptionalScope(errorText)
+      : undefined;
+    if (unknown && requested.includes(unknown)) {
+      logger.debug(
+        `Sentry doesn't know the ${unknown} scope; requesting the login without it`,
+      );
+      return await requestDeviceCode(
+        requested.filter((s) => s !== unknown).join(" "),
+        loginHint,
+        true,
+      );
+    }
     throw new ApiError(
       "Failed to initiate device flow",
       response.status,
