@@ -1334,6 +1334,55 @@ describe("get_trace_details", () => {
     );
   }, 60_000);
 
+  it("explains that a span ID from an error event may never have been stored", async () => {
+    const traceId = "e4d1aae7216b47ff8117cf4e09ce9d0e";
+
+    mswServer.use(
+      ...httpGetRegional(
+        `https://sentry.io/api/0/organizations/sentry-mcp-evals/trace-meta/${traceId}/`,
+        () =>
+          HttpResponse.json({
+            logs: 0,
+            errors: 1,
+            performance_issues: 0,
+            span_count: 1,
+            transaction_child_count_map: [],
+            span_count_map: {},
+          }),
+      ),
+      ...httpGetRegional(
+        `https://sentry.io/api/0/organizations/sentry-mcp-evals/trace/${traceId}/`,
+        () =>
+          HttpResponse.json([
+            buildTraceSpan({
+              eventId: "a".repeat(32),
+              spanId: "aaaaaaaaaaaaaaaa",
+            }),
+          ]),
+      ),
+    );
+
+    await expect(
+      getTraceDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          traceId,
+          spanId: "ffffffffffffffff",
+          regionUrl: null,
+        },
+        {
+          constraints: {
+            organizationSlug: null,
+          },
+          accessToken: "access-token",
+          userId: "1",
+        },
+      ),
+    ).rejects.toThrow(
+      /Sentry stored 1 spans for this trace in the last 14 days, and this is not one of them\. Error events, breadcrumbs, logs, and outgoing request headers keep span IDs even when those spans were not sampled or sent/,
+    );
+  });
+
   it("renders a focused span with child snapshot and attributes", async () => {
     mswServer.use(
       ...httpGetRegional(

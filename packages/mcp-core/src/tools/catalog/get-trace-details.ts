@@ -855,7 +855,7 @@ function formatFocusedSpanOutput({
     }
 
     throw new UserInputError(
-      `Span \`${spanId}\` was not found in trace \`${traceId}\`.`,
+      `Span \`${spanId}\` was not found in trace \`${traceId}\`. Sentry stored ${summary.spanCount} spans for this trace in the last ${TRACE_LOOKBACK_DAYS} days, and this is not one of them. Error events, breadcrumbs, logs, and outgoing request headers keep span IDs even when those spans were not sampled or sent, so a span ID taken from them does not mean Sentry stored that span.`,
     );
   }
 
