@@ -39,6 +39,7 @@ import eventsTraceMetricsFixture from "./fixtures/events-tracemetrics.json" with
 import eventsTraceMetricsAggregateFixture from "./fixtures/events-tracemetrics-aggregate.json" with { type: "json" };
 import eventsTraceMetricsEmptyFixture from "./fixtures/events-tracemetrics-empty.json" with { type: "json" };
 import flamegraphFixture from "./fixtures/flamegraph.json" with { type: "json" };
+import inboxItemEventsFixture from "./fixtures/inbox-item-events.json" with { type: "json" };
 import inboxItemsFixture from "./fixtures/inbox-items.json" with { type: "json" };
 import issueFixture from "./fixtures/issue.json" with { type: "json" };
 import issueActivityFixture from "./fixtures/issue-activity.json" with { type: "json" };
@@ -1795,6 +1796,35 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     path: "/api/0/organizations/:org/inbox/",
     fetch: ({ request }) =>
       HttpResponse.json(filterInboxItems(new URL(request.url))),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/inbox/:itemId/events/",
+    fetch: ({ params }) =>
+      params["itemId"] === "101"
+        ? HttpResponse.json(inboxItemEventsFixture)
+        : HttpResponse.json(
+            { detail: "The requested resource does not exist" },
+            { status: 404 },
+          ),
+  },
+  {
+    method: "put",
+    path: "/api/0/organizations/sentry-mcp-evals/inbox/",
+    fetch: ({ request }) => {
+      const url = new URL(request.url);
+      const ids = url.searchParams.getAll("id");
+      const items = filterInboxItems(url);
+      const updatedCount = ids.length
+        ? items.filter((item) => ids.includes(item.id)).length
+        : items.length;
+      return HttpResponse.json({ updatedCount });
+    },
+  },
+  {
+    method: "delete",
+    path: "/api/0/organizations/sentry-mcp-evals/inbox/",
+    fetch: () => new HttpResponse(null, { status: 204 }),
   },
   {
     method: "get",

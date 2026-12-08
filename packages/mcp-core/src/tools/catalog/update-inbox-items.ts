@@ -18,7 +18,7 @@ export default defineTool({
   experimental: true,
   includeInSkillDefinitions: false,
   skills: ["triage"],
-  requiredScopes: ["org:read"],
+  requiredScopes: ["inbox:write"],
   description:
     "Mark items read or unread, or remove them from your personal Sentry Inbox. Removal hides them immediately and schedules deletion in one hour.",
   inputSchema: {
@@ -59,8 +59,9 @@ export default defineTool({
     { organizationSlug, regionUrl, itemIds, all, action },
     context,
   ) {
-    if (all && itemIds)
+    if (all === Boolean(itemIds)) {
       throw new UserInputError("Pass either itemIds or all: true.");
+    }
     const selection = all ? "all" : [...new Set(itemIds)];
     setTargetTagsAndAttributes({ organizationSlug });
     const api = apiServiceFromContext(context, {

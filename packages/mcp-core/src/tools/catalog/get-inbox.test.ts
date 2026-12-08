@@ -1,12 +1,16 @@
 import { mswServer } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { z } from "zod";
 import { getServerContext } from "../../test-setup";
 import getInbox from "./get-inbox";
 
 const org = "sentry-mcp-evals";
 const url = `https://sentry.io/api/0/organizations/${org}/inbox/`;
+
+afterEach(() => {
+  mswServer.resetHandlers();
+});
 
 function get(args: Record<string, unknown>) {
   const params = z
@@ -110,9 +114,6 @@ it("keeps valid history events and the next cursor when Sentry returns a null ev
             "name": "Jane Doe",
             "type": "user",
           },
-          "data": {
-            "commentId": "555",
-          },
           "dateAdded": "2026-11-15T10:00:00Z",
           "id": "9001",
           "isUnread": true,
@@ -124,6 +125,59 @@ it("keeps valid history events and the next cursor when Sentry returns a null ev
       "nextCursor": "after",
     }
   `);
+});
+
+it("returns PR links from an event's data and drops its internal IDs", async () => {
+  const history = await get({ itemId: "101" });
+  expect(history.structuredContent).toMatchInlineSnapshot(`
+    {
+      "events": [
+        {
+          "actor": {
+            "id": null,
+            "name": "Sentry",
+            "type": "system",
+          },
+          "dateAdded": "2026-11-15T11:00:00Z",
+          "id": "9002",
+          "isUnread": true,
+          "prUrls": [
+            "https://github.com/getsentry/sentry-mcp-evals/pull/42",
+          ],
+          "summary": "Seer opened a pull request for review",
+          "type": "issue.pr_ready_for_review",
+        },
+        {
+          "actor": {
+            "id": "1",
+            "name": "Jane Developer",
+            "type": "user",
+          },
+          "dateAdded": "2026-11-15T10:00:00Z",
+          "id": "9001",
+          "isUnread": false,
+          "summary": "Jane Developer mentioned you in a comment",
+          "type": "issue.user_mentioned",
+        },
+      ],
+      "itemId": "101",
+      "nextCursor": null,
+    }
+  `);
+});
+
+it("names the missing scope when Sentry denies Inbox access", async () => {
+  mswServer.use(
+    http.get(url, () =>
+      HttpResponse.json(
+        { detail: "You do not have permission to perform this action." },
+        { status: 403 },
+      ),
+    ),
+  );
+  await expect(get({})).rejects.toThrow(
+    "Reading your Inbox needs the inbox:read scope.",
+  );
 });
 
 it.each([{ isRead: false }, { excludeRecipients: ["team"] }])(
