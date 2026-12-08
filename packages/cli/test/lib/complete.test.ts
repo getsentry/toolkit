@@ -677,9 +677,7 @@ describe("getCompletions: issues", () => {
     ).toContain("CLI-1A");
     expect(await getCompletions(["issue", "link", "CLI-1A"], "")).toEqual([]);
     expect(await getCompletions(["issue", "unlink", "CLI-1A"], "")).toEqual([]);
-    expect(await getCompletions(["issue", "resolve", "CLI-1A"], "")).toEqual(
-      [],
-    );
+    expect(await getCompletions(["issue", "plan", "CLI-1A"], "")).toEqual([]);
     // Variadic issue commands complete every positional.
     expect(
       (await getCompletions(["issue", "view", "CLI-9"], "CLI")).map(

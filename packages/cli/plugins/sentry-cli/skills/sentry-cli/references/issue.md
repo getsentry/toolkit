@@ -351,15 +351,15 @@ sentry issue view FRONT-ABC --json | jq '.event.entries[] | select(.type == "req
 sentry issue view FRONT-ABC --json | jq '.event.entries[] | select(.type == "exception") | .data.values[0] | {type, value}'
 ```
 
-### `sentry issue resolve <issue>`
+### `sentry issue resolve <issue...>`
 
-Mark an issue as resolved
+Mark one or more issues as resolved
 
 **Arguments:**
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+| `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
 - `-i, --in <value> - Resolve in a release, next release, or commit ('<version>' | '@next' | '@commit' | '@commit:<repo>@<sha>')`
@@ -385,25 +385,31 @@ sentry issue resolve CLI-G5 --in @commit
 # Resolve in an explicit commit and repo (no git inspection)
 sentry issue resolve CLI-G5 --in @commit:getsentry/cli@abc123def
 
+# Resolve several issues in the same release
+sentry issue resolve CLI-G5 CLI-G6 CLI-G7 --in 0.26.1
+
 # Resolve an issue in an explicit organization
 sentry issue resolve my-org/CLI-G5
 ```
 
-### `sentry issue unresolve <issue>`
+### `sentry issue unresolve <issue...>`
 
-Reopen a resolved issue
+Reopen one or more resolved issues
 
 **Arguments:**
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+| `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Examples:**
 
 ```bash
 # Reopen a resolved issue
 sentry issue unresolve CLI-G5
+
+# Reopen several issues
+sentry issue unresolve CLI-G5 CLI-G6 CLI-G7
 
 # `reopen` is an alias for `unresolve`
 sentry issue reopen CLI-G5
@@ -412,18 +418,18 @@ sentry issue reopen CLI-G5
 sentry issue unresolve my-org/CLI-G5
 ```
 
-### `sentry issue archive <issue>`
+### `sentry issue archive <issue...>`
 
-Archive (ignore) an issue
+Archive (ignore) one or more issues
 
 **Arguments:**
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+| `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
-- `-u, --until <value> - Condition for unarchival: forever, auto, 30m, 10x, 10u, 10x/5m, etc.`
+- `-u, --until <value> - Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc.`
 
 **Examples:**
 
@@ -433,6 +439,9 @@ sentry issue archive CLI-G5
 
 # Unarchive when Sentry detects a spike in event frequency
 sentry issue archive CLI-G5 --until auto
+
+# Archive several issues until they escalate
+sentry issue archive CLI-G5 CLI-G6 CLI-G7 --until escalating
 
 # Archive for 1 hour
 sentry issue archive CLI-G5 --until 1h

@@ -381,7 +381,6 @@ describe("archiveCommand.func()", () => {
       },
       cwd: context.cwd,
       command: "archive",
-      commandBase: "sentry issue",
     });
   });
 
