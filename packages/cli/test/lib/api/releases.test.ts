@@ -68,7 +68,7 @@ import {
   ValidationError,
 } from "../../../src/lib/errors.js";
 import type { SentryDeploy, SentryRelease } from "../../../src/types/index.js";
-import { mockFetch, useTestConfigDir } from "../../helpers.js";
+import { mockFetch, useTestConfigDir, at } from "../../helpers.js";
 
 useTestConfigDir("api-releases-");
 
@@ -149,6 +149,22 @@ describe("getRelease", () => {
     expect(release.shortVersion).toBe("1.0.0");
     expect(release.id).toBe(1);
   });
+
+  test("rejects a 200 response missing version with ApiError", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await getRelease("test-org", "1.0.0").catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+  });
 });
 
 // =============================================================================
@@ -191,7 +207,10 @@ describe("createRelease", () => {
         : Response.json(SAMPLE_RELEASE, { status });
     });
 
-    const release = await createRelease("test-org", { version: "1.0.0" });
+    const release = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    });
 
     expect(release.version).toBe("1.0.0");
     expect(statuses).toEqual([502, 208]);
@@ -206,7 +225,10 @@ describe("createRelease", () => {
         : Response.json(SAMPLE_RELEASE, { status: 201 });
     });
 
-    const release = await createRelease("test-org", { version: "1.0.0" });
+    const release = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    });
 
     expect(release.version).toBe("1.0.0");
     expect(calls).toBe(2);
@@ -222,9 +244,10 @@ describe("createRelease", () => {
       );
     });
 
-    const error = await createRelease("test-org", { version: "1.0.0" }).catch(
-      (e: unknown) => e,
-    );
+    const error = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    }).catch((e: unknown) => e);
 
     expect((error as ApiError).status).toBe(400);
     expect(calls).toBe(1);
@@ -299,13 +322,32 @@ describe("createRelease", () => {
   test("keeps other 400s as ApiError so they are captured", async () => {
     reject400({ projects: ["This field is required."] });
 
-    const error = await createRelease("test-org", { version: "1.0.0" }).catch(
-      (e: unknown) => e,
-    );
+    const error = await createRelease("test-org", {
+      version: "1.0.0",
+      projects: ["web"],
+    }).catch((e: unknown) => e);
 
     expect(error).toBeInstanceOf(ApiError);
     expect(classifySilenced(error)).toBeNull();
   });
+
+  test.each([200, 208])(
+    "rejects a %i response missing version with ApiError",
+    async (status) => {
+      globalThis.fetch = mockFetch(async () => Response.json({}, { status }));
+
+      const error = await createRelease("test-org", {
+        version: "1.0.0",
+        projects: ["web"],
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(status);
+      expect((error as ApiError).message).toContain(
+        "/organizations/test-org/releases/",
+      );
+    },
+  );
 });
 
 // =============================================================================
@@ -382,6 +424,23 @@ describe("updateRelease", () => {
     expect((error as ApiError).status).toBe(503);
     expect(calls).toBe(1);
   });
+
+  test("rejects a 200 {} response with ApiError naming the release endpoint", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await setCommitsLocal("test-org", "1.0.0", [
+      { id: "abc123" },
+    ]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+    expect((error as ApiError).exitCode).toBe(EXIT.API);
+  });
 });
 
 // =============================================================================
@@ -420,8 +479,8 @@ describe("listReleaseDeploys", () => {
     const deploys = await listReleaseDeploys("test-org", "1.0.0");
 
     expect(deploys).toHaveLength(1);
-    expect(deploys[0].environment).toBe("production");
-    expect(deploys[0].id).toBe("42");
+    expect(at(deploys, 0).environment).toBe("production");
+    expect(at(deploys, 0).id).toBe("42");
   });
 });
 
@@ -1158,6 +1217,23 @@ describe("setCommitsWithRefs", () => {
       "/api/0/organizations/test-org/releases/release%2Ffeature/",
     ]);
   });
+
+  test("rejects a 200 {} response with ApiError naming the release endpoint", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await setCommitsWithRefs("test-org", "1.0.0", []).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+    expect((error as ApiError).exitCode).toBe(EXIT.API);
+  });
 });
 
 describe("explainSetCommitsError", () => {
@@ -1430,7 +1506,7 @@ describe("setCommitsLocal", () => {
         commits: Array<{ id: string; message: string }>;
       };
       expect(body.commits).toHaveLength(1);
-      expect(body.commits[0].id).toBe("abc123");
+      expect(at(body.commits, 0).id).toBe("abc123");
       return new Response(JSON.stringify(withCommits), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -1472,7 +1548,7 @@ describe("listReleasesPaginated", () => {
     const result = await listReleasesPaginated("test-org", { perPage: 25 });
 
     expect(result.data).toHaveLength(1);
-    expect(result.data[0].version).toBe("1.0.0");
+    expect(at(result.data, 0).version).toBe("1.0.0");
     expect(result.nextCursor).toBe("abc:0:0");
   });
 

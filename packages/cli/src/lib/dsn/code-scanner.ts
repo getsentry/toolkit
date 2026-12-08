@@ -34,7 +34,12 @@ import { logger } from "../logger.js";
 import { collectGrep, normalizePath, walkFiles } from "../scan/index.js";
 import { withTracingSpan } from "../telemetry.js";
 import { createDetectedDsn, inferPackagePath, parseDsn } from "./parser.js";
-import { DSN_MAX_DEPTH, dsnScanOptions } from "./scan-options.js";
+import {
+  DSN_MAX_DEPTH,
+  DSN_TEST_FILE_GLOBS,
+  dsnScanOptions,
+  isDsnTestFile,
+} from "./scan-options.js";
 import type { DetectedDsn } from "./types.js";
 
 const log = logger.withTag("dsn-scan");
@@ -164,6 +169,9 @@ export function scanCodeForFirstDsn(cwd: string): Promise<DetectedDsn | null> {
           // (parallel) on the large bench fixture.
           concurrency: 1,
         })) {
+          if (isDsnTestFile(entry.relativePath)) {
+            continue;
+          }
           filesScanned += 1;
           let content: string;
           try {
@@ -276,6 +284,7 @@ function scanDirectory(cwd: string): Promise<CodeScanResult> {
           cwd,
           pattern: DSN_PATTERN,
           ...dsnScanOptions(),
+          exclude: DSN_TEST_FILE_GLOBS,
           recordMtimes: true,
           onDirectoryVisit: (absDir, mtimeMs) => {
             const rel = normalizePath(path.relative(cwd, absDir)) || ".";

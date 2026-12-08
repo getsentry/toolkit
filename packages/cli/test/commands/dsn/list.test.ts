@@ -20,7 +20,12 @@ import {
 } from "../../../src/lib/response-cache.js";
 import { resetAuthenticatedFetch } from "../../../src/lib/sentry-client.js";
 import { mockProcess } from "../../fixture.js";
-import { mockFetch, useEnvSandbox, useTestConfigDir } from "../../helpers.js";
+import {
+  mockFetch,
+  useEnvSandbox,
+  useTestConfigDir,
+  loadCommand,
+} from "../../helpers.js";
 
 useEnvSandbox([
   "SENTRY_ORG",
@@ -209,7 +214,7 @@ async function invoke(
   } = {},
 ) {
   const ctx = createContext();
-  const func = await listCommand.loader();
+  const func = await loadCommand(listCommand);
   await func.call(
     ctx.context,
     {
@@ -277,14 +282,16 @@ describe("dsn list", () => {
         join(configDir(), "package.json"),
         JSON.stringify({ private: true, workspaces: ["apps/*"] }),
       );
-      for (const target of projects) {
-        const directory = join(configDir(), "apps", target.slug);
-        await mkdir(directory, { recursive: true });
-        await writeFile(
-          join(directory, ".env"),
-          `SENTRY_DSN=https://${"a".repeat(32)}@o1.ingest.us.sentry.io/${target.id}\n`,
-        );
-      }
+      await Promise.all(
+        projects.map(async (target) => {
+          const directory = join(configDir(), "apps", target.slug);
+          await mkdir(directory, { recursive: true });
+          await writeFile(
+            join(directory, ".env"),
+            `SENTRY_DSN=https://${"a".repeat(32)}@o1.ingest.us.sentry.io/${target.id}\n`,
+          );
+        }),
+      );
       globalThis.fetch = mockProjectApi(projects, (target, url) =>
         keyPage(target, url, 2),
       );

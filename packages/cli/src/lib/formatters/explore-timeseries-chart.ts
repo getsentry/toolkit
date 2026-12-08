@@ -9,6 +9,7 @@ import { encodeImageToKitty } from "../kitty-image.js";
 import {
   graphicsCellSize,
   selectGraphicsFormat,
+  terminalBackground,
   terminalPixelWidth,
   tmuxKittyPlacement,
 } from "../sixel.js";
@@ -16,6 +17,7 @@ import { encodeImageToSixel } from "../sixel-image.js";
 import { renderChartWithLabels } from "./chart-presentation.js";
 import { formatCellValue } from "./meta-table.js";
 import { appendUnitSuffix } from "./numbers.js";
+import { textColorForBackground } from "./pixel-canvas.js";
 import { isPlainOutput } from "./plain-detect.js";
 import { formatUtcTimestamp } from "./time-utils.js";
 
@@ -104,6 +106,7 @@ export function formatExploreTimeSeriesChart(
       // Percentiles and unique counts cannot be averaged when axes reduce the
       // plot width. Let the shared renderer decline graphics in that case.
       allowDownsampling: false,
+      textColor: textColorForBackground(terminalBackground()),
     },
   );
   if (!image) {

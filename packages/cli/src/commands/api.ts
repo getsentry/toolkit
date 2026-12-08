@@ -8,7 +8,7 @@
 import { access, readFile } from "node:fs/promises";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- Sentry SDK recommends namespace import
 import * as Sentry from "@sentry/node";
-import { parseApiPathScope } from "@sentry/api/client";
+import { API_BASE_PATH, parseApiPathScope } from "@sentry/api/client";
 import type { SentryContext } from "../context.js";
 import {
   appendSearchParams,
@@ -63,8 +63,9 @@ const log = logger.withTag("api");
 
 /** Strips line breaks and surrounding indentation from copy-pasted endpoints. */
 const LINE_BREAK_PATTERN = /[ \t]*[\r\n]+[ \t]*/g;
-const API_PREFIX = "/api/0";
-const API_PREFIX_WITH_SLASH = `${API_PREFIX}/`;
+const API_PREFIX_WITH_SLASH = `${API_BASE_PATH}/`;
+/** The base path as users type it, without the leading slash. */
+const BARE_API_PREFIX = API_BASE_PATH.slice(1);
 const PAGINATION_KEY = "api";
 
 type HttpMethod = "GET" | "POST" | "PUT" | "DELETE" | "PATCH";
@@ -161,10 +162,10 @@ function splitAbsoluteApiUrl(url: URL): AbsoluteApiTarget {
       strippedApiPrefix: true,
     };
   }
-  if (url.pathname.endsWith(API_PREFIX)) {
+  if (url.pathname.endsWith(API_BASE_PATH)) {
     return {
       endpoint: url.search,
-      baseUrl: `${url.origin}${url.pathname.slice(0, -API_PREFIX.length)}`,
+      baseUrl: `${url.origin}${url.pathname.slice(0, -API_BASE_PATH.length)}`,
       strippedApiPrefix: true,
     };
   }
@@ -218,12 +219,11 @@ export function normalizeEndpoint(endpoint: string): string {
     ? relativeEndpoint.slice(1)
     : relativeEndpoint;
 
-  // Strip api/0/ prefix if user accidentally included it — the base URL
-  // already includes /api/0/, so keeping it would produce a doubled path
-  // like /api/0/api/0/... (see CLI-K1).
-  // Also strip bare "api/0" to maintain idempotency.
-  if (trimmed.startsWith("api/0/") || trimmed === "api/0") {
-    trimmed = trimmed.slice(trimmed.startsWith("api/0/") ? 6 : 5);
+  // Strip the API base path if the user included it — the client adds it,
+  // so keeping it would produce a doubled path like /api/0/api/0/...
+  // (see CLI-K1). Also strip the bare base path to maintain idempotency.
+  if (hasBareApiPrefix(trimmed)) {
+    trimmed = trimmed.slice(BARE_API_PREFIX.length + 1);
   }
 
   // Split path and query string
@@ -240,9 +240,15 @@ export function normalizeEndpoint(endpoint: string): string {
   return `${normalizedPath}${query}`;
 }
 
+function hasBareApiPrefix(endpoint: string): boolean {
+  return (
+    endpoint.startsWith(`${BARE_API_PREFIX}/`) || endpoint === BARE_API_PREFIX
+  );
+}
+
 function resolveApiTarget(endpoint: string): {
   normalizedEndpoint: string;
-  requestBaseUrl?: string;
+  requestBaseUrl?: string | undefined;
   strippedApiPrefix: boolean;
 } {
   const cleaned = endpoint.replace(LINE_BREAK_PATTERN, "").trim();
@@ -259,8 +265,7 @@ function resolveApiTarget(endpoint: string): {
     requestBaseUrl: absoluteTarget?.baseUrl,
     strippedApiPrefix:
       absoluteTarget?.strippedApiPrefix ??
-      (withoutLeadingSlash.startsWith("api/0/") ||
-        withoutLeadingSlash === "api/0"),
+      hasBareApiPrefix(withoutLeadingSlash),
   };
 }
 
@@ -768,7 +773,7 @@ export function prepareRequestOptions(
   typedFields?: string[],
   rawFields?: string[],
 ): {
-  body?: Record<string, unknown>;
+  body?: Record<string, unknown> | undefined;
   params?: Record<string, string | string[]>;
 } {
   const hasTypedFields = typedFields && typedFields.length > 0;
@@ -875,7 +880,7 @@ function parseUrlEncodedParams(
  * @internal Exported for testing
  */
 export function dataToQueryParams(
-  data: Record<string, unknown> | unknown[] | string,
+  data: unknown,
 ): Record<string, string | string[]> {
   if (typeof data === "string") {
     return parseUrlEncodedParams(data);
@@ -946,8 +951,8 @@ function tryParseJsonField(
  * @internal Exported for testing
  */
 export function extractJsonBody(fields: string[] | undefined): {
-  body?: Record<string, unknown> | unknown[];
-  remaining?: string[];
+  body?: Record<string, unknown> | unknown[] | undefined;
+  remaining?: string[] | undefined;
 } {
   if (!fields || fields.length === 0) {
     return {};
@@ -1105,8 +1110,37 @@ export function formatEmptyErrorBody(
   endpoint: string | undefined,
 ): string {
   const statusLabel = [status, statusText].filter(Boolean).join(" ");
-  const request = method && endpoint ? ` — ${method} /api/0/${endpoint}` : "";
+  const request =
+    method && endpoint
+      ? ` — ${method} ${API_PREFIX_WITH_SLASH}${endpoint}`
+      : "";
   return `HTTP ${statusLabel}${request}`;
+}
+
+const LEGACY_ISSUE_PREFIX = /^(?:issues|groups)\/(?=[^/?]+\/)/;
+
+/**
+ * Suggest the org-scoped form of a legacy unscoped `issues/<id>/` route.
+ * Sentry deprecated those routes and serves them from one region only, so
+ * they 404 for organizations in other regions and 410 during deprecation
+ * brownouts. The org-scoped form is routed to the organization's region.
+ * @internal Exported for testing
+ */
+export function formatLegacyIssueRouteHint(
+  status: number,
+  endpoint: string,
+): string | undefined {
+  if (
+    (status !== 404 && status !== 410) ||
+    !LEGACY_ISSUE_PREFIX.test(endpoint)
+  ) {
+    return;
+  }
+  const scoped = endpoint.replace(
+    LEGACY_ISSUE_PREFIX,
+    "organizations/<org>/issues/",
+  );
+  return `Unscoped issue routes are deprecated and reach only one region. Use ${scoped} instead.`;
 }
 
 type ApiResponseOutputOptions = {
@@ -1225,6 +1259,25 @@ function resolveRequestEndpoint(
   return appendSearchParams(withoutFragment, params);
 }
 
+/**
+ * Remove every `cursor` from an endpoint's query, keeping the other parameters
+ * and their encoding as written.
+ */
+function withoutCursor(endpoint: string): string {
+  const queryIndex = endpoint.indexOf("?");
+  if (queryIndex === -1) {
+    return endpoint;
+  }
+  const kept = endpoint
+    .slice(queryIndex + 1)
+    .split("&")
+    .filter(
+      (part) => new URLSearchParams(part).keys().next().value !== "cursor",
+    );
+  const path = endpoint.slice(0, queryIndex);
+  return kept.length > 0 ? `${path}?${kept.join("&")}` : path;
+}
+
 /** Pagination resolved for one GET, without mutating its saved history. */
 type ApiPagination = {
   /** SDK-prepared request with the resolved server cursor and page size. */
@@ -1255,9 +1308,8 @@ async function resolveApiNavigation(
     queryIndex === -1 ? "" : endpoint.slice(queryIndex + 1),
   );
   const inputCursor = query.getAll("cursor").at(-1);
-  const context = await prepareRawApiRequest(endpoint, request, {
-    cursor: null,
-  });
+  const endpointWithoutCursor = withoutCursor(endpoint);
+  const context = await prepareRawApiRequest(endpointWithoutCursor, request);
   const contextUrl = context.request.url;
   const effectiveHeaders = new Headers(context.request.headers);
   applyCustomHeaders(effectiveHeaders, contextUrl);
@@ -1284,8 +1336,8 @@ async function resolveApiNavigation(
     prepared:
       cursorFlag === undefined && inputCursor === undefined
         ? context
-        : await prepareRawApiRequest(endpoint, request, {
-            cursor: position.cursor ?? null,
+        : await prepareRawApiRequest(endpointWithoutCursor, request, {
+            cursor: position.cursor,
             per_page: position.perPage,
           }),
     contextKey,
@@ -1308,8 +1360,8 @@ export function buildFromFields(
   method: HttpMethod,
   flags: Pick<ApiFlags, "field" | "raw-field">,
 ): {
-  body?: Record<string, unknown> | unknown[];
-  params?: Record<string, string | string[]>;
+  body?: Record<string, unknown> | unknown[] | undefined;
+  params?: Record<string, string | string[]> | undefined;
 } {
   const field = normalizeFields(flags.field);
   let rawField = normalizeFields(flags["raw-field"]);
@@ -1373,8 +1425,8 @@ export async function resolveBody(
   flags: Pick<ApiFlags, "method" | "data" | "input" | "field" | "raw-field">,
   stdin: NodeJS.ReadStream & { fd: 0 },
 ): Promise<{
-  body?: Record<string, unknown> | unknown[] | string;
-  params?: Record<string, string | string[]>;
+  body?: Record<string, unknown> | unknown[] | string | undefined;
+  params?: Record<string, string | string[]> | undefined;
 }> {
   if (flags.data !== undefined && flags.input !== undefined) {
     throw new ValidationError(
@@ -1432,7 +1484,7 @@ function recordApiErrorAttributes(
   const span = Sentry.getActiveSpan();
   if (span) {
     span.setAttribute("api_error.status", status);
-    span.setAttribute("api_error.endpoint", templateEndpoint(endpoint));
+    span.setAttribute("api_error.endpoint", templateEndpoint(endpoint, method));
     span.setAttribute("api_error.method", method);
   }
 }
@@ -1461,9 +1513,9 @@ function logResponse(response: {
   log.debug(
     `< HTTP ${response.status}${response.statusText ? ` ${response.statusText}` : ""}`,
   );
-  response.headers.forEach((value, key) => {
+  for (const [key, value] of response.headers) {
     log.debug(`< ${key}: ${value}`);
-  });
+  }
   log.debug("<");
 }
 
@@ -1571,7 +1623,7 @@ export const apiCommand = buildCommand({
     brief: topLevelBrief("api"),
     fullDescription:
       "Make a raw API request to the Sentry API. Similar to 'gh api' for GitHub. " +
-      "The endpoint is relative to /api/0/ (do not include the prefix). " +
+      `The endpoint is relative to ${API_PREFIX_WITH_SLASH} (do not include the prefix). ` +
       "Absolute HTTP(S) Sentry URLs are also accepted; their origin is " +
       "validated against your authenticated host. " +
       "Authentication is handled automatically using your stored credentials.\n\n" +
@@ -1609,7 +1661,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Get a specific issue",
-        run: "api issues/123456789/",
+        run: "api organizations/my-org/issues/123456789/",
       },
       {
         description: "Create a release",
@@ -1617,11 +1669,11 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Update an issue status",
-        run: "api issues/123456789/ -X PUT -F status=resolved",
+        run: "api organizations/my-org/issues/123456789/ -X PUT -F status=resolved",
       },
       {
         description: "Send an inline JSON body",
-        run: 'api issues/123456789/ -X PUT -d \'{"status":"resolved"}\'',
+        run: 'api organizations/my-org/issues/123456789/ -X PUT -d \'{"status":"resolved"}\'',
       },
       {
         description: "Set a nested field",
@@ -1629,7 +1681,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Assign an issue",
-        run: 'api issues/123456789/ -X PUT --field assignedTo="user@example.com"',
+        run: 'api organizations/my-org/issues/123456789/ -X PUT --field assignedTo="user@example.com"',
       },
       {
         description: "Delete a project",
@@ -1641,7 +1693,7 @@ export const apiCommand = buildCommand({
       },
       {
         description: "Read the request body from a file",
-        run: "api projects/my-org/my-project/releases/ -X POST --input release.json",
+        run: "api organizations/my-org/releases/ -X POST --input release.json",
       },
       {
         description: "Show the full HTTP request and response",
@@ -1663,7 +1715,7 @@ export const apiCommand = buildCommand({
       kind: "tuple",
       parameters: [
         {
-          brief: "API endpoint relative to /api/0/, or an absolute HTTP(S) URL",
+          brief: `API endpoint relative to ${API_PREFIX_WITH_SLASH}, or an absolute HTTP(S) URL`,
           parse: parseApiEndpoint,
           placeholder: "endpoint",
         },
@@ -1758,7 +1810,7 @@ export const apiCommand = buildCommand({
       // only surface the detail at debug level for troubleshooting
       // (getsentry/cli#785 item #11).
       log.debug(
-        "Stripped /api/0/ prefix from endpoint (auto-added by the API client)",
+        `Stripped ${API_PREFIX_WITH_SLASH} prefix from endpoint (auto-added by the API client)`,
       );
     }
     const { body, params } = await resolveBody(flags, stdin);
@@ -1818,6 +1870,13 @@ export const apiCommand = buildCommand({
         normalizedEndpoint,
         flags.method,
       );
+      const hint = formatLegacyIssueRouteHint(
+        response.status,
+        normalizedEndpoint,
+      );
+      if (hint) {
+        log.warn(hint);
+      }
     }
 
     let pagination: ApiPaginationMetadata = parseLinkHeader(
@@ -1841,8 +1900,10 @@ export const apiCommand = buildCommand({
         );
         response.body = envelope ? { ...envelope, data: page.data } : page.data;
         pagination = {
-          nextCursor: page.nextCursor,
-          prevCursor: pagination.prevCursor,
+          ...(page.nextCursor !== undefined && { nextCursor: page.nextCursor }),
+          ...(pagination.prevCursor !== undefined && {
+            prevCursor: pagination.prevCursor,
+          }),
         };
       } else if (navigation.position.skip > 0) {
         throw new ValidationError(

@@ -1,7 +1,7 @@
 schema_version: "1.0"
 
 name: "@getsentry/cli3to4"
-version: "0.1.0"
+version: "0.2.0"
 description: "Migrate @sentry/cli v3 SDK usage to the v4 sentry package"
 author: "Sentry"
 license: "MIT"

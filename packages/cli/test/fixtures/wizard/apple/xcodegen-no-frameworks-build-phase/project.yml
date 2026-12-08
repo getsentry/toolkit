@@ -1,0 +1,7 @@
+name: Project
+targets:
+  Project:
+    type: application
+    platform: iOS
+    sources:
+      - Sources

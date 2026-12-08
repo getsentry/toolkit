@@ -38,7 +38,7 @@ const KNOWN_DEBUG_ID = "0f13a5da-412a-fbf7-c866-2048f3294f3d";
 /** Run `debug-files check` and capture stdout + exit code. */
 async function runCheck(
   args: string[],
-): Promise<{ output: string; exitCode: number | undefined }> {
+): Promise<{ output: string; exitCode: NodeJS.Process["exitCode"] }> {
   let output = "";
   const mockContext: SentryContext = {
     process: { ...process, exitCode: undefined },
@@ -87,6 +87,26 @@ describe("sentry debug-files check", () => {
     );
   });
 
+  test("--json also prints the keys sentry-cli v3 printed", async () => {
+    const path = join(tempDir, "example.sym");
+    await writeFile(path, BREAKPAD_FIXTURE);
+
+    const { output } = await runCheck([path, "--json"]);
+    expect(JSON.parse(output)).toMatchObject({
+      type: "breakpad",
+      variants: [
+        {
+          debug_id: KNOWN_DEBUG_ID,
+          code_id: "daa5130f2a41f7fbc8662048f3294f3d439ca7ff",
+          arch: "x86_64",
+        },
+      ],
+      features: "debug",
+      is_usable: true,
+      problem: null,
+    });
+  });
+
   test("rejects a nonexistent file", async () => {
     const { exitCode } = await runCheck([join(tempDir, "missing.sym")]);
     expect(exitCode).not.toBe(0);
@@ -115,7 +135,11 @@ describe("sentry debug-files check", () => {
     );
 
     const { output, exitCode } = await runCheck([path, "--json"]);
-    expect(JSON.parse(output)).toHaveProperty("usable", false);
+    expect(JSON.parse(output)).toMatchObject({
+      usable: false,
+      is_usable: false,
+      problem: "missing debug identifier, likely stripped",
+    });
     expect(exitCode).toBe(1);
   });
 });

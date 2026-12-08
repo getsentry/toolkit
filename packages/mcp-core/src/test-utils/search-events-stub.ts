@@ -11,7 +11,6 @@ export const SEARCH_EVENTS_STUB: StructuredToolOutput<SearchEventsStructuredCont
   {
     structuredContent: {
       query: "anything",
-      explanation: null,
       executedSearch: {
         dataset: "stub",
         query: "",
@@ -24,7 +23,6 @@ export const SEARCH_EVENTS_STUB: StructuredToolOutput<SearchEventsStructuredCont
       notes: [],
       resultType: "samples",
       results: [],
-      timeSeries: null,
       suggestedActions: [],
     },
   };
@@ -34,7 +32,6 @@ export const SEARCH_REPLAYS_STUB: StructuredToolOutput<SearchReplaysStructuredCo
   {
     structuredContent: {
       query: "anything",
-      explanation: null,
       executedSearch: {
         query: "",
         sort: "-started_at",

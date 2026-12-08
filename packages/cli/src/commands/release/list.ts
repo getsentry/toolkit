@@ -22,7 +22,7 @@ import {
   parseRelativePeriod,
 } from "../../lib/completion-target.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import { sparkline } from "../../lib/formatters/sparkline.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
@@ -185,7 +185,7 @@ function formatSessionSparkline(r: SentryRelease): string {
 function formatCrashes(r: ReleaseWithOrg): string {
   const h = getHealthData(r);
   const v = h?.sessionsCrashed;
-  if (v === undefined || v === null) {
+  if (v === undefined) {
     return colorTag("muted", "—");
   }
   return v > 0 ? colorTag("red", String(v)) : colorTag("green", "0");
@@ -519,7 +519,7 @@ async function handleAutoDetectWithProject(
 
   // Client-side sort matching the --sort flag, then trim with project guarantee
   const comparator = buildMergeSorter(
-    (effectiveExtra.sort as ReleaseSortValue) ?? "date",
+    (effectiveExtra.sort ?? "date") as ReleaseSortValue,
   );
   merged.sort(comparator);
   const limited = isMultiProject
@@ -682,7 +682,7 @@ export const listCommand = buildListCommand("release", {
     human: formatListHuman,
     jsonTransform: (result: ListResult<ReleaseWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
-    schema: ReleaseListItemSchema,
+    schema: listOrArrayOf(ReleaseListItemSchema),
   },
   parameters: {
     positional: LIST_ORG_TARGET_POSITIONAL,

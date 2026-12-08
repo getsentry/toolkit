@@ -31,7 +31,7 @@ import {
   getCompletionTarget,
 } from "./completion-target.js";
 import type { ApiReference, CommandApiReference } from "./api-schema.js";
-import type { SchemaFieldInfo } from "./formatters/output.js";
+import type { JsonShape, SchemaFieldInfo } from "./formatters/output.js";
 import { fuzzyMatch } from "./fuzzy.js";
 
 // ---------------------------------------------------------------------------
@@ -73,6 +73,11 @@ export type Command = {
    * introspection reads it to populate {@link CommandInfo.jsonFields}.
    */
   __jsonFields?: readonly SchemaFieldInfo[];
+  /**
+   * How the JSON output holds items of `__jsonFields`, attached by
+   * `buildCommand` from `output.json`. Absent when the output is one object.
+   */
+  __jsonShape?: JsonShape;
   /**
    * Primary Stricli custom usage line, retained by `buildCommand` for
    * introspection because Stricli does not expose it on the built command.
@@ -122,6 +127,8 @@ export type FlagDef = {
   variadic?: boolean;
   placeholder?: string;
   hidden?: boolean;
+  /** Takes a value only as `--flag=value` (our Stricli patch); bare, it consumes nothing. */
+  inlineOnly?: boolean;
   /** Stricli parser; completion-aware parsers carry a {@link CompletionTarget}. */
   parse?: unknown;
   /** Accepted values of an `enum` flag. */
@@ -136,7 +143,7 @@ export type FlagDef = {
 export type CommandInfo = {
   path: string;
   brief: string;
-  fullDescription?: string;
+  fullDescription?: string | undefined;
   flags: FlagInfo[];
   positional: string;
   /** Structured positional parameter metadata for documentation generation */
@@ -144,7 +151,7 @@ export type CommandInfo = {
   aliases: Record<string, string>;
   examples: string[];
   /** JSON output field metadata extracted from `OutputConfig.schema` */
-  jsonFields?: SchemaFieldInfo[];
+  jsonFields?: SchemaFieldInfo[] | undefined;
   /** Present (and `true`) when the command is destructive or irreversible */
   destructive?: true;
   /** What the command may do to Sentry (`lib/command-access.ts`) */
@@ -162,6 +169,8 @@ export type FlagInfo = {
   optional: boolean;
   variadic: boolean;
   hidden: boolean;
+  /** Value attaches only as `--flag=value`. */
+  inlineOnly?: boolean;
   /**
    * Present (and `true`) when the flag takes a local file or directory path
    * (`parseFilePath`, `parseDirectoryPath`), which only stdio can serve.
@@ -251,12 +260,8 @@ export function getPositionalString(params?: PositionalParams): string {
       .join(" ");
   }
 
-  if (params.kind === "array") {
-    const placeholder = params.parameter.placeholder ?? "args";
-    return `<${placeholder}...>`;
-  }
-
-  return "";
+  const placeholder = params.parameter.placeholder ?? "args";
+  return `<${placeholder}...>`;
 }
 
 /**
@@ -285,18 +290,14 @@ export function extractPositionals(
     }));
   }
 
-  if (params.kind === "array") {
-    return [
-      {
-        placeholder: params.parameter.placeholder ?? "args",
-        brief: params.parameter.brief ?? "",
-        optional: false,
-        variadic: true,
-      },
-    ];
-  }
-
-  return [];
+  return [
+    {
+      placeholder: params.parameter.placeholder ?? "args",
+      brief: params.parameter.brief ?? "",
+      optional: false,
+      variadic: true,
+    },
+  ];
 }
 
 /** Completion kinds of flags that take a path on the local machine. */
@@ -326,6 +327,7 @@ export function extractFlags(
     optional: def.optional ?? def.kind === "boolean",
     variadic: def.variadic ?? false,
     hidden: def.hidden ?? false,
+    ...(def.inlineOnly ? { inlineOnly: true } : {}),
     ...(LOCAL_PATH_TARGETS.has(getCompletionTarget(def.parse))
       ? { localPath: true as const }
       : {}),
@@ -501,7 +503,7 @@ export type CommandCompletions = Record<string, CommandCompletion>;
 function argumentCompletion(
   parse: unknown,
   enumValues?: readonly string[],
-): { kind: CompletionTarget | null; values?: readonly string[] } {
+): { kind: CompletionTarget | null; values?: readonly string[] | undefined } {
   return enumValues
     ? { kind: CHOICE_TARGET, values: enumValues }
     : {
@@ -536,7 +538,9 @@ function getCommandCompletion(command: Command): CommandCompletion {
   const flagKinds: Record<string, CompletionTarget | null> = {};
   const datasets: Record<string, DatasetCompletion> = {};
   for (const [name, def] of Object.entries(flags)) {
-    if (def.kind !== "boolean") {
+    // An inline-only flag never takes the next word, so completion treats it
+    // like a boolean.
+    if (def.kind !== "boolean" && !def.inlineOnly) {
       const { kind, values } = argumentCompletion(
         def.parse,
         def.kind === "enum" ? def.values : undefined,

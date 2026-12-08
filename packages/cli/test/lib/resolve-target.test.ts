@@ -6,6 +6,8 @@
  * the complexity of mocking module dependencies in Bun's test environment.
  */
 
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { array, constantFrom, assert as fcAssert, property } from "fast-check";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { parseOrgProjectArg } from "../../src/lib/arg-parsing.js";
@@ -28,6 +30,8 @@ import {
 import {
   fetchProjectId,
   isValidDirNameForInference,
+  nameFooter,
+  nameTargets,
   type ResolvedTarget,
   resolveAllTargets,
   resolveLogProjectId,
@@ -44,7 +48,14 @@ import {
   resetCacheState,
 } from "../../src/lib/response-cache.js";
 import { resetAuthenticatedFetch } from "../../src/lib/sentry-client.js";
-import { mintSntrysToken, mockFetch, useTestConfigDir } from "../helpers.js";
+import {
+  cleanupTestDir,
+  createTestConfigDir,
+  mintSntrysToken,
+  mockFetch,
+  must,
+  useTestConfigDir,
+} from "../helpers.js";
 
 // ============================================================================
 // Arbitraries for Property-Based Testing
@@ -212,32 +223,32 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
       async () =>
         new Response(JSON.stringify({ detail: "Not found" }), { status: 404 }),
     );
-    delete process.env.SENTRY_ORG;
-    delete process.env.SENTRY_PROJECT;
+    delete process.env["SENTRY_ORG"];
+    delete process.env["SENTRY_PROJECT"];
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    delete process.env.SENTRY_ORG;
-    delete process.env.SENTRY_PROJECT;
+    delete process.env["SENTRY_ORG"];
+    delete process.env["SENTRY_PROJECT"];
   });
 
   // --- resolveOrg ---
 
   test("resolveOrg: returns org from SENTRY_ORG", async () => {
-    process.env.SENTRY_ORG = "test-org";
+    process.env["SENTRY_ORG"] = "test-org";
     const result = await resolveOrg({ cwd: "/tmp" });
     expect(result?.org).toBe("test-org");
   });
 
   test("resolveOrg: SENTRY_PROJECT=org/project combo extracts org", async () => {
-    process.env.SENTRY_PROJECT = "combo-org/combo-project";
+    process.env["SENTRY_PROJECT"] = "combo-org/combo-project";
     const result = await resolveOrg({ cwd: "/tmp" });
     expect(result?.org).toBe("combo-org");
   });
 
   test("resolveOrg: CLI flag takes priority over env var", async () => {
-    process.env.SENTRY_ORG = "env-org";
+    process.env["SENTRY_ORG"] = "env-org";
     const result = await resolveOrg({ org: "flag-org", cwd: "/tmp" });
     expect(result?.org).toBe("flag-org");
   });
@@ -245,8 +256,8 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   // --- resolveOrgAndProject ---
 
   test("resolveOrgAndProject: returns from SENTRY_ORG + SENTRY_PROJECT", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     const result = await resolveOrgAndProject({ cwd: "/tmp" });
     expect(result?.org).toBe("test-org");
     expect(result?.project).toBe("test-project");
@@ -254,7 +265,7 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   });
 
   test("resolveOrgAndProject: SENTRY_PROJECT combo notation", async () => {
-    process.env.SENTRY_PROJECT = "my-org/my-project";
+    process.env["SENTRY_PROJECT"] = "my-org/my-project";
     const result = await resolveOrgAndProject({ cwd: "/tmp" });
     expect(result?.org).toBe("my-org");
     expect(result?.project).toBe("my-project");
@@ -262,16 +273,16 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   });
 
   test("resolveOrgAndProject: env vars override config defaults", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
     const result = await resolveOrgAndProject({ cwd: "/tmp" });
     expect(result?.org).toBe("env-org");
     expect(result?.project).toBe("env-project");
   });
 
   test("resolveOrgAndProject: CLI flags override env vars", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
     const result = await resolveOrgAndProject({
       org: "flag-org",
       project: "flag-project",
@@ -284,8 +295,8 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   });
 
   test("resolveOrgAndProject: ignores empty/whitespace-only values", async () => {
-    process.env.SENTRY_ORG = "  ";
-    process.env.SENTRY_PROJECT = "";
+    process.env["SENTRY_ORG"] = "  ";
+    process.env["SENTRY_PROJECT"] = "";
     // Both empty after trim — should not use env vars
     // This will fall through and return null since /tmp has no DSN
     const result = await resolveOrgAndProject({ cwd: "/tmp" });
@@ -296,7 +307,7 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   });
 
   test("resolveOrgAndProject: SENTRY_ORG alone not enough for org+project", async () => {
-    process.env.SENTRY_ORG = "my-org";
+    process.env["SENTRY_ORG"] = "my-org";
     // No SENTRY_PROJECT — resolveFromEnvVars returns org-only
     // resolveOrgAndProject needs project, so env vars don't satisfy it
     const result = await resolveOrgAndProject({ cwd: "/tmp" });
@@ -307,8 +318,8 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   });
 
   test("resolveOrgAndProject: trailing slash in combo is ignored (no project)", async () => {
-    process.env.SENTRY_PROJECT = "my-org/";
-    process.env.SENTRY_ORG = "other-org";
+    process.env["SENTRY_PROJECT"] = "my-org/";
+    process.env["SENTRY_ORG"] = "other-org";
     // Malformed combo — slash present but empty project
     // Should fall through; SENTRY_ORG provides org-only
     const result = await resolveOrgAndProject({ cwd: "/tmp" });
@@ -321,8 +332,8 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   // --- resolveAllTargets ---
 
   test("resolveAllTargets: returns target from SENTRY_ORG + SENTRY_PROJECT", async () => {
-    process.env.SENTRY_ORG = "test-org";
-    process.env.SENTRY_PROJECT = "test-project";
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
     const result = await resolveAllTargets({ cwd: "/tmp" });
     expect(result.targets).toHaveLength(1);
     expect(result.targets[0]?.org).toBe("test-org");
@@ -330,15 +341,15 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   });
 
   test("resolveAllTargets: env vars override config defaults", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
     const result = await resolveAllTargets({ cwd: "/tmp" });
     expect(result.targets[0]?.org).toBe("env-org");
   });
 
   test("resolveAllTargets: CLI flags override env vars", async () => {
-    process.env.SENTRY_ORG = "env-org";
-    process.env.SENTRY_PROJECT = "env-project";
+    process.env["SENTRY_ORG"] = "env-org";
+    process.env["SENTRY_PROJECT"] = "env-project";
     const result = await resolveAllTargets({
       org: "flag-org",
       project: "flag-project",
@@ -353,7 +364,7 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
   // --- resolveOrgsForListing ---
 
   test("resolveOrgsForListing: returns org from env vars when no flag/defaults", async () => {
-    process.env.SENTRY_ORG = "env-org";
+    process.env["SENTRY_ORG"] = "env-org";
     const result = await resolveOrgsForListing(undefined, "/tmp");
     expect(result.orgs).toContain("env-org");
   });
@@ -377,7 +388,7 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
 
   test("resolveOrgAndProject: org auth token org + SENTRY_PROJECT", async () => {
     useOrgAuthToken("token-org");
-    process.env.SENTRY_PROJECT = "web";
+    process.env["SENTRY_PROJECT"] = "web";
     const result = await resolveOrgAndProject({ cwd: "/tmp" });
     expect(result?.org).toBe("token-org");
     expect(result?.project).toBe("web");
@@ -386,7 +397,7 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
 
   test("resolveAllTargets: org auth token org + SENTRY_PROJECT", async () => {
     useOrgAuthToken("token-org");
-    process.env.SENTRY_PROJECT = "web";
+    process.env["SENTRY_PROJECT"] = "web";
     const result = await resolveAllTargets({ cwd: "/tmp" });
     expect(result.targets).toHaveLength(1);
     expect(result.targets[0]?.org).toBe("token-org");
@@ -395,7 +406,7 @@ describe("Environment variable resolution (SENTRY_ORG / SENTRY_PROJECT)", () => 
 
   test("resolveOrg: SENTRY_ORG wins over the org auth token org", async () => {
     useOrgAuthToken("token-org");
-    process.env.SENTRY_ORG = "env-org";
+    process.env["SENTRY_ORG"] = "env-org";
     const result = await resolveOrg({ cwd: "/tmp" });
     expect(result?.org).toBe("env-org");
   });
@@ -544,8 +555,8 @@ describe("fetchProjectId", () => {
 
   test("rethrows AuthError when not authenticated", async () => {
     // No auth token set — refreshToken() will throw AuthError
-    const saved = process.env.SENTRY_AUTH_TOKEN;
-    delete process.env.SENTRY_AUTH_TOKEN;
+    const saved = process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_AUTH_TOKEN"];
     setOrgRegion("test-org", DEFAULT_SENTRY_URL);
 
     try {
@@ -554,7 +565,7 @@ describe("fetchProjectId", () => {
       );
     } finally {
       if (saved !== undefined) {
-        process.env.SENTRY_AUTH_TOKEN = saved;
+        process.env["SENTRY_AUTH_TOKEN"] = saved;
       }
     }
   });
@@ -717,6 +728,7 @@ describe("resolveTargetSlugs", () => {
 
   test("keeps the same canonical target before and after the cache warms", async () => {
     for (const org of ["1", "1", "test-org"]) {
+      // oxlint-disable-next-line no-await-in-loop -- the cache warms between calls
       expect(await resolveTargetSlugs(makeTarget(org, "42"))).toMatchObject(
         canonical,
       );
@@ -728,7 +740,7 @@ describe("resolveTargetSlugs", () => {
   });
 
   test("reuses the metadata lookup performed by explicit target resolution", async () => {
-    const projectId = await fetchProjectId("test-org", "42");
+    const projectId = must(await fetchProjectId("test-org", "42"));
     expect(
       await resolveTargetSlugs({ ...makeTarget("test-org", "42"), projectId }),
     ).toEqual({ ...canonical, projectId: 42 });
@@ -774,6 +786,79 @@ describe("resolveTargetSlugs", () => {
     await expect(
       resolveTargetSlugs(makeTarget("1", "42")),
     ).rejects.toBeInstanceOf(ResolutionError);
+  });
+});
+
+describe("multi-project footer org labels", () => {
+  useTestConfigDir("test-footer-org-labels-");
+
+  let originalFetch: typeof globalThis.fetch;
+  let projectDir: string;
+
+  beforeEach(async () => {
+    originalFetch = globalThis.fetch;
+    resetCacheState();
+    disableResponseCache();
+    resetAuthenticatedFetch();
+    setAuthToken("test-token");
+    projectDir = await createTestConfigDir("footer-org-labels-project-", {
+      isolateProjectRoot: true,
+    });
+  });
+
+  afterEach(async () => {
+    globalThis.fetch = originalFetch;
+    resetCacheState();
+    resetAuthenticatedFetch();
+    await cleanupTestDir(projectDir);
+  });
+
+  test("shows one org label when only some targets have the org's name", async () => {
+    // Three DSNs hit project cache rows that kept the org's name. The fourth
+    // has no row, so it resolves through getProject, whose collapsed org has
+    // no name, while the org list cache holds only the slug.
+    const projectIds = ["101", "102", "103", "104"];
+    for (const [i, id] of projectIds.entries()) {
+      mkdirSync(join(projectDir, `app${i}`));
+      writeFileSync(
+        join(projectDir, `app${i}`, "index.ts"),
+        `Sentry.init({ dsn: "https://key${i}@o1.ingest.us.sentry.io/${id}" });\n`,
+      );
+    }
+    setOrgRegions([
+      { slug: "test-org", orgId: "1", regionUrl: DEFAULT_SENTRY_URL },
+    ]);
+    for (const id of projectIds.slice(0, 3)) {
+      setCachedProject("1", id, {
+        orgSlug: "test-org",
+        orgName: "Test Org",
+        projectSlug: `app-${id}`,
+        projectName: `app-${id}`,
+        projectId: id,
+      });
+    }
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({
+        id: "104",
+        slug: "uncached",
+        name: "uncached",
+        organization: { id: "1", slug: "test-org" },
+      }),
+    );
+
+    const { targets, footer } = await resolveAllTargets({ cwd: projectDir });
+    const named = await nameTargets(targets);
+
+    expect(nameFooter(footer, targets, [], named)).toBe(
+      [
+        "Found 4 Sentry projects:",
+        "  • Test Org / app-101 (from app0/index.ts)",
+        "  • Test Org / app-102 (from app1/index.ts)",
+        "  • Test Org / app-103 (from app2/index.ts)",
+        "  • Test Org / uncached (from app3/index.ts)",
+        "Use <org>/<project> to target a specific project.",
+      ].join("\n"),
+    );
   });
 });
 
@@ -841,8 +926,8 @@ describe("resolveLogProjectId", () => {
   });
 
   test("re-throws AuthError instead of swallowing it", async () => {
-    const saved = process.env.SENTRY_AUTH_TOKEN;
-    delete process.env.SENTRY_AUTH_TOKEN;
+    const saved = process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_AUTH_TOKEN"];
     setOrgRegion("test-org", DEFAULT_SENTRY_URL);
 
     try {
@@ -851,7 +936,7 @@ describe("resolveLogProjectId", () => {
       ).rejects.toThrow(AuthError);
     } finally {
       if (saved !== undefined) {
-        process.env.SENTRY_AUTH_TOKEN = saved;
+        process.env["SENTRY_AUTH_TOKEN"] = saved;
       }
     }
   });
@@ -904,9 +989,8 @@ describe("tryFuzzyProjectRecovery", () => {
       const req = new Request(input, init);
       const url = req.url;
       // Match /organizations/<org>/projects/
-      const orgMatch = url.match(/\/organizations\/([^/]+)\/projects/);
-      if (orgMatch) {
-        const org = orgMatch[1];
+      const [, org] = url.match(/\/organizations\/([^/]+)\/projects/) ?? [];
+      if (org) {
         const slugs = projectsByOrg[org];
         if (slugs) {
           const projects = slugs.map((slug, i) => ({
@@ -1089,14 +1173,14 @@ describe("resolveOrgOptionalTarget", () => {
       async () =>
         new Response(JSON.stringify({ detail: "Not found" }), { status: 404 }),
     );
-    delete process.env.SENTRY_ORG;
-    delete process.env.SENTRY_PROJECT;
+    delete process.env["SENTRY_ORG"];
+    delete process.env["SENTRY_PROJECT"];
   });
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
-    delete process.env.SENTRY_ORG;
-    delete process.env.SENTRY_PROJECT;
+    delete process.env["SENTRY_ORG"];
+    delete process.env["SENTRY_PROJECT"];
   });
 
   test("org-all mode returns org without project", async () => {
@@ -1126,7 +1210,7 @@ describe("resolveOrgOptionalTarget", () => {
   });
 
   test("auto-detect mode returns org only when SENTRY_ORG is set", async () => {
-    process.env.SENTRY_ORG = "env-org";
+    process.env["SENTRY_ORG"] = "env-org";
     const parsed = parseOrgProjectArg(undefined);
     expect(parsed.type).toBe("auto-detect");
 

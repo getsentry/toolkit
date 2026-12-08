@@ -31,12 +31,12 @@ import {
   getChunkUploadOptions,
 } from "../../lib/api/chunk-upload.js";
 import {
-  DEBUG_FILES_MAX_WAIT_MS,
   type DebugFileUpload,
   type DebugFileUploadResult,
+  type DebugFilesUploadProgress,
   uploadDebugFiles,
 } from "../../lib/api/debug-files.js";
-import { buildCommand, numberParser } from "../../lib/command.js";
+import { buildCommand } from "../../lib/command.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
@@ -50,20 +50,36 @@ import {
   VALID_DIF_TYPES,
 } from "../../lib/dif/scan.js";
 import {
+  createUploadProgressReporter,
+  logFoundDebugFiles,
+} from "../../lib/dif/upload-progress.js";
+import {
   choiceParser,
   parseFilePath,
   parseText,
 } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
+import { ContextError } from "../../lib/errors.js";
 import {
   colorTag,
   mdKvTable,
   renderMarkdown,
 } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { getAuthToken } from "../../lib/db/auth.js";
 import { logger } from "../../lib/logger.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
+import {
+  type ResolvedTarget,
+  resolveOrgAndProject,
+  resolveTargetSlugs,
+} from "../../lib/resolve-target.js";
 import { sentry } from "../../lib/app-identity.js";
+import { parseSntrysClaim } from "../../lib/token-claims.js";
+import {
+  NO_WAIT_FLAG,
+  resolveUploadWait,
+  WAIT_FLAG,
+} from "../../lib/upload-flags.js";
+import { isAllDigits } from "../../lib/utils.js";
 
 const log = logger.withTag("debug-files.upload");
 
@@ -110,7 +126,7 @@ type UploadedFileSummary = {
   /** Name stamped on the DIF. */
   name: string;
   /** Advisory debug id, if known. */
-  debugId?: string;
+  debugId?: string | undefined;
   /** Assembly state after upload (omitted for `--no-upload`). */
   state?: DebugFileUploadResult["state"];
   /** Server detail/error, if any. */
@@ -144,8 +160,9 @@ type UploadFlags = {
   "derived-data"?: boolean;
   "no-zips"?: boolean;
   "no-upload"?: boolean;
-  wait?: boolean;
-  "wait-for"?: number;
+  wait?: number | string;
+  "no-wait"?: boolean;
+  json?: boolean;
 };
 
 // ── Formatter ───────────────────────────────────────────────────────
@@ -177,6 +194,34 @@ function formatUploadResult(data: DebugFilesUploadResult): string {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────
+
+/**
+ * Swap the numeric org/project IDs that DSN or env resolution can yield for
+ * their slugs, so the summary names the target the way users know it.
+ *
+ * Best effort: the lookup needs `project:read`, which CI org auth tokens
+ * (`org:ci`) lack. On failure a numeric org falls back to the org slug
+ * embedded in such a token (the only org it can upload to), and the IDs are
+ * otherwise kept; both are valid API identifiers.
+ */
+async function withTargetSlugs(
+  target: ResolvedTarget,
+): Promise<ResolvedTarget> {
+  try {
+    return await resolveTargetSlugs(target);
+  } catch (err) {
+    log.debug(
+      `Could not resolve slugs for ${target.org}/${target.project}`,
+      err,
+    );
+    const tokenOrg = isAllDigits(target.org)
+      ? parseSntrysClaim(getAuthToken())?.org
+      : undefined;
+    return tokenOrg
+      ? { ...target, org: tokenOrg, orgDisplay: tokenOrg }
+      : target;
+  }
+}
 
 /** Build a stable dedupe key from a file's debug id and content hash. */
 function difKey(dif: DebugFileUpload): string {
@@ -327,34 +372,6 @@ function missingRequestedIds(
   );
 }
 
-/**
- * Resolve the wait mode and deadline from `--wait` / `--wait-for`.
- *
- * @throws {ValidationError} If both flags are set, or `--wait-for` is invalid.
- */
-function resolveWaitMode(flags: UploadFlags): {
-  wait: boolean;
-  maxWaitMs: number;
-} {
-  const waitFor = flags["wait-for"];
-  if (flags.wait && waitFor !== undefined) {
-    throw new ValidationError(
-      "--wait and --wait-for cannot be combined",
-      "wait",
-    );
-  }
-  if (waitFor !== undefined) {
-    if (!Number.isFinite(waitFor) || waitFor <= 0) {
-      throw new ValidationError(
-        "--wait-for must be a positive number of seconds",
-        "wait-for",
-      );
-    }
-    return { wait: true, maxWaitMs: Math.round(waitFor * 1000) };
-  }
-  return { wait: Boolean(flags.wait), maxWaitMs: DEBUG_FILES_MAX_WAIT_MS };
-}
-
 // ── Command ─────────────────────────────────────────────────────────
 
 /**
@@ -399,7 +416,8 @@ function* doDryRun(
 
 /**
  * Report that nothing was found to upload (no auth needed).
- * Honors `--require-all`: exit 1 only when requested ids are missing.
+ * Exits 1 when requested ids are missing under `--require-all`, or when debug
+ * files of a requested type were found but skipped for size or as invalid.
  */
 function* doNothingToUpload(
   setExitCode: (code: number) => void,
@@ -407,10 +425,12 @@ function* doNothingToUpload(
     missingIds: string[];
     requireAll: boolean;
     oversizedCount: number;
+    invalidCount: number;
     maxFileSize: number;
   },
 ) {
-  const { missingIds, requireAll, oversizedCount, maxFileSize } = params;
+  const { missingIds, requireAll, oversizedCount, invalidCount, maxFileSize } =
+    params;
   yield new CommandOutput({
     uploaded: false,
     files: [],
@@ -429,6 +449,15 @@ function* doNothingToUpload(
     setExitCode(1);
     return {
       hint: `No debug files were uploaded: ${oversizedCount} file(s) exceeded the maximum file size (${maxFileSize} bytes).`,
+    };
+  }
+  // Files of a requested type were found but the parser rejected all of them
+  // (each was logged as a warning). Exiting 0 here would let a build that
+  // produced broken debug files pass without uploading anything.
+  if (invalidCount > 0) {
+    setExitCode(1);
+    return {
+      hint: `No debug files were uploaded: ${invalidCount} invalid debug file(s) were skipped.`,
     };
   }
   log.warn("No debug information files found.");
@@ -458,7 +487,8 @@ async function* doUpload(
     requireAll: boolean;
     oversizedCount: number;
     maxFileSize: number;
-    serverOptions?: ChunkServerOptions;
+    serverOptions?: ChunkServerOptions | undefined;
+    onProgress?: ((event: DebugFilesUploadProgress) => void) | undefined;
   },
 ) {
   const results = await uploadDebugFiles(params);
@@ -553,6 +583,11 @@ export const uploadCommand = buildCommand({
       "  --no-zips        Do not scan inside .zip archives\n\n" +
       ".zip archives are scanned in place by default; nested archives are not " +
       "recursed.\n\n" +
+      "In CI, the command waits up to five minutes for Sentry to finish " +
+      "processing the upload and exits with an error if processing fails. " +
+      "Elsewhere it exits once Sentry accepts the upload. Pass --wait or " +
+      "--no-wait to override, and --wait=<seconds> to change the limit " +
+      "(--wait=0 waits with no limit). The value must be attached with =.\n\n" +
       "Managed PE assemblies (.NET) that embed a Portable PDB have it extracted " +
       "and uploaded automatically as a separate <name>.pdb debug file.\n\n" +
       "With --il2cpp-mapping, Unity IL2CPP C++->C# line mappings are computed " +
@@ -583,6 +618,10 @@ export const uploadCommand = buildCommand({
       {
         description: "Upload only dSYMs and wait for server-side processing",
         run: "debug-files upload ./dsyms --type dsym --wait",
+      },
+      {
+        description: "Wait up to ten minutes for processing",
+        run: "debug-files upload ./dsyms --wait=600",
       },
       {
         description: "Fail unless the requested debug ID is found",
@@ -691,18 +730,8 @@ export const uploadCommand = buildCommand({
         optional: true,
         default: false,
       },
-      wait: {
-        kind: "boolean",
-        brief: "Wait for server-side processing and report any errors",
-        optional: true,
-        default: false,
-      },
-      "wait-for": {
-        kind: "parsed",
-        parse: numberParser,
-        brief: "Wait up to this many seconds for server-side processing",
-        optional: true,
-      },
+      wait: WAIT_FLAG,
+      "no-wait": NO_WAIT_FLAG,
     },
     aliases: {
       t: "type",
@@ -713,7 +742,7 @@ export const uploadCommand = buildCommand({
     if (scanTargets.length === 0) {
       throw new ContextError("Debug file path(s)", usageHint(), []);
     }
-    const { wait, maxWaitMs } = resolveWaitMode(flags);
+    const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
     const requireAll = Boolean(flags["require-all"]);
     const setExitCode = (c: number) => {
       this.process.exitCode = c;
@@ -731,17 +760,18 @@ export const uploadCommand = buildCommand({
     // options up front. The server's advertised `maxFileSize` then gates the
     // scan, so a file the server would reject is never read into memory.
     // `--no-upload` stays auth-free and uses the generous default cap.
-    let resolved: Awaited<ReturnType<typeof resolveOrgAndProject>> = null;
+    let resolved: ResolvedTarget | null = null;
     let serverOptions: ChunkServerOptions | undefined;
     let maxFileSize = DEFAULT_MAX_DIF_SIZE;
     if (!flags["no-upload"]) {
-      resolved = await resolveOrgAndProject({
+      const target = await resolveOrgAndProject({
         cwd: this.cwd,
         usageHint: usageHint(),
       });
-      if (!resolved) {
+      if (!target) {
         throw new ContextError("Organization and project", usageHint());
       }
+      resolved = await withTargetSlugs(target);
       serverOptions = await getChunkUploadOptions(resolved.org);
       if (serverOptions.maxFileSize && serverOptions.maxFileSize > 0) {
         maxFileSize = serverOptions.maxFileSize;
@@ -749,10 +779,14 @@ export const uploadCommand = buildCommand({
     }
 
     const files = await scanPaths(scanTargets);
-    const { prepared, oversizedCount } = await prepareDifs(files, filters, {
-      maxFileSize,
-      scanZips: !flags["no-zips"],
-    });
+    const { prepared, oversizedCount, invalidCount } = await prepareDifs(
+      files,
+      filters,
+      {
+        maxFileSize,
+        scanZips: !flags["no-zips"],
+      },
+    );
     const difs = dedupeDifs(
       buildDifList(prepared, {
         includeSources: Boolean(flags["include-sources"]),
@@ -760,6 +794,11 @@ export const uploadCommand = buildCommand({
       }),
     );
     const missingIds = missingRequestedIds(flags.id, prepared);
+    // Progress goes to stderr; JSON mode keeps stderr quiet for agents.
+    const showProgress = !flags.json;
+    if (showProgress && prepared.length > 0) {
+      logFoundDebugFiles(prepared.length);
+    }
 
     // Dry-run is purely informational: report what would upload (and surface
     // size skips) without erroring.
@@ -777,6 +816,7 @@ export const uploadCommand = buildCommand({
         missingIds,
         requireAll,
         oversizedCount,
+        invalidCount,
         maxFileSize,
       });
     }
@@ -787,17 +827,24 @@ export const uploadCommand = buildCommand({
       throw new ContextError("Organization and project", usageHint());
     }
 
-    return yield* doUpload(setExitCode, {
-      org: resolved.org,
-      project: resolved.project,
-      serverOptions,
-      difs,
-      wait,
-      maxWaitMs,
-      missingRequestedIds: missingIds,
-      requireAll,
-      oversizedCount,
-      maxFileSize,
-    });
+    const progress = showProgress ? createUploadProgressReporter() : undefined;
+    try {
+      return yield* doUpload(setExitCode, {
+        org: resolved.org,
+        project: resolved.project,
+        serverOptions,
+        difs,
+        wait,
+        maxWaitMs,
+        missingRequestedIds: missingIds,
+        requireAll,
+        oversizedCount,
+        maxFileSize,
+        onProgress: progress?.onProgress,
+      });
+    } finally {
+      // A failed upload can leave a spinner on screen.
+      progress?.stop();
+    }
   },
 });

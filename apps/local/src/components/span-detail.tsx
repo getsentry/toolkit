@@ -1,15 +1,18 @@
 import { AiInspector } from "./ai-inspector.tsx";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
-import { Check, Copy, ChevronLeft } from "lucide-react";
+import { Check, Copy, ChevronLeft, ChevronRight } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useId, useState } from "react";
 import type { LocalFeedItem } from "@/lib/spotlight.ts";
 import type { TraceGroup, TraceSpan } from "@/lib/trace-model.ts";
+import { formatDateTime } from "@/lib/presentation.ts";
 import { isErrorEvent } from "@/lib/workspace.ts";
+import { jsonText } from "@/lib/objects.ts";
 import { JsonView } from "./json-view.tsx";
 
 import {
   attributeFields,
   detailRecord,
+  splitSdkAttributes,
   type DetailField,
 } from "./inspector-data.ts";
 
@@ -65,15 +68,54 @@ export function DetailFields({
         </tbody>
       </table>
       {copiedField ? (
-        <span
-          role="status"
-          aria-label={`${copiedField} copied`}
-          className="sr-only"
-        >
+        <output aria-label={`${copiedField} copied`} className="sr-only">
           {copiedField} copied
-        </span>
+        </output>
       ) : null}
     </>
+  );
+}
+
+/** The developer's own attributes first; SDK-added ones fold away below them. */
+export function AttributeSection({
+  kind,
+  fields,
+  sdkKeys,
+}: {
+  kind: "Log" | "Span" | "Event";
+  fields: DetailField[];
+  sdkKeys?: readonly string[];
+}) {
+  const [showSdk, setShowSdk] = useState(false);
+  const id = useId();
+  if (!fields.length) return null;
+  const { user, sdk } = splitSdkAttributes(fields, sdkKeys);
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-medium">Attributes</h3>
+      <DetailFields label={`${kind} attributes`} fields={user} />
+      {sdk.length ? (
+        <div>
+          <button
+            type="button"
+            aria-expanded={showSdk}
+            aria-controls={`${id}-sdk`}
+            className="flex items-center gap-1 text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+            onClick={() => setShowSdk((value) => !value)}
+          >
+            <ChevronRight
+              aria-hidden="true"
+              className={`size-3.5 transition-transform motion-reduce:transition-none ${showSdk ? "rotate-90" : ""}`}
+            />
+            SDK attributes ({sdk.length})
+          </button>
+          {/* Padding, not space-y, so the collapsed toggle leaves no trailing gap. */}
+          <div id={`${id}-sdk`} hidden={!showSdk} className="pt-2">
+            <DetailFields label={`${kind} SDK attributes`} fields={sdk} />
+          </div>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -153,7 +195,7 @@ export function RelatedTelemetry({
 }: {
   trace: TraceGroup;
   currentItemId?: string;
-  onSelect?: (item: LocalFeedItem) => void;
+  onSelect?: ((item: LocalFeedItem) => void) | undefined;
 }) {
   const items = trace.items.filter(
     (item) =>
@@ -201,11 +243,11 @@ export function SpanDetail({
 }: {
   span: TraceSpan;
   trace: TraceGroup;
-  onBack?: () => void;
-  onSelectRelatedItem?: (item: LocalFeedItem) => void;
+  onBack?: (() => void) | undefined;
+  onSelectRelatedItem?: ((item: LocalFeedItem) => void) | undefined;
 }) {
   const payload = detailRecord(span.payload);
-  const context = detailRecord(detailRecord(payload.contexts).trace);
+  const context = detailRecord(detailRecord(payload["contexts"])["trace"]);
   const fields: DetailField[] = [
     ...(span.durationMs === undefined
       ? []
@@ -221,7 +263,7 @@ export function SpanDetail({
       : [
           {
             label: "Start timestamp",
-            value: String(span.startTimestamp),
+            value: formatDateTime(span.startTimestamp, { milliseconds: true }),
             code: true,
           },
         ]),
@@ -230,7 +272,7 @@ export function SpanDetail({
       : [
           {
             label: "End timestamp",
-            value: String(span.endTimestamp),
+            value: formatDateTime(span.endTimestamp, { milliseconds: true }),
             code: true,
           },
         ]),
@@ -247,9 +289,9 @@ export function SpanDetail({
     { label: "Trace ID", value: trace.id, code: true },
   ];
   const attributes = attributeFields({
-    ...detailRecord(context.data),
-    ...detailRecord(payload.data),
-    ...detailRecord(payload.attributes),
+    ...detailRecord(context["data"]),
+    ...detailRecord(payload["data"]),
+    ...detailRecord(payload["attributes"]),
   });
   return (
     <section
@@ -275,17 +317,12 @@ export function SpanDetail({
       </header>
       <InspectorTabs
         key={`${trace.id}:${span.id}`}
-        json={JSON.stringify(span.payload, null, 2) ?? "null"}
+        json={jsonText(span.payload, 2) ?? "null"}
         overview={
           <>
             <AiInspector payload={span.payload} steps={span.children} />
             <DetailFields label="Span details" fields={fields} />
-            {attributes.length ? (
-              <section className="space-y-2">
-                <h3 className="text-sm font-medium">Attributes</h3>
-                <DetailFields label="Span attributes" fields={attributes} />
-              </section>
-            ) : null}
+            <AttributeSection kind="Span" fields={attributes} />
             <RelatedTelemetry trace={trace} onSelect={onSelectRelatedItem} />
           </>
         }

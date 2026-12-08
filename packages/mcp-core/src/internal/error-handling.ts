@@ -7,6 +7,7 @@ import {
 import {
   ApiError,
   ApiClientError,
+  ApiPermissionError,
   ApiRateLimitError,
   ApiServerError,
   isApiAuthenticationErrorDeep,
@@ -72,6 +73,27 @@ export function isApiServerError(error: unknown): error is ApiServerError {
 }
 
 /**
+ * The 403 from a token that lacks every scope the endpoint accepts, found on
+ * `error` or within the first few levels of its `cause`, since tools may
+ * rewrap API errors.
+ */
+export function findInsufficientScopeError(
+  error: unknown,
+): ApiPermissionError | undefined {
+  let current = error;
+  for (let depth = 0; depth < 5 && current instanceof Error; depth++) {
+    if (
+      current instanceof ApiPermissionError &&
+      current.isInsufficientScopeError()
+    ) {
+      return current;
+    }
+    current = current.cause;
+  }
+  return undefined;
+}
+
+/**
  * Type guard to identify AI SDK API call errors.
  */
 export function isAPICallError(error: unknown): error is APICallError {
@@ -131,7 +153,7 @@ export function isExpectedToolError(error: unknown): boolean {
 function formatServerConfigError(
   error: Error,
   detailedParts: string[],
-  options?: { transport?: TransportType },
+  options?: { transport?: TransportType | undefined },
 ): string {
   if (options?.transport === "http") {
     logIssue(error);
@@ -150,7 +172,7 @@ function formatServerConfigError(
 function formatAiProviderError(
   error: Error,
   detailedParts: string[],
-  options?: { transport?: TransportType },
+  options?: { transport?: TransportType | undefined },
 ): string {
   logWarn(error, {
     loggerScope: ["error-handling", "llm-provider"],
@@ -185,9 +207,15 @@ function formatAiProviderError(
 export async function formatErrorForUser(
   error: unknown,
   options?: {
-    transport?: TransportType;
-    /** Tool surface of the session, used to suggest reporting likely bugs. */
-    session?: Pick<ServerContext, "availableToolNames">;
+    transport?: TransportType | undefined;
+    /**
+     * Session the call ran in. Its tool surface decides whether to suggest
+     * reporting likely bugs; its credential hooks decide how to explain a 401.
+     */
+    session?: Pick<
+      ServerContext,
+      "availableToolNames" | "onUpstreamUnauthorized" | "credentialRouter"
+    >;
   },
 ): Promise<string> {
   // Only failures that point at a Sentry MCP bug suggest feedback; input,
@@ -201,6 +229,18 @@ export async function formatErrorForUser(
       : null;
     return suggestion ? [...parts, suggestion] : parts;
   };
+
+  // Checked before input errors: a missing scope can arrive wrapped in one,
+  // and its "try again" advice would send the agent into retries that cannot
+  // succeed with the same token.
+  const insufficientScopeError = findInsufficientScopeError(error);
+  if (insufficientScopeError) {
+    return [
+      "**Missing Permission**",
+      insufficientScopeError.toUserMessage(),
+      "Reconnect Sentry with a token or authorization that includes one of these scopes, then try again.",
+    ].join("\n\n");
+  }
 
   if (isUserInputError(error)) {
     return [
@@ -294,6 +334,20 @@ export async function formatErrorForUser(
   // of routing through the generic Input Error template below. Deep check
   // handles tools that rewrap the original with `{ cause: apiError }`.
   if (isApiAuthenticationErrorDeep(error)) {
+    // With no hook to revoke a grant or refresh the token, the client sent
+    // its own token (e.g. Sentry-Bearer), so re-authorizing here can't help.
+    const session = options?.session;
+    if (
+      session &&
+      !session.onUpstreamUnauthorized &&
+      !session.credentialRouter
+    ) {
+      return [
+        "**Access Token Rejected**",
+        "Sentry rejected the access token this client sent (HTTP 401): it is expired, revoked, or invalid. This server cannot refresh a token the client supplies, so retrying will fail the same way.",
+        "Replace the token in the client's configuration (for example the `Sentry-Bearer` header) with a valid one, then reconnect.",
+      ].join("\n\n");
+    }
     return [
       "**Authorization Expired**",
       "Sentry rejected the stored access token for this session. Please re-authorize to continue.",
@@ -364,7 +418,7 @@ export async function formatErrorForUser(
   if (eventId) {
     parts.push(`**Event ID**: ${eventId}`);
   }
-  if (process.env.NODE_ENV !== "production") {
+  if (process.env["NODE_ENV"] !== "production") {
     const errorMsg = error instanceof Error ? error.message : String(error);
     if (errorMsg) {
       parts.push(errorMsg);

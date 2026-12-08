@@ -17,7 +17,7 @@ import {
 } from "../../lib/db/pagination.js";
 import { formatConversationTable } from "../../lib/formatters/conversation.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import {
   appendQueryHint,
   appendSortHint,
@@ -83,9 +83,9 @@ type ConversationListResult = {
   conversations: ConversationListItem[];
   hasMore: boolean;
   hasPrev?: boolean;
-  nextCursor?: string;
+  nextCursor?: string | undefined;
   org: string;
-  project?: string;
+  project?: string | undefined;
 };
 
 const PAGINATION_KEY = "agent-conversation-list";
@@ -190,7 +190,7 @@ export const listCommand = buildListCommand("agent-conversation", {
   output: {
     human: formatListHuman,
     jsonTransform,
-    schema: ConversationListItemSchema,
+    schema: listOf(ConversationListItemSchema),
   },
   parameters: {
     positional: {

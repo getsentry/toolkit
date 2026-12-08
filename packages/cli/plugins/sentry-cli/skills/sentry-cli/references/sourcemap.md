@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-sourcemap
-version: 0.50.0-dev.0
+version: 4.8.0-dev.0
 description: Manage sourcemaps
 requires:
   bins: ["sentry"]
@@ -22,9 +22,9 @@ Inject debug IDs into JavaScript files and sourcemaps
 | `<directory>` | Directory to scan for JS + sourcemap pairs |
 
 **Flags:**
-- `--ext <value> - Comma-separated file extensions to process (default: .js,.cjs,.mjs)`
-- `--ignore <value> - Comma-separated glob patterns to exclude (gitignore-style)`
-- `--ignore-file <value> - Path to a file with gitignore-style patterns to exclude`
+- `--ext <value>... - File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)`
+- `--ignore <value>... - Glob patterns to exclude (gitignore-style), repeatable or comma-separated`
+- `--ignore-file <value>... - Path to a file with gitignore-style patterns to exclude (repeatable)`
 - `--dry-run - Show what would be modified without writing`
 - `--allow-empty - Exit successfully when no JS + sourcemap pairs are found (default: error out to catch silent build misconfigurations)`
 
@@ -58,13 +58,15 @@ Upload sourcemaps to Sentry
 - `--release <value> - Release version to associate with the upload`
 - `--dist <value> - Distribution identifier to disambiguate builds within a release`
 - `--url-prefix <value> - URL prefix for uploaded files - (default: "~/")`
-- `--ext <value> - Comma-separated file extensions to process (default: .js,.cjs,.mjs)`
-- `--ignore <value> - Comma-separated glob patterns to exclude (gitignore-style)`
-- `--ignore-file <value> - Path to a file with gitignore-style patterns to exclude`
-- `--strip-prefix <value> - Strip a prefix from uploaded file paths (e.g. 'build/')`
-- `--strip-common-prefix - Automatically strip the longest common path prefix from all files`
+- `--ext <value>... - File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)`
+- `--ignore <value>... - Glob patterns to exclude (gitignore-style), repeatable or comma-separated`
+- `--ignore-file <value>... - Path to a file with gitignore-style patterns to exclude (repeatable)`
+- `--strip-prefix <value>... - Strip a prefix from uploaded file paths and from the sources paths inside sourcemaps (e.g. 'build/'; repeatable, first match wins)`
+- `--strip-common-prefix - Automatically strip the longest common path prefix from all files, and each sourcemap's common sources directory`
 - `--no-rewrite - Upload files as-is without injecting debug IDs`
-- `--allow-empty - Exit successfully when no JS + sourcemap pairs are found (default: error out to catch silent build misconfigurations)`
+- `--allow-empty - Exit successfully when no JS + sourcemap pairs are found or the directory does not exist (default: error out to catch silent build misconfigurations)`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
+- `--no-wait - Exit once Sentry accepts the upload, even in CI`
 
 **Examples:**
 
@@ -92,6 +94,12 @@ sentry sourcemap upload ./dist --no-rewrite
 
 # Only upload some extensions
 sentry sourcemap upload ./dist --ext .js,.mjs
+
+# Wait for Sentry to process the upload outside CI
+sentry sourcemap upload ./dist --wait
+
+# Wait up to ten minutes for processing
+sentry sourcemap upload ./dist --wait=600
 ```
 
 ### `sentry sourcemap resolve <directory>`
@@ -105,9 +113,9 @@ Resolve and report sourcemap linkage for JavaScript files
 | `<directory>` | Directory to scan for JS files |
 
 **Flags:**
-- `--ext <value> - Comma-separated file extensions to process (default: .js,.cjs,.mjs)`
-- `--ignore <value> - Comma-separated glob patterns to exclude (gitignore-style)`
-- `--ignore-file <value> - Path to a file with gitignore-style patterns to exclude`
+- `--ext <value>... - File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)`
+- `--ignore <value>... - Glob patterns to exclude (gitignore-style), repeatable or comma-separated`
+- `--ignore-file <value>... - Path to a file with gitignore-style patterns to exclude (repeatable)`
 
 **Examples:**
 
@@ -120,6 +128,56 @@ sentry sourcemap resolve ./dist --json
 
 # Only scan some extensions
 sentry sourcemap resolve ./build --ext .js,.mjs
+```
+
+### `sentry sourcemap react-native gradle`
+
+Upload a React Native bundle + sourcemap (Gradle build step)
+
+**Flags:**
+- `--sourcemap <value> - Path to the sourcemap to upload`
+- `--bundle <value> - Path to the bundle to upload`
+- `--release <value> - Release version to publish to`
+- `--dist <value>... - Distribution(s) to publish (repeatable; requires --release)`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
+- `--no-wait - Exit once Sentry accepts the upload, even in CI`
+
+**Examples:**
+
+```bash
+# Upload a bundle and sourcemap by debug ID (called by the Gradle plugin)
+sentry sourcemap react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map
+
+# Also associate with a release and distribution
+sentry sourcemap react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map --release com.example.app@1.0.0 --dist 1000
+```
+
+### `sentry sourcemap react-native xcode <script-arg...>`
+
+Upload React Native sourcemaps (Xcode build step)
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<script-arg...>` | Extra arguments passed to the build script |
+
+**Flags:**
+- `-f, --force - Run even in a debug configuration`
+- `--allow-fetch - Fetch sourcemaps from the packager on simulator builds`
+- `--fetch-from <value> - Packager URL to fetch from (default: http://127.0.0.1:8081/)`
+- `--build-script <value> - Path to the react-native-xcode.sh build script`
+- `--dist <value>... - Distribution(s) to publish (repeatable)`
+- `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
+- `--no-wait - Exit once Sentry accepts the upload, even in CI`
+- `--no-auto-release - Don't read the release from Xcode project files`
+- `--allow-xcode-infoplist-preprocessing - Run the C preprocessor over Info.plist (INFOPLIST_PREPROCESS)`
+
+**Examples:**
+
+```bash
+# Run as the Xcode build phase (usually added automatically to your build script)
+sentry sourcemap react-native xcode
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

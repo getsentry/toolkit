@@ -27,7 +27,7 @@ import {
 import { toSearchQueryError } from "../../lib/errors.js";
 import { formatRelativeTime, formatTable } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import type { Column } from "../../lib/formatters/table.js";
 import { formatDurationCompact } from "../../lib/formatters/time-utils.js";
 import {
@@ -79,9 +79,9 @@ type ReplayListResult = {
   replays: ReplayListItem[];
   hasMore: boolean;
   hasPrev: boolean;
-  nextCursor?: string | null;
+  nextCursor?: string | null | undefined;
   org: string;
-  project?: string;
+  project?: string | undefined;
 };
 
 type ReplaySortKey = "date" | "oldest" | "duration" | "errors" | "activity";
@@ -107,8 +107,8 @@ function parseLimit(value: string): number {
  */
 export function parseSort(value: string): ReplaySortValue {
   const trimmed = value.trim();
-  const normalized = trimmed.toLowerCase() as ReplaySortKey;
-  const mapped = SORT_MAP[normalized];
+  const sortMap: Partial<Record<string, ReplaySortValue>> = SORT_MAP;
+  const mapped = sortMap[trimmed.toLowerCase()];
   if (mapped) {
     return mapped;
   }
@@ -309,7 +309,7 @@ export const listCommand = buildListCommand("replay", {
   output: {
     human: formatReplayListHuman,
     jsonTransform: jsonTransformReplayList,
-    schema: ReplayListItemOutputSchema,
+    schema: listOf(ReplayListItemOutputSchema),
   },
   parameters: {
     positional: {

@@ -6,14 +6,23 @@
  * and the upgrade command for curl-based installs).
  */
 
-import { existsSync, unlinkSync } from "node:fs";
-import { chmod, copyFile, mkdir, rename, unlink } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import { existsSync } from "node:fs";
+import {
+  chmod,
+  copyFile,
+  mkdir,
+  realpath,
+  rename,
+  unlink,
+} from "node:fs/promises";
+import { dirname, join, resolve } from "node:path";
 import { isatty } from "node:tty";
 import type { SentryContext } from "../../context.js";
+import { completeAgentHandoff } from "../../lib/agent-handoff.js";
 import { installAgentSkills } from "../../lib/agent-skills.js";
 import { sentry } from "../../lib/app-identity.js";
 import { assertAutoLoginHostTrusted } from "../../lib/auto-auth.js";
+import { isCi } from "../../lib/ci.js";
 import {
   determineInstallDir,
   getBinaryFilename,
@@ -34,7 +43,11 @@ import {
   warmCachesAfterLogin,
 } from "../../lib/completion-warmup.js";
 import { CLI_VERSION } from "../../lib/constants.js";
-import { getAuthConfig, hasStoredAuthCredentials } from "../../lib/db/auth.js";
+import {
+  getAuthConfig,
+  getStoredAuthHost,
+  hasStoredAuthCredentials,
+} from "../../lib/db/auth.js";
 import {
   getOnOffPreference,
   setOnOffPreference,
@@ -51,10 +64,12 @@ import {
   detectAgentFromProcessTree,
 } from "../../lib/detect-agent.js";
 import { getEnv } from "../../lib/env.js";
+import { formatUserIdentity } from "../../lib/formatters/human.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { runInteractiveLogin } from "../../lib/interactive-login.js";
 import { interactivePromptsAllowed } from "../../lib/interactive-prompts.js";
 import { logger } from "../../lib/logger.js";
+import { normalizeHttpOrigin } from "../../lib/sentry-urls.js";
 import { bootstrapAuthentication } from "../../lib/setup-code.js";
 import {
   addToFpath,
@@ -137,6 +152,7 @@ async function migrateLegacyConfig(
   for (const name of configFiles) {
     const from = join(legacyDir, name);
     if (existsSync(from)) {
+      // oxlint-disable-next-line no-await-in-loop -- moves the config files one at a time; a failure stops before the next move
       await rename(from, join(targetConfigDir, name));
     }
   }
@@ -208,6 +224,26 @@ async function migrateLegacyBinary(
   return targetBin;
 }
 
+async function canonicalPath(filePath: string): Promise<string> {
+  try {
+    return await realpath(filePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+      logger
+        .withTag("cli.setup")
+        .debug("realpath failed, falling back to resolve()", error);
+    }
+    return resolve(filePath);
+  }
+}
+
+async function isSameBinaryPath(a: string, b: string): Promise<boolean> {
+  if (samePath(resolve(a), resolve(b))) {
+    return true;
+  }
+  return samePath(await canonicalPath(a), await canonicalPath(b));
+}
+
 /**
  * Handle binary installation from a temp location.
  *
@@ -237,13 +273,22 @@ async function handleInstall(
 
   emit(`Binary: Installed to ${binaryPath}`);
 
-  // Clean up temp binary (Posix only — the inode stays alive for the running process)
-  if (process.platform !== "win32") {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+  // Clean up temp binary (Posix only — the inode stays alive for the running process).
+  // Skip when execPath already points at the installed binary (e.g. re-running
+  // `sentry cli setup --install` from the installed path or via a symlink) so we
+  // never delete the binary we just installed.
+  if (
+    process.platform !== "win32" &&
+    !(await isSameBinaryPath(execPath, binaryPath))
+  ) {
     try {
-      unlinkSync(execPath);
-    } catch {
-      // Ignore — temp file may already be gone or we lack permissions
+      await unlink(execPath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        logger
+          .withTag("cli.setup")
+          .debug("Failed to remove temporary binary", error);
+      }
     }
   }
 
@@ -285,7 +330,7 @@ async function handlePathModification(
     return;
   }
 
-  const alreadyInPath = isInPath(binaryDir, env.PATH);
+  const alreadyInPath = isInPath(binaryDir, env["PATH"]);
 
   if (alreadyInPath) {
     emit(`PATH: ${binaryDir} is already in PATH`);
@@ -536,7 +581,7 @@ type ConfigStepOptions = {
  */
 async function runConfigurationSteps(opts: ConfigStepOptions) {
   const { flags, binaryPath, binaryDir, homeDir, env, emit, warn } = opts;
-  const shell = detectShell(env.SHELL, homeDir, env.XDG_CONFIG_HOME);
+  const shell = detectShell(env["SHELL"], homeDir, env["XDG_CONFIG_HOME"]);
 
   // 1. Record installation info
   const method = flags.method;
@@ -589,8 +634,8 @@ async function runConfigurationSteps(opts: ConfigStepOptions) {
         const completionLines = await handleCompletions(
           shell,
           homeDir,
-          env.XDG_DATA_HOME,
-          env.PATH,
+          env["XDG_DATA_HOME"],
+          env["PATH"],
         );
         for (const line of completionLines) {
           emit(line);
@@ -793,12 +838,21 @@ export const setupCommand = buildCommand({
       warn,
     });
 
-    if (getEnv().SENTRY_SETUP_CODE && !hasStoredAuthCredentials()) {
-      await bootstrapAuthentication();
-      emit("Authenticated with Sentry using the setup code.");
-      if (!flags["no-completions"]) {
-        await warmCachesAfterLogin();
-      }
+    const { SENTRY_HANDOFF, SENTRY_SETUP_CODE } = getEnv();
+    const handoffCode = SENTRY_HANDOFF?.trim();
+    const setupCode = SENTRY_SETUP_CODE?.trim();
+    const shouldUseSetupCode =
+      !handoffCode && Boolean(setupCode) && !hasStoredAuthCredentials();
+    const handoff = handoffCode
+      ? await completeAgentHandoff(handoffCode)
+      : undefined;
+
+    const bootstrap = shouldUseSetupCode
+      ? await bootstrapAuthentication()
+      : undefined;
+
+    if ((handoff || bootstrap) && !flags["no-completions"]) {
+      await warmCachesAfterLogin();
     }
 
     if (flags["ensure-auth-scopes"]) {
@@ -819,6 +873,27 @@ export const setupCommand = buildCommand({
       printWelcomeMessage(emit, CLI_VERSION, binaryPath);
     }
 
+    if (handoff || bootstrap) {
+      const user = bootstrap?.user;
+      const identity =
+        handoff?.userEmail ||
+        (user && (user.email || formatUserIdentity(user)));
+      const account = identity ? `as ${identity}` : "with Sentry";
+      const organization = handoff
+        ? ` for ${handoff.organizationName} (slug: ${handoff.organizationSlug})`
+        : "";
+      const host = handoff
+        ? normalizeHttpOrigin(handoff.sentryUrl)
+        : getStoredAuthHost();
+      emit(
+        `Authenticated ${account}${organization}${host ? ` on ${host}` : ""}.`,
+      );
+    }
+
+    if (handoff?.flowInstructions) {
+      emit(handoff.flowInstructions);
+    }
+
     yield new CommandOutput({
       messages,
       warnings,
@@ -836,13 +911,17 @@ export const setupCommand = buildCommand({
       });
     }
 
+    // CI jobs often run in a PTY, so the TTY checks alone would start a
+    // device login there that waits for its code to expire.
+    const ci = isCi(getEnv());
     if (
       !freshInstall ||
       flags.method !== "curl" ||
       flags.quiet ||
       flags["ensure-auth-scopes"] ||
-      Boolean(getEnv().SENTRY_SETUP_CODE) ||
-      !(interactivePromptsAllowed() && isatty(0) && isatty(1) && isatty(2))
+      Boolean(handoffCode || setupCode) ||
+      !interactivePromptsAllowed() ||
+      !(ci || (isatty(0) && isatty(1) && isatty(2)))
     ) {
       return;
     }
@@ -850,11 +929,16 @@ export const setupCommand = buildCommand({
     await bestEffort(
       "Authentication",
       async () => {
-        if (
-          getAuthConfig() ||
-          detectAgent() ||
-          (await detectAgentFromProcessTree())
-        ) {
+        if (getAuthConfig()) {
+          return;
+        }
+        if (ci) {
+          log.info(
+            "Skipped login in CI. Set SENTRY_AUTH_TOKEN to authenticate.",
+          );
+          return;
+        }
+        if (detectAgent() || (await detectAgentFromProcessTree())) {
           return;
         }
         assertAutoLoginHostTrusted();

@@ -75,9 +75,9 @@ const DEFAULT_OAUTH_CLIENT_ID =
  * @see script/build.ts
  */
 declare const SENTRY_CLIENT_ID_BUILD: string | undefined;
-function getClientId(): string {
+export function getClientId(): string {
   return (
-    getEnv().SENTRY_CLIENT_ID ??
+    getEnv()["SENTRY_CLIENT_ID"] ??
     (typeof SENTRY_CLIENT_ID_BUILD !== "undefined"
       ? SENTRY_CLIENT_ID_BUILD
       : DEFAULT_OAUTH_CLIENT_ID)
@@ -89,6 +89,7 @@ export const OAUTH_SCOPES: readonly string[] = [
   "project:read",
   "project:write",
   "project:admin",
+  "project:releases",
   "org:read",
   "org:integrations",
   "event:read",
@@ -275,13 +276,16 @@ function assertRefreshHostTrusted(refreshUrl: string): string {
  */
 async function requestDeviceCode(scope: string = SCOPES, loginHint?: string) {
   const clientId = getClientId();
+  const host = getSentryUrl();
   const response = await fetchWithConnectionError(
-    `${getSentryUrl()}/oauth/device/code/`,
+    `${host}/oauth/device/code/`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      redirect: "error",
       body: deviceCodeRequestBody(clientId, scope, loginHint),
     },
+    isLoginTrustAnchorFor(host) || undefined,
   );
 
   if (!response.ok) {
@@ -324,13 +328,16 @@ async function requestDeviceCode(scope: string = SCOPES, loginHint?: string) {
  * Poll Sentry's token endpoint for the access token
  */
 async function pollForToken(deviceCode: string): Promise<TokenResponse> {
+  const host = getSentryUrl();
   const response = await fetchWithConnectionError(
-    `${getSentryUrl()}/oauth/token/`,
+    `${host}/oauth/token/`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      redirect: "error",
       body: deviceTokenRequestBody(getClientId(), deviceCode),
     },
+    isLoginTrustAnchorFor(host) || undefined,
   );
 
   let data: unknown;
@@ -402,7 +409,7 @@ async function attemptPoll(
       case "denied":
         return {
           status: "error",
-          message: "Authorization was denied. Please try again.",
+          message: `You denied the authorization request. Y tho? Run '${getLoginCommand()}' if you change your mind.`,
         };
       case "unexpected":
         return { status: "error", message: error.message };
@@ -457,8 +464,10 @@ export async function performDeviceFlow(
 
   // Step 2: Poll for token
   while (Date.now() < timeoutAt) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(pollInterval * 1000);
 
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const result = await attemptPoll(device_code, pollInterval);
 
     switch (result.status) {
@@ -490,12 +499,16 @@ export type StoreTokenOptions = {
    * re-authentication (`sentry auth login --force`, `sentry auth refresh`,
    * automatic login) expects.
    */
-  newAccount?: boolean;
+  newAccount?: boolean | undefined;
   /**
    * Re-authorize this stored account in place instead of the active one
    * (scope recovery for an account picked for the target org).
    */
-  accountId?: string;
+  accountId?: string | undefined;
+  /**
+   * OAuth client ID that issued the token. Defaults to {@link getClientId}.
+   */
+  clientId?: string | undefined;
 };
 
 /**
@@ -516,6 +529,7 @@ export async function completeOAuthFlow(
     tokenResponse.refresh_token,
     {
       host: getSentryUrl(),
+      clientId: options.clientId ?? getClientId(),
       newAccount: options.newAccount,
       accountId: options.accountId,
     },
@@ -543,9 +557,9 @@ export async function setApiToken(
 /** Refresh an access token using a refresh token. */
 export async function refreshAccessToken(
   refreshToken: string,
-  options: { credentialHost: string },
+  options: { credentialHost: string; clientId?: string | undefined },
 ): Promise<TokenResponse> {
-  const clientId = getClientId();
+  const clientId = options.clientId || getClientId();
   const credentialHost = assertRefreshHostTrusted(options.credentialHost);
 
   const response = await fetchWithConnectionError(
@@ -621,6 +635,7 @@ export async function refreshAccessToken(
 export async function exchangeSetupCode(
   code: string,
   host: string,
+  clientId: string = getClientId(),
 ): Promise<TokenResponse> {
   const response = await fetchWithConnectionError(
     host + "/oauth/token/",
@@ -630,7 +645,7 @@ export async function exchangeSetupCode(
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "urn:sentry:params:oauth:grant-type:setup_code",
-        client_id: getClientId(),
+        client_id: clientId,
         setup_code: code,
       }),
     },
