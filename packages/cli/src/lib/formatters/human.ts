@@ -169,7 +169,7 @@ type EntryTypeMap = {
  * Extract a typed entry from event entries by type
  * @returns The entry if found, null otherwise
  */
-function extractEntry<T extends keyof EntryTypeMap>(
+export function extractEntry<T extends keyof EntryTypeMap>(
   event: SentryEvent,
   type: T,
 ): EntryTypeMap[T] | null {

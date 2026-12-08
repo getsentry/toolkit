@@ -5,13 +5,19 @@
  */
 
 import type { SentryContext } from "../../context.js";
-import { getLatestEvent, listReplayIdsForIssue } from "../../lib/api-client.js";
+import {
+  getIssueEvent,
+  getLatestEvent,
+  listReplayIdsForIssue,
+} from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { spansFlag } from "../../lib/arg-parsing.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
-import { stringifyUnknown } from "../../lib/errors.js";
+import { parseText, textParser } from "../../lib/completion-target.js";
+import { stringifyUnknown, ValidationError } from "../../lib/errors.js";
 import { plainSafeMuted } from "../../lib/formatters/human.js";
+import { validateHexId } from "../../lib/hex-id.js";
 import {
   formatIssueView,
   jsonTransformIssueView,
@@ -41,6 +47,13 @@ import {
   issuesPositional,
 } from "./positional.js";
 import { mapIssueArgsConcurrently, resolveIssue } from "./utils.js";
+import {
+  EMPTY_EVENT_CONTEXT,
+  type EventContext,
+  fetchEventContext,
+  fetchIssueContext,
+  type IssueContext,
+} from "./view-context.js";
 import { IssueViewOutputSchema } from "../../generated/output-schemas/issue.js";
 
 const log = logger.withTag("issue.view");
@@ -57,20 +70,27 @@ type ViewFlags = {
   readonly force: boolean;
   readonly spans: number;
   readonly fresh: boolean;
+  readonly event?: string;
+  readonly package?: readonly string[];
   readonly fields?: string[];
 };
 
 /**
- * Try to fetch the latest event for an issue.
- * Returns undefined if the fetch fails (non-blocking).
+ * Fetch the event to show. The latest event is best-effort and `undefined`
+ * when it fails; an event the user named with --event must exist.
  *
  * @param orgSlug - Organization slug for API routing
  * @param issueId - Issue ID (numeric)
+ * @param eventId - Event named with --event, or `undefined` for the latest
  */
-async function tryGetLatestEvent(
+async function getShownEvent(
   orgSlug: string,
   issueId: string,
+  eventId: string | undefined,
 ): Promise<SentryEvent | undefined> {
+  if (eventId) {
+    return await getIssueEvent(orgSlug, issueId, eventId);
+  }
   try {
     return await getLatestEvent(orgSlug, issueId);
   } catch (error) {
@@ -135,47 +155,70 @@ async function buildIssueSpanData(
 type IssueDetails = Pick<
   SingleIssueViewData,
   "replayIds" | "spanTreeLines" | "trace"
-> & {
-  /** Latest event, or `undefined` when it could not be fetched. */
-  event: SentryEvent | undefined;
+> &
+  IssueContext &
+  EventContext & {
+    /** Shown event, or `undefined` when the latest could not be fetched. */
+    event: SentryEvent | undefined;
+  };
+
+/** What to fetch besides the issue. */
+type DetailOptions = {
+  /** Span tree depth (`0` skips the trace request) */
+  spans: number;
+  /** Event named with --event; the latest event otherwise */
+  eventId?: string | undefined;
 };
 
 /**
- * Fetch the latest event, related replays, and optional span tree for an issue.
+ * Fetch the shown event, related replays, span tree, and issue context.
  *
- * The span tree only depends on the latest event, so its trace request starts
- * as soon as the event arrives instead of also waiting on the replay lookup.
- * Never rejects: every request is best-effort.
+ * The span tree and event context only depend on the event, so their requests
+ * start as soon as it arrives instead of also waiting on the replay lookup.
+ * Rejects only when the event named with --event cannot be fetched; every
+ * other request is best-effort.
  *
  * @param orgSlug - Organization slug, or `undefined` when no org is known
  * @param issueId - Numeric issue ID
- * @param spans - Span tree depth (`0` skips the trace request)
+ * @param options - Span depth and event selection
  */
 async function fetchIssueDetails(
   orgSlug: string | undefined,
   issueId: string,
-  spans: number,
+  { spans, eventId }: DetailOptions,
 ): Promise<IssueDetails> {
   if (!orgSlug) {
     return {
       event: undefined,
       replayIds: [],
+      seer: null,
+      externalIssues: [],
+      ...EMPTY_EVENT_CONTEXT,
       ...(await buildIssueSpanData(undefined, undefined, spans)),
     };
   }
 
-  const [{ event, spanData }, relatedReplayIds] = await Promise.all([
-    tryGetLatestEvent(orgSlug, issueId).then(async (latest) => ({
-      event: latest,
-      spanData: await buildIssueSpanData(orgSlug, latest, spans),
-    })),
-    tryListReplayIdsForIssue(orgSlug, issueId),
-  ]);
+  const [{ event, spanData, eventContext }, relatedReplayIds, issueContext] =
+    await Promise.all([
+      getShownEvent(orgSlug, issueId, eventId).then(async (shown) => {
+        const [shownSpanData, shownContext] = await Promise.all([
+          buildIssueSpanData(orgSlug, shown, spans),
+          shown ? fetchEventContext(orgSlug, shown) : EMPTY_EVENT_CONTEXT,
+        ]);
+        return {
+          event: shown,
+          spanData: shownSpanData,
+          eventContext: shownContext,
+        };
+      }),
+      tryListReplayIdsForIssue(orgSlug, issueId),
+      fetchIssueContext(orgSlug, issueId),
+    ]);
   const replayIds = collectReplayIds([
     event ? getReplayIdFromEvent(event) : undefined,
     ...relatedReplayIds,
   ]);
-  return { event, replayIds, ...spanData };
+  return { event, replayIds, ...spanData, ...issueContext, ...eventContext };
 }
 
 /** Issue details started before the issue itself resolved. */
@@ -198,33 +241,59 @@ type PrefetchedIssueDetails = {
  * issue response to learn the numeric ID. Pasted URLs are skipped too: their
  * server is only applied once `resolveIssue` runs.
  *
+ * A named --event is not prefetched: its fetch can reject, and a prefetch
+ * that is discarded for a merged issue would leave the rejection unhandled.
+ *
  * @param issueArg - Parsed issue argument
- * @param spans - Span tree depth (`0` skips the trace request)
+ * @param options - Span depth and event selection
  */
 async function prefetchIssueDetails(
   { parsed, baseUrl }: IssueArgument,
-  spans: number,
+  options: DetailOptions,
 ): Promise<PrefetchedIssueDetails | undefined> {
-  if (parsed.type !== "explicit-org-numeric" || baseUrl) {
+  if (parsed.type !== "explicit-org-numeric" || baseUrl || options.eventId) {
     return;
   }
   const org = await resolveEffectiveOrg(parsed.org);
   return {
     org,
     issueId: parsed.numericId,
-    details: fetchIssueDetails(org, parsed.numericId, spans),
+    details: fetchIssueDetails(org, parsed.numericId, options),
   };
 }
 
+/** What to fetch and show for each issue. */
+type ViewOptions = DetailOptions & {
+  /** Package names whose versions to show */
+  packages?: readonly string[] | undefined;
+};
+
+/** Versions of the requested packages, as the event recorded them. */
+function pickPackages(
+  event: SentryEvent | undefined,
+  names: readonly string[] | undefined,
+): SingleIssueViewData["packages"] {
+  if (!names?.length) {
+    return null;
+  }
+  const recorded = event?.packages ?? {};
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      Object.hasOwn(recorded, name) ? (recorded[name] ?? null) : null,
+    ]),
+  );
+}
+
 /**
- * Resolve one issue and attach latest event, replays, and optional span tree.
+ * Resolve one issue and attach its event, replays, span tree, and context.
  */
 async function buildSingleIssueViewData(
   issueArg: IssueArgument,
   cwd: string,
-  spans: number,
+  options: ViewOptions,
 ): Promise<SingleIssueViewData> {
-  const prefetched = await prefetchIssueDetails(issueArg, spans);
+  const prefetched = await prefetchIssueDetails(issueArg, options);
   const { org: orgSlug, issue } = await resolveIssue({
     issueArg,
     cwd,
@@ -236,12 +305,14 @@ async function buildSingleIssueViewData(
   const { event, ...details } =
     prefetched?.org === orgSlug && prefetched.issueId === issue.id
       ? await prefetched.details
-      : await fetchIssueDetails(orgSlug, issue.id, spans);
+      : await fetchIssueDetails(orgSlug, issue.id, options);
 
   return {
     org: orgSlug,
     issue,
     event: event ?? null,
+    eventLabel: options.eventId ? "Event" : "Latest Event",
+    packages: pickPackages(event, options.packages),
     ...details,
   };
 }
@@ -252,9 +323,7 @@ type FetchMultipleIssueViewsOptions = {
   issueArgs: readonly IssueArgument[];
   /** Working directory for DSN / project detection */
   cwd: string;
-  /** Span tree depth (`0` skips the fetch) */
-  spans: number;
-};
+} & ViewOptions;
 
 /**
  * Fetch multiple issues with bounded concurrency, collecting successes
@@ -268,10 +337,10 @@ type FetchMultipleIssueViewsOptions = {
 export function fetchMultipleIssueViews(
   options: FetchMultipleIssueViewsOptions,
 ): Promise<SingleIssueViewData[]> {
-  const { issueArgs, cwd, spans } = options;
+  const { issueArgs, cwd, ...viewOptions } = options;
   return mapIssueArgsConcurrently(
     issueArgs,
-    (issueArg) => buildSingleIssueViewData(issueArg, cwd, spans),
+    (issueArg) => buildSingleIssueViewData(issueArg, cwd, viewOptions),
     (issueArg, reason) => {
       log.warn(
         `Failed to fetch issue ${issueArg.text}: ${stringifyUnknown(reason)}`,
@@ -327,7 +396,13 @@ export const viewCommand = buildCommand({
     brief: "View details of one or more issues",
     fullDescription:
       "View detailed information about Sentry issues by ID or short ID. " +
-      "The latest event is automatically included for full context.\n\n" +
+      "The latest event is automatically included for full context; " +
+      "--event shows another event of the issue instead.\n\n" +
+      "The view also includes the issue's existing Seer analysis (it never " +
+      "starts a run), tickets linked through Sentry Apps, and, for the " +
+      "shown event, the suspect commit, the repository file of its most " +
+      "relevant in-app frame, and agent conversations in its trace. A " +
+      "lookup that fails is left out.\n\n" +
       ISSUE_FORMATS_HELP +
       "\n\n" +
       "Full short IDs use SENTRY_ORG, .sentryclirc, or 'sentry cli defaults' for the org.\n" +
@@ -368,6 +443,18 @@ export const viewCommand = buildCommand({
       {
         description: "Allow more than 5 browser tabs",
         run: "issue view FRONT-ABC BACK-2 API-3 WEB-4 IOS-5 OPS-6 -w --force",
+      },
+      {
+        description: "View a specific event of the issue",
+        run: "issue view FRONT-ABC --event 4f1c3e3bd2a64ac8a9a1bd23e6d19a6a",
+      },
+      {
+        description: "Show which versions of two packages the event recorded",
+        run: "issue view FRONT-ABC --package react --package @sentry/react",
+      },
+      {
+        description: "Get the Seer root cause and suspect commit as JSON",
+        run: "issue view FRONT-ABC --json --fields shortId,seer,suspectCommit,codeLocation",
       },
       {
         description:
@@ -416,6 +503,19 @@ export const viewCommand = buildCommand({
         brief: `Allow --web to open more than ${MAX_WEB_ISSUES} issues`,
         default: false,
       },
+      event: {
+        kind: "parsed",
+        parse: textParser((value: string) => validateHexId(value, "event ID")),
+        optional: true,
+        brief: "Show this event of the issue instead of the latest one",
+      },
+      package: {
+        kind: "parsed",
+        parse: parseText,
+        variadic: true,
+        optional: true,
+        brief: "Show the version of this package on the event (repeatable)",
+      },
       ...spansFlag,
       fresh: FRESH_FLAG,
     },
@@ -435,10 +535,19 @@ export const viewCommand = buildCommand({
       return;
     }
 
+    if (flags.event && issueArgs.length > 1) {
+      throw new ValidationError(
+        "--event picks an event of one issue; pass a single issue.",
+        "event",
+      );
+    }
+
     const views = await fetchMultipleIssueViews({
       issueArgs,
       cwd,
       spans: flags.spans,
+      eventId: flags.event,
+      packages: flags.package,
     });
 
     yield new CommandOutput({

@@ -102,6 +102,22 @@ const VIEW_FLAGS = {
   fresh: false,
 } as const;
 
+// Issue context lookups (Seer, links, commits, code location, conversations)
+// are covered in view-context.func.test.ts; stub them so no test hits the network.
+beforeEach(() => {
+  vi.spyOn(apiClient, "getAutofixState").mockResolvedValue(null);
+  vi.spyOn(apiClient, "listAppIssueLinks").mockResolvedValue([]);
+  vi.spyOn(apiClient, "getEventCommitters").mockResolvedValue([]);
+  vi.spyOn(apiClient, "getStacktraceLink").mockRejectedValue(
+    new Error("no code mapping"),
+  );
+  vi.spyOn(apiClient, "listSpans").mockResolvedValue({ data: [] });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 describe("issue view replay integration", () => {
   let resolveIssueSpy: ReturnType<typeof vi.spyOn>;
   let getLatestEventSpy: ReturnType<typeof vi.spyOn>;

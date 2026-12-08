@@ -496,6 +496,8 @@ const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
       "openSnapshotArchive",
     ],
   ],
+  // `events/{id}/committers/` has no generated operation.
+  ["lib/api/event-context.ts", ["getEventCommitters"]],
   // Unauthenticated transport for the generated shared-issue call on another host.
   ["lib/api/issues.ts", ["getSharedIssue"]],
   // Unauthenticated transport for the generated handoff claim before login exists.

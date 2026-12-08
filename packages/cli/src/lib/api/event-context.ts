@@ -1,0 +1,105 @@
+/**
+ * Event context API functions
+ *
+ * Suspect commits and source links for one event, which `issue view` shows
+ * next to the event.
+ */
+
+import {
+  type GetProjectStacktraceLinkData,
+  type GetProjectStacktraceLinkResponse,
+  getProjectStacktraceLink,
+} from "@sentry/api";
+import {
+  array,
+  type InferOutput,
+  looseObject,
+  nullish,
+  number,
+  string,
+  union,
+} from "valibot";
+
+import { omitUndefined } from "../omit-undefined.js";
+import { resolveOrgRegion } from "../region.js";
+import {
+  apiRequestToRegion,
+  getOrgSdkConfig,
+  unwrapResult,
+} from "./infrastructure.js";
+
+const EventCommittersSchema = looseObject({
+  committers: array(
+    looseObject({
+      author: nullish(
+        looseObject({ name: nullish(string()), email: nullish(string()) }),
+      ),
+      commits: array(
+        looseObject({
+          id: union([string(), number()]),
+          message: nullish(string()),
+          suspectCommitType: nullish(string()),
+        }),
+      ),
+    }),
+  ),
+});
+
+/** Suspect commits for an event, grouped by author. */
+export type EventCommitters = InferOutput<
+  typeof EventCommittersSchema
+>["committers"];
+
+/**
+ * Get the suspect commits for an event.
+ *
+ * Sentry returns 404 when the event has none.
+ *
+ * @param orgSlug - Organization slug
+ * @param project - Project slug or numeric ID
+ * @param eventId - Event ID
+ */
+export async function getEventCommitters(
+  orgSlug: string,
+  project: string,
+  eventId: string,
+): Promise<EventCommitters> {
+  const regionUrl = await resolveOrgRegion(orgSlug);
+  const { data } = await apiRequestToRegion(
+    regionUrl,
+    `/projects/${orgSlug}/${encodeURIComponent(project)}/events/${encodeURIComponent(eventId)}/committers/`,
+    { schema: EventCommittersSchema },
+  );
+  return data.committers;
+}
+
+type LinkQuery = GetProjectStacktraceLinkData["query"];
+
+/** Query of the stack trace link lookup: one frame and its event. */
+export type StacktraceLinkQuery = Pick<LinkQuery, "file"> & {
+  [K in Exclude<keyof LinkQuery, "file">]?: LinkQuery[K] | undefined;
+};
+
+/**
+ * Map a stack frame to a file in a linked repository through the project's
+ * code mappings.
+ *
+ * @param orgSlug - Organization slug
+ * @param project - Project slug or numeric ID
+ * @param query - Frame and event details
+ */
+export async function getStacktraceLink(
+  orgSlug: string,
+  project: string,
+  query: StacktraceLinkQuery,
+): Promise<GetProjectStacktraceLinkResponse> {
+  const result = await getProjectStacktraceLink({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
+    query: { ...omitUndefined(query), file: query.file },
+  });
+  return unwrapResult<GetProjectStacktraceLinkResponse>(
+    result,
+    "Failed to get stack trace link",
+  );
+}
