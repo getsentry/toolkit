@@ -74,6 +74,11 @@ function makeMockIssue(overrides?: Partial<SentryIssue>): SentryIssue {
   } as SentryIssue;
 }
 
+/** The text of an argument passed to `resolveIssue`. */
+function issueText(issueArg: string | { readonly text: string }): string {
+  return typeof issueArg === "string" ? issueArg : issueArg.text;
+}
+
 function createMockContext() {
   const stdoutWrite = vi.fn<Writer["write"]>(() => true);
   return {
@@ -260,7 +265,7 @@ describe("resolveCommand.func()", () => {
 
   test("resolves several issues, looking up an @commit once per org", async () => {
     resolveIssueSpy.mockImplementation(async ({ issueArg }) => {
-      const shortId = String(issueArg.text);
+      const shortId = issueText(issueArg);
       return {
         org: "test-org",
         issue: makeMockIssue({ id: `id-${shortId}`, shortId }),
@@ -296,7 +301,7 @@ describe("resolveCommand.func()", () => {
 
   test("resolves the issues it can find and warns about the rest", async () => {
     resolveIssueSpy.mockImplementation(async ({ issueArg }) => {
-      if (issueArg.text === "CLI-MISSING") {
+      if (issueText(issueArg) === "CLI-MISSING") {
         throw new Error("not found");
       }
       return { org: "test-org", issue: makeMockIssue() };
