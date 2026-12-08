@@ -46,6 +46,7 @@ import {
 } from "@stricli/core";
 import { redactCredentialText } from "./credential-redaction.js";
 import {
+  ALERT_RULE_INPUT_FIELD,
   ApiError,
   AuthError,
   CliError,
@@ -191,6 +192,16 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   if (
     error instanceof ValidationError &&
     error.field === HOST_NOT_LOOPBACK_FIELD
+  ) {
+    return "user_input_error";
+  }
+  // A ValidationError with field ALERT_RULE_INPUT_FIELD means the alert rule
+  // the user described can't be saved as given: its environment doesn't
+  // exist, a filter was passed as a trigger, or it's in the legacy rule
+  // format (CLI-1ZF). The user sees what to pass instead.
+  if (
+    error instanceof ValidationError &&
+    error.field === ALERT_RULE_INPUT_FIELD
   ) {
     return "user_input_error";
   }
