@@ -9,6 +9,7 @@ import type {
 import {
   ALERT_RULE_INPUT_FIELD,
   ApiError,
+  lookupKnownKey,
   ValidationError,
 } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
@@ -512,8 +513,34 @@ export function validateIssueTriggers(
 }
 
 /** The condition type in Sentry's "not a valid … condition" 400s. */
-const WRONG_GROUP_RE =
-  /Condition type '([^']+)' is not a valid (workflow_trigger|action_filter) condition/;
+const CONDITION_TYPE_RE = /Condition type '([^']+)' is not a valid/;
+
+/**
+ * Sentry's `code`s for issue alert input it rejects, each with the message
+ * pattern that identifies it on servers that don't send codes yet, such as
+ * older self-hosted ones.
+ */
+const ISSUE_ALERT_FAILURES = {
+  environment_not_found: /Environment is not part of this organization/,
+  invalid_trigger_condition: /is not a valid workflow_trigger condition/,
+  invalid_filter_condition: /is not a valid action_filter condition/,
+} as const;
+
+type IssueAlertFailure = keyof typeof ISSUE_ALERT_FAILURES;
+
+/** Which known issue alert failure a 400 is: by its `code`, else by its message. */
+function issueAlertFailure(error: ApiError): IssueAlertFailure | undefined {
+  if (lookupKnownKey(ISSUE_ALERT_FAILURES, error.code)) {
+    return error.code as IssueAlertFailure;
+  }
+  const { detail } = error;
+  if (!detail) {
+    return;
+  }
+  return (Object.keys(ISSUE_ALERT_FAILURES) as IssueAlertFailure[]).find(
+    (failure) => ISSUE_ALERT_FAILURES[failure].test(detail),
+  );
+}
 
 /**
  * Turn Sentry's 400s for issue alert input into errors that say what to pass
@@ -529,14 +556,11 @@ export async function explainIssueAlertError(
   environment: string | undefined,
   environments: () => Promise<readonly string[]>,
 ): Promise<unknown> {
-  if (!(error instanceof ApiError && error.status === 400 && error.detail)) {
+  if (!(error instanceof ApiError && error.status === 400)) {
     return error;
   }
-  const { detail } = error;
-  if (
-    environment !== undefined &&
-    detail.includes("Environment is not part of this organization")
-  ) {
+  const failure = issueAlertFailure(error);
+  if (failure === "environment_not_found" && environment !== undefined) {
     const known = await environments().catch((listError: unknown) => {
       log.debug("Could not list environments", listError);
       return [];
@@ -550,13 +574,17 @@ export async function explainIssueAlertError(
       ALERT_RULE_INPUT_FIELD,
     );
   }
-  const wrongGroup = detail.match(WRONG_GROUP_RE);
-  if (wrongGroup) {
-    const [, type, group] = wrongGroup;
+  if (
+    failure === "invalid_trigger_condition" ||
+    failure === "invalid_filter_condition"
+  ) {
+    // The type only appears in the message; leave it out if that changes
+    const type = error.detail?.match(CONDITION_TYPE_RE)?.[1];
+    const named = type ? `'${type}'` : "A condition";
     return new ValidationError(
-      group === "workflow_trigger"
-        ? `'${type}' is a filter, not a trigger. Pass it with --filter, and pick a trigger for --condition.\n  ${TRIGGER_USAGE}`
-        : `'${type}' is a trigger, not a filter. Pass it with --condition.`,
+      failure === "invalid_trigger_condition"
+        ? `${named} is a filter, not a trigger. Pass it with --filter, and pick a trigger for --condition.\n  ${TRIGGER_USAGE}`
+        : `${named} is a trigger, not a filter. Pass it with --condition.`,
       ALERT_RULE_INPUT_FIELD,
     );
   }

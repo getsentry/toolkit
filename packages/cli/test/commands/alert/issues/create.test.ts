@@ -471,6 +471,51 @@ describe("alert issues create: rejected input", () => {
     );
   });
 
+  test("Sentry's error code wins over the message text", async () => {
+    createSpy.mockRejectedValue(
+      new ApiError(
+        "Failed to create issue alert rule",
+        400,
+        '{"triggers":{"conditions":["Reworded message"]},"code":"invalid_trigger_condition"}',
+        undefined,
+        { code: "invalid_trigger_condition" },
+      ),
+    );
+
+    const error = await create({
+      condition: [
+        '{"type":"event_frequency_count","comparison":{"value":5,"interval":"1h"},"conditionResult":true}',
+      ],
+    });
+
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as Error).message).toContain(
+      "A condition is a filter, not a trigger. Pass it with --filter",
+    );
+  });
+
+  test("an environment error code lists the project's environments", async () => {
+    createSpy.mockRejectedValue(
+      new ApiError(
+        "Failed to create issue alert rule",
+        400,
+        '{"environment":["Reworded message"],"code":"environment_not_found"}',
+        undefined,
+        { code: "environment_not_found" },
+      ),
+    );
+    environmentsSpy.mockResolvedValue([
+      { id: "1", name: "prod", isHidden: false },
+    ]);
+
+    const error = await create({ environment: "production" });
+
+    expect(error).toBeInstanceOf(ValidationError);
+    expect((error as Error).message).toContain(
+      "Environment 'production' doesn't exist",
+    );
+  });
+
   test("a legacy rule condition fails before any request", async () => {
     const error = await create({
       condition: [
