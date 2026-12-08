@@ -1,18 +1,19 @@
 /**
  * sentry issue resolve
  *
- * Mark an issue as resolved, optionally tied to a release, the next
- * release, or a specific commit. Mirrors the "Resolve" dropdown in the
+ * Mark one or more issues as resolved, optionally tied to a release, the
+ * next release, or a specific commit. Mirrors the "Resolve" dropdown in the
  * Sentry web UI.
  *
  * ## Flow
  *
- * 1. Parse positional issue arg (same formats as `issue view`)
+ * 1. Parse positional issue args (same formats as `issue view`)
  * 2. Parse `--in` spec (static release/next-release vs commit-requiring)
- * 3. Resolve to numeric group ID + org via `resolveIssue`
- * 4. For commit specs, resolve `{commit, repository}` via git + repo cache
+ * 3. Resolve each issue to numeric group ID + org via `resolveIssue`
+ * 4. For commit specs, resolve `{commit, repository}` via git + repo cache,
+ *    once per org
  * 5. `updateIssueStatus(issueId, "resolved", { statusDetails, orgSlug })`
- * 6. Emit the updated issue
+ * 6. Emit the updated issues
  */
 
 import type { SentryContext } from "../../context.js";
@@ -24,6 +25,7 @@ import {
   type ResolveStatusDetails,
   updateIssueStatus,
 } from "../../lib/api-client.js";
+import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser } from "../../lib/completion-target.js";
 import { formatIssueDetails, muted } from "../../lib/formatters/index.js";
@@ -32,7 +34,13 @@ import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import type { SentryIssue } from "../../types/index.js";
 import { resolveCommitSpec } from "./resolve-commit-spec.js";
-import { type IssueTarget, issuePositional } from "./positional.js";
+import { type IssuesArguments, issuesPositional } from "./positional.js";
+import {
+  formatIssueUpdates,
+  type IssueStatusUpdates,
+  jsonTransformIssueUpdates,
+  updateIssues,
+} from "./status-update.js";
 
 const log = logger.withTag("issue.resolve");
 
@@ -88,18 +96,25 @@ function formatResolved(result: ResolveResult): string {
   return `${head}\n\n${formatIssueDetails(issue)}`;
 }
 
-function jsonTransform(result: ResolveResult, fields?: string[]): unknown {
-  return filterFieldsIfSet(
-    { ...result.issue, resolved_in: result.spec ?? undefined },
-    fields,
+function jsonTransform(
+  data: IssueStatusUpdates<ResolveResult>,
+  fields?: string[],
+): unknown {
+  return jsonTransformIssueUpdates(data, (result) =>
+    filterFieldsIfSet(
+      { ...result.issue, resolved_in: result.spec ?? undefined },
+      fields,
+    ),
   );
 }
 
+const usageHint = () => sentry`issue resolve <issue> [<issue>...]`;
+
 export const resolveCommand = buildCommand({
   docs: {
-    brief: "Mark an issue as resolved",
+    brief: "Mark one or more issues as resolved",
     fullDescription:
-      "Resolve an issue, optionally tied to a release or commit.\n\n" +
+      "Resolve issues, optionally tied to a release or commit.\n\n" +
       "Resolution spec (--in / -i):\n" +
       `  ${RESOLVE_NEXT_RELEASE_SENTINEL}                        Resolve in the next release (tied to HEAD)\n` +
       `  ${RESOLVE_COMMIT_SENTINEL}                      Resolve in the current git HEAD — auto-detects repo\n` +
@@ -138,17 +153,26 @@ export const resolveCommand = buildCommand({
         run: "issue resolve CLI-G5 --in @commit:getsentry/cli@abc123def",
       },
       {
+        description: "Resolve several issues in the same release",
+        run: "issue resolve CLI-G5 CLI-G6 CLI-G7 --in 0.26.1",
+      },
+      {
         description: "Resolve an issue in an explicit organization",
         run: "issue resolve my-org/CLI-G5",
       },
     ],
   },
   output: {
-    human: formatResolved,
+    human: (data: IssueStatusUpdates<ResolveResult>) =>
+      formatIssueUpdates(data, formatResolved),
     jsonTransform,
   },
   parameters: {
-    positional: issuePositional({ command: COMMAND }),
+    positional: issuesPositional({
+      brief: "One or more issue IDs, or quoted search text",
+      usageHint,
+      distinct: true,
+    }),
     flags: {
       in: {
         kind: "parsed",
@@ -164,34 +188,55 @@ export const resolveCommand = buildCommand({
       i: "in",
     },
   },
-  async *func(this: SentryContext, flags: ResolveFlags, target: IssueTarget) {
+  async *func(
+    this: SentryContext,
+    flags: ResolveFlags,
+    issues: IssuesArguments,
+  ) {
     const { cwd } = this;
     const parsed = parseResolveSpec(flags.in);
 
-    const { org, issue } = await target.resolved;
-
     // Static specs (release / next-release / omitted) are ready to send.
     // Commit specs need git + Sentry-repo lookup before they become a
-    // concrete { inCommit: { commit, repository } } payload.
-    let statusDetails: ResolveStatusDetails | undefined;
-    if (parsed?.kind === "static") {
-      statusDetails = parsed.details;
-    } else if (parsed?.kind === "commit") {
-      const resolved = await resolveCommitSpec(parsed.spec, org, cwd);
-      statusDetails = { inCommit: resolved };
+    // concrete { inCommit: { commit, repository } } payload. The repo is
+    // per org, so issues in the same org share one lookup.
+    const commitsByOrg = new Map<
+      string,
+      Promise<{ commit: string; repository: string }>
+    >();
+    async function statusDetailsFor(
+      org: string,
+    ): Promise<ResolveStatusDetails | undefined> {
+      if (parsed?.kind === "static") {
+        return parsed.details;
+      }
+      if (parsed?.kind !== "commit") {
+        return;
+      }
+      let commit = commitsByOrg.get(org);
+      if (!commit) {
+        commit = resolveCommitSpec(parsed.spec, org, cwd);
+        commitsByOrg.set(org, commit);
+      }
+      return { inCommit: await commit };
     }
 
-    const updated = await updateIssueStatus(issue.id, "resolved", {
-      statusDetails,
-      orgSlug: org,
-    });
-
-    log.debug(
-      `Resolved ${updated.shortId} ${describeSpec(statusDetails ?? null)}`,
+    const result = await updateIssues(
+      await issues.resolved,
+      cwd,
+      COMMAND,
+      async ({ org, issue }): Promise<ResolveResult> => {
+        const statusDetails = await statusDetailsFor(org);
+        const updated = await updateIssueStatus(issue.id, "resolved", {
+          statusDetails,
+          orgSlug: org,
+        });
+        log.debug(
+          `Resolved ${updated.shortId} ${describeSpec(statusDetails ?? null)}`,
+        );
+        return { issue: updated, spec: statusDetails ?? null };
+      },
     );
-    yield new CommandOutput({
-      issue: updated,
-      spec: statusDetails ?? null,
-    });
+    yield new CommandOutput(result);
   },
 });
