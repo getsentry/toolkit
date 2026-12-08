@@ -17,7 +17,7 @@ function toToolCall(call: { toolName: string; input: unknown }) {
 
 export function McpToolCallTaskRunner(
   model: LanguageModel = getOpenRouterModel(),
-  maxSteps = 6,
+  { maxSteps = 6, executeTools = true } = {},
 ) {
   return async function McpToolCallTaskRunner(input: string) {
     const transport = new Experimental_StdioMCPTransport({
@@ -31,7 +31,17 @@ export function McpToolCallTaskRunner(
     const client = await experimental_createMCPClient({ transport });
 
     try {
-      const tools = await client.tools();
+      const availableTools = await client.tools();
+      const tools = executeTools
+        ? availableTools
+        : Object.fromEntries(
+            Object.entries(availableTools).map(
+              ([name, { execute: _execute, ...definition }]) => [
+                name,
+                definition,
+              ],
+            ),
+          );
       const result = await generateText({
         model,
         tools,
