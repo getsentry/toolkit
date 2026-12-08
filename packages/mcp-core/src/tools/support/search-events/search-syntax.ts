@@ -10,7 +10,7 @@ const SEARCH_SYNTAX_DOCS_URL = "https://docs.sentry.io/concepts/search/";
 export const EVENT_SEARCH_SYNTAX_POINTER = `The query uses Sentry search syntax (${SEARCH_SYNTAX_DOCS_URL}) and runs as written; a rejected or empty search suggests a fix.`;
 
 /** Issue search has no AND, OR, or parentheses. */
-export const ISSUE_SEARCH_SYNTAX_POINTER = `The query uses Sentry issue search syntax (${SEARCH_SYNTAX_DOCS_URL}), with no OR or parentheses, and runs as written; a rejected or empty search suggests a fix.`;
+export const ISSUE_SEARCH_SYNTAX_POINTER = `The query uses Sentry issue search syntax (${SEARCH_SYNTAX_DOCS_URL}), with no OR or parentheses, and runs as written; a rejected search suggests a fix.`;
 
 /** The `query` param description for the event search tools. */
 export const EVENT_QUERY_DESCRIPTION =
