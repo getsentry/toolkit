@@ -36,6 +36,11 @@ import { unresolveCommand as feedbackUnresolveCommand } from "../../src/commands
 import { viewCommand as feedbackViewCommand } from "../../src/commands/feedback/view.js";
 import { deleteCommand as integrationDeleteCommand } from "../../src/commands/integration/delete.js";
 import { archiveCommand } from "../../src/commands/issue/archive.js";
+import {
+  assignCommand as issueAssignCommand,
+  unassignCommand as issueUnassignCommand,
+} from "../../src/commands/issue/assign.js";
+import { commentCommand as issueCommentCommand } from "../../src/commands/issue/comment.js";
 import { eventsCommand as issueEventsCommand } from "../../src/commands/issue/events.js";
 import { explainCommand as issueExplainCommand } from "../../src/commands/issue/explain.js";
 import { linkCommand as issueLinkCommand } from "../../src/commands/issue/link.js";
@@ -45,6 +50,7 @@ import { resolveCommand as issueResolveCommand } from "../../src/commands/issue/
 import { tagsCommand as issueTagsCommand } from "../../src/commands/issue/tags.js";
 import { unlinkCommand as issueUnlinkCommand } from "../../src/commands/issue/unlink.js";
 import { unresolveCommand as issueUnresolveCommand } from "../../src/commands/issue/unresolve.js";
+import { priorityCommand as issuePriorityCommand } from "../../src/commands/issue/priority.js";
 import { viewCommand as issueViewCommand } from "../../src/commands/issue/view.js";
 import { listCommand as logListCommand } from "../../src/commands/log/list.js";
 import { viewCommand as logViewCommand } from "../../src/commands/log/view.js";
@@ -494,6 +500,7 @@ const ISSUE_COMMANDS: readonly [
   ["issue events", issueEventsCommand],
   ["issue plan", issuePlanCommand],
   ["issue tags", issueTagsCommand],
+  ["issue comment", issueCommentCommand],
   ["issue link", issueLinkCommand],
   ["issue unlink", issueUnlinkCommand],
   ["event list", eventListCommand],
@@ -569,6 +576,9 @@ const MULTI_ISSUE_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["issue resolve", issueResolveCommand],
   ["issue unresolve", issueUnresolveCommand],
   ["issue archive", archiveCommand],
+  ["issue assign", issueAssignCommand],
+  ["issue unassign", issueUnassignCommand],
+  ["issue priority", issuePriorityCommand],
 ];
 
 /** The issues a multi-issue command parsed. */

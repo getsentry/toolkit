@@ -470,6 +470,10 @@ Manage Sentry issues
 - `sentry issue resolve <issue...>` — Mark one or more issues as resolved
 - `sentry issue unresolve <issue...>` — Reopen one or more resolved issues
 - `sentry issue archive <issue...>` — Archive (ignore) one or more issues
+- `sentry issue assign <issue...>` — Assign one or more issues to a user or team
+- `sentry issue unassign <issue...>` — Clear the assignee of one or more issues
+- `sentry issue priority <issue...>` — Set the priority of one or more issues
+- `sentry issue comment <issue> <text>` — Add a comment to an issue
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
 - `sentry issue unlink <issue> <url>` — Unlink an external issue

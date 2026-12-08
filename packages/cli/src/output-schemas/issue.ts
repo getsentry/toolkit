@@ -10,6 +10,7 @@ import {
   array,
   boolean,
   description,
+  type InferOutput,
   looseObject,
   nullable,
   number,
@@ -143,3 +144,29 @@ export const IssueTagsOutputSchema = object({
     ),
   ),
 });
+
+/** JSON output of `issue comment`: the issue and the note posted on it. */
+export const IssueCommentOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  issueId: pipe(string(), description("Numeric issue ID")),
+  shortId: pipe(string(), description("Issue short ID")),
+  permalink: pipe(nullable(string()), description("Issue URL")),
+  note: pipe(
+    object({
+      id: pipe(string(), description("Note ID")),
+      text: pipe(nullable(string()), description("Note text")),
+      author: pipe(
+        nullable(string()),
+        description("Name, email, or username of the author"),
+      ),
+      dateCreated: pipe(
+        nullable(string()),
+        description("When the note was posted (ISO 8601)"),
+      ),
+    }),
+    description("The posted note, in the issue's activity feed"),
+  ),
+});
+
+/** Data `issue comment` emits. */
+export type IssueCommentOutput = InferOutput<typeof IssueCommentOutputSchema>;

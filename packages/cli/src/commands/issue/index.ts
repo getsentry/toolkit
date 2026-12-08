@@ -1,12 +1,15 @@
 import { buildRouteMap } from "../../lib/route-map.js";
 import { topLevelBrief } from "../../top-level-briefs.js";
 import { archiveCommand } from "./archive.js";
+import { assignCommand, unassignCommand } from "./assign.js";
+import { commentCommand } from "./comment.js";
 import { eventsCommand } from "./events.js";
 import { explainCommand } from "./explain.js";
 import { linkCommand } from "./link.js";
 import { listCommand } from "./list.js";
 import { mergeCommand } from "./merge.js";
 import { planCommand } from "./plan.js";
+import { priorityCommand } from "./priority.js";
 import { resolveCommand } from "./resolve.js";
 import { tagsCommand } from "./tags.js";
 import { unlinkCommand } from "./unlink.js";
@@ -24,6 +27,10 @@ export const issueRoute = buildRouteMap({
     resolve: resolveCommand,
     unresolve: unresolveCommand,
     archive: archiveCommand,
+    assign: assignCommand,
+    unassign: unassignCommand,
+    priority: priorityCommand,
+    comment: commentCommand,
     merge: mergeCommand,
     link: linkCommand,
     unlink: unlinkCommand,
@@ -45,10 +52,14 @@ export const issueRoute = buildRouteMap({
       "  resolve    Mark an issue as resolved (optionally in a release)\n" +
       "  unresolve  Reopen a resolved issue (alias: reopen)\n" +
       "  archive    Archive/ignore an issue (alias: ignore)\n" +
+      "  assign     Assign issues to a user or team\n" +
+      "  unassign   Clear the assignee of issues\n" +
+      "  priority   Set the priority of issues\n" +
+      "  comment    Add a comment to an issue\n" +
       "  merge      Merge 2+ issues into a single group\n" +
       "  link       Link an existing external issue\n" +
       "  unlink     Remove an external issue link\n\n" +
-      "Magic selectors (available for view, events, tags, explain, plan, resolve, unresolve, archive):\n" +
+      "Magic selectors (available for every command that takes an issue):\n" +
       "  @latest          Most recent unresolved issue\n" +
       "  @most_frequent   Issue with the highest event frequency\n\n" +
       "Alias: `sentry issues` → `sentry issue list`",
