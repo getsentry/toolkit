@@ -61,8 +61,10 @@ export {
 } from "./api/dropped-events.js";
 export { isNotFoundApiError } from "./api/error-guards.js";
 export {
+  downloadEventAttachment,
   findEventAcrossOrgs,
   getEvent,
+  getEventAttachment,
   getLatestEvent,
   listEventAttachments,
   listIssueEvents,

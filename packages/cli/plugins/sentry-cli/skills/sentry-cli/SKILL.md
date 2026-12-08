@@ -484,6 +484,8 @@ View, list, and send Sentry events
 - `sentry event list <issue>` — List events for an issue
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
+- `sentry event attachment list <org/project/event-id...>` — List an event's attachments
+- `sentry event attachment download <org/project/event-id attachment-id...>` — Download an event attachment
 
 → Full flags and examples: `references/event.md`
 

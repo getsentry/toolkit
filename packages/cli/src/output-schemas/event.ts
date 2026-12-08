@@ -33,9 +33,19 @@ export const EventViewAttachmentFields = object({
   ),
 });
 
-const EventViewAttachmentSchema = looseObject({
+/** An event attachment in `event view` and `event attachment list`. */
+export const EventViewAttachmentSchema = looseObject({
   ...vEventAttachmentDetailsResponse.entries,
   ...EventViewAttachmentFields.entries,
+});
+
+/** What `event attachment download` downloaded, and where it wrote it. */
+export const EventAttachmentDownloadSchema = looseObject({
+  ...EventViewAttachmentSchema.entries,
+  output: pipe(
+    string(),
+    description("Local path the attachment was written to"),
+  ),
 });
 
 /**
