@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { type CommandCatalogEntry, commandCatalog } from "../command-catalog";
 import { buildServer } from "../server";
 import { createTestContext } from "../test-utils/context";
-import type { Constraints, ServerContext } from "../types";
+import type { Constraints, Distribution, ServerContext } from "../types";
 import { toCommandArgs } from "./args";
 import { type CommandSurfaceOptions, createCommandTools } from "./tools";
 import type { CommandCall } from "./types";
@@ -47,36 +47,47 @@ function toolName(command: string): string {
   return `sentry ${command}`.replace(/[ -]/g, "_");
 }
 
-/** The catalog's exposed commands with JSON output, as tool names. */
-function exposedToolNames(include: (entry: CommandCatalogEntry) => boolean) {
+/** Runs a build script with the server's stdio, so it is never a tool. */
+const XCODE = "sentry sourcemap react-native xcode";
+
+/** The catalog's commands with JSON output, as tool names. */
+function toolNames(include: (entry: CommandCatalogEntry) => boolean) {
   return commandCatalog.commands
     .filter(
       (entry) =>
-        entry.exposure === "exposed" &&
         entry.parameters.properties?.["flags"]?.properties?.["json"] &&
+        entry.path !== XCODE &&
         include(entry),
     )
     .map((entry) => entry.path.replace(/[ -]/g, "_"))
     .sort();
 }
 
+const every = () => true;
+const exposed = (entry: CommandCatalogEntry) => entry.exposure === "exposed";
+const reads = (entry: CommandCatalogEntry) =>
+  entry.permission === "read" || entry.permission === "method";
+
 function constrained(constraints: Constraints): ServerContext {
   return createTestContext({ constraints });
 }
 
 describe("command tools: listing", () => {
-  it("lists one tool per exposed command", () => {
-    expect(Object.keys(setup().tools).sort()).toEqual(
-      exposedToolNames(() => true),
-    );
+  it("lists one tool per command with JSON output", () => {
+    expect(Object.keys(setup().tools).sort()).toEqual(toolNames(every));
   });
 
   it("lists only read tools and sentry api when read-only", () => {
     expect(Object.keys(setup({ readOnly: true }).tools).sort()).toEqual(
-      exposedToolNames(
-        (entry) => entry.permission === "read" || entry.permission === "method",
-      ),
+      toolNames(reads),
     );
+  });
+
+  it("serves stdio-only commands only to sentry mcp", () => {
+    const { tools } = setup();
+    expect(tools["sentry_sourcemap_upload"]?.distributions).toEqual(["cli"]);
+    expect(tools["sentry_auth_status"]?.distributions).toEqual(["cli"]);
+    expect(tools["sentry_issue_list"]?.distributions).toBeUndefined();
   });
 
   it("grants writes only to the skill that covers them", () => {
@@ -110,11 +121,17 @@ describe("command tools: listing", () => {
     const { tools } = setup();
     expect(tools["sentry_issue_list"]).toBeDefined();
     expect(tools["sentry_agent_conversation_list"]).toBeDefined();
-    // Hidden and stdio-only commands are not tools.
+    expect(tools["sentry_sourcemap_upload"]).toBeDefined();
+    expect(tools["sentry_status_show"]).toBeDefined();
+    // Hidden commands are not in the catalog, so they are never tools.
+    expect(commandCatalog.commands.map((entry) => entry.path)).not.toContain(
+      "sentry log tail",
+    );
+    expect(tools["sentry_log_tail"]).toBeUndefined();
     expect(tools["sentry_auth_login"]).toBeUndefined();
-    expect(tools["sentry_sourcemap_upload"]).toBeUndefined();
-    // `--url` fetches any host, so `status show` stays off MCP.
-    expect(tools["sentry_status_show"]).toBeUndefined();
+    // The wizard has no JSON output.
+    expect(tools["sentry_wizard"]).toBeUndefined();
+    expect(tools["sentry_sourcemap_react_native_xcode"]).toBeUndefined();
   });
 
   it("titles each tool from its command path", () => {
@@ -251,6 +268,19 @@ describe("command tools: arguments", () => {
       call("agent-conversation list", { positional: ["acme/", "extra"] }),
     ).rejects.toThrow("positional: expected at most 1 value(s), got 2");
     expect(calls).toEqual([]);
+  });
+
+  it("passes local paths to stdio-only commands as given", async () => {
+    const { tools, call, calls } = setup();
+    const tool = tools["sentry_debug_files_find"];
+    expect(tool?.description).toContain(
+      "relative ones resolve against its working directory",
+    );
+    await call("debug-files find", {
+      positional: ["76030f1c-2e68-573e-87fc-2b96898fdff3"],
+      flags: { path: ["maps"] },
+    });
+    expect(calls[0]?.flags).toEqual({ path: ["maps"] });
   });
 
   it("ignores json, which is always on", async () => {
@@ -443,10 +473,14 @@ describe("toCommandArgs", () => {
 });
 
 describe("buildServer with the command tools", () => {
-  async function listTools(options: Partial<CommandSurfaceOptions>) {
-    // `sentry mcp` serves the `cli` distribution.
+  /** Connect a client to a server of `distribution`; `sentry mcp` is `cli`. */
+  async function withClient<T>(
+    options: Partial<CommandSurfaceOptions>,
+    distribution: Distribution | undefined,
+    use: (client: Client) => Promise<T>,
+  ): Promise<T> {
     const server = buildServer({
-      context: createTestContext({ distribution: "cli" }),
+      context: createTestContext(distribution ? { distribution } : {}),
       tools: setup(options).tools,
     });
     const [clientTransport, serverTransport] =
@@ -458,18 +492,27 @@ describe("buildServer with the command tools", () => {
     await server.connect(serverTransport);
     await client.connect(clientTransport);
     try {
-      return (await client.listTools()).tools;
+      return await use(client);
     } finally {
       await client.close();
       await server.close();
     }
   }
 
-  it("lists every command tool with the catalog's schema and hints", async () => {
-    const tools = await listTools({});
-    expect(tools.map((tool) => tool.name).sort()).toEqual(
-      exposedToolNames(() => true),
+  async function listTools(
+    options: Partial<CommandSurfaceOptions>,
+    distribution: Distribution | undefined,
+  ) {
+    return await withClient(
+      options,
+      distribution,
+      async (client) => (await client.listTools()).tools,
     );
+  }
+
+  it("lists every command tool with the catalog's schema and hints", async () => {
+    const tools = await listTools({}, "cli");
+    expect(tools.map((tool) => tool.name).sort()).toEqual(toolNames(every));
 
     const issueList = tools.find((tool) => tool.name === "sentry_issue_list");
     if (!issueList) {
@@ -488,16 +531,66 @@ describe("buildServer with the command tools", () => {
     const api = tools.find((tool) => tool.name === "sentry_api");
     expect(api?.annotations?.destructiveHint).toBe(true);
     expect(api?.inputSchema.required).toEqual(["positional"]);
+
+    // Local paths are taken only by stdio-only commands.
+    const flagsOf = (name: string) => {
+      const properties = tools.find((tool) => tool.name === name)?.inputSchema
+        .properties as
+        | { flags: { properties: Record<string, unknown> } }
+        | undefined;
+      if (!properties) {
+        throw new Error(`${name} is not listed`);
+      }
+      return properties.flags.properties;
+    };
+    expect(flagsOf("sentry_debug_files_find")["path"]).toBeDefined();
+    expect(flagsOf("sentry_api")["input"]).toBeUndefined();
   });
 
   it("lists no write tools when read-only", async () => {
-    const names = (await listTools({ readOnly: true })).map(
+    const names = (await listTools({ readOnly: true }, "cli")).map(
       (tool) => tool.name,
     );
-    expect(names.sort()).toEqual(
-      exposedToolNames(
-        (entry) => entry.permission === "read" || entry.permission === "method",
-      ),
+    expect(names.sort()).toEqual(toolNames(reads));
+    expect(names).not.toContain("sentry_sourcemap_upload");
+    expect(names).toContain("sentry_debug_files_find");
+  });
+
+  it.each([
+    ["cloud", "cloud"],
+    ["stdio", "stdio"],
+    ["no", undefined],
+  ] as const)(
+    "lists only exposed commands with %s distribution",
+    async (_, distribution) => {
+      const names = (await listTools({}, distribution)).map(
+        (tool) => tool.name,
+      );
+      expect(names.sort()).toEqual(toolNames(exposed));
+    },
+  );
+
+  it("runs a stdio-only command only for sentry mcp", async () => {
+    const calls: CommandCall[] = [];
+    const options: Partial<CommandSurfaceOptions> = {
+      run: async (call) => {
+        calls.push(call);
+        return { matches: [] };
+      },
+    };
+    const params = {
+      name: "sentry_debug_files_find",
+      arguments: { positional: ["76030f1c-2e68-573e-87fc-2b96898fdff3"] },
+    };
+    const served = await withClient(options, "cli", (client) =>
+      client.callTool(params),
     );
+    expect(served.isError).toBeFalsy();
+    expect(calls.map((call) => call.path)).toEqual([["debug-files", "find"]]);
+
+    await expect(
+      withClient(options, "cloud", (client) => client.callTool(params)),
+    ).rejects.toThrow("Tool sentry_debug_files_find not found");
+    expect(calls).toHaveLength(1);
   });
 });

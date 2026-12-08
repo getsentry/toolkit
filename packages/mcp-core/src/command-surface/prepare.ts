@@ -1,6 +1,7 @@
 /**
  * Everything a command tool call is checked against before it runs:
- * exposure, refused flags, the parameter schema, and read-only sessions.
+ * commands no MCP server can run, refused flags, the parameter schema, and
+ * read-only sessions.
  * The session's organization and project are enforced by the CLI SDK's
  * target scope, which the runner gets as the call's `org` and `project`.
  */
@@ -30,6 +31,12 @@ const URL_PATTERN = /^https?:\/\//i;
  */
 export const CURSOR_KEYWORDS = new Set(["next", "prev", "last", "previous"]);
 
+/**
+ * Runs the Xcode build script with the server's own stdio, so its output
+ * would land in the stdout that carries the MCP messages.
+ */
+const XCODE_BUILD_PHASE = "sentry sourcemap react-native xcode";
+
 export type SessionPolicy = {
   runtime: CommandRuntime;
   /** Refuse write and destructive calls (`--read-only`, hosted API Read). */
@@ -45,8 +52,8 @@ export function unavailableReason(
   entry: CommandCatalogEntry,
   policy: SessionPolicy,
 ): string | undefined {
-  if (entry.exposure !== "exposed") {
-    return "it needs the local machine";
+  if (entry.path === XCODE_BUILD_PHASE) {
+    return "its build script writes to the stdout that carries the MCP messages";
   }
   if (!entry.parameters.properties?.["flags"]?.properties?.["json"]) {
     return "it has no JSON output";

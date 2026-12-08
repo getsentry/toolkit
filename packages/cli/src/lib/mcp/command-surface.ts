@@ -1,6 +1,8 @@
 /**
- * `sentry mcp --commands`: serve each exposed CLI command as its own MCP tool
- * through mcp-core's command surface.
+ * `sentry mcp --commands`: serve each exposed and stdio-only CLI command as its
+ * own MCP tool through mcp-core's command surface. Only this server serves the
+ * stdio-only ones (the `cli` distribution); they run on the user's machine,
+ * from the server's working directory.
  *
  * The tools come from the generated command catalog, and each call runs
  * through `createSentrySDK().run()`, which loads only the top-level route the

@@ -1,8 +1,12 @@
 /**
- * The command surface: one MCP tool per exposed CLI command in the generated
- * command catalog (`sentry issue list` → `sentry_issue_list`), instead of
+ * The command surface: one MCP tool per CLI command in the generated command
+ * catalog (`sentry issue list` → `sentry_issue_list`), instead of
  * hand-written tools. Harnesses search large tool lists themselves, so there
  * is no search or execute meta-tool.
+ *
+ * `exposed` commands are served everywhere. `stdio-only` commands need the
+ * user's machine, so their tools declare the `cli` distribution: only
+ * `sentry mcp` lists or runs them, and hosted servers never do.
  *
  * The tools only check and shape calls; a {@link CommandRunner} runs them.
  * The stdio server (`sentry mcp --commands`) runs them through the CLI SDK;
@@ -19,12 +23,14 @@ import {
 import { defineTool } from "../internal/tool-helpers/define";
 import type { ToolRegistry } from "../tools/catalog-runtime/availability";
 import type { ToolConfig } from "../tools/types";
+import type { Distribution } from "../types";
 import {
   agentParameters,
   type CommandRuntime,
   commandName,
   commandSkills,
   refusedFlagReason,
+  runsLocally,
 } from "./commands";
 import {
   CURSOR_KEYWORDS,
@@ -44,6 +50,9 @@ export type CommandSurfaceOptions = {
   catalog?: CommandCatalog;
   maxResultChars?: number;
 };
+
+/** The programs that serve `stdio-only` commands: the CLI's own MCP server. */
+const LOCAL_DISTRIBUTIONS: readonly Distribution[] = ["cli"];
 
 /** The MCP tool name of a command: its path, with `_` for spaces and dashes. */
 function commandToolName(entry: CommandCatalogEntry): string {
@@ -111,6 +120,11 @@ function describeCommand(
     ...(flags["cursor"]
       ? ["Paginated: pass the result's nextCursor as flags.cursor."]
       : []),
+    ...(runsLocally(entry) && entry.localPathFlags?.length
+      ? [
+          "Paths are on the MCP server's machine; relative ones resolve against its working directory.",
+        ]
+      : []),
     ...(entry.permission === "method"
       ? [
           policy.readOnly
@@ -147,6 +161,9 @@ function createCommandTool(
     name: commandToolName(entry),
     title: commandToolTitle(entry),
     skills: commandSkills(entry),
+    ...(runsLocally(entry) && {
+      distributions: LOCAL_DISTRIBUTIONS,
+    }),
     requiredScopes: [],
     description: describeCommand(entry, policy),
     inputSchema: inputShape(agentParameters(entry)),
@@ -165,8 +182,9 @@ function createCommandTool(
 
 /**
  * One tool per command this session can run, for `buildServer({ tools })`:
- * the catalog's exposed commands with JSON output, without write commands
- * when the session is read-only.
+ * the catalog's commands with JSON output, without write commands when the
+ * session is read-only. `buildServer` serves the `stdio-only` ones only to
+ * the `cli` distribution.
  */
 export function createCommandTools(
   options: CommandSurfaceOptions,

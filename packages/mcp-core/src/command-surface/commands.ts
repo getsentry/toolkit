@@ -55,12 +55,21 @@ export function commandSegments(entry: CommandCatalogEntry): string[] {
   return commandName(entry).split(" ");
 }
 
+/**
+ * Whether `entry` needs the user's machine (`stdio-only`): only `sentry mcp`
+ * serves it, and it may take local paths, which the CLI resolves against its
+ * working directory.
+ */
+export function runsLocally(entry: CommandCatalogEntry): boolean {
+  return entry.exposure === "stdio-only";
+}
+
 /** Why a flag cannot be passed through the MCP, or `undefined` when it can. */
 export function refusedFlagReason(
   entry: CommandCatalogEntry,
   flag: string,
 ): string | undefined {
-  if (entry.localPathFlags?.includes(flag)) {
+  if (!runsLocally(entry) && entry.localPathFlags?.includes(flag)) {
     return "it reads or writes a path on the local machine";
   }
   if (STREAMING_FLAGS.has(flag)) {

@@ -1,9 +1,12 @@
 /**
  * `sentry mcp --commands` runs command tool calls through the CLI SDK. These run
- * real commands (`sentry api --dry-run`, argument errors, and calls against a
- * stubbed fetch), so no request leaves the process.
+ * real commands (`sentry api --dry-run`, argument errors, a local file search,
+ * and calls against a stubbed fetch), so no request leaves the process.
  */
 
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ServerContext } from "@sentry/mcp-core/types";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createCliCommandTools } from "../../../src/lib/mcp/command-surface.js";
@@ -29,6 +32,7 @@ const context: ServerContext = { accessToken: "unused", constraints: {} };
 function tools() {
   return createCliCommandTools({
     config,
+    // As `sentry mcp` passes its own working directory.
     cwd: process.cwd(),
     getToken: async () => `sntryu_${"a".repeat(64)}`,
   });
@@ -88,6 +92,46 @@ describe("createCliCommandTools", () => {
         flags: { method: "BREW", "dry-run": true },
       }),
     ).rejects.toThrow(/`api` failed: .*BREW/);
+  });
+});
+
+describe("createCliCommandTools with a stdio-only command", () => {
+  useTestConfigDir("mcp-command-surface-local-");
+  const testCwd = process.cwd();
+  let serverCwd: string;
+
+  // The server starts in a directory of its own.
+  beforeEach(async () => {
+    serverCwd = await mkdtemp(join(tmpdir(), "mcp-command-surface-cwd-"));
+    await mkdir(join(serverCwd, "maps"));
+    await writeFile(
+      join(serverCwd, "maps", "mapping.txt"),
+      "com.example.Foo -> a.a:\n    void bar() -> a\n",
+    );
+    process.chdir(serverCwd);
+  });
+
+  afterEach(async () => {
+    process.chdir(testCwd);
+    await rm(serverCwd, { recursive: true, force: true });
+  });
+
+  test("resolves a relative path flag against the server's working directory", async () => {
+    // `sentry debug-files proguard uuid` of the mapping above.
+    const uuid = "76030f1c-2e68-573e-87fc-2b96898fdff3";
+    expect(
+      await callTool("debug_files_find", {
+        positional: [uuid],
+        flags: { path: ["maps"], "no-cwd": true, "no-well-known": true },
+      }),
+    ).toMatchObject({
+      result: {
+        matches: [
+          { id: uuid, path: join(process.cwd(), "maps", "mapping.txt") },
+        ],
+        missing: [],
+      },
+    });
   });
 });
 
