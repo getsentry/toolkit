@@ -37,8 +37,8 @@ async function runCall(
   const sdk = createSentrySDK({
     token: await setup.getToken(),
     url: `${config.sentryProtocol}://${config.sentryHost}`,
-    org: call.org,
-    project: call.project,
+    ...(call.org !== undefined && { org: call.org }),
+    ...(call.project !== undefined && { project: call.project }),
     cwd: setup.cwd,
     // The MCP server owns the process's Sentry client.
     telemetry: false,

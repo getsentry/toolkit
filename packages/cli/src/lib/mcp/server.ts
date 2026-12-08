@@ -493,7 +493,7 @@ export async function serveMcpStdio(
   const server = buildServer({
     context,
     experimentalMode: config.experimental,
-    tools: options.tools,
+    ...(options.tools && { tools: options.tools }),
   });
   const connection = await startStdio(server, context).catch(
     (error: unknown) => {

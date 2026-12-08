@@ -67,12 +67,12 @@ function validateArray(
       `${path}: expected at most ${schema.maxItems} value(s), got ${value.length}`,
     );
   }
-  value.forEach((item, index) => {
+  for (const [index, item] of value.entries()) {
     const itemSchema = index < prefix.length ? prefix[index] : schema.items;
     if (itemSchema) {
       validateValue(itemSchema, item, `${path}[${index}]`, errors);
     }
-  });
+  }
 }
 
 function validateObject(

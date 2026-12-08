@@ -70,8 +70,9 @@ function urlTarget(value: string): { org?: string; project?: string } {
     (projectsAt >= 0 ? segments[projectsAt + 1] : undefined) ??
     url.searchParams.get("feedbackSlug")?.split(":")[0] ??
     undefined;
+  const org = pathOrg ?? subdomainOrg;
   return {
-    org: pathOrg ?? subdomainOrg,
+    ...(org ? { org } : {}),
     ...(project ? { project } : {}),
   };
 }
@@ -120,7 +121,7 @@ function positionalKind(
   index: number,
 ): string | undefined {
   const kinds = entry.completions?.positional ?? [];
-  if (entry.parameters.properties?.positional?.prefixItems) {
+  if (entry.parameters.properties?.["positional"]?.prefixItems) {
     return kinds[index] ?? undefined;
   }
   const kind = kinds[0] ?? undefined;
@@ -274,7 +275,8 @@ function pinTarget(
     const namesProject =
       titleSegments.length === 1
         ? segments.length >= 3
-        : (kind === "org/project" && titleSegments[1].startsWith("project")) ||
+        : (kind === "org/project" &&
+            titleSegments[1]?.startsWith("project") === true) ||
           (titleSegments[1] === "project" &&
             segments.length >= titleSegments.length);
     const project = segments[1];
@@ -404,7 +406,7 @@ export function pinConstraints(
   // `--project` (`release create`, `alert metrics create`): one slug, or
   // several, repeated or comma-separated.
   if (session.project) {
-    for (const item of [flags.project].flat()) {
+    for (const item of [flags["project"]].flat()) {
       if (typeof item !== "string") {
         continue;
       }
@@ -431,7 +433,7 @@ export function pinConstraints(
     return positional;
   }
 
-  const schema = entry.parameters.properties?.positional;
+  const schema = entry.parameters.properties?.["positional"];
   return positional.map((value, index) => {
     if (checkUrl(entry, value, session)) {
       return value;

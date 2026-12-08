@@ -94,7 +94,7 @@ export function isInjectedFlag(flag: string): boolean {
 function flagSchemas(
   entry: CommandCatalogEntry,
 ): Partial<Record<string, JsonSchema>> {
-  return entry.parameters.properties?.flags?.properties ?? {};
+  return entry.parameters.properties?.["flags"]?.properties ?? {};
 }
 
 /**
@@ -103,7 +103,7 @@ function flagSchemas(
  */
 export function agentParameters(entry: CommandCatalogEntry): JsonSchema {
   const { parameters } = entry;
-  const flags = parameters.properties?.flags;
+  const flags = parameters.properties?.["flags"];
   if (!flags?.properties) {
     return parameters;
   }
@@ -133,8 +133,8 @@ export function callPermission(
   if (entry.permission !== "method") {
     return entry.permission;
   }
-  const declared = flagSchemas(entry).method?.default;
-  const raw = flags.method ?? declared ?? "GET";
+  const declared = flagSchemas(entry)["method"]?.default;
+  const raw = flags["method"] ?? declared ?? "GET";
   if (typeof raw !== "string") {
     return "write";
   }

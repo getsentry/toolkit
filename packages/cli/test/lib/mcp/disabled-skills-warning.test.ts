@@ -13,6 +13,8 @@ function warningsFor(input: Partial<McpMergedArgs>): string[] {
       insecureHttp: false,
       allSkills: false,
       experimental: false,
+      commands: false,
+      readOnly: false,
       ...input,
     }),
   );

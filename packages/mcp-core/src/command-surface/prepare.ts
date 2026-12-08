@@ -46,7 +46,7 @@ export function unavailableReason(
   if (entry.exposure !== "exposed") {
     return "it needs the local machine";
   }
-  if (!entry.parameters.properties?.flags?.properties?.json) {
+  if (!entry.parameters.properties?.["flags"]?.properties?.["json"]) {
     return "it has no JSON output";
   }
   if (
@@ -178,7 +178,7 @@ export function prepareCommandCall({
     );
   }
 
-  const cursor = flags.cursor;
+  const cursor = flags["cursor"];
   if (typeof cursor === "string" && CURSOR_KEYWORDS.has(cursor)) {
     throw new UserInputError(
       `The cursor keyword "${cursor}" needs stored pagination state, which this server does not keep. Pass the nextCursor value from the previous result instead.`,

@@ -87,7 +87,7 @@ const CURSOR_EXAMPLE = new RegExp(
  */
 function usableExamples(entry: CommandCatalogEntry): string[] {
   const flagNames = Object.keys(
-    entry.parameters.properties?.flags?.properties ?? {},
+    entry.parameters.properties?.["flags"]?.properties ?? {},
   );
   const refused = flagNames.filter((name) => refusedFlagReason(entry, name));
   return entry.examples.filter(
@@ -102,13 +102,13 @@ function describeCommand(
   entry: CommandCatalogEntry,
   policy: SessionPolicy,
 ): string {
-  const flags = agentParameters(entry).properties?.flags?.properties ?? {};
+  const flags = agentParameters(entry).properties?.["flags"]?.properties ?? {};
   const examples = usableExamples(entry);
   return [
     entry.brief,
     "",
     "Pass positional arguments in `positional` and flags in `flags`, by CLI flag name. Returns JSON.",
-    ...(flags.cursor
+    ...(flags["cursor"]
       ? ["Paginated: pass the result's nextCursor as flags.cursor."]
       : []),
     ...(entry.permission === "method"

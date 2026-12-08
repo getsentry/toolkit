@@ -9,6 +9,8 @@ function finalize(input: Partial<McpMergedArgs>) {
     insecureHttp: false,
     allSkills: false,
     experimental: false,
+    commands: false,
+    readOnly: false,
     ...input,
   });
 }

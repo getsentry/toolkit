@@ -33,11 +33,10 @@ function setup(
     params: Record<string, unknown> = {},
     context: ServerContext = createTestContext(),
   ): Promise<Record<string, unknown>> => {
-    const name = toolName(command);
-    if (!Object.hasOwn(tools, name)) {
+    const tool = tools[toolName(command)];
+    if (!tool) {
       throw new Error(`no tool for ${command}`);
     }
-    const tool = tools[name];
     return JSON.parse((await tool.handler(params, context)) as string);
   };
   return { tools, calls, call };
@@ -54,7 +53,7 @@ function exposedToolNames(include: (entry: CommandCatalogEntry) => boolean) {
     .filter(
       (entry) =>
         entry.exposure === "exposed" &&
-        entry.parameters.properties?.flags?.properties?.json &&
+        entry.parameters.properties?.["flags"]?.properties?.["json"] &&
         include(entry),
     )
     .map((entry) => entry.path.replace(/[ -]/g, "_"))
@@ -85,11 +84,13 @@ describe("command tools: listing", () => {
 
   it("grants writes only to the skill that covers them", () => {
     const { tools } = setup();
-    expect(tools.sentry_issue_list.skills).toContain("inspect");
-    expect(tools.sentry_issue_resolve.skills).toEqual(["triage"]);
-    expect(tools.sentry_issue_plan.skills).toEqual(["seer"]);
-    expect(tools.sentry_project_delete.skills).toEqual(["project-management"]);
-    expect(tools.sentry_api.skills).toContain("inspect");
+    expect(tools["sentry_issue_list"]?.skills).toContain("inspect");
+    expect(tools["sentry_issue_resolve"]?.skills).toEqual(["triage"]);
+    expect(tools["sentry_issue_plan"]?.skills).toEqual(["seer"]);
+    expect(tools["sentry_project_delete"]?.skills).toEqual([
+      "project-management",
+    ]);
+    expect(tools["sentry_api"]?.skills).toContain("inspect");
   });
 
   it("refuses sentry api writes without a write skill", async () => {
@@ -110,19 +111,19 @@ describe("command tools: listing", () => {
 
   it("names tools from the command path", () => {
     const { tools } = setup();
-    expect(tools.sentry_issue_list).toBeDefined();
-    expect(tools.sentry_agent_conversation_list).toBeDefined();
+    expect(tools["sentry_issue_list"]).toBeDefined();
+    expect(tools["sentry_agent_conversation_list"]).toBeDefined();
     // Hidden and stdio-only commands are not tools.
-    expect(tools.sentry_auth_login).toBeUndefined();
-    expect(tools.sentry_sourcemap_upload).toBeUndefined();
+    expect(tools["sentry_auth_login"]).toBeUndefined();
+    expect(tools["sentry_sourcemap_upload"]).toBeUndefined();
     // `--url` fetches any host, so `status show` stays off MCP.
-    expect(tools.sentry_status_show).toBeUndefined();
+    expect(tools["sentry_status_show"]).toBeUndefined();
   });
 
   it("titles each tool from its command path", () => {
     const { tools } = setup();
-    expect(tools.sentry_issue_list.title).toBe("Issue List");
-    expect(tools.sentry_agent_conversation_list.title).toBe(
+    expect(tools["sentry_issue_list"]?.title).toBe("Issue List");
+    expect(tools["sentry_agent_conversation_list"]?.title).toBe(
       "Agent Conversation List",
     );
     const titles = Object.values(tools).map((tool) => tool.title);
@@ -130,7 +131,7 @@ describe("command tools: listing", () => {
   });
 
   it("describes a command with its brief and usable examples", () => {
-    const description = setup().tools.sentry_issue_view.description;
+    const description = setup().tools["sentry_issue_view"]?.description;
     expect(description).toMatch(/^View details of/);
     expect(description).toContain("sentry issue view FRONT-ABC");
     // Examples that pipe output elsewhere are dropped.
@@ -138,18 +139,18 @@ describe("command tools: listing", () => {
   });
 
   it("leaves out examples that page with a cursor keyword", () => {
-    const description = setup().tools.sentry_api.description;
+    const description = setup().tools["sentry_api"]?.description;
     expect(description).toContain("Examples, in CLI form:");
     expect(description).not.toMatch(/--cursor (next|prev)\b/);
   });
 
   it("gives sentry api the hints of its session", () => {
-    expect(setup().tools.sentry_api.annotations).toMatchObject({
+    expect(setup().tools["sentry_api"]?.annotations).toMatchObject({
       readOnlyHint: false,
       destructiveHint: true,
     });
     expect(
-      setup({ readOnly: true }).tools.sentry_api.annotations,
+      setup({ readOnly: true }).tools["sentry_api"]?.annotations,
     ).toMatchObject({ readOnlyHint: true, destructiveHint: false });
   });
 });
@@ -159,10 +160,10 @@ describe("command tools: permission classes", () => {
     const { tools } = setup();
     expect(
       [
-        tools.sentry_issue_list,
-        tools.sentry_issue_resolve,
-        tools.sentry_project_delete,
-      ].map((tool) => tool.annotations),
+        tools["sentry_issue_list"],
+        tools["sentry_issue_resolve"],
+        tools["sentry_project_delete"],
+      ].map((tool) => tool?.annotations),
     ).toEqual([
       { readOnlyHint: true, destructiveHint: false, openWorldHint: true },
       { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
@@ -205,7 +206,7 @@ describe("command tools: permission classes", () => {
       positional: ["projects/acme/web/"],
       flags: { method: "delete" },
     });
-    expect(calls.map((c) => c.flags.method)).toEqual([undefined, "delete"]);
+    expect(calls.map((c) => c.flags["method"])).toEqual([undefined, "delete"]);
   });
 
   it("refuses sentry api writes when read-only", async () => {
@@ -292,18 +293,19 @@ describe("command tools: arguments", () => {
     expect(calls).toEqual([]);
   });
 
-  it.each(["next", "prev", "last", "previous"])(
-    "refuses the stored-cursor keyword %s",
-    async (cursor) => {
-      for (const runtime of ["stdio", "hosted"] as const) {
-        const { call, calls } = setup({ runtime });
-        await expect(call("issue list", { flags: { cursor } })).rejects.toThrow(
-          "Pass the nextCursor value",
-        );
-        expect(calls).toEqual([]);
-      }
-    },
-  );
+  it.each(
+    ["next", "prev", "last", "previous"].flatMap((cursor) =>
+      (["stdio", "hosted"] as const).map(
+        (runtime) => [cursor, runtime] as const,
+      ),
+    ),
+  )("refuses the stored-cursor keyword %s on %s", async (cursor, runtime) => {
+    const { call, calls } = setup({ runtime });
+    await expect(call("issue list", { flags: { cursor } })).rejects.toThrow(
+      "Pass the nextCursor value",
+    );
+    expect(calls).toEqual([]);
+  });
 
   it("treats null flags and positionals as none", async () => {
     const { call, calls } = setup();
@@ -515,8 +517,8 @@ describe("command tools: session constraints", () => {
   });
 
   it.each([
-    ["release create", ["acme/1.0.0"], "api"],
-    ["release create", ["acme/1.0.0"], "web,api"],
+    ["release create", ["acme/1.0.0"], ["api"]],
+    ["release create", ["acme/1.0.0"], ["web,api"]],
     ["alert metrics edit", ["acme/rule"], ["web", "api"]],
     ["alert metrics edit", ["acme/rule"], ["web,api"]],
   ])(
@@ -581,15 +583,17 @@ describe("command tools: session constraints", () => {
     await expect(
       call("api", { positional: ["teams/other/backend/"] }, org),
     ).rejects.toThrow("outside this session's scope");
-    for (const endpoint of [
-      "organizations/acme/issues/",
-      "teams/acme/backend/projects/",
-      "projects/acme/",
-    ]) {
-      await expect(
-        call("api", { positional: [endpoint] }, project),
-      ).rejects.toThrow("not scoped to a project");
-    }
+    await Promise.all(
+      [
+        "organizations/acme/issues/",
+        "teams/acme/backend/projects/",
+        "projects/acme/",
+      ].map((endpoint) =>
+        expect(
+          call("api", { positional: [endpoint] }, project),
+        ).rejects.toThrow("not scoped to a project"),
+      ),
+    );
   });
 });
 
@@ -623,7 +627,7 @@ describe("command tools: results", () => {
       { maxResultChars: 2_000 },
       { data, hasMore: false },
     );
-    const text = (await tools.sentry_issue_list.handler(
+    const text = (await tools["sentry_issue_list"]?.handler(
       {},
       createTestContext(),
     )) as string;
@@ -644,7 +648,7 @@ describe("command tools: results", () => {
       { data, hasMore: true, nextCursor: "0:100:0" },
     );
     const result = JSON.parse(
-      (await tools.sentry_issue_list.handler(
+      (await tools["sentry_issue_list"]?.handler(
         {},
         createTestContext(),
       )) as string,
@@ -660,7 +664,7 @@ describe("command tools: results", () => {
       { maxResultChars: 500 },
       { body: "x".repeat(2_000) },
     );
-    const text = (await tools.sentry_org_list.handler(
+    const text = (await tools["sentry_org_list"]?.handler(
       {},
       createTestContext(),
     )) as string;
@@ -705,8 +709,9 @@ describe("toCommandArgs", () => {
 
 describe("buildServer with the command tools", () => {
   async function listTools(options: Partial<CommandSurfaceOptions>) {
+    // `sentry mcp` serves the `cli` distribution.
     const server = buildServer({
-      context: createTestContext(),
+      context: createTestContext({ distribution: "cli" }),
       tools: setup(options).tools,
     });
     const [clientTransport, serverTransport] =
@@ -741,9 +746,9 @@ describe("buildServer with the command tools", () => {
         flags: { properties: Record<string, { default?: unknown }> };
       }
     ).flags.properties;
-    expect(flags.query).toBeDefined();
-    expect(flags.limit.default).toBe(25);
-    expect(flags.json).toBeUndefined();
+    expect(flags["query"]).toBeDefined();
+    expect(flags["limit"]?.default).toBe(25);
+    expect(flags["json"]).toBeUndefined();
 
     const api = tools.find((tool) => tool.name === "sentry_api");
     expect(api?.annotations?.destructiveHint).toBe(true);

@@ -34,7 +34,10 @@ function tools() {
 
 /** Call the `sentry api` tool. */
 async function api(params: Record<string, unknown>): Promise<unknown> {
-  const tool = tools().sentry_api;
+  const tool = tools()["sentry_api"];
+  if (!tool) {
+    throw new Error("sentry_api is not listed");
+  }
   return JSON.parse((await tool.handler(params, context)) as string);
 }
 
