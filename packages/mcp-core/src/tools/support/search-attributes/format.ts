@@ -28,6 +28,7 @@ const attributeOutputSchema = z.object({
       "The exact key to use with search_traces, search_logs, or search_metrics.",
     ),
   type: z.enum(["string", "number", "boolean", "array"]),
+  source: z.enum(["sentry", "user"]),
   addedBySentry: z.boolean(),
   description: z.string().nullable(),
   examples: z.array(z.union([z.string(), z.number(), z.boolean()])),
@@ -196,6 +197,7 @@ function toAttributeOutput({
   return {
     key,
     type,
+    source: attributeSource.source_type,
     addedBySentry: attributeSource.source_type === "sentry",
     description: description,
     examples: context?.examples ?? [],

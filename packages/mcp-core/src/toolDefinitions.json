@@ -13694,6 +13694,10 @@
                   "type": "string",
                   "enum": ["string", "number", "boolean", "array"]
                 },
+                "source": {
+                  "type": "string",
+                  "enum": ["sentry", "user"]
+                },
                 "addedBySentry": {
                   "type": "boolean"
                 },
@@ -13723,6 +13727,7 @@
               "required": [
                 "key",
                 "type",
+                "source",
                 "addedBySentry",
                 "description",
                 "examples",
@@ -13750,6 +13755,10 @@
               "type": {
                 "type": "string",
                 "enum": ["string", "number", "boolean", "array"]
+              },
+              "source": {
+                "type": "string",
+                "enum": ["sentry", "user"]
               },
               "addedBySentry": {
                 "type": "boolean"
@@ -13780,6 +13789,7 @@
             "required": [
               "key",
               "type",
+              "source",
               "addedBySentry",
               "description",
               "examples",
