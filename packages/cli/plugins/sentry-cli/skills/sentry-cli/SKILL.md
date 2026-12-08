@@ -467,9 +467,9 @@ Manage Sentry issues
 - `sentry issue explain <issue...>` — Analyze one or more issues using Seer AI
 - `sentry issue plan <issue>` — Generate a solution plan using Seer AI
 - `sentry issue view <issue...>` — View details of one or more issues
-- `sentry issue resolve <issue>` — Mark an issue as resolved
-- `sentry issue unresolve <issue>` — Reopen a resolved issue
-- `sentry issue archive <issue>` — Archive (ignore) an issue
+- `sentry issue resolve <issue...>` — Mark one or more issues as resolved
+- `sentry issue unresolve <issue...>` — Reopen one or more resolved issues
+- `sentry issue archive <issue...>` — Archive (ignore) one or more issues
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
 - `sentry issue unlink <issue> <url>` — Unlink an external issue
