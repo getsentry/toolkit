@@ -380,6 +380,7 @@ function createCliTransport({
   credential,
   timeoutMs,
   dispatcher,
+  retryLockConflict,
 }: AuthenticatedFetchOptions) {
   return createApiTransport<CredentialContext>({
     credentials: {
@@ -404,6 +405,7 @@ function createCliTransport({
     retry: sentryRetry({
       policy: RETRY_POLICY,
       isRetryableError,
+      retryLockConflict: retryLockConflict === true,
       onRetry: ({ attempt, delayMs }, { method, url }) =>
         log.debug(
           `${method} ${extractUrlPath(url)} → retry ${attempt + 1}/${RETRY_POLICY.maxRetries} after ${Math.round(delayMs)}ms`,
@@ -477,6 +479,12 @@ type AuthenticatedFetchOptions = {
    * cannot match, such as chunk uploads to the server-provided URL.
    */
   idempotent?: boolean | undefined;
+  /**
+   * Also retry a 409, which the endpoint sends while another request holds
+   * its lock, such as release commits during a parallel `set-commits`. Only
+   * for endpoints whose 409 rejects the request before it changes anything.
+   */
+  retryLockConflict?: boolean | undefined;
   /**
    * Per-attempt timeout for every request through this fetch, replacing
    * {@link resolveTimeoutMs}. For callers whose URL comes from the server,
@@ -569,6 +577,7 @@ function getAuthenticatedFetch(
     options.validatedRedirects ||
     options.bufferResponseBody ||
     options.idempotent ||
+    options.retryLockConflict ||
     options.timeoutMs !== undefined ||
     options.dispatcher
   ) {

@@ -611,13 +611,18 @@ export class Database {
    *
    * Neither `node:sqlite` nor `node-sqlite3-wasm` exposes a native
    * `transaction()` helper, so this always uses the manual wrapper.
+   *
+   * `BEGIN IMMEDIATE` takes the write lock up front. A deferred `BEGIN`
+   * that reads and then writes fails at once with "database is locked"
+   * when another CLI process wrote in between: in WAL mode SQLite can't
+   * upgrade that read to a write, so `busy_timeout` never waits.
    */
   transaction<T>(fn: () => T): () => T {
     if (typeof this.db.transaction === "function") {
       return this.db.transaction(fn);
     }
     return () => {
-      this.db.exec("BEGIN");
+      this.db.exec("BEGIN IMMEDIATE");
       try {
         const result = fn();
         this.db.exec("COMMIT");

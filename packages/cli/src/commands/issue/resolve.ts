@@ -28,6 +28,12 @@ import {
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser } from "../../lib/completion-target.js";
+import {
+  ApiError,
+  ISSUE_RESOLVE_FIELD,
+  ResolutionError,
+  validationError,
+} from "../../lib/errors.js";
 import { formatIssueDetails, muted } from "../../lib/formatters/index.js";
 import { filterFieldsIfSet } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -43,6 +49,69 @@ import {
 } from "./status-update.js";
 
 const log = logger.withTag("issue.resolve");
+
+/**
+ * Turn Sentry's 400s for a `--in` value or an issue it won't resolve into
+ * errors that say what to change (CLI-48K). Any other error, including other
+ * 400s, is returned unchanged so real CLI bugs stay reported.
+ */
+function explainResolveError(
+  error: unknown,
+  org: string,
+  shortId: string,
+  statusDetails: ResolveStatusDetails | undefined,
+): unknown {
+  if (!(error instanceof ApiError && error.status === 400 && error.detail)) {
+    return error;
+  }
+  const { detail } = error;
+  if (
+    detail.includes("Unable to find a release with the given version") &&
+    statusDetails &&
+    "inRelease" in statusDetails
+  ) {
+    return new ResolutionError(
+      `Release '${statusDetails.inRelease}'`,
+      `not found in organization '${org}'`,
+      sentry`release list ${org}/`,
+      [
+        `Create it first with ${sentry`release create ${org}/${statusDetails.inRelease}`}`,
+        `Resolve in the next release instead with ${sentry`issue resolve ${shortId} --in @next`}`,
+      ],
+    );
+  }
+  if (detail.includes("No release data present")) {
+    return validationError(
+      `Can't resolve ${shortId} in the next release: its project has no releases in Sentry yet.`,
+      [
+        sentry`issue resolve ${shortId} --in <version>`,
+        sentry`issue resolve ${shortId}`,
+      ],
+      ISSUE_RESOLVE_FIELD,
+    );
+  }
+  if (
+    detail.includes("Unable to find the given commit") &&
+    statusDetails &&
+    "inCommit" in statusDetails
+  ) {
+    const { commit, repository } = statusDetails.inCommit;
+    return validationError(
+      `Sentry has no commit ${commit} in repository '${repository}'.`,
+      [sentry`issue resolve ${shortId} --in <version>`],
+      ISSUE_RESOLVE_FIELD,
+      "Push the commit and wait for Sentry to receive it, or associate it with a release first.",
+    );
+  }
+  if (detail.includes("Cannot manually resolve")) {
+    return validationError(
+      `Sentry doesn't let you resolve ${shortId} by hand: it resolves on its own, for example when its monitor recovers.`,
+      [sentry`issue archive ${shortId}`],
+      ISSUE_RESOLVE_FIELD,
+    );
+  }
+  return error;
+}
 
 /** Subcommand name passed to resolveIssue for error-hint construction. */
 const COMMAND = "resolve";
@@ -230,6 +299,8 @@ export const resolveCommand = buildCommand({
         const updated = await updateIssueStatus(issue.id, "resolved", {
           statusDetails,
           orgSlug: org,
+        }).catch((error: unknown) => {
+          throw explainResolveError(error, org, issue.shortId, statusDetails);
         });
         log.debug(
           `Resolved ${updated.shortId} ${describeSpec(statusDetails ?? null)}`,
