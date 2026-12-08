@@ -1,13 +1,8 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/server";
-import {
-  type Span,
-  captureException,
-  getClient,
-  setUser,
-  startSpan,
-} from "@sentry/core";
+import { type Span, captureException, setUser, startSpan } from "@sentry/core";
+import { feedbackHint } from "@sentry/mcp";
 import {
   createDefaultEvent,
   eventFixture,
@@ -59,8 +54,11 @@ vi.mock("@sentry/core", () => ({
   ),
   captureException: vi.fn(),
   captureMessage: vi.fn(),
-  getClient: vi.fn(),
   metrics: { count: vi.fn() },
+}));
+
+vi.mock("@sentry/mcp", () => ({
+  feedbackHint: vi.fn(() => ""),
 }));
 
 vi.mock("@sentry/core/server", () => ({
@@ -155,8 +153,6 @@ const DEFAULT_DIRECT_TOOL_NAMES = [
 describe("buildServer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // No DSN by default, so submit_feedback_to_sentry_team stays hidden.
-    vi.mocked(getClient).mockReturnValue(undefined);
     startedSpans = [];
     vi.mocked(startSpan).mockImplementation(
       <T>(
@@ -1053,32 +1049,11 @@ describe("buildServer", () => {
           userIpAddress: "192.0.2.1",
         },
         tools: {
-          example_tool: createMockTool("example_tool", {
-            annotations: {
-              readOnlyHint: true,
-              destructiveHint: false,
-              openWorldHint: true,
-            },
-          }),
+          example_tool: createMockTool("example_tool"),
         },
       });
-      const registeredTools = (
-        server as unknown as {
-          _registeredTools: Record<
-            string,
-            {
-              handler: (
-                params: Record<string, unknown>,
-                extra: unknown,
-              ) => Promise<unknown>;
-            }
-          >;
-        }
-      )._registeredTools;
 
-      const exampleTool = registeredTools["example_tool"];
-      assert(exampleTool, "example_tool was not registered");
-      await exampleTool.handler({}, {});
+      await callRegisteredTool(server, "example_tool", {});
 
       expect(setUser).toHaveBeenCalledWith({
         id: "user-123",
@@ -1961,9 +1936,10 @@ describe("buildServer", () => {
     });
 
     it("search_sentry_tools suggests feedback when no tool matches", async () => {
-      vi.mocked(getClient).mockReturnValue({
-        getDsn: () => ({ host: "o1.ingest.sentry.io" }),
-      } as unknown as ReturnType<typeof getClient>);
+      vi.mocked(feedbackHint).mockImplementationOnce(
+        (condition) =>
+          `${condition}, report it to the Sentry MCP team with \`submit_feedback_to_sentry_team\`.`,
+      );
       const server = buildServer({ context: baseContext });
 
       const result = await callRegisteredTool(server, "search_sentry_tools", {

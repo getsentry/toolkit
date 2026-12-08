@@ -1,4 +1,16 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { getCurrentScope, setCurrentClient } from "@sentry/core";
+import { ServerRuntimeClient } from "@sentry/core/server";
+import { createFeedbackTool } from "@sentry/mcp";
+import {
+  afterEach,
+  describe,
+  it,
+  expect,
+  vi,
+  beforeAll,
+  beforeEach,
+} from "vitest";
+import { FEEDBACK_TOOL_NAME } from "../telem/feedback";
 import { formatErrorForUser, isExpectedToolError } from "./error-handling";
 import {
   AgentExecutionError,
@@ -326,12 +338,37 @@ describe("formatErrorForUser", () => {
   });
 
   describe("feedback suggestion", () => {
-    const session = {
-      availableToolNames: new Set(["submit_feedback_to_sentry_team"]),
-    };
+    let sentry: ServerRuntimeClient;
+
+    beforeAll(() => {
+      // What mcpFeedbackIntegration registers on each server.
+      createFeedbackTool({
+        name: FEEDBACK_TOOL_NAME,
+        serverName: "Sentry MCP",
+      });
+    });
+
+    beforeEach(() => {
+      sentry = new ServerRuntimeClient({
+        dsn: "https://public@example.com/1",
+        integrations: [],
+        stackParser: () => [],
+        transport: () => ({
+          send: async () => ({ statusCode: 200 }),
+          flush: async () => true,
+        }),
+      });
+      setCurrentClient(sentry);
+      sentry.init();
+    });
+
+    afterEach(async () => {
+      await sentry.close();
+      getCurrentScope().setClient(undefined);
+    });
 
     it("suggests reporting an unexpected error", async () => {
-      const result = await formatErrorForUser(new Error("boom"), { session });
+      const result = await formatErrorForUser(new Error("boom"));
 
       expect(result).toContain(
         "If this keeps failing, report it to the Sentry MCP team with `submit_feedback_to_sentry_team`.",
@@ -341,7 +378,6 @@ describe("formatErrorForUser", () => {
     it("suggests reporting a Sentry API server error", async () => {
       const result = await formatErrorForUser(
         createApiError("Internal Error", 500),
-        { session },
       );
 
       expect(result).toContain("`submit_feedback_to_sentry_team`");
@@ -350,7 +386,6 @@ describe("formatErrorForUser", () => {
     it("suggests reporting an embedded agent failure", async () => {
       const result = await formatErrorForUser(
         new AgentExecutionError("agent failed", { eventId: "evt-1" }),
-        { session },
       );
 
       expect(result).toContain(
@@ -359,14 +394,14 @@ describe("formatErrorForUser", () => {
     });
 
     it("does not suggest reporting input errors", async () => {
-      const result = await formatErrorForUser(new UserInputError("bad input"), {
-        session,
-      });
+      const result = await formatErrorForUser(new UserInputError("bad input"));
 
       expect(result).not.toContain("submit_feedback_to_sentry_team");
     });
 
-    it("does not suggest reporting without the session tool surface", async () => {
+    it("does not suggest reporting while Sentry has no client", async () => {
+      getCurrentScope().setClient(undefined);
+
       const result = await formatErrorForUser(new Error("boom"));
 
       expect(result).not.toContain("submit_feedback_to_sentry_team");

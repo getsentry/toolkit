@@ -17,6 +17,7 @@ import {
 } from "@sentry/mcp-core/internal/agents/provider-factory";
 import { buildServer } from "@sentry/mcp-core/server";
 import { findRetainedSkillTools } from "@sentry/mcp-core/skills";
+import { sentryMcpFeedbackIntegration } from "@sentry/mcp-core/telem/feedback";
 import { sentryBeforeSend } from "@sentry/mcp-core/telem/sentry";
 import { startStdio } from "@sentry/mcp-core/transports/stdio";
 import type {
@@ -338,6 +339,7 @@ export function initMcpTelemetry(config: McpServerConfig): void {
       consoleLoggingIntegration(),
       zodErrorsIntegration(),
       vercelAIIntegration({ recordInputs: true, recordOutputs: true }),
+      sentryMcpFeedbackIntegration(),
     ],
     // The retired package fixed this at build time; keep the same value.
     environment: "stdio",

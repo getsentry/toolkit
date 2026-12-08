@@ -129,9 +129,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
           tool.skills.some((skill) => ALL_SKILLS.has(skill)) &&
           tool.name !== "search_sentry_tools" &&
           tool.name !== "execute_sentry_tool" &&
-          !tool.deprecated &&
-          // Hidden without a telemetry DSN, which tests do not configure.
-          tool.name !== "submit_feedback_to_sentry_team",
+          !tool.deprecated,
       )
       .map((tool) => tool.name)
       .sort();

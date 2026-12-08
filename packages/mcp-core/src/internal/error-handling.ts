@@ -12,8 +12,8 @@ import {
   ApiServerError,
   isApiAuthenticationErrorDeep,
 } from "../api-client";
+import { feedbackHint } from "@sentry/mcp";
 import { logIssue, logWarn } from "../telem/logging";
-import { formatFeedbackSuggestion } from "./tool-helpers/feedback-suggestion";
 import { APICallError, NoObjectGeneratedError, RetryError } from "ai";
 import type { ToolConfig } from "../tools/types";
 import type { ServerContext, TransportType } from "../types";
@@ -209,12 +209,11 @@ export async function formatErrorForUser(
   options?: {
     transport?: TransportType | undefined;
     /**
-     * Session the call ran in. Its tool surface decides whether to suggest
-     * reporting likely bugs; its credential hooks decide how to explain a 401.
+     * Session the call ran in. Its credential hooks decide how to explain a 401.
      */
     session?: Pick<
       ServerContext,
-      "availableToolNames" | "onUpstreamUnauthorized" | "credentialRouter"
+      "onUpstreamUnauthorized" | "credentialRouter"
     >;
   },
 ): Promise<string> {
@@ -224,9 +223,7 @@ export async function formatErrorForUser(
     parts: string[],
     condition: string,
   ): string[] => {
-    const suggestion = options?.session
-      ? formatFeedbackSuggestion(condition, options.session)
-      : null;
+    const suggestion = feedbackHint(condition);
     return suggestion ? [...parts, suggestion] : parts;
   };
 

@@ -37,6 +37,10 @@
       "types": "./dist/telem/index.d.ts",
       "default": "./dist/telem/index.js"
     },
+    "./telem/feedback": {
+      "types": "./dist/telem/feedback.d.ts",
+      "default": "./dist/telem/feedback.js"
+    },
     "./telem/logging": {
       "types": "./dist/telem/logging.d.ts",
       "default": "./dist/telem/logging.js"
@@ -196,6 +200,7 @@
     "@sentry/api": "catalog:",
     "@sentry/core": "catalog:",
     "@sentry/http": "workspace:*",
+    "@sentry/mcp": "catalog:",
     "@sentry/search-syntax": "catalog:",
     "@sentry/toolkit-core": "workspace:*",
     "ai": "catalog:",
