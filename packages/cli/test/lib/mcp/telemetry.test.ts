@@ -117,7 +117,7 @@ describe("initMcpTelemetry", () => {
     expect(options.enabled).toBe(true);
     expect(options.initialScope).toMatchObject({
       tags: {
-        "app.server.distribution": "sentry mcp",
+        "app.server.distribution": "cli",
         "app.server.version": CLI_VERSION,
       },
     });
@@ -169,7 +169,7 @@ describe("initMcpTelemetry", () => {
     const options = await initOptions();
     expect(options.initialScope).toMatchObject({
       tags: {
-        "app.server.distribution": "@sentry/mcp-server",
+        "app.server.distribution": "stdio",
         "app.server.version": CLI_VERSION,
       },
     });

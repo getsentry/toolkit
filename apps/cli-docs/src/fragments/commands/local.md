@@ -48,6 +48,19 @@ The `<PREFIX>` variants put the URL where your bundler can inline it into browse
 
 When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or `wrangler.toml`, it also adds `--var SENTRY_SPOTLIGHT:<url>`, because Wrangler does not pass process env vars to Worker code. An explicit `--var SENTRY_SPOTLIGHT:...` is kept. No project file is changed.
 
+### App output as logs
+
+With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--format json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
+
+- A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
+- The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
+- Lines go to the receiver at most once a second, up to 200 lines per batch, so captured output adds at most one envelope per second toward `--max-envelopes`. A steady stream still fills the default 500 in about 8 minutes and pushes out older errors and traces, so raise `--max-envelopes` for a chatty app. When the app writes faster than that, the oldest waiting lines are dropped, and `local run` warns once.
+- To read the output, `local run` gets it through a pipe instead of handing the app your terminal. So that Python output isn't held back until exit and color stays on, it sets `PYTHONUNBUFFERED=1` and, when standard output is a terminal, `FORCE_COLOR=1`, unless you set them or `NO_COLOR`. Other runtimes, such as Ruby or C programs, may hold output back until they exit, and tools that check for a terminal change their output or turn off interactive prompts. Lines written to standard output and standard error at nearly the same time can show in a different order than they would on a terminal.
+- If your SDK already sends console or `logging` output as logs, such as with `consoleLoggingIntegration` or Python's `enable_logs`, each line arrives twice.
+- A `sentry local` command that your app starts, such as a `local run` in its `dev` script, leaves the output alone, since the outer run already records it.
+
+`--verify` never records output, since a log from the app's own output would count as its first event.
+
 ### Stop after a set time with `--timeout`
 
 `sentry local run --timeout <seconds> -- <command>` stops your app after that many seconds and exits 124, as GNU `timeout` does, whatever exit code the app gives when it stops. If the app exits on its own first, `local run` exits with the app's code.
@@ -134,6 +147,10 @@ Sentry.init({
   tracePropagationTargets: ["http://localhost:8000"],
 });
 ```
+
+**Custom dev origins.** The local server accepts browser requests from `localhost`, `127.0.0.1`, and `[::1]` on any port, and from the hosted viewer. A browser app served from another origin, such as `https://myapp.local` or a tunnel, needs `--allowed-origin` (`-A`), as in `sentry local run -A https://myapp.local -- npm run dev`.
+
+A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
 
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
@@ -239,7 +256,9 @@ comes through as plain text. Log records list only custom attributes, like the t
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
 SDK sent, so logs use `warn` and events use `warning`. In `local run --format
 json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for NDJSON observations.
+leaving standard output exclusively for NDJSON observations. Each line of the
+app's output is also a `log` record there, with `log.iostream` in its
+`attributes` (see [App output as logs](#app-output-as-logs)).
 
 ## Agent-debugging fixture
 
@@ -324,10 +343,11 @@ instead.
 
 How an SDK reaches a session depends on its Spotlight support:
 
-- **Node.js and Python** send to the session's ingest URL as is, so
-  `local run --session` needs no setup.
-- **PHP**: set the `spotlight` option to the ingest URL. PHP adds `/stream` to
-  it, which the session accepts.
+- **Node.js and Python** send to the session's URL,
+  `http://localhost:8969/stream/<id>`, as is, so `local run --session` needs no
+  setup.
+- **PHP**: set the `spotlight` option to the session's URL. PHP adds `/stream`
+  to it, which the session accepts.
 - **Go, Rust, Elixir, and Ruby** send through a DSN. When you haven't set
   `SENTRY_DSN`, `local run --session` sets it to the session's DSN for:
   - Ruby, Go, and Rust apps that `local run` detects, such as a Rails `bin/dev`

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-issue
-version: 4.1.0-dev.0
+version: 4.8.0-dev.0
 description: Manage Sentry issues
 requires:
   bins: ["sentry"]
@@ -99,7 +99,7 @@ List events for a specific issue
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 
 **Flags:**
 - `-n, --limit <value> - Number of events (1-1000) - (default: "25")`
@@ -162,7 +162,7 @@ Show the top values of an issue tag
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 | `<key>` | Tag key, e.g. release, server_name, browser.name |
 
 **Flags:**
@@ -203,7 +203,7 @@ Analyze one or more issues using Seer AI
 
 | Argument | Description |
 |----------|-------------|
-| `<issue...>` | One or more issue IDs |
+| `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
 - `--force - Force new analysis even if one exists`
@@ -242,7 +242,7 @@ Generate a solution plan using Seer AI
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 
 **Flags:**
 - `--force - Force new plan even if one exists`
@@ -272,7 +272,7 @@ View details of one or more issues
 
 | Argument | Description |
 |----------|-------------|
-| `<issue...>` | One or more issue IDs |
+| `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
 - `-w, --web - Open in browser`
@@ -317,6 +317,9 @@ sentry issue view FRONT-ABC
 # View the most recent issue
 sentry issue view @latest
 
+# Find the one issue whose title or message matches the text
+sentry issue view "Network request failed"
+
 # View several issues (space-separated, not commas)
 sentry issue view FRONT-ABC BACK-2
 
@@ -348,15 +351,15 @@ sentry issue view FRONT-ABC --json | jq '.event.entries[] | select(.type == "req
 sentry issue view FRONT-ABC --json | jq '.event.entries[] | select(.type == "exception") | .data.values[0] | {type, value}'
 ```
 
-### `sentry issue resolve <issue>`
+### `sentry issue resolve <issue...>`
 
-Mark an issue as resolved
+Mark one or more issues as resolved
 
 **Arguments:**
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
 - `-i, --in <value> - Resolve in a release, next release, or commit ('<version>' | '@next' | '@commit' | '@commit:<repo>@<sha>')`
@@ -382,25 +385,31 @@ sentry issue resolve CLI-G5 --in @commit
 # Resolve in an explicit commit and repo (no git inspection)
 sentry issue resolve CLI-G5 --in @commit:getsentry/cli@abc123def
 
+# Resolve several issues in the same release
+sentry issue resolve CLI-G5 CLI-G6 CLI-G7 --in 0.26.1
+
 # Resolve an issue in an explicit organization
 sentry issue resolve my-org/CLI-G5
 ```
 
-### `sentry issue unresolve <issue>`
+### `sentry issue unresolve <issue...>`
 
-Reopen a resolved issue
+Reopen one or more resolved issues
 
 **Arguments:**
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Examples:**
 
 ```bash
 # Reopen a resolved issue
 sentry issue unresolve CLI-G5
+
+# Reopen several issues
+sentry issue unresolve CLI-G5 CLI-G6 CLI-G7
 
 # `reopen` is an alias for `unresolve`
 sentry issue reopen CLI-G5
@@ -409,18 +418,18 @@ sentry issue reopen CLI-G5
 sentry issue unresolve my-org/CLI-G5
 ```
 
-### `sentry issue archive <issue>`
+### `sentry issue archive <issue...>`
 
-Archive (ignore) an issue
+Archive (ignore) one or more issues
 
 **Arguments:**
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
-- `-u, --until <value> - Condition for unarchival: forever, auto, 30m, 10x, 10u, 10x/5m, etc.`
+- `-u, --until <value> - Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc.`
 
 **Examples:**
 
@@ -430,6 +439,9 @@ sentry issue archive CLI-G5
 
 # Unarchive when Sentry detects a spike in event frequency
 sentry issue archive CLI-G5 --until auto
+
+# Archive several issues until they escalate
+sentry issue archive CLI-G5 CLI-G6 CLI-G7 --until escalating
 
 # Archive for 1 hour
 sentry issue archive CLI-G5 --until 1h
@@ -469,7 +481,7 @@ Merge 2+ issues into a single canonical group
 
 | Argument | Description |
 |----------|-------------|
-| `<issue...>` | Issue IDs to merge (2 or more required) |
+| `<issue...>` | Issue IDs or quoted search text to merge (2 or more required) |
 
 **Flags:**
 - `-i, --into <value> - Prefer this issue as the canonical parent (included in the merge if not already listed)`
@@ -498,7 +510,7 @@ Link an existing external issue
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 | `<url>` | URL of an existing tracker issue or GitHub pull request |
 
 **Flags:**
@@ -539,7 +551,7 @@ Unlink an external issue
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, or suffix |
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 | `<url>` | URL of an existing tracker issue or GitHub pull request |
 
 **Flags:**

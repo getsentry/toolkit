@@ -39,7 +39,7 @@ import {
 import { ResolutionError, withAuthGuard } from "../../lib/errors.js";
 import { mapBounded } from "../../lib/fan-out.js";
 import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import {
   buildListCommand,
@@ -921,7 +921,7 @@ export const listCommand = buildListCommand("project", {
     },
     jsonTransform: (result: ListResult<ProjectWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
-    schema: ProjectListItemSchema,
+    schema: listOrArrayOf(ProjectListItemSchema),
   },
   parameters: {
     positional: listTargetPositional({ names: true, multi: true }),

@@ -5,6 +5,7 @@ packages:
 patchedDependencies:
   "@cloudflare/workers-oauth-provider@0.10.3": patches/@cloudflare__workers-oauth-provider@0.10.3.patch
   "@stricli/core@1.2.8": packages/cli/patches/@stricli%2Fcore@1.2.8.patch
+  "xcode@3.0.1": packages/cli/patches/xcode@3.0.1.patch
 
 packageExtensions:
   "@openrouter/ai-sdk-provider@1.5.4":
@@ -47,10 +48,14 @@ overrides:
   "xcode@3>uuid": ^11.1.1
   # GHSA-mrhx-c7xc-m3w5: keep every zod copy at or above the patched release.
   zod: ^4.6.6
-  # @sentry/wizard publishes `sentry: >=0.52.0`, which the CLI's -dev version
-  # never satisfies, so link the workspace CLI here instead. `pnpm pack`
-  # ignores overrides, so the tarball keeps the range.
+  # @sentry/wizard and @spotlightjs/spotlight publish a `sentry: >=` range,
+  # which the CLI's -dev version never satisfies, so link the workspace CLI
+  # here instead. `pnpm pack` ignores overrides, so the tarball keeps the range.
   "@sentry/wizard>sentry": "workspace:*"
+  "@spotlightjs/spotlight>sentry": "workspace:*"
+  # The CLI pins the published version; link the workspace copy instead, so
+  # it is tested before it is published. `pnpm pack` keeps the pin.
+  "sentry>@sentry/cli-sqlite-wasm": "workspace:*"
 
 catalog:
   "@ast-grep/cli": ^0.51.2

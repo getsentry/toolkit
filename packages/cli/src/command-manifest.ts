@@ -73,10 +73,6 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
     () => import("./commands/agent-conversation/index.js"),
     "conversationRoute",
   ),
-  "dart-symbol-map": route(
-    () => import("./commands/dart-symbol-map/index.js"),
-    "dartSymbolMapRoute",
-  ),
   "debug-files": route(
     () => import("./commands/debug-files/index.js"),
     "debugFilesRoute",
@@ -93,14 +89,6 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
     "platformRoute",
   ),
   project: route(() => import("./commands/project/index.js"), "projectRoute"),
-  proguard: route(
-    () => import("./commands/proguard/index.js"),
-    "proguardRoute",
-  ),
-  "react-native": route(
-    () => import("./commands/react-native/index.js"),
-    "reactNativeRoute",
-  ),
   replay: route(() => import("./commands/replay/index.js"), "replayRoute"),
   release: route(() => import("./commands/release/index.js"), "releaseRoute"),
   repo: route(() => import("./commands/repo/index.js"), "repoRoute"),
@@ -144,10 +132,6 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   local: route(() => import("./commands/local/index.js"), "localRoute"),
   api: route(() => import("./commands/api.js"), "apiCommand"),
   schema: route(() => import("./commands/schema.js"), "schemaCommand"),
-  "wasm-split": route(
-    () => import("./commands/wasm-split.js"),
-    "wasmSplitCommand",
-  ),
   // Backward-compat aliases for old sentry-cli
   "send-event": hidden(
     () => import("./commands/send-event.js"),
@@ -160,6 +144,24 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   "bash-hook": hidden(
     () => import("./commands/bash-hook.js"),
     "bashHookCommand",
+  ),
+  // Old top-level names of commands that moved into a group. Build tooling
+  // still calls them, such as the React Native SDK's Xcode and Gradle scripts.
+  "dart-symbol-map": hidden(
+    () => import("./commands/debug-files/dart-symbol-map/index.js"),
+    "dartSymbolMapRoute",
+  ),
+  proguard: hidden(
+    () => import("./commands/debug-files/proguard/index.js"),
+    "proguardRoute",
+  ),
+  "react-native": hidden(
+    () => import("./commands/sourcemap/react-native/index.js"),
+    "reactNativeRoute",
+  ),
+  "wasm-split": hidden(
+    () => import("./commands/debug-files/wasm/split.js"),
+    "wasmSplitCommand",
   ),
   "agent-conversations": hidden(
     () => import("./commands/agent-conversation/list.js"),

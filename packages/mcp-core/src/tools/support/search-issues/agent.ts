@@ -61,7 +61,7 @@ export async function searchIssuesAgent(
 
 /**
  * Ask the agent for a fix to an issue search that ran as written and that
- * Sentry rejected or that matched nothing. Returns the hint to show the
+ * Sentry rejected. Returns the hint to show the
  * caller, or null when there is no agent or the suggestion would not help.
  * The suggestion never runs.
  */

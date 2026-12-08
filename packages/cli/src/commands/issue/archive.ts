@@ -1,7 +1,7 @@
 /**
  * sentry issue archive (aliased: ignore)
  *
- * Archive (ignore) an issue, suppressing alerts until an optional
+ * Archive (ignore) one or more issues, suppressing alerts until an optional
  * condition is met. This maps to the "ignored" status in the Sentry API.
  */
 
@@ -10,16 +10,24 @@ import {
   type IgnoreStatusDetails,
   updateIssueStatus,
 } from "../../lib/api-client.js";
+import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { parseArchiveUntil } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
 import { formatIssueDetails, muted } from "../../lib/formatters/index.js";
+import { filterFieldsIfSet } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import { parseRelativeParts, UNIT_SECONDS } from "../../lib/time-range.js";
 import type { SentryIssue } from "../../types/index.js";
 import type { IssueSubstatus } from "../../types/sentry.js";
-import { type IssueTarget, issuePositional } from "./positional.js";
+import { type IssuesArguments, issuesPositional } from "./positional.js";
+import {
+  formatIssueUpdates,
+  type IssueStatusUpdates,
+  jsonTransformIssueUpdates,
+  updateIssues,
+} from "./status-update.js";
 
 const log = logger.withTag("issue.archive");
 
@@ -220,7 +228,7 @@ function throwUnrecognizedUntil(raw: string): never {
     `invalid --until value: '${raw}'\n\n` +
       "Expected one of:\n" +
       "  forever           Archive forever (same as omitting --until)\n" +
-      "  auto             Archive until Sentry detects a spike\n" +
+      "  auto, escalating  Archive until Sentry detects a spike\n" +
       "  30m, 1h, 7d      Archive for a duration\n" +
       "  2026-05-15        Archive until a date\n" +
       "  10x               Archive until 10 more events\n" +
@@ -324,17 +332,21 @@ function specToApiOptions(spec: UntilSpec): {
   }
 }
 
+const usageHint = () => sentry`issue archive <issue> [<issue>...]`;
+
 export const archiveCommand = buildCommand({
   docs: {
-    brief: "Archive (ignore) an issue",
+    brief: "Archive (ignore) one or more issues",
     fullDescription:
-      "Archive an issue, suppressing alerts until an optional condition is met.\n\n" +
+      "Archive issues, suppressing alerts until an optional condition is met.\n\n" +
       "Without --until, the issue is archived forever (equivalent to 'Archive Forever'\n" +
       "in the Sentry UI). Use --until to control when the issue automatically unarchives.\n\n" +
       "Modes:\n" +
       "  (no --until)     Archive forever — fully silenced, no automatic unarchival\n" +
       "  --until auto     Smart detection — unarchives when Sentry detects a spike in\n" +
-      "                   event frequency (recommended for most use cases)\n" +
+      "                   event frequency (recommended for most use cases). Same as\n" +
+      "                   'Archive Until Escalating' in the Sentry UI; --until escalating\n" +
+      "                   also works\n" +
       "  --until <time>   Duration-based — unarchives after a fixed time period\n" +
       "  --until <N>x     Count-based — unarchives after N more events occur\n" +
       "  --until <N>u     User-based — unarchives after N more users are affected\n\n" +
@@ -352,6 +364,10 @@ export const archiveCommand = buildCommand({
       {
         description: "Unarchive when Sentry detects a spike in event frequency",
         run: "issue archive CLI-G5 --until auto",
+      },
+      {
+        description: "Archive several issues until they escalate",
+        run: "issue archive CLI-G5 CLI-G6 CLI-G7 --until escalating",
       },
       {
         description: "Archive for 1 hour",
@@ -392,22 +408,35 @@ export const archiveCommand = buildCommand({
     ],
   },
   output: {
-    human: formatArchived,
+    human: (data: IssueStatusUpdates<SentryIssue>) =>
+      formatIssueUpdates(data, formatArchived),
+    jsonTransform: (data: IssueStatusUpdates<SentryIssue>, fields?: string[]) =>
+      jsonTransformIssueUpdates(data, (issue) =>
+        filterFieldsIfSet(issue, fields),
+      ),
   },
   parameters: {
-    positional: issuePositional({ command: COMMAND }),
+    positional: issuesPositional({
+      brief: "One or more issue IDs, or quoted search text",
+      usageHint,
+      distinct: true,
+    }),
     flags: {
       until: {
         kind: "parsed",
         parse: parseArchiveUntil,
         brief:
-          "Condition for unarchival: forever, auto, 30m, 10x, 10u, 10x/5m, etc.",
+          "Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc.",
         optional: true,
       },
     },
     aliases: { u: "until" },
   },
-  async *func(this: SentryContext, flags: ArchiveFlags, target: IssueTarget) {
+  async *func(
+    this: SentryContext,
+    flags: ArchiveFlags,
+    issues: IssuesArguments,
+  ) {
     let substatus: IssueSubstatus = "archived_forever";
     let statusDetails: IgnoreStatusDetails | undefined;
 
@@ -418,15 +447,20 @@ export const archiveCommand = buildCommand({
       statusDetails = opts.statusDetails;
     }
 
-    const { org, issue } = await target.resolved;
-
-    const updated = await updateIssueStatus(issue.id, "ignored", {
-      statusDetails,
-      substatus,
-      orgSlug: org,
-    });
-
-    log.debug(`Archived ${updated.shortId}`);
-    yield new CommandOutput(updated);
+    const result = await updateIssues(
+      await issues.resolved,
+      this.cwd,
+      COMMAND,
+      async ({ org, issue }) => {
+        const updated = await updateIssueStatus(issue.id, "ignored", {
+          statusDetails,
+          substatus,
+          orgSlug: org,
+        });
+        log.debug(`Archived ${updated.shortId}`);
+        return updated;
+      },
+    );
+    yield new CommandOutput(result);
   },
 });

@@ -979,8 +979,7 @@ describe("local receiver to viewer integration", () => {
     async (success) => {
       ControllableEventSource.instances = [];
       vi.stubGlobal("EventSource", ControllableEventSource);
-      const streamUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/new-run/stream?cap=read";
+      const streamUrl = "http://127.0.0.1:8969/stream/new-run?cap=read";
       renderBareViewer("/#stream=" + encodeURIComponent(streamUrl));
       const source = ControllableEventSource.instances[0]!;
       await act(async () => {
@@ -1020,7 +1019,7 @@ describe("local receiver to viewer integration", () => {
     renderBareViewer(
       "/#stream=" +
         encodeURIComponent(
-          "http://127.0.0.1:8969/_local/v1/sessions/reset-run/stream?cap=reset-test",
+          "http://127.0.0.1:8969/stream/reset-run?cap=reset-test",
         ),
     );
     const source = ControllableEventSource.instances[0]!;
@@ -1064,7 +1063,7 @@ describe("local receiver to viewer integration", () => {
       renderBareViewer(
         "/#stream=" +
           encodeURIComponent(
-            "http://127.0.0.1:8969/_local/v1/sessions/clear-failed/stream?cap=read",
+            "http://127.0.0.1:8969/stream/clear-failed?cap=read",
           ),
       );
       const source = ControllableEventSource.instances[0]!;
@@ -1130,8 +1129,7 @@ describe("local receiver to viewer integration", () => {
   );
 
   test("unchanged Switch receiver retries a disconnected scoped session without losing its events or selection", async () => {
-    const stream =
-      "http://127.0.0.1:8969/_local/v1/sessions/selected-run/stream?cap=session-test";
+    const stream = "http://127.0.0.1:8969/stream/selected-run?cap=session-test";
     const requestedStreams: string[] = [];
     ControllableEventSource.instances = [];
     vi.stubGlobal(
@@ -1809,9 +1807,7 @@ describe("local receiver to viewer integration", () => {
     vi.stubGlobal("fetch", fetchMock);
     renderBareViewer(
       "/#stream=" +
-        encodeURIComponent(
-          "http://127.0.0.1:8969/_local/v1/sessions/closed-run/stream?cap=read",
-        ),
+        encodeURIComponent("http://127.0.0.1:8969/stream/closed-run?cap=read"),
     );
     const source = ControllableEventSource.instances[0]!;
     const retained = () =>
@@ -1952,8 +1948,7 @@ describe("local receiver to viewer integration", () => {
         fireEvent.click(screen.getByRole("button", { name: "Connect" }));
         return await openLatestReceiver();
       }
-      const firstUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/first/stream?cap=read";
+      const firstUrl = "http://127.0.0.1:8969/stream/first?cap=read";
       const first = await connect(firstUrl);
       await act(async () =>
         first.dispatchEvent(
@@ -2017,9 +2012,7 @@ describe("local receiver to viewer integration", () => {
     );
     renderBareViewer(
       "/#stream=" +
-        encodeURIComponent(
-          "http://127.0.0.1:8969/_local/v1/sessions/closing-run/stream?cap=read",
-        ),
+        encodeURIComponent("http://127.0.0.1:8969/stream/closing-run?cap=read"),
     );
     const liveSource = ControllableEventSource.instances[0]!;
     await act(async () => liveSource.onopen?.(new Event("open")));
@@ -2075,7 +2068,7 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
 
       const streamUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/stream?cap=read-capability";
+        "http://127.0.0.1:8969/stream/session-1?cap=read-capability";
       fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
         target: { value: streamUrl },
       });
@@ -2101,7 +2094,7 @@ describe("local receiver to viewer integration", () => {
       );
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/ui/reset?cap=read-capability",
+        "http://127.0.0.1:8969/stream/session-1/ui/reset?cap=read-capability",
       );
       expect(fetchMock.mock.calls[0]?.[1]).toEqual(
         expect.objectContaining({
@@ -2118,7 +2111,7 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(captureAction("Stop capture"));
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
       expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/ui/close?cap=read-capability",
+        "http://127.0.0.1:8969/stream/session-1/ui/close?cap=read-capability",
       );
       expect(fetchMock.mock.calls[1]?.[1]).toEqual(
         expect.objectContaining({
@@ -2209,8 +2202,7 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
       fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
         target: {
-          value:
-            "http://127.0.0.1:8969/_local/v1/sessions/retained/stream?cap=read",
+          value: "http://127.0.0.1:8969/stream/retained?cap=read",
         },
       });
       fireEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -2988,6 +2980,13 @@ describe("local receiver to viewer integration", () => {
       expect(detail()).toContain("POST /second");
       fireEvent.click(screen.getByLabelText("View event: POST /first"));
       await waitFor(() => expect(detail()).toContain("POST /first"));
+      // nuqs writes the URL at most every 50ms, so the click's history entry
+      // can land after Back unless we wait for it.
+      await waitFor(() => {
+        expect(
+          new URLSearchParams(window.location.search).get("event"),
+        ).not.toBeNull();
+      });
       await act(async () => {
         window.history.back();
       });

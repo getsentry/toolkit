@@ -234,9 +234,13 @@ jobs:
           SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
         run: node scripts/cli-binary-smoke.mjs
 
+  # Nightlies on main diff against the preceding GHCR nightly. Release
+  # branches diff against the newest stable `cli@` release, and Craft's github
+  # target attaches the `sentry-patches` artifact (`sentry-<target>.patch`) to
+  # the new `cli@` release, where `sentry cli upgrade` looks for it.
   generate-patches:
-    name: Generate nightly delta patches
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    name: Generate delta patches
+    if: github.event_name == 'push'
     needs: [nightly-version, build-binary]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -255,7 +259,8 @@ jobs:
           merge-multiple: true
       - name: Generate patches against the preceding Toolkit nightly
         id: generate
-        uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
+        if: github.ref == 'refs/heads/main'
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
         with:
           mode: generate-ghcr
           version: ${{ needs.nightly-version.outputs.version }}
@@ -265,8 +270,19 @@ jobs:
           new-binaries-dir: new-binaries
           new-gz-dir: new-binaries
           patches-dir: patches
+      - name: Generate patches against the preceding CLI release
+        id: generate-release
+        if: startsWith(github.ref, 'refs/heads/release/cli/')
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
+        with:
+          mode: generate-release
+          release-tag-prefix: "cli@"
+          binary-glob: "sentry-*"
+          new-binaries-dir: new-binaries
+          new-gz-dir: new-binaries
+          patches-dir: patches
       - name: Upload patches
-        if: steps.generate.outputs.has-patches == 'true'
+        if: steps.generate.outputs.has-patches == 'true' || steps.generate-release.outputs.has-patches == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentry-patches
@@ -309,7 +325,7 @@ jobs:
           name: sentry-patches
           path: patches
       - name: Publish rolling and versioned manifests
-        uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
         with:
           mode: publish-ghcr
           version: ${{ needs.nightly-version.outputs.version }}
@@ -420,6 +436,17 @@ jobs:
           name: npm-package-sentry-cli
           path: packages/cli/sentry-cli-*.tgz
           if-no-files-found: error
+      # The CLI's optional WASM SQLite driver, for test-npm on Node.js 20.
+      # Craft does not publish this artifact; the package has its own release.
+      - name: Pack @sentry/cli-sqlite-wasm
+        working-directory: packages/cli-sqlite-wasm
+        run: npm pack
+      - name: Upload @sentry/cli-sqlite-wasm npm artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-package-cli-sqlite-wasm
+          path: packages/cli-sqlite-wasm/*.tgz
+          if-no-files-found: error
       # Every CLI release also publishes @sentry/mcp-server at the same version.
       - name: Bundle mcp-server
         run: pnpm --filter @sentry/mcp-server run bundle
@@ -452,17 +479,20 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: npm-package
-          path: packages/cli
+          path: ${{ runner.temp }}/npm-package
+      # Release branches install the WASM SQLite driver from npm instead, so a
+      # CLI release fails here until the driver version it pins is published.
+      - name: Download @sentry/cli-sqlite-wasm npm artifact
+        if: ${{ !startsWith(github.ref, 'refs/heads/release/cli/') }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: npm-package-cli-sqlite-wasm
+          path: ${{ runner.temp }}/npm-package/optional
       - name: Test packaged CLI
         env:
-          SENTRY_AUTH_TOKEN: ""
-          SENTRY_TOKEN: ""
-          SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
-        run: |
-          package_file=$(find packages/cli -maxdepth 1 -name 'sentry-*.tgz' -print -quit)
-          test -n "$package_file"
-          npm install --ignore-scripts --prefix "$RUNNER_TEMP/npm-smoke" "$GITHUB_WORKSPACE/$package_file"
-          node "$RUNNER_TEMP/npm-smoke/node_modules/sentry/dist/bin.cjs" --help
+          RUNTIME_BIN: sentry
+          RUNTIME_PACKAGE: sentry
+        run: node scripts/validate-npm-runtime.mjs
 
   build-docs:
     name: Build Docs

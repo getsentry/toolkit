@@ -12,6 +12,13 @@ import {
 } from "./viewer-protocol.js";
 export { isHostedUiOrigin } from "./viewer-protocol.js";
 import { isLoopbackHost } from "./loopback.js";
+import {
+  ALLOWED_ORIGIN_FLAG,
+  createAllowedOrigins,
+  isAllowedOrigin,
+  validateAllowedOriginsScope,
+  warnAllowedOriginsIgnored,
+} from "./allowed-origins.js";
 /**
  * sentry local serve
  *
@@ -87,6 +94,7 @@ import {
   validateMaxEnvelopes,
 } from "./retention-buffer.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
+import { tailShowsContainer, tailShowsEnvelope } from "./output-capture.js";
 
 /** Default port for the local dev server. */
 export const DEFAULT_PORT = 8969;
@@ -213,6 +221,7 @@ type LocalFlags = {
   readonly open: boolean;
   readonly session?: string;
   readonly "max-envelopes"?: number;
+  readonly "allowed-origin"?: readonly string[];
 };
 
 /**
@@ -255,6 +264,8 @@ type LocalReceiverOptions = {
   /** Enables stateful UI routes only when the receiver itself is loopback-bound. */
   uiActions?: boolean;
   retention?: LocalRetentionBuffer;
+  /** `--allowed-origin` values, trusted like loopback origins. */
+  allowedOrigins?: readonly string[] | undefined;
 };
 
 function isHostedUiStreamRequest(request: {
@@ -279,9 +290,10 @@ function isHostedUiStreamRequest(request: {
 /**
  * Build the Hono application.
  *
- * CORS is restricted to localhost origins and the production/current-preview
- * Sentry Local UIs. Dev stacks send from arbitrary `localhost:*` ports (Vite,
- * Next, Astro, etc.). Remote origins may read only the SSE envelope stream.
+ * CORS is restricted to localhost origins, the origins the user listed with
+ * `--allowed-origin`, and the production/current-preview Sentry Local UIs.
+ * Dev stacks send from arbitrary `localhost:*` ports (Vite, Next, Astro,
+ * etc.). The hosted UIs may read only the SSE envelope stream.
  */
 
 /**
@@ -341,9 +353,12 @@ export function buildSSEHandler(
 
 export function buildApp(
   buffer: ReceiverBuffer,
-  { uiActions = false, retention }: LocalReceiverOptions = {},
+  { uiActions = false, retention, allowedOrigins }: LocalReceiverOptions = {},
 ): Hono {
   const app = new Hono();
+  const allowed = createAllowedOrigins(allowedOrigins);
+  const isTrustedOrigin = (origin: string) =>
+    LOCALHOST_ORIGIN_RE.test(origin) || isAllowedOrigin(allowed, origin);
 
   const hostedRetentionCors = cors({
     origin: (origin) => (isHostedUiOrigin(origin) ? origin : null),
@@ -357,7 +372,7 @@ export function buildApp(
   });
 
   const localhostCors = cors({
-    origin: (origin) => (LOCALHOST_ORIGIN_RE.test(origin) ? origin : null),
+    origin: (origin) => (isTrustedOrigin(origin) ? origin : null),
     allowMethods: ["GET", "POST", "DELETE", "OPTIONS"],
     allowHeaders: [
       "Content-Type",
@@ -392,6 +407,15 @@ export function buildApp(
     }
 
     if (!hostedStreamRequest && !hostedRetentionRequest) {
+      // A listed origin can be a tunnel or LAN host, which Chrome treats as
+      // less private than loopback and preflights with this header.
+      if (
+        c.req.method === "OPTIONS" &&
+        c.req.header("access-control-request-private-network") === "true" &&
+        isAllowedOrigin(allowed, requestOrigin)
+      ) {
+        c.header("Access-Control-Allow-Private-Network", "true");
+      }
       return await localhostCors(c, next);
     }
 
@@ -455,7 +479,7 @@ export function buildApp(
     if (
       !uiActions ||
       !retention ||
-      (origin && !LOCALHOST_ORIGIN_RE.test(origin) && !isHostedUiOrigin(origin))
+      (origin && !isTrustedOrigin(origin) && !isHostedUiOrigin(origin))
     )
       return c.body(null, 403);
     const input: unknown = await c.req.json().catch(() => undefined);
@@ -1227,6 +1251,9 @@ function processSSEEvent(
       [{ type?: string }, unknown][],
     ];
     const [header, items] = envelope;
+    if (!tailShowsEnvelope(header, useJson)) {
+      return;
+    }
     for (const [itemHeader, itemPayload] of items) {
       const payload = itemPayload as Record<string, unknown>;
       if (!isItemIncluded(itemHeader.type, activeFilters, payload)) {
@@ -1305,6 +1332,10 @@ export const serverCommand = buildCommand({
         run: "local --format json",
       },
       {
+        description: "Let a browser app on a custom dev origin send events",
+        run: "local -A https://myapp.local",
+      },
+      {
         description: "Start the server and open the Sentry Local UI",
         run: "local --open",
       },
@@ -1355,6 +1386,7 @@ export const serverCommand = buildCommand({
         default: false,
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
+      "allowed-origin": ALLOWED_ORIGIN_FLAG,
       session: {
         kind: "parsed",
         parse: parseText,
@@ -1370,12 +1402,14 @@ export const serverCommand = buildCommand({
       F: "format",
       a: "attributes",
       o: "open",
+      A: "allowed-origin",
     },
   },
   auth: false,
   // oxlint-disable-next-line require-yield -- The command contract requires an async generator even when it yields no output.
   async *func(this: SentryContext, flags: LocalFlags) {
     validateOpenHost(flags.open, flags.host);
+    validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     const activeFilters = new Set(flags.filter);
     const url = formatLocalServerUrl(flags.host, flags.port);
 
@@ -1432,6 +1466,7 @@ export const serverCommand = buildCommand({
     if (await isServerRunning(url)) {
       await configureExistingRetention(url, flags["max-envelopes"]);
       logger.info(`Connected to existing server at ${bold(url)}`);
+      warnAllowedOriginsIgnored(flags["allowed-origin"], url);
       printLocalViewerHint(url, flags.format === "json");
       await openLocalUiIfRequested(flags.open, url);
       if (activeFilters.size > 0) {
@@ -1473,6 +1508,9 @@ export const serverCommand = buildCommand({
       const replays = createReplayTracker();
       buffer.subscribe((container) => {
         try {
+          if (!tailShowsContainer(container, useJson)) {
+            return;
+          }
           const lines = useJson
             ? formatEnvelopeLinesJson(
                 container,
@@ -1499,6 +1537,7 @@ export const serverCommand = buildCommand({
     const app = buildApp(buffer, {
       uiActions: isLoopbackHost(flags.host),
       retention,
+      allowedOrigins: flags["allowed-origin"],
     });
 
     const { server, port: boundPort } = await tryListen(
@@ -1521,6 +1560,9 @@ export const serverCommand = buildCommand({
     );
     if (activeFilters.size > 0) {
       logger.info(`  Filtering: ${[...activeFilters].join(", ")}`);
+    }
+    if (flags["allowed-origin"]?.length) {
+      logger.info(`  Allowed origins: ${flags["allowed-origin"].join(", ")}`);
     }
     if (useJson) {
       logger.info("  Output: JSON (NDJSON)");

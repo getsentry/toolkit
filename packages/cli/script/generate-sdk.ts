@@ -19,7 +19,7 @@
 import { writeFile } from "node:fs/promises";
 import ts from "@typescript/typescript6";
 import { routes } from "../src/app.js";
-import type { SchemaFieldInfo } from "../src/lib/formatters/output.js";
+import type { JsonShape } from "../src/lib/formatters/output.js";
 import {
   type Command,
   type FlagDef,
@@ -306,22 +306,97 @@ function propertySignature(
   );
 }
 
+/** Name of the generated type of a paginated list's JSON envelope. */
+const LIST_ENVELOPE_TYPE_NAME = "ListEnvelope";
+
 /**
- * Build the result type from a command's __jsonFields.
- * Returns null if no output schema is attached.
+ * `export type ListEnvelope<T> = { data: T[]; ... }`: the JSON envelope a
+ * paginated list writes (`jsonTransformListResult` and the list commands'
+ * own transforms). Other keys some commands add are left out.
  */
-function buildReturnType(
+function buildListEnvelopeType(): ts.TypeAliasDeclaration {
+  return withJsDoc(
+    f.createTypeAliasDeclaration(
+      [f.createModifier(ts.SyntaxKind.ExportKeyword)],
+      LIST_ENVELOPE_TYPE_NAME,
+      [f.createTypeParameterDeclaration(undefined, "T")],
+      f.createTypeLiteralNode([
+        propertySignature(
+          "data",
+          false,
+          f.createArrayTypeNode(typeRef("T")),
+          "The items of this page",
+        ),
+        propertySignature(
+          "hasMore",
+          false,
+          f.createKeywordTypeNode(ts.SyntaxKind.BooleanKeyword),
+          "Whether a next page exists",
+        ),
+        propertySignature(
+          "hasPrev",
+          true,
+          f.createKeywordTypeNode(ts.SyntaxKind.BooleanKeyword),
+          "Whether a previous page exists. Absent on lists that only page forward, such as `log list`",
+        ),
+        propertySignature(
+          "nextCursor",
+          true,
+          f.createKeywordTypeNode(ts.SyntaxKind.StringKeyword),
+          "Cursor of the next page; pass it as `cursor` to fetch that page",
+        ),
+        propertySignature(
+          "errors",
+          true,
+          f.createArrayTypeNode(
+            f.createKeywordTypeNode(ts.SyntaxKind.UnknownKeyword),
+          ),
+          "Errors of the targets that failed while others returned items",
+        ),
+      ]),
+    ),
+    "JSON envelope of one page of a paginated list command.",
+  );
+}
+
+/**
+ * The result type of a list, from the type of its items and its
+ * {@link JsonShape}: `Item[]`, `ListEnvelope<Item>`, or either one.
+ */
+function listResultType(shape: JsonShape, itemTypeName: string): ts.TypeNode {
+  const array = f.createArrayTypeNode(typeRef(itemTypeName));
+  const envelope = typeRef(LIST_ENVELOPE_TYPE_NAME, [typeRef(itemTypeName)]);
+  switch (shape) {
+    case "array":
+      return array;
+    case "list":
+      return envelope;
+    case "list-or-array":
+      return f.createUnionTypeNode([envelope, array]);
+    default:
+      throw new Error(`Unknown JSON shape: ${shape satisfies never}`);
+  }
+}
+
+/**
+ * Build the result type from a command's __jsonFields, which describe one
+ * item when the command's schema is wrapped in a list shape. A list gets an
+ * `<Name>Item` type for the item and a `<Name>Result` type that wraps it.
+ * Returns an empty list if no output schema is attached.
+ */
+function buildReturnTypes(
   command: Command,
   typeName: string,
-): ts.TypeAliasDeclaration | null {
-  const fields: readonly SchemaFieldInfo[] | undefined = (command as any)
-    .__jsonFields;
+): ts.TypeAliasDeclaration[] {
+  const fields = command.__jsonFields;
   if (!fields?.length) {
-    return null;
+    return [];
   }
 
-  return exportedObjectType(
-    typeName,
+  const shape = command.__jsonShape;
+  const itemTypeName = shape ? `${typeName}Item` : `${typeName}Result`;
+  const itemType = exportedObjectType(
+    itemTypeName,
     fields.map((field) =>
       propertySignature(
         field.name,
@@ -331,6 +406,18 @@ function buildReturnType(
       ),
     ),
   );
+  if (!shape) {
+    return [itemType];
+  }
+  return [
+    itemType,
+    f.createTypeAliasDeclaration(
+      [f.createModifier(ts.SyntaxKind.ExportKeyword)],
+      `${typeName}Result`,
+      undefined,
+      listResultType(shape, itemTypeName),
+    ),
+  ];
 }
 
 // ---------------------------------------------------------------------------
@@ -731,20 +818,59 @@ function insertMethod(tree: NamespaceNode, method: SdkMethod): void {
   node.methods.set(leafName, method);
 }
 
+/**
+ * The camelCase aliases of a node's kebab-case commands and groups, such as
+ * `debugFiles` for `debug-files`, as `[alias, name]` pairs.
+ */
+function camelAliases(node: NamespaceNode, path: string[]): [string, string][] {
+  const aliases: [string, string][] = [];
+  for (const name of [...node.methods.keys(), ...node.children.keys()]) {
+    const alias = camelCase(name);
+    if (alias === name) {
+      continue;
+    }
+    if (node.methods.has(alias) || node.children.has(alias)) {
+      throw new Error(
+        `SDK alias \`${alias}\` of \`${[...path, name].join(" ")}\` collides with a command`,
+      );
+    }
+    aliases.push([alias, name]);
+  }
+  return aliases;
+}
+
 /** Build the `SentrySDK` object type for a namespace node (recursive). */
-function namespaceType(node: NamespaceNode): ts.TypeLiteralNode {
+function namespaceType(
+  node: NamespaceNode,
+  path: string[] = [],
+): ts.TypeLiteralNode {
   const members: ts.TypeElement[] = [];
   for (const [name, method] of node.methods) {
     members.push(methodTypeMember(method, name));
   }
   for (const [name, child] of node.children) {
-    members.push(propertySignature(name, false, namespaceType(child)));
+    members.push(
+      propertySignature(name, false, namespaceType(child, [...path, name])),
+    );
+  }
+  for (const [alias, name] of camelAliases(node, path)) {
+    members.push(
+      propertySignature(
+        alias,
+        false,
+        sdkMemberType([...path, name]),
+        `Alias of \`${name}\`.`,
+      ),
+    );
   }
   return f.createTypeLiteralNode(members);
 }
 
 /** Build the method-tree object literal for a namespace node (recursive). */
-function namespaceObject(node: NamespaceNode): ts.ObjectLiteralExpression {
+function namespaceObject(
+  node: NamespaceNode,
+  path: string[] = [],
+): ts.ObjectLiteralExpression {
   const properties: ts.ObjectLiteralElementLike[] = [];
   for (const [name, method] of node.methods) {
     properties.push(
@@ -759,7 +885,22 @@ function namespaceObject(node: NamespaceNode): ts.ObjectLiteralExpression {
   }
   for (const [name, child] of node.children) {
     properties.push(
-      f.createPropertyAssignment(propertyName(name), namespaceObject(child)),
+      f.createPropertyAssignment(
+        propertyName(name),
+        namespaceObject(child, [...path, name]),
+      ),
+    );
+  }
+  // `get debugFiles() { return this["debug-files"]; }`
+  for (const [alias, name] of camelAliases(node, path)) {
+    properties.push(
+      f.createGetAccessorDeclaration(
+        undefined,
+        alias,
+        [],
+        undefined,
+        f.createBlock([f.createReturnStatement(access("this", name))], true),
+      ),
     );
   }
   return f.createObjectLiteralExpression(properties, true);
@@ -812,10 +953,8 @@ export async function emit(): Promise<void> {
     const streaming = streamingModeOf(command);
     const positional = derivePositional(command);
 
-    const returnType = buildReturnType(command, `${buildTypeName(path)}Result`);
-    if (returnType) {
-      returnTypes.push(returnType);
-    }
+    const commandReturnTypes = buildReturnTypes(command, buildTypeName(path));
+    returnTypes.push(...commandReturnTypes);
 
     const params = buildParamsType(
       `${buildTypeName(path)}Params`,
@@ -837,7 +976,7 @@ export async function emit(): Promise<void> {
       alwaysStreams: streaming !== undefined && streaming.flag === undefined,
       paramsTypeName: params?.name.text,
       paramsRequired: flags.some((flag) => !flag.optional),
-      resultTypeName: returnType?.name.text,
+      resultTypeName: commandReturnTypes.at(-1)?.name.text,
     });
   }
 
@@ -850,7 +989,7 @@ export async function emit(): Promise<void> {
     "// --- Return types (derived from __jsonFields) ---",
     "",
     returnTypes.length > 0
-      ? printNodes(returnTypes)
+      ? printNodes([buildListEnvelopeType(), ...returnTypes])
       : "// No commands have registered schemas yet.",
     "",
     "// --- Parameter types ---",

@@ -17,9 +17,7 @@ vi.mock("../../../src/lib/browser.js", () => ({
 describe("local UI URLs", () => {
   test("builds a hosted connection link with the actual receiver port and the session ID", () => {
     const url = new URL(
-      getLocalUiConnectionUrl(
-        "http://127.0.0.1:9012/_local/v1/sessions/web/stream",
-      )!,
+      getLocalUiConnectionUrl("http://127.0.0.1:9012/stream/web")!,
     );
     expect(url.origin).toBe("https://local.sentry.dev");
     expect(url.searchParams.get("url")).toBe("http://127.0.0.1:9012/stream");
@@ -31,9 +29,7 @@ describe("local UI URLs", () => {
   });
 
   test("--open uses the same url and session link as the printed hint", () => {
-    const url = new URL(
-      buildLocalUiUrl("http://localhost:8969/_local/v1/sessions/web/stream"),
-    );
+    const url = new URL(buildLocalUiUrl("http://localhost:8969/stream/web"));
     expect(url.hash).toBe("");
     expect(url.searchParams.get("url")).toBe("http://localhost:8969/stream");
     expect(url.searchParams.get("session")).toBe("web");
@@ -43,7 +39,7 @@ describe("local UI URLs", () => {
     vi.mocked(openBrowser).mockResolvedValueOnce(false);
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
-      await openLocalUi("http://localhost:8969/_local/v1/sessions/web/stream");
+      await openLocalUi("http://localhost:8969/stream/web");
       const warned = warn.mock.calls.map((call) => String(call[0])).join("\n");
       expect(warned).toContain("Could not open browser. Visit http");
       expect(warned).toContain("session=web");

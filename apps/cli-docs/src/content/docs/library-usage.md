@@ -36,6 +36,10 @@ import createSentrySDK from "sentry";
 const sdk = createSentrySDK({ token: "sntrys_..." });
 ```
 
+Commands and groups with a dash in their name also have a camelCase name, so
+`sdk.release.setCommits` is the same method as `sdk.release["set-commits"]`,
+and `sdk.debugFiles` is the same group as `sdk["debug-files"]`.
+
 ### Organizations
 
 ```typescript
@@ -187,12 +191,24 @@ by default, or a trimmed string for commands without JSON support.
 
 ```typescript
 // Typed methods → typed return
-const issues = await sdk.issue.list({ orgProject: "acme/frontend" });
-// IssueListResult type with known fields
+const org = await sdk.org.view({ org: "acme" });
+// OrgViewResult type with known fields
 
 // run() → parsed JSON or string
 const version = await sdk.run("--version");
 // "sentry 0.21.0"
+```
+
+A list method returns what its command prints with `--json`: a page
+(`ListEnvelope<Item>`, with `data`, `hasMore`, `hasPrev`, and `nextCursor`), a
+flat array of items, or either one, depending on the command and its target.
+Its result type says which, and `<Command>Item` types one item:
+
+```typescript
+const result = await sdk.issue.list({ orgProject: "acme/", limit: 10 });
+// IssueListResult = ListEnvelope<IssueListItem> | IssueListItem[]
+const issues = Array.isArray(result) ? result : result.data;
+const nextCursor = Array.isArray(result) ? undefined : result.nextCursor;
 ```
 
 ## Error Handling
@@ -270,7 +286,7 @@ const sdk = createSentrySDK({
 
 ## Requirements
 
-- **Node.js >= 20**. On Node.js 22.15+ the built-in `node:sqlite` module is used; on Node.js 20–22.14 the CLI transparently falls back to a bundled WASM SQLite driver, so no native module or extra install step is required.
+- **Node.js >= 20**. On Node.js 22.15+ the built-in `node:sqlite` module is used; on Node.js 20–22.14 the CLI falls back to a WASM SQLite driver from the optional `@sentry/cli-sqlite-wasm` dependency, which npm and pnpm install only on those versions, so no native module or extra install step is required. An install made on Node.js 22.15+ (such as a shared global install or `npx` cache) doesn't have the driver, so install again on the older Node.js.
 
 :::caution
 The WASM SQLite fallback (Node.js 20–22.14) does not support [WAL mode](https://www.sqlite.org/wal.html), so concurrent access from multiple processes is slower and its local cache reads/writes are less efficient. For the best performance and reliability we **strongly recommend** the [standalone binary](../getting-started/) (which bundles a modern runtime) or running on **Node.js 22.15+** so the native `node:sqlite` driver is used.

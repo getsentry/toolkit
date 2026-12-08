@@ -1,5 +1,5 @@
 /**
- * The React Native wizard (`sentry wizard reactNative`): installs
+ * The React Native wizard (`sentry wizard react-native`): installs
  * `@sentry/react-native`, initializes it, and sets up source map and debug
  * file uploads for Xcode, Gradle, Metro and Expo.
  */

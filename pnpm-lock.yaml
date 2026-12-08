@@ -395,6 +395,8 @@ overrides:
   xcode@3>uuid: ^11.1.1
   zod: ^4.6.6
   '@sentry/wizard>sentry': workspace:*
+  '@spotlightjs/spotlight>sentry': workspace:*
+  sentry>@sentry/cli-sqlite-wasm: workspace:*
 
 packageExtensionsChecksum: sha256-PIoL2jn0sFpFHgcMKW97dNeqBXVNxH6qFIzsWIBFOMY=
 
@@ -402,7 +404,8 @@ pnpmfileChecksum: sha256-Ov3KZHuKeE0QxRj4zRZgvSDmIYPKMRpTDJcVa6X3RPs=
 
 patchedDependencies:
   '@cloudflare/workers-oauth-provider@0.10.3': b344570966186aa3fd016da543e99aabf3abd9a7b1cb6ba1ad038239e4305efa
-  '@stricli/core@1.2.8': e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1
+  '@stricli/core@1.2.8': 67ee55399dc26258eb9202c063a5dc595c4af6aaacaa3498a471dbe2bce6a919
+  xcode@3.0.1: b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415
 
 importers:
 
@@ -742,7 +745,7 @@ importers:
         version: 1.3.0
       '@stricli/core':
         specifier: 1.2.8
-        version: 1.2.8(patch_hash=e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1)
+        version: 1.2.8(patch_hash=67ee55399dc26258eb9202c063a5dc595c4af6aaacaa3498a471dbe2bce6a919)
       '@types/http-cache-semantics':
         specifier: ^4.2.0
         version: 4.2.0
@@ -812,9 +815,6 @@ importers:
       marked:
         specifier: 'catalog:'
         version: 15.0.12
-      node-sqlite3-wasm:
-        specifier: 0.8.59
-        version: 0.8.59
       p-limit:
         specifier: ^7.3.0
         version: 7.3.2
@@ -868,10 +868,20 @@ importers:
         version: 10.0.1
       xcode:
         specifier: 3.0.1
-        version: 3.0.1
+        version: 3.0.1(patch_hash=b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415)
       yauzl:
         specifier: 3.4.0
         version: 3.4.0
+    optionalDependencies:
+      '@sentry/cli-sqlite-wasm':
+        specifier: workspace:*
+        version: link:../cli-sqlite-wasm
+
+  packages/cli-sqlite-wasm:
+    dependencies:
+      node-sqlite3-wasm:
+        specifier: 0.8.59
+        version: 0.8.59
 
   packages/codemod-cli3to4:
     devDependencies:
@@ -1268,6 +1278,22 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 22.20.3
+      vitest:
+        specifier: 'catalog:'
+        version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.20.3)(@vitest/coverage-v8@5.0.5)(jsdom@28.1.0(supports-color@10.1.0))(msw@2.15.0(@types/node@22.20.3)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
+
+  packages/spotlight:
+    dependencies:
+      sentry:
+        specifier: workspace:*
+        version: link:../cli
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.3
+      typescript:
+        specifier: 'catalog:'
+        version: 7.0.2
       vitest:
         specifier: 'catalog:'
         version: 5.0.5(@opentelemetry/api@1.9.1)(@types/node@22.20.3)(@vitest/coverage-v8@5.0.5)(jsdom@28.1.0(supports-color@10.1.0))(msw@2.15.0(@types/node@22.20.3)(typescript@7.0.2))(vite@8.3.8(@types/node@22.20.3)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.1))
@@ -12059,7 +12085,7 @@ snapshots:
     dependencies:
       '@stricli/core': 1.3.0
 
-  '@stricli/core@1.2.8(patch_hash=e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1)': {}
+  '@stricli/core@1.2.8(patch_hash=67ee55399dc26258eb9202c063a5dc595c4af6aaacaa3498a471dbe2bce6a919)': {}
 
   '@stricli/core@1.3.0': {}
 
@@ -13611,7 +13637,7 @@ snapshots:
   fossilize@0.13.0:
     dependencies:
       '@stricli/auto-complete': 1.3.0
-      '@stricli/core': 1.2.8(patch_hash=e84761b8479820377de286fe48fa2682d84742ae6eff1788ea62e5611b6ebbc1)
+      '@stricli/core': 1.2.8(patch_hash=67ee55399dc26258eb9202c063a5dc595c4af6aaacaa3498a471dbe2bce6a919)
       binpunch: 1.0.0
       esbuild: 0.25.12
       macho-unsign: 2.0.6
@@ -16733,7 +16759,7 @@ snapshots:
 
   ws@8.22.0: {}
 
-  xcode@3.0.1:
+  xcode@3.0.1(patch_hash=b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415):
     dependencies:
       simple-plist: 1.3.1
       uuid: 11.1.1

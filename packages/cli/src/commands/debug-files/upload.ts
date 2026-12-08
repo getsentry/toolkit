@@ -416,7 +416,8 @@ function* doDryRun(
 
 /**
  * Report that nothing was found to upload (no auth needed).
- * Honors `--require-all`: exit 1 only when requested ids are missing.
+ * Exits 1 when requested ids are missing under `--require-all`, or when debug
+ * files of a requested type were found but skipped for size or as invalid.
  */
 function* doNothingToUpload(
   setExitCode: (code: number) => void,
@@ -424,10 +425,12 @@ function* doNothingToUpload(
     missingIds: string[];
     requireAll: boolean;
     oversizedCount: number;
+    invalidCount: number;
     maxFileSize: number;
   },
 ) {
-  const { missingIds, requireAll, oversizedCount, maxFileSize } = params;
+  const { missingIds, requireAll, oversizedCount, invalidCount, maxFileSize } =
+    params;
   yield new CommandOutput({
     uploaded: false,
     files: [],
@@ -446,6 +449,15 @@ function* doNothingToUpload(
     setExitCode(1);
     return {
       hint: `No debug files were uploaded: ${oversizedCount} file(s) exceeded the maximum file size (${maxFileSize} bytes).`,
+    };
+  }
+  // Files of a requested type were found but the parser rejected all of them
+  // (each was logged as a warning). Exiting 0 here would let a build that
+  // produced broken debug files pass without uploading anything.
+  if (invalidCount > 0) {
+    setExitCode(1);
+    return {
+      hint: `No debug files were uploaded: ${invalidCount} invalid debug file(s) were skipped.`,
     };
   }
   log.warn("No debug information files found.");
@@ -766,10 +778,14 @@ export const uploadCommand = buildCommand({
     }
 
     const files = await scanPaths(scanTargets);
-    const { prepared, oversizedCount } = await prepareDifs(files, filters, {
-      maxFileSize,
-      scanZips: !flags["no-zips"],
-    });
+    const { prepared, oversizedCount, invalidCount } = await prepareDifs(
+      files,
+      filters,
+      {
+        maxFileSize,
+        scanZips: !flags["no-zips"],
+      },
+    );
     const difs = dedupeDifs(
       buildDifList(prepared, {
         includeSources: Boolean(flags["include-sources"]),
@@ -799,6 +815,7 @@ export const uploadCommand = buildCommand({
         missingIds,
         requireAll,
         oversizedCount,
+        invalidCount,
         maxFileSize,
       });
     }

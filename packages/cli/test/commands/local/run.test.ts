@@ -1,4 +1,5 @@
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
+import { CAPTURING_OUTPUT_ENV } from "../../../src/commands/local/output-capture.js";
 /**
  * Tests for the `sentry local run` command.
  *
@@ -54,7 +55,11 @@ import {
   wranglerSetupHint,
 } from "../../../src/lib/wrangler.js";
 import { TEST_TMP_DIR } from "../../constants.js";
-import { refuseLocalHealthProbes, useTestConfigDir } from "../../helpers.js";
+import {
+  originalFetch,
+  refuseLocalHealthProbes,
+  useTestConfigDir,
+} from "../../helpers.js";
 import type { Writer } from "../../../src/types/index.js";
 
 /**
@@ -111,6 +116,7 @@ type RunFunc = (
     filter?: ("error" | "transaction" | "log" | "ai")[];
     open?: boolean;
     session?: string;
+    "capture-output"?: boolean;
   },
   ...args: string[]
 ) => Promise<void>;
@@ -371,15 +377,15 @@ describe("sentry local run", () => {
     const fakeWrangler = join(tmpDir, "wrangler");
     await writeFile(fakeWrangler, "#!/bin/sh\nexit 0\n");
     await chmod(fakeWrangler, 0o755);
-    const base = "http://127.0.0.1:1/_local/v1/sessions/session-1";
+    const base = "http://127.0.0.1:1/stream/session-1";
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
         cwd: tmpDir,
         id: "session-1",
         label: "web",
-        ingestUrl: `${base}/ingest`,
-        streamUrl: `${base}/stream`,
+        ingestUrl: base,
+        streamUrl: base,
       });
     const release = vi
       .spyOn(daemon, "releaseLocalDaemonSession")
@@ -404,7 +410,7 @@ describe("sentry local run", () => {
         .map((c) => String(c[0]))
         .join("\n");
       expect(logged).toMatch(
-        new RegExp(`Starting: .*SENTRY_SPOTLIGHT:${base}/ingest`),
+        new RegExp(`Starting: .*SENTRY_SPOTLIGHT:${base}`),
       );
       // The viewer link names this run's session so it opens that one.
       const hint = logged.match(/View events at (\S+)/)?.[1];
@@ -412,7 +418,7 @@ describe("sentry local run", () => {
       const viewer = new URL(hint!);
       expect(viewer.searchParams.get("url")).toBe("http://127.0.0.1:1/stream");
       expect(viewer.searchParams.get("session")).toBe("session-1");
-      expect(spawnCapture.args).toContain(`SENTRY_SPOTLIGHT:${base}/ingest`);
+      expect(spawnCapture.args).toContain(`SENTRY_SPOTLIGHT:${base}`);
     } finally {
       create.mockRestore();
       release.mockRestore();
@@ -422,8 +428,8 @@ describe("sentry local run", () => {
   });
 
   describe("with --session", () => {
-    const base = "http://127.0.0.1:1/_local/v1/sessions/session-1";
-    const dsn = `http://key@127.0.0.1:1/_local/v1/sessions/session-1/ingest/0`;
+    const base = "http://127.0.0.1:1/stream/session-1";
+    const dsn = `http://key@127.0.0.1:1/stream/session-1/0`;
     let originalDsn: string | undefined;
 
     beforeEach(() => {
@@ -449,8 +455,8 @@ describe("sentry local run", () => {
           cwd: tmpDir,
           id: "session-1",
           label: "web",
-          ingestUrl: `${base}/ingest`,
-          streamUrl: `${base}/stream`,
+          ingestUrl: base,
+          streamUrl: base,
           dsn,
           reused,
           leaseId: "lease-1",
@@ -510,7 +516,7 @@ describe("sentry local run", () => {
       const { result } = await runInSession([await fakeProgram("go"), "run"]);
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBe(dsn);
-      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(`${base}/ingest`);
+      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
     test("keeps SENTRY_DSN unset for Spotlight SDKs, which would send twice", async () => {
@@ -1460,6 +1466,154 @@ setInterval(() => {}, 1000);
     expect(spawnCapture.stdio).toEqual(["inherit", "pipe", "pipe"]);
   });
 
+  describe("app output", () => {
+    afterEach(() => {
+      delete process.env[CAPTURING_OUTPUT_ENV];
+    });
+
+    test("records each line as a log and prints it only once", async () => {
+      const buffer = createLocalRetentionBuffer(10).buffer;
+      const { server, port } = await tryListen(
+        buildApp(buffer),
+        0,
+        "127.0.0.1",
+      );
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const written: string[] = [];
+      const record = (chunk: string | Uint8Array) => {
+        written.push(chunk.toString());
+        return true;
+      };
+      const stdoutSpy = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(record);
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(record);
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          makeContext(),
+          {
+            port,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            "capture-output": true,
+          },
+          process.execPath,
+          "-e",
+          // Built at runtime, so the logged command line doesn't contain
+          // them. The app outlives the flush, so the tail sees the logs.
+          "console.log('hello', 'stdout'); console.error('hello', 'stderr'); setTimeout(() => {}, 1500)",
+        );
+      } finally {
+        stdoutSpy.mockRestore();
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+        await shutdownServer(server);
+      }
+
+      const logs = buffer
+        .read({ all: true })
+        .flatMap(
+          (container) => container.getParsedEnvelope()?.envelope[1] ?? [],
+        )
+        .flatMap(([itemHeader, payload]) =>
+          itemHeader.type === "log"
+            ? (payload as { items: { level: string; body: string }[] }).items
+            : [],
+        );
+      expect(logs).toHaveLength(2);
+      expect(logs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ level: "info", body: "hello stdout" }),
+          expect.objectContaining({ level: "error", body: "hello stderr" }),
+        ]),
+      );
+      // The terminal shows the app's line, and the tail doesn't repeat it.
+      const output = written.join("");
+      expect(output.split("hello stdout")).toHaveLength(2);
+      expect(output.split("hello stderr")).toHaveLength(2);
+      expect(spawnCapture.env?.[CAPTURING_OUTPUT_ENV]).toBe("1");
+    });
+
+    test("adds the logs to the JSON tail and keeps the app's lines off stdout", async () => {
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const stdoutSpy = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation((chunk: string | Uint8Array) => {
+          stdout.push(chunk.toString());
+          return true;
+        });
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation((chunk: string | Uint8Array) => {
+          stderr.push(chunk.toString());
+          return true;
+        });
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          makeContext(),
+          {
+            port: 0,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            format: "json",
+            "capture-output": true,
+          },
+          process.execPath,
+          "-e",
+          "console.log('ready', 'on', 3000); setTimeout(() => {}, 1500)",
+        );
+      } finally {
+        stdoutSpy.mockRestore();
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+      }
+
+      const records = stdout
+        .join("")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(records).toEqual([
+        expect.objectContaining({
+          type: "log",
+          level: "info",
+          message: "ready on 3000",
+          attributes: { "log.iostream": "stdout" },
+        }),
+      ]);
+      expect(stderr.join("")).toContain("ready on 3000\n");
+    });
+
+    test.each([
+      ["the default", {}, false],
+      ["a run inside a capturing run", { "capture-output": true }, true],
+    ] as const)(
+      "leaves the terminal to the app with %s",
+      async (_name, flags, nested) => {
+        if (nested) {
+          process.env[CAPTURING_OUTPUT_ENV] = "1";
+        }
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 0, ...flags },
+          "true",
+        );
+        expect(spawnCapture.stdio).toBe("inherit");
+      },
+    );
+  });
+
   test("warns when the existing server's stream cannot be attached", async () => {
     // `/health` answers like a receiver but `/stream` does not. Attaching
     // fails, and since `run` keeps the child alive the user would otherwise
@@ -1525,6 +1679,44 @@ setInterval(() => {}, 1000);
     for (const prefix of CLIENT_SPOTLIGHT_PREFIXES) {
       expect(capturedEnv?.[`${prefix}SENTRY_SPOTLIGHT`]).toBe(expectedUrl);
     }
+  });
+
+  test("lets --allowed-origin origins reach the receiver it starts", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    const realTryListen = serverModule.tryListen;
+    let receiver: Hono | undefined;
+    const listen = vi
+      .spyOn(serverModule, "tryListen")
+      .mockImplementation((listenApp, ...rest) => {
+        receiver = listenApp;
+        return realTryListen(listenApp, ...rest);
+      });
+    try {
+      await func.call(
+        makeContext(),
+        {
+          port: 19_882,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 0,
+          "allowed-origin": ["https://myapp.local"],
+        },
+        "true",
+      );
+    } finally {
+      listen.mockRestore();
+    }
+
+    const res = await receiver?.request("/api/1/envelope/", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://myapp.local",
+        "Access-Control-Request-Method": "POST",
+      },
+    });
+    expect(res?.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
   });
 });
 

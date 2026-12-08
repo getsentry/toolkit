@@ -6,7 +6,7 @@
  * env vars, config defaults) — no slash-separated arg parsing needed.
  */
 
-import { readFile, stat } from "node:fs/promises";
+import { stat } from "node:fs/promises";
 import { relative, resolve } from "node:path";
 import {
   dirname as posixDirname,
@@ -24,11 +24,9 @@ import {
   parseText,
 } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
-import { mapBounded } from "../../lib/fan-out.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { resolveOrgAndProject } from "../../lib/resolve-target.js";
-import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
@@ -40,10 +38,7 @@ import {
   readExistingDebugIds,
   resolveUploadTarget,
 } from "../../lib/sourcemap/inject.js";
-import {
-  type SourcesStrip,
-  stripSourcemapSources,
-} from "../../lib/sourcemap/strip-sources.js";
+import { stripArtifactSources } from "../../lib/sourcemap/strip-sources.js";
 import {
   EXT_FLAG,
   IGNORE_FILE_FLAG,
@@ -240,30 +235,6 @@ function buildArtifactPair(
       url: `${ctx.urlPrefix}${mapRelative}`,
     },
   ];
-}
-
-/**
- * Strip a prefix from the `sources` inside every uploaded sourcemap, in the
- * uploaded copy only (the map on disk is left as it is). Sets `content` on
- * each `source_map` artifact whose sources changed.
- */
-async function stripUploadedSources(
-  files: ArtifactFile[],
-  strip: SourcesStrip,
-): Promise<void> {
-  await mapBounded(
-    files.filter((file) => file.type === "source_map"),
-    async (file) => {
-      const json = file.content
-        ? file.content.toString("utf-8")
-        : await readFile(file.path, "utf-8");
-      const stripped = stripSourcemapSources(json, strip);
-      if (stripped !== undefined) {
-        file.content = Buffer.from(stripped);
-      }
-    },
-    CONCURRENCY_LIMIT,
-  );
 }
 
 export const uploadCommand = buildCommand({
@@ -532,7 +503,7 @@ export const uploadCommand = buildCommand({
     // As in sentry-cli, the strip flags also rewrite each map's `sources`.
     // Only the uploaded copy changes, so this applies with --no-rewrite too.
     if (prefixes.length > 0 || flags["strip-common-prefix"]) {
-      await stripUploadedSources(artifactFiles, {
+      await stripArtifactSources(artifactFiles, {
         prefixes,
         common: flags["strip-common-prefix"] ?? false,
       });

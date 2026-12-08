@@ -1,6 +1,6 @@
 /**
  * A bare React Native project set up with every question answered by a flag,
- * as `sentry wizard reactNative … < /dev/null` runs it: `pod install` is
+ * as `sentry wizard react-native … < /dev/null` runs it: `pod install` is
  * answered by `--pod-install`/`--no-pod-install`, and without a terminal the
  * closing "Have you successfully sent a test event?" question is skipped, so
  * the run finishes instead of stopping at a prompt.
@@ -112,7 +112,7 @@ android {
   );
 }
 
-describe("sentry wizard reactNative without a terminal", () => {
+describe("sentry wizard react-native without a terminal", () => {
   const originalCwd = process.cwd();
   let projectDir: string;
   let setTag: ReturnType<typeof vi.spyOn>;

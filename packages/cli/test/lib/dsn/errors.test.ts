@@ -272,6 +272,7 @@ describe("formatMultipleProjectsFooter", () => {
   test("returns empty string for single project", () => {
     const projects = [
       {
+        org: "my-org",
         orgDisplay: "my-org",
         projectDisplay: "frontend",
         detectedFrom: ".env",
@@ -292,11 +293,13 @@ describe("formatMultipleProjectsFooter", () => {
   test("formats footer with two projects", () => {
     const projects = [
       {
+        org: "my-org",
         orgDisplay: "my-org",
         projectDisplay: "frontend",
         detectedFrom: "packages/frontend/.env",
       },
       {
+        org: "my-org",
         orgDisplay: "my-org",
         projectDisplay: "backend",
         detectedFrom: "src/sentry.ts",
@@ -315,13 +318,31 @@ describe("formatMultipleProjectsFooter", () => {
     );
   });
 
+  test("labels every project of an org with the name any of them has", () => {
+    const footer = formatMultipleProjectsFooter([
+      { org: "acme", orgDisplay: "acme", projectDisplay: "api" },
+      { org: "acme", orgDisplay: "Acme Inc", projectDisplay: "web" },
+      { org: "beta", orgDisplay: "Beta Co", projectDisplay: "app" },
+      { org: "solo", orgDisplay: "solo", projectDisplay: "cli" },
+    ]);
+
+    expect(footer.split("\n").slice(1, 5)).toEqual([
+      "  • Acme Inc / api",
+      "  • Acme Inc / web",
+      "  • Beta Co / app",
+      "  • solo / cli",
+    ]);
+  });
+
   test("formats footer with projects without detectedFrom", () => {
     const projects = [
       {
+        org: "org-a",
         orgDisplay: "org-a",
         projectDisplay: "project-1",
       },
       {
+        org: "org-b",
         orgDisplay: "org-b",
         projectDisplay: "project-2",
       },
@@ -338,16 +359,19 @@ describe("formatMultipleProjectsFooter", () => {
   test("formats footer with mixed detectedFrom presence", () => {
     const projects = [
       {
+        org: "my-org",
         orgDisplay: "my-org",
         projectDisplay: "frontend",
         detectedFrom: ".env.local",
       },
       {
+        org: "my-org",
         orgDisplay: "my-org",
         projectDisplay: "backend",
         // No detectedFrom
       },
       {
+        org: "other-org",
         orgDisplay: "other-org",
         projectDisplay: "shared",
         detectedFrom: "libs/shared/sentry.config.js",
@@ -367,6 +391,7 @@ describe("formatMultipleProjectsFooter", () => {
 
   test("handles many projects", () => {
     const projects = Array.from({ length: 10 }, (_, i) => ({
+      org: `org-${i}`,
       orgDisplay: `org-${i}`,
       projectDisplay: `project-${i}`,
       detectedFrom: `path/to/project-${i}/.env`,

@@ -97,7 +97,7 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     name: "SENTRY_DSN",
     description:
       "Sentry DSN for project auto-detection. This is the same DSN you use in `Sentry.init()`. The CLI resolves it to determine your organization and project.\n\nThe CLI also detects DSNs from `.env` files and source code automatically — see [DSN Auto-Detection](../features/#dsn-auto-detection).",
-    example: "https://key@o123.ingest.us.sentry.io/456",
+    example: "https://examplePublicKey@o0.ingest.sentry.io/0",
     topLevel: true,
     briefDescription: "DSN used to auto-detect org + project.",
   },
@@ -306,14 +306,14 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
   {
     name: "SENTRY_CLI_NO_TELEMETRY",
     description:
-      "Disable CLI telemetry (error tracking for the CLI itself). The CLI sends anonymized error reports to help improve reliability — set this to opt out.",
+      "Disable CLI telemetry (error tracking for the CLI itself). The CLI sends anonymized error reports to help improve reliability — set this to opt out.\n\nAny value turns telemetry off (`1`, `true`, `yes`, `on`) except an empty or false-like one (`0`, `false`, `no`, `off`). A false-like value doesn't turn telemetry on: `DO_NOT_TRACK` and `sentry cli defaults telemetry` still apply.",
     example: "1",
     devGuide: "Disable CLI telemetry (error tracking)",
   },
   {
     name: "DO_NOT_TRACK",
     description:
-      "Industry-standard opt-out for telemetry. When set to `1`, the CLI disables all telemetry, equivalent to `SENTRY_CLI_NO_TELEMETRY=1`.",
+      "Industry-standard opt-out for telemetry. When set, the CLI disables all telemetry, equivalent to `SENTRY_CLI_NO_TELEMETRY=1`. It reads values the same way as `SENTRY_CLI_NO_TELEMETRY`: `1`, `true`, or any other value opts out, but an empty or false-like value (`0`, `false`, `no`, `off`) doesn't.",
     example: "1",
   },
   {

@@ -4,11 +4,9 @@ import type { Plugin } from "esbuild";
 /**
  * Files that use `_require()` for lazy imports. The `require-alias` plugin
  * rewrites `_require(` → `require(` in these so esbuild resolves them at
- * bundle time. `db/sqlite` is included so the WASM SQLite fallback
- * (`node-sqlite3-wasm`) is actually inlined into the npm bundle — otherwise
- * it stays a runtime `require()` that fails in a real install (the driver is
- * a devDependency, not shipped). `node:sqlite` in the same file stays a
- * builtin and is left external by esbuild regardless.
+ * bundle time. In `db/sqlite`, both drivers stay external: `node:sqlite` is
+ * a builtin, and `@sentry/cli-sqlite-wasm` is an optional dependency that
+ * every bundle marks external.
  * `formatters/json` loads its generated parser only when --fields is parsed.
  * `formatters/highlight` loads cli-highlight only on the first code block.
  */

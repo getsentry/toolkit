@@ -1,10 +1,10 @@
 # Search Issues Agent
 
-Suggests fixes for issue searches that Sentry rejected or that matched nothing.
+Suggests fixes for issue searches that Sentry rejected.
 
 ## Overview
 
-The `search_issues` tool runs the caller's query exactly as written. When Sentry rejects it or nothing matches, it asks this embedded agent for a corrected query and shows it to the caller as a suggestion. The suggestion never runs.
+The `search_issues` tool runs the caller's query exactly as written. When Sentry rejects it, it asks this embedded agent for a corrected query and shows it to the caller as a suggestion. The suggestion never runs. An empty result does not call the agent: a valid query that matches nothing usually has nothing to fix.
 
 ## Architecture
 

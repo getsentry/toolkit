@@ -222,19 +222,25 @@ async function setCommitsSincePreviousRelease(
 }
 
 /**
- * Default mode: try auto-discovery, fall back to local git.
+ * Try auto-discovery and fall back to local git history, with a warning,
+ * when the org has no repository integration or, in a git checkout, no Sentry
+ * repository matches. Every other error propagates. Used by the default mode
+ * and by explicit `--auto`, which v3 also let fall back.
  *
- * Uses a per-org negative cache to skip the speculative auto API call
- * when we already know the org has no repo integration (1-hour TTL).
+ * The default mode uses a per-org negative cache (1-hour TTL) to skip the
+ * speculative auto API call when the org is known to have no repo
+ * integration. Explicit `--auto` always asks Sentry, so an integration
+ * added within the hour is used right away.
  */
-async function setCommitsDefault(
+async function setCommitsAutoOrLocal(
   org: string,
   version: string,
   cwd: string,
   depth: number,
+  { explicitAuto }: { explicitAuto: boolean },
 ): Promise<SentryRelease> {
   // Fast path: cached "no repos" — skip the API call entirely
-  if (hasNoRepoIntegration(org)) {
+  if (!explicitAuto && hasNoRepoIntegration(org)) {
     return await setCommitsSincePreviousRelease(org, version, cwd, depth);
   }
 
@@ -249,31 +255,30 @@ async function setCommitsDefault(
     // release) — those must propagate, not be masked as "no integration" (which
     // would also poison the cache). Match on the exact client-side message since
     // the API exposes no stable error code for this case.
-    if (
+    const noIntegration =
       error instanceof ApiError &&
       error.status === 404 &&
-      error.message === NO_REPO_INTEGRATIONS_MESSAGE
-    ) {
+      error.message === NO_REPO_INTEGRATIONS_MESSAGE;
+    const noMatchingRepository =
+      error instanceof ValidationError && error.field === "repository";
+    // Without a git checkout there is no local history to fall back to,
+    // and the auto-discovery error says how to recover.
+    if (!(noIntegration || noMatchingRepository) || !isInsideGitWorkTree(cwd)) {
+      throw error;
+    }
+    if (noIntegration) {
       cacheNoRepoIntegration(org);
       log.warn(
         "Could not auto-discover commits (no repository integration). " +
           "Falling back to local git history.",
       );
-      return await setCommitsSincePreviousRelease(org, version, cwd, depth);
-    }
-    if (error instanceof ValidationError && error.field === "repository") {
-      // Without a git checkout there is no local history to fall back to,
-      // and the auto-discovery error says how to recover.
-      if (!isInsideGitWorkTree(cwd)) {
-        throw error;
-      }
+    } else {
       log.warn(
         `Auto-discovery failed: ${error.message}\n\n` +
           "Falling back to local git history.",
       );
-      return await setCommitsSincePreviousRelease(org, version, cwd, depth);
     }
-    throw error;
+    return await setCommitsSincePreviousRelease(org, version, cwd, depth);
   }
 }
 
@@ -426,9 +431,11 @@ export const setCommitsCommand = buildCommand({
       "(matches the origin remote against Sentry repos; without a git checkout it\n" +
       "uses the repository and commit from CI variables such as GITHUB_REPOSITORY),\n" +
       "or --local to read commits from the local git history.\n" +
-      "With no flag, tries --auto first and falls back to the local git history:\n" +
-      "the commits since the previous release, or the last --initial-depth commits\n" +
-      "when there is none or its commit is not in the local history.\n\n" +
+      "When the org has no repository integration or no Sentry repository\n" +
+      "matches, --auto warns and falls back to the local git history: the\n" +
+      "commits since the previous release, or the last --initial-depth commits\n" +
+      "when there is none or its commit is not in the local history. Without a\n" +
+      "git checkout, it fails instead. With no flag, set-commits does the same.\n\n" +
       "For monorepos, --path restricts commits to one or more subtrees\n" +
       "(comma-separated). It implies --local and cannot be combined with\n" +
       "--auto or --commit, whose ranges are expanded server-side.\n\n" +
@@ -604,16 +611,15 @@ export const setCommitsCommand = buildCommand({
         paths,
         from,
       });
-    } else if (flags.auto) {
-      // Explicit --auto: use repo integration, fail hard on error
-      release = await setCommitsAuto(org, version, cwd);
     } else {
-      // Default (no flag): try auto with cached fallback
-      release = await setCommitsDefault(
+      // --auto or no flag: repo integration, falling back to local git when
+      // the org has none or none matches.
+      release = await setCommitsAutoOrLocal(
         org,
         version,
         cwd,
         flags["initial-depth"],
+        { explicitAuto: flags.auto },
       );
     }
 
