@@ -34,7 +34,7 @@ import {
 } from "../../../lib/positional-parse.js";
 import { applySentryUrlContext } from "../../../lib/sentry-url-parser.js";
 import type { EventViewAttachment } from "../../../types/index.js";
-import { resolveEventTarget } from "../view.js";
+import { fetchEventWithContext, resolveEventTarget } from "../view.js";
 
 const usageHint = () =>
   sentry`event attachment list [<org>/<project>/]<event-id>`;
@@ -87,8 +87,12 @@ export function parseAttachmentEventInput(
 /**
  * Find the event's org and project, the way `event view` does: from the
  * target, or by looking the event up when the target names no project.
+ * The event is then fetched there, so a wrong project (an auto-detected
+ * default or DSN, say) falls back to the event's real one, as in
+ * `event view`, before the project-scoped attachment requests.
  *
  * @throws {ContextError} When no org and project can be found
+ * @throws {ResolutionError} When the event is in no accessible project
  */
 export async function resolveAttachmentEvent(
   input: AttachmentEventInput,
@@ -109,7 +113,13 @@ export async function resolveAttachmentEvent(
   if (!target) {
     throw new ContextError("Organization and project", usage);
   }
-  return { org: target.org, project: target.project, eventId: input.eventId };
+  const { org, project } = await fetchEventWithContext(
+    target.prefetchedEvent ?? null,
+    target.org,
+    target.project,
+    input.eventId,
+  );
+  return { org, project, eventId: input.eventId };
 }
 
 const COLUMNS: Column<EventViewAttachment>[] = [

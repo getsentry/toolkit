@@ -24,8 +24,19 @@ vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../../src/lib/api-client.js";
+
+vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../src/lib/resolve-target.js")>();
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
+});
+
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as resolveTarget from "../../../src/lib/resolve-target.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
+import { ApiError } from "../../../src/lib/errors.js";
 import { loadCommand } from "../../helpers.js";
 
 const EVENT_ID = "abc123def456abc123def456abc123de";
@@ -69,6 +80,8 @@ beforeEach(async () => {
   vi.clearAllMocks();
   tmpDir = await mkdtemp(join(tmpdir(), "event-attachment-"));
   setOrgRegion("test-org", DEFAULT_SENTRY_URL);
+  // The event is found where the target says, unless a test says otherwise
+  vi.spyOn(apiClient, "getEvent").mockResolvedValue({ eventID: EVENT_ID });
 });
 
 afterEach(async () => {
@@ -113,6 +126,34 @@ describe("event attachment list", () => {
     await func.call(context, { fresh: false }, TARGET);
 
     expect(output()).toContain("No attachments found.");
+  });
+
+  test.each([
+    ["an auto-detected project", EVENT_ID],
+    ["an explicit project", `test-org/wrong-proj/${EVENT_ID}`],
+  ])("finds the event's real project when %s lacks it", async (_, arg) => {
+    vi.spyOn(resolveTarget, "resolveOrgAndProject").mockResolvedValue({
+      org: "test-org",
+      project: "wrong-proj",
+      orgDisplay: "test-org",
+      projectDisplay: "wrong-proj",
+    });
+    vi.spyOn(apiClient, "getEvent").mockRejectedValue(
+      new ApiError("Failed to get event", 404),
+    );
+    vi.spyOn(apiClient, "resolveEventInOrg").mockResolvedValue({
+      org: "test-org",
+      project: "test-proj",
+      event: { eventID: EVENT_ID },
+    });
+    const listSpy = vi
+      .spyOn(apiClient, "listEventAttachments")
+      .mockResolvedValue([attachment]);
+    const func = await loadCommand(listCommand);
+
+    await func.call(createContext().context, { fresh: false }, arg);
+
+    expect(listSpy).toHaveBeenCalledWith("test-org", "test-proj", EVENT_ID);
   });
 
   test("requires an event ID", async () => {
