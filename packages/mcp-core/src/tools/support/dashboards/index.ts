@@ -298,6 +298,33 @@ export function toDashboardDetails({
   };
 }
 
+/** Maps a dashboard to its details, with a link that opens it in the right project and period. */
+export function toDashboardDetailsWithUrl({
+  apiService,
+  organizationSlug,
+  dashboard,
+  scopedProject,
+}: {
+  apiService: SentryApiService;
+  organizationSlug: string;
+  dashboard: Dashboard;
+  scopedProject: Project | null;
+}): DashboardDetails {
+  return toDashboardDetails({
+    dashboard,
+    dashboardUrl: apiService.getDashboardUrl(
+      organizationSlug,
+      String(dashboard.id),
+      {
+        projectId:
+          scopedProject?.id ??
+          (dashboard.projects.length === 1 ? dashboard.projects[0] : null),
+        statsPeriod: dashboard.period ?? null,
+      },
+    ),
+  });
+}
+
 function formatCandidates(candidates: DashboardListItem[]): string {
   return candidates
     .slice(0, 5)
