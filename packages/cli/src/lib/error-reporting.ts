@@ -52,6 +52,7 @@ import {
   COMMAND_NOT_FOUND_FIELD,
   ContextError,
   DeviceFlowError,
+  HANDOFF_SIGN_IN_FIELD,
   HOST_NOT_LOOPBACK_FIELD,
   HostScopeError,
   ISSUE_RESOLVE_FIELD,
@@ -209,6 +210,16 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   if (
     error instanceof ValidationError &&
     error.field === COMMAND_NOT_FOUND_FIELD
+  ) {
+    return "user_validation";
+  }
+  // A handoff sign-in that didn't finish means the user didn't approve the
+  // device code before it expired, denied it, or signed in as someone else
+  // (CLI-5BT). The login flow printed the reason, and `auth login` doesn't
+  // report the same outcome either.
+  if (
+    error instanceof ValidationError &&
+    error.field === HANDOFF_SIGN_IN_FIELD
   ) {
     return "user_validation";
   }

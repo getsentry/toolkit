@@ -748,6 +748,14 @@ export const COMMAND_LINE_BREAK_FIELD = "command.line_break";
 export const COMMAND_NOT_FOUND_FIELD = "command.not_found";
 
 /**
+ * `ValidationError` field for an agent handoff whose sign-in did not finish,
+ * usually because the user didn't approve the device code before it expired
+ * or denied it (CLI-5BT). The login flow already printed the reason. Error
+ * reporting silences it.
+ */
+export const HANDOFF_SIGN_IN_FIELD = "handoff.sign_in";
+
+/**
  * `ValidationError` field for an `issue resolve` that Sentry rejected because
  * of the user's `--in` value or the issue type, such as no releases for
  * `--in @next` or a commit Sentry doesn't know (CLI-48K). Error reporting
