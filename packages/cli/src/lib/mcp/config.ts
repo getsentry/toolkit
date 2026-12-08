@@ -42,7 +42,10 @@ export type McpServerConfig = {
   experimental: boolean;
   /** Serve each CLI command as its own tool instead of the tool catalog. */
   commands: boolean;
-  /** With `commands`: list no write tools, and refuse write calls. */
+  /**
+   * With `commands`: list no write tools, and refuse write calls. It blocks
+   * changes to Sentry only; local commands can still write files or config.
+   */
   readOnly: boolean;
   /** Skills granted for this session. */
   finalSkills: Set<Skill>;

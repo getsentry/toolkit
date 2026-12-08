@@ -175,7 +175,7 @@ export const mcpCommand = buildCommand({
         "Serve each CLI command as its own tool (sentry_issue_list, ...) instead of the tool catalog (preview)",
       ),
       "read-only": booleanFlag(
-        "With --commands: list no write tools and refuse write calls",
+        "With --commands: list no write tools and refuse write calls to Sentry; local commands can still write files or config",
       ),
       "agent-provider": stringFlag(
         "LLM provider for AI-powered search: openai, azure-openai, anthropic, or openrouter",
