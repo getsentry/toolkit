@@ -10,6 +10,7 @@ import {
 } from "@sentry/api/valibot";
 import {
   array,
+  boolean,
   description,
   type InferOutput,
   looseObject,
@@ -18,8 +19,10 @@ import {
   object,
   optional,
   partial,
+  picklist,
   pipe,
   string,
+  union,
   unknown,
   url,
 } from "valibot";
@@ -36,6 +39,64 @@ export const EventViewAttachmentFields = object({
 const EventViewAttachmentSchema = looseObject({
   ...vEventAttachmentDetailsResponse.entries,
   ...EventViewAttachmentFields.entries,
+});
+
+const ThreadIdSchema = nullable(union([number(), string()]));
+
+const EventViewThreadSummarySchema = object({
+  id: pipe(ThreadIdSchema, description("Thread ID")),
+  name: pipe(nullable(string()), description("Thread name")),
+  state: pipe(
+    nullable(string()),
+    description("Thread state, such as RUNNABLE"),
+  ),
+  crashed: pipe(boolean(), description("Whether the thread crashed")),
+  current: pipe(
+    boolean(),
+    description("Whether the thread was current when the event was captured"),
+  ),
+  frameCount: pipe(number(), description("Frames in the thread's stack trace")),
+});
+
+/** What `event view --thread` adds to each event. */
+const EventViewThreadSelectionSchema = object({
+  status: pipe(
+    picklist(["selected", "not_found", "ambiguous", "no_threads"]),
+    description(
+      "selected returns thread; otherwise thread is null and message says why",
+    ),
+  ),
+  message: pipe(
+    nullable(string()),
+    description("Why no thread was selected; null when one was"),
+  ),
+  thread: pipe(
+    nullable(
+      looseObject({
+        id: optional(ThreadIdSchema),
+        name: optional(nullable(string())),
+        crashed: optional(nullable(boolean())),
+        current: optional(nullable(boolean())),
+        state: optional(nullable(string())),
+        stacktrace: optional(unknown()),
+      }),
+    ),
+    description(
+      "The selected thread from the event's threads entry, with its stacktrace",
+    ),
+  ),
+  availableThreads: pipe(
+    nullable(array(EventViewThreadSummarySchema)),
+    description(
+      "Every thread on the event, when the selector matched none or several",
+    ),
+  ),
+  stacktrace: pipe(
+    nullable(unknown()),
+    description(
+      "The event-level stack trace, when the event has no threads but has one",
+    ),
+  ),
 });
 
 /**
@@ -56,6 +117,12 @@ export const EventViewOutputFields = object({
     array(EventViewAttachmentSchema),
     description(
       "Event attachments; each includes metadata and an absolute authenticated download URL",
+    ),
+  ),
+  threadSelection: optional(
+    pipe(
+      EventViewThreadSelectionSchema,
+      description("With --thread: the selected thread, or why none was"),
     ),
   ),
 });

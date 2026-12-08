@@ -1316,6 +1316,78 @@ describe("viewCommand.func", () => {
     expect(output.attachments).toEqual([]);
   });
 
+  test("--thread adds the selected thread to the JSON output", async () => {
+    getEventSpy.mockResolvedValue({
+      ...sampleEvent,
+      entries: [
+        {
+          type: "threads",
+          data: {
+            values: [
+              { id: 1, name: "main", crashed: true, stacktrace: null },
+              {
+                id: 2,
+                name: "worker",
+                crashed: false,
+                stacktrace: { frames: [{ function: "poll" }] },
+              },
+            ],
+          },
+        },
+      ],
+    });
+    getSpanTreeLinesSpy.mockResolvedValue({
+      lines: [],
+      spans: null,
+      traceId: null,
+      success: false,
+    });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { json: true, web: false, spans: 0, thread: "worker" },
+      "test-org/test-proj",
+      VALID_EVENT_ID,
+    );
+
+    const output = JSON.parse(
+      stdoutWrite.mock.calls.map((call) => call[0]).join(""),
+    );
+    expect(output.threadSelection).toEqual({
+      status: "selected",
+      message: null,
+      thread: expect.objectContaining({ id: 2, name: "worker" }),
+      availableThreads: null,
+      stacktrace: null,
+    });
+  });
+
+  test("leaves threadSelection out without --thread", async () => {
+    getEventSpy.mockResolvedValue(sampleEvent);
+    getSpanTreeLinesSpy.mockResolvedValue({
+      lines: [],
+      spans: null,
+      traceId: null,
+      success: false,
+    });
+
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { json: true, web: false, spans: 0 },
+      "test-org/test-proj",
+      VALID_EVENT_ID,
+    );
+
+    const output = JSON.parse(
+      stdoutWrite.mock.calls.map((call) => call[0]).join(""),
+    );
+    expect(output).not.toHaveProperty("threadSelection");
+  });
+
   test("numeric issue ID resolves org via resolveOrg then fetches latest event", async () => {
     // Regression: the numeric-issue-ID path must auto-detect the org via
     // resolveOrg (env/config/DSN) rather than resolveEffectiveOrg(""), which

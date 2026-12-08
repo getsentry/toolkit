@@ -24,6 +24,7 @@ View details of one or more events
 **Flags:**
 - `-w, --web - Open in browser`
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
+- `--thread <value> - Show one thread's stack trace: thread ID or exact name (default: the crashed thread)`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -71,6 +72,7 @@ View details of one or more events
 | `formatted` | object | Event rendered as Markdown, XML, or JSON; only returned for API requests with llmFormat |
 | `trace` | object \| null | Trace context, or null when unavailable |
 | `attachments` | array | Event attachments; each includes metadata and an absolute authenticated download URL |
+| `threadSelection` | object | With --thread: the selected thread, or why none was |
 
 **Examples:**
 
@@ -92,6 +94,12 @@ sentry event view my-org/my-project
 
 # View the latest event of the most frequent issue
 sentry event view @most_frequent
+
+# Show the crashed thread's stack trace
+sentry event view abc123def456abc123def456abc12345 --thread
+
+# Show another thread's stack trace, by ID or exact name
+sentry event view abc123def456abc123def456abc12345 --thread main
 
 # Open in the browser
 sentry event view abc123def456abc123def456abc12345 -w
