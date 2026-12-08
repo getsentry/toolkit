@@ -22,7 +22,7 @@ import {
 import { ValidationError } from "../../lib/errors.js";
 import { formatTimeseriesAnnotationList } from "../../lib/formatters/timeseries-annotation.js";
 import type { TimeseriesAnnotationListResult } from "../../lib/formatters/timeseries-annotation.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import {
   buildListCommand,
   buildListLimitFlag,
@@ -237,7 +237,7 @@ export const listCommand = buildListCommand("timeseries-annotation", {
   output: {
     human: formatTimeseriesAnnotationList,
     jsonTransform: jsonTransformAnnotations,
-    schema: TimeseriesAnnotationSchema,
+    schema: listOrArrayOf(TimeseriesAnnotationSchema),
   },
   parameters: {
     positional: {

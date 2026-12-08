@@ -143,12 +143,15 @@ async function fetchTimeseriesAnnotationPage(
   );
   if (Array.isArray(data)) {
     const { nextCursor } = parseLinkHeader(headers.get("link") ?? null);
-    return { data, nextCursor };
+    return nextCursor === undefined ? { data } : { data, nextCursor };
   }
-  return {
-    data: data.data,
-    nextCursor: packSourceCursors(data.annotationCursor, data.releaseCursor),
-  };
+  const nextCursor = packSourceCursors(
+    data.annotationCursor,
+    data.releaseCursor,
+  );
+  return nextCursor === undefined
+    ? { data: data.data }
+    : { data: data.data, nextCursor };
 }
 
 /**
