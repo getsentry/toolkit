@@ -246,6 +246,7 @@ export {
   fetchMultiSpanDetails,
   getDetailedTrace,
   getSpanDetails,
+  getTraceItemAttributeDetails,
   getTraceMeta,
   listSpans,
   listTraceItemAttributes,

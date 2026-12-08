@@ -88,26 +88,63 @@ function isTraceItemAttributeValueType(
   return ATTRIBUTE_TYPES.includes(value as TraceItemAttributeValueType);
 }
 
+/** Parse a `--type` that takes exactly one type. */
+export function parseAttributeType(value: string): TraceItemAttributeValueType {
+  const type = value.trim().toLowerCase();
+  if (!isTraceItemAttributeValueType(type)) {
+    throw new ValidationError(
+      `Invalid attribute type "${value}". Must be one of: ${ATTRIBUTE_TYPES.join(", ")}`,
+      "type",
+    );
+  }
+  return type;
+}
+
 /**
  * Normalize repeated and/or comma-separated `--type` values into a
  * deduplicated list of attribute types.
  */
-export function parseAttributeTypes(
+export function parseAttributeTypeList(
   values: readonly string[] | undefined,
 ): TraceItemAttributeValueType[] | undefined {
   if (!values?.length) {
     return;
   }
-  const types = new Set<TraceItemAttributeValueType>();
-  for (const raw of values.flatMap(parseFieldsList)) {
-    const value = raw.toLowerCase();
-    if (!isTraceItemAttributeValueType(value)) {
-      throw new ValidationError(
-        `Invalid attribute type "${raw}". Must be one of: ${ATTRIBUTE_TYPES.join(", ")}`,
-        "type",
-      );
-    }
-    types.add(value);
-  }
+  const types = new Set(
+    values.flatMap(parseFieldsList).map(parseAttributeType),
+  );
   return types.size > 0 ? [...types] : undefined;
+}
+
+/** Sentry's typed key for custom non-string attributes, e.g. `tags[cart.total,number]`. */
+const TYPED_KEY_RE = /^tags\[(.+),([a-z]+)\]$/;
+
+/**
+ * Split a typed key from `attribute list` into its name and type.
+ *
+ * @returns The name and type, or `undefined` when `key` isn't a typed key
+ */
+export function parseTypedAttributeKey(
+  key: string,
+): { name: string; type: TraceItemAttributeValueType } | undefined {
+  const match = TYPED_KEY_RE.exec(key);
+  const [, name, type] = match ?? [];
+  if (name && type && isTraceItemAttributeValueType(type)) {
+    return { name, type };
+  }
+  return;
+}
+
+/**
+ * The key Sentry lists a custom attribute under: typed for non-string custom
+ * attributes, e.g. `tags[cart.total,number]`, otherwise the name.
+ */
+export function buildAttributeKey(
+  name: string,
+  type: TraceItemAttributeValueType,
+  source: string,
+): string {
+  return source === "user" && type !== "string"
+    ? `tags[${name},${type}]`
+    : name;
 }

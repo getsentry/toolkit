@@ -42,11 +42,15 @@ import type {
   SentryIssueIdentity,
   SentryNamedResource,
 } from "@sentry/toolkit-core/resource-identity";
-import { vOrganizationTraceMetaResponse } from "@sentry/api/valibot";
+import {
+  vListOrganizationTraceItemAttributesResponse,
+  vOrganizationTraceMetaResponse,
+} from "@sentry/api/valibot";
 import {
   array,
   boolean,
   description,
+  fallback,
   type InferOutput,
   literal,
   looseObject,
@@ -775,6 +779,41 @@ export const TraceItemDetailSchema = looseObject({
   attributes: array(TraceItemAttributeSchema),
 }); // preserves meta, links, and any future fields returned by the endpoint
 export type TraceItemDetail = InferOutput<typeof TraceItemDetailSchema>;
+
+// Trace item attribute details
+
+const sdkTraceItemAttribute =
+  vListOrganizationTraceItemAttributesResponse.item.entries;
+
+/** Response from the `trace-items/attributes/details/` endpoint. */
+export const TraceItemAttributeDetailsSchema = looseObject({
+  name: sdkTraceItemAttribute.name,
+  attributeType: sdkTraceItemAttribute.attributeType,
+  attributeSource: sdkTraceItemAttribute.attributeSource,
+  datasets: array(string()),
+  context: fallback(sdkTraceItemAttribute.context, undefined),
+  stats: record(
+    string(),
+    looseObject({
+      lastSeen: nullable(string()),
+      cardinality: nullable(number()),
+      modifiedCount: optional(nullable(number())),
+    }),
+  ),
+  lastSeen: nullable(string()),
+  changelog: optional(
+    array(
+      looseObject({
+        version: string(),
+        prs: optional(array(number())),
+        description: optional(string()),
+      }),
+    ),
+  ),
+});
+export type TraceItemAttributeDetails = InferOutput<
+  typeof TraceItemAttributeDetailsSchema
+>;
 
 // Trace-log types (from /organizations/{org}/trace-logs/ endpoint)
 
