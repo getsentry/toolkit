@@ -10,10 +10,11 @@ import { buildRouteMap } from "../../src/lib/route-map.js";
 
 function command() {
   return buildCommand({
+    exposure: "exposed",
     docs: { brief: "Example command" },
     auth: false,
     async *func() {
-      yield;
+      // no-op
     },
   });
 }

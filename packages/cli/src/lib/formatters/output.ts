@@ -56,6 +56,9 @@ export type HumanRenderer<T> = {
    * the wrapper writes the returned string directly.
    *
    * When absent, the wrapper falls back to `writeFooter(hint)`.
+   *
+   * When stdout is not a TTY, the wrapper passes no hint and writes the
+   * hint to stderr itself, so finalize must still close any open output.
    */
   finalize?: (hint?: string) => string;
 };
@@ -180,6 +183,51 @@ type TransformSchemaMatches<R, S extends GenericSchema> = [
       >;
     };
 
+/**
+ * How a command's JSON output holds its schema's items, when it is a list: a
+ * flat array, a paginated `{ data, hasMore, ... }` envelope (`ListEnvelope`
+ * in `org-list.ts`), or either one depending on the target. A list command
+ * declares it by wrapping its item schema in {@link arrayOf}, {@link listOf},
+ * or {@link listOrArrayOf}; the typed SDK generator wraps the item type in it.
+ */
+export type JsonShape = "array" | "list" | "list-or-array";
+
+/** The {@link JsonShape} of one member of a JSON output type. */
+type MemberShape<M> = M extends readonly unknown[]
+  ? "array"
+  : M extends { readonly data: readonly unknown[]; readonly hasMore: boolean }
+    ? "list"
+    : "object";
+
+/** The {@link JsonShape} of a union of list members. */
+type ListShape<Shapes> = [Shapes] extends ["array"]
+  ? "array"
+  : [Shapes] extends ["list"]
+    ? "list"
+    : "list-or-array";
+
+/**
+ * The `shape` a schema of a command whose JSON output is `J` must carry.
+ * Required when every member of `J` is a list, so the shape the SDK types
+ * cannot drift from what the command writes. Optional when `J` also has
+ * objects: `log list` writes an envelope, or bare items while it streams.
+ * Absent when `J` has no lists. Free when `J` is `any` or the schema's
+ * type is erased.
+ */
+type SchemaShapeMatches<J, S extends GenericSchema> = GenericSchema extends S
+  ? unknown
+  : 0 extends 1 & J
+    ? unknown
+    : [MemberShape<J>] extends ["object"]
+      ? { readonly shape?: undefined }
+      : "object" extends MemberShape<J>
+        ? {
+            readonly shape?:
+              | ListShape<Exclude<MemberShape<J>, "object">>
+              | undefined;
+          }
+        : { readonly shape: ListShape<MemberShape<J>> };
+
 /** Fields shared by both forms of {@link OutputConfig}. */
 type OutputConfigBase<T> = {
   /**
@@ -223,6 +271,10 @@ type OutputConfigBase<T> = {
  * (what `--fields` operates on), and every field it documents must exist on
  * that item with a matching type (see {@link TransformItem}).
  *
+ * When the JSON output is a list, `schema` wraps the item schema in its
+ * {@link JsonShape} (`listOf(ItemSchema)`); the compiler requires the
+ * wrapper and checks it against the data or the transform.
+ *
  * @typeParam T - Type of data the command yields (used by `human` formatter
  *   and serialized as-is to JSON)
  * @typeParam S - The valibot schema `schema` was read from, inferred by the
@@ -237,7 +289,11 @@ export type OutputConfig<
   (
     | {
         jsonTransform?: undefined;
-        schema?: OutputSchemaFields<S> & SchemaMatches<T, S>;
+        schema?:
+          | (OutputSchemaFields<S, JsonShape | undefined> &
+              SchemaMatches<T, S> &
+              SchemaShapeMatches<T, S>)
+          | undefined;
       }
     | {
         /**
@@ -254,7 +310,11 @@ export type OutputConfig<
          * When `jsonTransform` is set, `jsonExclude` is ignored.
          */
         jsonTransform: (data: T, fields?: string[]) => R;
-        schema?: OutputSchemaFields<S> & TransformSchemaMatches<R, S>;
+        schema?:
+          | (OutputSchemaFields<S, JsonShape | undefined> &
+              TransformSchemaMatches<R, S> &
+              SchemaShapeMatches<R, S>)
+          | undefined;
       }
   );
 
@@ -319,9 +379,10 @@ export type CommandReturn = {
    * When the renderer has a `finalize()` method, the hint is passed
    * to it — the renderer decides how to render it alongside any
    * cleanup output (e.g., table footer). Otherwise the wrapper writes
-   * it via `writeFooter()`.
+   * it via `writeFooter()`. When stdout is not a TTY, the hint goes to
+   * stderr instead, so piped stdout holds only the command's output.
    */
-  hint?: string;
+  hint?: string | undefined;
 };
 
 /**
@@ -332,9 +393,9 @@ type RenderContext = {
   /** Whether `--json` was passed */
   json: boolean;
   /** Pre-parsed `--fields` value */
-  fields?: string[];
+  fields?: string[] | undefined;
   /** ANSI prefix to prepend to the output (e.g., clear-screen escape) */
-  clearPrefix?: string;
+  clearPrefix?: string | undefined;
 };
 
 /**
@@ -465,7 +526,7 @@ export type SchemaFieldInfo = {
   /** Human-readable type string (e.g. "string", "number", "object", "string | null") */
   type: string;
   /** Description from valibot's `description()` pipe action */
-  description?: string;
+  description?: string | undefined;
   /** Whether the field is optional in the schema */
   optional: boolean;
 };
@@ -481,19 +542,67 @@ export type SchemaFieldInfo = {
  * @typeParam S - The valibot schema it was read from. Type only: commands
  *   derive their output type from it, and {@link OutputConfig} checks the
  *   command's data against it.
+ * @typeParam Shape - The list {@link JsonShape} it is wrapped in, if any.
  */
-export type OutputSchemaFields<S extends GenericSchema = GenericSchema> = {
+export type OutputSchemaFields<
+  S extends GenericSchema = GenericSchema,
+  Shape extends JsonShape | undefined = undefined,
+> = {
   /** Top-level fields, for `--help`, `sentry help <cmd>` and the skill. */
   readonly fields: readonly SchemaFieldInfo[];
   /** Every field path in `--fields` dot notation, parents before children. */
   readonly paths: readonly string[];
+  /**
+   * How the JSON output holds items of this schema when it is a list; set
+   * by {@link arrayOf}, {@link listOf}, and {@link listOrArrayOf}. Absent
+   * when the output is one item.
+   */
+  readonly shape?: Shape;
   /** Never set; carries the schema's type. */
   readonly "~schema"?: S;
 };
 
+/** An item schema wrapped in the {@link JsonShape} of a list. */
+export type ListSchemaFields<
+  S extends GenericSchema,
+  Shape extends JsonShape,
+> = OutputSchemaFields<S, Shape> & { readonly shape: Shape };
+
+/** Wraps `item` in `shape`; `--fields` and help keep using its fields. */
+function withShape<S extends GenericSchema, Shape extends JsonShape>(
+  item: OutputSchemaFields<S>,
+  shape: Shape,
+): ListSchemaFields<S, Shape> {
+  return { fields: item.fields, paths: item.paths, shape };
+}
+
+/** Schema of JSON output that is a flat array of `item`. */
+export function arrayOf<S extends GenericSchema>(
+  item: OutputSchemaFields<S>,
+): ListSchemaFields<S, "array"> {
+  return withShape(item, "array");
+}
+
+/** Schema of JSON output that is a `{ data, hasMore, ... }` page of `item`. */
+export function listOf<S extends GenericSchema>(
+  item: OutputSchemaFields<S>,
+): ListSchemaFields<S, "list"> {
+  return withShape(item, "list");
+}
+
+/**
+ * Schema of JSON output that is a page of `item` or a flat array of it,
+ * depending on the target, such as `jsonTransformListResult` writes.
+ */
+export function listOrArrayOf<S extends GenericSchema>(
+  item: OutputSchemaFields<S>,
+): ListSchemaFields<S, "list-or-array"> {
+  return withShape(item, "list-or-array");
+}
+
 /** The valibot schema type an {@link OutputSchemaFields} was read from. */
 export type SchemaOfFields<F> =
-  F extends OutputSchemaFields<infer S> ? S : never;
+  F extends OutputSchemaFields<infer S, JsonShape | undefined> ? S : never;
 
 /**
  * Format schema fields as a help text block for `--help` output.
@@ -526,9 +635,9 @@ export function formatFooter(text: string): string {
 }
 
 /**
- * Write a formatted footer hint to stdout.
+ * Write a formatted footer hint to stdout, or to stderr when stdout is piped.
  * Adds empty line separator and applies muted styling.
  */
-export function writeFooter(stdout: Writer, text: string): void {
-  stdout.write(formatFooter(text));
+export function writeFooter(out: Writer, text: string): void {
+  out.write(formatFooter(text));
 }

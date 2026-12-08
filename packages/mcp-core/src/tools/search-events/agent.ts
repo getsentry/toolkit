@@ -1,1 +1,5 @@
-export { searchEventsAgent } from "../support/search-events/agent";
+export {
+  buildSearchEventsSuggestionPrompt,
+  searchEventsAgent,
+  suggestSearchEventsFix,
+} from "../support/search-events/agent";

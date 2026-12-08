@@ -19,7 +19,11 @@ import { buildServer } from "@sentry/mcp-core/server";
 import { findRetainedSkillTools } from "@sentry/mcp-core/skills";
 import { sentryBeforeSend } from "@sentry/mcp-core/telem/sentry";
 import { startStdio } from "@sentry/mcp-core/transports/stdio";
-import type { CredentialRouter, ServerContext } from "@sentry/mcp-core/types";
+import type {
+  CredentialRouter,
+  Distribution,
+  ServerContext,
+} from "@sentry/mcp-core/types";
 import tools from "@sentry/mcp-core/tools";
 import { setServerVersion } from "@sentry/mcp-core/version";
 import {
@@ -33,6 +37,7 @@ import {
 } from "@sentry/node";
 import { getAppIdentity } from "../app-identity.js";
 import { CLI_VERSION, SENTRY_CLI_DSN } from "../constants.js";
+import { getUserInfo } from "../db/user.js";
 import { logger } from "../logger.js";
 import { isTelemetryEnabled } from "../telemetry.js";
 import { redactTelemetryEnvelope } from "../telemetry/credential-redaction.js";
@@ -45,6 +50,7 @@ import {
 import { makeNodeTransportWithDeadline } from "../telemetry/zstd-transport.js";
 import type { McpServerConfig } from "./config.js";
 import { reportCliError } from "../error-reporting.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 /** Credential wiring supplied by the CLI host. */
 export type McpServeOptions = {
@@ -74,9 +80,9 @@ function findProviderMismatch(
   env: NodeJS.ProcessEnv,
 ): ProviderMismatch | undefined {
   const keys = {
-    openai: Boolean(env.OPENAI_API_KEY),
-    anthropic: Boolean(env.ANTHROPIC_API_KEY),
-    openrouter: Boolean(env.OPENROUTER_API_KEY),
+    openai: Boolean(env["OPENAI_API_KEY"]),
+    anthropic: Boolean(env["ANTHROPIC_API_KEY"]),
+    openrouter: Boolean(env["OPENROUTER_API_KEY"]),
   };
   if (configured === "openai" || configured === "azure-openai") {
     if (!keys.openai && (keys.anthropic || keys.openrouter)) {
@@ -117,11 +123,11 @@ function expectedProviderKey(provider: string): string {
 /** Explain why AI-powered search tools are unavailable. */
 function warnNoProvider(config: McpServerConfig, env: NodeJS.ProcessEnv): void {
   const configured =
-    config.agentProvider ?? env.EMBEDDED_AGENT_PROVIDER?.toLowerCase();
+    config.agentProvider ?? env["EMBEDDED_AGENT_PROVIDER"]?.toLowerCase();
   const providerKeyCount = [
-    env.ANTHROPIC_API_KEY,
-    env.OPENAI_API_KEY,
-    env.OPENROUTER_API_KEY,
+    env["ANTHROPIC_API_KEY"],
+    env["OPENAI_API_KEY"],
+    env["OPENROUTER_API_KEY"],
   ].filter(Boolean).length;
   const mismatch = findProviderMismatch(configured, env);
 
@@ -184,16 +190,18 @@ function configureAgentProvider(
   if (config.agentProvider) {
     setAgentProvider(config.agentProvider);
   }
-  setProviderBaseUrls({
-    openaiBaseUrl: config.openaiBaseUrl,
-    anthropicBaseUrl: config.anthropicBaseUrl,
-  });
+  setProviderBaseUrls(
+    omitUndefined({
+      openaiBaseUrl: config.openaiBaseUrl,
+      anthropicBaseUrl: config.anthropicBaseUrl,
+    }),
+  );
   // The provider factory reads model overrides from the environment.
   if (config.openaiModel) {
-    env.OPENAI_MODEL = config.openaiModel;
+    env["OPENAI_MODEL"] = config.openaiModel;
   }
   if (config.anthropicModel) {
-    env.ANTHROPIC_MODEL = config.anthropicModel;
+    env["ANTHROPIC_MODEL"] = config.anthropicModel;
   }
 
   const resolvedProvider = getResolvedProviderType();
@@ -205,7 +213,7 @@ function configureAgentProvider(
   let providerSource = "auto-detected";
   if (config.agentProviderFromFlag) {
     providerSource = "explicitly configured";
-  } else if (env.EMBEDDED_AGENT_PROVIDER) {
+  } else if (env["EMBEDDED_AGENT_PROVIDER"]) {
     providerSource = "from EMBEDDED_AGENT_PROVIDER";
   }
   logger.info(
@@ -220,6 +228,36 @@ function configureAgentProvider(
       ].join("\n"),
     );
   }
+}
+
+/**
+ * The stored account's user for telemetry, the same user that CLI commands
+ * report (`initTelemetryContext()` in telemetry.ts). Undefined for env-var and
+ * static tokens, which have no stored account.
+ */
+function getTelemetryUser(): { id: string; email?: string } | undefined {
+  try {
+    const info = getUserInfo();
+    if (!info) {
+      return;
+    }
+    return omitUndefined({ id: info.userId, email: info.email });
+  } catch (error) {
+    log.debug(
+      `Could not read the stored user, starting telemetry without one: ${error instanceof Error ? error.message : String(error)}`,
+    );
+    return;
+  }
+}
+
+/**
+ * `cli` for `sentry mcp`, `stdio` for the `@sentry/mcp-server` package, which
+ * bundles this same code under its own identity.
+ *
+ * @internal Exported for testing
+ */
+export function getMcpDistribution(): Distribution {
+  return getAppIdentity().name === "sentry" ? "cli" : "stdio";
 }
 
 /**
@@ -239,12 +277,10 @@ export function initMcpTelemetry(config: McpServerConfig): void {
     return;
   }
 
-  const { name, packageName } = getAppIdentity();
   const scopeContext = {
     "app.server.version": CLI_VERSION,
     // Tells `@sentry/mcp-server` installs apart from `sentry mcp`.
-    // oxlint-disable-next-line sentry-cli/no-hardcoded-sentry-command -- a telemetry value, not a hint.
-    "app.server.distribution": name === "sentry" ? "sentry mcp" : packageName,
+    "app.server.distribution": getMcpDistribution(),
     "app.transport": "stdio",
     "app.upstream.host": config.sentryHost,
     "app.url.full": config.mcpUrl,
@@ -256,6 +292,7 @@ export function initMcpTelemetry(config: McpServerConfig): void {
     clearStoredEnvelopes();
   }
   let storingTransport: StoringTransport | undefined;
+  const user = getTelemetryUser();
 
   // Always the CLI's own project, never a DSN from the environment: an MCP
   // server started from a project shell or IDE inherits the app's SENTRY_DSN.
@@ -275,6 +312,7 @@ export function initMcpTelemetry(config: McpServerConfig): void {
         ...scopeContext,
         "app.server.mode.experimental": config.experimental,
       },
+      ...(user && { user }),
     },
     // Always the running release; an env override would misreport it.
     release: CLI_VERSION,
@@ -432,14 +470,21 @@ export async function serveMcpStdio(
     },
     sentryHost: config.sentryHost,
     sentryProtocol: config.sentryProtocol,
-    mcpUrl: config.mcpUrl,
-    openaiBaseUrl: config.openaiBaseUrl,
+    ...(config.mcpUrl !== undefined && { mcpUrl: config.mcpUrl }),
+    ...(config.openaiBaseUrl !== undefined && {
+      openaiBaseUrl: config.openaiBaseUrl,
+    }),
     experimentalMode: config.experimental,
     transport: "stdio",
+    distribution: getMcpDistribution(),
     // mcp-core uses the returned token for later tool calls, so a
     // long-running server recovers from an expired CLI session.
-    onUpstreamUnauthorized: options.refreshAccessToken,
-    credentialRouter: options.credentialRouter,
+    ...(options.refreshAccessToken && {
+      onUpstreamUnauthorized: options.refreshAccessToken,
+    }),
+    ...(options.credentialRouter && {
+      credentialRouter: options.credentialRouter,
+    }),
   };
 
   const server = buildServer({

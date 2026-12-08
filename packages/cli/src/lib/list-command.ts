@@ -28,8 +28,13 @@ import {
 import { ORG_PROJECT_TARGET, ORG_TARGET } from "./completion-target.js";
 import { disableOrgCache } from "./db/regions.js";
 import { disableDsnCache } from "./dsn/index.js";
+import { ValidationError } from "./errors.js";
 import { warning } from "./formatters/colors.js";
-import { CommandOutput, type OutputConfig } from "./formatters/output.js";
+import {
+  CommandOutput,
+  listOrArrayOf,
+  type OutputConfig,
+} from "./formatters/output.js";
 import {
   dispatchOrgScopedList,
   jsonTransformListResult,
@@ -209,8 +214,8 @@ export const FRESH_FLAG = {
  * aliases: { ...FRESH_ALIASES, w: "web" }
  * ```
  *
- * **Note**: Commands that use `-f` for a different flag (e.g. `log list`
- * uses `-f` for `--follow`) should NOT spread this constant.
+ * A command with `--fresh` must not bind `-f` to anything else; see
+ * `design/sentry-cli.md` and `test/lib/short-flag-conventions.test.ts`.
  */
 export const FRESH_ALIASES = { f: "fresh" } as const;
 
@@ -393,8 +398,21 @@ export const LIST_BASE_ALIASES: Aliases<string> = { n: "limit", c: "cursor" };
 // Level B: subcommand interception for plural aliases
 // ---------------------------------------------------------------------------
 
+/** The subcommand names of one route group. */
+type GroupSubcommands = {
+  /** Every subcommand name and alias, mapped to the subcommand's name. */
+  readonly all: ReadonlyMap<string, string>;
+  /** `list` and its aliases (`ls`). */
+  readonly list: ReadonlySet<string>;
+};
+
 /** Subcommand names by route group, per registered route map. */
-const subcommandsByRoutes = new WeakMap<CliRoutes, Map<string, Set<string>>>();
+const subcommandsByRoutes = new WeakMap<
+  CliRoutes,
+  Map<string, GroupSubcommands>
+>();
+
+const NO_SUBCOMMANDS: GroupSubcommands = { all: new Map(), list: new Set() };
 
 /**
  * Entry shape returned by Stricli's getAllEntries().
@@ -410,15 +428,19 @@ type RouteEntry = {
 /** Collect all subcommand names and aliases from a route group's children. */
 function collectChildNames(parent: {
   getAllEntries: () => readonly RouteEntry[];
-}): Set<string> {
-  const names = new Set<string>();
+}): GroupSubcommands {
+  const all = new Map<string, string>();
+  const list = new Set<string>();
   for (const child of parent.getAllEntries()) {
-    names.add(child.name.original);
-    for (const alias of child.aliases ?? []) {
-      names.add(alias);
+    const names = [child.name.original, ...(child.aliases ?? [])];
+    for (const name of names) {
+      all.set(name, child.name.original);
+      if (child.name.original === "list") {
+        list.add(name);
+      }
     }
   }
-  return names;
+  return { all, list };
 }
 
 /**
@@ -428,17 +450,17 @@ function collectChildNames(parent: {
  * route map registered (a command's `func` called directly, as in unit
  * tests), there are no subcommands to intercept.
  */
-function getSubcommandsForRoute(routeName: string): Set<string> {
+function getSubcommandsForRoute(routeName: string): GroupSubcommands {
   const routes = findRoutes();
   if (!routes) {
-    return new Set();
+    return NO_SUBCOMMANDS;
   }
   let byRoute = subcommandsByRoutes.get(routes);
   if (!byRoute) {
     byRoute = new Map();
     for (const entry of routes.getAllEntries()) {
       const target = entry.target as unknown as Record<string, unknown>;
-      if (typeof target?.getAllEntries === "function") {
+      if (typeof target["getAllEntries"] === "function") {
         byRoute.set(
           entry.name.original,
           collectChildNames(
@@ -449,7 +471,7 @@ function getSubcommandsForRoute(routeName: string): Set<string> {
     }
     subcommandsByRoutes.set(routes, byRoute);
   }
-  return byRoute.get(routeName) ?? new Set();
+  return byRoute.get(routeName) ?? NO_SUBCOMMANDS;
 }
 
 /**
@@ -457,14 +479,17 @@ function getSubcommandsForRoute(routeName: string): Set<string> {
  * a plural alias (e.g. "list" from `sentry projects list`).
  *
  * When a plural alias like `sentry projects` maps directly to the list
- * command, Stricli passes extra tokens as positional args. If the token
- * matches a known subcommand of the singular route, we treat it as if no
- * target was given (auto-detect) and print a command-specific hint.
+ * command, Stricli passes extra tokens as positional args. `list` (or `ls`)
+ * is treated as if no target was given (auto-detect), with a hint. Any other
+ * subcommand of the singular route (`sentry releases propose-version`) is an
+ * error: running the list instead would exit 0 with output the caller did
+ * not ask for.
  *
  * @param target - The raw positional argument
  * @param stderr - Writable stream for the hint message
  * @param routeName - Singular route name (e.g. "project", "issue")
- * @returns The original target, or `undefined` if it was a subcommand name
+ * @returns The original target, or `undefined` if it was `list`
+ * @throws {ValidationError} When the target names another subcommand
  */
 export function interceptSubcommand(
   target: string | undefined,
@@ -474,10 +499,18 @@ export function interceptSubcommand(
   if (!(target && isSubcommandName(target, routeName))) {
     return target;
   }
+  const name = target.trim();
+  const subcommands = getSubcommandsForRoute(routeName);
+  if (!subcommands.list.has(name)) {
+    // Name the subcommand, not its alias: `releases new` → `release create`
+    const command = sentry`${routeName} ${subcommands.all.get(name) ?? name}`;
+    throw new ValidationError(
+      `"${name}" is a subcommand of ${sentry`${routeName}`}; the plural alias only lists. Run: ${command}`,
+    );
+  }
+  const command = sentry`${routeName} ${name}`;
   stderr.write(
-    warning(
-      `Tip: "${target.trim()}" is a subcommand. Running: ${sentry`${routeName} ${target.trim()}`}\n`,
-    ),
+    warning(`Tip: "${name}" is a subcommand. Running: ${command}\n`),
   );
   return;
 }
@@ -485,7 +518,7 @@ export function interceptSubcommand(
 /** Whether `arg` names a subcommand of `routeName` (see {@link interceptSubcommand}). */
 function isSubcommandName(arg: string, routeName: string): boolean {
   const trimmed = arg.trim();
-  return trimmed !== "" && getSubcommandsForRoute(routeName).has(trimmed);
+  return trimmed !== "" && getSubcommandsForRoute(routeName).all.has(trimmed);
 }
 
 // ---------------------------------------------------------------------------
@@ -499,13 +532,12 @@ type BaseFlags = Readonly<Partial<Record<string, unknown>>>;
  * Options for controlling which flags {@link buildListCommand} auto-injects.
  *
  * By default, `buildListCommand` adds `--fresh`, `--cursor`, and their aliases
- * (`-f`, `-c`). Use these options to opt out when a command has conflicts.
+ * (`-f`, `-c`). `-f` always means `--fresh` (see `design/sentry-cli.md`), so
+ * only the cursor flag can be opted out.
  */
 export type ListCommandOptions = {
-  /** Skip injecting `--cursor` flag and `-c` alias (e.g., log list uses streaming). */
+  /** Skip injecting `--cursor` flag and `-c` alias (e.g., log list has no pagination). */
   noCursorFlag?: boolean;
-  /** Skip injecting `-f` alias for `--fresh` (e.g., log list uses `-f` for `--follow`). */
-  noFreshAlias?: boolean;
 };
 
 /**
@@ -515,7 +547,7 @@ export type ListCommandOptions = {
  * This is a drop-in replacement for `buildCommand` that:
  * 1. Intercepts subcommand names passed through plural aliases
  * 2. Auto-injects `--fresh` and `--cursor` flags (unless already defined)
- * 3. Auto-injects `-f` and `-c` aliases (with opt-outs via `options`)
+ * 3. Auto-injects `-f` and `-c` aliases (`-c` can be opted out via `options`)
  * 4. Auto-calls `applyFreshFlag(flags)` before the command function runs
  *
  * Commands that define their own `cursor` or `fresh` flags (e.g., with a
@@ -549,36 +581,36 @@ export function buildListCommand<
 
   // Auto-inject common flags and aliases into parameters
   const params = builderArgs.parameters ?? {};
-  const existingFlags = (params.flags ?? {}) as Record<string, unknown>;
-  const existingAliases = (params.aliases ?? {}) as Record<string, string>;
+  const existingFlags = (params["flags"] ?? {}) as Record<string, unknown>;
+  const existingAliases = (params["aliases"] ?? {}) as Record<string, string>;
 
   const mergedFlags = { ...existingFlags };
   const mergedAliases = { ...existingAliases };
 
   // Always inject --fresh unless the command already defines it
   if (!("fresh" in mergedFlags)) {
-    mergedFlags.fresh = FRESH_FLAG;
+    mergedFlags["fresh"] = FRESH_FLAG;
   }
 
   // Inject --cursor unless opted out or already defined
   if (!(options?.noCursorFlag || "cursor" in mergedFlags)) {
-    mergedFlags.cursor = LIST_CURSOR_FLAG;
+    mergedFlags["cursor"] = LIST_CURSOR_FLAG;
   }
 
-  // Inject -f alias unless opted out or already defined
-  if (!(options?.noFreshAlias || "f" in mergedAliases)) {
-    mergedAliases.f = "fresh";
+  // Inject -f alias unless already defined
+  if (!("f" in mergedAliases)) {
+    mergedAliases["f"] = "fresh";
   }
 
   // Inject -c alias unless cursor is opted out or already defined
   if (!(options?.noCursorFlag || "c" in mergedAliases)) {
-    mergedAliases.c = "cursor";
+    mergedAliases["c"] = "cursor";
   }
 
   // `boundArguments` positionals parse every argument before this wrapper
   // runs, so a subcommand name is left out of that parse, before it changes
   // what the other arguments mean
-  const positional = skipLeadingArgument(params.positional, (arg) =>
+  const positional = skipLeadingArgument(params["positional"], (arg) =>
     isSubcommandName(arg, routeName),
   );
   const mergedParams = {
@@ -693,7 +725,8 @@ export function buildOrgListCommand<TEntity, TWithOrg>(
     human: (result: ListResult<TWithOrg>) => formatListHuman(result, config),
     jsonTransform: (result: ListResult<TWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
-    schema: config.schema,
+    // Org-wide targets (`<org>/`) page; the others write a flat array
+    schema: config.schema && listOrArrayOf(config.schema),
   };
   return buildListCommand(routeName, {
     // Org-scoped API listings: nothing here needs the user's machine.

@@ -1,5 +1,4 @@
 import { replayEnvelopes, defaultFixtures } from "../scripts/replay.ts";
-import { createSpotlightBuffer } from "@spotlightjs/spotlight/sdk";
 import { EventSource as NodeEventSource } from "eventsource";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
@@ -17,13 +16,8 @@ import { BrowserRouter } from "react-router";
 import { ThemeProvider } from "@/components/theme-provider.tsx";
 import { createLocalRetentionBuffer } from "../../../packages/cli/src/commands/local/retention-buffer.ts";
 import App from "./App.tsx";
-import { saveDisconnected } from "./lib/connection-history.ts";
 import { sdkException } from "./test-fixtures/sdk-exception.ts";
 import { LocalWorkspaceRoute } from "./routes/local-workspace-route.tsx";
-import {
-  REMOTE_STREAM_STORAGE_KEY,
-  STREAM_STORAGE_KEY,
-} from "./lib/spotlight.ts";
 import {
   buildApp,
   tryListen,
@@ -75,7 +69,7 @@ function envelope(transaction: string, options: EnvelopeOptions = {}): string {
 
 async function startReceiver() {
   return await tryListen(
-    buildApp(createSpotlightBuffer(10), { uiActions: true }),
+    buildApp(createLocalRetentionBuffer(10).buffer, { uiActions: true }),
     0,
     "127.0.0.1",
   );
@@ -101,7 +95,7 @@ async function sendEnvelope(
     headers: { "Content-Type": SENTRY_CONTENT_TYPE },
     body: envelope(transaction, options),
   });
-  expect(response.status).toBe(204);
+  expect(response.status).toBe(200);
 }
 
 async function sendLog(
@@ -125,7 +119,7 @@ async function sendLog(
       "",
     ].join("\n"),
   });
-  expect(response.status).toBe(204);
+  expect(response.status).toBe(200);
 }
 
 function renderViewer(port: number, path = "/") {
@@ -160,6 +154,13 @@ function renderBareViewer(path = "/") {
       </NuqsAdapter>
     </ThemeProvider>,
   );
+}
+
+/** A bare visit waits on the landing; connect to the receiver it fills in. */
+function connectBareViewer(path = "/") {
+  const view = renderBareViewer(path);
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+  return view;
 }
 
 class OpeningEventSource extends EventTarget {
@@ -201,24 +202,21 @@ async function openLatestReceiver() {
 }
 
 function viewButton(name: string): HTMLButtonElement {
-  if (!screen.queryByRole("button", { name, exact: true })) {
-    fireEvent.click(
-      screen.getByRole("button", { name: "Diagnostics", exact: true }),
-    );
+  if (!screen.queryByRole("button", { name })) {
+    fireEvent.click(screen.getByRole("button", { name: "Diagnostics" }));
   }
-  return screen.getByRole("button", { name, exact: true }) as HTMLButtonElement;
+  return screen.getByRole<HTMLButtonElement>("button", { name });
 }
 
 function captureAction(name: string): HTMLButtonElement {
-  let button = screen.queryByRole("button", { name, exact: true });
+  let button = screen.queryByRole("button", { name });
   if (!button) {
     fireEvent.click(
       screen.getAllByRole("button", {
         name: "Capture actions",
-        exact: true,
       })[0]!,
     );
-    button = screen.getByRole("button", { name, exact: true });
+    button = screen.getByRole("button", { name });
   }
   return button as HTMLButtonElement;
 }
@@ -226,11 +224,13 @@ function captureAction(name: string): HTMLButtonElement {
 function confirmDeleteCapturedEvents() {
   fireEvent.click(captureAction("Delete captured events"));
   fireEvent.click(
-    screen.getByRole("button", { name: "Delete captured events", exact: true }),
+    screen.getByRole("button", { name: "Delete captured events" }),
   );
 }
 
 describe("local receiver to viewer integration", () => {
+  let wideWindow = false;
+
   beforeEach(() => {
     // Nuqs shares pending URL updates across mounts. Reset them between tests
     // while keeping the real browser adapter for history integration coverage.
@@ -242,9 +242,13 @@ describe("local receiver to viewer integration", () => {
       value: vi.fn(() => true),
     });
     vi.stubGlobal("EventSource", NodeEventSource);
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      media: "",
+    // A light color scheme. Windows count as narrow unless a test needs the
+    // resizable split: it is slow to mount in jsdom and would time out tests
+    // that switch views often.
+    wideWindow = false;
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: wideWindow && media.includes("min-width"),
+      media,
       onchange: null,
       addListener: () => undefined,
       removeListener: () => undefined,
@@ -277,7 +281,7 @@ describe("local receiver to viewer integration", () => {
     vi.stubGlobal("EventSource", ControllableEventSource);
     const request = vi.fn();
     vi.stubGlobal("fetch", request);
-    renderBareViewer();
+    connectBareViewer();
     const source = ControllableEventSource.instances[0]!;
     await act(async () => {
       source.onopen?.(new Event("open"));
@@ -294,7 +298,7 @@ describe("local receiver to viewer integration", () => {
     fireEvent.click(captureAction("Clear view"));
     expect(request).not.toHaveBeenCalled();
     expect(source.closed).toBe(false);
-    expect(screen.queryByLabelText("View event event")).toBeNull();
+    expect(screen.queryByLabelText(/^View event:/)).toBeNull();
     await act(async () =>
       source.dispatchEvent(
         new MessageEvent(SENTRY_CONTENT_TYPE, {
@@ -317,10 +321,9 @@ describe("local receiver to viewer integration", () => {
       renderViewer(receiver.port);
       await screen.findByText("Connected to local receiver");
       await sendEnvelope(receiver.port, "GET /keep-live");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
       const trigger = screen.getByRole("button", {
         name: "Switch receiver",
-        exact: true,
       });
       fireEvent.click(trigger);
       const dialog = screen.getByRole("dialog", { name: "Switch receiver" });
@@ -333,9 +336,7 @@ describe("local receiver to viewer integration", () => {
         "/keep-live",
       );
       fireEvent.click(trigger);
-      fireEvent.click(
-        screen.getByRole("button", { name: "Close", exact: true }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
       fireEvent.click(trigger);
       const overlay = document.querySelector('[data-slot="dialog-overlay"]')!;
@@ -355,7 +356,7 @@ describe("local receiver to viewer integration", () => {
   test("a failed or cancelled Switch receiver attempt keeps the current stream and events", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
     const first = ControllableEventSource.instances[0]!;
     await act(async () => {
       first.onopen?.(new Event("open"));
@@ -368,15 +369,11 @@ describe("local receiver to viewer integration", () => {
         }),
       );
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Switch receiver", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
     fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
       target: { value: "http://127.0.0.1:8970/stream" },
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Connect", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     const candidate = ControllableEventSource.instances.at(-1)!;
     await act(async () => candidate.onerror?.(new Event("error")));
     expect(first.closed).toBe(false);
@@ -387,11 +384,9 @@ describe("local receiver to viewer integration", () => {
       screen.getByRole("alert", { name: "Receiver connection error" })
         .textContent,
     ).toContain("Could not connect");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Connect", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     const cancelled = ControllableEventSource.instances.at(-1)!;
-    fireEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(cancelled.closed).toBe(true);
     await act(async () => cancelled.onopen?.(new Event("open")));
     expect(first.closed).toBe(false);
@@ -403,11 +398,10 @@ describe("local receiver to viewer integration", () => {
 
   test("Settings blocks the background, closes on outside click and restores its trigger", async () => {
     vi.stubGlobal("EventSource", OpeningEventSource);
-    renderBareViewer();
+    connectBareViewer();
     await screen.findByText("Connected to local receiver");
     const trigger = screen.getByRole("button", {
       name: "Settings",
-      exact: true,
     });
     fireEvent.click(trigger);
     expect(document.body.style.pointerEvents).toBe("none");
@@ -425,7 +419,9 @@ describe("local receiver to viewer integration", () => {
   test("editing the connection landing prevents a late automatic connection from dismissing it", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    renderBareViewer(
+      "/?url=" + encodeURIComponent("http://127.0.0.1:8969/stream"),
+    );
     const automatic = ControllableEventSource.instances[0]!;
     fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
       target: { value: "http://127.0.0.1:8970/stream" },
@@ -433,24 +429,17 @@ describe("local receiver to viewer integration", () => {
     expect(automatic.closed).toBe(true);
     await act(async () => automatic.onopen?.(new Event("open")));
     expect(screen.getByLabelText("Receiver endpoint")).not.toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Connect", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await openLatestReceiver();
     await screen.findByText("Connected to local receiver");
-    expect(window.localStorage.getItem(STREAM_STORAGE_KEY)).toBe(
-      "http://127.0.0.1:8970/stream",
-    );
   });
 
   test("appearance Settings remain available without a connected receiver", () => {
     vi.stubGlobal("EventSource", ControllableEventSource);
     renderBareViewer();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Settings", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     expect(screen.getByRole("dialog", { name: "Settings" })).not.toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Dark", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     expect(document.documentElement.classList.contains("dark")).toBe(true);
     expect(
       screen.getByText("This receiver does not provide retention settings."),
@@ -464,10 +453,8 @@ describe("local receiver to viewer integration", () => {
     await act(async () =>
       ControllableEventSource.instances.at(-1)?.onopen?.(new Event("open")),
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Settings", exact: true }),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Dark", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     await waitFor(() =>
       expect(document.documentElement.classList.contains("dark")).toBe(true),
     );
@@ -480,26 +467,20 @@ describe("local receiver to viewer integration", () => {
     await act(async () =>
       ControllableEventSource.instances.at(-1)?.onopen?.(new Event("open")),
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Settings", exact: true }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     expect(
-      screen
-        .getByRole("button", { name: "Dark", exact: true })
-        .getAttribute("aria-pressed"),
+      screen.getByRole("button", { name: "Dark" }).getAttribute("aria-pressed"),
     ).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Light", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Light" }));
     await waitFor(() =>
       expect(document.documentElement.classList.contains("light")).toBe(true),
     );
     expect(window.localStorage.getItem("theme")).toBe("light");
-    fireEvent.click(
-      screen.getByRole("button", { name: "System", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
     expect(window.localStorage.getItem("theme")).toBe("system");
     expect(
       screen
-        .getByRole("button", { name: "System", exact: true })
+        .getByRole("button", { name: "System" })
         .getAttribute("aria-pressed"),
     ).toBe("true");
     expect(document.documentElement.classList.contains("light")).toBe(true);
@@ -519,9 +500,9 @@ describe("local receiver to viewer integration", () => {
           "\n",
         ),
       });
-      expect(response.status).toBe(204);
+      expect(response.status).toBe(200);
       const row = await screen.findByRole("button", {
-        name: "View event event",
+        name: /^View event:/,
       });
       expect(row.textContent).toContain(
         "TypeError: Cannot read properties of undefined (reading 'total')",
@@ -541,7 +522,7 @@ describe("local receiver to viewer integration", () => {
       expect(detail.textContent).not.toContain("No additional event details.");
       const frames = screen.getAllByRole("list", { name: "Stack frames" });
       expect(frames[0]?.textContent?.indexOf("submitOrder")).toBeLessThan(
-        frames[0]!.textContent!.indexOf("runMain"),
+        frames[0]!.textContent.indexOf("runMain"),
       );
       fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
       await waitFor(() =>
@@ -550,7 +531,7 @@ describe("local receiver to viewer integration", () => {
         ),
       );
       expect(
-        JSON.parse(screen.getByTestId("highlighted-json").textContent!),
+        JSON.parse(screen.getByTestId("highlighted-json").textContent),
       ).toEqual({ ...sdkException, type: "event" });
     } finally {
       cleanup();
@@ -578,7 +559,7 @@ describe("local receiver to viewer integration", () => {
         ].join("\n"),
       });
       const row = await screen.findByRole("button", {
-        name: "View event event",
+        name: /^View event:/,
       });
       expect(row.textContent).toContain("Checkout rejected");
       const detail = screen.getByTestId("event-detail");
@@ -621,9 +602,7 @@ describe("local receiver to viewer integration", () => {
     await act(async () =>
       ControllableEventSource.instances[0]?.onopen?.(new Event("open")),
     );
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Settings", exact: true }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     expect(document.documentElement.classList.contains("light")).toBe(true);
     expect(screen.getByText("System appearance: Light")).not.toBeNull();
     await changeSystemTheme(true);
@@ -631,13 +610,11 @@ describe("local receiver to viewer integration", () => {
     expect(screen.getByText("System appearance: Dark")).not.toBeNull();
     await changeSystemTheme(false);
     expect(document.documentElement.classList.contains("light")).toBe(true);
-    fireEvent.click(screen.getByRole("button", { name: "Dark", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Dark" }));
     await changeSystemTheme(true);
     await changeSystemTheme(false);
     expect(document.documentElement.classList.contains("dark")).toBe(true);
-    fireEvent.click(
-      screen.getByRole("button", { name: "System", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "System" }));
     expect(document.documentElement.classList.contains("light")).toBe(true);
     expect(ControllableEventSource.instances).toHaveLength(1);
     expect(ControllableEventSource.instances[0]?.closed).toBe(false);
@@ -657,13 +634,11 @@ describe("local receiver to viewer integration", () => {
       expect(screen.queryByLabelText("Capture context")).not.toBeNull();
 
       await sendEnvelope(port, "GET /live");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
       await sendEnvelope(port, "GET /live-2");
 
       await waitFor(() => {
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        );
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2);
       });
       const eventList = screen.getByTestId("event-list");
       expect(eventList.className).toContain("flex-1");
@@ -676,7 +651,7 @@ describe("local receiver to viewer integration", () => {
       expect(detail.textContent).not.toContain("GET /live-2");
       expect(detail.textContent).not.toContain("GETGET /live");
 
-      const events = screen.getAllByLabelText("View transaction event");
+      const events = screen.getAllByLabelText(/^View transaction:/);
       fireEvent.click(events[1]!);
 
       await waitFor(() => {
@@ -714,9 +689,9 @@ describe("local receiver to viewer integration", () => {
       renderViewer(port);
       await screen.findByText("Connected to local receiver");
       await sendEnvelope(port, "GET /dock");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
       const sidebar = screen.getByLabelText("Workspace navigation");
-      expect(sidebar.querySelector('[role="status"]')).toBeNull();
+      expect(sidebar.querySelector("output")).toBeNull();
       expect(screen.getByLabelText("Capture context").textContent).toContain(
         "Capturing",
       );
@@ -738,6 +713,8 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("offers a useful connection landing for a bare viewer visit", () => {
+    ControllableEventSource.instances = [];
+    vi.stubGlobal("EventSource", ControllableEventSource);
     renderBareViewer();
 
     expect(screen.getByAltText("Sentry CLI")).not.toBeNull();
@@ -748,22 +725,25 @@ describe("local receiver to viewer integration", () => {
       screen.queryByRole("searchbox", { name: "Search this session" }),
     ).toBeNull();
     expect(screen.queryByLabelText("Workspace navigation")).toBeNull();
-    expect(screen.getByText("Connecting to receiver")).not.toBeNull();
+    // A plain visit waits for Connect instead of trying the receiver.
+    expect(ControllableEventSource.instances).toHaveLength(0);
     expect(
-      screen.getByRole("status", { name: "Checking receiver" }),
-    ).not.toBeNull();
+      screen.queryByRole("status", { name: "Checking receiver" }),
+    ).toBeNull();
+    expect(
+      screen.queryByRole("alert", { name: "Receiver connection error" }),
+    ).toBeNull();
     expect(screen.queryByText("Advanced connection")).toBeNull();
-    const endpoint = screen.getByLabelText(
-      "Receiver endpoint",
-    ) as HTMLInputElement;
+    const endpoint =
+      screen.getByLabelText<HTMLInputElement>("Receiver endpoint");
     expect(endpoint.value).toBe("http://localhost:8969/stream");
-    const connectButton = screen.getByRole("button", {
+    const connectButton = screen.getByRole<HTMLButtonElement>("button", {
       name: "Connect",
-    }) as HTMLButtonElement;
+    });
     expect(connectButton.disabled).toBe(false);
     expect(connectButton.getAttribute("aria-busy")).toBe("false");
     expect(
-      screen.getByText("Paste a local /stream address or an HTTPS stream URL."),
+      screen.getByRole("heading", { name: "Connect to a running app" }),
     ).not.toBeNull();
     expect(
       screen.getByRole("button", { name: "Copy local run command" }),
@@ -835,7 +815,7 @@ describe("local receiver to viewer integration", () => {
         await screen.findByRole("heading", { name: "notes.txt", level: 3 }),
       ).toBeDefined();
       fireEvent.click(
-        screen.getAllByRole("button", { name: "View attachment event" })[3]!,
+        screen.getAllByRole("button", { name: /^View attachment:/ })[3]!,
       );
       const image = await screen.findByRole("img", { name: "pixel.png" });
       expect(image.getAttribute("src")).toMatch(/^blob:/);
@@ -878,7 +858,7 @@ describe("local receiver to viewer integration", () => {
         headers: { "Content-Type": SENTRY_CONTENT_TYPE },
         body: `{}\n${JSON.stringify(header)}\n${content}\n`,
       });
-      expect(response.status).toBe(204);
+      expect(response.status).toBe(200);
       const wire = JSON.parse(await received) as [
         unknown,
         [[unknown, { data: string }]],
@@ -907,18 +887,19 @@ describe("local receiver to viewer integration", () => {
       await sendEnvelope(port, "GET /ai", { operation: "ai.generate" });
 
       const explorerViews = [
-        ["Open events view", "View transaction event"],
-        ["Open errors view", "View event event"],
-        ["Open logs view", "View log event"],
-        ["Open feedback view", "View user_report event"],
-        ["Open envelopes view", "View envelope event"],
-        ["Open profiles view", "View profile event"],
-        ["Open sdks view", "View client_report event"],
-        ["Open ai view", "View transaction event"],
+        ["Open events view", /^View transaction:/],
+        ["Open errors view", /^View event:/],
+        ["Open logs view", /^View log:/],
+        ["Open feedback view", /^View user report:/],
+        ["Open envelopes view", /^View envelope:/],
+        ["Open profiles view", /^View profile:/],
+        ["Open sdks view", /^View client report:/],
+        ["Open ai view", /^View transaction:/],
       ] as const;
 
       for (const [view, event] of explorerViews) {
         fireEvent.click(viewButton(view));
+        // oxlint-disable-next-line no-await-in-loop -- each click changes the view the next lookup reads
         expect((await screen.findAllByLabelText(event)).length).toBeGreaterThan(
           0,
         );
@@ -934,7 +915,7 @@ describe("local receiver to viewer integration", () => {
     }
   });
 
-  test("connects a bare viewer to a custom loopback receiver and saves it after opening", async () => {
+  test("connects a bare viewer to a custom loopback receiver and saves nothing", async () => {
     const { server, port } = await startReceiver();
 
     try {
@@ -945,117 +926,23 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(screen.getByRole("button", { name: "Connect" }));
 
       await screen.findByText("Connected to local receiver");
-      expect(window.localStorage.getItem("sentry.local.stream-url")).toBe(
-        `http://127.0.0.1:${port}/stream`,
+      const stored = [window.localStorage, window.sessionStorage].flatMap(
+        (storage) =>
+          Array.from({ length: storage.length }, (_, index) =>
+            storage.getItem(storage.key(index)!),
+          ),
       );
+      expect(stored.join("\n")).not.toContain(`127.0.0.1:${port}`);
     } finally {
       cleanup();
       await stopReceiver(server);
     }
   });
 
-  test("past connections survive reload and reconnect isolated feeds without pasting endpoints", async () => {
-    const first = await startReceiver();
-    const second = await startReceiver();
-    try {
-      await sendEnvelope(first.port, "GET /past-first");
-      await sendEnvelope(second.port, "GET /past-second");
-      renderViewer(first.port);
-      await screen.findByLabelText("View transaction event");
-      fireEvent.click(
-        screen.getByRole("button", { name: "Switch receiver", exact: true }),
-      );
-      fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
-        target: { value: `http://127.0.0.1:${second.port}/stream` },
-      });
-      fireEvent.click(
-        screen.getByRole("button", { name: "Connect", exact: true }),
-      );
-      await waitFor(() =>
-        expect(screen.getByTestId("event-list").textContent).toContain(
-          "/past-second",
-        ),
-      );
-      cleanup();
-      renderBareViewer();
-      await screen.findByLabelText("View transaction event");
-      fireEvent.click(
-        screen.getByRole("button", { name: "Switch receiver", exact: true }),
-      );
-      const firstLabel = `http://127.0.0.1:${first.port}/stream`;
-      const secondLabel = `http://127.0.0.1:${second.port}/stream`;
-      expect(
-        screen.getByRole("button", {
-          name: `Reconnect to ${secondLabel}`,
-          exact: true,
-        }),
-      ).not.toBeNull();
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: `Reconnect to ${firstLabel}`,
-          exact: true,
-        }),
-      );
-      await waitFor(() =>
-        expect(screen.getByTestId("event-list").textContent).toContain(
-          "/past-first",
-        ),
-      );
-      expect(screen.getByTestId("event-list").textContent).not.toContain(
-        "/past-second",
-      );
-      fireEvent.click(
-        screen.getByRole("button", { name: "Switch receiver", exact: true }),
-      );
-      fireEvent.click(
-        screen.getByRole("button", {
-          name: `Forget ${secondLabel}`,
-          exact: true,
-        }),
-      );
-      expect(
-        screen.queryByRole("button", {
-          name: `Reconnect to ${secondLabel}`,
-          exact: true,
-        }),
-      ).toBeNull();
-      fireEvent.click(
-        screen.getByRole("button", { name: "Close", exact: true }),
-      );
-      expect(screen.getByTestId("event-list").textContent).toContain(
-        "/past-first",
-      );
-    } finally {
-      cleanup();
-      await stopReceiver(first.server);
-      await stopReceiver(second.server);
-    }
-  });
-
-  test("keeps a successfully opened remote receiver only for this browser session", async () => {
-    vi.stubGlobal("EventSource", OpeningEventSource);
-    renderBareViewer();
-    await screen.findByText("Connected to local receiver");
-    window.localStorage.clear();
-    fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
-
-    fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
-      target: { value: "https://receiver.example/stream?token=abc" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-
-    await waitFor(() => {
-      expect(window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY)).toBe(
-        "https://receiver.example/stream?token=abc",
-      );
-    });
-    expect(window.localStorage.getItem(STREAM_STORAGE_KEY)).toBeNull();
-  });
-
   test("editing a failed landing clears its stale connection error without reconnecting", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
     const source = ControllableEventSource.instances[0]!;
     await act(async () => source.onerror?.(new Event("error")));
     await screen.findByRole("alert", { name: "Receiver connection error" });
@@ -1070,21 +957,14 @@ describe("local receiver to viewer integration", () => {
     expect(
       screen.queryByRole("alert", { name: "Receiver connection error" }),
     ).toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Connect", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await openLatestReceiver();
     await screen.findByText("Connected to local receiver");
   });
 
-  test("an ignored remote query never reconnects a disconnected tab to its saved receiver", () => {
+  test("an ignored remote query does not connect", () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    window.localStorage.setItem(
-      STREAM_STORAGE_KEY,
-      "http://127.0.0.1:8969/_local/v1/sessions/saved/stream?cap=read",
-    );
-    saveDisconnected(true);
     renderBareViewer(
       "/?url=" + encodeURIComponent("https://remote.example/stream"),
     );
@@ -1095,13 +975,11 @@ describe("local receiver to viewer integration", () => {
   });
 
   test.each([true, false])(
-    "an explicit scoped link persists reconnection only after it opens (success: %s)",
+    "a reload after a scoped link waits on the landing (success: %s)",
     async (success) => {
       ControllableEventSource.instances = [];
       vi.stubGlobal("EventSource", ControllableEventSource);
-      saveDisconnected(true);
-      const streamUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/new-run/stream?cap=read";
+      const streamUrl = "http://127.0.0.1:8969/stream/new-run?cap=read";
       renderBareViewer("/#stream=" + encodeURIComponent(streamUrl));
       const source = ControllableEventSource.instances[0]!;
       await act(async () => {
@@ -1111,17 +989,15 @@ describe("local receiver to viewer integration", () => {
       expect(window.location.hash).toBe("");
       cleanup();
       renderBareViewer();
-      expect(ControllableEventSource.instances).toHaveLength(success ? 2 : 1);
+      expect(ControllableEventSource.instances).toHaveLength(1);
+      expect(
+        screen.getByRole("heading", { name: "Capture a local session" }),
+      ).not.toBeNull();
       if (success) {
-        await act(async () =>
-          ControllableEventSource.instances[1]!.onopen?.(new Event("open")),
-        );
+        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+        await openLatestReceiver();
         expect(
           screen.getByRole("heading", { name: "No events captured" }),
-        ).not.toBeNull();
-      } else {
-        expect(
-          screen.getByRole("heading", { name: "Capture a local session" }),
         ).not.toBeNull();
       }
     },
@@ -1130,10 +1006,6 @@ describe("local receiver to viewer integration", () => {
   test("clear ignores pre-reset deliveries and reconnects without replacing the workspace shell", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    window.localStorage.setItem(
-      STREAM_STORAGE_KEY,
-      "http://127.0.0.1:8969/_local/v1/sessions/reset-run/stream?cap=reset-test",
-    );
     let completeReset: ((response: Response) => void) | undefined;
     vi.stubGlobal(
       "fetch",
@@ -1144,7 +1016,12 @@ describe("local receiver to viewer integration", () => {
           }),
       ),
     );
-    renderBareViewer();
+    renderBareViewer(
+      "/#stream=" +
+        encodeURIComponent(
+          "http://127.0.0.1:8969/stream/reset-run?cap=reset-test",
+        ),
+    );
     const source = ControllableEventSource.instances[0]!;
     const deliver = (message: string, id: string) =>
       source.dispatchEvent(
@@ -1183,11 +1060,12 @@ describe("local receiver to viewer integration", () => {
         request.mockRejectedValue(new TypeError("Network unavailable"));
       else request.mockResolvedValue(new Response(null, { status: 403 }));
       vi.stubGlobal("fetch", request);
-      window.localStorage.setItem(
-        STREAM_STORAGE_KEY,
-        "http://127.0.0.1:8969/_local/v1/sessions/clear-failed/stream?cap=read",
+      renderBareViewer(
+        "/#stream=" +
+          encodeURIComponent(
+            "http://127.0.0.1:8969/stream/clear-failed?cap=read",
+          ),
       );
-      renderBareViewer();
       const source = ControllableEventSource.instances[0]!;
       await act(async () => {
         source.onopen?.(new Event("open"));
@@ -1203,9 +1081,7 @@ describe("local receiver to viewer integration", () => {
       });
       if (failure === "reconnecting") {
         await act(async () => source.onerror?.(new Event("error")));
-        fireEvent.click(
-          screen.getByRole("button", { name: "Reconnect", exact: true }),
-        );
+        fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
       }
       const sidebar = screen.getByRole("complementary", {
         name: "Workspace navigation",
@@ -1223,16 +1099,11 @@ describe("local receiver to viewer integration", () => {
         screen.getByRole("heading", { name: "No events displayed" }),
       ).not.toBeNull();
       expect(
-        (
-          screen.getByRole("button", {
-            name: "Reconnect",
-            exact: true,
-          }) as HTMLButtonElement
-        ).disabled,
+        screen.getByRole<HTMLButtonElement>("button", {
+          name: "Reconnect",
+        }).disabled,
       ).toBe(false);
-      fireEvent.click(
-        screen.getByRole("button", { name: "Reconnect", exact: true }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Reconnect" }));
       const reconnected = await openLatestReceiver();
       expect(reconnected).not.toBe(source);
       await act(async () =>
@@ -1246,7 +1117,7 @@ describe("local receiver to viewer integration", () => {
           }),
         ),
       );
-      await screen.findByRole("button", { name: "View event event" });
+      await screen.findByRole("button", { name: /^View event:/ });
       expect(screen.getByTestId("event-list").textContent).toContain(
         "after reconnect",
       );
@@ -1258,8 +1129,7 @@ describe("local receiver to viewer integration", () => {
   );
 
   test("unchanged Switch receiver retries a disconnected scoped session without losing its events or selection", async () => {
-    const stream =
-      "http://127.0.0.1:8969/_local/v1/sessions/selected-run/stream?cap=session-test";
+    const stream = "http://127.0.0.1:8969/stream/selected-run?cap=session-test";
     const requestedStreams: string[] = [];
     ControllableEventSource.instances = [];
     vi.stubGlobal(
@@ -1271,8 +1141,7 @@ describe("local receiver to viewer integration", () => {
         }
       },
     );
-    window.localStorage.setItem(STREAM_STORAGE_KEY, stream);
-    renderBareViewer();
+    renderBareViewer("/#stream=" + encodeURIComponent(stream));
     const source = ControllableEventSource.instances[0]!;
     await act(async () => {
       source.onopen?.(new Event("open"));
@@ -1291,34 +1160,24 @@ describe("local receiver to viewer integration", () => {
         }),
       );
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Open errors view", exact: true }),
-    );
-    await screen.findByRole("heading", { name: "Errors", exact: true });
-    fireEvent.click(screen.getByRole("tab", { name: "JSON", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Open errors view" }));
+    await screen.findByRole("heading", { name: "Errors" });
+    fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
     await act(async () => source.onerror?.(new Event("error")));
     await screen.findByText("Connection lost", { exact: true });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Switch receiver", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
     expect(
-      (screen.getByLabelText("Receiver endpoint") as HTMLInputElement).value,
+      screen.getByLabelText<HTMLInputElement>("Receiver endpoint").value,
     ).toBe("http://127.0.0.1:8969/stream");
-    fireEvent.click(
-      screen.getByRole("button", { name: "Connect", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
     await openLatestReceiver();
     await screen.findByText("Connected to local receiver");
-    expect(
-      screen.getByRole("heading", { name: "Errors", exact: true }),
-    ).not.toBeNull();
+    expect(screen.getByRole("heading", { name: "Errors" })).not.toBeNull();
     expect(screen.getByTestId("event-detail").textContent).toContain(
       "kept scoped event",
     );
     expect(
-      screen
-        .getByRole("tab", { name: "JSON", exact: true })
-        .getAttribute("aria-selected"),
+      screen.getByRole("tab", { name: "JSON" }).getAttribute("aria-selected"),
     ).toBe("true");
     const reconnected = new URL(requestedStreams.at(-1)!);
     expect(reconnected.pathname).toBe(new URL(stream).pathname);
@@ -1328,7 +1187,7 @@ describe("local receiver to viewer integration", () => {
   test("editing a replacement keeps the disconnected feed's error after closing the modal", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
     const source = ControllableEventSource.instances[0]!;
     await act(async () => {
       source.onopen?.(new Event("open"));
@@ -1345,15 +1204,13 @@ describe("local receiver to viewer integration", () => {
     });
     await screen.findByText("Connection lost", { exact: true });
     const error =
-      "Could not connect to the default receiver. Start it with the command below or enter another endpoint.";
+      "Could not connect to localhost:8969. Make sure sentry local is running, then try again.";
     expect(screen.getByText(error)).not.toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Switch receiver", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
     fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
       target: { value: "http://127.0.0.1:8970/stream" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.getByText(error)).not.toBeNull();
     expect(screen.getByTestId("event-detail").textContent).toContain(
       "kept event",
@@ -1363,7 +1220,7 @@ describe("local receiver to viewer integration", () => {
   test("keeps endpoint validation visible after a failed receiver has been stopped", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
 
     const source = ControllableEventSource.instances[0];
     expect(source).toBeDefined();
@@ -1390,7 +1247,7 @@ describe("local receiver to viewer integration", () => {
     vi.useFakeTimers();
 
     try {
-      renderBareViewer();
+      connectBareViewer();
 
       const initialSource = ControllableEventSource.instances[0];
       expect(initialSource).toBeDefined();
@@ -1402,9 +1259,9 @@ describe("local receiver to viewer integration", () => {
 
       const source = ControllableEventSource.instances[1];
       expect(source).toBeDefined();
-      const connectingButton = screen.getByRole("button", {
+      const connectingButton = screen.getByRole<HTMLButtonElement>("button", {
         name: "Connecting to receiver",
-      }) as HTMLButtonElement;
+      });
       expect(connectingButton.disabled).toBe(true);
       expect(connectingButton.getAttribute("aria-busy")).toBe("true");
 
@@ -1418,7 +1275,7 @@ describe("local receiver to viewer integration", () => {
           .textContent,
       ).toContain("Connection timed out after 10 seconds");
       expect(
-        (screen.getByRole("button", { name: "Connect" }) as HTMLButtonElement)
+        screen.getByRole<HTMLButtonElement>("button", { name: "Connect" })
           .disabled,
       ).toBe(false);
     } finally {
@@ -1430,7 +1287,7 @@ describe("local receiver to viewer integration", () => {
   test("keeps receiver selection open when an event arrives during editing", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
 
     const source = ControllableEventSource.instances[0];
     expect(source).toBeDefined();
@@ -1460,7 +1317,7 @@ describe("local receiver to viewer integration", () => {
   test("keeps workspace navigation visible while reconnecting", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
 
     const source = ControllableEventSource.instances[0];
     expect(source).toBeDefined();
@@ -1482,7 +1339,7 @@ describe("local receiver to viewer integration", () => {
   test("keeps a healthy receiver open after an invalid replacement endpoint", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
 
     const source = ControllableEventSource.instances[0];
     expect(source).toBeDefined();
@@ -1526,9 +1383,7 @@ describe("local receiver to viewer integration", () => {
       renderViewer(port);
 
       await waitFor(() => {
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        );
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2);
       });
       expect(
         screen.queryByRole("button", { name: /View .* new event/ }),
@@ -1551,20 +1406,20 @@ describe("local receiver to viewer integration", () => {
         level: "error",
       });
 
-      await screen.findByLabelText("View transaction event");
-      await screen.findByLabelText("View event event");
+      await screen.findByLabelText(/^View transaction:/);
+      await screen.findByLabelText(/^View event:/);
 
       expect(screen.queryByLabelText("Filter events")).toBeNull();
-      expect(
-        screen.getByLabelText("View transaction event").textContent,
-      ).toContain("/healthy");
-      expect(screen.getByLabelText("View event event").textContent).toContain(
+      expect(screen.getByLabelText(/^View transaction:/).textContent).toContain(
+        "/healthy",
+      );
+      expect(screen.getByLabelText(/^View event:/).textContent).toContain(
         "/broken",
       );
 
       fireEvent.click(screen.getByRole("button", { name: "Open errors view" }));
-      expect(screen.queryByLabelText("View transaction event")).toBeNull();
-      expect(screen.getByLabelText("View event event").textContent).toContain(
+      expect(screen.queryByLabelText(/^View transaction:/)).toBeNull();
+      expect(screen.getByLabelText(/^View event:/).textContent).toContain(
         "/broken",
       );
 
@@ -1595,7 +1450,7 @@ describe("local receiver to viewer integration", () => {
         level: "error",
       });
 
-      await screen.findByLabelText("View event event");
+      await screen.findByLabelText(/^View event:/);
       expect(
         screen.getByRole("button", { name: "Open events view" }),
       ).not.toBeNull();
@@ -1609,7 +1464,7 @@ describe("local receiver to viewer integration", () => {
           .getByRole("button", { name: "Open errors view" })
           .getAttribute("aria-current"),
       ).toBe("page");
-      expect(screen.getAllByLabelText(/View .* event/)).toHaveLength(1);
+      expect(screen.getAllByLabelText(/^View [a-z ]+:/)).toHaveLength(1);
 
       fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));
       expect(
@@ -1652,12 +1507,12 @@ describe("local receiver to viewer integration", () => {
       renderViewer(port);
       await screen.findByText("Connected to local receiver");
       await sendEnvelope(port, "GET /raw-envelope");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
 
       fireEvent.click(viewButton("Open envelopes view"));
 
       expect(viewButton("Open envelopes view").textContent).toContain("1");
-      fireEvent.click(screen.getByLabelText("View envelope event"));
+      fireEvent.click(screen.getByLabelText(/^View envelope:/));
       expect(
         screen.getByRole("heading", { name: "Raw envelope" }),
       ).not.toBeNull();
@@ -1677,10 +1532,10 @@ describe("local receiver to viewer integration", () => {
       renderViewer(port);
       await screen.findByText("Connected to local receiver");
       await sendEnvelope(port, "GET /first-envelope");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
 
       fireEvent.click(viewButton("Open envelopes view"));
-      fireEvent.click(await screen.findByLabelText("View envelope event"));
+      fireEvent.click(await screen.findByLabelText(/^View envelope:/));
       await sendEnvelope(port, "GET /second-envelope");
 
       expect(
@@ -1695,7 +1550,7 @@ describe("local receiver to viewer integration", () => {
   test("enables clearing when only raw envelopes are retained", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
 
     const source = ControllableEventSource.instances[0];
     expect(source).toBeDefined();
@@ -1712,7 +1567,7 @@ describe("local receiver to viewer integration", () => {
     });
 
     fireEvent.click(viewButton("Open envelopes view"));
-    expect(await screen.findByLabelText("View envelope event")).not.toBeNull();
+    expect(await screen.findByLabelText(/^View envelope:/)).not.toBeNull();
     fireEvent.click(captureAction("Clear view"));
     expect(captureAction("Clear view").disabled).toBe(true);
   });
@@ -1724,7 +1579,7 @@ describe("local receiver to viewer integration", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response(null, { status: 204 })),
     );
-    renderBareViewer();
+    connectBareViewer();
     const source = ControllableEventSource.instances[0];
     await act(async () => {
       source?.onopen?.(new Event("open"));
@@ -1737,7 +1592,7 @@ describe("local receiver to viewer integration", () => {
     });
     await screen.findByText("Received an event that could not be decoded.");
     fireEvent.click(viewButton("Open envelopes view"));
-    await screen.findByLabelText("View envelope event");
+    await screen.findByLabelText(/^View envelope:/);
     fireEvent.click(captureAction("Clear view"));
     await waitFor(() =>
       expect(
@@ -1769,6 +1624,7 @@ describe("local receiver to viewer integration", () => {
       // Initial metadata must precede replay, otherwise the viewer's default clips history.
       // Keep real HTTP ingestion without serializing 501 network round trips.
       for (let offset = 0; offset < 501; offset += 16) {
+        // oxlint-disable-next-line no-await-in-loop -- sends batches in order, so earlier envelopes arrive first
         await Promise.all(
           Array.from({ length: Math.min(16, 501 - offset) }, (_, index) =>
             sendEnvelope(receiver.port, `retained-${offset + index}`),
@@ -1776,9 +1632,7 @@ describe("local receiver to viewer integration", () => {
         );
       }
       renderViewer(receiver.port, "/explorer/events");
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Settings", exact: true }),
-      );
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
       // Role queries over hundreds of aria-hidden background rows are costly in
       // jsdom and can starve this real receiver's request timeout on CI workers.
       const settings = within(screen.getByRole("dialog", { name: "Settings" }));
@@ -1795,14 +1649,14 @@ describe("local receiver to viewer integration", () => {
       );
       expect(
         (
-          (await settings.findByRole("button", {
+          await settings.findByRole<HTMLButtonElement>("button", {
             name: "Applying…",
-          })) as HTMLButtonElement
+          })
         ).disabled,
       ).toBe(true);
       // The edited input is already 2000 while the HTTP mutation is pending.
       expect(
-        (settings.getByLabelText("Envelope limit") as HTMLInputElement).value,
+        settings.getByLabelText<HTMLInputElement>("Envelope limit").value,
       ).toBe("2000");
       expect(retention.getSettings().maxEnvelopes).toBe(1000);
       // Await completion, allowing the receiver's five-second request timeout
@@ -1845,7 +1699,7 @@ describe("local receiver to viewer integration", () => {
         ),
       );
     vi.stubGlobal("fetch", fetchMock);
-    renderBareViewer();
+    connectBareViewer();
     const source = ControllableEventSource.instances[0];
     await act(async () => source?.onopen?.(new Event("open")));
     await act(async () => {
@@ -1865,9 +1719,7 @@ describe("local receiver to viewer integration", () => {
           }),
         );
     });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Settings", exact: true }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     fireEvent.change(screen.getByLabelText("Envelope limit"), {
       target: { value: "1" },
     });
@@ -1894,13 +1746,13 @@ describe("local receiver to viewer integration", () => {
     );
     await waitFor(() =>
       expect(
-        (screen.getByLabelText("Envelope limit") as HTMLInputElement).value,
+        screen.getByLabelText<HTMLInputElement>("Envelope limit").value,
       ).toBe("1000"),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await waitFor(() =>
       expect(document.activeElement).toBe(
-        screen.getByRole("button", { name: "Settings", exact: true }),
+        screen.getByRole("button", { name: "Settings" }),
       ),
     );
     const clearButton = captureAction("Clear view");
@@ -1908,7 +1760,7 @@ describe("local receiver to viewer integration", () => {
     expect(document.activeElement).toBe(clearButton);
     fireEvent.blur(clearButton);
     expect(
-      screen.getAllByRole("button", { name: "View event event" }),
+      screen.getAllByRole("button", { name: /^View event:/ }),
     ).toHaveLength(2);
     expect(source?.closed).toBe(false);
     expect(ControllableEventSource.instances).toHaveLength(1);
@@ -1917,7 +1769,7 @@ describe("local receiver to viewer integration", () => {
   test("requires reconnection before changing a disconnected receiver's retention", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
     const source = ControllableEventSource.instances[0];
     await act(async () => {
       source?.onopen?.(new Event("open"));
@@ -1937,19 +1789,15 @@ describe("local receiver to viewer integration", () => {
       );
       source?.onerror?.(new Event("error"));
     });
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Settings", exact: true }),
-    );
+    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
     await screen.findByText(
       "Reconnect to this receiver to change history capacity.",
     );
     expect(
       screen.queryByRole("button", { name: "Apply envelope limit" }),
     ).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Close", exact: true }));
-    expect(
-      screen.getByRole("button", { name: "View event event" }),
-    ).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.getByRole("button", { name: /^View event:/ })).not.toBeNull();
   });
 
   test("keeps closed retention read-only while its archive replay connects and opens", async () => {
@@ -1957,11 +1805,10 @@ describe("local receiver to viewer integration", () => {
     vi.stubGlobal("EventSource", ControllableEventSource);
     const fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
-    window.localStorage.setItem(
-      STREAM_STORAGE_KEY,
-      "http://127.0.0.1:8969/_local/v1/sessions/closed-run/stream?cap=read",
+    renderBareViewer(
+      "/#stream=" +
+        encodeURIComponent("http://127.0.0.1:8969/stream/closed-run?cap=read"),
     );
-    renderBareViewer();
     const source = ControllableEventSource.instances[0]!;
     const retained = () =>
       new MessageEvent("sentry.local.session", {
@@ -1980,9 +1827,7 @@ describe("local receiver to viewer integration", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reload capture" }));
     const replay = ControllableEventSource.instances.at(-1)!;
     expect(replay).not.toBe(source);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Settings", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Settings" }));
     const assertReadOnly = () => {
       expect(
         screen.getByText("History capacity is read-only for saved captures."),
@@ -2011,7 +1856,7 @@ describe("local receiver to viewer integration", () => {
       });
       const fetchMock = vi.fn().mockReturnValue(pending);
       vi.stubGlobal("fetch", fetchMock);
-      renderBareViewer();
+      connectBareViewer();
       let source = ControllableEventSource.instances[0];
       await act(async () => {
         source?.onopen?.(new Event("open"));
@@ -2021,9 +1866,7 @@ describe("local receiver to viewer integration", () => {
           }),
         );
       });
-      fireEvent.click(
-        await screen.findByRole("button", { name: "Settings", exact: true }),
-      );
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
       fireEvent.change(screen.getByLabelText("Envelope limit"), {
         target: { value: "1" },
       });
@@ -2032,9 +1875,7 @@ describe("local receiver to viewer integration", () => {
       );
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       if (switchReceiver) {
-        fireEvent.click(
-          screen.getByRole("button", { name: "Close", exact: true }),
-        );
+        fireEvent.click(screen.getByRole("button", { name: "Close" }));
         fireEvent.click(
           screen.getByRole("button", { name: "Switch receiver" }),
         );
@@ -2056,16 +1897,14 @@ describe("local receiver to viewer integration", () => {
       });
       if (switchReceiver)
         fireEvent.click(
-          await screen.findByRole("button", { name: "Settings", exact: true }),
+          await screen.findByRole("button", { name: "Settings" }),
         );
       await waitFor(() =>
         expect(
-          (screen.getByLabelText("Envelope limit") as HTMLInputElement).value,
+          screen.getByLabelText<HTMLInputElement>("Envelope limit").value,
         ).toBe("1000"),
       );
-      fireEvent.click(
-        screen.getByRole("button", { name: "Close", exact: true }),
-      );
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
       await act(async () => {
         for (const id of ["one", "two"])
           source?.dispatchEvent(
@@ -2079,7 +1918,7 @@ describe("local receiver to viewer integration", () => {
           );
       });
       expect(
-        screen.getAllByRole("button", { name: "View event event" }),
+        screen.getAllByRole("button", { name: /^View event:/ }),
       ).toHaveLength(2);
     },
   );
@@ -2095,7 +1934,7 @@ describe("local receiver to viewer integration", () => {
       });
       const fetchMock = vi.fn().mockReturnValue(pending);
       vi.stubGlobal("fetch", fetchMock);
-      renderBareViewer();
+      connectBareViewer();
       await act(async () =>
         ControllableEventSource.instances[0]?.onopen?.(new Event("open")),
       );
@@ -2109,8 +1948,7 @@ describe("local receiver to viewer integration", () => {
         fireEvent.click(screen.getByRole("button", { name: "Connect" }));
         return await openLatestReceiver();
       }
-      const firstUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/first/stream?cap=read";
+      const firstUrl = "http://127.0.0.1:8969/stream/first?cap=read";
       const first = await connect(firstUrl);
       await act(async () =>
         first.dispatchEvent(
@@ -2157,7 +1995,7 @@ describe("local receiver to viewer integration", () => {
         ),
       );
       expect(
-        await screen.findByRole("button", { name: "View event event" }),
+        await screen.findByRole("button", { name: /^View event:/ }),
       ).not.toBeNull();
       expect(
         screen.queryByRole("heading", { name: "Capture a local session" }),
@@ -2172,19 +2010,22 @@ describe("local receiver to viewer integration", () => {
       "fetch",
       vi.fn().mockResolvedValue(new Response(null, { status: 204 })),
     );
-    window.localStorage.setItem(
-      STREAM_STORAGE_KEY,
-      "http://127.0.0.1:8969/_local/v1/sessions/closing-run/stream?cap=read",
+    renderBareViewer(
+      "/#stream=" +
+        encodeURIComponent("http://127.0.0.1:8969/stream/closing-run?cap=read"),
     );
-    renderBareViewer();
-    await act(async () =>
-      ControllableEventSource.instances[0]!.onopen?.(new Event("open")),
-    );
+    const liveSource = ControllableEventSource.instances[0]!;
+    await act(async () => liveSource.onopen?.(new Event("open")));
     fireEvent.click(captureAction("Stop capture"));
     await screen.findByText("Saved capture", { exact: true });
     // The close response can overtake SSE delivery. The current feed must still
     // consume the final archive before its terminal lifecycle notification.
-    const finalSource = ControllableEventSource.instances.at(-1)!;
+    // The archive replay opens in an effect that can run after the header shows.
+    const finalSource = await waitFor(() => {
+      const source = ControllableEventSource.instances.at(-1)!;
+      expect(source).not.toBe(liveSource);
+      return source;
+    });
     await act(async () => {
       finalSource.onopen?.(new Event("open"));
       finalSource.dispatchEvent(
@@ -2219,7 +2060,7 @@ describe("local receiver to viewer integration", () => {
         .mockResolvedValueOnce(new Response(null, { status: resetStatus }))
         .mockResolvedValue(new Response(null, { status: 204 }));
       vi.stubGlobal("fetch", fetchMock);
-      renderBareViewer();
+      connectBareViewer();
 
       const initialSource = ControllableEventSource.instances[0];
       expect(initialSource).toBeDefined();
@@ -2227,7 +2068,7 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
 
       const streamUrl =
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/stream?cap=read-capability";
+        "http://127.0.0.1:8969/stream/session-1?cap=read-capability";
       fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
         target: { value: streamUrl },
       });
@@ -2244,19 +2085,16 @@ describe("local receiver to viewer integration", () => {
       });
 
       const clearButton = captureAction("Delete captured events");
-      await waitFor(() =>
-        expect((clearButton as HTMLButtonElement).disabled).toBe(false),
-      );
+      await waitFor(() => expect(clearButton.disabled).toBe(false));
       fireEvent.click(clearButton);
       fireEvent.click(
         screen.getByRole("button", {
           name: "Delete captured events",
-          exact: true,
         }),
       );
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
       expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/ui/reset?cap=read-capability",
+        "http://127.0.0.1:8969/stream/session-1/ui/reset?cap=read-capability",
       );
       expect(fetchMock.mock.calls[0]?.[1]).toEqual(
         expect.objectContaining({
@@ -2273,7 +2111,7 @@ describe("local receiver to viewer integration", () => {
       fireEvent.click(captureAction("Stop capture"));
       await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
       expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
-        "http://127.0.0.1:8969/_local/v1/sessions/session-1/ui/close?cap=read-capability",
+        "http://127.0.0.1:8969/stream/session-1/ui/close?cap=read-capability",
       );
       expect(fetchMock.mock.calls[1]?.[1]).toEqual(
         expect.objectContaining({
@@ -2295,9 +2133,6 @@ describe("local receiver to viewer integration", () => {
       ).not.toBeNull();
       fireEvent.click(captureAction("Disconnect viewer"));
       await screen.findByRole("heading", { name: "Capture a local session" });
-      expect(
-        screen.getByRole("region", { name: "Past connections" }),
-      ).not.toBeNull();
       expect(screen.getByLabelText("Receiver endpoint")).not.toBeNull();
       await waitFor(() =>
         expect(
@@ -2310,7 +2145,7 @@ describe("local receiver to viewer integration", () => {
   test("keeps retained raw envelopes accessible after the receiver fails", async () => {
     ControllableEventSource.instances = [];
     vi.stubGlobal("EventSource", ControllableEventSource);
-    renderBareViewer();
+    connectBareViewer();
 
     const source = ControllableEventSource.instances[0];
     expect(source).toBeDefined();
@@ -2326,7 +2161,7 @@ describe("local receiver to viewer integration", () => {
       );
     });
     fireEvent.click(viewButton("Open envelopes view"));
-    fireEvent.click(await screen.findByLabelText("View envelope event"));
+    fireEvent.click(await screen.findByLabelText(/^View envelope:/));
 
     await act(async () => source?.onerror?.(new Event("error")));
 
@@ -2360,15 +2195,14 @@ describe("local receiver to viewer integration", () => {
         "fetch",
         vi.fn().mockResolvedValue(new Response(null, { status: 204 })),
       );
-      renderBareViewer();
+      connectBareViewer();
       await act(async () =>
         ControllableEventSource.instances[0]?.onopen?.(new Event("open")),
       );
       fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
       fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
         target: {
-          value:
-            "http://127.0.0.1:8969/_local/v1/sessions/retained/stream?cap=read",
+          value: "http://127.0.0.1:8969/stream/retained?cap=read",
         },
       });
       fireEvent.click(screen.getByRole("button", { name: "Connect" }));
@@ -2387,9 +2221,7 @@ describe("local receiver to viewer integration", () => {
         }
       });
       await waitFor(() =>
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        ),
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2),
       );
       fireEvent.change(
         screen.getByRole("searchbox", { name: "Filter Events" }),
@@ -2406,16 +2238,13 @@ describe("local receiver to viewer integration", () => {
         fireEvent.click(captureAction("Stop capture"));
         await waitFor(() => expect(source?.closed).toBe(true));
         await screen.findByText("Saved capture", { exact: true });
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          1,
-        );
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(1);
         expect(
           screen.queryByRole("button", { name: "Stop capture" }),
         ).toBeNull();
         fireEvent.click(
           screen.getByRole("button", {
             name: "Reload capture",
-            exact: true,
           }),
         );
         const replay = await openLatestReceiver();
@@ -2423,9 +2252,7 @@ describe("local receiver to viewer integration", () => {
         expect(screen.getByRole("alert").textContent).toContain(
           "Could not connect to this receiver",
         );
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          1,
-        );
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(1);
       } else {
         await act(async () => source?.onerror?.(new Event("error")));
       }
@@ -2436,9 +2263,7 @@ describe("local receiver to viewer integration", () => {
         },
       );
       await waitFor(() => {
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        );
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2);
         expect(new URLSearchParams(window.location.search).get("q")).toBeNull();
       });
     },
@@ -2473,16 +2298,17 @@ describe("local receiver to viewer integration", () => {
         type: "event",
         level: "error",
       });
-      await screen.findByLabelText("View event event");
+      await screen.findByLabelText(/^View event:/);
 
       fireEvent.click(screen.getByRole("button", { name: "Open errors view" }));
-      expect(screen.getByLabelText("View event event").textContent).toContain(
-        "Exception",
-      );
+      expect(
+        screen.getByLabelText(/^View event:/).querySelector(".text-destructive")
+          ?.textContent,
+      ).toBe("Event");
 
       fireEvent.click(viewButton("Open envelopes view"));
       expect(
-        screen.getByLabelText("View envelope event").textContent,
+        screen.getByLabelText(/^View envelope:/).textContent,
       ).not.toContain("envelope");
     } finally {
       cleanup();
@@ -2502,8 +2328,10 @@ describe("local receiver to viewer integration", () => {
       });
 
       expect(
-        (await screen.findByLabelText("View event event")).textContent,
-      ).toContain("Exception");
+        (await screen.findByLabelText(/^View event:/)).querySelector(
+          ".text-destructive",
+        )?.textContent,
+      ).toBe("Event");
     } finally {
       cleanup();
       await stopReceiver(server);
@@ -2522,7 +2350,7 @@ describe("local receiver to viewer integration", () => {
         level: "error",
       });
 
-      await screen.findByLabelText("View event event");
+      await screen.findByLabelText(/^View event:/);
       fireEvent.click(screen.getByRole("button", { name: "Open errors view" }));
 
       expect(screen.getByTestId("event-detail").textContent).toContain(
@@ -2545,9 +2373,7 @@ describe("local receiver to viewer integration", () => {
       await sendEnvelope(port, "GET /customers/42");
       await sendEnvelope(port, "POST /orders");
       await waitFor(() =>
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        ),
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2),
       );
       fireEvent.click(
         screen.getAllByRole("button", { name: "Search this session" })[0]!,
@@ -2561,18 +2387,14 @@ describe("local receiver to viewer integration", () => {
         screen.getByRole("option", { name: /Filter Events for “customers”/ }),
       );
       await waitFor(() =>
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          1,
-        ),
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(1),
       );
       expect(new URLSearchParams(window.location.search).get("q")).toBe(
         "customers",
       );
       fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
       await waitFor(() =>
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        ),
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2),
       );
     } finally {
       cleanup();
@@ -2587,7 +2409,7 @@ describe("local receiver to viewer integration", () => {
       await sendEnvelope(port, "GET /matching-second");
       renderViewer(port, "/?q=matching-second");
       await screen.findByText("Connected to local receiver");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
       await waitFor(() => {
         expect(screen.getByTestId("event-detail").textContent).toContain(
           "/matching-second",
@@ -2608,14 +2430,14 @@ describe("local receiver to viewer integration", () => {
       await sendEnvelope(port, "GET /old-search");
       renderViewer(port, "/?q=old-search");
       await screen.findByText("Connected to local receiver");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
       fireEvent.click(captureAction("Clear view"));
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 500));
       });
       expect(new URLSearchParams(window.location.search).get("q")).toBeNull();
       await sendEnvelope(port, "GET /new-event");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
       expect(screen.getByTestId("event-detail").textContent).toContain(
         "/new-event",
       );
@@ -2705,16 +2527,14 @@ describe("local receiver to viewer integration", () => {
       await sendEnvelope(second.port, "GET /session-b");
       renderViewer(first.port);
       await screen.findByText("Connected to local receiver");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
       fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
       fireEvent.click(screen.getByRole("button", { name: "Connect" }));
       await screen.findByText("Connected to local receiver");
       expect(screen.getByTestId("event-list").textContent).toContain(
         "/session-a",
       );
-      expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-        1,
-      );
+      expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(1);
       fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
       fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
         target: { value: `http://127.0.0.1:${second.port}/stream` },
@@ -2728,9 +2548,7 @@ describe("local receiver to viewer integration", () => {
           "/session-a",
         );
       });
-      expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-        1,
-      );
+      expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(1);
       expect(screen.getByTestId("event-detail").textContent).toContain(
         "/session-b",
       );
@@ -2757,9 +2575,9 @@ describe("local receiver to viewer integration", () => {
       renderViewer(port, "/errors");
       await screen.findByText("Connected to local receiver");
       await waitFor(() => {
-        expect(screen.getAllByLabelText("View event event")).toHaveLength(2);
+        expect(screen.getAllByLabelText(/^View event:/)).toHaveLength(2);
       });
-      fireEvent.click(screen.getAllByLabelText("View event event")[1]!);
+      fireEvent.click(screen.getAllByLabelText(/^View event:/)[1]!);
       const sharedEventId = await waitFor(() => {
         const eventId = new URLSearchParams(window.location.search).get(
           "event",
@@ -2772,7 +2590,7 @@ describe("local receiver to viewer integration", () => {
       renderViewer(port, `/errors?event=${encodeURIComponent(sharedEventId)}`);
       await screen.findByText("Connected to local receiver");
       await waitFor(() => {
-        expect(screen.getAllByLabelText("View event event")).toHaveLength(2);
+        expect(screen.getAllByLabelText(/^View event:/)).toHaveLength(2);
       });
       expect(
         screen
@@ -2804,17 +2622,20 @@ describe("local receiver to viewer integration", () => {
       await sendEnvelope(port, "GET /second");
 
       await waitFor(() => {
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        );
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2);
       });
-      const events = screen.getAllByLabelText("View transaction event");
+      const events = screen.getAllByLabelText(/^View transaction:/);
+      const selectedEvent = () =>
+        new URLSearchParams(window.location.search).get("event");
+      fireEvent.click(events[0]!);
+      const firstEventId = await waitFor(() => {
+        expect(selectedEvent()).not.toBeNull();
+        return selectedEvent();
+      });
       fireEvent.click(events[1]!);
       const selectedEventId = await waitFor(() => {
-        const eventId = new URLSearchParams(window.location.search).get(
-          "event",
-        );
-        expect(eventId).not.toBeNull();
+        const eventId = selectedEvent();
+        expect(eventId).not.toBe(firstEventId);
         return eventId!;
       });
       expect(new URLSearchParams(window.location.search).get("event")).toBe(
@@ -2849,7 +2670,7 @@ describe("local receiver to viewer integration", () => {
         type: "event",
         level: "error",
       });
-      await screen.findByLabelText("View event event");
+      await screen.findByLabelText(/^View event:/);
 
       fireEvent.click(
         screen.getAllByRole("button", { name: "Search this session" })[0]!,
@@ -2895,7 +2716,7 @@ describe("local receiver to viewer integration", () => {
         renderViewer(port, "/logs");
         await screen.findByText("Connected to local receiver");
         await waitFor(() =>
-          expect(screen.getAllByLabelText("View log event")).toHaveLength(2),
+          expect(screen.getAllByLabelText(/^View log:/)).toHaveLength(2),
         );
         fireEvent.click(screen.getByRole("button", { name: "Filters" }));
         fireEvent.click(
@@ -2904,7 +2725,7 @@ describe("local receiver to viewer integration", () => {
           }),
         );
         fireEvent.click(screen.getByRole("button", { name: "Filters (1)" }));
-        expect(screen.getAllByLabelText("View log event")).toHaveLength(1);
+        expect(screen.getAllByLabelText(/^View log:/)).toHaveLength(1);
         fireEvent.click(
           screen.getAllByRole("button", { name: "Search this session" })[0]!,
         );
@@ -2939,7 +2760,7 @@ describe("local receiver to viewer integration", () => {
       await sendLog(port, "Selected log", "logger-a");
       renderViewer(port, "/logs");
       await screen.findByText("Connected to local receiver");
-      fireEvent.click(await screen.findByLabelText("View log event"));
+      fireEvent.click(await screen.findByLabelText(/^View log:/));
       fireEvent.click(screen.getByRole("button", { name: "Filters" }));
       fireEvent.click(screen.getByRole("checkbox", { name: "logger-a" }));
       fireEvent.click(screen.getByRole("checkbox", { name: "info" }));
@@ -2974,11 +2795,11 @@ describe("local receiver to viewer integration", () => {
       renderViewer(port);
       await screen.findByText("Connected to local receiver");
       await sendEnvelope(port, "GET /clear-me");
-      await screen.findByLabelText("View transaction event");
+      await screen.findByLabelText(/^View transaction:/);
 
       fireEvent.click(captureAction("Clear view"));
 
-      expect(screen.queryByLabelText("View transaction event")).toBeNull();
+      expect(screen.queryByLabelText(/^View transaction:/)).toBeNull();
       expect(screen.getByText("No events displayed")).not.toBeNull();
     } finally {
       cleanup();
@@ -2998,9 +2819,7 @@ describe("local receiver to viewer integration", () => {
       });
 
       await waitFor(() => {
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        );
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2);
       });
 
       const traceRelationship =
@@ -3019,13 +2838,11 @@ describe("local receiver to viewer integration", () => {
       renderViewer(port);
       await screen.findByText("Connected to local receiver");
       await sendEnvelope(port, "GET /selected");
-      fireEvent.click(await screen.findByLabelText("View transaction event"));
+      fireEvent.click(await screen.findByLabelText(/^View transaction:/));
       await sendEnvelope(port, "GET /new");
 
       await waitFor(() => {
-        expect(screen.getAllByLabelText("View transaction event")).toHaveLength(
-          2,
-        );
+        expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(2);
       });
 
       expect(screen.getByTestId("event-detail").textContent).toContain(
@@ -3042,6 +2859,165 @@ describe("local receiver to viewer integration", () => {
       expect(
         screen.queryByRole("button", { name: "View 1 new event" }),
       ).toBeNull();
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("opens the newest useful event instead of the SDK session", async () => {
+    const { server, port } = await startReceiver();
+
+    try {
+      renderViewer(port);
+      await screen.findByText("Connected to local receiver");
+      await sendEnvelope(port, "session", { type: "session" });
+      await screen.findByRole("heading", { name: "Select an event" });
+      expect(screen.queryByTestId("event-detail")).toBeNull();
+
+      await sendEnvelope(port, "GET /request");
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "GET /request",
+        );
+      });
+
+      // The first error outranks the request; later errors do not move it.
+      await sendEnvelope(port, "POST /first-error", {
+        type: "event",
+        level: "error",
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "POST /first-error",
+        );
+      });
+      await sendEnvelope(port, "POST /second-error", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /second-error");
+      expect(screen.getByTestId("event-detail").textContent).toContain(
+        "POST /first-error",
+      );
+
+      fireEvent.click(screen.getByLabelText(/^View transaction:/));
+      await sendEnvelope(port, "POST /third-error", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /third-error");
+      expect(screen.getByTestId("event-detail").textContent).toContain(
+        "GET /request",
+      );
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("using the detail of the default pick keeps it open", async () => {
+    const { server, port } = await startReceiver();
+
+    try {
+      renderViewer(port);
+      await screen.findByText("Connected to local receiver");
+      await sendEnvelope(port, "GET /request");
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "GET /request",
+        );
+      });
+
+      const json = screen.getByRole("tab", { name: "JSON" });
+      fireEvent.pointerDown(json);
+      fireEvent.click(json);
+      await sendEnvelope(port, "POST /error", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /error");
+
+      expect(screen.getByTestId("event-detail").textContent).toContain(
+        "GET /request",
+      );
+      expect(screen.getByTestId("highlighted-json")).not.toBeNull();
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("the default pick does not go stale outside Events", async () => {
+    const { server, port } = await startReceiver();
+    const detail = () => screen.getByTestId("event-detail").textContent;
+
+    try {
+      renderViewer(port);
+      await screen.findByText("Connected to local receiver");
+      await sendEnvelope(port, "POST /first", {
+        type: "event",
+        level: "error",
+      });
+      await waitFor(() => expect(detail()).toContain("POST /first"));
+
+      fireEvent.click(screen.getByRole("button", { name: "Open errors view" }));
+      await screen.findByRole("heading", { name: "Errors" });
+      await sendEnvelope(port, "POST /second", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /second");
+      fireEvent.click(screen.getByRole("button", { name: "Open events view" }));
+      await waitFor(() => expect(detail()).toContain("POST /second"));
+
+      // Back from a clicked event opens the newest error, not an older pick.
+      await sendEnvelope(port, "POST /third", {
+        type: "event",
+        level: "error",
+      });
+      await screen.findByLabelText("View event: POST /third");
+      expect(detail()).toContain("POST /second");
+      fireEvent.click(screen.getByLabelText("View event: POST /first"));
+      await waitFor(() => expect(detail()).toContain("POST /first"));
+      // nuqs writes the URL at most every 50ms, so the click's history entry
+      // can land after Back unless we wait for it.
+      await waitFor(() => {
+        expect(
+          new URLSearchParams(window.location.search).get("event"),
+        ).not.toBeNull();
+      });
+      await act(async () => {
+        window.history.back();
+      });
+      await waitFor(() => expect(detail()).toContain("POST /third"));
+    } finally {
+      cleanup();
+      await stopReceiver(server);
+    }
+  });
+
+  test("opens the newest retained error when the viewer connects", async () => {
+    const { server, port } = await startReceiver();
+
+    try {
+      await sendEnvelope(port, "session", { type: "session" });
+      await sendEnvelope(port, "POST /older-error", {
+        type: "event",
+        level: "error",
+      });
+      await sendEnvelope(port, "GET /request");
+      await sendEnvelope(port, "POST /newest-error", {
+        type: "event",
+        level: "error",
+      });
+      renderViewer(port);
+
+      await waitFor(() => {
+        expect(screen.getByTestId("event-detail").textContent).toContain(
+          "POST /newest-error",
+        );
+      });
     } finally {
       cleanup();
       await stopReceiver(server);
@@ -3154,6 +3130,7 @@ describe("local receiver to viewer integration", () => {
   });
 
   test("groups trace records into one trace investigation", async () => {
+    wideWindow = true;
     const { server, port } = await startReceiver();
 
     try {

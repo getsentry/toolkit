@@ -27,10 +27,8 @@ it("search_replays runs the shared handler locked to replays", async () => {
         "period",
         "regionUrl",
         "limit",
-        "includeExplanation",
       ],
       "options": {
-        "lockDataset": true,
         "output": "structured",
       },
     }

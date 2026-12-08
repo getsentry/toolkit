@@ -27,7 +27,11 @@ import {
   TEST_PROJECT,
   TEST_TOKEN,
 } from "../mocks/routes.js";
-import { createMockServer, type MockServer } from "../mocks/server.js";
+import {
+  createMockServer,
+  type MockServer,
+  routeParam,
+} from "../mocks/server.js";
 
 let testConfigDir: string;
 let mockServer: MockServer;
@@ -162,11 +166,11 @@ describe.each([
           method: "PUT",
           path: "/api/0/organizations/:orgSlug/issues/:issueId/",
           response: (_req, params) => {
-            mutatedId = params.issueId;
+            mutatedId = routeParam(params, "issueId");
             return {
               body: {
                 ...feedbackFixture,
-                id: params.issueId,
+                id: routeParam(params, "issueId"),
                 status,
               },
             };
@@ -274,6 +278,7 @@ describe("sentry feedback list", () => {
     await ctx.setAuthToken(TEST_TOKEN);
 
     for (const limit of [25, 50]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and stored cursors
       const firstPage = await ctx.run([
         "feedback",
         "list",
@@ -292,6 +297,7 @@ describe("sentry feedback list", () => {
     }
 
     for (const limit of [25, 50]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and stored cursors
       const nextPage = await ctx.run([
         "feedback",
         "list",
@@ -324,6 +330,7 @@ describe("sentry feedback view", () => {
     ).toBe(0);
 
     for (const input of ["@latest", `${TEST_FEEDBACK_LATEST_ORG}/@latest`]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and stored cursors
       const result = await ctx.run([
         "feedback",
         "view",
@@ -414,6 +421,7 @@ describe("sentry feedback view", () => {
       `https://${TEST_ORG}.sentry.io/feedback/?feedbackSlug=${TEST_PROJECT}%3A${TEST_FEEDBACK_ID}`,
     ];
     for (const input of inputs) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and stored cursors
       const result = await ctx.run([
         "feedback",
         "view",

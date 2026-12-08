@@ -22,7 +22,7 @@ import {
   STORE_LIMITS,
   type StoreLimits,
 } from "../../../src/lib/telemetry/offline-store.js";
-import { useTestConfigDir } from "../../helpers.js";
+import { at, useTestConfigDir } from "../../helpers.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -87,7 +87,7 @@ describe.each(["node", "wasm"] as const)(
 
       expect(claimed?.[0]).toEqual(envelope[0]);
       expect(claimed?.[1][0]).toEqual(envelope[1][0]);
-      expect(claimed?.[1][1]?.[0]).toEqual(envelope[1][1]?.[0]);
+      expect(claimed?.[1][1]?.[0]).toEqual(envelope[1][1][0]);
       expect(Buffer.from(claimed?.[1][1]?.[1] as Uint8Array)).toEqual(
         Buffer.from(bytes),
       );
@@ -96,6 +96,7 @@ describe.each(["node", "wasm"] as const)(
     test("claims the oldest first and deletes what it claims", async () => {
       const { clock, store } = storeAt();
       for (const id of ["a", "b", "c"]) {
+        // oxlint-disable-next-line no-await-in-loop -- pushes in order as the clock advances
         await store.push(eventEnvelope(id));
         clock.now += 1;
       }
@@ -109,6 +110,7 @@ describe.each(["node", "wasm"] as const)(
     test("keeps only the newest maxEntries envelopes", async () => {
       const { clock, store } = storeAt({ ...STORE_LIMITS, maxEntries: 3 });
       for (const id of ["a", "b", "c", "d", "e"]) {
+        // oxlint-disable-next-line no-await-in-loop -- pushes in order as the clock advances
         await store.push(transactionEnvelope(id));
         clock.now += 1;
       }
@@ -121,6 +123,7 @@ describe.each(["node", "wasm"] as const)(
       const size = compressEnvelope(eventEnvelope("a")).byteLength;
       const { clock, store } = storeAt({ ...STORE_LIMITS, maxBytes: size * 2 });
       for (const id of ["a", "b", "c"]) {
+        // oxlint-disable-next-line no-await-in-loop -- pushes in order as the clock advances
         await store.push(eventEnvelope(id));
         clock.now += 1;
       }
@@ -140,6 +143,7 @@ describe.each(["node", "wasm"] as const)(
       await store.push(eventEnvelope("e1"));
       clock.now += 1;
       for (const id of ["t1", "t2"]) {
+        // oxlint-disable-next-line no-await-in-loop -- pushes in order as the clock advances
         await store.push(transactionEnvelope(id));
         clock.now += 1;
       }
@@ -153,6 +157,7 @@ describe.each(["node", "wasm"] as const)(
     test("expired rows don't count against the caps", async () => {
       const { clock, store } = storeAt({ ...STORE_LIMITS, maxEntries: 2 });
       for (const id of ["e1", "e2"]) {
+        // oxlint-disable-next-line no-await-in-loop -- pushes in order as the clock advances
         await store.push(eventEnvelope(id));
       }
       clock.now += STORE_LIMITS.maxErrorAgeMs + 1;
@@ -190,7 +195,7 @@ describe.each(["node", "wasm"] as const)(
       const { clock, store } = storeAt();
       await store.push(transactionEnvelope("a"));
       clock.now += 3 * DAY_MS;
-      const [claimed] = store.claim(1);
+      const claimed = at(store.claim(1), 0);
       await store.push(claimed);
       clock.now += 2 * DAY_MS;
 

@@ -62,7 +62,7 @@ With this skill, agents can:
 - **Authenticate** - Help you set up CLI authentication
 - **View agent conversations** - List and inspect AI agent conversation transcripts with `sentry agent-conversation`
 - **Check service status** - Query the Sentry status page with `sentry status` (no auth required)
-- **Process WebAssembly** - Add build IDs and split debug data from wasm modules with `sentry wasm-split` (no auth required)
+- **Process WebAssembly** - Add build IDs and split debug data from wasm modules with `sentry debug-files wasm split` (no auth required)
 
 ## How It Works
 

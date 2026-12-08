@@ -19,7 +19,7 @@ import { logger } from "../logger.js";
 import { storedCredentialIdentity } from "./identity-hash.js";
 import type { Database } from "./sqlite.js";
 
-export const CURRENT_SCHEMA_VERSION = 21;
+export const CURRENT_SCHEMA_VERSION = 22;
 
 /** Environment variable to disable auto-repair */
 const NO_AUTO_REPAIR_ENV = "SENTRY_CLI_NO_AUTO_REPAIR";
@@ -89,6 +89,11 @@ export const TABLE_SCHEMAS: Record<string, TableSchema> = {
       name: { type: "TEXT" },
       token: { type: "TEXT" },
       refresh_token: { type: "TEXT" },
+      // OAuth client ID that issued this credential's refresh token. Used on
+      // refresh so Sentry looks up the refresh token under the issuing OAuth
+      // application even if SENTRY_CLIENT_ID changes later. NULL for API tokens
+      // and rows stored before v22 (refresh falls back to getClientId()).
+      client_id: { type: "TEXT", addedInVersion: 22 },
       expires_at: { type: "INTEGER" },
       issued_at: { type: "INTEGER" },
       is_active: { type: "INTEGER", notNull: true, default: "0" },
@@ -899,7 +904,7 @@ function backfillOrgRegionAccounts(db: Database): void {
 }
 
 function migrateSingleAuthToAccounts(db: Database): void {
-  db.exec(EXPECTED_TABLES.accounts as string);
+  db.exec(EXPECTED_TABLES["accounts"] as string);
 
   const auth = tableExists(db, "auth")
     ? (db
@@ -1040,8 +1045,8 @@ export function runMigrations(db: Database): void {
   // `user_info` table this step also created was folded into `accounts` in v18.
   if (currentVersion < 2) {
     db.exec(`
-      ${EXPECTED_TABLES.org_regions};
-      ${EXPECTED_TABLES.instance_info};
+      ${EXPECTED_TABLES["org_regions"]};
+      ${EXPECTED_TABLES["instance_info"]};
     `);
   }
 
@@ -1059,12 +1064,12 @@ export function runMigrations(db: Database): void {
     addColumnIfMissing(db, "dsn_cache", "root_dir_mtime", "INTEGER");
     addColumnIfMissing(db, "dsn_cache", "ttl_expires_at", "INTEGER");
 
-    db.exec(EXPECTED_TABLES.project_root_cache as string);
+    db.exec(EXPECTED_TABLES["project_root_cache"] as string);
   }
 
   // Migration 4 -> 5: Add pagination_cursors table for --cursor last support
   if (currentVersion < 5) {
-    db.exec(EXPECTED_TABLES.pagination_cursors as string);
+    db.exec(EXPECTED_TABLES["pagination_cursors"] as string);
   }
 
   // Migration 5 -> 6: Repair pagination_cursors if created with wrong PK (CLI-72)
@@ -1077,7 +1082,7 @@ export function runMigrations(db: Database): void {
     !hasPrimaryKey(db, "pagination_cursors", ["command_key", "context"])
   ) {
     db.exec("DROP TABLE pagination_cursors");
-    db.exec(EXPECTED_TABLES.pagination_cursors as string);
+    db.exec(EXPECTED_TABLES["pagination_cursors"] as string);
   }
 
   // Migration 6 -> 7: Add project_id column to project_cache for numeric project filtering
@@ -1102,7 +1107,7 @@ export function runMigrations(db: Database): void {
 
   // Migration 10 -> 11: Add completion_telemetry_queue table
   if (currentVersion < 11) {
-    db.exec(EXPECTED_TABLES.completion_telemetry_queue as string);
+    db.exec(EXPECTED_TABLES["completion_telemetry_queue"] as string);
   }
 
   // Migration 11 -> 12: Replace pagination_cursors with cursor-stack schema.
@@ -1113,7 +1118,7 @@ export function runMigrations(db: Database): void {
     if (tableExists(db, "pagination_cursors")) {
       db.exec("DROP TABLE pagination_cursors");
     }
-    db.exec(EXPECTED_TABLES.pagination_cursors as string);
+    db.exec(EXPECTED_TABLES["pagination_cursors"] as string);
   }
 
   // Migration 12 -> 13: Consolidate defaults into metadata KV table.
@@ -1142,14 +1147,14 @@ export function runMigrations(db: Database): void {
   // lookups (used by `issue resolve --in @commit` to match git origin →
   // Sentry-registered repo without an extra API round trip).
   if (currentVersion < 14) {
-    db.exec(EXPECTED_TABLES.repo_cache as string);
+    db.exec(EXPECTED_TABLES["repo_cache"] as string);
   }
 
   // Migration 14 -> 15: Add issue_org_cache table for numeric-id → org
   // mappings used by `issue view <numeric-id>` to skip the legacy unscoped
   // `/api/0/issues/{id}/` endpoint on repeat runs.
   if (currentVersion < 15) {
-    db.exec(EXPECTED_TABLES.issue_org_cache as string);
+    db.exec(EXPECTED_TABLES["issue_org_cache"] as string);
   }
 
   // Migration 15 -> 16: Add host column to auth table for host-scoped tokens.
@@ -1165,7 +1170,7 @@ export function runMigrations(db: Database): void {
   if (currentVersion < 17) {
     db.transaction(() => {
       db.exec("DROP TABLE IF EXISTS org_regions");
-      db.exec(EXPECTED_TABLES.org_regions as string);
+      db.exec(EXPECTED_TABLES["org_regions"] as string);
     })();
   }
 
@@ -1187,13 +1192,19 @@ export function runMigrations(db: Database): void {
   // Migration 19 -> 20: Add completion_cache for issue and dashboard shell
   // completion from entities seen during normal CLI usage.
   if (currentVersion < 20) {
-    db.exec(EXPECTED_TABLES.completion_cache as string);
+    db.exec(EXPECTED_TABLES["completion_cache"] as string);
   }
 
   // Migration 20 -> 21: Add telemetry_envelope_queue for telemetry envelopes
   // that failed to send, retried by the next run.
   if (currentVersion < 21) {
-    db.exec(EXPECTED_TABLES.telemetry_envelope_queue as string);
+    db.exec(EXPECTED_TABLES["telemetry_envelope_queue"] as string);
+  }
+
+  // Migration 21 -> 22: Persist the issuing OAuth client ID per account so
+  // token refresh uses the same OAuth application that issued the credential.
+  if (currentVersion < 22) {
+    addColumnIfMissing(db, "accounts", "client_id", "TEXT");
   }
 
   if (currentVersion < CURRENT_SCHEMA_VERSION) {

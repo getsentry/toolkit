@@ -1,0 +1,193 @@
+diff --git a/lib/pbxProject.js b/lib/pbxProject.js
+index 068548ab89dfd2d39f90d46d881c17dc86f90bf4..0b13d694a480beb26d98580b86cac300e75825f0 100644
+--- a/lib/pbxProject.js
++++ b/lib/pbxProject.js
+@@ -74,7 +74,7 @@ pbxProject.prototype.allUuids = function() {
+         uuids = [],
+         section;
+ 
+-    for (key in sections) {
++    for (var key in sections) {
+         section = sections[key]
+         uuids = uuids.concat(Object.keys(section))
+     }
+@@ -433,7 +433,7 @@ pbxProject.prototype.removeCopyfile = function(fpath, opt) {
+ 
+ pbxProject.prototype.removeFromPbxCopyfilesBuildPhase = function(file) {
+     var sources = this.pbxCopyfilesBuildPhaseObj(file.target);
+-    for (i in sources.files) {
++    for (var i in sources.files) {
+         if (sources.files[i].comment == longComment(file)) {
+             sources.files.splice(i, 1);
+             break;
+@@ -546,7 +546,7 @@ pbxProject.prototype.removePbxGroup = function (groupName) {
+     var section = this.hash.project.objects['PBXGroup'],
+         key, itemKey;
+ 
+-    for (key in section) {
++    for (var key in section) {
+         // only look for comments
+         if (!COMMENT_KEY.test(key)) continue;
+ 
+@@ -585,7 +585,7 @@ pbxProject.prototype.removeFromPbxFileReferenceSection = function(file) {
+ 
+     var i;
+     var refObj = pbxFileReferenceObj(file);
+-    for (i in this.pbxFileReferenceSection()) {
++    for (var i in this.pbxFileReferenceSection()) {
+         if (this.pbxFileReferenceSection()[i].name == refObj.name ||
+             ('"' + this.pbxFileReferenceSection()[i].name + '"') == refObj.name ||
+             this.pbxFileReferenceSection()[i].path == refObj.path ||
+@@ -638,7 +638,7 @@ pbxProject.prototype.removeFromPluginsPbxGroup = function(file) {
+         return null;
+     }
+     var pluginsGroupChildren = this.pbxGroupByName('Plugins').children, i;
+-    for (i in pluginsGroupChildren) {
++    for (var i in pluginsGroupChildren) {
+         if (pbxGroupChild(file).value == pluginsGroupChildren[i].value &&
+             pbxGroupChild(file).comment == pluginsGroupChildren[i].comment) {
+             pluginsGroupChildren.splice(i, 1);
+@@ -661,7 +661,7 @@ pbxProject.prototype.removeFromResourcesPbxGroup = function(file) {
+         return null;
+     }
+     var pluginsGroupChildren = this.pbxGroupByName('Resources').children, i;
+-    for (i in pluginsGroupChildren) {
++    for (var i in pluginsGroupChildren) {
+         if (pbxGroupChild(file).value == pluginsGroupChildren[i].value &&
+             pbxGroupChild(file).comment == pluginsGroupChildren[i].comment) {
+             pluginsGroupChildren.splice(i, 1);
+@@ -685,7 +685,7 @@ pbxProject.prototype.removeFromFrameworksPbxGroup = function(file) {
+     }
+     var pluginsGroupChildren = this.pbxGroupByName('Frameworks').children;
+ 
+-    for (i in pluginsGroupChildren) {
++    for (var i in pluginsGroupChildren) {
+         if (pbxGroupChild(file).value == pluginsGroupChildren[i].value &&
+             pbxGroupChild(file).comment == pluginsGroupChildren[i].comment) {
+             pluginsGroupChildren.splice(i, 1);
+@@ -705,7 +705,7 @@ pbxProject.prototype.removeFromPbxEmbedFrameworksBuildPhase = function (file) {
+     var sources = this.pbxEmbedFrameworksBuildPhaseObj(file.target);
+     if (sources) {
+         var files = [];
+-        for (i in sources.files) {
++        for (var i in sources.files) {
+             if (sources.files[i].comment != longComment(file)) {
+                 files.push(sources.files[i]);
+             }
+@@ -728,7 +728,7 @@ pbxProject.prototype.removeFromProductsPbxGroup = function(file) {
+         return null;
+     }
+     var productsGroupChildren = this.pbxGroupByName('Products').children, i;
+-    for (i in productsGroupChildren) {
++    for (var i in productsGroupChildren) {
+         if (pbxGroupChild(file).value == productsGroupChildren[i].value &&
+             pbxGroupChild(file).comment == productsGroupChildren[i].comment) {
+             productsGroupChildren.splice(i, 1);
+@@ -745,7 +745,7 @@ pbxProject.prototype.addToPbxSourcesBuildPhase = function(file) {
+ pbxProject.prototype.removeFromPbxSourcesBuildPhase = function(file) {
+ 
+     var sources = this.pbxSourcesBuildPhaseObj(file.target), i;
+-    for (i in sources.files) {
++    for (var i in sources.files) {
+         if (sources.files[i].comment == longComment(file)) {
+             sources.files.splice(i, 1);
+             break;
+@@ -761,7 +761,7 @@ pbxProject.prototype.addToPbxResourcesBuildPhase = function(file) {
+ pbxProject.prototype.removeFromPbxResourcesBuildPhase = function(file) {
+     var sources = this.pbxResourcesBuildPhaseObj(file.target), i;
+ 
+-    for (i in sources.files) {
++    for (var i in sources.files) {
+         if (sources.files[i].comment == longComment(file)) {
+             sources.files.splice(i, 1);
+             break;
+@@ -776,7 +776,7 @@ pbxProject.prototype.addToPbxFrameworksBuildPhase = function(file) {
+ 
+ pbxProject.prototype.removeFromPbxFrameworksBuildPhase = function(file) {
+     var sources = this.pbxFrameworksBuildPhaseObj(file.target);
+-    for (i in sources.files) {
++    for (var i in sources.files) {
+         if (sources.files[i].comment == longComment(file)) {
+             sources.files.splice(i, 1);
+             break;
+@@ -914,7 +914,7 @@ pbxProject.prototype.addBuildPhase = function(filePathsArray, buildPhaseType, co
+ 
+         var buildFileKey = key.split(COMMENT_KEY)[0],
+             buildFile = buildFileSection[buildFileKey];
+-        fileReference = fileReferenceSection[buildFile.fileRef];
++        var fileReference = fileReferenceSection[buildFile.fileRef];
+ 
+         if (!fileReference) continue;
+ 
+@@ -987,7 +987,7 @@ pbxProject.prototype.pbxGroupByName = function(name) {
+     var groups = this.hash.project.objects['PBXGroup'],
+         key, groupKey;
+ 
+-    for (key in groups) {
++    for (var key in groups) {
+         // only look for comments
+         if (!COMMENT_KEY.test(key)) continue;
+ 
+@@ -1024,7 +1024,7 @@ pbxProject.prototype.pbxItemByComment = function(name, pbxSectionName) {
+     var section = this.hash.project.objects[pbxSectionName],
+         key, itemKey;
+ 
+-    for (key in section) {
++    for (var key in section) {
+         // only look for comments
+         if (!COMMENT_KEY.test(key)) continue;
+ 
+@@ -1078,7 +1078,7 @@ pbxProject.prototype.buildPhaseObject = function(name, group, target) {
+         obj, sectionKey, key;
+     var buildPhase = this.buildPhase(group, target);
+ 
+-    for (key in section) {
++    for (var key in section) {
+ 
+         // only look for comments
+         if (!COMMENT_KEY.test(key)) continue;
+@@ -1098,7 +1098,7 @@ pbxProject.prototype.addBuildProperty = function(prop, value, build_name) {
+     var configurations = nonComments(this.pbxXCBuildConfigurationSection()),
+         key, configuration;
+ 
+-    for (key in configurations){
++    for (var key in configurations){
+         configuration = configurations[key];
+         if (!build_name || configuration.name === build_name){
+             configuration.buildSettings[prop] = value;
+@@ -1110,7 +1110,7 @@ pbxProject.prototype.removeBuildProperty = function(prop, build_name) {
+     var configurations = nonComments(this.pbxXCBuildConfigurationSection()),
+         key, configuration;
+ 
+-    for (key in configurations){
++    for (var key in configurations){
+         configuration = configurations[key];
+         if (configuration.buildSettings[prop] &&
+             !build_name || configuration.name === build_name){
+@@ -1725,7 +1725,7 @@ function unquote(str) {
+ 
+ function buildPhaseNameForIsa (isa) {
+ 
+-    BUILDPHASENAME_BY_ISA = {
++    var BUILDPHASENAME_BY_ISA = {
+         PBXCopyFilesBuildPhase: 'Copy Files',
+         PBXResourcesBuildPhase: 'Resources',
+         PBXSourcesBuildPhase: 'Sources',
+@@ -1737,7 +1737,7 @@ function buildPhaseNameForIsa (isa) {
+ 
+ function producttypeForTargettype (targetType) {
+ 
+-    PRODUCTTYPE_BY_TARGETTYPE = {
++    var PRODUCTTYPE_BY_TARGETTYPE = {
+             application: 'com.apple.product-type.application',
+             app_extension: 'com.apple.product-type.app-extension',
+             bundle: 'com.apple.product-type.bundle',
+@@ -1757,7 +1757,7 @@ function producttypeForTargettype (targetType) {
+ 
+ function filetypeForProducttype (productType) {
+ 
+-    FILETYPE_BY_PRODUCTTYPE = {
++    var FILETYPE_BY_PRODUCTTYPE = {
+             'com.apple.product-type.application': '"wrapper.application"',
+             'com.apple.product-type.app-extension': '"wrapper.app-extension"',
+             'com.apple.product-type.bundle': '"wrapper.plug-in"',

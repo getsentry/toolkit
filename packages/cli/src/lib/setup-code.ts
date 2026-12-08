@@ -18,7 +18,7 @@ import {
   inheritEnvTokenHost,
 } from "./env-token-host.js";
 import { toLoginUser } from "./interactive-login.js";
-import { exchangeSetupCode } from "./oauth.js";
+import { exchangeSetupCode, getClientId } from "./oauth.js";
 import { registerLoginTrustAnchor } from "./token-host.js";
 import { ValidationError } from "./errors.js";
 import { normalizeHttpOrigin } from "./sentry-urls.js";
@@ -59,13 +59,17 @@ export function getSetupCodeHost(code: string): string {
 /** Redeem a private setup code, replacing only the issuing server's selected login. */
 export async function bootstrapAuthentication(
   options: {
+    /** Private setup credential provided by Sentry. */
+    code?: string;
     /** Explicit consent to replace an existing stored login. */
     force?: boolean;
     /** Explicit issuing instance URL, required for HTTP without a boot-time URL. */
     url?: string;
+    /** OAuth application that issued the setup credential. */
+    clientId?: string;
   } = {},
 ): Promise<BootstrapResult> {
-  const code = getEnv().SENTRY_SETUP_CODE;
+  const code = (options.code ?? getEnv()["SENTRY_SETUP_CODE"])?.trim();
 
   if (!code) {
     throw new ValidationError(
@@ -112,10 +116,12 @@ export async function bootstrapAuthentication(
   inheritEnvTokenHost(env);
 
   return await withEnv(env, async () => {
-    const token = await exchangeSetupCode(code, host);
+    const clientId = options.clientId ?? getClientId();
+    const token = await exchangeSetupCode(code, host, clientId);
     const accessToken = normalizeAuthToken(token.access_token);
     setAuthToken(accessToken, token.expires_in, token.refresh_token, {
       host,
+      clientId,
     });
     pointDefaultUrlAtAccount(host);
 

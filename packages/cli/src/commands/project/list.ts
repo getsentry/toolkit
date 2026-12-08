@@ -37,7 +37,9 @@ import {
   resolveCursor,
 } from "../../lib/db/pagination.js";
 import { ResolutionError, withAuthGuard } from "../../lib/errors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { mapBounded } from "../../lib/fan-out.js";
+import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import {
   buildListCommand,
@@ -94,7 +96,7 @@ type ListFlags = {
  * {@link ListFlags} plus the name filter taken from the target
  * (`sentry project list <org>/web-*`), which the handlers apply.
  */
-type ProjectListFlags = ListFlags & { readonly filter?: string };
+type ProjectListFlags = ListFlags & { readonly filter?: string | undefined };
 
 /**
  * Project with optional organization context for display.
@@ -155,18 +157,12 @@ export async function fetchOrgProjectsByName(
  */
 export async function fetchAllOrgProjects(): Promise<ProjectWithOrg[]> {
   const orgs = await listOrganizations();
-  const results: ProjectWithOrg[] = [];
-
-  for (const org of orgs) {
-    const projectsResult = await withAuthGuard(() =>
-      fetchOrgProjects(org.slug),
-    );
-    if (projectsResult.ok) {
-      results.push(...projectsResult.value);
-    }
-  }
-
-  return results;
+  const orgResults = await mapBounded(
+    orgs,
+    (org) => withAuthGuard(() => fetchOrgProjects(org.slug)),
+    ORG_FANOUT_CONCURRENCY,
+  );
+  return orgResults.flatMap((result) => (result.ok ? result.value : []));
 }
 
 /**
@@ -275,8 +271,8 @@ export function buildContextKey(
 /** Result of resolving organizations to fetch projects from */
 type OrgResolution = {
   orgs: string[];
-  footer?: string;
-  skippedSelfHosted?: number;
+  footer?: string | undefined;
+  skippedSelfHosted?: number | undefined;
 };
 
 /**
@@ -324,7 +320,10 @@ export function displayProjectTable(projects: ProjectWithOrg[]): string {
  * that mirrors `fetchOrgProjectsSafe` — re-throws auth errors but
  * silently returns empty for other failures (403, network errors).
  */
-type PaginatedResult = { projects: ProjectWithOrg[]; nextCursor?: string };
+type PaginatedResult = {
+  projects: ProjectWithOrg[];
+  nextCursor?: string | undefined;
+};
 
 async function fetchPaginatedSafe(
   org: string,
@@ -351,7 +350,7 @@ async function fetchPaginatedSafe(
 async function fetchAutoDetectProjects(
   orgs: string[],
   flags: ProjectListFlags,
-): Promise<{ projects: ProjectWithOrg[]; nextCursor?: string }> {
+): Promise<{ projects: ProjectWithOrg[]; nextCursor?: string | undefined }> {
   if (orgs.length === 1 && !flags.platform && !flags.filter) {
     return await fetchPaginatedSafe(orgs[0] as string, flags.limit);
   }
@@ -749,11 +748,11 @@ export async function handleProjectSearch(
   flags: ProjectListFlags,
   options?: {
     /** Original user input before normalization — for clearer messages. */
-    originalSlug?: string;
+    originalSlug?: string | undefined;
     /** Organization slug to scope the search to (e.g. from "org/My Project"). */
-    scopedOrg?: string;
+    scopedOrg?: string | undefined;
     /** Classification supplied by the dispatcher after its target pre-check. */
-    projectSearchResolution?: ProjectSearchTargetResolution;
+    projectSearchResolution?: ProjectSearchTargetResolution | undefined;
   },
 ): Promise<ListResult<ProjectWithOrg>> {
   const { originalSlug, scopedOrg, projectSearchResolution } = options ?? {};
@@ -923,7 +922,7 @@ export const listCommand = buildListCommand("project", {
     },
     jsonTransform: (result: ListResult<ProjectWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
-    schema: ProjectListItemSchema,
+    schema: listOrArrayOf(ProjectListItemSchema),
   },
   parameters: {
     positional: listTargetPositional({ names: true, multi: true }),

@@ -1,14 +1,24 @@
 import { describe, expect, test } from "vitest";
+import {
+  goPanicEvent,
+  rubyExceptionEvent,
+} from "../../../../packages/cli/test/fixtures/local-sdk-events.ts";
 import { sdkException } from "../test-fixtures/sdk-exception.ts";
+import {
+  sessionsAggregateEnvelope,
+  werkzeugBanner,
+  werkzeugLogEnvelope,
+} from "../test-fixtures/sentry-python.ts";
 import {
   DEFAULT_STREAM_URL,
   decodeEnvelope,
   parseStreamEndpoint,
-  getPreferredStreamUrl,
   resolveInitialStreamUrl,
   getStreamUrlFromHash,
+  getSessionIdFromQuery,
   getStreamUrlFromQuery,
-  getStreamUrlFromStorage,
+  isSessionStreamPath,
+  sessionActionUrl,
 } from "./spotlight.js";
 
 describe("getStreamUrlFromHash", () => {
@@ -73,9 +83,16 @@ describe("getStreamUrlFromHash", () => {
   });
 
   test("accepts a loopback daemon session stream with a read capability", () => {
-    const url =
-      "http://127.0.0.1:8969/_local/v1/sessions/session/stream?cap=read";
+    const url = "http://127.0.0.1:8969/stream/session?cap=read";
     expect(parseStreamEndpoint(url)).toEqual({ url, kind: "loopback" });
+  });
+
+  test("accepts a short daemon session URL", () => {
+    const url = "http://127.0.0.1:8969/stream/01a24705-18af-7a13";
+    expect(parseStreamEndpoint(url)).toEqual({ url, kind: "loopback" });
+    expect(
+      parseStreamEndpoint("http://127.0.0.1:8969/stream/a/b"),
+    ).toBeUndefined();
   });
 
   test("rejects a non-loopback stream URL", () => {
@@ -84,37 +101,16 @@ describe("getStreamUrlFromHash", () => {
     ).toBeUndefined();
   });
 
-  test("restores a valid saved loopback stream URL", () => {
-    expect(getStreamUrlFromStorage("http://127.0.0.1:8969/stream")).toBe(
-      "http://127.0.0.1:8969/stream",
-    );
-  });
-
-  test("rejects a saved non-loopback stream URL", () => {
-    expect(
-      getStreamUrlFromStorage("http://example.com/stream"),
-    ).toBeUndefined();
-  });
-
-  test("prefers a fresh CLI fragment over a saved stream URL", () => {
-    expect(
-      getPreferredStreamUrl(
-        "#stream=http%3A%2F%2Flocalhost%3A9000%2Fstream",
-        "http://127.0.0.1:8969/stream",
-      ),
-    ).toBe("http://localhost:9000/stream");
-  });
-
-  test("accepts a plain loopback url query over saved connections without accepting credentials or remote targets", () => {
+  test("accepts a plain loopback url query without accepting credentials or remote targets", () => {
     const query = `?${new URLSearchParams({ url: "http://localhost:9012/stream" })}`;
     expect(getStreamUrlFromQuery(query)).toBe("http://localhost:9012/stream");
-    expect(
-      resolveInitialStreamUrl("", "http://localhost:8969/stream", null, query),
-    ).toBe("http://localhost:9012/stream");
+    expect(resolveInitialStreamUrl("", query)).toBe(
+      "http://localhost:9012/stream",
+    );
     for (const target of [
       "https://evil.example/stream",
       "http://user:password@localhost:9012/stream",
-      "http://localhost:9012/_local/v1/sessions/web/stream?cap=secret",
+      "http://localhost:9012/stream/web?cap=secret",
       "http://localhost:9012/stream?token=secret",
     ]) {
       expect(
@@ -123,55 +119,47 @@ describe("getStreamUrlFromHash", () => {
     }
   });
 
-  test("restores this tab's remote choice ahead of the browser-wide local receiver", () => {
+  test("reads a session ID only next to an accepted url query", () => {
+    const url = "http://localhost:9012/stream";
     expect(
-      resolveInitialStreamUrl(
-        "",
-        "http://127.0.0.1:8970/stream",
-        "https://receiver.example/stream?token=tab-choice",
+      getSessionIdFromQuery(`?${new URLSearchParams({ url, session: "web" })}`),
+    ).toBe("web");
+    expect(getSessionIdFromQuery(`?${new URLSearchParams({ url })}`)).toBe(
+      undefined,
+    );
+    expect(
+      getSessionIdFromQuery(
+        `?${new URLSearchParams({ url: "https://evil.example/stream", session: "web" })}`,
       ),
-    ).toBe("https://receiver.example/stream?token=tab-choice");
+    ).toBeUndefined();
+    expect(getSessionIdFromQuery("?session=web")).toBeUndefined();
   });
 
-  test("explicit startup links override both stored remote and local choices", () => {
-    const local = "http://127.0.0.1:8970/stream";
-    const remote = "https://receiver.example/stream?token=tab-choice";
+  test("uses the CLI fragment, then the url query, then the default", () => {
     const fragment = `#${new URLSearchParams({ stream: "http://localhost:9000/stream" })}`;
     const query = `?${new URLSearchParams({ url: "http://localhost:9012/stream" })}`;
-    expect(resolveInitialStreamUrl(fragment, local, remote, query)).toBe(
+    expect(resolveInitialStreamUrl(fragment, query)).toBe(
       "http://localhost:9000/stream",
     );
-    expect(resolveInitialStreamUrl("", local, remote, query)).toBe(
+    expect(resolveInitialStreamUrl("", query)).toBe(
       "http://localhost:9012/stream",
     );
-  });
-
-  test("falls back to the saved local receiver when the tab's remote choice is invalid", () => {
-    expect(
-      resolveInitialStreamUrl(
-        "",
-        "http://127.0.0.1:8970/stream",
-        "http://receiver.example/stream?token=unsafe",
-      ),
-    ).toBe("http://127.0.0.1:8970/stream");
-  });
-
-  test("uses CLI pairing, saved endpoints, then the default in priority order", () => {
-    expect(
-      resolveInitialStreamUrl(
-        "#stream=http%3A%2F%2Flocalhost%3A9000%2Fstream",
-        null,
-        null,
-      ),
-    ).toBe("http://localhost:9000/stream");
-    expect(
-      resolveInitialStreamUrl("", "http://127.0.0.1:8970/stream", null),
-    ).toBe("http://127.0.0.1:8970/stream");
-    expect(resolveInitialStreamUrl("", null, null)).toBe(DEFAULT_STREAM_URL);
+    expect(resolveInitialStreamUrl("")).toBe(DEFAULT_STREAM_URL);
   });
 });
 
 describe("decodeEnvelope", () => {
+  test.each([
+    ["*errors.errorString: order 7 not found", goPanicEvent],
+    ["OrderNotFound: order 7 not found", rubyExceptionEvent],
+  ])("titles a non-JS SDK exception as %s", (title, event) => {
+    const [item] = decodeEnvelope(
+      JSON.stringify([{ sdk: event.sdk }, [[{ type: "event" }, event]]]),
+      "sdk-exception",
+    );
+    expect(item?.metadata?.title).toBe(title);
+  });
+
   test("reads typed HTTP attributes from streamed spans without changing their payload", () => {
     const span = {
       trace_id: "trace-123",
@@ -275,8 +263,47 @@ describe("decodeEnvelope", () => {
   });
 
   test.each([
-    [{ type: "TypeError" }, "TypeError"],
-    [{ value: "Request rejected" }, "Request rejected"],
+    [
+      "a typed exception without a value reads logentry before message",
+      {
+        message: "from message",
+        logentry: { formatted: "from logentry" },
+        exception: { values: [{ type: "TypeError" }] },
+      },
+      "TypeError: from logentry",
+    ],
+    [
+      "an untyped exception reads the event message first",
+      {
+        message: "message text",
+        exception: { values: [{ value: "exception text" }] },
+      },
+      "message text",
+    ],
+    [
+      "an untyped number with an event message is a message",
+      {
+        message: "Checkout retry limit reached",
+        exception: { values: [{ value: 42 }] },
+      },
+      "Checkout retry limit reached",
+    ],
+    [
+      "an untyped non-string value is an error",
+      { exception: { values: [{ value: true }] } },
+      "Error: true",
+    ],
+  ])("titles events the way the tail does: %s", (_name, event, title) => {
+    const [item] = decodeEnvelope(
+      JSON.stringify([{}, [[{ type: "event" }, event]]]),
+      "sdk-event",
+    );
+    expect(item?.metadata?.title).toBe(title);
+  });
+
+  test.each([
+    [{ type: "TypeError" }, "TypeError: Fallback message"],
+    [{ value: "Request rejected" }, "Fallback message"],
     [
       { stacktrace: { frames: [{ filename: "/app/task.ts" }] } },
       "Fallback message",
@@ -457,5 +484,67 @@ describe("decodeEnvelope", () => {
     expect(() => decodeEnvelope("not json", "event-1")).toThrow(
       "Invalid Sentry envelope",
     );
+  });
+
+  test("strips terminal colour codes from log titles and keeps the raw payload", () => {
+    const [banner, access] = decodeEnvelope(werkzeugLogEnvelope, "logs");
+    expect(banner?.metadata?.title).toBe(
+      "WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.\n * Running on http://127.0.0.1:5050",
+    );
+    expect(access?.metadata?.title).toBe(
+      '127.0.0.1 - - [17/Nov/2026 20:59:55] "GET /missing HTTP/1.1" 404 -',
+    );
+    expect(banner?.payload).toMatchObject({ body: werkzeugBanner });
+    expect(banner?.text).toContain("\\u001b[31m");
+  });
+
+  test("strips terminal colour codes from logentry titles", () => {
+    // sentry-python's logging integration sends werkzeug's coloured line as `logentry`.
+    const access =
+      '127.0.0.1 - - [17/Nov/2026 20:59:55] "\u001b[33mGET /missing HTTP/1.1\u001b[0m" 404 -';
+    const [event] = decodeEnvelope(
+      JSON.stringify([
+        {},
+        [
+          [
+            { type: "event" },
+            {
+              level: "warning",
+              logger: "werkzeug",
+              logentry: { message: "%s", params: [access], formatted: access },
+            },
+          ],
+        ],
+      ]),
+      "event",
+    );
+    expect(event?.metadata?.title).toBe(
+      '127.0.0.1 - - [17/Nov/2026 20:59:55] "GET /missing HTTP/1.1" 404 -',
+    );
+    expect(event?.metadata?.message).toBe(event?.metadata?.title);
+  });
+
+  test("dates and names a sentry-python sessions aggregate", () => {
+    const [sessions] = decodeEnvelope(sessionsAggregateEnvelope, "sessions");
+    expect(sessions).toMatchObject({
+      type: "sessions",
+      timestamp: "2026-11-17T20:59:00.000000Z",
+      metadata: { title: "Session counts: 5 exited" },
+    });
+  });
+});
+
+describe("session stream URLs", () => {
+  test("tells session streams from a plain /stream", () => {
+    expect(isSessionStreamPath("/stream/abc")).toBe(true);
+    expect(isSessionStreamPath("/_local/v1/sessions/abc/stream")).toBe(false);
+    expect(isSessionStreamPath("/stream")).toBe(false);
+    expect(isSessionStreamPath("/stream/abc/ui/reset")).toBe(false);
+  });
+
+  test("puts viewer actions under the session URL", () => {
+    expect(
+      sessionActionUrl("http://127.0.0.1:8969/stream/abc", "reset").href,
+    ).toBe("http://127.0.0.1:8969/stream/abc/ui/reset");
   });
 });

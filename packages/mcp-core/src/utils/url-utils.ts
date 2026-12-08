@@ -1,11 +1,20 @@
-import { getColumnsAndAggregates } from "@sentry/toolkit-core/events-fields";
+import {
+  getColumnsAndAggregates,
+  parseSingleFunction,
+} from "@sentry/toolkit-core/events-fields";
 import { isSentryHost } from "@sentry/toolkit-core/sentry-host";
+import { UserInputError } from "../errors";
 import type { SentryProtocol } from "../types";
 import {
   type EventsDataset,
   isMetricsDataset,
   isProfilesDataset,
 } from "./events-datasets";
+import {
+  toExploreVisualize,
+  type TimeSeriesAxis,
+  type TimeSeriesQuery,
+} from "./time-series";
 
 /** Hosts that use the public SaaS control host and organization web subdomains. */
 export function isPublicSentryHost(host: string): boolean {
@@ -18,35 +27,36 @@ export type ExploreMode = "aggregate" | "samples";
 export interface TraceMetricIdentifier {
   name: string;
   type: string;
-  unit?: string;
+  unit?: string | undefined;
 }
 
 export interface TraceMetricsExplorerUrlOptions {
   query: string;
-  projectId?: string;
-  statsPeriod?: string;
-  start?: string;
-  end?: string;
-  sort?: string;
-  aggregateFunctions?: string[];
-  groupByFields?: string[];
+  projectId?: string | undefined;
+  statsPeriod?: string | undefined;
+  start?: string | undefined;
+  end?: string | undefined;
+  sort?: string | undefined;
+  aggregateFunctions?: string[] | undefined;
+  groupByFields?: string[] | undefined;
   traceMetrics?: TraceMetricIdentifier[];
+  timeSeries?: TimeSeriesQuery | undefined;
 }
 
 export interface ProfilesExplorerUrlOptions {
   query: string;
-  projectId?: string;
-  statsPeriod?: string;
-  start?: string;
-  end?: string;
-  sort?: string;
-  fields?: string[];
-  aggregateFunctions?: string[];
-  groupByFields?: string[];
+  projectId?: string | undefined;
+  statsPeriod?: string | undefined;
+  start?: string | undefined;
+  end?: string | undefined;
+  sort?: string | undefined;
+  fields?: string[] | undefined;
+  aggregateFunctions?: string[] | undefined;
+  groupByFields?: string[] | undefined;
 }
 
 export interface DashboardUrlOptions {
-  projectId?: string | number | null;
+  projectId?: string | number | null | undefined;
   statsPeriod?: string | null;
 }
 
@@ -99,20 +109,42 @@ function extractTraceMetricFromAggregate(
     return null;
   }
 
-  const args = match[1]
+  const args = (match[1] ?? "")
     .split(",")
     .map((arg) => arg.trim())
     .filter((arg) => arg.length > 0);
 
-  if (args.length < 4) {
+  const [, name, type, unit] = args;
+  if (name === undefined || type === undefined || unit === undefined) {
     return null;
   }
 
-  return normalizeTraceMetric({
-    name: args[1],
-    type: args[2],
-    unit: args[3],
-  });
+  return normalizeTraceMetric({ name, type, unit });
+}
+
+export function getTransformedMetricIdentity(
+  yAxis: string,
+): TraceMetricIdentifier {
+  const aggregate = parseSingleFunction(yAxis);
+  const conditional = aggregate?.name.endsWith("_if") ?? false;
+  const offset = conditional ? 1 : 0;
+  const args = aggregate?.arguments ?? [];
+  const [field, name, type, unit] = args.slice(offset);
+  const validType =
+    type === "counter" || type === "gauge" || type === "distribution";
+  if (
+    args.length !== 4 + offset ||
+    (conditional && aggregate?.filter === undefined) ||
+    !field ||
+    !name ||
+    !validType ||
+    !unit
+  ) {
+    throw new UserInputError(
+      "For transformed metrics, include the metric name, type, and unit in each yAxis so Explore can reopen the series. Use a single aggregate with type counter, gauge, or distribution, such as sum(value,request.count,counter,none) or sum_if(`region:us`,value,request.count,counter,none).",
+    );
+  }
+  return { name, type, unit: unit === "-" ? undefined : unit };
 }
 
 function extractTraceMetricFromQuery(
@@ -157,7 +189,7 @@ function buildMetricQueryState(params: {
   metric: TraceMetricIdentifier;
   query: string;
   mode: ExploreMode;
-  yAxes: string[];
+  axes: TimeSeriesAxis[];
   groupByFields?: string[];
   aggregateSortBys?: Array<{ field: string; kind: "asc" | "desc" }>;
 }): string {
@@ -165,7 +197,7 @@ function buildMetricQueryState(params: {
     metric: params.metric,
     query: params.query,
     aggregateFields: [
-      ...params.yAxes.map((yAxis) => ({ yAxes: [yAxis] })),
+      ...params.axes.map(toExploreVisualize),
       ...(params.groupByFields ?? []).map((field) => ({ groupBy: field })),
     ],
     aggregateSortBys: params.aggregateSortBys ?? [],
@@ -189,6 +221,7 @@ export function getTraceMetricsExploreUrl(
     aggregateFunctions,
     groupByFields,
     traceMetrics,
+    timeSeries,
   } = options;
 
   const urlParams = new URLSearchParams();
@@ -211,7 +244,22 @@ export function getTraceMetricsExploreUrl(
   const sortField = sort?.startsWith("-") ? sort.slice(1) : sort;
   const sortKind = sort?.startsWith("-") ? ("desc" as const) : ("asc" as const);
 
-  if (isAggregateQuery) {
+  if (timeSeries) {
+    if (timeSeries.interval) {
+      urlParams.set("interval", timeSeries.interval);
+    }
+    for (const axis of timeSeries.axes) {
+      urlParams.append(
+        "metric",
+        buildMetricQueryState({
+          metric: getTransformedMetricIdentity(axis.yAxis),
+          query,
+          mode: "aggregate",
+          axes: [axis],
+        }),
+      );
+    }
+  } else if (isAggregateQuery) {
     const metricQueries = new Map<
       string,
       {
@@ -252,7 +300,7 @@ export function getTraceMetricsExploreUrl(
           metric,
           query,
           mode: "aggregate",
-          yAxes,
+          axes: yAxes.map((yAxis) => ({ yAxis })),
           groupByFields: aggregateGroupByFields,
           aggregateSortBys,
         }),
@@ -271,7 +319,7 @@ export function getTraceMetricsExploreUrl(
           metric,
           query,
           mode: "samples",
-          yAxes: ["sum(value)"],
+          axes: [{ yAxis: "sum(value)" }],
           aggregateSortBys: [{ field: "sum(value)", kind: "desc" }],
         }),
       );
@@ -347,6 +395,23 @@ export function getIssueUrl(
     `/issues/${issueId}`,
     protocol,
   );
+}
+
+/**
+ * Generates a link to the billing page with the Seer auto-reload modal open.
+ * @param host The Sentry host (may include regional subdomain for API access)
+ * @param organizationSlug Organization identifier
+ * @returns The complete billing URL
+ */
+export function getSeerAutoReloadUrl(
+  host: string,
+  organizationSlug: string,
+  protocol: SentryProtocol = "https",
+): string {
+  const base = isPublicSentryHost(host)
+    ? `${protocol}://${organizationSlug}.sentry.io/settings/billing/overview/`
+    : `${protocol}://${host}/settings/${organizationSlug}/billing/overview/`;
+  return `${base}#open-seer-auto-reload-modal`;
 }
 
 /**
@@ -517,9 +582,9 @@ export function getReplaysSearchUrl(
   host: string,
   organizationSlug: string,
   options: {
-    query?: string | null;
-    projectSlugOrId?: string;
-    environment?: string | string[] | null;
+    query?: string | null | undefined;
+    projectSlugOrId?: string | undefined;
+    environment?: string | string[] | null | undefined;
     sort?: string | null;
     statsPeriod?: string | null;
     start?: string | null;
@@ -587,6 +652,21 @@ export function getTraceUrl(
     host,
     organizationSlug,
     `/explore/traces/trace/${traceId}`,
+    protocol,
+  );
+}
+
+/** A Seer investigation's page in the Sentry UI. */
+export function getInvestigationUrl(
+  host: string,
+  organizationSlug: string,
+  investigationId: string,
+  protocol: SentryProtocol = "https",
+): string {
+  return getSentryWebBaseUrl(
+    host,
+    organizationSlug,
+    `/seer/investigations/${investigationId}/`,
     protocol,
   );
 }
@@ -670,12 +750,13 @@ export function extractConversationIdFromSearchQuery(
 
   const pattern = /gen_ai\.conversation\.id:(?:"([^"]+)"|([^\s)]+))/g;
   const matches = [...query.matchAll(pattern)];
-  if (matches.length !== 1) {
+  const [match] = matches;
+  if (matches.length !== 1 || !match) {
     return undefined;
   }
 
-  const conversationId = matches[0].at(1) ?? matches[0][2];
-  if (conversationId.startsWith("[")) {
+  const conversationId = match[1] ?? match[2];
+  if (conversationId === undefined || conversationId.startsWith("[")) {
     return undefined;
   }
 
@@ -689,12 +770,12 @@ export function getAIConversationsUrl(
   host: string,
   organizationSlug: string,
   options: {
-    query?: string;
-    project?: string[];
-    environment?: string | string[];
-    statsPeriod?: string;
-    start?: string;
-    end?: string;
+    query?: string | undefined;
+    project?: string[] | undefined;
+    environment?: string | string[] | undefined;
+    statsPeriod?: string | undefined;
+    start?: string | undefined;
+    end?: string | undefined;
   } = {},
   protocol: SentryProtocol = "https",
 ): string {

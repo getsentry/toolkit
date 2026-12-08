@@ -208,9 +208,11 @@ describe("auth formatting recovery", () => {
     await writeFile(path, contents);
 
     for (const args of [["--help"], ["auth", "logout"]]) {
+      // oxlint-disable-next-line no-await-in-loop -- each run must leave the shared config file unchanged for the next
       const result = await ctx.run(args);
       expect(result.exitCode).toBe(0);
       expect(result.stdout + result.stderr).not.toContain("synthetic-secret");
+      // oxlint-disable-next-line no-await-in-loop -- each run must leave the shared config file unchanged for the next
       expect(await readFile(path, "utf8")).toBe(contents);
     }
   });

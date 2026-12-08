@@ -9,6 +9,7 @@
 import {
   ArgumentParseError,
   buildApplication,
+  type Command,
   type CommandContext,
   ExitCode,
   run,
@@ -70,7 +71,7 @@ type EchoTarget = OrgProjectTarget<Awaited<ReturnType<typeof echoResolver>>>;
 
 /** Run `test cmd ...args` through Stricli, as the CLI does. */
 async function runCommand(
-  command: ReturnType<typeof buildCommand>,
+  command: Command<TestContext>,
   args: string[],
 ): Promise<{ stderr: string; exitCode: number | undefined }> {
   const app = buildApplication(
@@ -116,6 +117,7 @@ async function runWithTarget(
     [EchoTarget],
     TestContext
   >({
+    exposure: "exposed",
     docs: { brief: "Takes a target" },
     auth: false,
     destructive,
@@ -297,6 +299,7 @@ describe("listTarget", () => {
       [ListCommandTarget],
       TestContext
     >({
+      exposure: "exposed",
       docs: { brief: "Lists things" },
       auth: false,
       parameters: { positional: LIST_TARGET_POSITIONAL },
@@ -374,6 +377,7 @@ async function runWithArguments(
     [IdArguments],
     TestContext
   >({
+    exposure: "exposed",
     docs: { brief: "Takes an ID" },
     auth: false,
     parameters: { positional },

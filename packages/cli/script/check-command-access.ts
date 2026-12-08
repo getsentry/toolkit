@@ -21,10 +21,14 @@ const { analysis } = await analyzeCliSources();
 
 // A command re-exported under another name has one entry per export.
 const requests = new Map<Command, CommandRequests>();
-for (const { file, name } of analysis.commands) {
+const modules = await Promise.all(
+  analysis.commands.map(
+    ({ file }) => import(pathToFileURL(resolve(file)).href),
+  ),
+);
+for (const [index, { file, name }] of analysis.commands.entries()) {
   const usage = analysis.exports.get(file)?.get(name);
-  const module = await import(pathToFileURL(resolve(file)).href);
-  const command = module[name] as Command | undefined;
+  const command = modules[index][name] as Command | undefined;
   if (!(usage && command)) continue;
   const previous = requests.get(command);
   requests.set(command, {
