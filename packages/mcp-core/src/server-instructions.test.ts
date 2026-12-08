@@ -34,6 +34,17 @@ describe("buildServerInstructions", () => {
     );
   });
 
+  it("routes local development telemetry to the Sentry Local tools", () => {
+    expect(
+      buildServerInstructions(new Set(["search_errors", "list_local_events"])),
+    ).toContain(
+      "- For errors, logs, or traces from an app running on this machine during development, use list_local_events and get_local_event (Sentry Local), not the Sentry search tools.",
+    );
+    expect(buildServerInstructions(new Set(["search_errors"]))).not.toContain(
+      "list_local_events",
+    );
+  });
+
   it("skips the catalog gateway rule unless both gateway tools are registered", () => {
     expect(
       buildServerInstructions(new Set(["search_sentry_tools"])),
@@ -54,6 +65,7 @@ describe("buildServerInstructions", () => {
         "search_replays",
         "search_sentry_tools",
         "execute_sentry_tool",
+        "list_local_events",
       ]),
     );
 

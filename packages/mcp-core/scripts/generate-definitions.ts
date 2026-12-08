@@ -99,6 +99,17 @@ function isSkillDefinitionTool(tool: DefinitionTool): boolean {
   );
 }
 
+/**
+ * Skill definitions feed the hosted server's OAuth screen, and the plugin
+ * agents connect to the hosted server, so both leave out tools it never
+ * serves, such as the CLI-only `sentry local` tools.
+ */
+function isServedByCloud(tool: {
+  distributions?: readonly string[] | undefined;
+}): boolean {
+  return !tool.distributions || tool.distributions.includes("cloud");
+}
+
 function toolNamesFromEntries(
   entries: Array<[string, DefinitionTool]>,
 ): ReadonlySet<string> {
@@ -256,6 +267,7 @@ async function generateSkillDefinitions() {
       return (
         isSkillDefinitionTool(t) &&
         t.includeInSkillDefinitions !== false &&
+        isServedByCloud(t) &&
         Array.isArray(t.skills) &&
         t.skills.includes(skill.id)
       );
@@ -425,8 +437,12 @@ async function main() {
       "execute_sentry_tool",
       false,
     );
-    const isAgentAllowedTool = (tool: { skills: string[] }) =>
-      !gatewayIsDirect || isEnabledByDefaultSkills(tool);
+    const isAgentAllowedTool = (tool: {
+      skills: string[];
+      distributions?: readonly string[] | undefined;
+    }) =>
+      isServedByCloud(tool) &&
+      (!gatewayIsDirect || isEnabledByDefaultSkills(tool));
     const directTools = tools.filter((tool) => tool.surface === "direct");
     const experimentalDirectTools = experimentalTools.filter(
       (tool) => tool.surface === "direct",

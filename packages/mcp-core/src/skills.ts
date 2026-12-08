@@ -85,6 +85,7 @@ export async function getSkillsArrayWithCounts(): Promise<SkillDefinition[]> {
   // Dynamically import to avoid circular dependency
   const toolsModule = await import("./tools");
   const surfacesModule = await import("./tools/surfaces");
+  const { isToolInDistribution } = await import("./tools/types");
   const tools = toolsModule.default;
   const isCatalogInfrastructureTool =
     surfacesModule.isCatalogInfrastructureToolName;
@@ -102,7 +103,11 @@ export async function getSkillsArrayWithCounts(): Promise<SkillDefinition[]> {
     if (isWrapperTool(toolName) || isCatalogInfrastructureTool(toolName)) {
       continue;
     }
-    if (tool.includeInSkillDefinitions === false) {
+    // The OAuth approval screen of the hosted server shows these counts.
+    if (
+      tool.includeInSkillDefinitions === false ||
+      !isToolInDistribution(tool, "cloud")
+    ) {
       continue;
     }
     if (Array.isArray(tool.skills)) {

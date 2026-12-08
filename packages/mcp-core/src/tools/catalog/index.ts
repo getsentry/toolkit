@@ -78,6 +78,9 @@ import addIssueNote from "./add-issue-note";
 import onboardingStatusUpdate from "./onboarding-status-update";
 import searchAttributes from "./search-attributes";
 import submitFeedbackToSentryTeam from "./submit-feedback-to-sentry-team";
+import listLocalSessions from "./list-local-sessions";
+import listLocalEvents from "./list-local-events";
+import getLocalEvent from "./get-local-event";
 import { withFreshReadInput } from "../../internal/fresh-reads";
 import type { ToolConfig } from "../types";
 
@@ -213,6 +216,9 @@ const catalogTools = withFreshReadInputs({
   add_issue_note: addIssueNote,
   onboarding_status_update: onboardingStatusUpdate,
   submit_feedback_to_sentry_team: submitFeedbackToSentryTeam,
+  list_local_sessions: listLocalSessions,
+  list_local_events: listLocalEvents,
+  get_local_event: getLocalEvent,
 } as const satisfies Record<string, ToolConfig>);
 
 export default catalogTools;

@@ -85,6 +85,75 @@ export type CredentialRouter = {
   list(): Promise<RoutedCredential[]>;
 };
 
+/** A Sentry Local session, as the daemon reports it. */
+export type LocalSessionRecord = {
+  id: string;
+  label: string;
+  /** Working directory of the command that created the session. */
+  cwd: string;
+  /** `open` while it accepts telemetry, `retained` once closed. */
+  state: "open" | "retained";
+  /** Epoch milliseconds. */
+  createdAt: number;
+  /** Epoch milliseconds. */
+  lastActivityAt: number;
+  /** Epoch milliseconds when a closed session is dropped. */
+  expiresAt?: number;
+};
+
+/**
+ * One decoded entry of a Sentry Local session: an envelope's identity and a
+ * summary of its main item. Every summary field is optional.
+ */
+export type LocalEventRecord = {
+  /** Event ID, `<replay_id>:<segment_id>`, or the envelope ID. */
+  eventId: string;
+  itemTypes: string[];
+  /** `error`, `message`, or the main item type, such as `transaction` or `log`. */
+  type?: string;
+  level?: string;
+  title?: string;
+  /** ISO 8601 time the SDK recorded it. */
+  timestamp?: string;
+  traceId?: string;
+  /** Logs or spans in a batch. */
+  count?: number;
+  /** ISO 8601 time the daemon received it. */
+  receivedAt?: string;
+};
+
+/** A Sentry Local entry with its decoded envelope items. */
+export type LocalEventDetailRecord = LocalEventRecord & {
+  /** Each item's header type and decoded payload. */
+  items: { type: string; payload: Record<string, unknown> }[];
+};
+
+export type LocalEventLookup =
+  | { status: "found"; event: LocalEventDetailRecord }
+  | { status: "not_found" }
+  | { status: "session_not_found" }
+  /** An event ID prefix matched several events. */
+  | { status: "ambiguous"; eventIds: string[] };
+
+/**
+ * Reads the telemetry that `sentry local` captured on this machine. Only the
+ * CLI's server (`sentry mcp`) provides it, because the daemon's address and
+ * control token live in the CLI's config directory.
+ */
+export type LocalTelemetryReader = {
+  /** The command that captures an app's telemetry, such as `sentry local run`. */
+  captureCommand: string;
+  /** Every session, newest first; empty when no daemon runs. */
+  listSessions(): Promise<LocalSessionRecord[]>;
+  /**
+   * Entries of a session, by ID or name, newest first. Undefined when no
+   * session matches.
+   */
+  listEvents(session: string): Promise<LocalEventRecord[] | undefined>;
+  /** One entry of a session, by event ID or a unique prefix of it. */
+  getEvent(session: string, eventId: string): Promise<LocalEventLookup>;
+};
+
 export type ServerContext = {
   sentryHost?: string;
   sentryProtocol?: SentryProtocol;
@@ -118,6 +187,11 @@ export type ServerContext = {
    * distribution serves.
    */
   distribution?: Distribution;
+  /**
+   * Reads `sentry local` telemetry for the tools that serve it. Set only by
+   * the CLI distribution.
+   */
+  localTelemetry?: LocalTelemetryReader;
   /**
    * Invoked when a tool call surfaces an upstream 401. Transports wire this
    * to revoke the MCP grant so the session doesn't keep getting wrapper

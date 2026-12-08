@@ -49,6 +49,7 @@ import {
 } from "../telemetry/offline-transport.js";
 import { makeNodeTransportWithDeadline } from "../telemetry/zstd-transport.js";
 import type { McpServerConfig } from "./config.js";
+import { getLocalTelemetryLoader } from "./local-telemetry-host.js";
 import { reportCliError } from "../error-reporting.js";
 import { omitUndefined } from "../omit-undefined.js";
 
@@ -460,6 +461,10 @@ export async function serveMcpStdio(
   }
 
   const exitAfterError = installProcessHandlers();
+  const loadLocalTelemetry = getLocalTelemetryLoader();
+  const localTelemetry = loadLocalTelemetry
+    ? await loadLocalTelemetry()
+    : undefined;
   const context: ServerContext = {
     accessToken: options.accessToken,
     grantedSkills: config.finalSkills,
@@ -477,6 +482,7 @@ export async function serveMcpStdio(
     experimentalMode: config.experimental,
     transport: "stdio",
     distribution: getMcpDistribution(),
+    ...(localTelemetry && { localTelemetry }),
     // mcp-core uses the returned token for later tool calls, so a
     // long-running server recovers from an expired CLI session.
     ...(options.refreshAccessToken && {

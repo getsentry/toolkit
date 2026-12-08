@@ -9,7 +9,7 @@ import type { Skill } from "./skills";
 import { getStructuredContent } from "./test-utils/structured-content";
 import tools from "./tools/index";
 import { EXPOSE_ALL_TOOLS } from "./tools/exposure";
-import { isToolVisibleInMode } from "./tools/types";
+import { isToolInDistribution, isToolVisibleInMode } from "./tools/types";
 import type { ServerContext } from "./types";
 import { LIB_VERSION } from "./version";
 
@@ -126,6 +126,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
       .filter(
         (tool) =>
           isToolVisibleInMode(tool, false) &&
+          isToolInDistribution(tool, undefined) &&
           tool.skills.some((skill) => ALL_SKILLS.has(skill)) &&
           tool.name !== "search_sentry_tools" &&
           tool.name !== "execute_sentry_tool" &&
@@ -140,6 +141,23 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     expect(toolNames).toContain("whoami");
     expect(toolNames).toContain("get_issue_details");
     expect(toolNames).toContain("create_project");
+  });
+
+  it("lists the Sentry Local tools only in the cli distribution", async () => {
+    const localTools = [
+      "get_local_event",
+      "list_local_events",
+      "list_local_sessions",
+    ];
+    const [cli, stdio, cloud] = await Promise.all(
+      (["cli", "stdio", "cloud"] as const).map((distribution) =>
+        listToolNames(getContext({ distribution })),
+      ),
+    );
+    expect(cli).toEqual(expect.arrayContaining(localTools));
+    for (const names of [stdio, cloud]) {
+      expect(names?.filter((name) => localTools.includes(name))).toEqual([]);
+    }
   });
 
   it("exports each tool's title in tools/list", async () => {
