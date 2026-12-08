@@ -352,6 +352,16 @@ describe("getConversationSpans", () => {
     expect(url).toContain("statsPeriod=30d");
   });
 
+  test("searches every accessible project when no project is given", async () => {
+    const { getCapturedUrl } = mockOk(makeEnvelope([]));
+
+    await getConversationSpans(ORG, CONV_ID);
+
+    expect(new URL(getCapturedUrl()).searchParams.getAll("project")).toEqual([
+      "-1",
+    ]);
+  });
+
   test("returns spans and stats from a single page envelope", async () => {
     const spans = [makeSpan("span-1-aabb1122")];
     mockOk(
