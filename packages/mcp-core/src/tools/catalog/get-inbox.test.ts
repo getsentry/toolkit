@@ -71,8 +71,8 @@ it("lists filtered items", async () => {
     limit: 10,
     cursor: "before",
     isRead: false,
-    recipient: "user",
-    subjectType: "issue",
+    recipients: ["user"],
+    subjectTypes: ["issue"],
     subjectId: "123",
     eventTypes: [event.type, "issue.user_assigned"],
   });
@@ -126,14 +126,23 @@ it("keeps valid history events and the next cursor when Sentry returns a null ev
   `);
 });
 
-it("rejects list filters on an item and a subject ID without a type", async () => {
-  await expect(get({ itemId: "101", isRead: false })).rejects.toThrow(
-    "Filters apply only",
-  );
-  await expect(get({ subjectId: "123" })).rejects.toThrow(
-    "subjectId requires subjectType",
-  );
-});
+it.each([{ isRead: false }, { excludeRecipients: ["team"] }])(
+  "rejects list filters %j on an item's history",
+  async (filters) => {
+    await expect(get({ itemId: "101", ...filters })).rejects.toThrow(
+      "Filters apply only",
+    );
+  },
+);
+
+it.each([{ subjectTypes: null }, { subjectTypes: ["issue", "notebook"] }])(
+  "rejects a subject ID with subjectTypes set to %j",
+  async ({ subjectTypes }) => {
+    await expect(get({ subjectId: "123", subjectTypes })).rejects.toThrow(
+      "subjectId requires exactly one entry in subjectTypes",
+    );
+  },
+);
 
 it("points to the Inbox list when a history item is missing", async () => {
   mswServer.use(

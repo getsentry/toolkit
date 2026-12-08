@@ -14,6 +14,12 @@ import {
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 
 const filterValue = z.string().trim().min(1);
+const typeFilter = z.array(filterValue).min(1).nullable().default(null);
+const recipientFilter = z
+  .array(z.enum(["user", "team"]))
+  .min(1)
+  .nullable()
+  .default(null);
 
 export default defineTool({
   name: "get_inbox",
@@ -35,27 +41,28 @@ export default defineTool({
       .nullable()
       .default(null)
       .describe("Filter to read (true) or unread (false) items."),
-    subjectType: filterValue
-      .nullable()
-      .default(null)
-      .describe("Subject type, e.g. issue or notebook (Seer investigation)."),
+    subjectTypes: typeFilter.describe(
+      "Match any listed subject type, e.g. issue or notebook (Seer investigation).",
+    ),
+    excludeSubjectTypes: typeFilter.describe(
+      "Exclude items with any listed subject type.",
+    ),
     subjectId: filterValue
       .nullable()
       .default(null)
-      .describe("Subject ID. Requires subjectType."),
-    eventTypes: z
-      .array(filterValue)
-      .min(1)
-      .nullable()
-      .default(null)
-      .describe(
-        "Match any listed event type, e.g. issue.user_assigned or notebook.completed.",
-      ),
-    recipient: z
-      .enum(["user", "team"])
-      .nullable()
-      .default(null)
-      .describe("Filter by events addressed directly to you or to your team."),
+      .describe("Subject ID. Requires exactly one entry in subjectTypes."),
+    eventTypes: typeFilter.describe(
+      "Match any listed event type, e.g. issue.user_assigned or notebook.completed.",
+    ),
+    excludeEventTypes: typeFilter.describe(
+      "Exclude items containing any event of a listed type.",
+    ),
+    recipients: recipientFilter.describe(
+      "Match events addressed to you (user) or your team (team). When combined with eventTypes, both filters must match the same event.",
+    ),
+    excludeRecipients: recipientFilter.describe(
+      "Exclude items containing any event addressed to a listed recipient.",
+    ),
     cursor: ParamCursor.trim().nullable().default(null),
     limit: z.number().int().min(1).max(100).default(25),
   },
@@ -100,8 +107,10 @@ export default defineTool({
         );
       }
     }
-    if (filters.subjectId && !filters.subjectType) {
-      throw new UserInputError("subjectId requires subjectType.");
+    if (filters.subjectId && filters.subjectTypes?.length !== 1) {
+      throw new UserInputError(
+        "subjectId requires exactly one entry in subjectTypes.",
+      );
     }
     const { items, nextCursor } = await api.listInboxItems({
       ...page,

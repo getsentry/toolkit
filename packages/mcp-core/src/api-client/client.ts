@@ -4696,30 +4696,44 @@ export class SentryApiService {
 
   async listInboxItems({
     organizationSlug,
-    subjectType,
+    subjectTypes,
+    excludeSubjectTypes,
     subjectId,
     eventTypes,
-    recipient,
+    excludeEventTypes,
+    recipients,
+    excludeRecipients,
     isRead,
     cursor,
     limit,
   }: {
     organizationSlug: string;
-    subjectType: string | null;
+    subjectTypes: string[] | null;
+    excludeSubjectTypes: string[] | null;
     subjectId: string | null;
     eventTypes: string[] | null;
-    recipient: "team" | "user" | null;
+    excludeEventTypes: string[] | null;
+    recipients: ("team" | "user")[] | null;
+    excludeRecipients: ("team" | "user")[] | null;
     isRead: boolean | null;
     cursor: string | null;
     limit: number;
   }) {
     const query = new URLSearchParams({ per_page: String(limit) });
     if (cursor) query.set("cursor", cursor);
-    if (subjectType) query.set("subject_type", subjectType);
     if (subjectId) query.set("subject_id", subjectId);
-    if (recipient) query.set("recipient", recipient);
     if (isRead !== null) query.set("is_read", String(isRead));
-    for (const type of eventTypes ?? []) query.append("event_type", type);
+    const listFilters = {
+      subject_type: subjectTypes,
+      exclude_subject_type: excludeSubjectTypes,
+      event_type: eventTypes,
+      exclude_event_type: excludeEventTypes,
+      recipient: recipients,
+      exclude_recipient: excludeRecipients,
+    };
+    for (const [key, values] of Object.entries(listFilters)) {
+      for (const value of values ?? []) query.append(key, value);
+    }
     const response = await this.requestInbox(organizationSlug, query);
     return {
       items: InboxItemSchema.array().parse(await readJsonResponse(response)),

@@ -187,6 +187,47 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
       },
     );
 
+    it("sends each included and excluded Inbox filter value as a separate query parameter", async () => {
+      mswServer.use(
+        http.get(url, ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          expect(query.getAll("subject_type")).toEqual(["issue", "notebook"]);
+          expect(query.getAll("exclude_subject_type")).toEqual([
+            "notebook",
+            "issue",
+          ]);
+          expect(query.getAll("event_type")).toEqual([
+            "issue.user_mentioned",
+            "issue.team_mentioned",
+          ]);
+          expect(query.getAll("exclude_event_type")).toEqual([
+            "issue.user_assigned",
+            "issue.team_assigned",
+          ]);
+          expect(query.getAll("recipient")).toEqual(["user", "team"]);
+          expect(query.getAll("exclude_recipient")).toEqual(["team", "user"]);
+          return HttpResponse.json([]);
+        }),
+      );
+      const result = await withClient(
+        context,
+        (client) =>
+          client.callTool({
+            name: "get_inbox",
+            arguments: {
+              subjectTypes: ["issue", "notebook"],
+              excludeSubjectTypes: ["notebook", "issue"],
+              eventTypes: ["issue.user_mentioned", "issue.team_mentioned"],
+              excludeEventTypes: ["issue.user_assigned", "issue.team_assigned"],
+              recipients: ["user", "team"],
+              excludeRecipients: ["team", "user"],
+            },
+          }),
+        true,
+      );
+      expect(result.structuredContent).toEqual({ items: [], nextCursor: null });
+    });
+
     it("removes only the selected IDs from the session organization's Inbox", async () => {
       mswServer.use(
         http.delete(url, ({ request }) => {
