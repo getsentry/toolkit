@@ -86,7 +86,7 @@ describe("alert issues create", () => {
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
-  test("rejects nonpositive frequency", async () => {
+  test("rejects a negative frequency", async () => {
     const context = createContext();
     const func = (await createCommand.loader()) as unknown as (
       this: unknown,
@@ -101,13 +101,38 @@ describe("alert issues create", () => {
           name: "Rule A",
           condition: ['{"id":"condition-a"}'],
           action: ['{"id":"action-a"}'],
-          frequency: 0,
+          frequency: -1,
           "dry-run": true,
           json: true,
         },
         "test-org/test-project",
       ),
     ).rejects.toBeInstanceOf(ValidationError);
+  });
+
+  test("accepts frequency 0, which notifies on every trigger (CLI-1ZT)", async () => {
+    const context = createContext();
+    resolveSpy.mockResolvedValue({ targets: [sampleTarget] });
+    const func = (await createCommand.loader()) as unknown as (
+      this: unknown,
+      flags: CreateFlags,
+      arg: string,
+    ) => Promise<void>;
+
+    await func.call(
+      context,
+      {
+        name: "Rule A",
+        condition: ['{"id":"condition-a"}'],
+        action: ['{"id":"action-a"}'],
+        frequency: 0,
+        "dry-run": true,
+        json: true,
+      },
+      "test-org/test-project",
+    );
+
+    expect(createSpy).not.toHaveBeenCalled();
   });
 
   test("dry run does not call create API", async () => {

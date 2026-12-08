@@ -485,6 +485,19 @@ export function validateIssueTriggers(
   );
 }
 
+/**
+ * Require `--frequency` to be a whole number of minutes, 0 or more. 0 is the
+ * UI's "Get notified on every trigger" (CLI-1ZT).
+ */
+export function validateFrequency(frequency: number): void {
+  if (!Number.isInteger(frequency) || frequency < 0) {
+    throw new ValidationError(
+      "frequency must be a whole number of minutes, 0 or more (0 notifies on every trigger).",
+      "frequency",
+    );
+  }
+}
+
 /** Require at least one entry in the actions array. */
 export function validateIssueActions(
   actions: readonly Record<string, unknown>[] | undefined,
