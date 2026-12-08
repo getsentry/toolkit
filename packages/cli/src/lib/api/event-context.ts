@@ -58,17 +58,19 @@ export type EventCommitters = InferOutput<
  * @param orgSlug - Organization slug
  * @param project - Project slug or numeric ID
  * @param eventId - Event ID
+ * @param signal - Aborts the request, including its retries
  */
 export async function getEventCommitters(
   orgSlug: string,
   project: string,
   eventId: string,
+  signal?: AbortSignal,
 ): Promise<EventCommitters> {
   const regionUrl = await resolveOrgRegion(orgSlug);
   const { data } = await apiRequestToRegion(
     regionUrl,
     `/projects/${orgSlug}/${encodeURIComponent(project)}/events/${encodeURIComponent(eventId)}/committers/`,
-    { schema: EventCommittersSchema },
+    { schema: EventCommittersSchema, signal },
   );
   return data.committers;
 }
@@ -87,16 +89,19 @@ export type StacktraceLinkQuery = Pick<LinkQuery, "file"> & {
  * @param orgSlug - Organization slug
  * @param project - Project slug or numeric ID
  * @param query - Frame and event details
+ * @param signal - Aborts the request, including its retries
  */
 export async function getStacktraceLink(
   orgSlug: string,
   project: string,
   query: StacktraceLinkQuery,
+  signal?: AbortSignal,
 ): Promise<GetProjectStacktraceLinkResponse> {
   const result = await getProjectStacktraceLink({
     ...getOrgSdkConfig(),
     path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
     query: { ...omitUndefined(query), file: query.file },
+    ...(signal && { signal }),
   });
   return unwrapResult<GetProjectStacktraceLinkResponse>(
     result,

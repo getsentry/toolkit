@@ -211,6 +211,7 @@ function requireIssueTarget(orgSlug: string, issueId: string): void {
 export async function listAppIssueLinks(
   orgSlug: string,
   issueId: string,
+  signal?: AbortSignal,
 ): Promise<AppIssueLink[]> {
   requireIssueTarget(orgSlug, issueId);
   const config = getSdkClientConfig(await resolveOrgRegion(orgSlug));
@@ -220,6 +221,7 @@ export async function listAppIssueLinks(
         ...config,
         path: { organization_id_or_slug: orgSlug, issue_id: issueId },
         query: omitUndefined({ cursor }),
+        ...(signal && { signal }),
       });
       return unwrapPaginatedResult(result, "Failed to list app issue links");
     },

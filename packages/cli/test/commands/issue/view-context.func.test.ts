@@ -238,6 +238,7 @@ describe("issue view context", () => {
         platform: "python",
         groupId: "12345",
       }),
+      expect.any(AbortSignal),
     );
     expect(listSpans).toHaveBeenCalledWith(
       "test-org",
@@ -247,6 +248,7 @@ describe("issue view context", () => {
         query: `trace:${TRACE_ID} has:gen_ai.conversation.id`,
         start: "2026-01-01T03:04:05.000Z",
         end: "2026-01-03T03:04:05.000Z",
+        signal: expect.any(AbortSignal),
       }),
     );
   });
@@ -309,6 +311,29 @@ describe("issue view context", () => {
     expect(parsed.agentConversations).toEqual([]);
   });
 
+  test("gives up on a lookup that outlives its deadline", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      vi.mocked(apiClient.getAutofixState).mockImplementation(
+        (_org, _issue, signal) =>
+          new Promise((_resolve, reject) => {
+            signal?.addEventListener("abort", () =>
+              reject(new Error("aborted")),
+            );
+          }),
+      );
+
+      const pending = run({}, "CLI-123");
+      await vi.advanceTimersByTimeAsync(3000);
+      const parsed = JSON.parse(await pending);
+
+      expect(parsed.seer).toBeNull();
+      expect(parsed.suspectCommit).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   test("renders the context in human output", async () => {
     const output = await run({ json: false }, "CLI-123");
 
@@ -332,6 +357,7 @@ describe("issue view context", () => {
       "test-org",
       "42",
       EVENT_ID,
+      expect.any(AbortSignal),
     );
     expect(output).not.toContain("Latest Event");
   });

@@ -701,7 +701,10 @@ type ListSpansOptions = {
    * `project` query param instead of `project:<slug>` search syntax, avoiding
    * "not actively selected" errors (same class of bug as #1317 / #312).
    */
-  projectId?: number | undefined;
+  projectId?:
+    | number
+    | undefined /** Aborts the request, including its retries */;
+  signal?: AbortSignal | undefined;
 };
 
 /**
@@ -760,6 +763,7 @@ async function fetchSpansPage(
       per_page: perPage,
       sort: options.sort === "duration" ? "-span.duration" : "-timestamp",
     },
+    ...(options.signal && { signal: options.signal }),
   });
   const page = unwrapPaginatedResult<unknown>(result, "Failed to list spans");
   const response: SpansResponse = validateResponse(

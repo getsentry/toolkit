@@ -2,8 +2,9 @@
  * Context that `issue view` adds to an issue: the Seer analysis, Sentry App
  * links, suspect commit, code location, and agent conversations.
  *
- * Every lookup is best-effort. A failed one is logged at debug level and left
- * out, so the issue itself still prints.
+ * Every lookup is best-effort and gets {@link CONTEXT_TIMEOUT_MS}. A failed or
+ * slow one is logged at debug level and left out, so the issue itself still
+ * prints about as fast as it did without the context.
  */
 
 import {
@@ -49,16 +50,32 @@ const MAX_AGENT_CONVERSATIONS = 3;
 /** Span search window on each side of the event. */
 const CONVERSATION_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Deadline of each lookup, retries included. The transport alone allows 30s
+ * per attempt (120s on `/autofix/`), which would hold up the whole view; 3s is
+ * what the MCP get_issue_details tool gives the same lookups.
+ */
+const CONTEXT_TIMEOUT_MS = 3000;
+
 async function bestEffort<T>(
   label: string,
-  request: () => Promise<T>,
+  request: (signal: AbortSignal) => Promise<T>,
   fallback: T,
 ): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), CONTEXT_TIMEOUT_MS);
   try {
-    return await request();
+    return await request(controller.signal);
   } catch (error) {
-    log.debug(`Failed to fetch ${label} for issue`, error);
+    log.debug(
+      controller.signal.aborted
+        ? `Timed out fetching ${label} for issue`
+        : `Failed to fetch ${label} for issue`,
+      error,
+    );
     return fallback;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -88,13 +105,14 @@ export async function fetchIssueContext(
   const [seer, externalIssues] = await Promise.all([
     bestEffort(
       "Seer analysis",
-      async () => toSeerSummary(await getAutofixState(orgSlug, issueId)),
+      async (signal) =>
+        toSeerSummary(await getAutofixState(orgSlug, issueId, signal)),
       null,
     ),
     bestEffort(
       "external issues",
-      async () =>
-        (await listAppIssueLinks(orgSlug, issueId)).map((link) => ({
+      async (signal) =>
+        (await listAppIssueLinks(orgSlug, issueId, signal)).map((link) => ({
           serviceType: link.serviceType,
           displayName: link.displayName,
           webUrl: link.webUrl,
@@ -149,6 +167,7 @@ async function resolveCodeLocation(
   orgSlug: string,
   project: string,
   event: SentryEvent,
+  signal: AbortSignal,
 ): Promise<SingleIssueViewData["codeLocation"]> {
   const frame = findRelevantFrame(event);
   const path = nonEmpty(frame?.filename) ?? nonEmpty(frame?.absPath);
@@ -168,17 +187,22 @@ async function resolveCodeLocation(
     };
   }
 
-  const link = await getStacktraceLink(orgSlug, project, {
-    file: path,
-    platform: nonEmpty(frame.platform) ?? nonEmpty(event.platform),
-    lineNo: line === null ? undefined : String(line),
-    absPath: nonEmpty(frame.absPath),
-    module: nonEmpty(frame.module),
-    package: nonEmpty(frame.package),
-    commitId: nonEmpty(event.release?.lastCommit?.id),
-    groupId: nonEmpty(event.groupID),
-    sdkName: nonEmpty(event.sdk?.name),
-  });
+  const link = await getStacktraceLink(
+    orgSlug,
+    project,
+    {
+      file: path,
+      platform: nonEmpty(frame.platform) ?? nonEmpty(event.platform),
+      lineNo: line === null ? undefined : String(line),
+      absPath: nonEmpty(frame.absPath),
+      module: nonEmpty(frame.module),
+      package: nonEmpty(frame.package),
+      commitId: nonEmpty(event.release?.lastCommit?.id),
+      groupId: nonEmpty(event.groupID),
+      sdkName: nonEmpty(event.sdk?.name),
+    },
+    signal,
+  );
   const url = nonEmpty(link.sourceUrl);
   const sourcePath = nonEmpty(link.sourcePath);
   if (!(url && sourcePath && /^https?:\/\//.test(url))) {
@@ -199,6 +223,7 @@ async function resolveCodeLocation(
 async function findAgentConversations(
   orgSlug: string,
   event: SentryEvent,
+  signal: AbortSignal,
 ): Promise<SingleIssueViewData["agentConversations"]> {
   const traceId = event.contexts?.trace?.trace_id;
   if (!(traceId && TRACE_ID_RE.test(traceId))) {
@@ -217,6 +242,7 @@ async function findAgentConversations(
     extraFields: ["gen_ai.conversation.id"],
     limit: MAX_AGENT_CONVERSATIONS,
     ...window,
+    signal,
   });
 
   const conversations = new Map<string, string | null>();
@@ -245,9 +271,9 @@ export async function fetchEventContext(
     project
       ? bestEffort(
           "suspect commits",
-          async () =>
+          async (signal) =>
             toSuspectCommit(
-              await getEventCommitters(orgSlug, project, event.eventID),
+              await getEventCommitters(orgSlug, project, event.eventID, signal),
             ),
           null,
         )
@@ -255,13 +281,13 @@ export async function fetchEventContext(
     project
       ? bestEffort(
           "code location",
-          () => resolveCodeLocation(orgSlug, project, event),
+          (signal) => resolveCodeLocation(orgSlug, project, event, signal),
           null,
         )
       : null,
     bestEffort(
       "agent conversations",
-      () => findAgentConversations(orgSlug, event),
+      (signal) => findAgentConversations(orgSlug, event, signal),
       [],
     ),
   ]);
