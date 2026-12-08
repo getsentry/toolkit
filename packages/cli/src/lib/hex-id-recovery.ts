@@ -1047,7 +1047,7 @@ export function handleRecoveryResult(
   switch (result.kind) {
     case "stripped":
       scoped.warn(
-        `Stripped trailing '${result.stripped}' from ${options.entityType} ID. Using ${result.id}.`,
+        `Stripped '${result.stripped}' from the ${options.entityType} ID. Pass the ID alone next time: ${result.id}`,
       );
       return result.id;
     case "fuzzy": {
