@@ -204,6 +204,27 @@ describe("a value flag does not swallow --help", () => {
   );
 });
 
+describe("a value flag takes a -word value", () => {
+  // The patch lets a flag waiting for its value take `-word` (two or more
+  // letters), so `--sort -count` works. Stock Stricli reads `-count` as the
+  // alias batch `-c -o -u -n -t` and fails with "No alias registered".
+  test("--release -beta passes -beta as the value", async () => {
+    const { stdout, stderr } = await runApp([
+      "bash-hook",
+      "--release",
+      "-beta",
+    ]);
+    expect(stderr).not.toContain("No alias registered");
+    expect(stdout).toContain("--release '-beta'");
+  });
+
+  test("a single-letter alias after a value flag is still a flag", async () => {
+    const { stderr, exitCode } = await runApp(["bash-hook", "--release", "-v"]);
+    expect(exitCode).toBe(ExitCode.InvalidArgument);
+    expect(stderr).toContain("Expected input for flag --release");
+  });
+});
+
 describe("escape sequence is still respected", () => {
   test("a global flag after -- is not treated as a top-level flag", async () => {
     // After `--`, tokens are positional/pass-through. `bash-hook` takes no

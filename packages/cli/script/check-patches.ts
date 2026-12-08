@@ -263,6 +263,12 @@ for (const [index, [key, patchPath]] of patchEntries.entries()) {
  * argument. Pure insertion, guarded by the `inlineOnly` required marker. Its
  * absence means `sourcemap upload --wait ./dist` reads `./dist` as the limit.
  *
+ * @stricli/core (`-word` flag values): the patch lets a parsed flag waiting
+ * for its value take a `-word` input of two or more letters, so
+ * `--sort -count` sorts descending. Pure insertion, guarded by the
+ * `isDashWordValue` required marker. Its absence means `--sort -count` fails
+ * with "No alias registered for -c".
+ *
  * xcode (undeclared variables): `lib/pbxProject.js` assigns to variables it
  * never declares, such as `for (key in sections)` in `allUuids`. The built CLI
  * runs it in strict mode, where that throws a `ReferenceError`. The patch
@@ -359,6 +365,18 @@ const CONTENT_ASSERTIONS: ReadonlyArray<{
     requiredMarker: "inlineOnly",
     description:
       "@stricli/core CJS: `inlineOnly` flag scanning missing (`sentry sourcemap upload --wait ./dist` will read `./dist` as the wait limit)",
+  },
+  {
+    file: "@stricli/core/dist/index.js",
+    requiredMarker: "isDashWordValue",
+    description:
+      "@stricli/core ESM: `-word` flag values missing (`--sort -count` will fail with 'No alias registered for -c')",
+  },
+  {
+    file: "@stricli/core/dist/index.cjs",
+    requiredMarker: "isDashWordValue",
+    description:
+      "@stricli/core CJS: `-word` flag values missing (`--sort -count` will fail with 'No alias registered for -c')",
   },
 ];
 
