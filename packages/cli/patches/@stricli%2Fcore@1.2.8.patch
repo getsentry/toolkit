@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index a9afbc1..ce0ad8f 100644
+index a9afbc1..e4fbeee 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -508,7 +508,7 @@ var UnsatisfiedPositionalError = class extends ArgumentScannerError {
@@ -11,7 +11,7 @@ index a9afbc1..ce0ad8f 100644
      }
      const firstChar = flagName[2];
      const firstUpper = firstChar.toUpperCase();
-@@ -582,6 +582,12 @@ function isNiladic(namedFlagWithNegation) {
+@@ -582,10 +582,22 @@ function isNiladic(namedFlagWithNegation) {
    if (namedFlagWithNegation.namedFlag[1].kind === "boolean" || namedFlagWithNegation.namedFlag[1].kind === "counter") {
      return true;
    }
@@ -24,7 +24,34 @@ index a9afbc1..ce0ad8f 100644
    return false;
  }
  var FLAG_SHORTHAND_PATTERN = /^-([a-z]+)$/i;
-@@ -831,6 +837,9 @@ function buildArgumentScanner(parameters, config) {
+ var FLAG_NAME_PATTERN = /^--([a-z][a-z-.\d_]+)$/i;
++// PATCH(getsentry/cli): a `-word` input of two or more letters. See its use
++// in `buildArgumentScanner`.
++function isDashWordValue(input) {
++  const shorthandMatch = FLAG_SHORTHAND_PATTERN.exec(input);
++  return Boolean(shorthandMatch && shorthandMatch[1].length > 1);
++}
+ function findFlagsByArgument(arg, flags, resolvedAliases, config) {
+   const shorthandMatch = FLAG_SHORTHAND_PATTERN.exec(arg);
+   if (shorthandMatch) {
+@@ -810,6 +822,16 @@ function buildArgumentScanner(parameters, config) {
+           storeInput(flagInputs, config.caseStyle, ...flagInput);
+           return;
+         }
++        // PATCH(getsentry/cli): a flag waiting for its value takes a `-word`
++        // value, so `--sort -count` sorts descending instead of failing as the
++        // alias batch `-c -o -u -n -t`. A single letter, such as `-f`, stays a
++        // flag. `isDashWordValue` is a content marker for the CLI's
++        // `check:patches`.
++        if (activeFlag && activeFlag[1].kind === "parsed" && !activeFlag[1].inferEmpty && isDashWordValue(input)) {
++          storeInput(flagInputs, config.caseStyle, activeFlag, input);
++          activeFlag = void 0;
++          return;
++        }
+         const nextFlags = findFlagsByArgument(input, flags, resolvedAliases, config);
+         if (nextFlags.length > 0) {
+           if (activeFlag) {
+@@ -831,6 +853,9 @@ function buildArgumentScanner(parameters, config) {
                    nextFlag.namedFlag,
                    nextFlag.negated ? "false" : "true"
                  );
@@ -34,7 +61,7 @@ index a9afbc1..ce0ad8f 100644
                } else {
                  storeInput(flagInputs, config.caseStyle, nextFlag.namedFlag, "1");
                }
-@@ -1277,6 +1286,35 @@ var RouteMapSymbol = Symbol("RouteMap");
+@@ -1277,6 +1302,35 @@ var RouteMapSymbol = Symbol("RouteMap");
  var CommandSymbol = Symbol("Command");
  
  // src/routing/scanner.ts
@@ -70,7 +97,7 @@ index a9afbc1..ce0ad8f 100644
  function buildRouteScanner(root, config, startingPrefix) {
    const prefix = [...startingPrefix];
    const unprocessedInputs = [];
-@@ -1285,7 +1323,14 @@ function buildRouteScanner(root, config, startingPrefix) {
+@@ -1285,7 +1339,14 @@ function buildRouteScanner(root, config, startingPrefix) {
    let target;
    let rootLevel = true;
    let helpRequested = false;
@@ -85,7 +112,7 @@ index a9afbc1..ce0ad8f 100644
    return {
      next: (input) => {
        if (!treatInputsAsArguments && config.allowArgumentEscapeSequence && input === "--") {
-@@ -1293,6 +1338,14 @@ function buildRouteScanner(root, config, startingPrefix) {
+@@ -1293,6 +1354,14 @@ function buildRouteScanner(root, config, startingPrefix) {
          unprocessedInputs.push(input);
          return;
        }
@@ -100,7 +127,7 @@ index a9afbc1..ce0ad8f 100644
        if (!treatInputsAsArguments) {
          if (input === "--help" || input === "-h") {
            helpRequested = true;
-@@ -1300,12 +1353,28 @@ function buildRouteScanner(root, config, startingPrefix) {
+@@ -1300,12 +1369,28 @@ function buildRouteScanner(root, config, startingPrefix) {
              target = current;
            }
            return;
@@ -130,7 +157,7 @@ index a9afbc1..ce0ad8f 100644
          }
        }
        if (target) {
-@@ -1357,6 +1426,7 @@ function buildRouteScanner(root, config, startingPrefix) {
+@@ -1357,6 +1442,7 @@ function buildRouteScanner(root, config, startingPrefix) {
          target,
          unprocessedInputs,
          helpRequested,
@@ -138,7 +165,7 @@ index a9afbc1..ce0ad8f 100644
          prefix,
          rootLevel,
          aliases
-@@ -1410,16 +1480,6 @@ async function runApplication({ root, defaultText, config }, rawInputs, context)
+@@ -1410,16 +1496,6 @@ async function runApplication({ root, defaultText, config }, rawInputs, context)
      }
    }
    const inputs = rawInputs.slice();
@@ -155,7 +182,7 @@ index a9afbc1..ce0ad8f 100644
    const scanner = buildRouteScanner(root, config.scanner, [config.name]);
    let error;
    while (inputs.length > 0 && !error) {
-@@ -1445,7 +1505,37 @@ async function runApplication({ root, defaultText, config }, rawInputs, context)
+@@ -1445,7 +1521,37 @@ async function runApplication({ root, defaultText, config }, rawInputs, context)
      return ExitCode.UnknownCommand;
    }
    const result = scanner.finish();
@@ -193,7 +220,7 @@ index a9afbc1..ce0ad8f 100644
      const ansiColor = shouldUseAnsiColor(context.process, context.process.stdout, config.documentation);
      context.process.stdout.write(
        result.target.formatHelp({
-@@ -1514,6 +1604,9 @@ function withDefaults(config) {
+@@ -1514,6 +1620,9 @@ function withDefaults(config) {
    const scannerConfig = {
      caseStyle: scannerCaseStyle,
      allowArgumentEscapeSequence: config.scanner?.allowArgumentEscapeSequence ?? false,
@@ -203,7 +230,7 @@ index a9afbc1..ce0ad8f 100644
      distanceOptions: config.scanner?.distanceOptions ?? {
        threshold: 7,
        weights: {
-@@ -1529,7 +1622,10 @@ function withDefaults(config) {
+@@ -1529,7 +1638,10 @@ function withDefaults(config) {
      useAliasInUsageLine: config.documentation?.useAliasInUsageLine ?? false,
      onlyRequiredInUsageLine: config.documentation?.onlyRequiredInUsageLine ?? false,
      caseStyle: displayCaseStyle,
@@ -215,7 +242,7 @@ index a9afbc1..ce0ad8f 100644
    };
    const completionConfig = {
      includeAliases: config.completion?.includeAliases ?? documentationConfig.useAliasInUsageLine,
-@@ -1783,6 +1879,10 @@ function formatUsageLineForParameters(parameters, args) {
+@@ -1783,6 +1895,10 @@ function formatUsageLineForParameters(parameters, args) {
        return [flag, `${displayName} ${flag.values.join("|")}`];
      }
      const placeholder = flag.placeholder ?? "value";
@@ -226,7 +253,7 @@ index a9afbc1..ce0ad8f 100644
      return [flag, `${displayName} ${placeholder}`];
    }).map(([flag, usage]) => {
      if (flag.kind === "parsed" && flag.variadic) {
-@@ -1881,7 +1981,7 @@ function formatDocumentationForFlagParameters(flags, aliases, args) {
+@@ -1881,7 +1997,7 @@ function formatDocumentationForFlagParameters(flags, aliases, args) {
    if (args.includeHelpAllFlag) {
      const helpAllFlagName = formatForDisplay("helpAll", args.config.caseStyle);
      rows.push({
@@ -235,7 +262,7 @@ index a9afbc1..ce0ad8f 100644
        flagName: atLeastOneOptional ? ` --${helpAllFlagName}` : `--${helpAllFlagName}`,
        brief: briefs.helpAll,
        hidden: !args.config.alwaysShowHelpAllFlag
-@@ -1920,7 +2020,7 @@ function* generateBuiltInFlagUsageLines(args) {
+@@ -1920,7 +2036,7 @@ function* generateBuiltInFlagUsageLines(args) {
    yield args.config.useAliasInUsageLine ? "-h" : "--help";
    if (args.includeHelpAllFlag) {
      const helpAllFlagName = formatForDisplay("helpAll", args.config.caseStyle);
@@ -244,7 +271,7 @@ index a9afbc1..ce0ad8f 100644
    }
    if (args.includeVersionFlag) {
      yield args.config.useAliasInUsageLine ? "-v" : "--version";
-@@ -2057,7 +2157,7 @@ function checkForInvalidVariadicSeparators(flags) {
+@@ -2057,7 +2173,7 @@ function checkForInvalidVariadicSeparators(flags) {
  function buildCommand(builderArgs) {
    const { flags = {}, aliases = {} } = builderArgs.parameters;
    checkForReservedFlags(flags, ["help", "helpAll", "help-all"]);
@@ -462,7 +489,7 @@ index 111d1fd..6decbb7 100644
       * Parameter does not extend array and cannot be set as variadic.
       */
 diff --git a/dist/index.js b/dist/index.js
-index f766396..e2d4367 100644
+index f766396..15df2b3 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -460,7 +460,7 @@ var UnsatisfiedPositionalError = class extends ArgumentScannerError {
@@ -474,7 +501,7 @@ index f766396..e2d4367 100644
      }
      const firstChar = flagName[2];
      const firstUpper = firstChar.toUpperCase();
-@@ -534,6 +534,12 @@ function isNiladic(namedFlagWithNegation) {
+@@ -534,10 +534,22 @@ function isNiladic(namedFlagWithNegation) {
    if (namedFlagWithNegation.namedFlag[1].kind === "boolean" || namedFlagWithNegation.namedFlag[1].kind === "counter") {
      return true;
    }
@@ -487,7 +514,34 @@ index f766396..e2d4367 100644
    return false;
  }
  var FLAG_SHORTHAND_PATTERN = /^-([a-z]+)$/i;
-@@ -783,6 +789,9 @@ function buildArgumentScanner(parameters, config) {
+ var FLAG_NAME_PATTERN = /^--([a-z][a-z-.\d_]+)$/i;
++// PATCH(getsentry/cli): a `-word` input of two or more letters. See its use
++// in `buildArgumentScanner`.
++function isDashWordValue(input) {
++  const shorthandMatch = FLAG_SHORTHAND_PATTERN.exec(input);
++  return Boolean(shorthandMatch && shorthandMatch[1].length > 1);
++}
+ function findFlagsByArgument(arg, flags, resolvedAliases, config) {
+   const shorthandMatch = FLAG_SHORTHAND_PATTERN.exec(arg);
+   if (shorthandMatch) {
+@@ -762,6 +774,16 @@ function buildArgumentScanner(parameters, config) {
+           storeInput(flagInputs, config.caseStyle, ...flagInput);
+           return;
+         }
++        // PATCH(getsentry/cli): a flag waiting for its value takes a `-word`
++        // value, so `--sort -count` sorts descending instead of failing as the
++        // alias batch `-c -o -u -n -t`. A single letter, such as `-f`, stays a
++        // flag. `isDashWordValue` is a content marker for the CLI's
++        // `check:patches`.
++        if (activeFlag && activeFlag[1].kind === "parsed" && !activeFlag[1].inferEmpty && isDashWordValue(input)) {
++          storeInput(flagInputs, config.caseStyle, activeFlag, input);
++          activeFlag = void 0;
++          return;
++        }
+         const nextFlags = findFlagsByArgument(input, flags, resolvedAliases, config);
+         if (nextFlags.length > 0) {
+           if (activeFlag) {
+@@ -783,6 +805,9 @@ function buildArgumentScanner(parameters, config) {
                    nextFlag.namedFlag,
                    nextFlag.negated ? "false" : "true"
                  );
@@ -497,7 +551,7 @@ index f766396..e2d4367 100644
                } else {
                  storeInput(flagInputs, config.caseStyle, nextFlag.namedFlag, "1");
                }
-@@ -1229,6 +1238,35 @@ var RouteMapSymbol = Symbol("RouteMap");
+@@ -1229,6 +1254,35 @@ var RouteMapSymbol = Symbol("RouteMap");
  var CommandSymbol = Symbol("Command");
  
  // src/routing/scanner.ts
@@ -533,7 +587,7 @@ index f766396..e2d4367 100644
  function buildRouteScanner(root, config, startingPrefix) {
    const prefix = [...startingPrefix];
    const unprocessedInputs = [];
-@@ -1237,7 +1275,14 @@ function buildRouteScanner(root, config, startingPrefix) {
+@@ -1237,7 +1291,14 @@ function buildRouteScanner(root, config, startingPrefix) {
    let target;
    let rootLevel = true;
    let helpRequested = false;
@@ -548,7 +602,7 @@ index f766396..e2d4367 100644
    return {
      next: (input) => {
        if (!treatInputsAsArguments && config.allowArgumentEscapeSequence && input === "--") {
-@@ -1245,6 +1290,14 @@ function buildRouteScanner(root, config, startingPrefix) {
+@@ -1245,6 +1306,14 @@ function buildRouteScanner(root, config, startingPrefix) {
          unprocessedInputs.push(input);
          return;
        }
@@ -563,7 +617,7 @@ index f766396..e2d4367 100644
        if (!treatInputsAsArguments) {
          if (input === "--help" || input === "-h") {
            helpRequested = true;
-@@ -1252,12 +1305,28 @@ function buildRouteScanner(root, config, startingPrefix) {
+@@ -1252,12 +1321,28 @@ function buildRouteScanner(root, config, startingPrefix) {
              target = current;
            }
            return;
@@ -593,7 +647,7 @@ index f766396..e2d4367 100644
          }
        }
        if (target) {
-@@ -1309,6 +1378,7 @@ function buildRouteScanner(root, config, startingPrefix) {
+@@ -1309,6 +1394,7 @@ function buildRouteScanner(root, config, startingPrefix) {
          target,
          unprocessedInputs,
          helpRequested,
@@ -601,7 +655,7 @@ index f766396..e2d4367 100644
          prefix,
          rootLevel,
          aliases
-@@ -1362,16 +1432,6 @@ async function runApplication({ root, defaultText, config }, rawInputs, context)
+@@ -1362,16 +1448,6 @@ async function runApplication({ root, defaultText, config }, rawInputs, context)
      }
    }
    const inputs = rawInputs.slice();
@@ -618,7 +672,7 @@ index f766396..e2d4367 100644
    const scanner = buildRouteScanner(root, config.scanner, [config.name]);
    let error;
    while (inputs.length > 0 && !error) {
-@@ -1397,7 +1457,37 @@ async function runApplication({ root, defaultText, config }, rawInputs, context)
+@@ -1397,7 +1473,37 @@ async function runApplication({ root, defaultText, config }, rawInputs, context)
      return ExitCode.UnknownCommand;
    }
    const result = scanner.finish();
@@ -656,7 +710,7 @@ index f766396..e2d4367 100644
      const ansiColor = shouldUseAnsiColor(context.process, context.process.stdout, config.documentation);
      context.process.stdout.write(
        result.target.formatHelp({
-@@ -1466,6 +1556,9 @@ function withDefaults(config) {
+@@ -1466,6 +1572,9 @@ function withDefaults(config) {
    const scannerConfig = {
      caseStyle: scannerCaseStyle,
      allowArgumentEscapeSequence: config.scanner?.allowArgumentEscapeSequence ?? false,
@@ -666,7 +720,7 @@ index f766396..e2d4367 100644
      distanceOptions: config.scanner?.distanceOptions ?? {
        threshold: 7,
        weights: {
-@@ -1481,7 +1574,10 @@ function withDefaults(config) {
+@@ -1481,7 +1590,10 @@ function withDefaults(config) {
      useAliasInUsageLine: config.documentation?.useAliasInUsageLine ?? false,
      onlyRequiredInUsageLine: config.documentation?.onlyRequiredInUsageLine ?? false,
      caseStyle: displayCaseStyle,
@@ -678,7 +732,7 @@ index f766396..e2d4367 100644
    };
    const completionConfig = {
      includeAliases: config.completion?.includeAliases ?? documentationConfig.useAliasInUsageLine,
-@@ -1735,6 +1831,10 @@ function formatUsageLineForParameters(parameters, args) {
+@@ -1735,6 +1847,10 @@ function formatUsageLineForParameters(parameters, args) {
        return [flag, `${displayName} ${flag.values.join("|")}`];
      }
      const placeholder = flag.placeholder ?? "value";
@@ -689,7 +743,7 @@ index f766396..e2d4367 100644
      return [flag, `${displayName} ${placeholder}`];
    }).map(([flag, usage]) => {
      if (flag.kind === "parsed" && flag.variadic) {
-@@ -1833,7 +1933,7 @@ function formatDocumentationForFlagParameters(flags, aliases, args) {
+@@ -1833,7 +1949,7 @@ function formatDocumentationForFlagParameters(flags, aliases, args) {
    if (args.includeHelpAllFlag) {
      const helpAllFlagName = formatForDisplay("helpAll", args.config.caseStyle);
      rows.push({
@@ -698,7 +752,7 @@ index f766396..e2d4367 100644
        flagName: atLeastOneOptional ? ` --${helpAllFlagName}` : `--${helpAllFlagName}`,
        brief: briefs.helpAll,
        hidden: !args.config.alwaysShowHelpAllFlag
-@@ -1872,7 +1972,7 @@ function* generateBuiltInFlagUsageLines(args) {
+@@ -1872,7 +1988,7 @@ function* generateBuiltInFlagUsageLines(args) {
    yield args.config.useAliasInUsageLine ? "-h" : "--help";
    if (args.includeHelpAllFlag) {
      const helpAllFlagName = formatForDisplay("helpAll", args.config.caseStyle);
@@ -707,7 +761,7 @@ index f766396..e2d4367 100644
    }
    if (args.includeVersionFlag) {
      yield args.config.useAliasInUsageLine ? "-v" : "--version";
-@@ -2009,7 +2109,7 @@ function checkForInvalidVariadicSeparators(flags) {
+@@ -2009,7 +2125,7 @@ function checkForInvalidVariadicSeparators(flags) {
  function buildCommand(builderArgs) {
    const { flags = {}, aliases = {} } = builderArgs.parameters;
    checkForReservedFlags(flags, ["help", "helpAll", "help-all"]);

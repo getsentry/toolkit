@@ -7970,7 +7970,7 @@
     },
     {
       "path": "sentry issue archive",
-      "brief": "Archive (ignore) an issue",
+      "brief": "Archive (ignore) one or more issues",
       "permission": "write",
       "exposure": "exposed",
       "parameters": {
@@ -7978,25 +7978,18 @@
         "properties": {
           "positional": {
             "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
-              }
-            ],
             "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "maxItems": 1
+              "type": "string",
+              "title": "issue",
+              "description": "One or more issue IDs, or quoted search text"
+            }
           },
           "flags": {
             "type": "object",
             "properties": {
               "until": {
                 "type": "string",
-                "description": "Condition for unarchival: forever, auto, 30m, 10x, 10u, 10x/5m, etc."
+                "description": "Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc."
               },
               "json": {
                 "type": "boolean",
@@ -8011,9 +8004,6 @@
             "additionalProperties": false
           }
         },
-        "required": [
-          "positional"
-        ],
         "additionalProperties": false
       },
       "completions": {
@@ -8028,6 +8018,7 @@
       "examples": [
         "# Archive forever (fully silenced)\nsentry issue archive CLI-G5",
         "# Unarchive when Sentry detects a spike in event frequency\nsentry issue archive CLI-G5 --until auto",
+        "# Archive several issues until they escalate\nsentry issue archive CLI-G5 CLI-G6 CLI-G7 --until escalating",
         "# Archive for 1 hour\nsentry issue archive CLI-G5 --until 1h",
         "# Archive for 7 days\nsentry issue archive CLI-G5 --until 7d",
         "# Archive until a specific date\nsentry issue archive CLI-G5 --until 2026-12-31",
@@ -8978,7 +8969,7 @@
     },
     {
       "path": "sentry issue resolve",
-      "brief": "Mark an issue as resolved",
+      "brief": "Mark one or more issues as resolved",
       "permission": "write",
       "exposure": "exposed",
       "parameters": {
@@ -8986,18 +8977,11 @@
         "properties": {
           "positional": {
             "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
-              }
-            ],
             "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "maxItems": 1
+              "type": "string",
+              "title": "issue",
+              "description": "One or more issue IDs, or quoted search text"
+            }
           },
           "flags": {
             "type": "object",
@@ -9023,9 +9007,6 @@
             "additionalProperties": false
           }
         },
-        "required": [
-          "positional"
-        ],
         "additionalProperties": false
       },
       "completions": {
@@ -9044,6 +9025,7 @@
         "# Resolve in the next release\nsentry issue resolve CLI-G5 --in @next",
         "# Resolve in the current git HEAD (auto-detects the Sentry repo from your origin remote)\nsentry issue resolve CLI-G5 --in @commit",
         "# Resolve in an explicit commit and repo (no git inspection)\nsentry issue resolve CLI-G5 --in @commit:getsentry/cli@abc123def",
+        "# Resolve several issues in the same release\nsentry issue resolve CLI-G5 CLI-G6 CLI-G7 --in 0.26.1",
         "# Resolve an issue in an explicit organization\nsentry issue resolve my-org/CLI-G5"
       ],
       "apiOperations": [
@@ -9354,7 +9336,7 @@
     },
     {
       "path": "sentry issue unresolve",
-      "brief": "Reopen a resolved issue",
+      "brief": "Reopen one or more resolved issues",
       "permission": "write",
       "exposure": "exposed",
       "parameters": {
@@ -9362,18 +9344,11 @@
         "properties": {
           "positional": {
             "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
-              }
-            ],
             "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "maxItems": 1
+              "type": "string",
+              "title": "issue",
+              "description": "One or more issue IDs, or quoted search text"
+            }
           },
           "flags": {
             "type": "object",
@@ -9391,9 +9366,6 @@
             "additionalProperties": false
           }
         },
-        "required": [
-          "positional"
-        ],
         "additionalProperties": false
       },
       "completions": {
@@ -9406,6 +9378,7 @@
       },
       "examples": [
         "# Reopen a resolved issue\nsentry issue unresolve CLI-G5",
+        "# Reopen several issues\nsentry issue unresolve CLI-G5 CLI-G6 CLI-G7",
         "# `reopen` is an alias for `unresolve`\nsentry issue reopen CLI-G5",
         "# Reopen an issue in an explicit organization\nsentry issue unresolve my-org/CLI-G5"
       ],
