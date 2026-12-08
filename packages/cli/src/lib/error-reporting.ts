@@ -54,6 +54,7 @@ import {
   DeviceFlowError,
   HOST_NOT_LOOPBACK_FIELD,
   HostScopeError,
+  ISSUE_RESOLVE_FIELD,
   isNetworkError,
   MalformedAuthTokenError,
   OutputError,
@@ -170,6 +171,13 @@ export function classifySilenced(error: unknown): SilenceReason | null {
     error instanceof ValidationError &&
     (error.field === "release.version" || error.field === "release.projects")
   ) {
+    return "user_validation";
+  }
+  // A ValidationError with field ISSUE_RESOLVE_FIELD means Sentry rejected
+  // `issue resolve --in` for the user's project: it has no releases for
+  // `@next`, the commit isn't in the repository, or the issue type can't be
+  // resolved by hand (CLI-48K). The user sees which value to change.
+  if (error instanceof ValidationError && error.field === ISSUE_RESOLVE_FIELD) {
     return "user_validation";
   }
   // A ValidationError with field "input" means the --input file path the user
