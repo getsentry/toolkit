@@ -75,7 +75,7 @@ to stay on v3.
 
 The v4 binary, when run as `sentry-cli`, and PyPI `sentry-cli`'s `sentry-cli`
 command print that the command is now `sentry`, link this guide and the v3
-pins, and exit 1. They never run v4 commands. From 4.3.0, the install script
+pins, and exit 1. From 4.3.0, the install script
 (`https://cli.sentry.dev/install`, which `https://sentry.io/get-cli/` runs) also
 puts a `sentry-cli` next to `sentry` that does the same, unless another
 `sentry-cli` is already on your `PATH`. From 4.7.0, so do `@sentry/cli`'s
@@ -85,6 +85,17 @@ leaves it out when another `sentry-cli`, such as `sentry-cli@3`'s, is on your
 installed next to `@sentry/cli@3`. `@sentry/cli`'s `sentry-cli` runs as `sentry`
 when pnpm or npm on Windows installed it: their bin shims don't pass on the
 name.
+
+One exception keeps build steps uploading: run as `sentry-cli`, the binary
+runs `debug-files upload` and `sourcemaps upload` as `sentry`, with a warning
+that a future release will stop. Build steps such as the Xcode run script
+phase that sentry-wizard 9.1 and earlier added turn a failed upload into a
+build warning, so without this the build passes and uploads nothing. v3 flags
+of these commands run as their v4 equivalent, as in
+[Renamed groups](#renamed-groups-plural--singular). This applies to the binary's own
+`sentry-cli` (Homebrew, `@sentry/cli`) from the next release, and to the
+install script's `sentry-cli` once you run the install script again. PyPI's
+`sentry-cli` still only prints the message.
 
 | v3 channel | What a v4 upgrade does | Stay on v3 |
 |------------|------------------------|------------|
