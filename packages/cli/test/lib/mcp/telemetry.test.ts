@@ -76,11 +76,11 @@ async function openStore() {
   const { getDatabase } = await import("../../../src/lib/db/index.js");
   const { createEnvelopeStore } =
     await import("../../../src/lib/telemetry/offline-store.js");
-  const optedOut = process.env.SENTRY_CLI_NO_TELEMETRY;
-  process.env.SENTRY_CLI_NO_TELEMETRY = "1";
+  const optedOut = process.env["SENTRY_CLI_NO_TELEMETRY"];
+  process.env["SENTRY_CLI_NO_TELEMETRY"] = "1";
   getDatabase();
   if (optedOut === undefined) {
-    delete process.env.SENTRY_CLI_NO_TELEMETRY;
+    delete process.env["SENTRY_CLI_NO_TELEMETRY"];
   }
   return {
     store: createEnvelopeStore(),
@@ -91,6 +91,15 @@ async function openStore() {
           .get() as { count: number }
       ).count,
   };
+}
+
+/** Store a logged-in account with `user`, the way `sentry auth login` does. */
+async function storeUser(user: { userId: string; email: string }) {
+  const { setAuthToken } = await import("../../../src/lib/db/auth.js");
+  const { setUserInfo } = await import("../../../src/lib/db/user.js");
+  await openStore();
+  setAuthToken("token");
+  setUserInfo(user);
 }
 
 /** The transport the server's `Sentry.init` options build for `url`. */
@@ -108,7 +117,7 @@ describe("initMcpTelemetry", () => {
     expect(options.enabled).toBe(true);
     expect(options.initialScope).toMatchObject({
       tags: {
-        "app.server.distribution": "sentry mcp",
+        "app.server.distribution": "cli",
         "app.server.version": CLI_VERSION,
       },
     });
@@ -128,17 +137,30 @@ describe("initMcpTelemetry", () => {
   // A server started from a project shell or IDE inherits the app's DSN.
   test("ignores SENTRY_DSN and DEFAULT_SENTRY_DSN from the environment", async () => {
     const appDsn = "https://key@o1.ingest.sentry.io/1";
-    process.env.SENTRY_DSN = appDsn;
-    process.env.DEFAULT_SENTRY_DSN = appDsn;
+    process.env["SENTRY_DSN"] = appDsn;
+    process.env["DEFAULT_SENTRY_DSN"] = appDsn;
     const options = await initOptions();
     expect(options.dsn).toBe(SENTRY_CLI_DSN);
     expect(options.enabled).toBe(true);
   });
 
   test("ignores SENTRY_RELEASE so the reported release stays ours", async () => {
-    process.env.SENTRY_RELEASE = "spoofed";
+    process.env["SENTRY_RELEASE"] = "spoofed";
     const options = await initOptions();
     expect(options.release).toBe(CLI_VERSION);
+  });
+
+  test("reports the stored account's user", async () => {
+    await storeUser({ userId: "12345", email: "user@example.com" });
+    const options = await initOptions();
+    expect(options.initialScope).toMatchObject({
+      user: { id: "12345", email: "user@example.com" },
+    });
+  });
+
+  test("reports no user without a stored account", async () => {
+    const options = await initOptions();
+    expect(options.initialScope).not.toHaveProperty("user");
   });
 
   test("tags @sentry/mcp-server installs", async () => {
@@ -147,7 +169,7 @@ describe("initMcpTelemetry", () => {
     const options = await initOptions();
     expect(options.initialScope).toMatchObject({
       tags: {
-        "app.server.distribution": "@sentry/mcp-server",
+        "app.server.distribution": "stdio",
         "app.server.version": CLI_VERSION,
       },
     });
@@ -208,7 +230,7 @@ describe("initMcpTelemetry", () => {
     const { store, storedCount } = await openStore();
     await store.push(eventEnvelope("stored"));
     expect(storedCount()).toBe(1);
-    process.env.SENTRY_CLI_NO_TELEMETRY = "1";
+    process.env["SENTRY_CLI_NO_TELEMETRY"] = "1";
 
     await initOptions();
 

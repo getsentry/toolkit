@@ -14,18 +14,17 @@ import { BrowserRouter } from "react-router";
 import { ThemeProvider } from "./components/theme-provider.tsx";
 import { LocalWorkspaceRoute } from "./routes/local-workspace-route.tsx";
 import App from "./App.tsx";
+import { LOCAL_SESSIONS_EVENT } from "../../../packages/cli/src/commands/local/viewer-protocol.ts";
+import {} from "./lib/spotlight.ts";
 import {
-  REMOTE_STREAM_STORAGE_KEY,
-  STREAM_STORAGE_KEY,
-} from "./lib/spotlight.ts";
+  pythonLoggingEvent,
+  sdkErrorMessage,
+} from "./test-fixtures/sdk-message.ts";
 
-const STREAM =
-  "http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=web-read";
-const WORKER_STREAM =
-  "http://127.0.0.1:8969/_local/v1/sessions/worker/stream?cap=worker-read";
-const DIRECTORY =
-  "http://127.0.0.1:8969/_local/v1/ui/sessions?cap=directory-read";
-const EXPIRES_AT = 1_795_000_000_000;
+const STREAM = "http://127.0.0.1:8969/stream/web?cap=web-read";
+const WORKER_STREAM = "http://127.0.0.1:8969/stream/worker?cap=worker-read";
+const DIRECTORY = "http://127.0.0.1:8969/stream";
+const EXPIRES_AT = Date.now() + 3 * 60 * 60 * 1000;
 const REMOTE_STREAM = "https://receiver.example/stream?token=remote-read";
 
 class ControllableEventSource extends EventTarget {
@@ -33,8 +32,10 @@ class ControllableEventSource extends EventTarget {
   onopen: ((event: Event) => void) | null = null;
   onerror: ((event: Event) => void) | null = null;
   closed = false;
-  constructor(readonly url: string) {
+  readonly url: string;
+  constructor(url: string) {
     super();
+    this.url = url;
     ControllableEventSource.instances.push(this);
   }
   close() {
@@ -72,14 +73,33 @@ async function openLatestReceiver() {
 }
 
 async function switchReceiver(streamUrl: string) {
-  fireEvent.click(
-    screen.getByRole("button", { name: "Switch receiver", exact: true }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Switch receiver" }));
   fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
     target: { value: streamUrl },
   });
-  fireEvent.click(screen.getByRole("button", { name: "Connect", exact: true }));
+  fireEvent.click(screen.getByRole("button", { name: "Connect" }));
   return await openLatestReceiver();
+}
+
+/** The newest connection to `url`. */
+function sourceFor(url: string): ControllableEventSource {
+  return ControllableEventSource.instances.findLast(
+    (source) => source.url === url,
+  )!;
+}
+
+/** The daemon's /stream sends its session list as an SSE event. */
+async function sendSessions(
+  source: ControllableEventSource,
+  sessions: unknown[],
+) {
+  await act(async () =>
+    source.dispatchEvent(
+      new MessageEvent(LOCAL_SESSIONS_EVENT, {
+        data: JSON.stringify({ sessions }),
+      }),
+    ),
+  );
 }
 
 async function openSource(source = ControllableEventSource.instances.at(-1)!) {
@@ -115,25 +135,37 @@ async function sendEvent(
   );
 }
 
+async function sendItems(
+  source: ControllableEventSource,
+  id: string,
+  items: [Record<string, unknown>, unknown][],
+) {
+  await act(async () =>
+    source.dispatchEvent(
+      new MessageEvent("application/x-sentry-envelope", {
+        data: JSON.stringify([{}, items]),
+        lastEventId: id,
+      }),
+    ),
+  );
+}
+
 function captureAction(name: string): HTMLButtonElement {
-  let action = screen.queryByRole("button", { name, exact: true });
+  let action = screen.queryByRole("button", { name });
   if (!action) {
     fireEvent.click(
       screen.getAllByRole("button", {
         name: "Capture actions",
-        exact: true,
       })[0]!,
     );
-    action = screen.getByRole("button", { name, exact: true });
+    action = screen.getByRole("button", { name });
   }
   return action as HTMLButtonElement;
 }
 
 function openSettings() {
-  fireEvent.click(
-    screen.getByRole("button", { name: "Settings", exact: true }),
-  );
-  return screen.getByRole("dialog", { name: "Settings", exact: true });
+  fireEvent.click(screen.getByRole("button", { name: "Settings" }));
+  return screen.getByRole("dialog", { name: "Settings" });
 }
 
 beforeEach(() => {
@@ -230,34 +262,23 @@ test("switching captures clears the old label and deadline before new metadata",
       streamUrl: WORKER_STREAM,
     },
   ];
-  vi.stubGlobal(
-    "fetch",
-    vi.fn().mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ sessions }), {
-          headers: { "Content-Type": "application/json" },
-        }),
-    ),
-  );
   renderCapture({ directory: true });
-  const first = await openSource();
+  const first = await openSource(sourceFor(STREAM));
+  await sendSessions(sourceFor(DIRECTORY), sessions);
   await waitFor(() =>
     expect(
-      screen.getByRole("combobox", { name: "Session", exact: true })
-        .textContent,
+      screen.getByRole("combobox", { name: "Session" }).textContent,
     ).toContain("Web checkout"),
   );
   await sessionMetadata(first, { state: "retained", expiresAt: EXPIRES_AT });
   expect(
     screen.getByRole("banner", { name: "Capture context" }).textContent,
   ).toContain("Saved until");
-  fireEvent.click(
-    screen.getByRole("combobox", { name: "Session", exact: true }),
-  );
+  fireEvent.click(screen.getByRole("combobox", { name: "Session" }));
   fireEvent.click(
     await screen.findByRole("option", { name: /^Worker jobs ·/ }),
   );
-  const second = await openSource();
+  const second = await openSource(sourceFor(WORKER_STREAM));
   expect(second).not.toBe(first);
   const header = screen.getByRole("banner", { name: "Capture context" });
   expect(header.textContent).toContain("Worker jobs");
@@ -311,9 +332,7 @@ test("deletion cancellation sends no HTTP and confirmation mutates only the scop
     confirmation,
   );
   expect(request).not.toHaveBeenCalled();
-  fireEvent.click(
-    within(confirmation).getByRole("button", { name: "Cancel", exact: true }),
-  );
+  fireEvent.click(within(confirmation).getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(request).not.toHaveBeenCalled();
   expect(source.closed).toBe(false);
@@ -324,12 +343,12 @@ test("deletion cancellation sends no HTTP and confirmation mutates only the scop
   fireEvent.click(
     within(
       screen.getByRole("dialog", { name: "Delete captured events?" }),
-    ).getByRole("button", { name: "Delete captured events", exact: true }),
+    ).getByRole("button", { name: "Delete captured events" }),
   );
   await waitFor(() => expect(request).toHaveBeenCalledTimes(1));
   const [url, options] = request.mock.calls[0]!;
   expect(String(url)).toBe(
-    "http://127.0.0.1:8969/_local/v1/sessions/web/ui/reset?cap=web-read",
+    "http://127.0.0.1:8969/stream/web/ui/reset?cap=web-read",
   );
   expect(options).toMatchObject({ method: "POST" });
   expect(screen.queryByText("keep until confirmed")).toBeNull();
@@ -366,13 +385,12 @@ test("pending deletion disables Reload capture and ignores queued events until c
   fireEvent.click(
     within(
       screen.getByRole("dialog", { name: "Delete captured events?" }),
-    ).getByRole("button", { name: "Delete captured events", exact: true }),
+    ).getByRole("button", { name: "Delete captured events" }),
   );
   expect(request).toHaveBeenCalledTimes(1);
-  const reload = screen.getByRole("button", {
+  const reload = screen.getByRole<HTMLButtonElement>("button", {
     name: "Reload capture",
-    exact: true,
-  }) as HTMLButtonElement;
+  });
   expect(reload.disabled).toBe(true);
   fireEvent.click(reload);
   expect(ControllableEventSource.instances).toHaveLength(1);
@@ -393,53 +411,24 @@ test("pending deletion disables Reload capture and ignores queued events until c
     "before pending reset",
   );
   expect(
-    (
-      screen.getByRole("button", {
-        name: "Reload capture",
-        exact: true,
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>("button", {
+      name: "Reload capture",
+    }).disabled,
   ).toBe(false);
   expect(request).toHaveBeenCalledTimes(1);
 });
 
-test("a successful remote connection survives page reload despite an older saved loopback", async () => {
-  window.localStorage.setItem(STREAM_STORAGE_KEY, STREAM);
-  renderCapture();
-  await openSource();
-  const remote = await switchReceiver(REMOTE_STREAM);
-  expect(remote.url).toBe(REMOTE_STREAM);
-  expect(window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY)).toBe(
-    REMOTE_STREAM,
-  );
-  expect(window.localStorage.getItem(STREAM_STORAGE_KEY)).toBe(STREAM);
-  expect(window.location.hash).toBe("");
-  cleanup();
-  renderViewer();
-  const restored = await openSource();
-  expect(restored.url).toBe(REMOTE_STREAM);
-  expect(
-    screen.getByRole("banner", { name: "Capture context" }).textContent,
-  ).toContain("Remote capture");
-});
-
-test("switching from remote to loopback clears the remote choice before page reload", async () => {
+test("a reload forgets a remote receiver and offers the default one", async () => {
   renderCapture();
   await openSource();
   await switchReceiver(REMOTE_STREAM);
-  expect(window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY)).toBe(
-    REMOTE_STREAM,
-  );
-  const local = await switchReceiver(STREAM);
-  expect(new URL(local.url).pathname).toBe(new URL(STREAM).pathname);
-  expect(window.localStorage.getItem(STREAM_STORAGE_KEY)).toBe(STREAM);
-  expect(window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY)).toBeNull();
+  const opened = ControllableEventSource.instances.length;
   cleanup();
   renderViewer();
-  const restored = await openSource();
-  expect(new URL(restored.url).origin).toBe(new URL(STREAM).origin);
-  expect(new URL(restored.url).pathname).toBe(new URL(STREAM).pathname);
-  expect(restored.url).not.toBe(REMOTE_STREAM);
+  expect(ControllableEventSource.instances).toHaveLength(opened);
+  expect(
+    screen.getByLabelText<HTMLInputElement>("Receiver endpoint").value,
+  ).toBe("http://localhost:8969/stream");
 });
 
 test.each(["capturing", "saved"] as const)(
@@ -460,9 +449,7 @@ test.each(["capturing", "saved"] as const)(
       screen.getByRole("heading", { name: "No traces displayed" }),
     ).not.toBeNull();
     expect(screen.getByText(/Clear view only affects this tab/)).not.toBeNull();
-    fireEvent.click(
-      screen.getByRole("button", { name: "Reload capture", exact: true }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Reload capture" }));
     const replay = await openSource();
     expect(replay).not.toBe(initial);
     await sendEvent(replay, "saved event without traces", "reload-event");
@@ -491,7 +478,7 @@ test("session command search leaves the active view filter unchanged until Filte
   });
   await waitFor(() =>
     expect(
-      screen.getAllByRole("button", { name: "View event event" }),
+      screen.getAllByRole("button", { name: /^View event:/ }),
     ).toHaveLength(1),
   );
   expect(screen.getByTestId("event-list").textContent).toContain(
@@ -500,11 +487,10 @@ test("session command search leaves the active view filter unchanged until Filte
   fireEvent.click(
     screen.getAllByRole("button", {
       name: "Search this session",
-      exact: true,
     })[0]!,
   );
   fireEvent.change(
-    screen.getByRole("combobox", { name: "Search this session", exact: true }),
+    screen.getByRole("combobox", { name: "Search this session" }),
     {
       target: { value: "beta" },
     },
@@ -528,12 +514,10 @@ test("session command search leaves the active view filter unchanged until Filte
     ),
   );
   expect(new URLSearchParams(window.location.search).get("q")).toBe("beta");
-  fireEvent.click(
-    screen.getByRole("button", { name: "Clear filter", exact: true }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Clear filter" }));
   await waitFor(() =>
     expect(
-      screen.getAllByRole("button", { name: "View event event" }),
+      screen.getAllByRole("button", { name: /^View event:/ }),
     ).toHaveLength(2),
   );
 });
@@ -541,51 +525,33 @@ test("session command search leaves the active view filter unchanged until Filte
 test.each(["connecting", "failed"] as const)(
   "landing edits retain ownership when session discovery completes late (%s)",
   async (phase) => {
-    let resolveDirectory!: (response: Response) => void;
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(
-        () =>
-          new Promise<Response>((resolve) => {
-            resolveDirectory = resolve;
-          }),
-      ),
-    );
     window.history.replaceState(
       null,
       "",
       `/#${new URLSearchParams({ stream: "http://127.0.0.1:8969/stream", directory: DIRECTORY })}`,
     );
     renderViewer();
-    await waitFor(() => expect(resolveDirectory).toBeDefined());
+    // The picker reads the session list from /stream on its own connection.
+    await waitFor(() => expect(sourceFor(DIRECTORY)).toBeDefined());
+    const picker = sourceFor(DIRECTORY);
+    const receiver = ControllableEventSource.instances.find((s) => s.onopen);
     if (phase === "failed")
-      await act(async () =>
-        ControllableEventSource.instances.at(-1)?.onerror?.(new Event("error")),
-      );
+      await act(async () => receiver?.onerror?.(new Event("error")));
     fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
       target: { value: "http://127.0.0.1:8970/stream" },
     });
     const attempts = ControllableEventSource.instances.length;
-    await act(async () =>
-      resolveDirectory(
-        new Response(
-          JSON.stringify({
-            sessions: [
-              {
-                id: "web",
-                label: "Web",
-                cwd: "/web",
-                state: "open",
-                streamUrl: STREAM,
-              },
-            ],
-          }),
-          { headers: { "Content-Type": "application/json" } },
-        ),
-      ),
-    );
+    await sendSessions(picker, [
+      {
+        id: "web",
+        label: "Web",
+        cwd: "/web",
+        state: "open",
+        streamUrl: STREAM,
+      },
+    ]);
     expect(
-      (screen.getByLabelText("Receiver endpoint") as HTMLInputElement).value,
+      screen.getByLabelText<HTMLInputElement>("Receiver endpoint").value,
     ).toBe("http://127.0.0.1:8970/stream");
     expect(ControllableEventSource.instances).toHaveLength(attempts);
   },
@@ -625,3 +591,220 @@ test.each(["filtered", "saved", "offline"] as const)(
     ).toBeNull();
   },
 );
+
+test("envelope times use the receiver's time, not when the viewer loaded them", async () => {
+  // The receiver assigns each envelope a UUIDv7 SSE id at ingest.
+  const receivedAt = 1_794_947_420_913;
+  renderCapture({ path: "/envelopes" });
+  const source = await openSource();
+  await act(async () =>
+    source.dispatchEvent(
+      new MessageEvent("application/x-sentry-envelope", {
+        data: JSON.stringify([
+          { sent_at: "2026-11-17T20:30:30.000Z" },
+          [
+            [{ type: "event" }, { message: "Checkout failed" }],
+            [{ type: "attachment", filename: "log.txt" }, "log"],
+          ],
+        ]),
+        lastEventId: "01a1eb34-12f1-7abc-8def-0123456789ab",
+      }),
+    ),
+  );
+  const row = await screen.findByRole("button", { name: /^View envelope/ });
+  expect(row.textContent).toContain(new Date(receivedAt).toLocaleTimeString());
+  expect(row.textContent).toContain("event, attachment");
+  expect(
+    screen.getByText(/Last received/).querySelector("time")?.dateTime,
+  ).toBe(new Date(receivedAt).toISOString());
+});
+
+test("envelopes without a receiver time fall back to their sent_at header", async () => {
+  renderCapture({ path: "/envelopes" });
+  const source = await openSource();
+  await act(async () =>
+    source.dispatchEvent(
+      new MessageEvent("application/x-sentry-envelope", {
+        data: JSON.stringify([
+          { sent_at: "2026-11-17T20:30:30.000Z" },
+          [[{ type: "event" }, { message: "Checkout failed" }]],
+        ]),
+        lastEventId: "legacy-envelope",
+      }),
+    ),
+  );
+  const row = await screen.findByRole("button", { name: /^View envelope/ });
+  expect(row.textContent).toContain(
+    new Date("2026-11-17T20:30:30.000Z").toLocaleTimeString(),
+  );
+});
+
+test("Last received never moves back when a later envelope only has sent_at", async () => {
+  const receivedAt = 1_794_947_420_913;
+  renderCapture({ path: "/envelopes" });
+  const source = await openSource();
+  await act(async () =>
+    source.dispatchEvent(
+      new MessageEvent("application/x-sentry-envelope", {
+        data: JSON.stringify([
+          {},
+          [[{ type: "event" }, { message: "Checkout failed" }]],
+        ]),
+        lastEventId: "01a1eb34-12f1-7abc-8def-0123456789ab",
+      }),
+    ),
+  );
+  await act(async () =>
+    source.dispatchEvent(
+      new MessageEvent("application/x-sentry-envelope", {
+        data: JSON.stringify([
+          { sent_at: "2026-11-17T20:00:00.000Z" },
+          [[{ type: "event" }, { message: "Retry queued" }]],
+        ]),
+        lastEventId: "legacy-envelope",
+      }),
+    ),
+  );
+  expect(
+    screen.getByText(/Last received/).querySelector("time")?.dateTime,
+  ).toBe(new Date(receivedAt).toISOString());
+});
+
+test("event rows name their kind and title instead of an exception badge", async () => {
+  renderCapture({ path: "/errors" });
+  const source = await openSource();
+  await sendItems(source, "logging", [[{ type: "event" }, pythonLoggingEvent]]);
+  await sendItems(source, "message", [[{ type: "event" }, sdkErrorMessage]]);
+  const logging = await screen.findByRole("button", {
+    name: "View event: Database query failed for orders",
+  });
+  expect(logging.textContent).toContain("Message");
+  expect(logging.textContent).not.toContain("Exception");
+  const message = screen.getByRole("button", {
+    name: "View event: Payment retry limit reached",
+  });
+  expect(message.textContent).toContain("Message");
+  expect(message.textContent).not.toContain("Exception");
+});
+
+test("feedback rows show the feedback message, not the page path", async () => {
+  renderCapture({ path: "/feedback" });
+  const source = await openSource();
+  await sendItems(source, "feedback", [
+    [
+      { type: "feedback" },
+      {
+        timestamp: 1730000002.1,
+        request: { url: "http://localhost:3000/" },
+        contexts: {
+          feedback: {
+            message: "The checkout button did not complete my order.",
+            url: "http://localhost:3000/",
+          },
+        },
+      },
+    ],
+  ]);
+  const row = await screen.findByRole("button", {
+    name: "View feedback: The checkout button did not complete my order.",
+  });
+  expect(row.textContent).toContain(
+    "The checkout button did not complete my order.",
+  );
+});
+
+test("long event titles are shortened in row labels", async () => {
+  renderCapture({ path: "/errors" });
+  const source = await openSource();
+  const message = `Query failed: ${"SELECT * FROM orders ".repeat(20)}`;
+  await sendItems(source, "long", [
+    [{ type: "event" }, { level: "error", message }],
+  ]);
+  const row = await screen.findByRole("button", {
+    name: /^View event: Query failed/,
+  });
+  const label = row.getAttribute("aria-label") ?? "";
+  expect(label.length).toBeLessThanOrEqual(140);
+  expect(label.endsWith("…")).toBe(true);
+  expect(row.textContent).toContain(message.trim());
+});
+
+test("replay recordings show when they were received instead of unknown time", async () => {
+  // @sentry/browser replay: a replay_event with a timestamp, then a recording without one.
+  const receivedAt = 1_794_947_420_913;
+  renderCapture({ path: "/live" });
+  const source = await openSource();
+  await act(async () =>
+    source.dispatchEvent(
+      new MessageEvent("application/x-sentry-envelope", {
+        data: JSON.stringify([
+          { event_id: "4d1c5b0e9a3f4c7e8b2a6f1d0c9e8b7a" },
+          [
+            [
+              { type: "replay_recording" },
+              { data: "H4sIAAAAAAAAA4uOBQApu0wNAgAAAA==" },
+            ],
+          ],
+        ]),
+        lastEventId: "01a1eb34-12f1-7abc-8def-0123456789ab",
+      }),
+    ),
+  );
+  const row = await screen.findByRole("button", { name: /replay recording/i });
+  expect(row.textContent).not.toContain("unknown time");
+  expect(row.textContent).toContain(new Date(receivedAt).toLocaleTimeString());
+});
+
+test("an untimed item in a trace does not stretch the trace to its receive time", async () => {
+  // A 400 ms transaction, then a sentry-python cron check-in in the same
+  // trace that the receiver got 222 s later. Check-ins carry no timestamp.
+  const uuidv7 = (ms: number) =>
+    `${ms
+      .toString(16)
+      .padStart(12, "0")
+      .replace(/^(.{8})(.{4})$/, "$1-$2")}-7abc-8def-0123456789ab`;
+  const finishedAt = 1_794_947_420.913;
+  const traceId = "8f2a6c1e4b7d4f0a9c3e5b1d7a2f6c8e";
+  renderCapture({ path: "/traces" });
+  const source = await openSource();
+  const send = (lastEventId: string, items: unknown[]) =>
+    act(async () =>
+      source.dispatchEvent(
+        new MessageEvent("application/x-sentry-envelope", {
+          data: JSON.stringify([{}, items]),
+          lastEventId,
+        }),
+      ),
+    );
+  await send(uuidv7(finishedAt * 1000 + 50), [
+    [
+      { type: "transaction" },
+      {
+        type: "transaction",
+        transaction: "nightly-report",
+        start_timestamp: finishedAt - 0.4,
+        timestamp: finishedAt,
+        contexts: {
+          trace: { trace_id: traceId, span_id: "a1b2c3d4e5f60718", op: "task" },
+        },
+      },
+    ],
+  ]);
+  await send(uuidv7(finishedAt * 1000 + 222_000), [
+    [
+      { type: "check_in" },
+      {
+        check_in_id: "5f1c0e8a2b9d4c7e8f3a1b6d0c9e2f4a",
+        monitor_slug: "nightly-report",
+        status: "ok",
+        duration: 0.4,
+        contexts: { trace: { trace_id: traceId, span_id: "a1b2c3d4e5f60718" } },
+      },
+    ],
+  ]);
+  const row = await screen.findByRole("button", {
+    name: "View trace nightly-report",
+  });
+  expect(row.textContent).toMatch(/400(\.0+)? ms/);
+  expect(row.textContent).not.toContain("222");
+});

@@ -43,7 +43,7 @@ type CommandOutputField = {
   name: string;
   type: string;
   optional: boolean;
-  description?: string;
+  description?: string | undefined;
 };
 
 /** A `@sentry/api` function the command calls. */

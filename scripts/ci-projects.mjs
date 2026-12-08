@@ -242,6 +242,7 @@ export function buildProjects(entries) {
       policy: optionalScript(scripts, config.policy, ["ci:policy"]),
       npmRuntime,
       runtimeBin: runtimeBinary(manifest.name, manifest.bin, npmRuntime),
+      runtimeOptional: "",
       coverage,
       junit,
     };
@@ -268,6 +269,17 @@ export function buildProjects(entries) {
         }
       }
     }
+    // The npm runtime job packs a workspace optional dependency next to the
+    // project, since the registry may not have that version yet.
+    const optional = Object.keys(manifest.optionalDependencies ?? {}).filter(
+      (dependency) => projectNames.has(dependency),
+    );
+    if (optional.length > 1) {
+      throw new Error(
+        `${project.name} has more than one workspace optional dependency`,
+      );
+    }
+    project.runtimeOptional = optional[0] ?? "";
     for (const dependency of project.dependencies) {
       if (!projectNames.has(dependency)) {
         throw new Error(
@@ -310,6 +322,10 @@ export function findProjectsByRole(projects, roles) {
 
 /** Select directly changed projects and every transitive workspace consumer. */
 export function selectAffectedProjects(projects, changedFiles, eventName) {
+  // Merge queue runs check the whole workspace in test.yml's quality job.
+  if (eventName === "merge_group") {
+    return [];
+  }
   if (eventName !== "pull_request") {
     return projects.filter((project) => project.enabled);
   }
@@ -399,6 +415,7 @@ export function buildMatrix(projects) {
       policy: project.policy,
       npmRuntime: project.npmRuntime,
       runtimeBin: project.runtimeBin,
+      runtimeOptional: project.runtimeOptional,
       coverage: project.coverage,
       coverageDirectory:
         project.coverage === "" ? "" : dirname(project.coverage),
@@ -519,9 +536,10 @@ function main() {
   process.stdout.write(`${JSON.stringify(buildMatrix(selected))}\n`);
 }
 
+const scriptPath = process.argv.at(1);
 const isMain =
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+  scriptPath !== undefined &&
+  import.meta.url === pathToFileURL(resolve(scriptPath)).href;
 if (isMain) {
   try {
     main();

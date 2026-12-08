@@ -230,6 +230,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -1268,6 +1271,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -1396,6 +1402,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -1671,6 +1680,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "updateOrganizationDetector"
         }
       ]
@@ -1866,6 +1878,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -2001,15 +2016,15 @@
         "# Read a page and its pagination metadata\nsentry api organizations/ -f per_page=2 --json",
         "# Continue the same query using shared pagination\nsentry api organizations/ -f per_page=2 --cursor next --json",
         "# Return to the previously visited page\nsentry api organizations/ -f per_page=2 --cursor prev --json",
-        "# Get a specific issue\nsentry api issues/123456789/",
+        "# Get a specific issue\nsentry api organizations/my-org/issues/123456789/",
         "# Create a release\nsentry api organizations/my-org/releases/ -X POST -F version=1.0.0",
-        "# Update an issue status\nsentry api issues/123456789/ -X PUT -F status=resolved",
-        "# Send an inline JSON body\nsentry api issues/123456789/ -X PUT -d '{\"status\":\"resolved\"}'",
+        "# Update an issue status\nsentry api organizations/my-org/issues/123456789/ -X PUT -F status=resolved",
+        "# Send an inline JSON body\nsentry api organizations/my-org/issues/123456789/ -X PUT -d '{\"status\":\"resolved\"}'",
         "# Set a nested field\nsentry api projects/my-org/my-project/ -X PUT -F options[sampleRate]=0.5",
-        "# Assign an issue\nsentry api issues/123456789/ -X PUT --field assignedTo=\"user@example.com\"",
+        "# Assign an issue\nsentry api organizations/my-org/issues/123456789/ -X PUT --field assignedTo=\"user@example.com\"",
         "# Delete a project\nsentry api projects/my-org/my-project/ -X DELETE",
         "# Add custom headers\nsentry api organizations/ -H \"X-Custom: value\"",
-        "# Read the request body from a file\nsentry api projects/my-org/my-project/releases/ -X POST --input release.json",
+        "# Read the request body from a file\nsentry api organizations/my-org/releases/ -X POST --input release.json",
         "# Show the full HTTP request and response\nsentry api organizations/ --verbose",
         "# Preview the request without sending it\nsentry api organizations/ --dry-run",
         "# Save a binary response, such as an event attachment, to a file\nsentry api \"https://sentry.io/api/0/projects/my-org/my-project/events/EVENT_ID/attachments/ATTACHMENT_ID/?download=1\" > screenshot.png"
@@ -2151,6 +2166,9 @@
         },
         {
           "fn": "listOrganizationTraceItemAttributes"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -2582,6 +2600,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -2962,95 +2983,9 @@
         },
         {
           "fn": "listOrganizations"
-        }
-      ]
-    },
-    {
-      "path": "sentry dart-symbol-map upload",
-      "brief": "Upload a Dart/Flutter symbol map to Sentry",
-      "permission": "write",
-      "exposure": "stdio-only",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "positional": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "title": "path",
-                "description": "Path to the dart symbol map JSON file"
-              }
-            ],
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "maxItems": 1
-          },
-          "flags": {
-            "type": "object",
-            "properties": {
-              "debug-id": {
-                "type": "string",
-                "description": "Debug ID (UUID) from the companion native debug file"
-              },
-              "no-upload": {
-                "type": "boolean",
-                "description": "Validate the file without uploading (dry-run)",
-                "default": false
-              },
-              "json": {
-                "type": "boolean",
-                "description": "Output as JSON",
-                "default": false
-              },
-              "fields": {
-                "type": "string",
-                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
-              }
-            },
-            "required": [
-              "debug-id"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "positional",
-          "flags"
-        ],
-        "additionalProperties": false
-      },
-      "completions": {
-        "positional": [
-          "file"
-        ],
-        "flags": {
-          "debug-id": "text",
-          "fields": "text"
-        }
-      },
-      "examples": [
-        "# Upload a Dart symbol map with a debug ID\nsentry dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json",
-        "# Validate without uploading\nsentry dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --no-upload",
-        "# Output as JSON\nsentry dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --json"
-      ],
-      "apiOperations": [
-        {
-          "fn": "assembleProjectDebugFiles"
         },
         {
-          "fn": "getOrganization"
-        },
-        {
-          "fn": "getOrganizationChunkUploadOptions"
-        },
-        {
-          "fn": "listOrganizationProjects"
-        },
-        {
-          "fn": "listOrganizations"
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -3261,7 +3196,7 @@
         {
           "name": "title",
           "type": "string",
-          "optional": false
+          "optional": true
         },
         {
           "name": "dateCreated",
@@ -3294,6 +3229,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -3391,6 +3329,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "restoreOrganizationDashboardRevision"
@@ -3507,6 +3448,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -3569,7 +3513,7 @@
               },
               "fields": {
                 "type": "string",
-                "description": "Comma-separated fields to include in JSON output (dot.notation supported). Available: id, title, period, fetchedAt, url, dateCreated, environment, widgets"
+                "description": "Comma-separated fields to include in JSON output (dot.notation supported). Available: id, title, period, fetchedAt, url, dateCreated, environment, widgets, droppedData"
               }
             },
             "additionalProperties": false
@@ -3648,6 +3592,12 @@
           "type": "array",
           "description": "Widgets with their query results",
           "optional": false
+        },
+        {
+          "name": "droppedData",
+          "type": "array",
+          "description": "Datasets of the time-series widgets where Sentry dropped at least 5% of events unintentionally (quota, rate limits, abuse) over the dashboard's projects, environments, and period; omitted when none",
+          "optional": true
         }
       ],
       "apiOperations": [
@@ -3667,6 +3617,9 @@
           "fn": "listOrganizationEvents"
         },
         {
+          "fn": "listOrganizationEventsDropped"
+        },
+        {
           "fn": "listOrganizationEventsTimeseries"
         },
         {
@@ -3674,6 +3627,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -3887,6 +3843,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "updateOrganizationDashboard"
         }
       ]
@@ -4013,6 +3972,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "updateOrganizationDashboard"
@@ -4222,6 +4184,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "updateOrganizationDashboard"
@@ -4439,6 +4404,98 @@
       "apiOperations": []
     },
     {
+      "path": "sentry debug-files dart-symbol-map upload",
+      "brief": "Upload a Dart/Flutter symbol map to Sentry",
+      "permission": "write",
+      "exposure": "stdio-only",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "positional": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "title": "path",
+                "description": "Path to the dart symbol map JSON file"
+              }
+            ],
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1
+          },
+          "flags": {
+            "type": "object",
+            "properties": {
+              "debug-id": {
+                "type": "string",
+                "description": "Debug ID (UUID) from the companion native debug file"
+              },
+              "no-upload": {
+                "type": "boolean",
+                "description": "Validate the file without uploading (dry-run)",
+                "default": false
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Output as JSON",
+                "default": false
+              },
+              "fields": {
+                "type": "string",
+                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
+              }
+            },
+            "required": [
+              "debug-id"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "positional",
+          "flags"
+        ],
+        "additionalProperties": false
+      },
+      "completions": {
+        "positional": [
+          "file"
+        ],
+        "flags": {
+          "debug-id": "text",
+          "fields": "text"
+        }
+      },
+      "examples": [
+        "# Upload a Dart symbol map with a debug ID\nsentry debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json",
+        "# Validate without uploading\nsentry debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --no-upload",
+        "# Output as JSON\nsentry debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --json"
+      ],
+      "apiOperations": [
+        {
+          "fn": "assembleProjectDebugFiles"
+        },
+        {
+          "fn": "getOrganization"
+        },
+        {
+          "fn": "getOrganizationChunkUploadOptions"
+        },
+        {
+          "fn": "listOrganizationProjects"
+        },
+        {
+          "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
+        }
+      ]
+    },
+    {
       "path": "sentry debug-files find",
       "brief": "Locate debug files for given debug identifiers",
       "permission": "read",
@@ -4585,6 +4642,157 @@
       "apiOperations": []
     },
     {
+      "path": "sentry debug-files proguard upload",
+      "brief": "Upload ProGuard/R8 mapping files to Sentry",
+      "permission": "write",
+      "exposure": "stdio-only",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "positional": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "title": "path",
+              "description": "Paths to ProGuard/R8 mapping files"
+            }
+          },
+          "flags": {
+            "type": "object",
+            "properties": {
+              "uuid": {
+                "type": "string",
+                "description": "Force a specific UUID instead of computing from file content (only valid with a single file)"
+              },
+              "no-upload": {
+                "type": "boolean",
+                "description": "Compute and print UUIDs without uploading (dry-run)",
+                "default": false
+              },
+              "require-one": {
+                "type": "boolean",
+                "description": "Require at least one mapping file (error if none provided)",
+                "default": false
+              },
+              "write-properties": {
+                "type": "string",
+                "description": "Write the mapping UUIDs to this Java properties file as io.sentry.ProguardUuids"
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Output as JSON",
+                "default": false
+              },
+              "fields": {
+                "type": "string",
+                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "completions": {
+        "positional": [
+          "file"
+        ],
+        "flags": {
+          "uuid": "text",
+          "write-properties": "file",
+          "fields": "text"
+        }
+      },
+      "localPathFlags": [
+        "write-properties"
+      ],
+      "examples": [
+        "# Upload a ProGuard/R8 mapping file\nsentry debug-files proguard upload ./app/build/outputs/mapping/release/mapping.txt",
+        "# Upload multiple mapping files\nsentry debug-files proguard upload mapping-release.txt mapping-debug.txt",
+        "# Validate without uploading\nsentry debug-files proguard upload mapping.txt --no-upload",
+        "# Fail if no mapping files are found (useful in CI)\nsentry debug-files proguard upload ./mapping/ --require-one",
+        "# Upload with an explicit UUID\nsentry debug-files proguard upload mapping.txt --uuid 5db7294d-87fc-5726-a5c0-4a90679657a5"
+      ],
+      "apiOperations": [
+        {
+          "fn": "assembleProjectDebugFiles"
+        },
+        {
+          "fn": "getOrganization"
+        },
+        {
+          "fn": "getOrganizationChunkUploadOptions"
+        },
+        {
+          "fn": "listOrganizationProjects"
+        },
+        {
+          "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
+        }
+      ]
+    },
+    {
+      "path": "sentry debug-files proguard uuid",
+      "brief": "Compute the UUID for a ProGuard mapping file",
+      "permission": "read",
+      "exposure": "stdio-only",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "positional": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "title": "path",
+                "description": "Path to the ProGuard mapping file"
+              }
+            ],
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1
+          },
+          "flags": {
+            "type": "object",
+            "properties": {
+              "json": {
+                "type": "boolean",
+                "description": "Output as JSON",
+                "default": false
+              },
+              "fields": {
+                "type": "string",
+                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "positional"
+        ],
+        "additionalProperties": false
+      },
+      "completions": {
+        "positional": [
+          "file"
+        ],
+        "flags": {
+          "fields": "text"
+        }
+      },
+      "examples": [
+        "# Compute the UUID for a ProGuard/R8 mapping file\nsentry debug-files proguard uuid ./app/build/outputs/mapping/release/mapping.txt",
+        "# Output as JSON (includes the file path)\nsentry debug-files proguard uuid mapping.txt --json"
+      ],
+      "apiOperations": []
+    },
+    {
       "path": "sentry debug-files upload",
       "brief": "Upload debug information files to Sentry",
       "permission": "write",
@@ -4676,13 +4884,13 @@
                 "default": false
               },
               "wait": {
-                "type": "boolean",
-                "description": "Wait for server-side processing and report any errors",
-                "default": false
-              },
-              "wait-for": {
                 "type": "string",
-                "description": "Wait up to this many seconds for server-side processing"
+                "description": "Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)"
+              },
+              "no-wait": {
+                "type": "boolean",
+                "description": "Exit once Sentry accepts the upload, even in CI",
+                "default": false
               },
               "json": {
                 "type": "boolean",
@@ -4706,7 +4914,6 @@
         "flags": {
           "type": "choice",
           "id": "text",
-          "wait-for": "text",
           "fields": "text"
         }
       },
@@ -4716,6 +4923,7 @@
         "# Scan a .zip archive in place\nsentry debug-files upload ./symbols.zip",
         "# Skip .zip archives\nsentry debug-files upload ./build --no-zips",
         "# Upload only dSYMs and wait for server-side processing\nsentry debug-files upload ./dsyms --type dsym --wait",
+        "# Wait up to ten minutes for processing\nsentry debug-files upload ./dsyms --wait=600",
         "# Fail unless the requested debug ID is found\nsentry debug-files upload ./build --id <debug-id> --require-all",
         "# Unity: upload IL2CPP line mappings\nsentry debug-files upload ./build --il2cpp-mapping",
         "# Unity: upload IL2CPP line mappings with referenced C# sources\nsentry debug-files upload ./build --il2cpp-mapping --include-sources",
@@ -4733,12 +4941,118 @@
           "fn": "getOrganizationChunkUploadOptions"
         },
         {
+          "fn": "getProject"
+        },
+        {
           "fn": "listOrganizationProjects"
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
+    },
+    {
+      "path": "sentry debug-files wasm split",
+      "brief": "Add build ids to WebAssembly modules and split out debug data",
+      "permission": "read",
+      "exposure": "stdio-only",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "positional": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string",
+                "title": "input",
+                "description": "Path to the wasm file"
+              }
+            ],
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "maxItems": 1
+          },
+          "flags": {
+            "type": "object",
+            "properties": {
+              "out": {
+                "type": "string",
+                "description": "Path to the output wasm file (default: modify input in place)"
+              },
+              "debug-out": {
+                "type": "string",
+                "description": "Path to the output debug wasm file (default: debug data stays in the input)"
+              },
+              "strip": {
+                "type": "boolean",
+                "description": "Strip the file of debug info",
+                "default": false
+              },
+              "strip-names": {
+                "type": "boolean",
+                "description": "Strip the file of symbol names (only with --strip)",
+                "default": false
+              },
+              "quiet": {
+                "type": "boolean",
+                "description": "Do not print the build id",
+                "default": false
+              },
+              "build-id": {
+                "type": "string",
+                "description": "Explicit build id to use, as a UUID"
+              },
+              "external-dwarf-url": {
+                "type": "string",
+                "description": "URL for browsers to fetch the separate DWARF debug symbol file"
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Output as JSON",
+                "default": false
+              },
+              "fields": {
+                "type": "string",
+                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "positional"
+        ],
+        "additionalProperties": false
+      },
+      "completions": {
+        "positional": [
+          "file"
+        ],
+        "flags": {
+          "out": "file",
+          "debug-out": "file",
+          "build-id": "text",
+          "external-dwarf-url": "text",
+          "fields": "text"
+        }
+      },
+      "localPathFlags": [
+        "out",
+        "debug-out"
+      ],
+      "examples": [
+        "# Add a build ID to a module in place and print it\nsentry debug-files wasm split app.wasm",
+        "# Capture the build ID for a later upload\nBUILD_ID=$(sentry debug-files wasm split app.wasm)",
+        "# Split debug data into a companion and ship a stripped binary\nsentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip",
+        "# Also drop function names from the shipped binary\nsentry debug-files wasm split app.wasm -d app.debug.wasm --strip --strip-names",
+        "# Point browsers at a companion served from a CDN\nsentry debug-files wasm split app.wasm -o dist/app.wasm -d dist/app.debug.wasm --strip --external-dwarf-url https://cdn.example.com/debug/app.debug.wasm"
+      ],
+      "apiOperations": []
     },
     {
       "path": "sentry docs list",
@@ -5077,6 +5391,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -5094,7 +5411,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               }
             ],
             "items": {
@@ -5298,6 +5615,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         }
       ]
@@ -5468,7 +5788,7 @@
         "# Send a serialized Sentry Event object\nsentry event send ./crash.json",
         "# Send without re-parsing (raw mode)\nsentry event send --raw ./crash.json",
         "# Send a pre-built envelope\nsentry event send --raw ./captured.envelope",
-        "# Send with an explicit DSN\nsentry event send \"https://key@o123.ingest.us.sentry.io/456\" -m \"Test\"",
+        "# Send with an explicit DSN\nsentry event send \"https://examplePublicKey@o0.ingest.sentry.io/0\" -m \"Test\"",
         "# Send to a project (logged-in session; the CLI fetches its sole active DSN)\nsentry event send my-project -m \"Test\"",
         "# Send to an org/project target\nsentry event send my-org/my-project -m \"Test\""
       ],
@@ -5487,6 +5807,9 @@
         },
         {
           "fn": "listProjectKeys"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -5855,6 +6178,9 @@
           "fn": "listProjectEventAttachments"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationEventId"
         },
         {
@@ -6015,6 +6341,11 @@
         "# Count a metric only for a matching release\nsentry explore my-org/ --dataset metrics -F 'count_if(`release:example`,value,request_duration,distribution,none)'",
         "# Span operation latency\nsentry explore my-org/cli -F span.op -F \"p50(span.duration)\" -F \"p95(span.duration)\" --dataset spans --period 1h",
         "# Top spans by count\nsentry explore my-org/cli -F span.op -F \"count()\" --dataset spans --sort \"-count()\"",
+        "# Most used agent tools, with their failure rates\nsentry explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F \"count()\" -F \"failure_rate()\" -q \"gen_ai.operation.type:tool\" --sort \"-count()\" --period 7d",
+        "# Agent tools ranked by failed calls, not failure rate\nsentry explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F \"count()\" -F \"failure_rate()\" -F \"equation|failure_rate() * count()\" -q \"gen_ai.operation.type:tool\" --sort \"-equation|failure_rate() * count()\" --period 7d",
+        "# Agent model calls, tokens, and cost in USD by model\nsentry explore my-org/my-agent --dataset spans -F gen_ai.request.model -F \"count()\" -F \"sum(gen_ai.usage.total_tokens)\" -F \"sum(gen_ai.cost.total_tokens)\" -q \"gen_ai.operation.type:ai_client\" --sort \"-sum(gen_ai.cost.total_tokens)\" --period 7d",
+        "# Agent runs, conversations, p95 latency, and failure rate by agent\nsentry explore my-org/my-agent --dataset spans -F gen_ai.agent.name -F \"count()\" -F \"count_unique(gen_ai.conversation.id)\" -F \"p95(span.duration)\" -F \"failure_rate()\" -q \"gen_ai.operation.type:agent\" --sort \"-count()\" --period 7d",
+        "# Daily calls to one agent tool\nsentry explore my-org/my-agent --dataset spans -F \"count()\" -q \"gen_ai.operation.type:tool gen_ai.tool.name:search_issues\" --time-series 1d --period 7d",
         "# Error counts in 15-minute buckets over the last hour\nsentry explore my-org/cli --time-series 15m --period 1h",
         "# Latency over time with automatic bucket duration, as JSON\nsentry explore my-org/cli --dataset spans -F \"p95(span.duration)\" --time-series --period 24h --json",
         "# A metric over time using its discovered type and unit\nsentry explore my-org/cli --dataset metrics -m cache.hit_rate --agg avg -b -t 1h",
@@ -6043,10 +6374,10 @@
           "fn": "listOrganizationProjects"
         },
         {
-          "fn": "listOrganizationReplays"
+          "fn": "listOrganizations"
         },
         {
-          "fn": "listOrganizations"
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -6307,6 +6638,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -6529,6 +6863,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "resolveOrganizationShortId"
@@ -6759,6 +7096,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         },
         {
@@ -6986,6 +7326,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "resolveOrganizationShortId"
@@ -7260,6 +7603,9 @@
         },
         {
           "fn": "listProjectEventAttachments"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "resolveOrganizationShortId"
@@ -7636,7 +7982,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               }
             ],
             "items": {
@@ -7715,6 +8061,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         },
         {
@@ -7736,7 +8085,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               }
             ],
             "items": {
@@ -7938,6 +8287,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         }
       ]
@@ -7955,7 +8307,7 @@
             "items": {
               "type": "string",
               "title": "issue",
-              "description": "One or more issue IDs"
+              "description": "One or more issue IDs, or quoted search text"
             }
           },
           "flags": {
@@ -8029,6 +8381,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         },
         {
@@ -8050,7 +8405,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               },
               {
                 "type": "string",
@@ -8164,6 +8519,9 @@
         },
         {
           "fn": "listOrganizationSentryAppInstallations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "resolveOrganizationShortId"
@@ -8441,7 +8799,7 @@
             "items": {
               "type": "string",
               "title": "issue",
-              "description": "Issue IDs to merge (2 or more required)"
+              "description": "Issue IDs or quoted search text to merge (2 or more required)"
             }
           },
           "flags": {
@@ -8504,6 +8862,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         },
         {
@@ -8525,7 +8886,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               }
             ],
             "items": {
@@ -8605,6 +8966,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         },
         {
@@ -8626,7 +8990,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               }
             ],
             "items": {
@@ -8708,6 +9072,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         },
         {
@@ -8729,7 +9096,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               },
               {
                 "type": "string",
@@ -8847,6 +9214,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         }
       ]
@@ -8865,7 +9235,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               },
               {
                 "type": "string",
@@ -8975,6 +9345,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         }
       ]
@@ -8993,7 +9366,7 @@
               {
                 "type": "string",
                 "title": "issue",
-                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix"
+                "description": "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text"
               }
             ],
             "items": {
@@ -9059,6 +9432,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         },
         {
@@ -9079,7 +9455,7 @@
             "items": {
               "type": "string",
               "title": "issue",
-              "description": "One or more issue IDs"
+              "description": "One or more issue IDs, or quoted search text"
             }
           },
           "flags": {
@@ -9136,6 +9512,7 @@
       "examples": [
         "# View an issue\nsentry issue view FRONT-ABC",
         "# View the most recent issue\nsentry issue view @latest",
+        "# Find the one issue whose title or message matches the text\nsentry issue view \"Network request failed\"",
         "# View several issues (space-separated, not commas)\nsentry issue view FRONT-ABC BACK-2",
         "# Select an organization explicitly\nsentry issue view my-org/FRONT-ABC",
         "# Use a GitHub-style identifier (the \"#\" replaces the final slash)\nsentry issue view my-org/my-project#FRONT-ABC",
@@ -9319,6 +9696,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "resolveOrganizationShortId"
         }
       ]
@@ -9350,10 +9730,6 @@
               "query": {
                 "type": "string",
                 "description": "Filter query (e.g., \"severity:error\", \"project:backend\", \"project:[a,b]\")"
-              },
-              "follow": {
-                "type": "string",
-                "description": "Stream logs (optionally specify poll interval in seconds)"
               },
               "period": {
                 "type": "string",
@@ -9395,7 +9771,6 @@
         "flags": {
           "limit": "text",
           "query": "text",
-          "follow": "text",
           "period": "period",
           "sort": "choice",
           "fields": "choice-list"
@@ -9408,9 +9783,6 @@
         "# Match a regular expression (key://pattern//)\nsentry log list -q 'message://^Timeout after \\d+ms//'",
         "# Show the last 50 logs\nsentry log list --limit 50",
         "# List logs for a trace\nsentry log list abc123def456abc123def456abc12345",
-        "# Stream logs (2-second poll interval)\nsentry log list -f",
-        "# Stream logs (5-second poll interval)\nsentry log list -f 5",
-        "# Stream error logs from a specific project\nsentry log list my-org/backend -f -q 'severity:error'",
         "# Filter JSON output with jq\nsentry log list --json | jq '.data[] | select(.severity == \"error\")'",
         "# Filter by trace in an explicit organization\nsentry log list my-org/abc123def456abc123def456abc12345"
       ],
@@ -9471,6 +9843,9 @@
         },
         {
           "fn": "listOrganizationTraceLogs"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -9555,6 +9930,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "retrieveProjectTraceItem"
@@ -10083,146 +10461,6 @@
       "apiOperations": []
     },
     {
-      "path": "sentry proguard upload",
-      "brief": "Upload ProGuard/R8 mapping files to Sentry",
-      "permission": "write",
-      "exposure": "stdio-only",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "positional": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "title": "path",
-              "description": "Paths to ProGuard/R8 mapping files"
-            }
-          },
-          "flags": {
-            "type": "object",
-            "properties": {
-              "uuid": {
-                "type": "string",
-                "description": "Force a specific UUID instead of computing from file content (only valid with a single file)"
-              },
-              "no-upload": {
-                "type": "boolean",
-                "description": "Compute and print UUIDs without uploading (dry-run)",
-                "default": false
-              },
-              "require-one": {
-                "type": "boolean",
-                "description": "Require at least one mapping file (error if none provided)",
-                "default": false
-              },
-              "json": {
-                "type": "boolean",
-                "description": "Output as JSON",
-                "default": false
-              },
-              "fields": {
-                "type": "string",
-                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "additionalProperties": false
-      },
-      "completions": {
-        "positional": [
-          "file"
-        ],
-        "flags": {
-          "uuid": "text",
-          "fields": "text"
-        }
-      },
-      "examples": [
-        "# Upload a ProGuard/R8 mapping file\nsentry proguard upload ./app/build/outputs/mapping/release/mapping.txt",
-        "# Upload multiple mapping files\nsentry proguard upload mapping-release.txt mapping-debug.txt",
-        "# Validate without uploading\nsentry proguard upload mapping.txt --no-upload",
-        "# Fail if no mapping files are found (useful in CI)\nsentry proguard upload ./mapping/ --require-one",
-        "# Upload with an explicit UUID\nsentry proguard upload mapping.txt --uuid 5db7294d-87fc-5726-a5c0-4a90679657a5"
-      ],
-      "apiOperations": [
-        {
-          "fn": "assembleProjectDebugFiles"
-        },
-        {
-          "fn": "getOrganization"
-        },
-        {
-          "fn": "getOrganizationChunkUploadOptions"
-        },
-        {
-          "fn": "listOrganizationProjects"
-        },
-        {
-          "fn": "listOrganizations"
-        }
-      ]
-    },
-    {
-      "path": "sentry proguard uuid",
-      "brief": "Compute the UUID for a ProGuard mapping file",
-      "permission": "read",
-      "exposure": "stdio-only",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "positional": {
-            "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "title": "path",
-                "description": "Path to the ProGuard mapping file"
-              }
-            ],
-            "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "maxItems": 1
-          },
-          "flags": {
-            "type": "object",
-            "properties": {
-              "json": {
-                "type": "boolean",
-                "description": "Output as JSON",
-                "default": false
-              },
-              "fields": {
-                "type": "string",
-                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "positional"
-        ],
-        "additionalProperties": false
-      },
-      "completions": {
-        "positional": [
-          "file"
-        ],
-        "flags": {
-          "fields": "text"
-        }
-      },
-      "examples": [
-        "# Compute the UUID for a ProGuard/R8 mapping file\nsentry proguard uuid ./app/build/outputs/mapping/release/mapping.txt",
-        "# Output as JSON (includes the file path)\nsentry proguard uuid mapping.txt --json"
-      ],
-      "apiOperations": []
-    },
-    {
       "path": "sentry project create",
       "brief": "Create one or more projects",
       "permission": "write",
@@ -10244,6 +10482,10 @@
               "team": {
                 "type": "string",
                 "description": "Team to create the project under"
+              },
+              "default-rules": {
+                "type": "boolean",
+                "description": "Create the default alert rule for the project (on by default)"
               },
               "dry-run": {
                 "type": "boolean",
@@ -10278,6 +10520,7 @@
         "# Create a project (every project is a name:platform pair)\nsentry project create my-new-app:javascript-nextjs",
         "# Create several projects with their own platforms\nsentry project create web:javascript api:python-django worker:node",
         "# Create under a specific organization and team\nsentry project create my-org/my-new-app:python --team backend-team",
+        "# Create a project without the default alert rule\nsentry project create my-app:node --no-default-rules",
         "# Preview without creating\nsentry project create my-new-app:node --dry-run",
         "# Output the created project as JSON\nsentry project create my-app:go --json"
       ],
@@ -10395,6 +10638,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -10808,211 +11054,6 @@
       ]
     },
     {
-      "path": "sentry react-native gradle",
-      "brief": "Upload a React Native bundle + sourcemap (Gradle build step)",
-      "permission": "write",
-      "exposure": "stdio-only",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "flags": {
-            "type": "object",
-            "properties": {
-              "sourcemap": {
-                "type": "string",
-                "description": "Path to the sourcemap to upload"
-              },
-              "bundle": {
-                "type": "string",
-                "description": "Path to the bundle to upload"
-              },
-              "release": {
-                "type": "string",
-                "description": "Release version to publish to"
-              },
-              "dist": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Distribution(s) to publish (repeatable; requires --release)"
-              },
-              "wait": {
-                "type": "boolean",
-                "description": "Wait for the server to fully process the uploaded files"
-              },
-              "wait-for": {
-                "type": "string",
-                "description": "Wait for processing, but at most this many seconds"
-              },
-              "json": {
-                "type": "boolean",
-                "description": "Output as JSON",
-                "default": false
-              },
-              "fields": {
-                "type": "string",
-                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
-              }
-            },
-            "required": [
-              "sourcemap",
-              "bundle"
-            ],
-            "additionalProperties": false
-          }
-        },
-        "required": [
-          "flags"
-        ],
-        "additionalProperties": false
-      },
-      "completions": {
-        "flags": {
-          "sourcemap": "file",
-          "bundle": "file",
-          "release": "release",
-          "dist": "text",
-          "wait-for": "text",
-          "fields": "text"
-        }
-      },
-      "localPathFlags": [
-        "sourcemap",
-        "bundle"
-      ],
-      "examples": [
-        "# Upload a bundle and sourcemap by debug ID (called by the Gradle plugin)\nsentry react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map",
-        "# Also associate with a release and distribution\nsentry react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map --release com.example.app@1.0.0 --dist 1000"
-      ],
-      "apiOperations": [
-        {
-          "fn": "assembleOrganizationArtifactBundle"
-        },
-        {
-          "fn": "getOrganization"
-        },
-        {
-          "fn": "getOrganizationChunkUploadOptions"
-        },
-        {
-          "fn": "listOrganizationProjects"
-        },
-        {
-          "fn": "listOrganizations"
-        }
-      ]
-    },
-    {
-      "path": "sentry react-native xcode",
-      "brief": "Upload React Native sourcemaps (Xcode build step)",
-      "permission": "write",
-      "exposure": "stdio-only",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "positional": {
-            "type": "array",
-            "items": {
-              "type": "string",
-              "title": "script-arg",
-              "description": "Extra arguments passed to the build script"
-            }
-          },
-          "flags": {
-            "type": "object",
-            "properties": {
-              "force": {
-                "type": "boolean",
-                "description": "Run even in a debug configuration"
-              },
-              "allow-fetch": {
-                "type": "boolean",
-                "description": "Fetch sourcemaps from the packager on simulator builds"
-              },
-              "fetch-from": {
-                "type": "string",
-                "description": "Packager URL to fetch from (default: http://127.0.0.1:8081/)"
-              },
-              "build-script": {
-                "type": "string",
-                "description": "Path to the react-native-xcode.sh build script"
-              },
-              "dist": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                },
-                "description": "Distribution(s) to publish (repeatable)"
-              },
-              "wait": {
-                "type": "boolean",
-                "description": "Wait for the server to fully process the uploaded files"
-              },
-              "wait-for": {
-                "type": "string",
-                "description": "Wait for processing, but at most this many seconds"
-              },
-              "no-auto-release": {
-                "type": "boolean",
-                "description": "Don't read the release from Xcode project files"
-              },
-              "allow-xcode-infoplist-preprocessing": {
-                "type": "boolean",
-                "description": "Run the C preprocessor over Info.plist (INFOPLIST_PREPROCESS)"
-              },
-              "json": {
-                "type": "boolean",
-                "description": "Output as JSON",
-                "default": false
-              },
-              "fields": {
-                "type": "string",
-                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
-              }
-            },
-            "additionalProperties": false
-          }
-        },
-        "additionalProperties": false
-      },
-      "completions": {
-        "positional": [
-          "text"
-        ],
-        "flags": {
-          "fetch-from": "text",
-          "build-script": "file",
-          "dist": "text",
-          "wait-for": "text",
-          "fields": "text"
-        }
-      },
-      "localPathFlags": [
-        "build-script"
-      ],
-      "examples": [
-        "# Run as the Xcode build phase (usually added automatically to your build script)\nsentry react-native xcode"
-      ],
-      "apiOperations": [
-        {
-          "fn": "assembleOrganizationArtifactBundle"
-        },
-        {
-          "fn": "getOrganization"
-        },
-        {
-          "fn": "getOrganizationChunkUploadOptions"
-        },
-        {
-          "fn": "listOrganizationProjects"
-        },
-        {
-          "fn": "listOrganizations"
-        }
-      ]
-    },
-    {
       "path": "sentry release archive",
       "brief": "Archive a release",
       "permission": "write",
@@ -11247,8 +11288,11 @@
             "type": "object",
             "properties": {
               "project": {
-                "type": "string",
-                "description": "Associate with project(s), comma-separated"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Associate with project(s), repeatable or comma-separated (default: detected project)"
               },
               "finalize": {
                 "type": "boolean",
@@ -11443,7 +11487,16 @@
           "fn": "getOrganization"
         },
         {
+          "fn": "getProject"
+        },
+        {
+          "fn": "listOrganizationProjects"
+        },
+        {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -12800,6 +12853,9 @@
           "fn": "getOrganizationPreviousReleaseWithCommits"
         },
         {
+          "fn": "getOrganizationRelease"
+        },
+        {
           "fn": "listOrganizationRepos"
         },
         {
@@ -13081,13 +13137,13 @@
           "fn": "listOrganizationProjects"
         },
         {
-          "fn": "listOrganizationReplays"
-        },
-        {
           "fn": "listOrganizations"
         },
         {
           "fn": "listProjectReplayRecordingSegments"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -13404,10 +13460,10 @@
           "fn": "listOrganizationProjects"
         },
         {
-          "fn": "listOrganizationReplays"
+          "fn": "listOrganizations"
         },
         {
-          "fn": "listOrganizations"
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -13709,13 +13765,13 @@
           "fn": "listOrganizationProjects"
         },
         {
-          "fn": "listOrganizationReplays"
-        },
-        {
           "fn": "listOrganizations"
         },
         {
           "fn": "listProjectReplayRecordingSegments"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -13886,12 +13942,14 @@
                 "ServiceProviderConfig",
                 "Users",
                 "actions",
+                "agent-handoff",
                 "archive",
                 "assemble",
                 "attachments",
                 "attributes",
                 "autofix",
                 "available-actions",
+                "blocks",
                 "bulk",
                 "channel-validate",
                 "channels",
@@ -13934,6 +13992,7 @@
                 "install-details",
                 "integrations",
                 "issues",
+                "issues-stats",
                 "keys",
                 "latest",
                 "latest-base",
@@ -13942,6 +14001,10 @@
                 "metrics",
                 "models",
                 "monitors",
+                "monitors-stats",
+                "notebooks",
+                "open-periods",
+                "order",
                 "org-auth-tokens",
                 "organizations",
                 "ownership",
@@ -13974,6 +14037,7 @@
                 "spike-protections",
                 "stack",
                 "stacktrace-link",
+                "starred",
                 "starred-service-spans",
                 "stats",
                 "stats-summary",
@@ -13987,6 +14051,8 @@
                 "trace-logs",
                 "trace-meta",
                 "unknown",
+                "uptime-ips",
+                "uptime-stats",
                 "user-feedback",
                 "user-teams",
                 "users",
@@ -14372,6 +14438,9 @@
           "fn": "listOrganizations"
         },
         {
+          "fn": "resolveOrganizationDsn"
+        },
+        {
           "fn": "uploadProjectPreprodArtifactSnapshot"
         }
       ]
@@ -14403,16 +14472,25 @@
             "type": "object",
             "properties": {
               "ext": {
-                "type": "string",
-                "description": "Comma-separated file extensions to process (default: .js,.cjs,.mjs)"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)"
               },
               "ignore": {
-                "type": "string",
-                "description": "Comma-separated glob patterns to exclude (gitignore-style)"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Glob patterns to exclude (gitignore-style), repeatable or comma-separated"
               },
               "ignore-file": {
-                "type": "string",
-                "description": "Path to a file with gitignore-style patterns to exclude"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Path to a file with gitignore-style patterns to exclude (repeatable)"
               },
               "dry-run": {
                 "type": "boolean",
@@ -14465,6 +14543,217 @@
       "apiOperations": []
     },
     {
+      "path": "sentry sourcemap react-native gradle",
+      "brief": "Upload a React Native bundle + sourcemap (Gradle build step)",
+      "permission": "write",
+      "exposure": "stdio-only",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "flags": {
+            "type": "object",
+            "properties": {
+              "sourcemap": {
+                "type": "string",
+                "description": "Path to the sourcemap to upload"
+              },
+              "bundle": {
+                "type": "string",
+                "description": "Path to the bundle to upload"
+              },
+              "release": {
+                "type": "string",
+                "description": "Release version to publish to"
+              },
+              "dist": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Distribution(s) to publish (repeatable; requires --release)"
+              },
+              "wait": {
+                "type": "string",
+                "description": "Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)"
+              },
+              "no-wait": {
+                "type": "boolean",
+                "description": "Exit once Sentry accepts the upload, even in CI",
+                "default": false
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Output as JSON",
+                "default": false
+              },
+              "fields": {
+                "type": "string",
+                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
+              }
+            },
+            "required": [
+              "sourcemap",
+              "bundle"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "flags"
+        ],
+        "additionalProperties": false
+      },
+      "completions": {
+        "flags": {
+          "sourcemap": "file",
+          "bundle": "file",
+          "release": "release",
+          "dist": "text",
+          "fields": "text"
+        }
+      },
+      "localPathFlags": [
+        "sourcemap",
+        "bundle"
+      ],
+      "examples": [
+        "# Upload a bundle and sourcemap by debug ID (called by the Gradle plugin)\nsentry sourcemap react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map",
+        "# Also associate with a release and distribution\nsentry sourcemap react-native gradle --bundle index.android.bundle --sourcemap index.android.bundle.map --release com.example.app@1.0.0 --dist 1000"
+      ],
+      "apiOperations": [
+        {
+          "fn": "assembleOrganizationArtifactBundle"
+        },
+        {
+          "fn": "getOrganization"
+        },
+        {
+          "fn": "getOrganizationChunkUploadOptions"
+        },
+        {
+          "fn": "listOrganizationProjects"
+        },
+        {
+          "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
+        }
+      ]
+    },
+    {
+      "path": "sentry sourcemap react-native xcode",
+      "brief": "Upload React Native sourcemaps (Xcode build step)",
+      "permission": "write",
+      "exposure": "stdio-only",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "positional": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "title": "script-arg",
+              "description": "Extra arguments passed to the build script"
+            }
+          },
+          "flags": {
+            "type": "object",
+            "properties": {
+              "force": {
+                "type": "boolean",
+                "description": "Run even in a debug configuration"
+              },
+              "allow-fetch": {
+                "type": "boolean",
+                "description": "Fetch sourcemaps from the packager on simulator builds"
+              },
+              "fetch-from": {
+                "type": "string",
+                "description": "Packager URL to fetch from (default: http://127.0.0.1:8081/)"
+              },
+              "build-script": {
+                "type": "string",
+                "description": "Path to the react-native-xcode.sh build script"
+              },
+              "dist": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Distribution(s) to publish (repeatable)"
+              },
+              "wait": {
+                "type": "string",
+                "description": "Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)"
+              },
+              "no-wait": {
+                "type": "boolean",
+                "description": "Exit once Sentry accepts the upload, even in CI",
+                "default": false
+              },
+              "no-auto-release": {
+                "type": "boolean",
+                "description": "Don't read the release from Xcode project files"
+              },
+              "allow-xcode-infoplist-preprocessing": {
+                "type": "boolean",
+                "description": "Run the C preprocessor over Info.plist (INFOPLIST_PREPROCESS)"
+              },
+              "json": {
+                "type": "boolean",
+                "description": "Output as JSON",
+                "default": false
+              },
+              "fields": {
+                "type": "string",
+                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "additionalProperties": false
+      },
+      "completions": {
+        "positional": [
+          "text"
+        ],
+        "flags": {
+          "fetch-from": "text",
+          "build-script": "file",
+          "dist": "text",
+          "fields": "text"
+        }
+      },
+      "localPathFlags": [
+        "build-script"
+      ],
+      "examples": [
+        "# Run as the Xcode build phase (usually added automatically to your build script)\nsentry sourcemap react-native xcode"
+      ],
+      "apiOperations": [
+        {
+          "fn": "assembleOrganizationArtifactBundle"
+        },
+        {
+          "fn": "getOrganization"
+        },
+        {
+          "fn": "getOrganizationChunkUploadOptions"
+        },
+        {
+          "fn": "listOrganizationProjects"
+        },
+        {
+          "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
+        }
+      ]
+    },
+    {
       "path": "sentry sourcemap resolve",
       "brief": "Resolve and report sourcemap linkage for JavaScript files",
       "permission": "read",
@@ -14491,16 +14780,25 @@
             "type": "object",
             "properties": {
               "ext": {
-                "type": "string",
-                "description": "Comma-separated file extensions to process (default: .js,.cjs,.mjs)"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)"
               },
               "ignore": {
-                "type": "string",
-                "description": "Comma-separated glob patterns to exclude (gitignore-style)"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Glob patterns to exclude (gitignore-style), repeatable or comma-separated"
               },
               "ignore-file": {
-                "type": "string",
-                "description": "Path to a file with gitignore-style patterns to exclude"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Path to a file with gitignore-style patterns to exclude (repeatable)"
               },
               "json": {
                 "type": "boolean",
@@ -14581,24 +14879,36 @@
                 "default": "~/"
               },
               "ext": {
-                "type": "string",
-                "description": "Comma-separated file extensions to process (default: .js,.cjs,.mjs)"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "File extensions to process, repeatable or comma-separated (default: .js,.cjs,.mjs)"
               },
               "ignore": {
-                "type": "string",
-                "description": "Comma-separated glob patterns to exclude (gitignore-style)"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Glob patterns to exclude (gitignore-style), repeatable or comma-separated"
               },
               "ignore-file": {
-                "type": "string",
-                "description": "Path to a file with gitignore-style patterns to exclude"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Path to a file with gitignore-style patterns to exclude (repeatable)"
               },
               "strip-prefix": {
-                "type": "string",
-                "description": "Strip a prefix from uploaded file paths (e.g. 'build/')"
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Strip a prefix from uploaded file paths and from the sources paths inside sourcemaps (e.g. 'build/'; repeatable, first match wins)"
               },
               "strip-common-prefix": {
                 "type": "boolean",
-                "description": "Automatically strip the longest common path prefix from all files",
+                "description": "Automatically strip the longest common path prefix from all files, and each sourcemap's common sources directory",
                 "default": false
               },
               "no-rewrite": {
@@ -14608,7 +14918,16 @@
               },
               "allow-empty": {
                 "type": "boolean",
-                "description": "Exit successfully when no JS + sourcemap pairs are found (default: error out to catch silent build misconfigurations)",
+                "description": "Exit successfully when no JS + sourcemap pairs are found or the directory does not exist (default: error out to catch silent build misconfigurations)",
+                "default": false
+              },
+              "wait": {
+                "type": "string",
+                "description": "Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)"
+              },
+              "no-wait": {
+                "type": "boolean",
+                "description": "Exit once Sentry accepts the upload, even in CI",
                 "default": false
               },
               "json": {
@@ -14655,7 +14974,9 @@
         "# Don't fail when no sourcemaps are found\nsentry sourcemap upload ./dist --allow-empty",
         "# Set a release and distribution\nsentry sourcemap upload ./dist --release 1.0.0 --dist 12345",
         "# Upload without rewriting sourcemaps\nsentry sourcemap upload ./dist --no-rewrite",
-        "# Only upload some extensions\nsentry sourcemap upload ./dist --ext .js,.mjs"
+        "# Only upload some extensions\nsentry sourcemap upload ./dist --ext .js,.mjs",
+        "# Wait for Sentry to process the upload outside CI\nsentry sourcemap upload ./dist --wait",
+        "# Wait up to ten minutes for processing\nsentry sourcemap upload ./dist --wait=600"
       ],
       "apiOperations": [
         {
@@ -14672,6 +14993,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -14844,6 +15168,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -14935,6 +15262,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "retrieveProjectTraceItem"
@@ -15543,6 +15873,9 @@
         },
         {
           "fn": "listOrganizations"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -15649,6 +15982,9 @@
         },
         {
           "fn": "listOrganizationTraceLogs"
+        },
+        {
+          "fn": "resolveOrganizationDsn"
         }
       ]
     },
@@ -15759,10 +16095,10 @@
           "fn": "listOrganizationProjects"
         },
         {
-          "fn": "listOrganizationReplays"
+          "fn": "listOrganizations"
         },
         {
-          "fn": "listOrganizations"
+          "fn": "resolveOrganizationDsn"
         },
         {
           "fn": "resolveOrganizationShortId"
@@ -15936,8 +16272,8 @@
       ]
     },
     {
-      "path": "sentry wasm-split",
-      "brief": "Add build ids to WebAssembly modules and split out debug data",
+      "path": "sentry wizard",
+      "brief": "Set up the Sentry SDK in your project interactively",
       "permission": "read",
       "exposure": "stdio-only",
       "parameters": {
@@ -15945,93 +16281,88 @@
         "properties": {
           "positional": {
             "type": "array",
-            "prefixItems": [
-              {
-                "type": "string",
-                "title": "input",
-                "description": "Path to the wasm file"
-              }
-            ],
             "items": {
-              "type": "string"
-            },
-            "minItems": 1,
-            "maxItems": 1
+              "type": "string",
+              "title": "org/project-or-integration",
+              "description": "<org>/<project> to set up (skips the project picker), then the integration (skips the integration picker)"
+            }
           },
           "flags": {
             "type": "object",
             "properties": {
-              "out": {
-                "type": "string",
-                "description": "Path to the output wasm file (default: modify input in place)"
-              },
-              "debug-out": {
-                "type": "string",
-                "description": "Path to the output debug wasm file (default: debug data stays in the input)"
-              },
-              "strip": {
+              "force": {
                 "type": "boolean",
-                "description": "Strip the file of debug info",
+                "description": "Change a project with uncommitted changes without asking, and install the SDK even when the package manager's checks fail",
                 "default": false
               },
-              "strip-names": {
-                "type": "boolean",
-                "description": "Strip the file of symbol names (only with --strip)",
-                "default": false
-              },
-              "quiet": {
-                "type": "boolean",
-                "description": "Do not print the build id",
-                "default": false
-              },
-              "build-id": {
+              "app-target": {
                 "type": "string",
-                "description": "Explicit build id to use, as a UUID"
+                "description": "Xcode app target that SnapshotPreviews uses, instead of picking one (apple-snapshots only)"
               },
-              "external-dwarf-url": {
+              "hosted-test-target": {
                 "type": "string",
-                "description": "URL for browsers to fetch the separate DWARF debug symbol file"
+                "description": "Hosted XCTest target that renders the snapshots, instead of picking one (apple-snapshots only)"
               },
-              "json": {
+              "tracing": {
                 "type": "boolean",
-                "description": "Output as JSON",
-                "default": false
+                "description": "Answer yes to \"Do you want to enable Tracing to track the performance of your application?\" instead of asking; --no-tracing answers no"
               },
-              "fields": {
-                "type": "string",
-                "description": "Comma-separated fields to include in JSON output (dot.notation supported)"
+              "replay": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to enable Session Replay to get a video-like reproduction of errors during a user session?\" instead of asking; --no-replay answers no"
+              },
+              "logs": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to enable Logs to send your application logs to Sentry?\" instead of asking; --no-logs answers no"
+              },
+              "profiling": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to enable Profiling to track application performance in detail?\" instead of asking; --no-profiling answers no"
+              },
+              "feedback": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to enable the User Feedback Widget to collect feedback from your users?\" instead of asking; --no-feedback answers no (react-native only)"
+              },
+              "instrumentation-api": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?\" instead of asking; --no-instrumentation-api answers no (react-router only)"
+              },
+              "example-page": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to create an example page to test your Sentry setup?\" instead of asking; --no-example-page answers no"
+              },
+              "example-component": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to create an example component to test your Sentry setup?\" instead of asking; --no-example-component answers no (angular, nuxt only)"
+              },
+              "pod-install": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to run pod install now?\" instead of asking; --no-pod-install answers no (react-native only)"
+              },
+              "mcp": {
+                "type": "boolean",
+                "description": "Answer yes to \"Do you want to add a project-scoped MCP server configuration for the Sentry MCP?\" instead of asking; --no-mcp answers no"
               }
             },
             "additionalProperties": false
           }
         },
-        "required": [
-          "positional"
-        ],
         "additionalProperties": false
       },
       "completions": {
         "positional": [
-          "file"
+          "org/project"
         ],
         "flags": {
-          "out": "file",
-          "debug-out": "file",
-          "build-id": "text",
-          "external-dwarf-url": "text",
-          "fields": "text"
+          "app-target": "text",
+          "hosted-test-target": "text"
         }
       },
-      "localPathFlags": [
-        "out",
-        "debug-out"
-      ],
       "examples": [
-        "# Add a build ID to a module in place and print it\nsentry wasm-split app.wasm",
-        "# Capture the build ID for a later upload\nBUILD_ID=$(sentry wasm-split app.wasm)",
-        "# Split debug data into a companion and ship a stripped binary\nsentry wasm-split app.wasm --debug-out app.debug.wasm --strip",
-        "# Also drop function names from the shipped binary\nsentry wasm-split app.wasm -d app.debug.wasm --strip --strip-names",
-        "# Point browsers at a companion served from a CDN\nsentry wasm-split app.wasm -o dist/app.wasm -d dist/app.debug.wasm --strip --external-dwarf-url https://cdn.example.com/debug/app.debug.wasm"
+        "# Pick an integration and a project, then set it up\nsentry wizard",
+        "# Set up Next.js, picking the project\nsentry wizard nextjs",
+        "# Set up Next.js for a known org and project\nsentry wizard my-org/my-project nextjs",
+        "# Set up Next.js for Spotlight, without a Sentry account\nSENTRY_SPOTLIGHT=1 sentry wizard nextjs"
       ],
       "apiOperations": []
     }

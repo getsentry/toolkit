@@ -8,6 +8,8 @@ import {
   getSeerUnsupportedIssueMessage,
   getOutputForAutofixRun,
   getAutofixArtifactSummaries,
+  getSeerPaymentRequiredMessage,
+  getSeerSetupRequiredMessage,
 } from "./seer";
 import type { AutofixRunState } from "../../api-client/index";
 
@@ -144,5 +146,55 @@ describe("seer-utils", () => {
         "Regex rejects ids",
       );
     });
+  });
+
+  describe("getSeerPaymentRequiredMessage", () => {
+    const autoReloadUrl = "https://my-org.sentry.io/billing#modal";
+
+    it("links without a reason when the denial reason is unknown", () => {
+      expect(
+        getSeerPaymentRequiredMessage(
+          {
+            detail: "Out of credits",
+            code: "seer_out_of_credits",
+            denialReason: "constructor",
+          },
+          autoReloadUrl,
+        ),
+      ).toBe(
+        `Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: ${autoReloadUrl}`,
+      );
+    });
+
+    it("treats a 402 with an unknown code as out of quota", () => {
+      expect(
+        getSeerPaymentRequiredMessage(
+          { detail: "x", code: "constructor" },
+          autoReloadUrl,
+        ),
+      ).toBe(
+        "Your organization does not have enough Seer quota to start an Autofix run.",
+      );
+    });
+  });
+
+  describe("getSeerSetupRequiredMessage", () => {
+    it.each(["scm_integration_required", "repos_not_linked"])(
+      "explains a 409 with %s",
+      (code) => {
+        expect(
+          getSeerSetupRequiredMessage({ detail: "Set up Seer first.", code }),
+        ).toContain("Set up Seer first.");
+      },
+    );
+
+    it.each(["run_in_flight", "toString", undefined])(
+      "returns null for a 409 with code %s",
+      (code) => {
+        expect(
+          getSeerSetupRequiredMessage({ detail: "Conflict", code }),
+        ).toBeNull();
+      },
+    );
   });
 });

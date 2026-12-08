@@ -19,7 +19,7 @@ import { EXIT } from "../../src/lib/errors.js";
 import { createE2EContext, type E2EContext, runCli } from "../fixture.js";
 import organizationsFixture from "../fixtures/organizations.json";
 import transactionsFixture from "../fixtures/transactions.json";
-import { cleanupTestDir, createTestConfigDir } from "../helpers.js";
+import { cleanupTestDir, createTestConfigDir, at } from "../helpers.js";
 import { apiRoutes, TEST_TOKEN } from "../mocks/routes.js";
 import { createMockServer, type MockServer } from "../mocks/server.js";
 
@@ -231,7 +231,7 @@ describe("sentry api", () => {
     const result = await ctx.run(args);
     expect(result.exitCode).toBe(EXIT.OUTPUT_ERROR);
     expect(preparedRequests).toHaveLength(1);
-    const sent = preparedRequests[0];
+    const sent = at(preparedRequests, 0);
     expect(sent.url).toBe(request.url);
     expect(sent.method).toBe(request.method);
     expect(sent.body).toBe("raw payload");
@@ -268,6 +268,7 @@ describe("sentry api", () => {
       ["next", 2, true],
       ["first", 0, false],
     ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last run stored
       const result = await ctx.run([...args, "-c", cursor]);
       expect(result.exitCode, result.stderr + result.stdout).toBe(0);
       const page = JSON.parse(result.stdout);
@@ -411,6 +412,7 @@ describe("sentry api", () => {
         ["next", rows.slice(2), true],
         ["prev", rows.slice(1, 2), false],
       ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last run stored
         const result = await ctx.run([...args, "--cursor", pageCursor]);
         expect(result.exitCode, result.stderr + result.stdout).toBe(0);
         const page = JSON.parse(result.stdout);
@@ -422,7 +424,7 @@ describe("sentry api", () => {
           hasPrev ? undefined : nextCursor,
         );
       }
-      expect(paginationRequests[0].href).toBe(url.href);
+      expect(at(paginationRequests, 0).href).toBe(url.href);
       expect(
         paginationRequests.map((request) => request.searchParams.get("cursor")),
       ).toEqual(["2:0:0", nextCursor, "2:0:0"]);

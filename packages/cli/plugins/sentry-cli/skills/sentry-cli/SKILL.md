@@ -1,6 +1,6 @@
 ---
 name: sentry-cli
-version: 0.50.0-dev.0
+version: 4.8.0-dev.0
 description: Guide for using the Sentry CLI to interact with Sentry from the command line. Use when the user asks about viewing issues, events, projects, organizations, making API calls, or authenticating with Sentry via CLI.
 requires:
   bins: ["sentry"]
@@ -127,7 +127,7 @@ sentry trace logs abc123def456...
 
 ```bash
 # Stream logs in real-time (auto-detects org/project)
-sentry log list --follow
+sentry log tail
 
 # Filter logs by severity
 sentry log list --query "severity:error"
@@ -152,12 +152,17 @@ sentry local run --open -- npm run dev
 # Watch only AI/agent (gen_ai, mcp) spans while iterating on an agent.
 sentry local -f ai
 
-# Server-side SDKs read SENTRY_SPOTLIGHT automatically. The CLI also injects
-# the URL under every framework client prefix (NEXT_PUBLIC_, VITE_, PUBLIC_,
-# NUXT_PUBLIC_, REACT_APP_, VUE_APP_, GATSBY_). Until the browser SDK reads
-# these automatically (getsentry/sentry-javascript#18198), reference the var
-# matching your framework in the client config:
-# Sentry.init({ spotlight: process.env.NEXT_PUBLIC_SENTRY_SPOTLIGHT ?? false })
+# Node.js, Python, and Ruby SDKs read SENTRY_SPOTLIGHT on their own. PHP needs
+# 'spotlight' => getenv('SENTRY_SPOTLIGHT'). Go and Rust have no Spotlight
+# support: set SENTRY_DSN=http://key@localhost:8970/0 and pin --port 8970.
+# The CLI also injects the URL under framework client prefixes (NEXT_PUBLIC_,
+# VITE_, PUBLIC_, NUXT_PUBLIC_, REACT_APP_, VUE_APP_, GATSBY_), but browser
+# SDKs ignore them. Pass the var to the integration in the client config:
+# integrations: [Sentry.spotlightBrowserIntegration({ sidecarUrl: process.env.NEXT_PUBLIC_SENTRY_SPOTLIGHT })]
+# Cloudflare Workers capture nothing until withSentry() sets
+# tunnel: env.SENTRY_SPOTLIGHT and a DSN (a placeholder works).
+# Replays and browser-to-server trace links need a DSN too. Next.js edge code
+# sends only errors (through the Node.js server). See `sentry help local run`.
 ```
 
 #### Query Sentry Documentation
@@ -199,10 +204,10 @@ sentry schema "GET /api/0/organizations/{organization_id_or_slug}/issues/"
 # Create a release — version must match Sentry.init({ release }) exactly
 sentry release create my-org/1.0.0 --project my-project
 
-# Associate commits via repository integration (needs local git checkout)
+# Associate commits via repository integration (works without a checkout in CI)
 sentry release set-commits my-org/1.0.0 --auto
 
-# Or read commits from local git history (no integration needed)
+# Or read commits from local git history (needs a git checkout, no integration)
 sentry release set-commits my-org/1.0.0 --local
 
 # Mark the release as finalized
@@ -215,36 +220,55 @@ sentry release deploy my-org/1.0.0 production
 **Key details:**
 - The positional is `<org-slug>/<version>`. In `sentry release create sentry/1.0.0`, `sentry` is the org and `1.0.0` is the version — the slash separates org from version, it is not part of the version string.
 - The **version** must match the `release` value in `Sentry.init()`. If your SDK uses `"1.0.0"`, the command must use `org/1.0.0`.
-- `--auto` requires a Sentry repository integration (GitHub/GitLab/Bitbucket) **and** a local git checkout. It matches your `origin` remote against Sentry's repo list. Without a checkout, use `--local`.
-- With no flag, `set-commits` tries `--auto` first and falls back to `--local` on failure.
+- `--auto` requires a Sentry repository integration (GitHub/GitLab/Bitbucket). It matches your `origin` remote against Sentry's repo list. Without a git checkout, it uses the repository and commit from CI variables such as `GITHUB_REPOSITORY`/`GITHUB_SHA`, `CI_PROJECT_PATH`/`CI_COMMIT_SHA`, or `VERCEL_GIT_*` (Vercel production builds), so it works in builds without `.git`.
+- `--local` reads local git history, so it needs a git checkout. It does not need a repository integration.
+- Without a checkout or CI variables, pass the commit explicitly: `--commit owner/repo@<sha>`.
+- When the org has no repository integration or no Sentry repository matches, `--auto` warns and falls back to local git history. Other errors still fail. Without a git checkout there is nothing to fall back to, so the `--auto` error is reported. With no flag, `set-commits` does the same as `--auto`.
 
-#### View Agent Conversations
+#### Investigate AI Agents
+
+Start with aggregates to find what stands out, then read the conversations behind it.
+Agent spans carry `gen_ai.operation.type`: `ai_client` for model calls, `tool` for
+tool calls, and `agent` for agent runs. Filter on one type, group by the attribute you
+care about, and pick an aggregate:
+
+- Group by `gen_ai.tool.name`, `gen_ai.request.model`, or `gen_ai.agent.name`.
+- Usage is `count()`, failures are `failure_rate()`, latency is `p95(span.duration)`,
+  tokens are `sum(gen_ai.usage.total_tokens)`, cost in USD is
+  `sum(gen_ai.cost.total_tokens)`, and conversations are
+  `count_unique(gen_ai.conversation.id)`.
+- To rank by number of failures, sort by `equation|failure_rate() * count()`.
+  `failure_rate()` alone puts rarely used items first.
+- `--time-series` cannot group, so chart one item at a time by adding it to `--query`.
 
 ```bash
-# List recent agent conversations (org auto-detected)
-sentry agent-conversation list
+# 1. Which tools are used most, and how often do they fail?
+sentry explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F "count()" \
+  -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d
 
-# Explicit org, last 24 hours
-sentry agent-conversation list my-org/ --period 24h
+# 2. Which models cost the most?
+sentry explore my-org/my-agent --dataset spans -F gen_ai.request.model -F "count()" \
+  -F "sum(gen_ai.usage.total_tokens)" -F "sum(gen_ai.cost.total_tokens)" \
+  -q "gen_ai.operation.type:ai_client" --sort "-sum(gen_ai.cost.total_tokens)" --period 7d
 
-# View a conversation transcript
-sentry agent-conversation view my-org/conv-123
+# 3. Find conversations behind a result, such as ones that used a tool
+sentry agent-conversation list my-org/my-agent -q "gen_ai.tool.name:search_issues" --period 7d
 
-# JSON output for programmatic access
-sentry agent-conversation view conv-123 --json
+# 4. Read one conversation's transcript
+sentry agent-conversation view my-org/conv-123 --json
 ```
 
 #### Process WebAssembly Modules
 
 ```bash
 # Add a build id to a wasm module (no auth required)
-sentry wasm-split app.wasm
+sentry debug-files wasm split app.wasm
 
 # Capture the build id for a later debug-files upload
-BUILD_ID=$(sentry wasm-split app.wasm)
+BUILD_ID=$(sentry debug-files wasm split app.wasm)
 
 # Split debug data into a companion and strip the shipped binary
-sentry wasm-split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
 ```
 
 #### Arbitrary API Access
@@ -350,7 +374,7 @@ When querying the Events API (directly or via `sentry api`), valid dataset value
 - **Fetching API schemas instead of using the CLI**: Prefer `sentry schema` to browse the API and `sentry api` to make requests — the CLI handles authentication and endpoint resolution, so there's rarely a need to download OpenAPI specs separately.
 - **Fetching Sentry docs externally**: Use `sentry docs "your question"` to query Sentry's documentation from the CLI — this returns concise answers with source links, without needing to fetch or parse documentation pages.
 - **Release version mismatch**: The `org/version` positional is `<org-slug>/<version>`, where `org/` is the org, not part of the version. `sentry release create sentry/1.0.0` creates version `1.0.0` in org `sentry`. If your `Sentry.init()` uses `release: "1.0.0"`, this is correct. Don't double-prefix like `sentry/myapp/1.0.0`.
-- **Running `set-commits --auto` without a git checkout**: `--auto` needs a local git repo to discover the origin remote URL and HEAD commit. In CI, ensure `actions/checkout` with `fetch-depth: 0` runs before `set-commits --auto`.
+- **Falling back to `--local` when there is no git checkout**: `--local` is the mode that needs a checkout, because it reads local git history. Without one, use `--auto`, which reads the repository and commit from CI variables (such as `GITHUB_REPOSITORY`), or pass `--commit owner/repo@<sha>`. Use `--local` only in a checkout with enough history (in GitHub Actions, `actions/checkout` with `fetch-depth: 0`).
 - **Using `sentry api` when CLI commands suffice**: `sentry issue list --json` and `sentry issue view --json` already include `shortId`, `title`, `count`, `userCount`, `priority`, `level`, `status`, `permalink`, and other fields at the top level. When using `--fields` to select specific fields like `count` or `userCount`, the CLI automatically ensures these fields are present in the API response. Use `--fields` to select specific fields and `--help` to see all available fields. Only fall back to `sentry api` for data the CLI doesn't expose.
 
 ## Prerequisites
@@ -537,14 +561,6 @@ List and view agent conversations
 
 → Full flags and examples: `references/agent-conversation.md`
 
-### Dart-symbol-map
-
-Work with Dart/Flutter symbol maps
-
-- `sentry dart-symbol-map upload <path>` — Upload a Dart/Flutter symbol map to Sentry
-
-→ Full flags and examples: `references/dart-symbol-map.md`
-
 ### Debug-files
 
 Work with debug information files
@@ -555,6 +571,10 @@ Work with debug information files
 - `sentry debug-files print-sources <path>` — List the source files a debug file references
 - `sentry debug-files bundle-sources <path>` — Bundle a debug file's source files for source context
 - `sentry debug-files bundle-jvm <path>` — Create a JVM source bundle for source context
+- `sentry debug-files proguard upload <path...>` — Upload ProGuard/R8 mapping files to Sentry
+- `sentry debug-files proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
+- `sentry debug-files dart-symbol-map upload <path>` — Upload a Dart/Flutter symbol map to Sentry
+- `sentry debug-files wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
 
 → Full flags and examples: `references/debug-files.md`
 
@@ -597,24 +617,6 @@ List valid Sentry platform identifiers
 - `sentry platform list` — List all valid Sentry platform identifiers
 
 → Full flags and examples: `references/platform.md`
-
-### Proguard
-
-Work with ProGuard/R8 mapping files
-
-- `sentry proguard upload <path...>` — Upload ProGuard/R8 mapping files to Sentry
-- `sentry proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
-
-→ Full flags and examples: `references/proguard.md`
-
-### React-native
-
-Upload React Native sourcemaps from build steps
-
-- `sentry react-native gradle` — Upload a React Native bundle + sourcemap (Gradle build step)
-- `sentry react-native xcode <script-arg...>` — Upload React Native sourcemaps (Xcode build step)
-
-→ Full flags and examples: `references/react-native.md`
 
 ### Replay
 
@@ -704,6 +706,7 @@ Manage User Feedback
 View Sentry logs
 
 - `sentry log list <org/project-or-trace-id...>` — List logs from a project
+- `sentry log tail <org/project-or-trace-id...>` — Stream new logs from a project or trace
 - `sentry log view <org/project/log-id...>` — View details of one or more log entries
 
 → Full flags and examples: `references/log.md`
@@ -742,6 +745,8 @@ Manage sourcemaps
 - `sentry sourcemap inject <directory>` — Inject debug IDs into JavaScript files and sourcemaps
 - `sentry sourcemap upload <directory>` — Upload sourcemaps to Sentry
 - `sentry sourcemap resolve <directory>` — Resolve and report sourcemap linkage for JavaScript files
+- `sentry sourcemap react-native gradle` — Upload a React Native bundle + sourcemap (Gradle build step)
+- `sentry sourcemap react-native xcode <script-arg...>` — Upload React Native sourcemaps (Xcode build step)
 
 → Full flags and examples: `references/sourcemap.md`
 
@@ -789,6 +794,14 @@ Print instructions for a coding agent to set up Sentry
 
 → Full flags and examples: `references/init.md`
 
+### Wizard
+
+Set up the Sentry SDK in your project interactively
+
+- `sentry wizard [<org>/<project>] [<integration>]` — Set up the Sentry SDK in your project interactively
+
+→ Full flags and examples: `references/wizard.md`
+
 ### Info
 
 Print configuration and verify authentication
@@ -827,14 +840,6 @@ Browse the Sentry API schema
 - `sentry schema <query...>` — Browse the Sentry API schema
 
 → Full flags and examples: `references/schema.md`
-
-### Wasm-split
-
-Add build ids to WebAssembly modules and split out debug data
-
-- `sentry wasm-split <input>` — Add build ids to WebAssembly modules and split out debug data
-
-→ Full flags and examples: `references/wasm-split.md`
 
 ## Global Options
 

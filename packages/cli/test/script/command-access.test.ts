@@ -141,12 +141,9 @@ describe("command access check", () => {
   });
 
   it("fails a command without exposure and a destructive command that declares a class", () => {
-    expect(
-      commandAccessProblems(
-        { ...command(), __exposure: undefined },
-        requests.get("list"),
-      ),
-    ).toEqual([
+    const unexposed = command();
+    delete unexposed.__exposure;
+    expect(commandAccessProblems(unexposed, requests.get("list"))).toEqual([
       "declares no exposure (exposed, stdio-only, hidden); pass `exposure` to its builder",
     ]);
     expect(
@@ -162,10 +159,10 @@ describe("command access check", () => {
     const tree = buildRouteMap({
       routes: {
         group: buildRouteMap({
-          routes: { visible },
+          routes: { visible: visible as never },
           docs: { brief: "Group" },
         }),
-        legacy: hidden,
+        legacy: hidden as never,
       },
       docs: { brief: "CLI", hideRoute: { legacy: true } },
     }) as unknown as RouteMap;

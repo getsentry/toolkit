@@ -128,6 +128,7 @@ describe("static tool catalog capabilities", () => {
         let frame = "";
         const decoder = new TextDecoder();
         while (!frame.includes("\n\n")) {
+          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
           const { done, value } = await reader.read();
           if (done) break;
           frame += decoder.decode(value, { stream: true });

@@ -6,7 +6,6 @@
  * binary.ts and are shared with the setup --install flow.
  */
 
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -19,7 +18,9 @@ import {
 import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, sep } from "node:path";
+import { Duplex } from "node:stream";
 import { setTimeout } from "node:timers/promises";
+import { createZstdDecompress } from "node:zlib";
 import { prerelease as semverPrerelease, valid as semverValid } from "semver";
 import { sentry } from "./app-identity.js";
 import {
@@ -27,6 +28,7 @@ import {
   cleanupOldBinary,
   compareVersions,
   determineInstallDir,
+  fetchUpgradeRelease,
   fetchWithUpgradeError,
   getBinaryDownloadUrl,
   getBinaryFilename,
@@ -34,25 +36,27 @@ import {
   getGitHubHeaders,
   getGitHubLatestReleaseUrl,
   getGitHubReleaseByTagUrl,
-  getGitHubRepositoryUrl,
+  getNpmPackageName,
   getPlatformBinaryName,
   type InstallationMethod,
   isHomebrewInstall,
   isNightlyVersion,
   KNOWN_CURL_DIRS,
-  PRIMARY_UPGRADE_SOURCE,
   parseUpgradeJson,
   releaseLock,
-  resolveUpgradeSource,
-  UPGRADE_SOURCES,
+  UPGRADE_SOURCE,
+  UpgradeReleaseNotFoundError,
   type UpgradeSource,
-  UpgradeSourceNotFoundError,
 } from "./binary.js";
-import { CLI_VERSION, NODE_MODULES_DIRNAME } from "./constants.js";
+import {
+  CLI_VERSION,
+  getUserAgent,
+  NODE_MODULES_DIRNAME,
+} from "./constants.js";
 import { getInstallInfo, setInstallInfo } from "./db/install-info.js";
 import type { ReleaseChannel } from "./db/release-channel.js";
 import { attemptDeltaUpgrade, type DeltaResult } from "./delta-upgrade.js";
-import { UpgradeError } from "./errors.js";
+import { stringifyUnknown, UpgradeError } from "./errors.js";
 import { formatBytes } from "./formatters/numbers.js";
 import {
   downloadNightlyBlob,
@@ -67,6 +71,8 @@ import {
 import { logger } from "./logger.js";
 import { clearPatchCache } from "./patch-cache.js";
 import { makeByteProgress, type SetMessage } from "./progress.js";
+import { rethrow } from "./rethrow.js";
+import { spawnUserCommand } from "./windows-spawn.js";
 
 /** Scoped logger for upgrade operations */
 const log = logger.withTag("upgrade");
@@ -94,8 +100,21 @@ export type OfflineMode = false | "explicit" | "network-fallback";
 /** The git tag used for the rolling nightly GitHub release (stable fallback only). */
 export const NIGHTLY_TAG = "nightly";
 
-/** npm registry base URL */
-const NPM_REGISTRY_URL = "https://registry.npmjs.org/sentry";
+/** npm registry URL of the package the CLI runs from. */
+function getNpmRegistryUrl(): string {
+  return `https://registry.npmjs.org/${getNpmPackageName()}`;
+}
+
+/**
+ * Sentry's release registry, which Craft updates on every stable release.
+ * The install script reads it too. Asking it first keeps anonymous version
+ * lookups off the GitHub REST API's per-IP rate limit.
+ */
+const RELEASE_REGISTRY_URL =
+  "https://release-registry.services.sentry.io/apps/sentry";
+
+/** How long to wait for the release registry before trying GitHub. */
+const RELEASE_REGISTRY_TIMEOUT_MS = 10_000;
 
 /** Regex to strip 'v' prefix from version strings */
 export const VERSION_PREFIX_REGEX = /^v/;
@@ -111,9 +130,9 @@ const PAGE_NUMBER_REGEX = /^[1-9]\d*$/;
 
 /** A resolved standalone-binary version and the source that must serve it. */
 export type ResolvedUpgradeVersion = {
-  /** Version without a source-specific tag prefix. */
+  /** Version without the release tag prefix. */
   readonly version: string;
-  /** Source selected for every later lookup and download in this operation. */
+  /** Source that serves every later lookup and download in this operation. */
   readonly source: UpgradeSource;
 };
 
@@ -121,28 +140,24 @@ function extractReleaseVersions(
   data: unknown,
   source: UpgradeSource,
 ): string[] {
-  if (source.tagPrefix ? !Array.isArray(data) : Array.isArray(data)) {
+  if (!Array.isArray(data)) {
     throw new UpgradeError(
       "network_error",
       "GitHub returned invalid release metadata",
     );
   }
-  const releases = Array.isArray(data) ? data : [data];
-  return releases
+  return data
     .filter(
       (release): release is Record<string, unknown> =>
         typeof release === "object" && release !== null,
     )
-    .filter((release) => !(release.draft || release.prerelease))
-    .map((release) => release.tag_name)
+    .filter((release) => !(release["draft"] || release["prerelease"]))
+    .map((release) => release["tag_name"])
     .filter(
       (tag): tag is string =>
         typeof tag === "string" && tag.startsWith(source.tagPrefix),
     )
     .map((tag) => tag.slice(source.tagPrefix.length))
-    .map((tag) =>
-      source.tagPrefix ? tag : tag.replace(VERSION_PREFIX_REGEX, ""),
-    )
     .filter((tag) => semverValid(tag) === tag && semverPrerelease(tag) === null)
     .sort((a, b) => compareVersions(b, a));
 }
@@ -200,7 +215,7 @@ export function buildKnownCurlPaths(
 ): string[] {
   const paths = KNOWN_CURL_DIRS.map((dir) => join(homeDir, dir) + sep);
   // Honor an absolute XDG_BIN_HOME, matching determineInstallDir's precedence.
-  const xdgBinHome = env.XDG_BIN_HOME;
+  const xdgBinHome = env["XDG_BIN_HOME"];
   if (xdgBinHome && isAbsolute(xdgBinHome)) {
     // join(dir, ".") strips any trailing separator so we don't emit a double
     // separator (e.g. `/custom/bin//`) that would break the startsWith checks.
@@ -284,11 +299,11 @@ export function startCleanupOldBinary(): void {
 // Detection
 
 /**
- * Run a shell command and capture stdout.
+ * Run a command and capture stdout.
  *
- * On Windows, package managers (npm, pnpm, yarn) are `.cmd` batch files.
- * `spawn()` without `shell: true` cannot execute `.cmd` files (ENOENT),
- * so we route through cmd.exe on Windows.
+ * On Windows, package managers (npm, pnpm, yarn) are `.cmd` batch files;
+ * {@link spawnUserCommand} runs those through `cmd.exe` with each argument
+ * quoted.
  *
  * @param command - Command to execute
  * @param args - Command arguments
@@ -299,19 +314,20 @@ function runCommand(
   args: string[],
 ): Promise<{ stdout: string; exitCode: number }> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, {
+    const proc = spawnUserCommand(command, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
       stdio: ["ignore", "pipe", "pipe"],
-      shell: process.platform === "win32",
     });
 
     let stdout = "";
 
-    proc.stdout.on("data", (data: Buffer) => {
+    proc.stdout?.on("data", (data: Buffer) => {
       stdout += data.toString();
     });
 
     // Drain stderr to prevent blocking (content is intentionally discarded)
-    proc.stderr.resume();
+    proc.stderr?.resume();
 
     proc.on("close", (code) => {
       resolve({ stdout: stdout.trim(), exitCode: code ?? 1 });
@@ -402,6 +418,7 @@ async function detectLegacyInstallationMethod(): Promise<InstallationMethod> {
   const packageManagers: PackageManager[] = ["npm", "pnpm", "bun", "yarn"];
 
   for (const pm of packageManagers) {
+    // oxlint-disable-next-line no-await-in-loop -- checks package managers in popularity order and stops at the first match
     if (await isInstalledWith(pm)) {
       return pm;
     }
@@ -476,24 +493,21 @@ export async function detectInstallationMethod(): Promise<InstallationMethod> {
  */
 export async function fetchLatestFromGitHubWithSource(
   signal?: AbortSignal,
-  sources: readonly UpgradeSource[] = UPGRADE_SOURCES,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<ResolvedUpgradeVersion> {
-  const resolved = await resolveUpgradeSource({
-    getProbeUrl: getGitHubLatestReleaseUrl,
-    signal,
-    sources,
-  });
-  let response = resolved.response;
-  const visitedPages = new Set([getGitHubLatestReleaseUrl(resolved.source)]);
+  const firstPage = getGitHubLatestReleaseUrl(source);
+  let response = await fetchUpgradeRelease(firstPage, signal);
+  const visitedPages = new Set([firstPage]);
   const versions: string[] = [];
-  while (true) {
+  for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     const data = await parseUpgradeJson(
       response,
       signal,
       "GitHub returned invalid release metadata",
     );
-    versions.push(...extractReleaseVersions(data, resolved.source));
-    const nextPage = getNextGitHubReleasePage(response, resolved.source);
+    versions.push(...extractReleaseVersions(data, source));
+    const nextPage = getNextGitHubReleasePage(response, source);
     if (!nextPage) {
       const version = versions.sort((a, b) => compareVersions(b, a))[0];
       if (!version) {
@@ -502,7 +516,7 @@ export async function fetchLatestFromGitHubWithSource(
           "No version found in GitHub release",
         );
       }
-      return { version, source: resolved.source };
+      return { version, source };
     }
     if (visitedPages.has(nextPage)) {
       throw new UpgradeError(
@@ -511,9 +525,10 @@ export async function fetchLatestFromGitHubWithSource(
       );
     }
     visitedPages.add(nextPage);
+    // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     response = await fetchWithUpgradeError(
       nextPage,
-      { headers: getGitHubHeaders(), signal },
+      { headers: getGitHubHeaders(), ...(signal && { signal }) },
       "GitHub",
     );
     if (!response.ok) {
@@ -525,17 +540,78 @@ export async function fetchLatestFromGitHubWithSource(
   }
 }
 
-/** Fetch the latest standalone CLI version from the ordered GitHub sources. */
-export async function fetchLatestFromGitHub(
+/**
+ * Read a stable version from Sentry's release registry.
+ *
+ * @param release - `latest`, or the pinned version to confirm
+ * @returns The version, or undefined when the registry fails, times out, does
+ *   not know the release, or answers with a different version. Callers then
+ *   fall back to GitHub.
+ * @throws The abort reason when `signal` aborts
+ */
+async function fetchRegistryVersion(
+  release: string,
   signal?: AbortSignal,
-  source?: UpgradeSource,
-): Promise<string> {
-  return (
-    await fetchLatestFromGitHubWithSource(
-      signal,
-      source ? [source] : UPGRADE_SOURCES,
-    )
-  ).version;
+): Promise<string | undefined> {
+  try {
+    const timeout = AbortSignal.timeout(RELEASE_REGISTRY_TIMEOUT_MS);
+    const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    const response = await fetchWithUpgradeError(
+      `${RELEASE_REGISTRY_URL}/${encodeURIComponent(release)}`,
+      {
+        headers: { Accept: "application/json", "User-Agent": getUserAgent() },
+        signal: requestSignal,
+      },
+      "Sentry release registry",
+    );
+    if (!response.ok) {
+      throw new UpgradeError("network_error", `HTTP ${response.status}`);
+    }
+    const data = await parseUpgradeJson(
+      response,
+      requestSignal,
+      "invalid metadata",
+    );
+    const version =
+      typeof data === "object" && data !== null && "version" in data
+        ? data.version
+        : undefined;
+    if (release === "latest") {
+      return validateStableVersion(
+        typeof version === "string" ? version : undefined,
+        "Sentry release registry",
+      );
+    }
+    if (version !== release) {
+      throw new UpgradeError(
+        "network_error",
+        `returned version ${stringifyUnknown(version)}`,
+      );
+    }
+    return release;
+  } catch (error) {
+    if (signal?.aborted) {
+      throw signal.reason;
+    }
+    log.debug(
+      `Release registry lookup for ${release} failed, trying GitHub: ${stringifyUnknown(error)}`,
+    );
+    return;
+  }
+}
+
+/**
+ * Fetch the latest stable standalone version: Sentry's release registry
+ * first, then GitHub releases when the registry cannot answer.
+ */
+export async function fetchLatestStableWithSource(
+  signal?: AbortSignal,
+): Promise<ResolvedUpgradeVersion> {
+  const version = await fetchRegistryVersion("latest", signal);
+  if (version) {
+    return { version, source: UPGRADE_SOURCE };
+  }
+  return await fetchLatestFromGitHubWithSource(signal);
 }
 
 /**
@@ -546,7 +622,7 @@ export async function fetchLatestFromGitHub(
  */
 export async function fetchLatestFromNpm(): Promise<string> {
   const response = await fetchWithUpgradeError(
-    `${NPM_REGISTRY_URL}/latest`,
+    `${getNpmRegistryUrl()}/latest`,
     { headers: { Accept: "application/json" } },
     "npm registry",
   );
@@ -608,68 +684,45 @@ function validateStableVersion(
  */
 export async function fetchLatestNightlyVersionWithSource(
   signal?: AbortSignal,
-  sources: readonly UpgradeSource[] = UPGRADE_SOURCES,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<ResolvedUpgradeVersion> {
   if (signal?.aborted) {
     throw signal.reason;
   }
-  const resolved = await resolveNightlyManifest("nightly", signal, sources);
-  return {
-    version: getNightlyVersion(resolved.manifest),
-    source: resolved.source,
-  };
+  const manifest = await fetchNightlyManifestByTag("nightly", signal, source);
+  return { version: getNightlyVersion(manifest), source };
 }
 
-async function resolveNightlyManifest(
+/** Fetch a nightly OCI manifest; HTTP 404 throws UpgradeReleaseNotFoundError. */
+async function fetchNightlyManifestByTag(
   tag: string,
   signal: AbortSignal | undefined,
-  sources: readonly UpgradeSource[],
-): Promise<{ source: UpgradeSource; manifest: OciManifest }> {
-  for (const source of sources) {
-    try {
-      await resolveUpgradeSource({
-        getProbeUrl: getGitHubRepositoryUrl,
-        signal,
-        sources: [source],
-      });
-    } catch (error) {
-      if (error instanceof UpgradeSourceNotFoundError) {
-        continue;
-      }
-      throw error;
+  source: UpgradeSource,
+): Promise<OciManifest> {
+  const token = await getAnonymousToken(source, signal);
+  try {
+    return await fetchManifest(token, tag, signal, source);
+  } catch (error) {
+    if (error instanceof GhcrManifestHttpError && error.status === 404) {
+      throw new UpgradeReleaseNotFoundError();
     }
-    try {
-      const token = await getAnonymousToken(source, signal);
-      const manifest = await fetchManifest(token, tag, signal, source);
-      return { source, manifest };
-    } catch (error) {
-      if (error instanceof GhcrManifestHttpError && error.status === 404) {
-        continue;
-      }
-      throw error;
-    }
+    throw error;
   }
-  throw new UpgradeSourceNotFoundError();
 }
 
-/** Fetch the latest nightly version from the ordered release sources. */
+/** Fetch the latest nightly version from GHCR. */
 export async function fetchLatestNightlyVersion(
   signal?: AbortSignal,
   source?: UpgradeSource,
 ): Promise<string> {
-  return (
-    await fetchLatestNightlyVersionWithSource(
-      signal,
-      source ? [source] : UPGRADE_SOURCES,
-    )
-  ).version;
+  return (await fetchLatestNightlyVersionWithSource(signal, source)).version;
 }
 
 /**
  * Fetch the latest available version based on installation method and channel.
  *
  * - nightly channel: fetches version from GHCR manifest annotation
- * - curl/brew on stable: checks GitHub /releases/latest
+ * - curl/brew on stable: checks Sentry's release registry, then GitHub releases
  * - package managers on stable: checks npm registry
  *
  * @param method - How the CLI was installed
@@ -685,7 +738,7 @@ export function fetchLatestVersion(
     return fetchLatestNightlyVersion();
   }
   return method === "curl" || method === "brew"
-    ? fetchLatestFromGitHub()
+    ? fetchLatestStableWithSource().then((resolved) => resolved.version)
     : fetchLatestFromNpm();
 }
 
@@ -696,7 +749,7 @@ export function resolveLatestUpgradeVersion(
 ): Promise<ResolvedUpgradeVersion> {
   return channel === "nightly"
     ? fetchLatestNightlyVersionWithSource(signal)
-    : fetchLatestFromGitHubWithSource(signal);
+    : fetchLatestStableWithSource(signal);
 }
 
 function validateNightlyManifestVersion(
@@ -738,102 +791,48 @@ async function validatePinnedGitHubRelease(
   }
 }
 
-/** Resolve and validate a pinned standalone version against ordered sources. */
+/**
+ * Resolve and validate a pinned standalone version.
+ *
+ * Nightly versions are checked against GHCR, where they are published as
+ * versioned tags like `nightly-0.14.0-dev.1772661724`; stable versions against
+ * GitHub releases. Returns null only when the lookup returns HTTP 404. Every
+ * other HTTP or network failure throws an UpgradeError.
+ */
 export async function resolveExistingUpgradeVersion(
   version: string,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<ResolvedUpgradeVersion | null> {
   try {
     if (isNightlyVersion(version)) {
-      const resolved = await resolveNightlyManifest(
+      const manifest = await fetchNightlyManifestByTag(
         `nightly-${version}`,
         undefined,
-        UPGRADE_SOURCES,
+        source,
       );
-      validateNightlyManifestVersion(resolved.manifest, version);
-      return { version, source: resolved.source };
+      validateNightlyManifestVersion(manifest, version);
+      return { version, source };
     }
     validateStableVersion(version, "Requested standalone version");
-    const selected = await resolveUpgradeSource({
-      getProbeUrl: (source) => getGitHubReleaseByTagUrl(version, source),
-    });
-    await validatePinnedGitHubRelease(
-      selected.response,
-      version,
-      selected.source,
+    // The registry has no entries for the oldest releases, so a miss there
+    // still checks GitHub.
+    if (
+      source === UPGRADE_SOURCE &&
+      (await fetchRegistryVersion(version)) === version
+    ) {
+      return { version, source };
+    }
+    const response = await fetchUpgradeRelease(
+      getGitHubReleaseByTagUrl(version, source),
     );
-    return { version, source: selected.source };
+    await validatePinnedGitHubRelease(response, version, source);
+    return { version, source };
   } catch (error) {
-    if (error instanceof UpgradeSourceNotFoundError) {
+    if (error instanceof UpgradeReleaseNotFoundError) {
       return null;
     }
     throw error;
   }
-}
-
-/**
- * Check if a versioned nightly tag exists in GHCR.
- *
- * Nightly builds are published to GHCR with tags like `nightly-0.14.0-dev.1772661724`.
- * This performs an anonymous token exchange + manifest fetch (2 HTTP requests).
- * Returns false only for HTTP 404 (tag not found). Every other HTTP or network
- * failure propagates as UpgradeError to match stable version check behavior.
- *
- * @param version - Nightly version string (e.g., "0.14.0-dev.1772661724")
- * @returns true if the nightly tag exists in GHCR, false if not found
- * @throws {UpgradeError} On network failure or GHCR unavailability
- */
-async function nightlyVersionExists(
-  version: string,
-  source: UpgradeSource,
-): Promise<boolean> {
-  const token = await getAnonymousToken(source);
-  try {
-    const manifest = await fetchManifest(
-      token,
-      `nightly-${version}`,
-      undefined,
-      source,
-    );
-    validateNightlyManifestVersion(manifest, version);
-    return true;
-  } catch (error) {
-    if (error instanceof GhcrManifestHttpError && error.status === 404) {
-      return false;
-    }
-    throw error;
-  }
-}
-
-async function standaloneVersionExists(
-  version: string,
-  source?: UpgradeSource,
-): Promise<boolean> {
-  if (!isNightlyVersion(version)) {
-    validateStableVersion(version, "Requested standalone version");
-  }
-  if (source) {
-    if (isNightlyVersion(version)) {
-      return await nightlyVersionExists(version, source);
-    }
-    const response = await fetchWithUpgradeError(
-      getGitHubReleaseByTagUrl(version, source),
-      { headers: getGitHubHeaders() },
-      "GitHub",
-    );
-    if (response.ok) {
-      await validatePinnedGitHubRelease(response, version, source);
-      return true;
-    }
-    if (response.status === 404) {
-      return false;
-    }
-    throw new UpgradeError(
-      "network_error",
-      `Failed to fetch from GitHub: HTTP ${response.status}`,
-    );
-  }
-  const resolved = await resolveExistingUpgradeVersion(version);
-  return resolved !== null;
 }
 
 /**
@@ -854,13 +853,13 @@ export async function versionExists(
   source?: UpgradeSource,
 ): Promise<boolean> {
   if (isNightlyVersion(version) || method === "curl" || method === "brew") {
-    return await standaloneVersionExists(version, source);
+    return (await resolveExistingUpgradeVersion(version, source)) !== null;
   }
 
   validateStableVersion(version, "Requested package version");
 
   const response = await fetchWithUpgradeError(
-    `${NPM_REGISTRY_URL}/${version}`,
+    `${getNpmRegistryUrl()}/${version}`,
     { method: "HEAD" },
     "npm registry",
   );
@@ -885,7 +884,7 @@ export type DownloadResult = {
   /** Path to the lock file held during download (caller must release after child exits) */
   lockPath: string;
   /** Size of delta patch in bytes, when delta upgrade was used instead of full download */
-  patchBytes?: number;
+  patchBytes?: number | undefined;
 };
 
 /**
@@ -909,6 +908,29 @@ function writeChunkSync(fd: number, chunk: Uint8Array): void {
   }
 }
 
+/** Creates a fresh web-stream decompressor for one download. */
+type Decompressor = () => ReadableWritablePair<
+  Uint8Array<ArrayBuffer>,
+  Uint8Array<ArrayBuffer>
+>;
+
+const gunzip: Decompressor = () => new DecompressionStream("gzip");
+
+/**
+ * zstd decompressor, or `undefined` on runtimes without zstd in `node:zlib`
+ * (Node < 22.15), where downloads use gzip instead.
+ */
+const unzstd: Decompressor | undefined =
+  typeof createZstdDecompress === "function"
+    ? () => {
+        const { readable, writable } = Duplex.toWeb(createZstdDecompress());
+        return {
+          readable: readable as ReadableStream<Uint8Array<ArrayBuffer>>,
+          writable,
+        };
+      }
+    : undefined;
+
 /**
  * Drain a decompressed body into `fd`, awaiting the underlying stream
  * pipeline. Returns the terminal stream error (if any) and any error
@@ -916,16 +938,18 @@ function writeChunkSync(fd: number, chunk: Uint8Array): void {
  * this function never closes it.
  */
 async function drainBodyToFd(
-  body: ReadableStream<Uint8Array>,
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
   fd: number,
   onBytes: (n: number) => void,
-): Promise<{ streamError: unknown; writeError: Error | undefined }> {
+  decompress: Decompressor,
+): Promise<{
+  streamError: Error | undefined;
+  writeError: Error | undefined;
+}> {
   let writeError: Error | undefined;
-  let streamError: unknown;
+  let streamError: Error | undefined;
   try {
-    for await (const chunk of body.pipeThrough(
-      new DecompressionStream("gzip"),
-    )) {
+    for await (const chunk of body.pipeThrough(decompress())) {
       if (writeError) {
         break;
       }
@@ -938,7 +962,7 @@ async function drainBodyToFd(
       }
     }
   } catch (err) {
-    streamError = err;
+    streamError = err instanceof Error ? err : new Error(String(err));
   }
   return { streamError, writeError };
 }
@@ -960,11 +984,13 @@ async function drainBodyToFd(
  *
  * @param body - Readable stream from a fetch response
  * @param destPath - File path to write the decompressed output
+ * @param decompress - Decompressor for the body's format (gzip by default)
  */
 async function streamDecompressToFile(
-  body: ReadableStream<Uint8Array>,
+  body: ReadableStream<Uint8Array<ArrayBuffer>>,
   destPath: string,
   setMessage?: SetMessage,
+  decompress: Decompressor = gunzip,
 ): Promise<void> {
   // Indeterminate byte counter: the decompressed size isn't known ahead of
   // time (Content-Length covers only the compressed stream), so we show a live
@@ -975,8 +1001,11 @@ async function streamDecompressToFile(
 
   // Drain the body to the fd. Awaited so we know before closeSync whether
   // the drain terminated with an error.
-  const { streamError, writeError } = await drainBodyToFd(body, fd, (n) =>
-    progress.onProgress(n),
+  const { streamError, writeError } = await drainBodyToFd(
+    body,
+    fd,
+    (n) => progress.onProgress(n),
+    decompress,
   );
   progress.done();
 
@@ -996,15 +1025,15 @@ async function streamDecompressToFile(
   }
 
   if (streamError !== undefined) {
-    throw streamError;
+    rethrow(streamError);
   }
 }
 
 /**
  * Build the gzip filename for the current platform binary.
  *
- * Nightly builds are stored in GHCR as `sentry-<os>-<arch>.gz` (or
- * `sentry-windows-x64.exe.gz` on Windows). This filename is the
+ * Nightly builds are stored in GHCR as `sentry-<os>-<arch>[-musl].gz` (or
+ * `sentry-windows-<arch>.exe.gz` on Windows). This filename is the
  * `org.opencontainers.image.title` annotation on the matching OCI layer.
  *
  * @returns Filename of the gzip-compressed binary for this platform
@@ -1031,7 +1060,7 @@ async function downloadNightlyToPath(
   destPath: string,
   version?: string,
   setMessage?: SetMessage,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<void> {
   const token = await getAnonymousToken(source);
   const manifest = version
@@ -1061,37 +1090,59 @@ async function downloadNightlyToPath(
 /**
  * Download a stable binary from GitHub Releases and write it to `destPath`.
  *
- * Tries the gzip-compressed URL first (`{url}.gz`, ~37 MB vs ~99 MB),
- * falling back to the raw binary URL on any failure. The compressed
- * download is streamed through DecompressionStream for minimal memory usage.
+ * Tries the compressed URLs first, zstd (`{url}.zst`) when the runtime
+ * supports it and then gzip (`{url}.gz`), falling back to the raw binary
+ * URL when both fail. Compressed downloads are streamed through a
+ * decompressor for minimal memory usage.
  *
  * @param version - Stable version string (without 'v' prefix)
- * @param destPath - File path to write the binary (decompressed if gzip)
- * @throws {UpgradeError} When both download attempts fail
+ * @param destPath - File path to write the binary (decompressed if compressed)
+ * @throws {UpgradeError} When every download attempt fails
  */
 async function downloadStableToPath(
   version: string,
   destPath: string,
   setMessage?: SetMessage,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<void> {
   const url = getBinaryDownloadUrl(version, source);
   const headers = getGitHubHeaders();
 
-  // Try gzip-compressed download first (~60% smaller)
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-  try {
-    const gzResponse = await fetchWithUpgradeError(
-      `${url}.gz`,
-      { headers },
-      "GitHub",
-    );
-    if (gzResponse.ok && gzResponse.body) {
-      await streamDecompressToFile(gzResponse.body, destPath, setMessage);
-      return;
+  /** Downloads `{url}{ext}` into `destPath`; false when it is unavailable. */
+  const tryCompressed = async (
+    ext: string,
+    decompress: Decompressor,
+  ): Promise<boolean> => {
+    try {
+      const response = await fetchWithUpgradeError(
+        `${url}${ext}`,
+        { headers },
+        "GitHub",
+      );
+      if (response.ok && response.body) {
+        await streamDecompressToFile(
+          response.body,
+          destPath,
+          setMessage,
+          decompress,
+        );
+        return true;
+      }
+      log.debug(`${ext} download returned HTTP ${response.status}`);
+    } catch (error) {
+      log.debug(`${ext} download failed, trying the next format`, error);
     }
-  } catch {
-    // Fall through to raw download
+    return false;
+  };
+
+  // Try compressed downloads first: zstd is ~28% smaller than gzip, and
+  // gzip is ~60% smaller than the raw binary. Releases published before an
+  // asset existed return 404 for it and fall through to the next one.
+  if (unzstd && (await tryCompressed(".zst", unzstd))) {
+    return;
+  }
+  if (await tryCompressed(".gz", gunzip)) {
+    return;
   }
 
   // Fall back to raw (uncompressed) binary
@@ -1176,6 +1227,7 @@ async function waitForBinaryVisible(path: string): Promise<number> {
     log.debug(
       `Downloaded binary not yet visible at ${path}, retrying in ${delay}ms (attempt ${attempt}/${VERIFY_MAX_ATTEMPTS})`,
     );
+    // oxlint-disable-next-line no-await-in-loop -- retries one attempt at a time, with a backoff between attempts
     await setTimeout(delay);
   }
   throw new UpgradeError(
@@ -1216,7 +1268,7 @@ export async function downloadBinaryToTemp(
   downloadTag?: string,
   offline?: OfflineMode,
   setMessage?: SetMessage,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<DownloadResult> {
   const { tempPath, lockPath } = getCurlInstallPaths();
 
@@ -1307,7 +1359,7 @@ async function tryDeltaUpgrade(
   destPath: string,
   offline?: boolean,
   setMessage?: SetMessage,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<DeltaResult | null> {
   return await attemptDeltaUpgrade(
     version,
@@ -1331,7 +1383,7 @@ async function downloadFullBinary(
   downloadTag: string | undefined,
   destPath: string,
   setMessage?: SetMessage,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<void> {
   if (isNightlyVersion(version)) {
     await downloadNightlyToPath(destPath, version, setMessage, source);
@@ -1357,10 +1409,15 @@ async function downloadFullBinary(
  */
 function executeUpgradeHomebrew(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn("brew", ["upgrade", "getsentry/tools/sentry"], {
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
+    const proc = spawnUserCommand(
+      "brew",
+      ["upgrade", "getsentry/tools/sentry"],
+      {
+        env: process.env,
+        resolveCwd: process.cwd(),
+        stdio: "inherit",
+      },
+    );
 
     proc.on("close", (code) => {
       if (code === 0) {
@@ -1384,7 +1441,8 @@ function executeUpgradeHomebrew(): Promise<void> {
 }
 
 /**
- * Execute upgrade via package manager global install.
+ * Execute upgrade via package manager global install of the package the CLI
+ * runs from (`sentry` or `@sentry/cli`).
  *
  * @param pm - Package manager to use
  * @param version - Target version to install
@@ -1395,16 +1453,16 @@ function executeUpgradePackageManager(
   version: string,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    const spec = `${getNpmPackageName()}@${version}`;
     const args =
-      pm === "yarn"
-        ? ["global", "add", `sentry@${version}`]
-        : ["install", "-g", `sentry@${version}`];
+      pm === "yarn" ? ["global", "add", spec] : ["install", "-g", spec];
 
-    // npm/pnpm/yarn are .cmd batch files on Windows; spawn() without
-    // shell: true cannot execute .cmd files (ENOENT).
-    const proc = spawn(pm, args, {
+    // npm/pnpm/yarn are .cmd batch files on Windows; spawnUserCommand runs
+    // them through cmd.exe with each argument quoted.
+    const proc = spawnUserCommand(pm, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
       stdio: "inherit",
-      shell: process.platform === "win32",
     });
 
     proc.on("close", (code) => {
@@ -1453,7 +1511,7 @@ export async function executeUpgrade(
   downloadTag?: string,
   offline?: OfflineMode,
   setMessage?: SetMessage,
-  source: UpgradeSource = PRIMARY_UPGRADE_SOURCE,
+  source: UpgradeSource = UPGRADE_SOURCE,
 ): Promise<DownloadResult | null> {
   switch (method) {
     case "curl":

@@ -127,7 +127,7 @@ async function uploadOne(
     throw new ValidationError(`Path does not exist: ${path}`, "path");
   }
 
-  const plugin = parsePluginFromPipeline(ctx.env.SENTRY_PIPELINE);
+  const plugin = parsePluginFromPipeline(ctx.env["SENTRY_PIPELINE"]);
 
   // Normalize into a wrapper ZIP on disk (streamed, so peak memory does not
   // scale with the build size), then upload it via the file-based chunk path.
@@ -373,6 +373,7 @@ export const uploadCommand = buildCommand({
     const builds: BuildUploadEntry[] = [];
     for (const path of paths) {
       try {
+        // oxlint-disable-next-line no-await-in-loop -- each build upload already sends its chunks in parallel; one build at a time keeps that cap
         const artifactUrl = await uploadOne(
           this,
           path,

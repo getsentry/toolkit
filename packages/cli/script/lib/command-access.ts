@@ -113,7 +113,7 @@ export function commandAccessProblems(
       );
     }
   } else if (declared === "method") {
-    if (!command.parameters.flags?.method) {
+    if (!command.parameters.flags?.["method"]) {
       problems.push(
         'declares `permission: "method"`, but has no `--method` flag to take the class from',
       );

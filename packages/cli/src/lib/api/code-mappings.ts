@@ -21,8 +21,13 @@ import {
   string,
 } from "valibot";
 
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
-import { getOrgSdkConfig, unwrapValidatedResult } from "./infrastructure.js";
+import {
+  getOrgSdkConfig,
+  ORG_FANOUT_CONCURRENCY,
+  unwrapValidatedResult,
+} from "./infrastructure.js";
 
 const log = logger.withTag("api.code-mappings");
 
@@ -87,8 +92,8 @@ export type MergedCodeMappingsResponse = {
 /**
  * Upload code mappings to Sentry via the bulk endpoint.
  *
- * Sends mappings in batches of 300 and merges the per-batch responses
- * into a single result.
+ * Sends mappings in batches of 300, up to `ORG_FANOUT_CONCURRENCY` at a
+ * time, and merges the per-batch responses in batch order.
  *
  * @param options - Upload configuration
  * @returns Merged response with created/updated/errors counts
@@ -100,45 +105,49 @@ export async function uploadCodeMappings(
   const config = getOrgSdkConfig();
   const endpoint = `organizations/${org}/code-mappings/bulk/`;
 
+  const batches: CodeMapping[][] = [];
+  for (let i = 0; i < mappings.length; i += BATCH_SIZE) {
+    batches.push(mappings.slice(i, i + BATCH_SIZE));
+  }
+
+  const responses = await mapBounded(
+    batches,
+    async (batch, index) => {
+      if (batches.length > 1) {
+        log.debug(
+          `Uploading batch ${index + 1}/${batches.length} (${batch.length} mappings)`,
+        );
+      }
+      const result = await bulkUpsertOrganizationCodeMappings({
+        ...config,
+        path: { organization_id_or_slug: org },
+        body: {
+          project,
+          repository,
+          default_branch: defaultBranch,
+          mappings: batch.map((mapping) => ({
+            stack_root: mapping.stackRoot,
+            source_root: mapping.sourceRoot,
+          })),
+        },
+      });
+      return unwrapValidatedResult(
+        result,
+        "Failed to upload code mappings",
+        BulkCodeMappingsResponseSchema,
+        endpoint,
+      );
+    },
+    ORG_FANOUT_CONCURRENCY,
+  );
+
   const merged: MergedCodeMappingsResponse = {
     created: 0,
     updated: 0,
     errors: 0,
     mappings: [],
   };
-
-  // Batch mappings
-  for (let i = 0; i < mappings.length; i += BATCH_SIZE) {
-    const batch = mappings.slice(i, i + BATCH_SIZE);
-    const batchNum = Math.floor(i / BATCH_SIZE) + 1;
-    const totalBatches = Math.ceil(mappings.length / BATCH_SIZE);
-
-    if (totalBatches > 1) {
-      log.debug(
-        `Uploading batch ${batchNum}/${totalBatches} (${batch.length} mappings)`,
-      );
-    }
-
-    const result = await bulkUpsertOrganizationCodeMappings({
-      ...config,
-      path: { organization_id_or_slug: org },
-      body: {
-        project,
-        repository,
-        default_branch: defaultBranch,
-        mappings: batch.map((mapping) => ({
-          stack_root: mapping.stackRoot,
-          source_root: mapping.sourceRoot,
-        })),
-      },
-    });
-    const data = unwrapValidatedResult(
-      result,
-      "Failed to upload code mappings",
-      BulkCodeMappingsResponseSchema,
-      endpoint,
-    );
-
+  for (const data of responses) {
     merged.created += data.created;
     merged.updated += data.updated;
     merged.errors += data.errors;

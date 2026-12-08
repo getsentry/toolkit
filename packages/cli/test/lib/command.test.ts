@@ -15,7 +15,15 @@ import {
   run,
   text_en,
 } from "@stricli/core";
-import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  test,
+  vi,
+  type MockInstance,
+} from "vitest";
 import {
   applyLoggingFlags,
   applyOrgProjectFlags,
@@ -36,6 +44,10 @@ import {
 import { LOG_LEVEL_NAMES, logger, setLogLevel } from "../../src/lib/logger.js";
 import { DRY_RUN_FLAG, YES_FLAG } from "../../src/lib/mutate-command.js";
 import { resolveOrgAndProject } from "../../src/lib/resolve-target.js";
+import {
+  clearLastCacheHitAge,
+  setLastCacheHitAgeForTesting,
+} from "../../src/lib/response-cache.js";
 import { buildRouteMap } from "../../src/lib/route-map.js";
 
 /** Minimal context for test commands */
@@ -52,28 +64,33 @@ type TestContext = CommandContext & {
  * Use as: `const ctx = createTestContext();`
  * Then pass to `run(app, args, ctx as TestContext)`.
  * Access collected output via `ctx.output`.
+ *
+ * stdout is a terminal unless `isTTY` is false, which models piped output.
  */
-function createTestContext() {
+function createTestContext(isTTY = true) {
   const stdoutCollected: string[] = [];
   const stderrCollected: string[] = [];
   const stdoutWriter = {
+    isTTY,
     write: (s: string) => {
       stdoutCollected.push(s);
+      return true;
+    },
+  };
+  const stderrWriter = {
+    write: (s: string) => {
+      stderrCollected.push(s);
       return true;
     },
   };
   return {
     process: {
       stdout: stdoutWriter,
-      stderr: {
-        write: (s: string) => {
-          stderrCollected.push(s);
-          return true;
-        },
-      },
+      stderr: stderrWriter,
     },
     /** stdout on context — used by buildCommand's return-based output handler */
     stdout: stdoutWriter,
+    stderr: stderrWriter,
     /** stdout output chunks only */
     output: stdoutCollected,
     /** stderr output chunks only */
@@ -87,6 +104,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
   const promptStates: boolean[] = [];
 
   const applyCommand = buildCommand<ApplyFlags, [], TestContext>({
+    exposure: "exposed",
     auth: false,
     docs: { brief: "Apply" },
     parameters: {
@@ -99,6 +117,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
     },
   });
   const dataCommand = buildCommand<DataFlags, [], TestContext>({
+    exposure: "exposed",
     auth: false,
     docs: { brief: "Data" },
     parameters: {
@@ -142,6 +161,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
 
   try {
     for (const testCase of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- each run's prompt state is read from the shared promptStates
       await run(app, testCase.args, ctx as TestContext);
       expect(promptStates.at(-1)).toBe(testCase.expected);
     }
@@ -153,6 +173,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
 describe("buildCommand", () => {
   test("builds a valid command object", () => {
     const command = buildCommand({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test command" },
       parameters: {
@@ -169,6 +190,7 @@ describe("buildCommand", () => {
 
   test("handles commands with empty parameters", () => {
     const command = buildCommand({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Simple command" },
       parameters: {},
@@ -181,6 +203,7 @@ describe("buildCommand", () => {
 
   test("retains the primary custom usage line for introspection", () => {
     const command = buildCommand<Record<string, never>, string[]>({
+      exposure: "exposed",
       auth: false,
       docs: {
         brief: "Create things",
@@ -193,7 +216,7 @@ describe("buildCommand", () => {
         },
       },
       async *func() {
-        yield null;
+        // no-op
       },
     });
 
@@ -209,8 +232,8 @@ describe("buildCommand", () => {
 });
 
 describe("buildCommand telemetry integration", () => {
-  let setTagSpy: ReturnType<typeof spyOn>;
-  let setContextSpy: ReturnType<typeof spyOn>;
+  let setTagSpy: MockInstance<(typeof Sentry)["setTag"]>;
+  let setContextSpy: MockInstance<(typeof Sentry)["setContext"]>;
 
   beforeEach(() => {
     setTagSpy = vi.spyOn(Sentry, "setTag");
@@ -230,6 +253,7 @@ describe("buildCommand telemetry integration", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -273,6 +297,7 @@ describe("buildCommand telemetry integration", () => {
     let receivedFlags: Record<string, unknown> | null = null;
 
     const command = buildCommand<{ limit: number }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -303,12 +328,13 @@ describe("buildCommand telemetry integration", () => {
 
     expect(receivedFlags).not.toBeNull();
     // Critical: must be number 10, not string "10"
-    expect(receivedFlags!.limit).toBe(10);
-    expect(typeof receivedFlags!.limit).toBe("number");
+    expect(receivedFlags!["limit"]).toBe(10);
+    expect(typeof receivedFlags!["limit"]).toBe("number");
   });
 
   test("skips false boolean flags in telemetry", async () => {
     const command = buildCommand<{ json: boolean }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -341,6 +367,7 @@ describe("buildCommand telemetry integration", () => {
     let calledArgs: unknown = null;
 
     const command = buildCommand<Record<string, never>, [string], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -379,6 +406,7 @@ describe("buildCommand telemetry integration", () => {
     let capturedStdout = false;
 
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -405,6 +433,7 @@ describe("buildCommand telemetry integration", () => {
     let executed = false;
 
     const command = buildCommand<{ delay: number }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -443,9 +472,18 @@ describe("buildCommand telemetry integration", () => {
 // ---------------------------------------------------------------------------
 
 describe("LOG_LEVEL_FLAG", () => {
-  test("is an enum flag with all log level names", () => {
-    expect(LOG_LEVEL_FLAG.kind).toBe("enum");
-    expect(LOG_LEVEL_FLAG.values).toEqual([...LOG_LEVEL_NAMES]);
+  test("accepts every log level name in any case", () => {
+    for (const name of LOG_LEVEL_NAMES) {
+      expect(LOG_LEVEL_FLAG.parse(name)).toBe(name);
+      expect(LOG_LEVEL_FLAG.parse(name.toUpperCase())).toBe(name);
+    }
+    expect(LOG_LEVEL_FLAG.parse(" Debug ")).toBe("debug");
+  });
+
+  test("rejects an unknown level", () => {
+    expect(() => LOG_LEVEL_FLAG.parse("verbose")).toThrow(
+      "Invalid log level: verbose",
+    );
   });
 
   test("is optional and hidden", () => {
@@ -526,6 +564,7 @@ describe("buildCommand", () => {
 
   test("builds a valid command object", () => {
     const command = buildCommand({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test command" },
       parameters: {
@@ -544,6 +583,7 @@ describe("buildCommand", () => {
     let calledFlags: Record<string, unknown> | null = null;
 
     const command = buildCommand<{ json: boolean }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -569,13 +609,14 @@ describe("buildCommand", () => {
 
     // Original func receives json flag but NOT verbose/log-level
     expect(calledFlags).toBeDefined();
-    expect(calledFlags!.json).toBe(true);
-    expect(calledFlags!.verbose).toBeUndefined();
+    expect(calledFlags!["json"]).toBe(true);
+    expect(calledFlags!["verbose"]).toBeUndefined();
     expect(calledFlags!["log-level"]).toBeUndefined();
   });
 
   test("--verbose sets logger to debug level", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -598,6 +639,7 @@ describe("buildCommand", () => {
 
   test("--log-level sets logger to specified level", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -620,6 +662,7 @@ describe("buildCommand", () => {
 
   test("--log-level=value (equals form) works", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -640,10 +683,34 @@ describe("buildCommand", () => {
     expect(logger.level).toBe(0); // error
   });
 
+  test("--log-level accepts uppercase names", async () => {
+    const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
+      auth: false,
+      docs: { brief: "Test" },
+      parameters: {},
+      async *func() {
+        // no-op
+      },
+    });
+
+    const routeMap = buildRouteMap({
+      routes: { test: command },
+      docs: { brief: "Test app" },
+    });
+    const app = buildApplication(routeMap, { name: "test" });
+    const ctx = createTestContext();
+
+    await run(app, ["test", "--log-level", "TRACE"], ctx as TestContext);
+
+    expect(logger.level).toBe(5); // trace
+  });
+
   test("strips logging flags from func's flags parameter", async () => {
     let receivedFlags: Record<string, unknown> | null = null;
 
     const command = buildCommand<{ limit: number }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -676,9 +743,9 @@ describe("buildCommand", () => {
     );
 
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.limit).toBe(50);
+    expect(receivedFlags!["limit"]).toBe(50);
     // Logging flags must be stripped
-    expect(receivedFlags!.verbose).toBeUndefined();
+    expect(receivedFlags!["verbose"]).toBeUndefined();
     expect(receivedFlags!["log-level"]).toBeUndefined();
   });
 
@@ -691,6 +758,7 @@ describe("buildCommand", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -731,8 +799,8 @@ describe("buildCommand", () => {
 
     // Command's own --verbose is passed through (not stripped)
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.verbose).toBe(true);
-    expect(receivedFlags!.silent).toBe(false);
+    expect(receivedFlags!["verbose"]).toBe(true);
+    expect(receivedFlags!["silent"]).toBe(false);
     // --log-level is always stripped (it's ours)
     expect(receivedFlags!["log-level"]).toBeUndefined();
     // --verbose also sets debug-level logging as a side-effect
@@ -742,6 +810,7 @@ describe("buildCommand", () => {
 
   test("command's own --verbose sets debug log level as side-effect", async () => {
     const command = buildCommand<{ verbose: boolean }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -821,6 +890,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -854,7 +924,7 @@ describe("buildCommand output config", () => {
     await run(app, ["test", "--json"], ctx as TestContext);
 
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.json).toBe(true);
+    expect(receivedFlags!["json"]).toBe(true);
   });
 
   test("injects --fields flag when output: 'json'", async () => {
@@ -865,6 +935,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -892,9 +963,9 @@ describe("buildCommand output config", () => {
     );
 
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.json).toBe(true);
+    expect(receivedFlags!["json"]).toBe(true);
     // --fields is pre-parsed from comma-string to string[]
-    expect(receivedFlags!.fields).toEqual(["id", "title", "status"]);
+    expect(receivedFlags!["fields"]).toEqual(["id", "title", "status"]);
   });
 
   test("pre-parses --fields with whitespace and deduplication", async () => {
@@ -905,6 +976,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -933,7 +1005,7 @@ describe("buildCommand output config", () => {
 
     expect(receivedFlags).toBeDefined();
     // Whitespace trimmed, duplicates removed
-    expect(receivedFlags!.fields).toEqual(["id", "title"]);
+    expect(receivedFlags!["fields"]).toEqual(["id", "title"]);
   });
 
   test("fields is undefined when --fields not passed", async () => {
@@ -944,6 +1016,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -967,8 +1040,8 @@ describe("buildCommand output config", () => {
     await run(app, ["test", "--json"], ctx as TestContext);
 
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.json).toBe(true);
-    expect(receivedFlags!.fields).toBeUndefined();
+    expect(receivedFlags!["json"]).toBe(true);
+    expect(receivedFlags!["fields"]).toBeUndefined();
   });
 
   test("does not inject --json/--fields without output: 'json'", async () => {
@@ -976,6 +1049,7 @@ describe("buildCommand output config", () => {
 
     // Command WITHOUT output config — --json should be rejected by Stricli
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1010,6 +1084,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -1041,9 +1116,9 @@ describe("buildCommand output config", () => {
     await run(app, ["test", "--json", "--fields", "id"], ctx as TestContext);
 
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.json).toBe(true);
+    expect(receivedFlags!["json"]).toBe(true);
     // --fields is still injected and pre-parsed even when command owns --json
-    expect(receivedFlags!.fields).toEqual(["id"]);
+    expect(receivedFlags!["fields"]).toEqual(["id"]);
   });
 
   test("supports dot-notation in --fields", async () => {
@@ -1054,6 +1129,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -1081,7 +1157,7 @@ describe("buildCommand output config", () => {
     );
 
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.fields).toEqual([
+    expect(receivedFlags!["fields"]).toEqual([
       "id",
       "metadata.value",
       "contexts.trace.traceId",
@@ -1096,6 +1172,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -1132,11 +1209,11 @@ describe("buildCommand output config", () => {
     );
 
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.json).toBe(true);
-    expect(receivedFlags!.fields).toEqual(["id"]);
-    expect(receivedFlags!.limit).toBe(50);
+    expect(receivedFlags!["json"]).toBe(true);
+    expect(receivedFlags!["fields"]).toEqual(["id"]);
+    expect(receivedFlags!["limit"]).toBe(50);
     // --verbose is stripped (we injected it)
-    expect(receivedFlags!.verbose).toBeUndefined();
+    expect(receivedFlags!["verbose"]).toBeUndefined();
   });
 });
 
@@ -1149,8 +1226,10 @@ describe("buildCommand return-based output", () => {
     const command = buildCommand<
       { json: boolean; fields?: string[] },
       [],
-      TestContext
+      TestContext,
+      { name: string; role: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1178,8 +1257,10 @@ describe("buildCommand return-based output", () => {
     const command = buildCommand<
       { json: boolean; fields?: string[] },
       [],
-      TestContext
+      TestContext,
+      { name: string; role: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1208,8 +1289,10 @@ describe("buildCommand return-based output", () => {
     const command = buildCommand<
       { json: boolean; fields?: string[] },
       [],
-      TestContext
+      TestContext,
+      { id: number; name: string; role: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1241,7 +1324,13 @@ describe("buildCommand return-based output", () => {
 
   test("shows hint in human mode, suppresses in JSON mode", async () => {
     const makeCommand = () =>
-      buildCommand<{ json: boolean; fields?: string[] }, [], TestContext>({
+      buildCommand<
+        { json: boolean; fields?: string[] },
+        [],
+        TestContext,
+        { value: number }
+      >({
+        exposure: "exposed",
         auth: false,
         docs: { brief: "Test" },
         output: {
@@ -1286,8 +1375,10 @@ describe("buildCommand return-based output", () => {
     const command = buildCommand<
       { json: boolean; fields?: string[] },
       [],
-      TestContext
+      TestContext,
+      { value: number }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1321,6 +1412,56 @@ describe("buildCommand return-based output", () => {
     expect(output).not.toContain("Tip:");
   });
 
+  test("cache hint names the command's own refresh flag", async () => {
+    const makeCommand = (aliases: Record<string, string>) =>
+      buildCommand<
+        { fresh: boolean; follow: boolean },
+        [],
+        TestContext,
+        { value: number }
+      >({
+        exposure: "exposed",
+        auth: false,
+        docs: { brief: "Test" },
+        output: { human: (d: { value: number }) => `Value: ${d.value}` },
+        parameters: {
+          flags: {
+            fresh: { kind: "boolean", brief: "Fresh", default: false },
+            follow: { kind: "boolean", brief: "Follow", default: false },
+          },
+          aliases,
+        },
+        async *func(this: TestContext) {
+          yield new CommandOutput({ value: 42 });
+          return {};
+        },
+      });
+    const runWith = async (aliases: Record<string, string>) => {
+      const app = buildApplication(
+        buildRouteMap({
+          routes: { test: makeCommand(aliases) },
+          docs: { brief: "Test app" },
+        }),
+        { name: "test" },
+      );
+      const ctx = createTestContext();
+      await run(app, ["test"], ctx as TestContext);
+      return ctx.output.join("");
+    };
+
+    setLastCacheHitAgeForTesting(180_000);
+    try {
+      const followOwnsF = await runWith({ f: "follow" });
+      expect(followOwnsF).toContain("cached · 3m ago · use --fresh to refresh");
+      expect(followOwnsF).not.toContain("use -f");
+
+      const freshOwnsF = await runWith({ f: "fresh" });
+      expect(freshOwnsF).toContain("cached · 3m ago · use -f to refresh");
+    } finally {
+      clearLastCacheHitAge();
+    }
+  });
+
   test("void return does nothing (no crash)", async () => {
     let executed = false;
 
@@ -1329,6 +1470,7 @@ describe("buildCommand return-based output", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1357,7 +1499,13 @@ describe("buildCommand return-based output", () => {
   });
 
   test("data return is ignored without output config", async () => {
-    const command = buildCommand<Record<string, never>, [], TestContext>({
+    const command = buildCommand<
+      Record<string, never>,
+      [],
+      TestContext,
+      { value: number }
+    >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       // Deliberately no output config
@@ -1365,7 +1513,7 @@ describe("buildCommand return-based output", () => {
       async *func(this: TestContext) {
         // This returns data, but without output config
         // the wrapper should NOT render it
-        yield { value: 42 };
+        yield new CommandOutput({ value: 42 });
       },
     });
 
@@ -1386,8 +1534,10 @@ describe("buildCommand return-based output", () => {
     const command = buildCommand<
       { json: boolean; fields?: string[] },
       [],
-      TestContext
+      TestContext,
+      { name: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1417,12 +1567,14 @@ describe("buildCommand return-based output", () => {
     const command = buildCommand<
       { json: boolean; fields?: string[] },
       [],
-      TestContext
+      TestContext,
+      Array<{ id: number }>
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
-        human: (d: Array<{ id: number }>) => d.map(((x) => x.id).join(", ")),
+        human: (d: Array<{ id: number }>) => d.map((x) => x.id).join(", "),
       },
       parameters: {},
       async *func(this: TestContext) {
@@ -1448,7 +1600,13 @@ describe("buildCommand return-based output", () => {
 
   test("hint shown in human mode only", async () => {
     const makeCommand = () =>
-      buildCommand<{ json: boolean; fields?: string[] }, [], TestContext>({
+      buildCommand<
+        { json: boolean; fields?: string[] },
+        [],
+        TestContext,
+        { org: string }
+      >({
+        exposure: "exposed",
         auth: false,
         docs: { brief: "Test" },
         output: {
@@ -1482,12 +1640,80 @@ describe("buildCommand return-based output", () => {
     expect(JSON.parse(jsonRaw)).toEqual({ org: "sentry" });
   });
 
+  test("piped stdout gets only the data; the hint goes to stderr", async () => {
+    const command = buildCommand<
+      { json: boolean; fields?: string[] },
+      [],
+      TestContext,
+      { version: string }
+    >({
+      exposure: "exposed",
+      auth: false,
+      docs: { brief: "Test" },
+      output: { human: (d: { version: string }) => d.version },
+      parameters: {},
+      async *func(this: TestContext) {
+        yield new CommandOutput({ version: "1.2.3" });
+        return { hint: "Detected from git HEAD" };
+      },
+    });
+    const app = buildApplication(
+      buildRouteMap({ routes: { test: command }, docs: { brief: "Test app" } }),
+      { name: "test" },
+    );
+    const ctx = createTestContext(false);
+    await run(app, ["test"], ctx as TestContext);
+
+    expect(ctx.output.join("")).toBe("1.2.3\n");
+    expect(ctx.errors.join("")).toContain("Detected from git HEAD");
+  });
+
+  test("piped stdout still gets the renderer's finalize output, without the hint", async () => {
+    const finalizeHints: (string | undefined)[] = [];
+    const command = buildCommand<
+      { json: boolean; fields?: string[] },
+      [],
+      TestContext,
+      { row: string }
+    >({
+      exposure: "exposed",
+      auth: false,
+      docs: { brief: "Test" },
+      output: {
+        human: () => ({
+          render: (d: { row: string }) => d.row,
+          finalize: (hint?: string) => {
+            finalizeHints.push(hint);
+            return `-- end of table --\n${hint ?? ""}`;
+          },
+        }),
+      },
+      parameters: {},
+      async *func(this: TestContext) {
+        yield new CommandOutput({ row: "a" });
+        return { hint: "Showing 1 of 5. Next page: -c next" };
+      },
+    });
+    const app = buildApplication(
+      buildRouteMap({ routes: { test: command }, docs: { brief: "Test app" } }),
+      { name: "test" },
+    );
+    const ctx = createTestContext(false);
+    await run(app, ["test"], ctx as TestContext);
+
+    expect(finalizeHints).toEqual([undefined]);
+    expect(ctx.output.join("")).toContain("-- end of table --");
+    expect(ctx.output.join("")).not.toContain("Next page");
+    expect(ctx.errors.join("")).toContain("Showing 1 of 5. Next page: -c next");
+  });
+
   test("OutputError renders data and exits with error code", async () => {
     const command = buildCommand<
       { json: boolean; fields?: string[] },
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1537,6 +1763,7 @@ describe("buildCommand return-based output", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1590,79 +1817,79 @@ describe("applyOrgProjectFlags", () => {
   let savedProject: string | undefined;
 
   beforeEach(() => {
-    savedOrg = process.env.SENTRY_ORG;
-    savedProject = process.env.SENTRY_PROJECT;
-    delete process.env.SENTRY_ORG;
-    delete process.env.SENTRY_PROJECT;
+    savedOrg = process.env["SENTRY_ORG"];
+    savedProject = process.env["SENTRY_PROJECT"];
+    delete process.env["SENTRY_ORG"];
+    delete process.env["SENTRY_PROJECT"];
   });
 
   afterEach(() => {
     if (savedOrg !== undefined) {
-      process.env.SENTRY_ORG = savedOrg;
+      process.env["SENTRY_ORG"] = savedOrg;
     } else {
-      delete process.env.SENTRY_ORG;
+      delete process.env["SENTRY_ORG"];
     }
     if (savedProject !== undefined) {
-      process.env.SENTRY_PROJECT = savedProject;
+      process.env["SENTRY_PROJECT"] = savedProject;
     } else {
-      delete process.env.SENTRY_PROJECT;
+      delete process.env["SENTRY_PROJECT"];
     }
   });
 
   test("sets both env vars when flags provided", () => {
     applyOrgProjectFlags("my-org", "my-proj", false, false);
-    expect(process.env.SENTRY_ORG).toBe("my-org");
-    expect(process.env.SENTRY_PROJECT).toBe("my-proj");
+    expect(process.env["SENTRY_ORG"]).toBe("my-org");
+    expect(process.env["SENTRY_PROJECT"]).toBe("my-proj");
   });
 
   test("skips when command owns the flag", () => {
     applyOrgProjectFlags("my-org", "my-proj", true, true);
-    expect(process.env.SENTRY_ORG).toBeUndefined();
-    expect(process.env.SENTRY_PROJECT).toBeUndefined();
+    expect(process.env["SENTRY_ORG"]).toBeUndefined();
+    expect(process.env["SENTRY_PROJECT"]).toBeUndefined();
   });
 
   test("sets only org when project is undefined", () => {
     applyOrgProjectFlags("my-org", undefined, false, false);
-    expect(process.env.SENTRY_ORG).toBe("my-org");
-    expect(process.env.SENTRY_PROJECT).toBeUndefined();
+    expect(process.env["SENTRY_ORG"]).toBe("my-org");
+    expect(process.env["SENTRY_PROJECT"]).toBeUndefined();
   });
 
   test("sets only project when org is undefined", () => {
     applyOrgProjectFlags(undefined, "my-proj", false, false);
-    expect(process.env.SENTRY_ORG).toBeUndefined();
-    expect(process.env.SENTRY_PROJECT).toBe("my-proj");
+    expect(process.env["SENTRY_ORG"]).toBeUndefined();
+    expect(process.env["SENTRY_PROJECT"]).toBe("my-proj");
   });
 
   test("overwrites existing env var", () => {
-    process.env.SENTRY_ORG = "old";
+    process.env["SENTRY_ORG"] = "old";
     applyOrgProjectFlags("new", undefined, false, false);
-    expect(process.env.SENTRY_ORG).toBe("new");
+    expect(process.env["SENTRY_ORG"]).toBe("new");
   });
 
   test("does nothing when both flags are undefined", () => {
     applyOrgProjectFlags(undefined, undefined, false, false);
-    expect(process.env.SENTRY_ORG).toBeUndefined();
-    expect(process.env.SENTRY_PROJECT).toBeUndefined();
+    expect(process.env["SENTRY_ORG"]).toBeUndefined();
+    expect(process.env["SENTRY_PROJECT"]).toBeUndefined();
   });
 
   test("trims whitespace from flag values before writing", () => {
     applyOrgProjectFlags("  my-org  ", "  my-proj  ", false, false);
-    expect(process.env.SENTRY_ORG).toBe("my-org");
-    expect(process.env.SENTRY_PROJECT).toBe("my-proj");
+    expect(process.env["SENTRY_ORG"]).toBe("my-org");
+    expect(process.env["SENTRY_PROJECT"]).toBe("my-proj");
   });
 
   test("treats empty string as not provided — preserves existing env var", () => {
-    process.env.SENTRY_ORG = "preserved-org";
+    process.env["SENTRY_ORG"] = "preserved-org";
     applyOrgProjectFlags("", undefined, false, false);
     // Empty string must NOT clobber a real pre-existing env var
-    expect(process.env.SENTRY_ORG).toBe("preserved-org");
+    expect(process.env["SENTRY_ORG"]).toBe("preserved-org");
   });
 
   test("treats whitespace-only as not provided — preserves existing env var", () => {
-    process.env.SENTRY_PROJECT = "preserved-proj";
+    process.env["SENTRY_PROJECT"] = "preserved-proj";
     applyOrgProjectFlags(undefined, "   ", false, false);
     // Whitespace-only must NOT clobber a real pre-existing env var
-    expect(process.env.SENTRY_PROJECT).toBe("preserved-proj");
+    expect(process.env["SENTRY_PROJECT"]).toBe("preserved-proj");
   });
 });
 
@@ -1675,27 +1902,28 @@ describe("buildCommand --org/--project compat flags", () => {
   let savedProject: string | undefined;
 
   beforeEach(() => {
-    savedOrg = process.env.SENTRY_ORG;
-    savedProject = process.env.SENTRY_PROJECT;
-    delete process.env.SENTRY_ORG;
-    delete process.env.SENTRY_PROJECT;
+    savedOrg = process.env["SENTRY_ORG"];
+    savedProject = process.env["SENTRY_PROJECT"];
+    delete process.env["SENTRY_ORG"];
+    delete process.env["SENTRY_PROJECT"];
   });
 
   afterEach(() => {
     if (savedOrg !== undefined) {
-      process.env.SENTRY_ORG = savedOrg;
+      process.env["SENTRY_ORG"] = savedOrg;
     } else {
-      delete process.env.SENTRY_ORG;
+      delete process.env["SENTRY_ORG"];
     }
     if (savedProject !== undefined) {
-      process.env.SENTRY_PROJECT = savedProject;
+      process.env["SENTRY_PROJECT"] = savedProject;
     } else {
-      delete process.env.SENTRY_PROJECT;
+      delete process.env["SENTRY_PROJECT"];
     }
   });
 
   test("--org sets SENTRY_ORG env var", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1713,11 +1941,12 @@ describe("buildCommand --org/--project compat flags", () => {
 
     await run(app, ["test", "--org", "my-org"], ctx as TestContext);
 
-    expect(process.env.SENTRY_ORG).toBe("my-org");
+    expect(process.env["SENTRY_ORG"]).toBe("my-org");
   });
 
   test("--project sets SENTRY_PROJECT env var", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1735,13 +1964,14 @@ describe("buildCommand --org/--project compat flags", () => {
 
     await run(app, ["test", "--project", "my-project"], ctx as TestContext);
 
-    expect(process.env.SENTRY_PROJECT).toBe("my-project");
+    expect(process.env["SENTRY_PROJECT"]).toBe("my-project");
   });
 
   test("--org overwrites existing SENTRY_ORG", async () => {
-    process.env.SENTRY_ORG = "original-org";
+    process.env["SENTRY_ORG"] = "original-org";
 
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1759,13 +1989,14 @@ describe("buildCommand --org/--project compat flags", () => {
 
     await run(app, ["test", "--org", "new-org"], ctx as TestContext);
 
-    expect(process.env.SENTRY_ORG).toBe("new-org");
+    expect(process.env["SENTRY_ORG"]).toBe("new-org");
   });
 
   test("--org and --project are stripped from func flags", async () => {
     let receivedFlags: Record<string, unknown> | null = null;
 
     const command = buildCommand<{ limit: number }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -1798,12 +2029,12 @@ describe("buildCommand --org/--project compat flags", () => {
     );
 
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.limit).toBe(50);
-    expect(receivedFlags!.org).toBeUndefined();
-    expect(receivedFlags!.project).toBeUndefined();
+    expect(receivedFlags!["limit"]).toBe(50);
+    expect(receivedFlags!["org"]).toBeUndefined();
+    expect(receivedFlags!["project"]).toBeUndefined();
     // Both env vars set
-    expect(process.env.SENTRY_ORG).toBe("sentry");
-    expect(process.env.SENTRY_PROJECT).toBe("cli");
+    expect(process.env["SENTRY_ORG"]).toBe("sentry");
+    expect(process.env["SENTRY_PROJECT"]).toBe("cli");
   });
 
   test("command-owned --project is preserved and NOT written to env", async () => {
@@ -1811,6 +2042,7 @@ describe("buildCommand --org/--project compat flags", () => {
 
     // Simulates release create which has its own --project flag
     const command = buildCommand<{ project?: string }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -1840,13 +2072,14 @@ describe("buildCommand --org/--project compat flags", () => {
 
     // Command's own --project is passed through (not stripped)
     expect(receivedFlags).toBeDefined();
-    expect(receivedFlags!.project).toBe("my-project");
+    expect(receivedFlags!["project"]).toBe("my-project");
     // Should NOT be written to env (command owns the flag)
-    expect(process.env.SENTRY_PROJECT).toBeUndefined();
+    expect(process.env["SENTRY_PROJECT"]).toBeUndefined();
   });
 
   test("--org=value equals form works", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1864,13 +2097,14 @@ describe("buildCommand --org/--project compat flags", () => {
 
     await run(app, ["test", "--org=my-org"], ctx as TestContext);
 
-    expect(process.env.SENTRY_ORG).toBe("my-org");
+    expect(process.env["SENTRY_ORG"]).toBe("my-org");
   });
 
   test("--project overwrites existing SENTRY_PROJECT", async () => {
-    process.env.SENTRY_PROJECT = "original-proj";
+    process.env["SENTRY_PROJECT"] = "original-proj";
 
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1888,7 +2122,7 @@ describe("buildCommand --org/--project compat flags", () => {
 
     await run(app, ["test", "--project", "new-proj"], ctx as TestContext);
 
-    expect(process.env.SENTRY_PROJECT).toBe("new-proj");
+    expect(process.env["SENTRY_PROJECT"]).toBe("new-proj");
   });
 
   test("--org/--project values flow into resolveOrgAndProject (end-to-end)", async () => {
@@ -1897,15 +2131,20 @@ describe("buildCommand --org/--project compat flags", () => {
     // contract this PR exists to deliver: LLM-generated `--org foo --project
     // bar` should make org/project resolution succeed without an explicit
     // positional arg.
-    let resolved: Awaited<ReturnType<typeof resolveOrgAndProject>> = null;
+    // A holder object, so the assignment inside the command stays visible
+    // to the assertions below.
+    const captured: {
+      resolved: Awaited<ReturnType<typeof resolveOrgAndProject>>;
+    } = { resolved: null };
 
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
       // oxlint-disable-next-line require-yield -- test command — no output to yield
       async *func(this: TestContext) {
-        resolved = await resolveOrgAndProject({ cwd: "/tmp" });
+        captured.resolved = await resolveOrgAndProject({ cwd: "/tmp" });
       },
     });
 
@@ -1922,6 +2161,7 @@ describe("buildCommand --org/--project compat flags", () => {
       ctx as TestContext,
     );
 
+    const { resolved } = captured;
     expect(resolved).not.toBeNull();
     expect(resolved?.org).toBe("flag-org");
     expect(resolved?.project).toBe("flag-proj");

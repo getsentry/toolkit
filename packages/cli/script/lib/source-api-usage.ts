@@ -1,11 +1,11 @@
 /** CLI conventions for the SDK's build-time API usage analyzer. */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import {
   analyzeSourceApiUsage as analyze,
   type SourceApiOperation,
 } from "@sentry/api/source-analysis";
-import { glob } from "tinyglobby";
 import type { ApiEndpoint } from "../../src/lib/api-schema.js";
 
 export type { SourceApiOperation } from "@sentry/api/source-analysis";
@@ -88,8 +88,8 @@ export function analyzeSourceApiUsage(
  * `script/generate.ts` has written the schema on a fresh checkout.
  */
 export async function analyzeCliSources() {
-  const files = await glob("src/**/*.{ts,tsx}", {
-    ignore: ["src/generated/**", "**/*.test.ts"],
+  const files = globSync("src/**/*.{ts,tsx}", {
+    exclude: ["src/generated/**", "**/*.test.ts"],
   });
   const sources = new Map(
     await Promise.all(

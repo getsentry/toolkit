@@ -6,7 +6,7 @@ type Frame = z.infer<typeof FrameInterface>;
 type Thread = z.infer<typeof ThreadEntrySchema>;
 type Stacktrace = {
   frames: Frame[];
-  framesOmitted?: unknown[] | null;
+  framesOmitted?: unknown[] | null | undefined;
 };
 
 /** Lines kept on each side of the detail frame's line, as the markdown frame view shows. */
@@ -94,7 +94,8 @@ function finiteNumber(value: unknown): number | null {
 function contextLinesWithin(frame: Frame, from: number, to: number) {
   const lines = (frame.context ?? [])
     .filter(([contextLineNo]) => contextLineNo >= from && contextLineNo <= to)
-    .map(([, line]) => line);
+    // Sentry emits `(lineno, null)` for a line it has no source for.
+    .map(([, line]) => line ?? "");
   return lines.length > 0 ? lines : undefined;
 }
 
@@ -145,7 +146,7 @@ export function mapStructuredFrame(
     const contextLine = frame.context?.find(
       ([contextLineNo]) => contextLineNo === lineNo,
     )?.[1];
-    if (contextLine !== undefined) mapped.contextLine = contextLine;
+    if (contextLine != null) mapped.contextLine = contextLine;
   }
   if (!detail) {
     return mapped;

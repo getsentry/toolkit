@@ -32,12 +32,12 @@ export type McpAgentProvider =
 export type McpServerConfig = {
   sentryHost: string;
   sentryProtocol: "http" | "https";
-  mcpUrl?: string;
-  openaiBaseUrl?: string;
-  openaiModel?: string;
-  anthropicBaseUrl?: string;
-  anthropicModel?: string;
-  agentProvider?: McpAgentProvider;
+  mcpUrl?: string | undefined;
+  openaiBaseUrl?: string | undefined;
+  openaiModel?: string | undefined;
+  anthropicBaseUrl?: string | undefined;
+  anthropicModel?: string | undefined;
+  agentProvider?: McpAgentProvider | undefined;
   agentProviderFromFlag: boolean;
   experimental: boolean;
   /** Serve each CLI command as its own tool instead of the tool catalog. */
@@ -48,8 +48,8 @@ export type McpServerConfig = {
   finalSkills: Set<Skill>;
   /** Skills removed with `--disable-skills` or `MCP_DISABLE_SKILLS`. */
   disabledSkills: Skill[];
-  organizationSlug?: string;
-  projectSlug?: string;
+  organizationSlug?: string | undefined;
+  projectSlug?: string | undefined;
 };
 
 const AGENT_PROVIDERS: ReadonlySet<string> = new Set<McpAgentProvider>([

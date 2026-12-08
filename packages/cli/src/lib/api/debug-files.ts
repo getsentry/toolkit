@@ -19,10 +19,10 @@
  */
 
 import { ApiError, ValidationError } from "../errors.js";
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { resolveOrgRegion } from "../region.js";
 import {
-  ASSEMBLE_MAX_WAIT_MS,
   ASSEMBLE_POLL_INTERVAL_MS,
   type AssembleResponse,
   assembleDebugFiles,
@@ -37,6 +37,7 @@ import {
   type UploadEncoding,
   uploadChunkPayloads,
 } from "./chunk-upload.js";
+import { ORG_FANOUT_CONCURRENCY } from "./infrastructure.js";
 
 const log = logger.withTag("api.debug-files");
 
@@ -51,7 +52,7 @@ export type DebugFileUpload = {
    * uploaded bytes and indexes every contained slice itself, so this is
    * `skip_serializing_if none` in the wire format — omitted when absent.
    */
-  debugId?: string;
+  debugId?: string | undefined;
   /**
    * Code id for file types the server cannot read it from (a DXIL shader's
    * Aftermath hash). Omitted from the wire format when absent.
@@ -60,7 +61,7 @@ export type DebugFileUpload = {
   /** Shader group of a DXIL shader, stored with the file. Omitted when absent. */
   shaderGroup?: string;
   /** Pre-read raw file content (chunked as-is). */
-  content: Buffer;
+  content: Buffer<ArrayBuffer>;
 };
 
 /** Options for {@link uploadDebugFiles}. */
@@ -84,15 +85,34 @@ export type DebugFilesUploadOptions = {
    * `getChunkUploadOptions` call is skipped (the caller already fetched them,
    * e.g. to size-gate the scan against the server's `maxFileSize`).
    */
-  serverOptions?: ChunkServerOptions;
+  serverOptions?: ChunkServerOptions | undefined;
+  /** Called as the upload moves through its phases, to report progress. */
+  onProgress?: ((event: DebugFilesUploadProgress) => void) | undefined;
 };
+
+/**
+ * Progress of {@link uploadDebugFiles}, reported through `onProgress`.
+ *
+ * - `up-to-date`: the server already holds every chunk of every file.
+ * - `uploading`: chunk upload starts; `files` files miss `totalBytes` bytes.
+ * - `upload-progress`: a chunk batch finished; `uploadedBytes` are done.
+ * - `uploaded`: every missing chunk was delivered.
+ * - `processing` (wait mode only): `processed` of `total` files have reached
+ *   a terminal state on the server.
+ */
+export type DebugFilesUploadProgress =
+  | { phase: "up-to-date"; files: number }
+  | { phase: "uploading"; files: number; totalBytes: number }
+  | { phase: "upload-progress"; uploadedBytes: number; totalBytes: number }
+  | { phase: "uploaded"; files: number }
+  | { phase: "processing"; processed: number; total: number };
 
 /** Per-file result of a debug information file upload. */
 export type DebugFileUploadResult = {
   /** Name stamped on the assembled DIF. */
   name: string;
   /** Advisory debug id, if one was provided. */
-  debugId?: string;
+  debugId?: string | undefined;
   /** Overall SHA-1 checksum of the uploaded file. */
   checksum: string;
   /**
@@ -142,6 +162,8 @@ type AssembleEvaluation = {
   done: boolean;
   /** SHA-1 checksums the server still needs uploaded. */
   missingChecksums: Set<string>;
+  /** Number of files in a terminal state (`ok`/`error`). */
+  terminalCount: number;
 };
 
 // ── Helpers ─────────────────────────────────────────────────────────
@@ -204,22 +226,27 @@ function evaluateAssembly(
 ): AssembleEvaluation {
   const missingChecksums = new Set<string>();
   let allHeld = true;
-  let allTerminal = true;
+  let terminalCount = 0;
 
   for (const cd of chunked) {
     const result = classifyEntry(response[cd.overallChecksum], cd);
     if (!result.held) {
       allHeld = false;
     }
-    if (!result.terminal) {
-      allTerminal = false;
+    if (result.terminal) {
+      terminalCount += 1;
     }
     for (const sha1 of result.missing) {
       missingChecksums.add(sha1);
     }
   }
 
-  return { done: wait ? allTerminal : allHeld, missingChecksums };
+  const allTerminal = terminalCount === chunked.length;
+  return {
+    done: wait ? allTerminal : allHeld,
+    missingChecksums,
+    terminalCount,
+  };
 }
 
 /**
@@ -267,6 +294,9 @@ function classifyEntry(
 /**
  * Upload every chunk the server reported missing, across all files, in
  * batched requests. A chunk shared by several files is sent once.
+ *
+ * When `onProgress` is given, reports the `uploading`, `upload-progress`,
+ * and `uploaded` phases.
  */
 async function uploadMissing(params: {
   chunked: ChunkedDif[];
@@ -274,32 +304,54 @@ async function uploadMissing(params: {
   serverOptions: ChunkServerOptions;
   encoding: UploadEncoding | undefined;
   regionUrl: string;
+  onProgress?: ((event: DebugFilesUploadProgress) => void) | undefined;
 }): Promise<void> {
-  const { chunked, missingChecksums, serverOptions, encoding, regionUrl } =
-    params;
+  const {
+    chunked,
+    missingChecksums,
+    serverOptions,
+    encoding,
+    regionUrl,
+    onProgress,
+  } = params;
   if (missingChecksums.size === 0) {
     return;
   }
   const payloads: ChunkPayload[] = [];
   const queued = new Set<string>();
+  let files = 0;
+  let totalBytes = 0;
   for (const cd of chunked) {
+    if (cd.chunks.some((chunk) => missingChecksums.has(chunk.sha1))) {
+      files += 1;
+    }
     for (const chunk of cd.chunks) {
       if (!missingChecksums.has(chunk.sha1) || queued.has(chunk.sha1)) {
         continue;
       }
       queued.add(chunk.sha1);
+      totalBytes += chunk.size;
       payloads.push({
         sha1: chunk.sha1,
         data: cd.dif.content.subarray(chunk.offset, chunk.offset + chunk.size),
       });
     }
   }
+  onProgress?.({ phase: "uploading", files, totalBytes });
+  let uploadedBytes = 0;
   await uploadChunkPayloads({
     chunks: payloads,
     serverOptions,
     encoding,
     regionUrl,
+    onUploaded: onProgress
+      ? (bytes) => {
+          uploadedBytes += bytes;
+          onProgress({ phase: "upload-progress", uploadedBytes, totalBytes });
+        }
+      : undefined,
   });
+  onProgress?.({ phase: "uploaded", files });
 }
 
 /** POST one assemble request per batch and merge the keyed responses. */
@@ -308,9 +360,14 @@ async function postAssemble(
   project: string,
   bodies: readonly Record<string, AssembleFileEntry>[],
 ): Promise<DifAssembleResponse> {
+  const responses = await mapBounded(
+    bodies,
+    (body) => assembleDebugFiles(org, project, body),
+    ORG_FANOUT_CONCURRENCY,
+  );
   const merged: DifAssembleResponse = {};
-  for (const body of bodies) {
-    Object.assign(merged, await assembleDebugFiles(org, project, body));
+  for (const response of responses) {
+    Object.assign(merged, response);
   }
   return merged;
 }
@@ -434,7 +491,7 @@ function clampMaxWait(requestedMs: number, serverMaxWaitSec: number): number {
 export async function uploadDebugFiles(
   options: DebugFilesUploadOptions,
 ): Promise<DebugFileUploadResult[]> {
-  const { org, project, difs, wait, maxWaitMs } = options;
+  const { org, project, difs, wait, maxWaitMs, onProgress } = options;
 
   if (difs.length === 0) {
     return [];
@@ -492,12 +549,25 @@ export async function uploadDebugFiles(
       serverOptions,
       encoding,
       regionUrl,
+      onProgress,
     });
     // The server only starts assembling once it is asked again with the
     // chunks in place, so re-assemble right after delivering them.
     response = await postAssemble(org, project, bodies);
     evaluation = evaluateAssembly(response, chunked, wait);
+  } else {
+    onProgress?.({ phase: "up-to-date", files: chunked.length });
   }
+  const reportProcessing = () => {
+    if (wait) {
+      onProgress?.({
+        phase: "processing",
+        processed: evaluation.terminalCount,
+        total: chunked.length,
+      });
+    }
+  };
+  reportProcessing();
 
   // The wait budget covers server-side processing, not the chunk upload,
   // which for large sets can itself take longer than the budget.
@@ -520,15 +590,21 @@ export async function uploadDebugFiles(
       break;
     }
 
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     response = await postAssemble(org, project, bodies);
     evaluation = evaluateAssembly(response, chunked, wait);
+    reportProcessing();
+    // Re-sends report progress too, so a long retry does not look hung.
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await uploadMissing({
       chunked,
       missingChecksums: evaluation.missingChecksums,
       serverOptions,
       encoding,
       regionUrl,
+      onProgress,
     });
   }
 
@@ -539,6 +615,3 @@ export async function uploadDebugFiles(
     ...buildOversizeResults(dropped, effectiveMaxFileSize),
   ];
 }
-
-/** Default maximum wait for server-side DIF processing (`--wait`). */
-export const DEBUG_FILES_MAX_WAIT_MS = ASSEMBLE_MAX_WAIT_MS;

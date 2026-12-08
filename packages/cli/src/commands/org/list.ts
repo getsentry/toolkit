@@ -37,7 +37,7 @@ import { getAllOrgRegions } from "../../lib/db/regions.js";
 import { ApiError, AuthError, TimeoutError } from "../../lib/errors.js";
 import { formatAccountLabel } from "../../lib/formatters/accounts.js";
 import { getNestedValue } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { arrayOf, CommandOutput } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { filterByName } from "../../lib/list-filter.js";
 import {
@@ -48,6 +48,7 @@ import {
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
 import { withProgress } from "../../lib/polling.js";
+import { throwIfHelpMatchedNothing } from "../../lib/help-argument.js";
 import type {
   SentryOrganization,
   WithOutputFields,
@@ -58,6 +59,7 @@ import type {
   OrgListAccountSchema,
   OrgListEntryFields,
 } from "../../output-schemas/org.js";
+import { rethrow } from "../../lib/rethrow.js";
 
 type ListFlags = {
   readonly limit: number;
@@ -77,7 +79,7 @@ type OrgListEntry = WithOutputFields<
 
 /** One account's fetched orgs plus its slug → region URL cache. */
 type AccountOrgs = {
-  account?: AccountSummary;
+  account?: AccountSummary | undefined;
   orgs: SentryOrganization[];
   regions: Map<string, string>;
 };
@@ -253,7 +255,7 @@ async function fetchOrgsAcrossAccounts(
 ): Promise<AccountOrgs[]> {
   const settled = await Promise.allSettled(accounts.map(fetchAccountOrgs));
   const fetched: AccountOrgs[] = [];
-  let firstError: unknown;
+  let firstError: AuthError | ApiError | TimeoutError | undefined;
   for (const [i, result] of settled.entries()) {
     if (result.status === "fulfilled") {
       fetched.push(result.value);
@@ -276,7 +278,7 @@ async function fetchOrgsAcrossAccounts(
     );
   }
   if (fetched.length === 0 && firstError !== undefined) {
-    throw firstError;
+    rethrow(firstError);
   }
   return fetched;
 }
@@ -427,7 +429,10 @@ export const listCommand = buildCommand({
       { description: "Output as JSON", run: "org list --json" },
     ],
   },
-  output: { human: formatOrgListHuman, schema: OrgListEntrySchema },
+  output: {
+    human: formatOrgListHuman,
+    schema: arrayOf(OrgListEntrySchema),
+  },
   parameters: {
     flags: {
       limit: buildListLimitFlag("organizations"),
@@ -482,6 +487,7 @@ export const listCommand = buildCommand({
       org.slug,
       org.name,
     ]);
+    throwIfHelpMatchedNothing(filter, orgs.length);
     const limitedOrgs = orgs.slice(0, flags.limit);
 
     // Show regions when one login's orgs span several (e.g. US and EU).

@@ -46,7 +46,14 @@ export const getSnapshotOutputSchema = z.object({
   approval: z
     .object({
       status: z.string().nullable(),
-      autoApproved: z.boolean(),
+      approvers: z.array(
+        z.object({
+          name: z.string().nullable(),
+          username: z.string().nullable(),
+          source: z.string().nullable(),
+          approvedAt: z.string().nullable(),
+        }),
+      ),
     })
     .nullable(),
   changed: snapshotGroupsOf(
@@ -111,8 +118,8 @@ export async function getSnapshotSummary(
   }: {
     showUnmodified: boolean;
     experimentalMode: boolean;
-    availableToolNames?: ReadonlySet<string>;
-    directToolNames?: ReadonlySet<string>;
+    availableToolNames?: ReadonlySet<string> | undefined;
+    directToolNames?: ReadonlySet<string> | undefined;
   },
 ): Promise<SnapshotSummary> {
   const data = (await apiService.getSnapshotDetails({
@@ -121,17 +128,17 @@ export async function getSnapshotSummary(
     compactMetadata: true,
   })) as Record<string, unknown>;
 
-  const allImages = asObjects<SnapshotImageEntry>(data.images);
-  const changed = asObjects<SnapshotDiffPair>(data.changed);
-  const renamed = asObjects<SnapshotDiffPair>(data.renamed);
-  const added = asObjects<SnapshotImageEntry>(data.added);
-  const removed = asObjects<SnapshotImageEntry>(data.removed);
-  const errored = asObjects<SnapshotDiffPair>(data.errored);
+  const allImages = asObjects<SnapshotImageEntry>(data["images"]);
+  const changed = asObjects<SnapshotDiffPair>(data["changed"]);
+  const renamed = asObjects<SnapshotDiffPair>(data["renamed"]);
+  const added = asObjects<SnapshotImageEntry>(data["added"]);
+  const removed = asObjects<SnapshotImageEntry>(data["removed"]);
+  const errored = asObjects<SnapshotDiffPair>(data["errored"]);
   const unchanged = asObjects<SnapshotDiffPair | SnapshotImageEntry>(
-    data.unchanged,
+    data["unchanged"],
   );
   const skipped = asObjects<SnapshotDiffPair | SnapshotImageEntry>(
-    data.skipped,
+    data["skipped"],
   );
 
   const counts = {
@@ -146,11 +153,16 @@ export async function getSnapshotSummary(
   };
 
   const url = apiService.getPreprodSnapshotUrl(organizationSlug, snapshotId);
-  const comparisonType = snapshotString(data.comparison_type) ?? null;
-  const approvalInfo = data.approval_info as
-    | { status?: unknown; is_auto_approved?: unknown }
-    | null
-    | undefined;
+  const comparisonType = snapshotString(data["comparison_type"]) ?? null;
+  const approvalStatus = snapshotString(data["approval_status"]) ?? null;
+  const approvers = asObjects<Record<string, unknown>>(data["approvers"]).map(
+    (approver) => ({
+      name: snapshotString(approver["name"]) ?? null,
+      username: snapshotString(approver["username"]) ?? null,
+      source: snapshotString(approver["source"]) ?? null,
+      approvedAt: snapshotString(approver["approved_at"]) ?? null,
+    }),
+  );
 
   const hasDiffs =
     changed.length > 0 ||
@@ -202,17 +214,11 @@ export async function getSnapshotSummary(
     snapshotId,
     url,
     comparisonType,
-    state: snapshotString(data.state) ?? null,
-    projectId: snapshotString(data.project_id) ?? null,
+    state: snapshotString(data["state"]) ?? null,
+    projectId: snapshotString(data["project_id"]) ?? null,
     counts,
-    vcs: toSnapshotVcs(data.vcs_info as SnapshotVcsInfo | undefined),
-    approval:
-      approvalInfo && typeof approvalInfo === "object"
-        ? {
-            status: snapshotString(approvalInfo.status) ?? null,
-            autoApproved: approvalInfo.is_auto_approved === true,
-          }
-        : null,
+    vcs: toSnapshotVcs(data["vcs_info"] as SnapshotVcsInfo | undefined),
+    approval: approvalStatus ? { status: approvalStatus, approvers } : null,
     changed: groupSnapshotImages(
       [...changed].sort(
         (left, right) => (right.diff ?? -1) - (left.diff ?? -1),

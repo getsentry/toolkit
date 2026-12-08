@@ -18,21 +18,27 @@ import { homedir } from "node:os";
 import type { Span } from "@sentry/core";
 import type { Writer } from "../types/index.js";
 import { type AsyncChannel, createAsyncChannel } from "./async-channel.js";
-import { NO_PERSISTENCE_ENV_VAR, withInvocation } from "./env.js";
+import {
+  NO_PERSISTENCE_ENV_VAR,
+  SCOPE_ORG_ENV_VAR,
+  SCOPE_PROJECT_ENV_VAR,
+  withInvocation,
+} from "./env.js";
 import { stringifyUnknown } from "./errors.js";
 import { SentryError, type SentryOptions } from "./sdk-types.js";
+import generatedStreamingCommands from "../generated/streaming-commands.json" with { type: "json" };
+import {
+  isStreamingInvocation,
+  type StreamingCommands,
+} from "./streaming-commands.js";
 
-/** CLI flag names/aliases that trigger infinite streaming output. */
-const STREAMING_FLAG_NAMES = new Set(["--refresh", "--follow", "-f"]);
-
-/** Check if CLI args contain any streaming flag. */
-function hasStreamingFlag(args: string[]): boolean {
-  return args.some((arg) => STREAMING_FLAG_NAMES.has(arg));
-}
+/** Streaming commands, generated from the commands' `streams` markers. */
+const STREAMING_COMMANDS: StreamingCommands = generatedStreamingCommands;
 
 /**
  * Build an isolated env from options, starting from `options.env` or the
- * consumer's process.env. Sets auth token, host URL, default org/project,
+ * consumer's process.env. Sets auth token, host URL, org/project (as
+ * defaults and, unless `limitToTarget` is `false`, as the target scope),
  * output format, and the no-persistence flag.
  */
 function buildIsolatedEnv(
@@ -44,20 +50,26 @@ function buildIsolatedEnv(
     env[NO_PERSISTENCE_ENV_VAR] = "1";
   }
   if (options?.token) {
-    env.SENTRY_AUTH_TOKEN = options.token;
-    env.SENTRY_FORCE_ENV_TOKEN = "1";
+    env["SENTRY_AUTH_TOKEN"] = options.token;
+    env["SENTRY_FORCE_ENV_TOKEN"] = "1";
   }
   if (options?.url) {
-    env.SENTRY_HOST = options.url;
+    env["SENTRY_HOST"] = options.url;
   }
   if (options?.org) {
-    env.SENTRY_ORG = options.org;
+    env["SENTRY_ORG"] = options.org;
   }
   if (options?.project) {
-    env.SENTRY_PROJECT = options.project;
+    env["SENTRY_PROJECT"] = options.project;
+  }
+  if (options?.limitToTarget !== false && options?.org) {
+    env[SCOPE_ORG_ENV_VAR] = options.org;
+    if (options.project) {
+      env[SCOPE_PROJECT_ENV_VAR] = options.project;
+    }
   }
   if (jsonByDefault && !options?.text) {
-    env.SENTRY_OUTPUT_FORMAT = "json";
+    env["SENTRY_OUTPUT_FORMAT"] = "json";
   }
   return env;
 }
@@ -577,7 +589,7 @@ function executeWithStream<T>(
  * zero-copy capture, and error wrapping — used by the typed SDK methods.
  *
  * When `meta.streaming` is true, returns an AsyncIterable that yields
- * values as the command produces them (for `--follow`/`--refresh` commands).
+ * values as the command produces them (`log tail`, `dashboard view --refresh`).
  */
 export function buildInvoker(options?: SentryOptions) {
   return function invokeCommand<T>(
@@ -631,14 +643,14 @@ export function buildInvoker(options?: SentryOptions) {
  * typed SDK methods (or for passing raw CLI flags).
  *
  * Returns parsed JSON by default, or trimmed text for commands
- * without JSON support. When streaming flags are detected, returns
- * an AsyncIterable instead.
+ * without JSON support. Returns an AsyncIterable instead for a streaming
+ * command or flag (see `streaming-commands.ts`).
  */
 export function buildRunner(options?: SentryOptions) {
   return function run(
     ...args: string[]
   ): Promise<unknown> | AsyncIterable<unknown> {
-    if (hasStreamingFlag(args)) {
+    if (isStreamingInvocation(args, STREAMING_COMMANDS)) {
       return executeWithStream<unknown>(options, async (ctx, span) => {
         const { run: stricliRun } = await import("@stricli/core");
         const { loadSdkApp } = await import("../sdk-app.js");

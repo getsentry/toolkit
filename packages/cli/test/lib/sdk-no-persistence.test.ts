@@ -22,7 +22,7 @@ import {
 } from "../../src/lib/db/auth.js";
 import { closeDatabase, getDbPath } from "../../src/lib/db/index.js";
 import { withEnv } from "../../src/lib/env.js";
-import { mockFetch } from "../helpers.js";
+import { mockFetch, must } from "../helpers.js";
 
 const JSON_HEADERS = { "Content-Type": "application/json" };
 
@@ -102,6 +102,17 @@ function sentryApi(requests: RecordedRequest[]): typeof fetch {
   });
 }
 
+/** One page of a paginated list result. */
+type Page<T> = { data: T[]; nextCursor?: string };
+
+/** The page of a list result; an org-wide target (`acme/`) always pages. */
+function asPage<T>(result: Page<T> | T[]): Page<T> {
+  if (Array.isArray(result)) {
+    throw new Error("Expected a paginated list result");
+  }
+  return result;
+}
+
 describe("createSentrySDK() without persist", () => {
   let root: string;
   let configDir: string;
@@ -168,15 +179,19 @@ describe("createSentrySDK() without persist", () => {
 
   test("pages a list with the returned cursor and rejects --cursor next", async () => {
     const client = sdk();
-    const first = await client.team.list({ orgProject: "acme/", limit: 1 });
+    const first = asPage(
+      await client.team.list({ orgProject: "acme/", limit: 1 }),
+    );
     expect(first.data.map((team) => team.slug)).toEqual(["web"]);
     expect(first.nextCursor).toBeTruthy();
 
-    const second = await client.team.list({
-      orgProject: "acme/",
-      limit: 1,
-      cursor: first.nextCursor ?? undefined,
-    });
+    const second = asPage(
+      await client.team.list({
+        orgProject: "acme/",
+        limit: 1,
+        cursor: must(first.nextCursor, "a next cursor"),
+      }),
+    );
     expect(second.data.map((team) => team.slug)).toEqual(["backend"]);
 
     await expect(
@@ -186,15 +201,15 @@ describe("createSentrySDK() without persist", () => {
   });
 
   test("env replaces process.env", async () => {
-    const saved = process.env.SENTRY_HOST;
-    process.env.SENTRY_HOST = "https://ignored.example.com";
+    const saved = process.env["SENTRY_HOST"];
+    process.env["SENTRY_HOST"] = "https://ignored.example.com";
     try {
       await sdk().project.view({ orgProject: "acme/frontend" });
     } finally {
       if (saved === undefined) {
-        delete process.env.SENTRY_HOST;
+        delete process.env["SENTRY_HOST"];
       } else {
-        process.env.SENTRY_HOST = saved;
+        process.env["SENTRY_HOST"] = saved;
       }
     }
 
