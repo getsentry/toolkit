@@ -291,13 +291,14 @@ export const createCommand = buildCommand({
       return { hint: "Dry run - no issue alert rule was created." };
     }
 
-    const created = await createIssueAlertRule(org, body).catch(
-      async (error: unknown) => {
-        throw await explainIssueAlertError(error, body.environment, async () =>
-          (await listProjectEnvironments(org, project)).map((env) => env.name),
-        );
-      },
-    );
+    let created: Awaited<ReturnType<typeof createIssueAlertRule>>;
+    try {
+      created = await createIssueAlertRule(org, body);
+    } catch (error) {
+      throw await explainIssueAlertError(error, body.environment, async () =>
+        (await listProjectEnvironments(org, project)).map((env) => env.name),
+      );
+    }
     yield new CommandOutput({
       org,
       project,
