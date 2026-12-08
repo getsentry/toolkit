@@ -184,6 +184,8 @@ function isSpotlightEnabled(): boolean {
 
 export const wizardCommand = buildCommand({
   auth: false,
+  // Interactive, and edits the project in the current directory
+  exposure: "stdio-only",
   docs: {
     brief: topLevelBrief("wizard"),
     customUsage: [USAGE],

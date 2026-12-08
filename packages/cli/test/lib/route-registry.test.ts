@@ -27,6 +27,7 @@ const LAZY_REQUIRE = /\b_require\(/g;
 
 function command(brief: string) {
   return buildCommand({
+    exposure: "exposed",
     docs: { brief },
     auth: false,
     async *func() {

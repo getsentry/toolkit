@@ -54,6 +54,7 @@ function logOut(accountId: string): void {
 async function runTargeting(org: string): Promise<string | undefined> {
   const seen: (string | undefined)[] = [];
   const command = buildCommand<Record<string, never>, [], TestContext>({
+    exposure: "exposed",
     docs: { brief: "Targets an org" },
     parameters: { flags: {} },
     // oxlint-disable-next-line require-yield -- test command only observes auth state

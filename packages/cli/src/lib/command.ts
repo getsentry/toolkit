@@ -1043,9 +1043,10 @@ export function buildCommand<
     (cmd as unknown as Record<string, unknown>)["__streams"] =
       builderArgs.streams;
   }
-  (cmd as unknown as Record<string, unknown>).__exposure = builderArgs.exposure;
+  (cmd as unknown as Record<string, unknown>)["__exposure"] =
+    builderArgs.exposure;
   if (builderArgs.permission) {
-    (cmd as unknown as Record<string, unknown>).__permission =
+    (cmd as unknown as Record<string, unknown>)["__permission"] =
       builderArgs.permission;
   }
 

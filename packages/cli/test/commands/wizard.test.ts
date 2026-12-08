@@ -107,6 +107,7 @@ afterEach(() => {
 describe("sentry wizard flags", () => {
   /** Flags and aliases `buildCommand` adds to every command. */
   const injected = buildCommand({
+    exposure: "exposed",
     auth: false,
     docs: { brief: "probe" },
     parameters: {},

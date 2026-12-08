@@ -79,9 +79,9 @@ export function apiAccess(
  * an unknown request counts as a write until the command declares a class.
  */
 export function commandPermission(command: {
-  destructive?: boolean;
-  declared?: DeclaredPermission;
-  api?: ApiAccess;
+  destructive?: boolean | undefined;
+  declared?: DeclaredPermission | undefined;
+  api?: ApiAccess | undefined;
 }): CommandPermission {
   if (command.destructive) return "destructive";
   if (command.declared) return command.declared;
