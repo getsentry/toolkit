@@ -2,10 +2,15 @@ import toolDefinitions from "@sentry/mcp-core/toolDefinitions";
 import { getOpenRouterModel } from "@sentry/mcp-core/internal/agents/openrouter-provider";
 import { parseSearch } from "@sentry/search-syntax/parser";
 import { generateObject } from "ai";
-import { describeEval } from "vitest-evals/legacy";
+import { describeEval } from "vitest-evals";
+import {
+  createTaskHarness,
+  defineEvalCases,
+  type EvalCase,
+  StructuredOutputJudge,
+} from "./utils";
 import { z } from "zod";
 import "../setup-env";
-import { StructuredOutputScorer } from "./utils/structuredOutputScorer";
 
 // The search tools run every query as written, so the caller has to write
 // valid Sentry search syntax on the first try. Each case gives a model only
@@ -129,36 +134,39 @@ function definitionOf(name: string) {
   };
 }
 
-describeEval("search-query-syntax", {
-  data: async () =>
-    Object.entries(CASES).map(([input, testCase]) => ({
-      input,
-      expected: { query: validQuery(testCase) },
-    })),
-  task: async (input) => {
-    const testCase = CASES[input];
-    if (!testCase) throw new Error(`No case for eval input: ${input}`);
-    const { object } = await generateObject({
-      model: getOpenRouterModel(),
-      schema: z.object({
-        query: z.string().describe("The query argument you would pass"),
-      }),
-      system: [
-        "You call one Sentry MCP tool. Its definition, as the server sends it, is below.",
-        "Write the query argument for a single call that does the task. The query runs exactly as written, with no translation.",
-        JSON.stringify(definitionOf(testCase.tool), null, 2),
-      ].join("\n\n"),
-      prompt: `Organization: sentry-mcp-evals.\nTask: ${testCase.task}`,
-    });
-    if (!validQuery(testCase)(object.query)) {
-      // The reporter shows only the score, so print what the model sent.
-      console.log(
-        `search-query-syntax: ${input} wrote ${JSON.stringify(object.query)}`,
-      );
-    }
-    return { result: JSON.stringify({ query: object.query }) };
+const cases: EvalCase[] = Object.entries(CASES).map(([input, testCase]) => ({
+  input,
+  expected: { query: validQuery(testCase) },
+}));
+
+describeEval(
+  "search-query-syntax",
+  {
+    harness: createTaskHarness("search-query-syntax", async (input) => {
+      const testCase = CASES[input];
+      if (!testCase) throw new Error(`No case for eval input: ${input}`);
+      const { object } = await generateObject({
+        model: getOpenRouterModel(),
+        schema: z.object({
+          query: z.string().describe("The query argument you would pass"),
+        }),
+        system: [
+          "You call one Sentry MCP tool. Its definition, as the server sends it, is below.",
+          "Write the query argument for a single call that does the task. The query runs exactly as written, with no translation.",
+          JSON.stringify(definitionOf(testCase.tool), null, 2),
+        ].join("\n\n"),
+        prompt: `Organization: sentry-mcp-evals.\nTask: ${testCase.task}`,
+      });
+      if (!validQuery(testCase)(object.query)) {
+        // The reporter shows only the score, so print what the model sent.
+        console.log(
+          `search-query-syntax: ${input} wrote ${JSON.stringify(object.query)}`,
+        );
+      }
+      return { result: JSON.stringify({ query: object.query }) };
+    }),
+    judges: [StructuredOutputJudge({ match: "fuzzy" })],
+    judgeThreshold: 0.6,
   },
-  scorers: [StructuredOutputScorer({ match: "fuzzy" })],
-  threshold: 0.6,
-  timeout: 60000,
-});
+  (it) => defineEvalCases(it, cases),
+);

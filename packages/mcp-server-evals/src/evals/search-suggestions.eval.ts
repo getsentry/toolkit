@@ -1,9 +1,14 @@
 import { SentryApiService } from "@sentry/mcp-core/api-client";
 import { suggestSearchEventsFix } from "@sentry/mcp-core/tools/search-events/agent";
 import { suggestSearchIssuesFix } from "@sentry/mcp-core/tools/search-issues/agent";
-import { describeEval } from "vitest-evals/legacy";
+import { describeEval } from "vitest-evals";
+import {
+  createTaskHarness,
+  defineEvalCases,
+  type EvalCase,
+  StructuredOutputJudge,
+} from "./utils";
 import "../setup-env";
-import { StructuredOutputScorer } from "./utils/structuredOutputScorer";
 
 // The search tools run every query as written. When Sentry rejects it, or an
 // event search matches nothing, the agent suggests a corrected request, shown
@@ -36,69 +41,77 @@ function isEventRequest(input: string): input is keyof typeof EVENT_REQUESTS {
   return input in EVENT_REQUESTS;
 }
 
-describeEval("search-events-suggestions", {
-  data: async () => [
-    {
-      input: "unhandled errors",
-      expected: {
-        hint: hintMatching(/error\.handled:false|error\.unhandled:true/),
-      },
+const searchEventsSuggestionsCases: EvalCase[] = [
+  {
+    input: "unhandled errors",
+    expected: {
+      hint: hintMatching(/error\.handled:false|error\.unhandled:true/),
     },
-    {
-      input: "warning logs from production",
-      expected: {
-        hint: hintMatching(
-          /(?:severity|level):warn(?:ing)?/,
-          /environment:production/,
-        ),
-      },
-    },
-  ],
-  task: async (input) => {
-    if (!isEventRequest(input)) {
-      throw new Error(`No request for eval input: ${input}`);
-    }
-    const { dataset, fields, sort } = EVENT_REQUESTS[input];
-    const hint = await suggestSearchEventsFix({
-      ran: { query: input, fields: [...fields], sort },
-      dataset,
-      problem: EMPTY_RESULT_PROBLEM,
-      statsPeriod: "7d",
-      organizationSlug: "sentry-mcp-evals",
-      apiService: new SentryApiService({ accessToken: "test-token" }),
-      environmentNames: ["production"],
-    });
-    return { result: JSON.stringify({ hint }) };
   },
-  scorers: [StructuredOutputScorer({ match: "fuzzy" })],
-  threshold: 0.6,
-  timeout: 60000,
-});
+  {
+    input: "warning logs from production",
+    expected: {
+      hint: hintMatching(
+        /(?:severity|level):warn(?:ing)?/,
+        /environment:production/,
+      ),
+    },
+  },
+];
 
-describeEval("search-issues-suggestions", {
-  data: async () => [
-    {
-      input: "is:unresolved issue.type:cron",
-      expected: {
-        hint: hintMatching(
-          /is:unresolved/,
-          /issue\.type:monitor_check_in_failure|issue\.category:cron/,
-        ),
-      },
-    },
-  ],
-  task: async (input) => {
-    const hint = await suggestSearchIssuesFix({
-      query: input,
-      sort: "date",
-      problem:
-        "Sentry rejected it as written: Error parsing search query: Invalid type value of 'cron'",
-      organizationSlug: "sentry-mcp-evals",
-      apiService: new SentryApiService({ accessToken: "test-token" }),
-    });
-    return { result: JSON.stringify({ hint }) };
+describeEval(
+  "search-events-suggestions",
+  {
+    harness: createTaskHarness("search-events-suggestions", async (input) => {
+      if (!isEventRequest(input)) {
+        throw new Error(`No request for eval input: ${input}`);
+      }
+      const { dataset, fields, sort } = EVENT_REQUESTS[input];
+      const hint = await suggestSearchEventsFix({
+        ran: { query: input, fields: [...fields], sort },
+        dataset,
+        problem: EMPTY_RESULT_PROBLEM,
+        statsPeriod: "7d",
+        organizationSlug: "sentry-mcp-evals",
+        apiService: new SentryApiService({ accessToken: "test-token" }),
+        environmentNames: ["production"],
+      });
+      return { result: JSON.stringify({ hint }) };
+    }),
+    judges: [StructuredOutputJudge({ match: "fuzzy" })],
+    judgeThreshold: 0.6,
   },
-  scorers: [StructuredOutputScorer({ match: "fuzzy" })],
-  threshold: 0.6,
-  timeout: 60000,
-});
+  (it) => defineEvalCases(it, searchEventsSuggestionsCases),
+);
+
+const searchIssuesSuggestionsCases: EvalCase[] = [
+  {
+    input: "is:unresolved issue.type:cron",
+    expected: {
+      hint: hintMatching(
+        /is:unresolved/,
+        /issue\.type:monitor_check_in_failure|issue\.category:cron/,
+      ),
+    },
+  },
+];
+
+describeEval(
+  "search-issues-suggestions",
+  {
+    harness: createTaskHarness("search-issues-suggestions", async (input) => {
+      const hint = await suggestSearchIssuesFix({
+        query: input,
+        sort: "date",
+        problem:
+          "Sentry rejected it as written: Error parsing search query: Invalid type value of 'cron'",
+        organizationSlug: "sentry-mcp-evals",
+        apiService: new SentryApiService({ accessToken: "test-token" }),
+      });
+      return { result: JSON.stringify({ hint }) };
+    }),
+    judges: [StructuredOutputJudge({ match: "fuzzy" })],
+    judgeThreshold: 0.6,
+  },
+  (it) => defineEvalCases(it, searchIssuesSuggestionsCases),
+);

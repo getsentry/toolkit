@@ -20,7 +20,7 @@ function assertion(overrides) {
       eval: {
         scores: [
           {
-            name: "ToolCallScorer",
+            name: "ToolCallJudge",
             score: 1,
             metadata: { rationale: "Called get_issue_details", matched: 1 },
           },
@@ -67,7 +67,7 @@ test("maps a scored case", () => {
       error: null,
       scores: [
         {
-          name: "ToolCallScorer",
+          name: "ToolCallJudge",
           score: 1,
           explanation: "Called get_issue_details",
           metadata: { matched: 1 },

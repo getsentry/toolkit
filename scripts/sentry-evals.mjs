@@ -28,13 +28,14 @@ function evalFile(filename) {
 
 /**
  * Maps one Vitest assertion and the `meta.eval` that `describeEval` from
- * `vitest-evals/legacy` records to a Sentry Evals case.
+ * `vitest-evals` records to a Sentry Evals case.
  */
 function caseResult(file, assertion) {
   const evaluation = assertion.meta?.eval;
   const unfinished = assertion.status === "pending";
-  // describeEval records meta.eval only once the task returns, so a failure
-  // without it means the case could not run, such as a model API error.
+  // describeEval records meta.eval only once the harness run returns and the
+  // judges score it, so a failure without it means the case could not run,
+  // such as a model API error.
   const errored = unfinished || (assertion.status === "failed" && !evaluation);
   return {
     name: `${file} > ${assertion.fullName}`,
