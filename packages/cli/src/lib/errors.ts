@@ -748,6 +748,14 @@ export const COMMAND_LINE_BREAK_FIELD = "command.line_break";
 export const COMMAND_NOT_FOUND_FIELD = "command.not_found";
 
 /**
+ * `ValidationError` field for an agent handoff whose sign-in did not finish,
+ * usually because the user didn't approve the device code before it expired
+ * or denied it (CLI-5BT). The login flow already printed the reason. Error
+ * reporting silences it.
+ */
+export const HANDOFF_SIGN_IN_FIELD = "handoff.sign_in";
+
+/**
  * `ValidationError` field for a port that another process holds, such as
  * `sentry local serve` or a plain `sentry local run`. Error reporting
  * silences it.
