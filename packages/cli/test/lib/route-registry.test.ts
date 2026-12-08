@@ -30,7 +30,7 @@ function command(brief: string) {
     docs: { brief },
     auth: false,
     async *func() {
-      yield;
+      // no-op
     },
   });
 }
@@ -83,10 +83,10 @@ describe("route registry", () => {
       "help",
     ]);
 
-    let hint = "";
-    const stderr = { write: (s: string) => (hint += s) };
-    expect(interceptSubcommand("login", stderr, "auth")).toBeUndefined();
-    expect(hint).toContain("sentry auth login");
+    const stderr = { write: () => undefined };
+    expect(() => interceptSubcommand("login", stderr, "auth")).toThrow(
+      "sentry auth login",
+    );
   });
 
   test("library modules never import app.ts", async () => {
@@ -115,7 +115,7 @@ describe("route registry", () => {
                   return;
                 }
                 // Only our own modules matter; `with { type }` imports are assets.
-                if (!RELATIVE_IMPORT.test(args.path) || args.with.type) {
+                if (!RELATIVE_IMPORT.test(args.path) || args.with["type"]) {
                   return { path: args.path, external: true };
                 }
                 const target = resolve(args.resolveDir, args.path).replace(

@@ -53,7 +53,7 @@ test("reports a receiver-side retention race without claiming a successful save"
     <RetentionSettings
       limit={500}
       count={8}
-      streamUrl="http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=test"
+      streamUrl="http://127.0.0.1:8969/stream/web?cap=test"
       editable
     />,
   );
@@ -66,22 +66,18 @@ test("reports a receiver-side retention race without claiming a successful save"
   );
   await waitFor(() =>
     expect(
-      (
-        screen.getByRole("button", {
-          name: "Apply envelope limit",
-        }) as HTMLButtonElement
-      ).disabled,
+      screen.getByRole<HTMLButtonElement>("button", {
+        name: "Apply envelope limit",
+      }).disabled,
     ).toBe(false),
   );
   expect(fetch).toHaveBeenCalledWith(
-    new URL(
-      "http://127.0.0.1:8969/_local/v1/sessions/web/ui/retention?cap=test",
-    ),
+    new URL("http://127.0.0.1:8969/stream/web/ui/retention?cap=test"),
     expect.objectContaining({ body: '{"maxEnvelopes":8}' }),
   );
-  expect(
-    (screen.getByLabelText("Envelope limit") as HTMLInputElement).value,
-  ).toBe("8");
+  expect(screen.getByLabelText<HTMLInputElement>("Envelope limit").value).toBe(
+    "8",
+  );
   expect(screen.getByText("8 envelopes currently retained.")).not.toBeNull();
 });
 
@@ -102,11 +98,9 @@ test.each([0, 1, 8])(
       ),
     ).not.toBeNull();
     expect(
-      (
-        screen.getByRole("spinbutton", {
-          name: "Envelope limit",
-        }) as HTMLInputElement
-      ).value,
+      screen.getByRole<HTMLInputElement>("spinbutton", {
+        name: "Envelope limit",
+      }).value,
     ).toBe("500");
     expect(screen.queryByText(/displayed/)).toBeNull();
   },
@@ -147,7 +141,7 @@ test.each([1, 50000])(
       <RetentionSettings
         limit={500}
         count={0}
-        streamUrl="http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=test"
+        streamUrl="http://127.0.0.1:8969/stream/web?cap=test"
         editable
       />,
     );

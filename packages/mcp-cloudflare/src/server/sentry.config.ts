@@ -1,6 +1,6 @@
 import type { CloudflareOptions } from "@sentry/cloudflare";
 import * as Sentry from "@sentry/cloudflare";
-import { sentryBeforeSend } from "@sentry/mcp-core/telem/sentry";
+import { mcpServerBeforeSend } from "@sentry/mcp-core/telem/sentry";
 import { LIB_VERSION } from "@sentry/mcp-core/version";
 import type { Env } from "./types";
 
@@ -14,7 +14,7 @@ export default function getSentryConfig(env: Env): CloudflareOptions {
   return {
     dsn: env.SENTRY_DSN,
     tracesSampleRate: 0.3,
-    beforeSend: sentryBeforeSend,
+    beforeSend: mcpServerBeforeSend,
     initialScope: {
       tags: scopeContext,
       // SDK v11 does not copy scope tags onto streamed spans.
@@ -23,7 +23,7 @@ export default function getSentryConfig(env: Env): CloudflareOptions {
     ...(versionId ? { release: versionId } : {}),
     environment:
       env.SENTRY_ENVIRONMENT ??
-      (process.env.NODE_ENV !== "production" ? "development" : "production"),
+      (process.env["NODE_ENV"] !== "production" ? "development" : "production"),
     integrations: [Sentry.zodErrorsIntegration()],
   };
 }

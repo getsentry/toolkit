@@ -1,14 +1,14 @@
-import { searchEventsAgent } from "@sentry/mcp-core/tools/search-events/agent";
-import { SentryApiService } from "@sentry/mcp-core/api-client";
-import "../setup-env";
 import { describeEval } from "vitest-evals";
 import {
   createTaskHarness,
   defineEvalCases,
+  type EvalCase,
   StructuredOutputJudge,
   ToolCallJudge,
-  type EvalCase,
 } from "./utils";
+import { searchEventsAgent } from "@sentry/mcp-core/tools/search-events/agent";
+import { SentryApiService } from "@sentry/mcp-core/api-client";
+import "../setup-env";
 
 // The shared MSW server is already started in setup-env.ts
 
@@ -255,6 +255,38 @@ const cases: EvalCase[] = [
       // timeRange is optional
     },
   },
+  {
+    // Explicit error filters, including timestamp filters, are not dropped.
+    input:
+      "In errors, search for environment:production server_name:web-1 timestamp:>=2026-01-01T00:00:00, newest first.",
+    expected: {
+      dataset: "errors",
+      query: (value: unknown) =>
+        typeof value === "string" &&
+        [
+          "environment:production",
+          "server_name:web-1",
+          "timestamp:>=2026-01-01T00:00:00",
+        ].every((token) => value.includes(token)) &&
+        !/\bmessage\s*:/i.test(value) &&
+        !/\blog\.body\s*:/i.test(value),
+      sort: "-timestamp",
+    },
+  },
+  {
+    // OR stays OR: never searched as AND.
+    input:
+      "In errors, search for (level:error OR level:fatal) release:1.2.3 from the last day.",
+    expected: {
+      dataset: "errors",
+      query: (value: unknown) =>
+        typeof value === "string" &&
+        value.includes("release:1.2.3") &&
+        /level:error\s+OR\s+level:fatal|level:\[error,\s*fatal\]/.test(value) &&
+        !/\bmessage\s*:/i.test(value) &&
+        !/\blog\.body\s*:/i.test(value),
+    },
+  },
 ];
 
 describeEval(
@@ -274,7 +306,7 @@ describeEval(
 
       return {
         result: JSON.stringify(agentResult.result),
-        toolCalls: agentResult.toolCalls.map((call: any) => ({
+        toolCalls: agentResult.toolCalls.map((call) => ({
           name: call.toolName,
           arguments: call.args,
         })),

@@ -65,19 +65,17 @@ interface ReplayTimeRange {
 export interface FormatReplayResultsParams {
   replays: ReplayDetails[];
   inputQuery: string;
-  includeExplanation: boolean;
   organizationSlug: string;
   apiService: SentryApiService;
   searchUrl: string;
   replayQuery: string;
   sort: string;
-  environment?: string | string[] | null;
-  explanation?: string;
+  environment?: string | string[] | null | undefined;
   timeRange?: ReplayTimeRange;
   executedSearch?: ExecutedSearch;
   experimentalMode?: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
 }
 
 const REPLAY_RESULTS_HINT =
@@ -96,7 +94,6 @@ const nameVersionSchema = z.object({
 
 export const searchReplaysOutputSchema = z.object({
   query: z.string(),
-  explanation: z.string().nullable(),
   executedSearch: z.object({
     query: z.string(),
     sort: z.string(),
@@ -193,10 +190,6 @@ export function buildStructuredReplayResults(
 
   return structuredResult({
     query: params.inputQuery,
-    explanation:
-      params.includeExplanation && params.explanation
-        ? params.explanation
-        : null,
     executedSearch: {
       query: params.replayQuery,
       sort: params.sort,
@@ -268,37 +261,11 @@ export function isValidReplaySort(sort: string): boolean {
 }
 
 export function formatReplayResults(params: FormatReplayResultsParams): string {
-  const {
-    replays,
-    inputQuery,
-    includeExplanation,
-    organizationSlug,
-    apiService,
-    searchUrl,
-    replayQuery,
-    sort,
-    environment,
-    explanation,
-    timeRange,
-  } = params;
+  const { replays, inputQuery, organizationSlug, apiService, searchUrl } =
+    params;
 
   let output = `# Search Results for "${inputQuery}"\n\n`;
   output += formatSearchPresentationHint(REPLAY_RESULTS_HINT);
-
-  if (includeExplanation) {
-    output += "## Query Translation\n";
-    output += `Input query: "${inputQuery}"\n`;
-    output += `Replay query: \`${replayQuery || "(none)"}\`\n`;
-    if (environment) {
-      output += `Environment: ${formatReplayEnvironment(environment)}\n`;
-    }
-    output += `Sort: ${sort}\n`;
-    output += `Time range: ${formatTimeRange(timeRange)}\n\n`;
-
-    if (explanation) {
-      output += `## How I interpreted your query\n\n${explanation}\n\n`;
-    }
-  }
 
   output += formatExecutedSearch(params.executedSearch);
 
@@ -312,7 +279,7 @@ export function formatReplayResults(params: FormatReplayResultsParams): string {
 
   output += `Found **${replays.length}** replay${replays.length === 1 ? "" : "s"}:\n\n`;
 
-  replays.forEach((replay, index) => {
+  for (const [index, replay] of replays.entries()) {
     const replayUrl = apiService.getReplayUrl(organizationSlug, replay.id);
     const user = formatReplayUser(replay);
     const clickSummary = [
@@ -343,7 +310,7 @@ export function formatReplayResults(params: FormatReplayResultsParams): string {
     }
 
     output += "\n";
-  });
+  }
 
   output += "## Next Steps\n\n";
   const replayDetailsInstruction = formatToolCallInstruction({
@@ -413,21 +380,4 @@ function formatTimestamp(value?: string | null): string {
     return "Unknown";
   }
   return value.replace("T", " ").replace("Z", " UTC");
-}
-
-function formatTimeRange(timeRange?: ReplayTimeRange): string {
-  if (!timeRange) {
-    return "Last 14 days";
-  }
-  if (timeRange.statsPeriod) {
-    return `Last ${timeRange.statsPeriod}`;
-  }
-  if (timeRange.start && timeRange.end) {
-    return `${formatTimestamp(timeRange.start)} to ${formatTimestamp(timeRange.end)}`;
-  }
-  return "Last 14 days";
-}
-
-function formatReplayEnvironment(environment: string | string[]): string {
-  return Array.isArray(environment) ? environment.join(", ") : environment;
 }

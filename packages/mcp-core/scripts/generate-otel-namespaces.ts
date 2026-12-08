@@ -1,5 +1,3 @@
-#!/usr/bin/env tsx
-
 import {
   writeFileSync,
   readFileSync,
@@ -170,6 +168,20 @@ function ensureCacheDir() {
   }
 }
 
+/** Whether `outputPath` holds a custom namespace, not one from OpenTelemetry. */
+function isCustomNamespace(outputPath: string): boolean {
+  if (!existsSync(outputPath)) {
+    return false;
+  }
+  const existingJson: unknown = JSON.parse(readFileSync(outputPath, "utf8"));
+  return (
+    typeof existingJson === "object" &&
+    existingJson !== null &&
+    "custom" in existingJson &&
+    existingJson.custom === true
+  );
+}
+
 async function fetchYamlContent(namespace: string): Promise<string | null> {
   ensureCacheDir();
 
@@ -225,7 +237,7 @@ function convertYamlToJson(
   namespace: string,
 ): JsonNamespace {
   // Parse YAML and validate with Zod
-  const parsedYaml = parseYaml(yamlContent);
+  const parsedYaml: unknown = parseYaml(yamlContent);
   const validationResult = OtelYamlFileSchema.safeParse(parsedYaml);
 
   if (!validationResult.success) {
@@ -236,11 +248,10 @@ function convertYamlToJson(
 
   const otelData = validationResult.data;
 
-  if (otelData.groups.length === 0) {
+  const group = otelData.groups.at(0); // Take the first group
+  if (!group) {
     throw new Error(`No groups found in ${namespace}/registry.yaml`);
   }
-
-  const group = otelData.groups[0]; // Take the first group
   const attributes: Record<string, JsonAttribute> = {};
 
   for (const attr of group.attributes) {
@@ -322,26 +333,30 @@ async function generateNamespaceFiles() {
     custom?: boolean;
   }> = [];
 
-  for (const namespace of KNOWN_NAMESPACES) {
+  const namespaces = KNOWN_NAMESPACES.map((namespace) => {
     const outputPath = resolve(
       DATA_DIR,
       `${namespace.replace(/-/g, "_")}.json`,
     );
+    return { namespace, outputPath, custom: isCustomNamespace(outputPath) };
+  });
+  const fetched = await Promise.all(
+    namespaces.map(async (entry) => ({
+      ...entry,
+      yamlContent: entry.custom
+        ? null
+        : await fetchYamlContent(entry.namespace),
+    })),
+  );
 
-    // Check if file exists and has custom content (not from OpenTelemetry)
-    if (existsSync(outputPath)) {
-      const existingContent = readFileSync(outputPath, "utf8");
-      const existingJson = JSON.parse(existingContent);
-
-      // Skip if this appears to be a custom namespace (not from OpenTelemetry)
-      if (existingJson.custom === true) {
-        console.log(`⏭️  Skipping custom namespace: ${namespace}`);
-        skipped++;
-        continue;
-      }
+  for (const { namespace, outputPath, custom, yamlContent } of fetched) {
+    // Skip a custom namespace (not from OpenTelemetry)
+    if (custom) {
+      console.log(`⏭️  Skipping custom namespace: ${namespace}`);
+      skipped++;
+      continue;
     }
 
-    const yamlContent = await fetchYamlContent(namespace);
     if (!yamlContent) {
       console.log(`⏭️  Skipping ${namespace} (no registry.yaml found)`);
       skipped++;
@@ -395,7 +410,7 @@ function generateNamespacesIndex(
         namespaces.push({
           namespace: data.namespace,
           description: data.description,
-          custom: data.custom,
+          ...(data.custom !== undefined && { custom: data.custom }),
         });
       } catch (error) {
         console.warn(`⚠️  Failed to read ${file} for index`);

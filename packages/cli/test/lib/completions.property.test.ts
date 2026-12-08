@@ -12,13 +12,13 @@
 
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { proposeCompletions } from "@stricli/core";
 import { constantFrom, assert as fcAssert, property } from "fast-check";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { app, routes } from "../../src/app.js";
+import { buildContext } from "../../src/context.js";
 import generatedTargets from "../../src/generated/completion-targets.json";
 import {
   COMPLETION_VALUES,
@@ -33,11 +33,15 @@ import {
   generateZshCompletion,
 } from "../../src/lib/completions.js";
 import {
+  type CommandCompletions,
   extractCommandCompletions,
   extractRouteGroups,
   type RouteMap,
 } from "../../src/lib/introspect.js";
 import { DEFAULT_NUM_RUNS } from "../model-based/helpers.js";
+import { at } from "../helpers.js";
+
+const generatedCommands = generatedTargets.commands as CommandCompletions;
 
 // -- Arbitraries --
 
@@ -64,7 +68,8 @@ const completionContext = {
     },
     stdin: process.stdin,
   },
-  forCommand: () => ({}),
+  // Route completion never runs a command; the real builder only types it.
+  forCommand: buildContext(process).forCommand,
 };
 
 // -- Tests --
@@ -208,77 +213,83 @@ describe("proposeCompletions: Stricli integration", () => {
   ]);
 
   test("subcommands match extractCommandTree for each group without defaultCommand", async () => {
-    for (const group of tree.groups) {
-      if (groupsWithDefaultCommand.has(group.name)) {
-        continue;
-      }
-      const completions = await proposeCompletions(
-        app,
-        [group.name, ""],
-        completionContext,
-      );
-      const actual = completions.map((c) => c.completion).sort();
-      const expected = group.subcommands.map((s) => s.name).sort();
-      expect(actual).toEqual(expected);
-    }
+    await Promise.all(
+      tree.groups.map(async (group) => {
+        if (groupsWithDefaultCommand.has(group.name)) {
+          return;
+        }
+        const completions = await proposeCompletions(
+          app,
+          [group.name, ""],
+          completionContext,
+        );
+        const actual = completions.map((c) => c.completion).sort();
+        const expected = group.subcommands.map((s) => s.name).sort();
+        expect(actual).toEqual(expected);
+      }),
+    );
   });
 
   test("groups with defaultCommand propose flags for the default view command", async () => {
-    for (const group of tree.groups) {
-      if (!groupsWithDefaultCommand.has(group.name)) {
-        continue;
-      }
-      const completions = await proposeCompletions(
-        app,
-        [group.name, ""],
-        completionContext,
-      );
-      const actual = completions.map((c) => c.completion);
-      // With defaultCommand: "view", Stricli proposes flags for the view
-      // command rather than subcommand names. Verify it returns flags.
-      for (const completion of actual) {
-        expect(completion.startsWith("--")).toBe(true);
-      }
-    }
+    await Promise.all(
+      tree.groups.map(async (group) => {
+        if (!groupsWithDefaultCommand.has(group.name)) {
+          return;
+        }
+        const completions = await proposeCompletions(
+          app,
+          [group.name, ""],
+          completionContext,
+        );
+        const actual = completions.map((c) => c.completion);
+        // With defaultCommand: "view", Stricli proposes flags for the view
+        // command rather than subcommand names. Verify it returns flags.
+        for (const completion of actual) {
+          expect(completion.startsWith("--")).toBe(true);
+        }
+      }),
+    );
   });
 
   test("partial prefix filters subcommands correctly", async () => {
-    for (const group of tree.groups) {
-      if (
-        group.subcommands.length === 0 ||
-        groupsWithDefaultCommand.has(group.name)
-      ) {
-        continue;
-      }
-      // Pick the first subcommand's first character as prefix
-      const prefix = group.subcommands[0].name[0];
-      const completions = await proposeCompletions(
-        app,
-        [group.name, prefix],
-        completionContext,
-      );
+    await Promise.all(
+      tree.groups.map(async (group) => {
+        if (
+          group.subcommands.length === 0 ||
+          groupsWithDefaultCommand.has(group.name)
+        ) {
+          return;
+        }
+        // Pick the first subcommand's first character as prefix
+        const prefix = at(group.subcommands, 0).name.charAt(0);
+        const completions = await proposeCompletions(
+          app,
+          [group.name, prefix],
+          completionContext,
+        );
 
-      // Every returned completion should start with the prefix
-      for (const c of completions) {
-        expect(c.completion.startsWith(prefix)).toBe(true);
-      }
+        // Every returned completion should start with the prefix
+        for (const c of completions) {
+          expect(c.completion.startsWith(prefix)).toBe(true);
+        }
 
-      // Every expected subcommand starting with the prefix should be returned
-      const expected = group.subcommands
-        .filter((s) => s.name.startsWith(prefix))
-        .map((s) => s.name)
-        .sort();
-      const actual = completions.map((c) => c.completion).sort();
-      expect(actual).toEqual(expected);
-    }
+        // Every expected subcommand starting with the prefix should be returned
+        const expected = group.subcommands
+          .filter((s) => s.name.startsWith(prefix))
+          .map((s) => s.name)
+          .sort();
+        const actual = completions.map((c) => c.completion).sort();
+        expect(actual).toEqual(expected);
+      }),
+    );
   });
 });
 
 describe("property: flag names", () => {
   test("hidden flags are excluded", () => {
-    for (const command of Object.values(generatedTargets.commands)) {
+    for (const command of Object.values(generatedCommands)) {
       // The global --log-level is hidden; the parser still accepts it
-      expect(command.flagNames ?? {}).not.toHaveProperty("--log-level");
+      expect(command.flagNames).not.toHaveProperty("--log-level");
     }
   });
 });
@@ -399,10 +410,9 @@ describe(
       // A `sentry` on PATH that runs this checkout, from any directory
       const binDir = join(root, "bin");
       mkdirSync(binDir);
-      const tsx = createRequire(import.meta.url).resolve("tsx/esm");
       writeFileSync(
         join(binDir, "sentry"),
-        `#!/bin/sh\nexec "${process.execPath}" --import "${tsx}" --import "${join(cliDir, "script/require-shim.mjs")}" "${join(cliDir, "src/bin.ts")}" "$@"\n`,
+        `#!/bin/sh\nexec "${process.execPath}" --experimental-strip-types --import "${join(cliDir, "script/require-shim.mjs")}" "${join(cliDir, "src/bin.ts")}" "$@"\n`,
         { mode: 0o755 },
       );
       workDir = join(root, "work");
@@ -418,7 +428,7 @@ describe(
       );
       env = {
         ...process.env,
-        PATH: `${binDir}:${process.env.PATH}`,
+        PATH: `${binDir}:${process.env["PATH"]}`,
         SENTRY_CONFIG_DIR: join(root, "config"),
       };
     });
@@ -544,7 +554,7 @@ describe("complete.ts: generated completion targets", () => {
   });
 
   test("project create completes name:platform specs", () => {
-    expect(generatedTargets.commands["project create"]?.positionals).toEqual([
+    expect(generatedTargets.commands["project create"].positionals).toEqual([
       PROJECT_SPEC_TARGET,
     ]);
   });

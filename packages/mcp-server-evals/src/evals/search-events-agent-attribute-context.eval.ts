@@ -1,14 +1,14 @@
-import { searchEventsAgent } from "@sentry/mcp-core/tools/search-events/agent";
-import { SentryApiService } from "@sentry/mcp-core/api-client";
-import "../setup-env";
 import { describeEval } from "vitest-evals";
 import {
   createTaskHarness,
   defineEvalCases,
+  type EvalCase,
   StructuredOutputJudge,
   ToolCallJudge,
-  type EvalCase,
 } from "./utils";
+import { searchEventsAgent } from "@sentry/mcp-core/tools/search-events/agent";
+import { SentryApiService } from "@sentry/mcp-core/api-client";
+import "../setup-env";
 
 // Compares the attribute the agent picks when the trace-items attributes
 // endpoint is called with and without `expand=context`. The with-context
@@ -17,8 +17,11 @@ import {
 //
 // This service forces the context on or off for every attributes request.
 class AttributeContextApiService extends SentryApiService {
-  constructor(private readonly attributeContext: boolean) {
+  private readonly attributeContext: boolean;
+
+  constructor(attributeContext: boolean) {
     super({ accessToken: "test-token" });
+    this.attributeContext = attributeContext;
   }
 
   override listTraceItemAttributes(
@@ -31,7 +34,7 @@ class AttributeContextApiService extends SentryApiService {
   }
 }
 
-const withoutContextCases: EvalCase[] = [
+const searchEventsAgentAttributesWithoutContextCases: EvalCase[] = [
   {
     // http.method is also picked from the static span fields
     input: "Count spans grouped by HTTP method over the last 7 days",
@@ -235,7 +238,7 @@ describeEval(
 
         return {
           result: JSON.stringify(agentResult.result),
-          toolCalls: agentResult.toolCalls.map((call: any) => ({
+          toolCalls: agentResult.toolCalls.map((call) => ({
             name: call.toolName,
             arguments: call.args,
           })),
@@ -247,10 +250,10 @@ describeEval(
       StructuredOutputJudge({ match: "fuzzy" }), // Validates the structured query output with flexible matching
     ],
   },
-  (it) => defineEvalCases(it, withoutContextCases),
+  (it) => defineEvalCases(it, searchEventsAgentAttributesWithoutContextCases),
 );
 
-const withContextCases: EvalCase[] = [
+const searchEventsAgentAttributesWithContextCases: EvalCase[] = [
   {
     // Context marks http.method as deprecated in favor of http.request.method
     input: "Count spans grouped by HTTP method over the last 7 days",
@@ -490,7 +493,7 @@ describeEval(
 
         return {
           result: JSON.stringify(agentResult.result),
-          toolCalls: agentResult.toolCalls.map((call: any) => ({
+          toolCalls: agentResult.toolCalls.map((call) => ({
             name: call.toolName,
             arguments: call.args,
           })),
@@ -502,5 +505,5 @@ describeEval(
       StructuredOutputJudge({ match: "fuzzy" }), // Validates the structured query output with flexible matching
     ],
   },
-  (it) => defineEvalCases(it, withContextCases),
+  (it) => defineEvalCases(it, searchEventsAgentAttributesWithContextCases),
 );

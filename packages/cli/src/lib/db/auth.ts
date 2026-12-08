@@ -271,9 +271,9 @@ export type AuthSource = "env:SENTRY_AUTH_TOKEN" | "env:SENTRY_TOKEN" | "oauth";
 
 export type AuthConfig = {
   token?: string;
-  refreshToken?: string;
-  expiresAt?: number;
-  issuedAt?: number;
+  refreshToken?: string | undefined;
+  expiresAt?: number | undefined;
+  issuedAt?: number | undefined;
   source: AuthSource;
 };
 
@@ -297,14 +297,14 @@ export function getRawEnvToken(): string | undefined {
 function getEnvToken(): { token: string; source: AuthSource } | undefined {
   // Preserve presence rules: whitespace is unset, but control-only credentials
   // must remain selected so validation cannot silently fall back to another identity.
-  const authToken = getEnv().SENTRY_AUTH_TOKEN?.trim();
+  const authToken = getEnv()["SENTRY_AUTH_TOKEN"]?.trim();
   if (authToken) {
     return {
       token: trimAuthToken(authToken) || authToken,
       source: "env:SENTRY_AUTH_TOKEN",
     };
   }
-  const sentryToken = getEnv().SENTRY_TOKEN?.trim();
+  const sentryToken = getEnv()["SENTRY_TOKEN"]?.trim();
   if (sentryToken) {
     return {
       token: trimAuthToken(sentryToken) || sentryToken,
@@ -339,7 +339,7 @@ export function getActiveEnvVarName(): string {
  * `true`, `yes`, `on`, ...). Negative or unrecognized values leave it off.
  */
 export function isForceEnvTokenSet(): boolean {
-  return parseBoolValue(getEnv().SENTRY_FORCE_ENV_TOKEN ?? "") === true;
+  return parseBoolValue(getEnv()["SENTRY_FORCE_ENV_TOKEN"] ?? "") === true;
 }
 
 /** Whether `SENTRY_FORCE_ENV_TOKEN` makes a set env token the only credential. */
@@ -419,7 +419,7 @@ export function getAuthConfig(): AuthConfig | undefined {
     }
 
     return {
-      token: row.token ?? undefined,
+      token: row.token,
       refreshToken: row.refresh_token ?? undefined,
       expiresAt: row.expires_at ?? undefined,
       issuedAt: row.issued_at ?? undefined,
@@ -667,8 +667,9 @@ export function resetAccountSelection(): void {
  */
 export type SetAuthTokenOptions = {
   host?: string;
-  newAccount?: boolean;
-  accountId?: string;
+  clientId?: string | undefined;
+  newAccount?: boolean | undefined;
+  accountId?: string | undefined;
 };
 
 /** Drop all memoized active-credential state after an account mutation. */
@@ -711,7 +712,7 @@ export function setAuthToken(
     // SENTRY_HOST or `.sentryclirc` says. With none there, a new account.
     // Re-authorizing a specific account targets exactly that account.
     const existing = reauthorizeId
-      ? findAccountToReauthorize(reauthorizeId, options?.host)
+      ? findAccountToReauthorize(reauthorizeId, options.host)
       : options?.newAccount
         ? undefined
         : findAccountToReplace(options?.host);
@@ -732,6 +733,7 @@ export function setAuthToken(
       host,
       token: normalizedToken,
       refresh_token: newRefreshToken ?? null,
+      client_id: options?.clientId ?? null,
       expires_at: expiresAt,
       issued_at: issuedAt,
     };
@@ -743,11 +745,12 @@ export function setAuthToken(
       return insertActiveAccountRow(values, now);
     }
     db.query(
-      "UPDATE accounts SET host = ?, token = ?, refresh_token = ?, expires_at = ?, issued_at = ?, updated_at = ? WHERE account_id = ?",
+      "UPDATE accounts SET host = ?, token = ?, refresh_token = ?, client_id = ?, expires_at = ?, issued_at = ?, updated_at = ? WHERE account_id = ?",
     ).run(
       values.host,
       values.token,
       values.refresh_token,
+      values.client_id,
       values.expires_at,
       values.issued_at,
       now,
@@ -962,7 +965,7 @@ async function invalidateAccountCredentials(accountId: string): Promise<void> {
     const db = getDatabase();
     deleteAccountOrgRegions(row);
     db.query(
-      "UPDATE accounts SET token = NULL, refresh_token = NULL, expires_at = NULL, issued_at = NULL, updated_at = ? WHERE account_id = ?",
+      "UPDATE accounts SET token = NULL, refresh_token = NULL, client_id = NULL, expires_at = NULL, issued_at = NULL, updated_at = ? WHERE account_id = ?",
     ).run(Date.now(), accountId);
     clearUnscopedIdentityCaches();
   });
@@ -982,7 +985,7 @@ function followDefaultAccountHost(host: string): void {
   if (isSameServer(getConfiguredUrlOrUndefined() ?? DEFAULT_SENTRY_URL, host)) {
     return;
   }
-  getEnv().SENTRY_URL = host;
+  getEnv()["SENTRY_URL"] = host;
   markPersistedDefaultUrl(host);
 }
 
@@ -1182,14 +1185,14 @@ export function withStoredAccount<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   const env: NodeJS.ProcessEnv = { ...getEnv() };
-  delete env.SENTRY_HOST;
-  env.SENTRY_URL = account.host;
+  delete env["SENTRY_HOST"];
+  env["SENTRY_URL"] = account.host;
   // Only the account's own credentials: an env token (forced or as a
   // fallback when the stored one is unusable) must never be sent to the
   // account's server.
-  delete env.SENTRY_AUTH_TOKEN;
-  delete env.SENTRY_TOKEN;
-  delete env.SENTRY_FORCE_ENV_TOKEN;
+  delete env["SENTRY_AUTH_TOKEN"];
+  delete env["SENTRY_TOKEN"];
+  delete env["SENTRY_FORCE_ENV_TOKEN"];
   return withEnv(env, () => {
     getAccountScope().accountId = account.id;
     return fn();
@@ -1211,9 +1214,9 @@ export function withEnvAccount<T>(
   fn: () => Promise<T>,
 ): Promise<T> {
   const env: NodeJS.ProcessEnv = { ...getEnv() };
-  delete env.SENTRY_HOST;
-  env.SENTRY_URL = account.host;
-  env.SENTRY_FORCE_ENV_TOKEN = "1";
+  delete env["SENTRY_HOST"];
+  env["SENTRY_URL"] = account.host;
+  env["SENTRY_FORCE_ENV_TOKEN"] = "1";
   return withEnv(env, fn);
 }
 
@@ -1462,7 +1465,7 @@ export function hasStoredAuthCredentials(): boolean {
 
 export type RefreshTokenOptions = {
   /** Bypass threshold check and always refresh */
-  force?: boolean;
+  force?: boolean | undefined;
   expectedCredential?: Pick<CredentialContext, "host" | "identity">;
 };
 
@@ -1481,6 +1484,7 @@ type StoredCredentialSnapshot = {
   accountId: string;
   token: string;
   refreshToken: string;
+  clientId: string | null;
   expiresAt: number | null;
   issuedAt: number | null;
   updatedAt: number;
@@ -1540,6 +1544,7 @@ function rowMatchesCredential(
     row?.account_id === credential.accountId &&
     row.token === credential.token &&
     row.refresh_token === credential.refreshToken &&
+    row.client_id === credential.clientId &&
     row.expires_at === credential.expiresAt &&
     row.issued_at === credential.issuedAt &&
     row.updated_at === credential.updatedAt &&
@@ -1617,6 +1622,7 @@ async function performTokenRefresh(
   try {
     tokenResponse = await refreshAccessToken(credential.refreshToken, {
       credentialHost: credential.host,
+      clientId: credential.clientId ?? undefined,
     });
   } catch (error) {
     // Only clear auth on explicit rejection, not network errors
@@ -1780,6 +1786,7 @@ export async function refreshToken(
     accountId: row.account_id,
     token: row.token,
     refreshToken: row.refresh_token,
+    clientId: row.client_id,
     expiresAt: row.expires_at,
     issuedAt: row.issued_at,
     updatedAt: row.updated_at,

@@ -144,6 +144,10 @@ describe("extractRequiredScopes", () => {
       "event:admin",
       "alerts:read",
       "alerts:write",
+      "user_preference:read",
+      "user_preference:write",
+      "saved_query:read",
+      "saved_query:write",
     ];
     expect(
       extractRequiredScopes(`Required scopes: ${allScopes.join(", ")}`),

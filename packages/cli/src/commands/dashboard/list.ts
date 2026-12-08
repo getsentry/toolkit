@@ -23,7 +23,7 @@ import {
 } from "../../lib/db/pagination.js";
 import { filterFields } from "../../lib/formatters/json.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { fuzzyMatch } from "../../lib/fuzzy.js";
 import {
@@ -33,6 +33,7 @@ import {
 } from "../../lib/list-command.js";
 import type { ListEnvelope } from "../../lib/org-list.js";
 import { withProgress } from "../../lib/polling.js";
+import { throwIfHelpMatchedNothing } from "../../lib/help-argument.js";
 import {
   buildDashboardsListUrl,
   buildDashboardUrl,
@@ -62,10 +63,10 @@ type DashboardListResult = {
   dashboards: DashboardListItem[];
   orgSlug: string;
   hasMore: boolean;
-  hasPrev?: boolean;
-  nextCursor?: string;
+  hasPrev?: boolean | undefined;
+  nextCursor?: string | undefined;
   /** The title filter used (for empty-state messaging) */
-  titleFilter?: string;
+  titleFilter?: string | undefined;
   /** All titles seen during fetch (for fuzzy suggestions on empty filter results) */
   allTitles?: string[];
 };
@@ -299,6 +300,7 @@ async function fetchDashboards(
   // always uses one page size and resumes mid-page via afterId bookmarks.
   // oxlint-disable-next-line sentry-cli/no-manual-pagination
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listDashboardsPaginated(orgSlug, {
       perPage: opts.perPage,
       cursor: serverCursor,
@@ -418,7 +420,7 @@ export const listCommand = buildListCommand("dashboard", {
   output: {
     human: formatDashboardListHuman,
     jsonTransform: jsonTransformDashboardList,
-    schema: DashboardListItemSchema,
+    schema: listOf(DashboardListItemSchema),
   },
   parameters: {
     positional: dashboardListArguments(() => sentry`dashboard list <org>/`),
@@ -487,6 +489,8 @@ export const listCommand = buildListCommand("dashboard", {
           }),
       ),
     );
+
+    throwIfHelpMatchedNothing(titleFilter, results.length);
 
     // Advance the pagination cursor stack
     advancePaginationState(

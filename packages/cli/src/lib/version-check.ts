@@ -30,7 +30,7 @@ import { GLOBAL_FLAGS } from "./global-flags.js";
 import { logger } from "./logger.js";
 import { cleanupPatchCache } from "./patch-cache.js";
 import {
-  fetchLatestFromGitHubWithSource,
+  fetchLatestStableWithSource,
   fetchLatestNightlyVersionWithSource,
 } from "./upgrade.js";
 import { reportCliError } from "./error-reporting.js";
@@ -297,11 +297,11 @@ function checkForUpdateInBackgroundImpl(): void {
     },
     async (span) => {
       try {
-        // Use GHCR for nightly channel; GitHub Releases for stable.
+        // Use GHCR for nightly channel; the release registry for stable.
         const { version: latestVersion, source } =
           channel === "nightly"
             ? await fetchLatestNightlyVersionWithSource(signal)
-            : await fetchLatestFromGitHubWithSource(signal);
+            : await fetchLatestStableWithSource(signal);
         setVersionCheckInfo(latestVersion);
 
         // Pre-fetch delta patches so `sentry cli upgrade` can apply them offline
@@ -453,12 +453,20 @@ export function resetUpdateNotificationState(): void {
 }
 
 /**
- * Check if update checking is disabled via environment variable, or because
- * persistence is off for this invocation.
+ * Check if update checking is disabled via environment variable
+ * (`SENTRY_CLI_NO_UPDATE_CHECK=1`, or v3's `SENTRY_DISABLE_UPDATE_CHECK` set
+ * to `1` or `true`), or because persistence is off for this invocation.
  * Checked at runtime to support test isolation.
  */
 function isUpdateCheckDisabled(): boolean {
-  return getEnv().SENTRY_CLI_NO_UPDATE_CHECK === "1" || isPersistenceDisabled();
+  const env = getEnv();
+  const v3Disable = env["SENTRY_DISABLE_UPDATE_CHECK"];
+  return (
+    env["SENTRY_CLI_NO_UPDATE_CHECK"] === "1" ||
+    v3Disable === "1" ||
+    v3Disable === "true" ||
+    isPersistenceDisabled()
+  );
 }
 
 /**

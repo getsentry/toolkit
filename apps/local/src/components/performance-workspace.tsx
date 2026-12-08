@@ -1,3 +1,4 @@
+import { ArrowDown, ArrowUp, Info } from "lucide-react";
 import { useMemo, useState } from "react";
 import type { LocalFeedItem } from "@/lib/spotlight.ts";
 import type { TraceGroup } from "@/lib/trace-model.ts";
@@ -5,17 +6,77 @@ import {
   spanInsights,
   webVitalPages,
   VITALS,
+  type VitalMeasurement,
   type VitalName,
 } from "@/lib/performance.ts";
 import { ResizableWorkspace } from "./resizable-workspace.tsx";
+import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
+import { pluralize } from "@/lib/presentation.ts";
+
+const RATING_BARS: Record<VitalMeasurement["rating"], string> = {
+  Good: "bg-emerald-500",
+  "Needs improvement": "bg-amber-500",
+  Poor: "bg-red-500",
+};
+
+function vitalValue(name: VitalName, value: number) {
+  const { unit } = VITALS[name];
+  return `${value.toFixed(name === "cls" ? 3 : 0)}${unit ? ` ${unit}` : ""}`;
+}
+
+/** The selected vital's thresholds, so the visit bars can rely on color. */
+function ThresholdsInfo({ metric }: { metric: VitalName }) {
+  const { label, good, poor } = VITALS[metric];
+  const ranges: Record<VitalMeasurement["rating"], string> = {
+    Good: `up to ${vitalValue(metric, good)}`,
+    "Needs improvement": `${vitalValue(metric, good)} to ${vitalValue(metric, poor)}`,
+    Poor: `above ${vitalValue(metric, poor)}`,
+  };
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={`${label} thresholds`}
+        className="rounded-full p-1 text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <Info aria-hidden="true" className="size-4" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="p-3">
+        <table className="text-xs">
+          <caption className="mb-2 text-left font-medium">
+            {label} thresholds
+          </caption>
+          <tbody className="tabular-nums">
+            {(Object.keys(ranges) as VitalMeasurement["rating"][]).map(
+              (rating) => (
+                <tr key={rating}>
+                  <th scope="row" className="py-1 pr-4 text-left font-normal">
+                    <span className="flex items-center gap-1.5 whitespace-nowrap">
+                      <span
+                        aria-hidden="true"
+                        className={`size-2 rounded-full ${RATING_BARS[rating]}`}
+                      />
+                      {rating}
+                    </span>
+                  </th>
+                  <td className="py-1 whitespace-nowrap">{ranges[rating]}</td>
+                </tr>
+              ),
+            )}
+          </tbody>
+        </table>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function ms(value?: number) {
   return value === undefined ? "—" : `${value.toFixed(1)} ms`;
 }
 function Empty({ children }: { children: string }) {
   return (
-    <p role="status" className="p-6 text-sm text-muted-foreground">
+    <output className="block p-6 text-sm text-muted-foreground">
       {children}
-    </p>
+    </output>
   );
 }
 export function SpanAnalysis({
@@ -73,8 +134,10 @@ export function SpanAnalysis({
       <div className="border-b border-border p-3">
         <h1 className="text-sm font-semibold">{label}</h1>
         <p className="mt-1 text-xs text-muted-foreground">
-          Grouped by captured operation and exact description. Durations and
-          sizes use only executions that include those values.
+          {kind === "resources"
+            ? "Grouped by operation and resource origin and path."
+            : "Grouped by captured operation and exact description."}{" "}
+          Durations and sizes use only executions that include those values.
         </p>
       </div>
       <ResizableWorkspace
@@ -106,7 +169,11 @@ export function SpanAnalysis({
                 className="rounded border px-2 py-1"
                 onClick={() => setAscending(!ascending)}
               >
-                {ascending ? "↑" : "↓"}
+                {ascending ? (
+                  <ArrowUp className="size-3.5" aria-hidden="true" />
+                ) : (
+                  <ArrowDown className="size-3.5" aria-hidden="true" />
+                )}
               </button>
               <span className="ml-auto text-muted-foreground">
                 {groups.length} groups
@@ -209,7 +276,7 @@ export function WebVitalsWorkspace({
       <Empty>
         {query
           ? "No pages match this filter."
-          : "No Web Vitals captured. Send browser pageload transactions with performance measurements."}
+          : "No Web Vitals captured. Send browser pageloads with Web Vitals."}
       </Empty>
     );
   const available = (Object.keys(VITALS) as VitalName[]).filter((name) =>
@@ -217,14 +284,13 @@ export function WebVitalsWorkspace({
   );
   const metric = available.includes(chosenMetric)
     ? chosenMetric
-    : available[0]!;
+    : (available[0] ?? chosenMetric);
   const config = VITALS[metric];
   const max = Math.max(
     config.poor,
     ...selected.visits.map((visit) => visit.metrics[metric]?.value ?? 0),
   );
-  const valueLabel = (value: number) =>
-    `${value.toFixed(metric === "cls" ? 3 : 0)}${config.unit ? ` ${config.unit}` : ""}`;
+  const valueLabel = (value: number) => vitalValue(metric, value);
   return (
     <ResizableWorkspace
       storageKey="sentry.local.vitals-width"
@@ -247,8 +313,7 @@ export function WebVitalsWorkspace({
                 >
                   <span className="block break-words">{page.name}</span>
                   <span className="text-xs text-muted-foreground">
-                    {page.visits.length} captured visit
-                    {page.visits.length === 1 ? "" : "s"}
+                    {pluralize(page.visits.length, "captured visit")}
                   </span>
                 </button>
               </li>
@@ -266,58 +331,58 @@ export function WebVitalsWorkspace({
           Local measurements per visit. These are development samples, not a
           field percentile or a combined performance score.
         </p>
-        <label className="my-4 flex items-center gap-2 text-sm">
-          Measurement
-          <select
-            className="rounded border bg-background p-1"
-            value={metric}
-            onChange={(event) =>
-              setChosenMetric(event.target.value as VitalName)
-            }
-          >
-            {available.map((name) => (
-              <option key={name} value={name}>
-                {VITALS[name].label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Good ≤ {valueLabel(config.good)} · Poor &gt; {valueLabel(config.poor)}
-        </p>
+        <div className="my-4 flex items-center gap-1">
+          <label className="flex items-center gap-2 text-sm">
+            Measurement
+            <select
+              className="rounded border bg-background p-1"
+              value={metric}
+              onChange={(event) =>
+                setChosenMetric(event.target.value as VitalName)
+              }
+            >
+              {available.map((name) => (
+                <option key={name} value={name}>
+                  {VITALS[name].label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <ThresholdsInfo metric={metric} />
+        </div>
         <ol className="space-y-3">
           {selected.visits.map((visit, index) => {
             const measurement = visit.metrics[metric];
             return (
               <li key={visit.item.id} className="border-b border-border pb-3">
-                <button
-                  type="button"
-                  className="mb-1 text-xs text-primary underline"
-                  onClick={() => onSelectItem(visit.item)}
-                >
-                  Inspect visit {index + 1}
-                </button>
+                <div className="mb-1.5 flex items-baseline justify-between gap-2 text-xs">
+                  <button
+                    type="button"
+                    className="text-primary underline"
+                    onClick={() => onSelectItem(visit.item)}
+                  >
+                    Inspect visit {index + 1}
+                  </button>
+                  {measurement ? (
+                    <span className="tabular-nums">
+                      {valueLabel(measurement.value)}
+                    </span>
+                  ) : null}
+                </div>
                 {measurement ? (
-                  <>
-                    <div className="flex justify-between gap-2 text-xs">
-                      <span>{measurement.rating}</span>
-                      <span className="font-mono">
-                        {valueLabel(measurement.value)}
-                      </span>
-                    </div>
+                  <div
+                    // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- the bar is drawn with child elements, so it can't be an <img>
+                    role="img"
+                    aria-label={`${config.label}: ${valueLabel(measurement.value)}, ${measurement.rating}`}
+                    className="h-1.5 overflow-hidden rounded-full bg-muted"
+                  >
                     <div
-                      role="img"
-                      aria-label={`${config.label}: ${valueLabel(measurement.value)}, ${measurement.rating}`}
-                      className="mt-1 h-3 bg-muted"
-                    >
-                      <div
-                        className={`h-full ${measurement.rating === "Good" ? "bg-emerald-500" : measurement.rating === "Poor" ? "bg-red-500" : "bg-amber-500"}`}
-                        style={{
-                          width: `${Math.max(0.5, (measurement.value / max) * 100)}%`,
-                        }}
-                      />
-                    </div>
-                  </>
+                      className={`h-full rounded-full ${RATING_BARS[measurement.rating]}`}
+                      style={{
+                        width: `${Math.max(0.5, (measurement.value / max) * 100)}%`,
+                      }}
+                    />
+                  </div>
                 ) : (
                   <p className="text-xs text-muted-foreground">
                     Not captured for this visit

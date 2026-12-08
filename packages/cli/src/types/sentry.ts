@@ -42,11 +42,15 @@ import type {
   SentryIssueIdentity,
   SentryNamedResource,
 } from "@sentry/toolkit-core/resource-identity";
-import { vOrganizationTraceMetaResponse } from "@sentry/api/valibot";
+import {
+  vListOrganizationTraceItemAttributesResponse,
+  vOrganizationTraceMetaResponse,
+} from "@sentry/api/valibot";
 import {
   array,
   boolean,
   description,
+  fallback,
   type InferOutput,
   literal,
   looseObject,
@@ -484,7 +488,7 @@ export type TraceSpan = {
   project_slug?: string;
   event_id?: string;
   /** Nested child spans */
-  children?: TraceSpan[];
+  children?: TraceSpan[] | undefined;
   /** Span name (often same as op) */
   name?: string;
   /** Always "span" for EAP spans */
@@ -746,7 +750,7 @@ export type DetailedLogsResponse = InferOutput<
  * Mirrors Sentry's TraceItemResponseAttribute:
  * https://github.com/getsentry/sentry/blob/8a4f150b21b/static/app/views/explore/hooks/useTraceItemDetails.tsx#L85-L89
  *
- * The endpoint is EXPERIMENTAL and not yet in @sentry/api (getsentry/sentry-api-schema).
+ * The endpoint is EXPERIMENTAL and not yet in @sentry/api (getsentry/sentry static/packages/api).
  */
 export const TraceItemAttributeSchema = variant("type", [
   object({ name: string(), type: literal("str"), value: string() }),
@@ -775,6 +779,41 @@ export const TraceItemDetailSchema = looseObject({
   attributes: array(TraceItemAttributeSchema),
 }); // preserves meta, links, and any future fields returned by the endpoint
 export type TraceItemDetail = InferOutput<typeof TraceItemDetailSchema>;
+
+// Trace item attribute details
+
+const sdkTraceItemAttribute =
+  vListOrganizationTraceItemAttributesResponse.item.entries;
+
+/** Response from the `trace-items/attributes/details/` endpoint. */
+export const TraceItemAttributeDetailsSchema = looseObject({
+  name: sdkTraceItemAttribute.name,
+  attributeType: sdkTraceItemAttribute.attributeType,
+  attributeSource: sdkTraceItemAttribute.attributeSource,
+  datasets: array(string()),
+  context: fallback(sdkTraceItemAttribute.context, undefined),
+  stats: record(
+    string(),
+    looseObject({
+      lastSeen: nullable(string()),
+      cardinality: nullable(number()),
+      modifiedCount: optional(nullable(number())),
+    }),
+  ),
+  lastSeen: nullable(string()),
+  changelog: optional(
+    array(
+      looseObject({
+        version: string(),
+        prs: optional(array(number())),
+        description: optional(string()),
+      }),
+    ),
+  ),
+});
+export type TraceItemAttributeDetails = InferOutput<
+  typeof TraceItemAttributeDetailsSchema
+>;
 
 // Trace-log types (from /organizations/{org}/trace-logs/ endpoint)
 

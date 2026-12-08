@@ -10,7 +10,8 @@
  */
 
 import { createRequire } from "node:module";
-import type { Metric } from "@sentry/core";
+import { API_BASE_PATH } from "@sentry/api";
+import { envToBool, type Metric, type TransactionEvent } from "@sentry/core";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- Sentry SDK recommends namespace import
 import * as Sentry from "@sentry/node";
 
@@ -37,6 +38,7 @@ import { getEnv } from "./env.js";
 import {
   classifySilenced,
   enrichEventWithGroupingTags,
+  normalizeEndpoint,
   reportCliError,
 } from "./error-reporting.js";
 import { ApiError, isUserError } from "./errors.js";
@@ -55,6 +57,7 @@ import {
   type StoringTransport,
 } from "./telemetry/offline-transport.js";
 import { makeCompressedTransport } from "./telemetry/zstd-transport.js";
+import { omitUndefined } from "./omit-undefined.js";
 
 export type { Span } from "@sentry/core";
 
@@ -75,7 +78,10 @@ async function initTelemetryContext(): Promise<void> {
     const instanceId = getInstanceId();
 
     if (user) {
-      Sentry.setUser({ id: user.userId, email: user.email });
+      Sentry.setUser({
+        id: user.userId,
+        ...(user.email !== undefined && { email: user.email }),
+      });
     }
 
     if (instanceId) {
@@ -108,7 +114,7 @@ export function markSessionCrashed(): void {
   }
 }
 
-/** Env var that disables CLI telemetry when set to `"1"`. */
+/** Env var that disables CLI telemetry (see {@link computeTelemetryEffective}). */
 export const TELEMETRY_ENV_VAR = "SENTRY_CLI_NO_TELEMETRY";
 
 /** Industry-standard env var for opting out of telemetry. */
@@ -132,20 +138,24 @@ export type TelemetryEffective = {
  * Resolve the effective telemetry state with source attribution.
  *
  * Priority (highest to lowest):
- * 1. `SENTRY_CLI_NO_TELEMETRY=1` — explicit CLI env var opt-out
- * 2. `DO_NOT_TRACK=1` — industry-standard opt-out
+ * 1. `SENTRY_CLI_NO_TELEMETRY` — explicit CLI env var opt-out
+ * 2. `DO_NOT_TRACK` — industry-standard opt-out
  * 3. SQLite persistent preference — `sentry cli defaults telemetry on/off`
  * 4. Default: enabled
+ *
+ * An env var opts out when the SDK's `envToBool` reads it as true: any value
+ * but an empty or false-like one (`0`, `false`, `no`, `off`, `f`, `n`, any
+ * case). A false-like value does not opt in either: the next source decides.
  *
  * The DB read is wrapped in try/catch — if the database is uninitialized
  * or corrupted, we fall through to the default (enabled).
  */
 export function computeTelemetryEffective(): TelemetryEffective {
-  if (getEnv()[TELEMETRY_ENV_VAR] === "1") {
+  if (envToBool(getEnv()[TELEMETRY_ENV_VAR])) {
     return { enabled: false, source: `env:${TELEMETRY_ENV_VAR}` };
   }
 
-  if (getEnv()[DO_NOT_TRACK_ENV_VAR] === "1") {
+  if (envToBool(getEnv()[DO_NOT_TRACK_ENV_VAR])) {
     return { enabled: false, source: `env:${DO_NOT_TRACK_ENV_VAR}` };
   }
 
@@ -207,8 +217,8 @@ export function scrubAnonymousMetric(metric: Metric): Metric {
  * paths that bypass this function's try/catch.
  *
  * Telemetry can be disabled via:
- * - `SENTRY_CLI_NO_TELEMETRY=1` environment variable
- * - `DO_NOT_TRACK=1` environment variable
+ * - `SENTRY_CLI_NO_TELEMETRY` environment variable (`1`, `true`, ...)
+ * - `DO_NOT_TRACK` environment variable (`1`, `true`, ...)
  * - `sentry cli defaults telemetry off` (persistent preference)
  *
  * @param callback - The CLI execution function to wrap, receives the span for naming
@@ -373,7 +383,7 @@ export function isEpipeError(event: Sentry.ErrorEvent): boolean {
   }
 
   // Check Node.js system error context (set by the SDK for system errors)
-  const systemError = event.contexts?.node_system_error as
+  const systemError = event.contexts?.["node_system_error"] as
     | { code?: string }
     | undefined;
   if (systemError?.code === "EPIPE") {
@@ -402,7 +412,7 @@ export function isEbadfError(event: Sentry.ErrorEvent): boolean {
     }
   }
 
-  const systemError = event.contexts?.node_system_error as
+  const systemError = event.contexts?.["node_system_error"] as
     | { code?: string }
     | undefined;
   if (systemError?.code === "EBADF") {
@@ -453,6 +463,43 @@ export function recordApiErrorOnSpan(span: Span, error: ApiError): void {
     span.setAttribute("api_error.denial_reason", error.denialReason);
   } else if (error.detail) {
     span.setAttribute("api_error.detail", error.detail);
+  }
+}
+
+/** `http.client` span attributes that hold the request URL or path. */
+const HTTP_SPAN_URL_KEYS = ["url", "url.full", "http.url", "url.path"];
+
+/**
+ * Template `url` when it targets the Sentry API. `url.path` holds a bare
+ * pathname, which `normalizeEndpoint` would read as relative to
+ * `API_BASE_PATH`, so a pathname outside the API, such as a GitHub one, is
+ * left as it is.
+ */
+function normalizeSpanUrl(url: string, method?: string): string {
+  return URL.canParse(url) || url.includes(`${API_BASE_PATH}/`)
+    ? normalizeEndpoint(url, method)
+    : url;
+}
+
+/** Template org and project slugs out of `http.client` span URLs. */
+function normalizeHttpSpans(event: TransactionEvent): void {
+  for (const span of event.spans ?? []) {
+    if (span.op !== "http.client") {
+      continue;
+    }
+    // Descriptions are `${method} ${url}`.
+    const method = span.description?.split(" ", 1)[0];
+    if (span.description !== undefined) {
+      span.description = span.description.replace(/\S+$/, (url) =>
+        normalizeSpanUrl(url, method),
+      );
+    }
+    for (const key of HTTP_SPAN_URL_KEYS) {
+      const value = span.data[key];
+      if (typeof value === "string") {
+        span.data[key] = normalizeSpanUrl(value, method);
+      }
+    }
   }
 }
 
@@ -507,7 +554,7 @@ const hasGetSystemErrorMap = (() => {
   try {
     // Dynamic require to avoid bundler issues — the check only matters at runtime
     const util = _require("node:util") as Record<string, unknown>;
-    return typeof util.getSystemErrorMap === "function";
+    return typeof util["getSystemErrorMap"] === "function";
   } catch {
     return false;
   }
@@ -609,7 +656,7 @@ export function initSentry(
   const libraryMode = options?.libraryMode ?? false;
   const environment = getCliEnvironment();
   manualHttpTracing =
-    libraryMode || typeof process.versions.bun !== "undefined";
+    libraryMode || typeof process.versions["bun"] !== "undefined";
 
   /**
    * Ensure frame paths are absolute so Sentry's symbolicator can match them.
@@ -709,7 +756,7 @@ export function initSentry(
     // Pass custom CA certificates to the transport for corporate TLS proxies.
     // The zstd-transport reads `caCerts` and passes it as `ca:` to
     // `http.request()`, and the SDK's fallback `makeNodeTransport` does the same.
-    transportOptions: { caCerts: getCustomCaCerts() },
+    transportOptions: omitUndefined({ caCerts: getCustomCaCerts() }),
     // Filter out default integrations that add overhead without benefit.
     // NodeSystemError is excluded on runtimes missing util.getSystemErrorMap (Bun) — CLI-K1.
     // Library mode uses the extended exclusion set to avoid polluting the host process.
@@ -761,13 +808,14 @@ export function initSentry(
 
     beforeSendTransaction: (event) => {
       // Remove server_name which may contain hostname (PII)
-      event.server_name = undefined;
+      delete event.server_name;
+      normalizeHttpSpans(event);
       return event;
     },
 
     beforeSend: (event) => {
       // Remove server_name which may contain hostname (PII)
-      event.server_name = undefined;
+      delete event.server_name;
 
       // EPIPE errors are expected when stdout is piped and the consumer closes
       // early (e.g., `sentry issue list | head`). Not actionable — drop them.
@@ -811,15 +859,16 @@ export function initSentry(
   }
 
   if (client?.getOptions().enabled) {
-    const isBun = typeof process.versions.bun !== "undefined";
+    const isBun = typeof process.versions["bun"] !== "undefined";
     const runtime = isBun ? "bun" : "node";
 
     // NodeClient defaults runtime to { name: 'node' }. Override it so
     // events carry the correct runtime when the npm package runs under Bun.
     const opts = client.getOptions();
+    const version = isBun ? process.versions["bun"] : process.version;
     opts.runtime = {
       name: runtime,
-      version: isBun ? process.versions.bun : process.version,
+      ...(version !== undefined && { version }),
     };
 
     // Tag whether running under Bun or Node.
@@ -913,6 +962,13 @@ export function setCommandSpanName(
 export function setOrgProjectContext(orgs: string[], projects: string[]): void {
   if (orgs.length > 0) {
     Sentry.setTag("sentry.org", orgs.join(","));
+  }
+  // `organization.slug` is the key `sentry mcp` tool calls send (mcp-core's
+  // `setTargetTagsAndAttributes`), so CLI and MCP spans share one org field.
+  // It names a single org, so multi-org commands keep only `sentry.org`.
+  const [org] = orgs;
+  if (orgs.length === 1 && org) {
+    Sentry.setTag("organization.slug", org);
   }
   if (projects.length > 0) {
     Sentry.setTag("sentry.project", projects.join(","));
@@ -1071,7 +1127,7 @@ export function withTracing<T>(
   attributes?: Record<string, string | number | boolean>,
 ): Promise<T> {
   return Sentry.startSpan(
-    { name, op, attributes, onlyIfParent: true },
+    { name, op, ...(attributes && { attributes }), onlyIfParent: true },
     async (span) => {
       try {
         const result = await fn();
@@ -1120,10 +1176,10 @@ export function withTracingSpan<T>(
   attributes?: Record<string, string | number | boolean>,
 ): Promise<T> {
   return Sentry.startSpan(
-    { name, op, attributes, onlyIfParent: true },
+    { name, op, ...(attributes && { attributes }), onlyIfParent: true },
     async (span) => {
       // Track if callback sets status, so we don't override it
-      let statusWasSet = false;
+      let statusWasSet = false as boolean;
       const originalSetStatus = span.setStatus.bind(span);
       span.setStatus = (...args) => {
         statusWasSet = true;
@@ -1177,7 +1233,9 @@ export function withDbSpan<T>(operation: string, fn: () => T): T {
  * Wrap a SQLite Database to trace every query, on top of the schema
  * auto-repair and read-only handling from {@link createResilientDatabase}.
  *
- * Each get/run/all/values call gets a span named after the SQL query.
+ * Each get/run/all/values call gets a span named after the SQL query. Also
+ * tags the run with the SQLite driver (`cli.sqlite_driver`: `native` or
+ * `wasm`).
  *
  * @param db - The SQLite Database to wrap
  * @returns A proxied Database with automatic query tracing
@@ -1192,6 +1250,10 @@ export function withDbSpan<T>(operation: string, fn: () => T): T {
  * ```
  */
 export function createTracedDatabase(db: Database): Database {
+  Sentry.setTag(
+    "cli.sqlite_driver",
+    db.driverKind === "node" ? "native" : "wasm",
+  );
   return createResilientDatabase(db, (sql, execute) =>
     Sentry.startSpan(
       {
@@ -1267,7 +1329,7 @@ export function withCacheSpan<T>(
   attributes?: Record<string, string | number | boolean | string[]>,
 ): Promise<T> {
   return Sentry.startSpan(
-    { name, op, attributes, onlyIfParent: true },
+    { name, op, ...(attributes && { attributes }), onlyIfParent: true },
     async (span) => {
       try {
         const result = await fn(span);

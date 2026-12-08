@@ -13,6 +13,7 @@ Not every tool is exposed to every consumer. We rely on several mechanisms to ke
 - **Central direct exposure policy (flag off)** — `packages/mcp-core/src/tools/surfaces.ts` lists the catalog tools that are also exposed directly through MCP `tools/list`. The direct surface intentionally keeps long-tail tools catalog-only because `search_sentry_tools` + `execute_sentry_tool` are available as primary primitives.
 - **`requiredCapabilities`** — Tools declare which project capabilities they need (e.g. `profiles`, `replays`, `traces`). If the upstream project doesn't have a capability enabled, the tool is automatically hidden.
 - **`experimental` / `hideInExperimentalMode`** — Feature flags for tools that are being tested or replaced.
+- **`distributions`** — The programs that serve the tool: `cli` (`sentry mcp`), `stdio` (`@sentry/mcp-server`), and `cloud` (mcp.sentry.dev). Omit it to serve the tool everywhere; set `distributions: ["cli"]` for a tool that needs the CLI, such as one that reads `sentry local`. Each entry point sets `ServerContext.distribution`, so code can also check `context.distribution === "cli"`. A session with no distribution lists only tools without the field. `toolDefinitions.json` carries the same field.
 - **Skills & constraints** — The server filters tools based on granted skills and org/project constraints.
 
 We also expect upstream consumers (Claude Code plugins, Cursor, etc.) to use **tool selection** or **progressive disclosure** on their end. The catalog can contain more tools than the direct MCP surface, but the registered top-level tool count must still stay within the limits below.
@@ -68,30 +69,18 @@ Create `packages/mcp-core/src/tools/catalog/your-tool-name.ts`:
 import { z } from "zod";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
+import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
 import type { ServerContext } from "../../types";
 
 export default defineTool({
   name: "your_tool_name",
   title: "Your Tool Name",
-  description: [
-    "One-line summary.",
-    "",
-    "Use this tool when you need to:",
-    "- Specific use case 1",
-    "- Specific use case 2",
-    "",
-    "<examples>",
-    "your_tool_name(organizationSlug='my-org', param='value')",
-    "</examples>",
-    "",
-    "<hints>",
-    "- Parameter interpretation hints",
-    "</hints>",
-  ].join("\n"),
+  description:
+    "List or search widgets in an organization. Returns each widget's name, owner, and URL.",
   inputSchema: {
-    organizationSlug: z.string().describe("The organization's slug"),
-    regionUrl: z.string().optional().describe("Optional region URL"),
-    yourParam: z.string().describe("What values are expected"),
+    organizationSlug: ParamOrganizationSlug,
+    regionUrl: ParamRegionUrl.nullable().default(null),
+    yourParam: z.string().describe("Widget name or ID."),
   },
   annotations: {
     readOnlyHint: true,
@@ -162,16 +151,61 @@ tools, which do not call the Sentry API. Do not declare `fresh` yourself. A
 call with `fresh: true` runs the handler in a request scope where the shared
 transport skips cached reads, and the handler never sees the input.
 
-### Writing LLM-Friendly Descriptions
+### Descriptions and Params
 
-Critical for LLM success:
+Every tool description and param description ships in `tools/list` for every
+session. Spend those tokens only on text that changes what the model does.
 
-- Make the first line say what the tool does to which Sentry object, in the words a user would type ("List or search projects", "stack trace", "client key"). Harness tool search ranks tools by name and description (Codex uses BM25 and returns 8 matches; see docs/mcp/harnesses.md), and some harnesses cut descriptions to about 120 characters.
-- When tools have similar names, say which sibling to use instead (for example cron vs. uptime vs. metric monitors).
-- Start with "Use this tool when you need to:"
-- Include concrete examples
-- Reference related tools
-- Explain parameter formats in `.describe()`
+**Tool descriptions**
+
+- Say what the tool does to which Sentry object, and what it returns. Write it
+  in the words a user would type ("stack trace", "client key", "cron
+  monitor"). Harness tool search ranks tools by name and description (Codex
+  uses BM25 and returns 8 matches; see docs/mcp/harnesses.md), and some
+  harnesses cut descriptions to about 120 characters, so the first sentence
+  carries the search terms.
+- Name a sibling tool only when the contrast is the contract: two tools that
+  look alike, such as cron, uptime, and metric monitors, or issues versus
+  events. One short line, not a `DO NOT USE` list.
+- Do not name input fields. Field meaning lives in `describe()` on the param.
+- No `<examples>`, `<hints>`, "Use this tool when you need to:" lists, or call
+  samples. The schema already shows the call shape. Keep an example only when
+  it teaches a format the model cannot get from the schema, such as Sentry
+  search syntax, and put it on the param.
+- Not every harness loads the server instructions
+  (`server-instructions.ts`), so tool and param text must work without them.
+  Keep the routing a tool needs, such as "start here for a Sentry URL", in its
+  own description as one short line. The server instructions may repeat it for
+  the harnesses that load them.
+- Do not narrate how the tool works inside, which API it calls, or that its
+  output is markdown.
+- At most `MAX_TOOL_DESCRIPTION_LENGTH` (512) characters.
+
+**Param descriptions**
+
+- Say what the value is, and its format or constraint. Do not repeat the type,
+  the default, the min and max, or a bare list of enum values: JSON Schema
+  already shows them. Explain an enum value only when its name does not.
+- Put a rule that ties fields together ("requires `status: resolved`", "only
+  with `ignoreMode: forDuration`") on the field that depends on the other.
+  Enforce it in the handler too.
+- Reuse the shared params in `schema.ts` for the same kind of value
+  (`ParamOrganizationSlug`, `ParamRegionUrl`, `ParamProjectSlug`, and so on).
+  Add `.optional()`, `.nullable()`, or `.default()` at the use site.
+- At most `MAX_PARAM_DESCRIPTION_LENGTH` (256) characters.
+
+**Steering lives in one place**
+
+- Prefer a schema, an enum, fixed validation, or a repairable
+  `UserInputError` over a prose rule. When the handler enforces a rule, cut
+  the prose that repeats it.
+- Give each rule one home: the param for field meaning, the tool description
+  for what the tool does and its sibling contrast, and response notes for
+  follow-ups that depend on the result. The server instructions are the one
+  allowed second copy, because some harnesses never load them.
+
+`tool-descriptions.test.ts` enforces the limits, rejects `<examples>` and
+`<hints>`, and fails when a tool description names one of its input fields.
 
 ## Step 2: Implement the Handler
 
@@ -230,6 +264,10 @@ particular:
 
 See [common-patterns.md](common-patterns.md#response-formatting) for shared
 formatting patterns and examples.
+
+To render a result inline in MCP Apps hosts, see
+[tool-responses.md](tool-responses.md#mcp-apps-views). A view is optional:
+the tool still answers in full for every other client.
 
 ## Step 3: Add Tests
 
@@ -352,135 +390,72 @@ pnpm eval your-tool
 
 ## Agent-in-Tool Pattern
 
-Some tools (the dataset search tools such as `search_errors`, plus `search_issue_events` and `search_issues`) embed
-AI agents to normalize search parameters before the handler calls Sentry. Treat
-the agent as a repair step for a structured request, not only as a natural
-language query translator. The agent may rewrite the query string, but it may
-also correct or fill related parameters such as dataset, fields, sort, and time
-range when the provided combination would fail or produce the wrong result.
+The search tools (the dataset search tools such as `search_errors`, plus
+`search_issue_events` and `search_issues`) embed an AI agent, but the agent
+never changes what runs. The handler runs the caller's parameters exactly as
+written. Only when Sentry rejects the request or it matches nothing does the
+handler ask the agent for a corrected request, and it shows that request as a
+hint that did not run. The calling agent decides whether to run it.
+`search_issues` asks only on a rejection: a valid issue query that matches
+nothing rarely has anything to fix.
 
 ### When to Use This Pattern
 
-1. **Parameter repair** - Fixing mismatched or incomplete search parameters
-2. **Query normalization** - Converting natural language or loose syntax to
-   valid Sentry search syntax
-3. **Dynamic field discovery** - When available fields vary by project/context
-4. **Semantic understanding** - When the tool needs to understand intent across multiple parameters
+1. **Recovery hints** - Suggesting a fix after a request fails or finds nothing
+2. **Dynamic field discovery** - When available fields vary by project/context
 
 ### When NOT to Use This Pattern
 
-1. **Simple API calls** - Direct parameter mapping to API endpoints
-2. **Deterministic operations** - Operations with clear, unambiguous inputs
+1. **Before the request runs** - Never rewrite, translate, or drop the
+   caller's parameters. A rewrite can turn a correct search into a wrong one.
+2. **Simple API calls** - Direct parameter mapping to API endpoints
 3. **Performance-critical paths** - Embedded agents add latency and cost
 
 ### Architecture
 
 ```typescript
-// Tool handler delegates to embedded agent
 async handler(params, context) {
-  const request = hasAgentProvider()
-    ? await repairSearchParams({
-        query: params.query,
-        dataset: params.dataset,
-        fields: params.fields,
-        sort: params.sort,
-        statsPeriod: params.period,
-      })
-    : {
-        query: params.query,
-        dataset: params.dataset,
-        fields: params.fields,
-        sort: params.sort,
-        statsPeriod: params.period,
-      };
-
-  // Tool executes either the repaired request or the direct parameters.
-  const results = await apiService.searchEvents({
-    query: request.query,
-    dataset: request.dataset,
-    fields: request.fields,
-    sort: request.sort,
-    statsPeriod: request.statsPeriod,
-  });
-
-  return formatResults(results);
+  try {
+    const results = await apiService.searchEvents(params);
+    if (results.length > 0) return formatResults(results);
+    // Nothing matched: a suggestion is optional and never runs.
+    const hint = await suggestSearchEventsFix({ ran: params, problem: "..." });
+    return formatResults(results, hint ? [hint] : []);
+  } catch (error) {
+    if (!(error instanceof ApiValidationError)) throw error;
+    const hint = await suggestSearchEventsFix({ ran: params, problem: error.message });
+    if (!hint) throw error;
+    throw new UserInputError(`${error.toUserMessage()}\n\n${hint}`, { cause: error });
+  }
 }
 ```
 
 ### Provider Availability
 
-Direct-capable tools should still work when no embedded agent provider is
-available. Use `hasAgentProvider()` to decide whether to run the repair step.
-If it returns false because API keys are missing, both OpenAI and Anthropic keys
-are set without an explicit provider, or Azure OpenAI is missing a supported
-base URL, execute the direct parameters as provided.
+The tools work the same without an embedded agent provider; they just give no
+suggestions. `suggestWithAgent()` returns null when the provider is
+unavailable or the agent can't answer, and `formatSearchSuggestion()` returns
+null when the suggestion is the same request, an empty query, or downgrades a
+structured filter to full-text.
 
-Do not silently fall back after a provider has been selected and the provider API
-call fails. Invalid keys, deactivated accounts, rate limits, and other provider
-4xx responses should become user-facing `LLMProviderError`s from
-`callEmbeddedAgent()`. That makes configuration/account problems visible instead
-of hiding them behind an un-repaired direct search.
-
-### Error Handling Philosophy
-
-**DO NOT retry internally**. When the embedded agent fails:
-
-1. Throw a clear `UserInputError` or `LLMProviderError` with specific guidance
-2. Let the calling agent (Claude/Cursor) see the error
-3. The calling agent can retry with corrections if needed
-
-**IMPORTANT**: Keep system prompts static to enable LLM provider caching. Never modify prompts based on errors.
-
-```typescript
-// BAD: Dynamic prompt modification prevents caching
-let systemPrompt = basePrompt;
-if (previousError) {
-  systemPrompt += `\nPrevious error: ${previousError}`;
-}
-
-// GOOD: Static prompt with clear error boundaries
-const systemPrompt = STATIC_SYSTEM_PROMPT;
-try {
-  return await repairSearchParams(...);
-} catch (error) {
-  throw new UserInputError(
-    `Could not repair search parameters: ${error.message}`,
-  );
-}
-```
+**IMPORTANT**: Keep system prompts static to enable LLM provider caching. Put
+the request and the failure in the user prompt.
 
 ### Tool Boundaries
 
 1. **Embedded Agent Responsibilities**:
-   - Repair or normalize structured search parameters
-   - Convert natural language to Sentry search syntax when needed
+   - Suggest a corrected request for one that failed or found nothing
    - Discover available fields/attributes
-   - Validate query syntax and parameter combinations
+   - Validate the suggestion with `validateSearch` where available
 
 2. **Tool Handler Responsibilities**:
-   - Execute the repaired request
-   - Handle API errors
+   - Execute the caller's request as written
+   - Handle API errors and attach any suggestion
    - Format results for the calling agent
 
 3. **Calling Agent Responsibilities**:
-   - Decide when to use the tool
-   - Handle errors and retry if needed
-   - Interpret results
-
-### Implementation Guidelines
-
-1. **Create an AGENTS.md file** in the tool directory documenting:
-   - The embedded agent's prompt and behavior
-   - Common repair and normalization patterns
-   - Known limitations
-
-2. **Keep agent prompts focused** - Don't duplicate general MCP knowledge
-3. **Use structured outputs** - Define clear schemas for agent responses, and
-   follow the `structuredContent` contract in
-   [tool-responses.md](tool-responses.md)
-4. **Provide tool discovery** - Let agents explore available fields dynamically
-
-See `packages/mcp-core/src/tools/catalog/search-events.ts` and `packages/mcp-core/src/tools/catalog/search-issues.ts` for examples. Their helper code lives under `packages/mcp-core/src/tools/support/`.
+   - Write the query in Sentry search syntax
+   - Decide whether to run a suggested request
 
 ## Worker-Specific Tools
 

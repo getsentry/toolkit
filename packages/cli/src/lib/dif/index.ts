@@ -7,14 +7,16 @@
  * `sentry-cli`.
  *
  * `@sentry/symbolic` is a build-time (dev) dependency: the JS glue is bundled
- * by esbuild, and the `.wasm` bytes are loaded lazily on first use:
+ * by esbuild, and the `.wasm` bytes are loaded lazily on first use. Builds
+ * ship them Brotli-compressed (`.wasm.br`) and decompress them in memory:
  *   - SEA binary: embedded asset via `node:sea.getRawAsset()`
- *   - npm bundle: the `.wasm` copied next to the bundle at build time
- *   - dev (tsx): resolved from the installed `@sentry/symbolic` package
+ *   - npm bundle: file written next to the bundle at build time
+ *   - dev (from source): the raw `.wasm` of the installed `@sentry/symbolic`
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { brotliDecompressSync } from "node:zlib";
 import {
   Archive,
   il2cppLineMapping,
@@ -22,6 +24,7 @@ import {
   type ObjectFile,
   SourceBundleWriter,
 } from "@sentry/symbolic";
+import { toArrayBufferBytes } from "../bytes.js";
 import { logger } from "../logger.js";
 import { getSeaRawAsset } from "../sea-assets.js";
 
@@ -32,7 +35,7 @@ const _require = createRequire(import.meta.url);
  * SEA asset key for the embedded WASM bytes. Must match the `--assets`
  * argument passed to fossilize in `script/build.ts`.
  */
-const DIF_WASM_ASSET_KEY = "dist-build/symbolic_bg.wasm";
+const DIF_WASM_ASSET_KEY = "dist-build/symbolic_bg.wasm.br";
 
 /**
  * Package subpath for the WASM file, resolved at runtime only in dev (where
@@ -77,17 +80,18 @@ let initialized = false;
  * Load the WASM bytes for the current runtime mode.
  *
  * In a SEA binary the bytes come from the embedded asset (fatal on error — no
- * fallback exists). In the npm bundle the `.wasm` is a sibling copied at build
- * time. In dev it is resolved from the installed `@sentry/symbolic` package.
+ * fallback exists). In the npm bundle they come from a sibling file written
+ * at build time. Both are Brotli-compressed. In dev the raw `.wasm` is
+ * resolved from the installed `@sentry/symbolic` package.
  */
 function loadWasmBytes(): Uint8Array {
   const seaAsset = getSeaRawAsset(DIF_WASM_ASSET_KEY);
   if (seaAsset) {
-    return seaAsset;
+    return brotliDecompressSync(seaAsset);
   }
-  const sibling = new URL("./vendor/symbolic_bg.wasm", import.meta.url);
+  const sibling = new URL("./vendor/symbolic_bg.wasm.br", import.meta.url);
   if (existsSync(sibling)) {
-    return readFileSync(sibling);
+    return brotliDecompressSync(readFileSync(sibling));
   }
   // dev: resolve from the installed @sentry/symbolic package.
   try {
@@ -120,13 +124,17 @@ function ensureInitialized(): void {
  */
 export function parseDebugFile(data: Uint8Array): DifArchiveInfo {
   ensureInitialized();
-  // `using` frees the WASM handle when this returns; the mapped result holds
-  // only plain values, so the archive is safe to release here.
-  using archive = new Archive(data);
-  return {
-    fileFormat: archive.fileFormat,
-    objects: archive.objects().map(toObjectInfo),
-  };
+  // The mapped result holds only plain values, so the WASM handle can be
+  // freed when this returns.
+  const archive = new Archive(data);
+  try {
+    return {
+      fileFormat: archive.fileFormat,
+      objects: archive.objects().map(toObjectInfo),
+    };
+  } finally {
+    archive.free();
+  }
 }
 
 /** Copy a WASM object handle's metadata into plain values. */
@@ -149,7 +157,7 @@ export type DifObjectFile = {
   /** The object's metadata. */
   object: DifObjectInfo;
   /** The bytes of a file that holds only this object. */
-  data: Uint8Array;
+  data: Uint8Array<ArrayBuffer>;
 };
 
 /**
@@ -165,14 +173,18 @@ export type DifObjectFile = {
  * @returns One entry per object, in archive order.
  * @throws If the buffer cannot be parsed as a known object format.
  */
-export function splitDebugFile(data: Uint8Array): DifObjectFile[] {
+export function splitDebugFile(data: Uint8Array<ArrayBuffer>): DifObjectFile[] {
   ensureInitialized();
-  using archive = new Archive(data);
-  const objects = archive.objects();
-  return objects.map((o) => ({
-    object: toObjectInfo(o),
-    data: objects.length === 1 ? data : o.data(),
-  }));
+  const archive = new Archive(data);
+  try {
+    const objects = archive.objects();
+    return objects.map((o) => ({
+      object: toObjectInfo(o),
+      data: objects.length === 1 ? data : toArrayBufferBytes(o.data()),
+    }));
+  } finally {
+    archive.free();
+  }
 }
 
 /**
@@ -219,25 +231,31 @@ export function extractEmbeddedPpdb(
   data: Uint8Array,
 ): EmbeddedPpdbResult | null {
   ensureInitialized();
-  using archive = new Archive(data);
-  for (const object of archive.objects()) {
-    using pe = object.asPe();
-    if (!pe) {
-      continue;
-    }
-    try {
-      const ppdb = pe.embeddedPpdb();
-      if (ppdb) {
-        return { ppdb, debugId: object.debugId };
+  const archive = new Archive(data);
+  try {
+    for (const object of archive.objects()) {
+      const pe = object.asPe();
+      if (!pe) {
+        continue;
       }
-    } catch (err) {
-      log.debug(
-        `Failed to extract embedded Portable PDB for ${object.debugId}`,
-        err,
-      );
+      try {
+        const ppdb = pe.embeddedPpdb();
+        if (ppdb) {
+          return { ppdb, debugId: object.debugId };
+        }
+      } catch (err) {
+        log.debug(
+          `Failed to extract embedded Portable PDB for ${object.debugId}`,
+          err,
+        );
+      } finally {
+        pe.free();
+      }
     }
+    return null;
+  } finally {
+    archive.free();
   }
-  return null;
 }
 
 /**
@@ -303,34 +321,38 @@ export function createSourceBundle(
   options?: { collectIl2cppSources?: boolean },
 ): SourceBundleResult {
   ensureInitialized();
-  using archive = new Archive(data);
-  const objects = archive.objects();
-  const objectCount = objects.length;
-  const object = selectBundledObject(objects);
-  if (!object) {
-    return { bundle: null, debugId: null, fileCount: 0, objectCount };
-  }
-
-  let fileCount = 0;
-  const writer = new SourceBundleWriter();
-  // Must be set before the one-shot writeObject() consumes the writer.
-  if (options?.collectIl2cppSources) {
-    writer.collectIl2cppSources = true;
-  }
-  // The filter runs before each file; we include everything the object
-  // references and let the provider decide availability (returning null skips).
-  const filter = (_path: string): boolean => true;
-  const provider = (path: string): Uint8Array | null => {
-    const content = readSource(path);
-    if (content !== null) {
-      fileCount += 1;
+  const archive = new Archive(data);
+  try {
+    const objects = archive.objects();
+    const objectCount = objects.length;
+    const object = selectBundledObject(objects);
+    if (!object) {
+      return { bundle: null, debugId: null, fileCount: 0, objectCount };
     }
-    return content;
-  };
 
-  const bundle =
-    writer.writeObject(object, objectName, filter, provider) ?? null;
-  return { bundle, debugId: object.debugId, fileCount, objectCount };
+    let fileCount = 0;
+    const writer = new SourceBundleWriter();
+    // Must be set before the one-shot writeObject() consumes the writer.
+    if (options?.collectIl2cppSources) {
+      writer.collectIl2cppSources = true;
+    }
+    // The filter runs before each file; we include everything the object
+    // references and let the provider decide availability (returning null skips).
+    const filter = (_path: string): boolean => true;
+    const provider = (path: string): Uint8Array | null => {
+      const content = readSource(path);
+      if (content !== null) {
+        fileCount += 1;
+      }
+      return content;
+    };
+
+    const bundle =
+      writer.writeObject(object, objectName, filter, provider) ?? null;
+    return { bundle, debugId: object.debugId, fileCount, objectCount };
+  } finally {
+    archive.free();
+  }
 }
 
 /** Result of computing a Unity IL2CPP line mapping for a debug information file. */
@@ -374,26 +396,30 @@ export function createIl2cppLineMapping(
   targetDebugId?: string,
 ): Il2cppMappingResult | null {
   ensureInitialized();
-  using archive = new Archive(data);
-  const objects = archive.objects();
-  // Map the caller's targeted object so the mapping content always corresponds
-  // to the debug id the DIF advertises; without this a fat archive plus `--id`
-  // could stamp one slice's id onto another slice's line mappings.
-  const object =
-    (targetDebugId
-      ? objects.find((candidate) => candidate.debugId === targetDebugId)
-      : undefined) ?? selectBundledObject(objects);
-  if (!object) {
-    return null;
+  const archive = new Archive(data);
+  try {
+    const objects = archive.objects();
+    // Map the caller's targeted object so the mapping content always corresponds
+    // to the debug id the DIF advertises; without this a fat archive plus `--id`
+    // could stamp one slice's id onto another slice's line mappings.
+    const object =
+      (targetDebugId
+        ? objects.find((candidate) => candidate.debugId === targetDebugId)
+        : undefined) ?? selectBundledObject(objects);
+    if (!object) {
+      return null;
+    }
+    const mapping = il2cppLineMapping(
+      object,
+      (path: string) => readSource(path) ?? undefined,
+    );
+    if (!mapping) {
+      return null;
+    }
+    return { mapping, debugId: object.debugId };
+  } finally {
+    archive.free();
   }
-  const mapping = il2cppLineMapping(
-    object,
-    (path: string) => readSource(path) ?? undefined,
-  );
-  if (!mapping) {
-    return null;
-  }
-  return { mapping, debugId: object.debugId };
 }
 
 /** A source file referenced by an object, with any resolved descriptor metadata. */
@@ -456,46 +482,50 @@ export type DifSourcesInfo = {
  */
 export function listSources(data: Uint8Array): DifSourcesInfo {
   ensureInitialized();
-  using archive = new Archive(data);
-  const objects = archive.objects().map((object) => {
-    const files: DifSourceFile[] = [];
-    let enumerationError: string | null = null;
-    try {
-      const session = object.debugSession();
-      for (const file of session.files()) {
-        const path = file.abs_path_str;
-        const descriptor = session.sourceByPath(path);
-        // Only cheap descriptor metadata is read here. Reading `contents`
-        // would copy the full source text across the wasm/JS boundary — and
-        // re-encode the Rust UTF-8 string to a JS UTF-16 string — for every
-        // referenced file, which listing references never needs.
-        files.push({
-          path,
-          resolved: descriptor !== undefined,
-          type: descriptor?.type ?? null,
-          url: descriptor?.url ?? null,
-          debugId: descriptor?.debugId ?? null,
-          sourceMappingUrl: descriptor?.sourceMappingUrl ?? null,
-        });
+  const archive = new Archive(data);
+  try {
+    const objects = archive.objects().map((object) => {
+      const files: DifSourceFile[] = [];
+      let enumerationError: string | null = null;
+      try {
+        const session = object.debugSession();
+        for (const file of session.files()) {
+          const path = file.abs_path_str;
+          const descriptor = session.sourceByPath(path);
+          // Only cheap descriptor metadata is read here. Reading `contents`
+          // would copy the full source text across the wasm/JS boundary — and
+          // re-encode the Rust UTF-8 string to a JS UTF-16 string — for every
+          // referenced file, which listing references never needs.
+          files.push({
+            path,
+            resolved: descriptor !== undefined,
+            type: descriptor?.type ?? null,
+            url: descriptor?.url ?? null,
+            debugId: descriptor?.debugId ?? null,
+            sourceMappingUrl: descriptor?.sourceMappingUrl ?? null,
+          });
+        }
+      } catch (err) {
+        // One slice failing to enumerate must not abort the whole listing, but
+        // the failure is recorded so callers can distinguish it from an object
+        // that simply references no sources. Discard any entries collected before
+        // the error so `files` stays empty when enumeration aborted (per the
+        // DifObjectSources contract) — a partial list paired with an error would
+        // mislead consumers and be hidden by the human formatter.
+        files.length = 0;
+        enumerationError = err instanceof Error ? err.message : String(err);
+        log.debug(`Failed to enumerate sources for ${object.debugId}`, err);
       }
-    } catch (err) {
-      // One slice failing to enumerate must not abort the whole listing, but
-      // the failure is recorded so callers can distinguish it from an object
-      // that simply references no sources. Discard any entries collected before
-      // the error so `files` stays empty when enumeration aborted (per the
-      // DifObjectSources contract) — a partial list paired with an error would
-      // mislead consumers and be hidden by the human formatter.
-      files.length = 0;
-      enumerationError = err instanceof Error ? err.message : String(err);
-      log.debug(`Failed to enumerate sources for ${object.debugId}`, err);
-    }
-    return {
-      debugId: object.debugId,
-      fileFormat: object.fileFormat,
-      hasDebugInfo: object.hasDebugInfo,
-      files,
-      enumerationError,
-    };
-  });
-  return { objects };
+      return {
+        debugId: object.debugId,
+        fileFormat: object.fileFormat,
+        hasDebugInfo: object.hasDebugInfo,
+        files,
+        enumerationError,
+      };
+    });
+    return { objects };
+  } finally {
+    archive.free();
+  }
 }

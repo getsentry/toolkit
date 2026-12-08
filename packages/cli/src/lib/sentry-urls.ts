@@ -208,6 +208,26 @@ export function buildProjectUrl(orgSlug: string, projectSlug: string): string {
 }
 
 /**
+ * Build URL to an attribute's page in project settings.
+ *
+ * @param orgSlug - Organization slug
+ * @param projectSlug - Project slug
+ * @param attributeType - Attribute type, e.g. "string"
+ * @param attributeName - Attribute display name (URI-encoded; may contain `/`)
+ * @param source - `sentry` or `user`, to pick between same-named attributes
+ * @returns Full URL to the attribute details page
+ */
+export function buildAttributeDetailsUrl(
+  orgSlug: string,
+  projectSlug: string,
+  attributeType: string,
+  attributeName: string,
+  source: string,
+): string {
+  return `${buildProjectUrl(orgSlug, projectSlug)}attributes/${attributeType}/${encodeURIComponent(attributeName)}/?source=${source}`;
+}
+
+/**
  * Build URL to view an issue in Sentry.
  *
  * @param orgSlug - Organization slug
@@ -234,6 +254,24 @@ export function buildEventSearchUrl(orgSlug: string, eventId: string): string {
     return `${getOrgBaseUrl(orgSlug)}/issues/?query=event.id:${eventId}`;
   }
   return `${getSentryBaseUrl()}/organizations/${orgSlug}/issues/?query=event.id:${eventId}`;
+}
+
+/**
+ * Build URL to a project's issue stream in Sentry.
+ *
+ * @param orgSlug - Organization slug
+ * @param projectId - Numeric project ID
+ * @returns Full URL to the issues list filtered to the project
+ */
+export function buildProjectIssuesUrl(
+  orgSlug: string,
+  projectId: string,
+): string {
+  const project = encodeURIComponent(projectId);
+  if (isSaaS()) {
+    return `${getOrgBaseUrl(orgSlug)}/issues/?project=${project}`;
+  }
+  return `${getSentryBaseUrl()}/organizations/${orgSlug}/issues/?project=${project}`;
 }
 
 // Settings URLs
@@ -306,6 +344,22 @@ export function buildBillingUrl(orgSlug: string, product?: string): string {
     ? `${getOrgBaseUrl(orgSlug)}/settings/billing/overview/`
     : `${getSentryBaseUrl()}/settings/${orgSlug}/billing/overview/`;
   return product ? `${base}?product=${product}` : base;
+}
+
+/**
+ * Build URL to the billing page with the Seer auto-reload modal open.
+ *
+ * @param orgSlug - Organization slug
+ * @param denialReason - Why Seer stopped, which the modal uses for its copy
+ */
+export function buildSeerAutoReloadUrl(
+  orgSlug: string,
+  denialReason?: string,
+): string {
+  const hash = denialReason
+    ? `#open-seer-auto-reload-modal:${denialReason}`
+    : "#open-seer-auto-reload-modal";
+  return `${buildBillingUrl(orgSlug)}${hash}`;
 }
 
 // Logs URLs

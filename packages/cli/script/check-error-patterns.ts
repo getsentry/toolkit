@@ -1,4 +1,3 @@
-#!/usr/bin/env tsx
 /**
  * Check for Error Class Misuse Patterns
  *
@@ -17,16 +16,18 @@
  * shrink). See #1531.
  *
  * Usage:
- *   tsx script/check-error-patterns.ts   # check (fails CI on any violation)
+ *   pnpm ts script/check-error-patterns.ts   # check (fails CI on any violation)
  *
  * Exit codes:
  *   0 - No anti-patterns found
  *   1 - Anti-patterns detected
  */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { glob } from "tinyglobby";
 import { logger } from "../src/lib/logger.js";
+import { mapBounded } from "../src/lib/fan-out.js";
+import { CONCURRENCY_LIMIT } from "../src/lib/scan/constants.js";
 
 export type Violation = { file: string; line: number; message: string };
 
@@ -272,8 +273,13 @@ export function findAdHocTryPatterns(
 /** Scan the given files and collect violations. */
 export async function scanFiles(files: string[]): Promise<Violation[]> {
   const violations: Violation[] = [];
-  for (const filePath of files) {
-    const content = await readFile(filePath, "utf-8");
+  const contents = await mapBounded(
+    files,
+    (filePath) => readFile(filePath, "utf-8"),
+    CONCURRENCY_LIMIT,
+  );
+  for (const [index, filePath] of files.entries()) {
+    const content = contents[index] ?? "";
     violations.push(...findContextErrorNewlines(content, filePath));
     violations.push(...findAdHocTryPatterns(content, filePath));
   }
@@ -281,7 +287,7 @@ export async function scanFiles(files: string[]): Promise<Violation[]> {
 }
 
 async function main(): Promise<void> {
-  const files = await glob("src/**/*.ts");
+  const files = globSync("src/**/*.ts");
   const violations = await scanFiles(files);
 
   if (violations.length > 0) {

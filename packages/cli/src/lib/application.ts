@@ -13,8 +13,10 @@ import { isEnabled as isSentryEnabled } from "@sentry/node";
 import {
   type Application,
   type ApplicationText,
+  AliasNotFoundError,
   ArgumentScannerError,
   buildApplication,
+  FlagNotFoundError,
   text_en,
   UnexpectedPositionalError,
   UnsatisfiedPositionalError,
@@ -28,6 +30,7 @@ import {
 import { CLI_VERSION } from "./constants.js";
 import { redactCredentialText } from "./credential-redaction.js";
 import { detectAgent } from "./detect-agent.js";
+import { getEnv, withEnv } from "./env.js";
 import { reportArgumentError, reportCliError } from "./error-reporting.js";
 import {
   ApiError,
@@ -43,6 +46,7 @@ import { buildTopLevelFlags } from "./global-flags.js";
 import { renderJsonHelp } from "./help.js";
 import { isRouteMap, type RouteMap } from "./introspect.js";
 import { type CliRoutes, setRoutes } from "./route-registry.js";
+import { findV4Equivalent, type V4Run } from "./v3-equivalents.js";
 
 /** A Stricli application over the CLI's context. */
 export type CliApplication = Application<SentryContext>;
@@ -55,7 +59,7 @@ type ArgumentHintOptions = {
 export type CliApplicationOptions = {
   /**
    * Plural route aliases mapped to their singular route, for the
-   * "Did you mean" hint when an alias gets extra arguments.
+   * "Did you mean" hint when an alias gets a subcommand.
    */
   readonly pluralAliases?: Readonly<Record<string, string>>;
 };
@@ -108,22 +112,121 @@ function detectBareRouteGroup(
 }
 
 /**
- * Detect when a plural alias received extra positional args and suggest the
- * singular form. E.g., `sentry projects view cli` → `sentry project view cli`.
+ * The v4 command that {@link runWithV4Equivalent} runs in place of a v3 one.
+ * `enabled` is set only while it runs the user's command, so library and MCP
+ * calls, and the v4 command itself, keep the argument error.
  */
-function detectPluralAliasMisuse(
+const v3Rerun: { enabled: boolean; pending: V4Run | undefined } = {
+  enabled: false,
+  pending: undefined,
+};
+
+/** Clear the pending v4 command, returning it. */
+function takeV3Rerun(): V4Run | undefined {
+  const { pending } = v3Rerun;
+  v3Rerun.pending = undefined;
+  return pending;
+}
+
+/**
+ * The v4 command for v3 syntax that v4 rejects, such as a subcommand after a
+ * plural alias (`sentry releases new 1.0` → `sentry release create 1.0`), a
+ * v3 flag (`-o`, `--auth-token`), or a flag v4 dropped.
+ *
+ * Returns the warning and the command when {@link runWithV4Equivalent} can
+ * run it, else a hint that names the command, which the argument error
+ * keeps.
+ */
+function formatV4Equivalent(
   pluralAliases: Readonly<Record<string, string>>,
+  exc: unknown,
   ansiColor: boolean,
-): string | undefined {
-  const args = process.argv.slice(2);
-  const firstArg = args[0];
-  if (firstArg && firstArg in pluralAliases) {
-    const singular = pluralAliases[firstArg];
-    const rest = args.slice(1).join(" ");
-    const hint = `\nDid you mean: ${getAppIdentity().name} ${singular} ${rest}\n`;
-    return ansiColor ? warning(hint) : hint;
+): { text: string; run?: V4Run } | undefined {
+  const equivalent = findV4Equivalent(process.argv.slice(2), {
+    pluralAliases,
+    extraPositional: exc instanceof UnexpectedPositionalError,
+  });
+  if (!equivalent) {
+    return;
   }
-  return;
+  const { commands, notes, run } = equivalent;
+  const noteLines = notes.map((note) => `Note: ${note}`);
+  if (v3Rerun.enabled && run) {
+    const warn =
+      "Warning: this is sentry-cli v3 syntax, which a future release will stop accepting. Running:";
+    const text = [
+      commands.length === 1 ? `${warn} ${commands[0]}` : warn,
+      ...(commands.length === 1 ? [] : commands.map((c) => `  ${c}`)),
+      ...noteLines,
+    ].join("\n");
+    // Stricli wraps the message in bold red; reset before the warning color
+    return { text: ansiColor ? `\x1B[39m\x1B[22m${warning(text)}` : text, run };
+  }
+  const lines =
+    commands.length === 1
+      ? [`Did you mean: ${commands[0]}`]
+      : commands.length > 1
+        ? ["Did you mean:", ...commands.map((command) => `  ${command}`)]
+        : [];
+  const hint = `\n${[...lines, ...noteLines].join("\n")}\n`;
+  return { text: ansiColor ? warning(hint) : hint };
+}
+
+/**
+ * Run `argv` with `execute`. When v4 rejects it as sentry-cli v3 syntax and
+ * {@link findV4Equivalent} builds the v4 commands for it, run those instead,
+ * in order, until one fails: the argument error printed a warning naming
+ * them, not the error. The exit code is the last v4 command's.
+ *
+ * @returns Whether it ran the v4 command
+ */
+export async function runWithV4Equivalent(
+  argv: readonly string[],
+  execute: (argv: string[]) => Promise<void>,
+): Promise<boolean> {
+  takeV3Rerun();
+  v3Rerun.enabled = true;
+  try {
+    await execute([...argv]);
+  } finally {
+    v3Rerun.enabled = false;
+  }
+  const pending = takeV3Rerun();
+  if (!pending) {
+    return false;
+  }
+  process.exitCode = undefined;
+  const env = { ...getEnv(), ...pending.env };
+  const { inheritEnvTokenHost, scopeEnvTokenToBootHost } =
+    await import("./env-token-host.js");
+  if (pending.env["SENTRY_AUTH_TOKEN"] === undefined) {
+    // A v3 --url must not re-scope a token it did not come with
+    inheritEnvTokenHost(env);
+  } else if (pending.env["SENTRY_URL"] === undefined) {
+    // A v3 --auth-token is scoped as if it were set at startup
+    scopeEnvTokenToBootHost(env);
+  }
+  // A token and URL both from argv: the copy scopes the token to that URL
+  try {
+    await withEnv(env, async () => {
+      for (const command of pending.argvs) {
+        // oxlint-disable-next-line no-await-in-loop -- each runs after the one before succeeds
+        await execute([...command]);
+        if (Number(process.exitCode ?? 0) !== 0) {
+          break;
+        }
+      }
+    });
+  } catch (exc) {
+    if (!pending.allowFailure) {
+      throw exc;
+    }
+    process.stderr.write(`${errorColor("Error:")} ${formatError(exc)}\n`);
+  }
+  if (pending.allowFailure) {
+    process.exitCode = 0;
+  }
+  return true;
 }
 
 /**
@@ -198,16 +301,25 @@ function formatArgumentError(
     }
   }
 
-  // Case B + plural alias: extra args that Stricli can't consume
-  if (exc instanceof UnexpectedPositionalError) {
-    const pluralHint = detectPluralAliasMisuse(
-      options.pluralAliases,
-      ansiColor,
-    );
-    if (pluralHint) {
-      return `${text_en.exceptionWhileParsingArguments(exc, ansiColor)}${pluralHint}`;
+  // v3 syntax: a plural alias with a subcommand, or a v3 flag
+  if (
+    exc instanceof UnexpectedPositionalError ||
+    exc instanceof FlagNotFoundError ||
+    exc instanceof AliasNotFoundError
+  ) {
+    const v4 = formatV4Equivalent(options.pluralAliases, exc, ansiColor);
+    if (v4?.run) {
+      // Stricli reports each bad argument; warn once
+      const first = v3Rerun.pending === undefined;
+      v3Rerun.pending = v4.run;
+      return first ? v4.text : "";
     }
+    if (v4) {
+      return `${text_en.exceptionWhileParsingArguments(exc, ansiColor)}${v4.text}`;
+    }
+  }
 
+  if (exc instanceof UnexpectedPositionalError) {
     // With defaultCommand: "view", unknown tokens like "metrics" fill the
     // positional slot, then extra args (e.g., CLI-AB) trigger this error.
     // Check if the first non-route token is a known synonym.
@@ -241,6 +353,10 @@ function buildApplicationText(options: ArgumentHintOptions): ApplicationText {
       const message = redactCredentialText(
         formatArgumentError(options, exc, ansiColor),
       );
+      // The v4 command runs instead: not an argument error
+      if (v3Rerun.pending) {
+        return message;
+      }
       // Exit 252 never reaches reportCliError; record it for UX research
       reportArgumentError(exc, stripAnsi(message));
       return `${message}${formatAgentFeedbackHint(ansiColor)}`;

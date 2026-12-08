@@ -2,14 +2,15 @@ import { describeEval } from "vitest-evals";
 import {
   createTaskHarness,
   defineEvalCases,
+  type EvalCase,
   FIXTURES,
   NoOpTaskRunner,
   ToolPredictionJudge,
-  type EvalCase,
 } from "./utils";
 
 // Note: This eval requires OPENROUTER_API_KEY to be set in the environment
-// The search_issue_events tool uses the AI SDK to translate natural language queries
+// The search_issue_events tool runs the query as written, so the caller writes
+// Sentry search syntax
 const cases: EvalCase[] = [
   // Core test: Basic time-based filtering within an issue
   {
@@ -24,7 +25,7 @@ const cases: EvalCase[] = [
         arguments: {
           organizationSlug: FIXTURES.organizationSlug,
           issueId: FIXTURES.issueId,
-          query: "from the last hour",
+          period: "1h",
         },
       },
     ],
@@ -42,7 +43,7 @@ const cases: EvalCase[] = [
         arguments: {
           organizationSlug: FIXTURES.organizationSlug,
           issueId: FIXTURES.issueId,
-          query: "production events with release v1.0",
+          query: "environment:production release:v1.0",
         },
       },
     ],
@@ -60,7 +61,7 @@ const cases: EvalCase[] = [
         arguments: {
           organizationSlug: FIXTURES.organizationSlug,
           issueId: FIXTURES.issueId,
-          query: "affecting user alice@example.com",
+          query: "user.email:alice@example.com",
         },
       },
     ],
@@ -78,7 +79,7 @@ const cases: EvalCase[] = [
         arguments: {
           organizationSlug: FIXTURES.organizationSlug,
           issueId: FIXTURES.issueId,
-          query: "with trace ID abc123",
+          query: "trace:abc123",
         },
       },
     ],

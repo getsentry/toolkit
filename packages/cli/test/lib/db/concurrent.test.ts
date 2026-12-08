@@ -4,7 +4,7 @@
  * Tests that multiple CLI processes can safely access the SQLite database
  * simultaneously without SQLITE_BUSY errors or data corruption.
  *
- * These tests spawn tsx subprocesses to simulate real concurrent
+ * These tests spawn Node subprocesses that run the TypeScript sources to simulate real concurrent
  * CLI usage (e.g., multiple terminals, CI jobs, editor integrations).
  */
 
@@ -51,8 +51,7 @@ async function spawnWorker(
   const proc = spawn(
     process.execPath,
     [
-      "--import",
-      "tsx/esm",
+      "--experimental-strip-types",
       "--import",
       requireShim,
       WORKER_SCRIPT,
@@ -201,6 +200,7 @@ describe("concurrent database access", () => {
     const store = createEnvelopeStore();
     const ids = Array.from({ length: 60 }, (_, i) => `event-${i}`);
     for (const id of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- stores the envelopes in id order
       await store.push(
         createEnvelope({ event_id: id }, [
           [{ type: "event" }, { event_id: id }],

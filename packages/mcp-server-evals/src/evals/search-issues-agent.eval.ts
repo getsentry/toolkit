@@ -1,14 +1,14 @@
 import { SentryApiService } from "@sentry/mcp-core/api-client";
 import { searchIssuesAgent } from "@sentry/mcp-core/tools/search-issues/agent";
-import "../setup-env";
 import { describeEval } from "vitest-evals";
 import {
   createTaskHarness,
   defineEvalCases,
+  type EvalCase,
   StructuredOutputJudge,
   ToolCallJudge,
-  type EvalCase,
 } from "./utils";
+import "../setup-env";
 
 // The shared MSW server is already started in setup-env.ts
 
@@ -127,6 +127,31 @@ const cases: EvalCase[] = [
       sort: "date",
     },
   },
+  {
+    // An OR across different terms cannot become AND. The tool rejects
+    // what issue search cannot express instead of searching for both.
+    input: "is:unresolved (queue OR worker)",
+    expectedTools: [],
+    expected: {
+      query: (value: unknown) =>
+        typeof value === "string" &&
+        value.includes("is:unresolved") &&
+        /queue\s+OR\s+worker/.test(value),
+      sort: "date",
+    },
+  },
+  {
+    // Explicit filters next to natural language stay as written.
+    input: "is:unresolved store:853 checkout failures",
+    expectedTools: [],
+    expected: {
+      query: (value: unknown) =>
+        typeof value === "string" &&
+        value.includes("is:unresolved") &&
+        value.includes("store:853"),
+      sort: "date",
+    },
+  },
 ];
 
 describeEval(
@@ -147,7 +172,7 @@ describeEval(
       // Return in the format expected by ToolCallJudge
       return {
         result: JSON.stringify(agentResult.result),
-        toolCalls: agentResult.toolCalls.map((call: any) => ({
+        toolCalls: agentResult.toolCalls.map((call) => ({
           name: call.toolName,
           arguments: call.args,
         })),

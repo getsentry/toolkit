@@ -244,6 +244,12 @@ attached to ordinary `/mcp` request spans. HTTPS URL `client_id` values map to
 Named under `app.client.*` (not `app.oauth.*`) so default Sentry data scrubbing
 does not redact values via the `auth` substring in `oauth`.
 
+CIMD clients whose metadata document cannot be fetched or validated at
+`/oauth/authorize` log `OAuth client metadata could not be resolved` with
+`clientIdHost`, `failureClass` (`transient` | `terminal`), `failureReason`, and
+`metadataStatus`, instead of creating issues. Group these logs by
+`clientIdHost` to spot a known client's metadata host blocking the Worker.
+
 Diagnostic OAuth _attributes_ use the readable `app.access.*` namespace for
 the OAuth access lifecycle. This avoids scrubbed substrings (`auth`/`oauth`,
 `token`, `bearer`, `credentials`); error/reason/method buckets avoid them too.
@@ -302,7 +308,7 @@ Attributes: `gen_ai.provider.name`, `gen_ai.request.model`,
 | ------------------------- | -------------------------------------------- | --------------------------------------- |
 | `VITE_SENTRY_DSN`         | Cloudflare Sentry telemetry                  | disabled when unset                     |
 | `VITE_SENTRY_ENVIRONMENT` | Cloudflare Sentry environment                | development                             |
-| `SENTRY_CLI_NO_TELEMETRY` | stdio telemetry off when `1`                 | on, to the CLI's project                |
+| `SENTRY_CLI_NO_TELEMETRY` | stdio telemetry off when set, as in the CLI  | on, to the CLI's project                |
 | `SENTRY_RELEASE`          | stdio release tag                            | unset                                   |
 | `SENTRY_HOST`             | upstream Sentry host and `app.upstream.host` | `sentry.io`                             |
 | `NODE_ENV`                | stdio environment                            | production fallback in packaged runtime |

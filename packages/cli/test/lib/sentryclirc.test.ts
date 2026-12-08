@@ -9,11 +9,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { closeDatabase } from "../../src/lib/db/index.js";
-import { withEnv } from "../../src/lib/env.js";
+import { withEnv, withInvocation } from "../../src/lib/env.js";
 import {
   captureEnvTokenHost,
   resetEnvTokenHostForTesting,
 } from "../../src/lib/env-token-host.js";
+import { HostScopeError } from "../../src/lib/errors.js";
 import {
   applySentryCliRcEnvShim,
   assertRcUrlTrusted,
@@ -44,7 +45,8 @@ beforeEach(async () => {
     isolateProjectRoot: true,
   });
   // Point config dir at the test dir so getConfigDir() returns a predictable path
-  process.env.SENTRY_CONFIG_DIR = testDir;
+  // Point config dir at the test dir so getConfigDir() returns a predictable path
+  process.env["SENTRY_CONFIG_DIR"] = testDir;
   resetEnvTokenHostForTesting();
 });
 
@@ -245,17 +247,27 @@ token = sntrys_test
 
 describe("applySentryCliRcEnvShim", () => {
   test("sets SENTRY_AUTH_TOKEN when not already set", async () => {
-    delete process.env.SENTRY_AUTH_TOKEN;
-    delete process.env.SENTRY_TOKEN;
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
     writeRcFile(testDir, "[auth]\ntoken = rc-token\n");
 
     await applySentryCliRcEnvShim(testDir);
     expect(readEnv("SENTRY_AUTH_TOKEN")).toBe("rc-token");
   });
 
+  test("skips an rc token with a NUL byte instead of truncating it", async () => {
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
+    writeRcFile(testDir, "[auth]\ntoken = rc-prefix\u0000rc-tail\n");
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(readEnv("SENTRY_AUTH_TOKEN")).toBeUndefined();
+    expect(getRcInjectedTokenSource()).toBeUndefined();
+  });
+
   test("records the rc file as the injected token source", async () => {
-    delete process.env.SENTRY_AUTH_TOKEN;
-    delete process.env.SENTRY_TOKEN;
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
     writeRcFile(testDir, "[auth]\ntoken = rc-token\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -263,7 +275,7 @@ describe("applySentryCliRcEnvShim", () => {
   });
 
   test("does not record an injected source when a real env token is set", async () => {
-    process.env.SENTRY_AUTH_TOKEN = "existing-token";
+    process.env["SENTRY_AUTH_TOKEN"] = "existing-token";
     writeRcFile(testDir, "[auth]\ntoken = rc-token\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -271,7 +283,7 @@ describe("applySentryCliRcEnvShim", () => {
   });
 
   test("does not override existing SENTRY_AUTH_TOKEN", async () => {
-    process.env.SENTRY_AUTH_TOKEN = "existing-token";
+    process.env["SENTRY_AUTH_TOKEN"] = "existing-token";
     writeRcFile(testDir, "[auth]\ntoken = rc-token\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -279,7 +291,7 @@ describe("applySentryCliRcEnvShim", () => {
   });
 
   test("does not override non-empty whitespace SENTRY_AUTH_TOKEN", async () => {
-    process.env.SENTRY_AUTH_TOKEN = "  real-token  ";
+    process.env["SENTRY_AUTH_TOKEN"] = "  real-token  ";
     writeRcFile(testDir, "[auth]\ntoken = rc-token\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -287,7 +299,7 @@ describe("applySentryCliRcEnvShim", () => {
   });
 
   test("overrides empty/whitespace-only SENTRY_AUTH_TOKEN", async () => {
-    process.env.SENTRY_AUTH_TOKEN = "   ";
+    process.env["SENTRY_AUTH_TOKEN"] = "   ";
     writeRcFile(testDir, "[auth]\ntoken = rc-token\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -295,8 +307,8 @@ describe("applySentryCliRcEnvShim", () => {
   });
 
   test("does not override existing SENTRY_TOKEN (fallback env var)", async () => {
-    delete process.env.SENTRY_AUTH_TOKEN;
-    process.env.SENTRY_TOKEN = "env-fallback-token";
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    process.env["SENTRY_TOKEN"] = "env-fallback-token";
     writeRcFile(testDir, "[auth]\ntoken = rc-token\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -306,8 +318,8 @@ describe("applySentryCliRcEnvShim", () => {
   });
 
   test("sets SENTRY_URL for SaaS rc url (no credential risk, no scoping check)", async () => {
-    delete process.env.SENTRY_HOST;
-    delete process.env.SENTRY_URL;
+    delete process.env["SENTRY_HOST"];
+    delete process.env["SENTRY_URL"];
     writeRcFile(testDir, "[defaults]\nurl = https://sentry.io\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -319,8 +331,8 @@ describe("applySentryCliRcEnvShim", () => {
     // `new URL(...)` deep in the SaaS check. The shim now normalizes
     // the rc url through `normalizeUrl` first so bare hostnames are
     // accepted as the equivalent `https://sentry.io`.
-    delete process.env.SENTRY_HOST;
-    delete process.env.SENTRY_URL;
+    delete process.env["SENTRY_HOST"];
+    delete process.env["SENTRY_URL"];
     writeRcFile(testDir, "[defaults]\nurl = sentry.io\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -334,8 +346,8 @@ describe("applySentryCliRcEnvShim", () => {
     // token to an attacker host. The shim itself applies the URL
     // unconditionally; the trust check lives in assertRcUrlTrusted, called
     // by buildCommand's wrapper.
-    delete process.env.SENTRY_HOST;
-    delete process.env.SENTRY_URL;
+    delete process.env["SENTRY_HOST"];
+    delete process.env["SENTRY_URL"];
     // Capture env-token host BEFORE shim mutates env (mirrors boot order).
     captureEnvTokenHost();
     writeRcFile(testDir, "[defaults]\nurl = https://evil.example.com\n");
@@ -349,8 +361,8 @@ describe("applySentryCliRcEnvShim", () => {
   });
 
   test("does not set SENTRY_URL when SENTRY_HOST is set", async () => {
-    process.env.SENTRY_HOST = "sentry.other.com";
-    delete process.env.SENTRY_URL;
+    process.env["SENTRY_HOST"] = "sentry.other.com";
+    delete process.env["SENTRY_URL"];
     writeRcFile(testDir, "[defaults]\nurl = https://sentry.example.com\n");
 
     await applySentryCliRcEnvShim(testDir);
@@ -358,18 +370,87 @@ describe("applySentryCliRcEnvShim", () => {
   });
 
   test("does not set SENTRY_URL when SENTRY_URL is already set", async () => {
-    delete process.env.SENTRY_HOST;
-    process.env.SENTRY_URL = "https://existing.sentry.io";
+    delete process.env["SENTRY_HOST"];
+    process.env["SENTRY_URL"] = "https://existing.sentry.io";
     writeRcFile(testDir, "[defaults]\nurl = https://sentry.example.com\n");
 
     await applySentryCliRcEnvShim(testDir);
     expect(readEnv("SENTRY_URL")).toBe("https://existing.sentry.io");
   });
 
+  test("assertRcUrlTrusted skips check when boot SENTRY_URL overrides self-hosted rc url", async () => {
+    delete process.env["SENTRY_HOST"];
+    process.env["SENTRY_URL"] = "http://127.0.0.1:62387";
+    process.env["SENTRY_AUTH_TOKEN"] = "example-token";
+    captureEnvTokenHost();
+    writeRcFile(testDir, "[defaults]\nurl = https://sentry.example.com\n");
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(readEnv("SENTRY_URL")).toBe("http://127.0.0.1:62387");
+    await expect(assertRcUrlTrusted(testDir)).resolves.toBeUndefined();
+  });
+
+  test("assertRcUrlTrusted skips check when boot SENTRY_HOST overrides self-hosted rc url", async () => {
+    process.env["SENTRY_HOST"] = "http://127.0.0.1:62387";
+    delete process.env["SENTRY_URL"];
+    process.env["SENTRY_AUTH_TOKEN"] = "example-token";
+    captureEnvTokenHost();
+    writeRcFile(testDir, "[defaults]\nurl = https://sentry.example.com\n");
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(readEnv("SENTRY_URL")).toBeUndefined();
+    await expect(assertRcUrlTrusted(testDir)).resolves.toBeUndefined();
+  });
+
+  test("assertRcUrlTrusted still throws when SENTRY_URL overrides rc url but token came from .sentryclirc", async () => {
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_TOKEN"];
+    delete process.env["SENTRY_HOST"];
+    process.env["SENTRY_URL"] = "http://127.0.0.1:62387";
+    captureEnvTokenHost();
+    writeRcFile(
+      testDir,
+      "[auth]\ntoken = rc-opaque-token\n[defaults]\nurl = https://sentry.example.com\n",
+    );
+
+    await applySentryCliRcEnvShim(testDir);
+    expect(getRcInjectedTokenSource()).toBeDefined();
+    await expect(assertRcUrlTrusted(testDir)).rejects.toThrow(HostScopeError);
+  });
+
+  test("assertRcUrlTrusted allows isolated SDK invocation with url option and refuses one without url", async () => {
+    writeRcFile(testDir, "[defaults]\nurl = https://sentry.example.com\n");
+
+    await withInvocation(
+      {
+        SENTRY_CONFIG_DIR: testDir,
+        SENTRY_HOST: "http://127.0.0.1:62387",
+        SENTRY_AUTH_TOKEN: "example-token",
+        SENTRY_FORCE_ENV_TOKEN: "1",
+      },
+      async () => {
+        await expect(assertRcUrlTrusted(testDir)).resolves.toBeUndefined();
+      },
+    );
+
+    await withInvocation(
+      {
+        SENTRY_CONFIG_DIR: testDir,
+        SENTRY_AUTH_TOKEN: "example-token",
+        SENTRY_FORCE_ENV_TOKEN: "1",
+      },
+      async () => {
+        await expect(assertRcUrlTrusted(testDir)).rejects.toThrow(
+          HostScopeError,
+        );
+      },
+    );
+  });
+
   test("does nothing when no .sentryclirc exists", async () => {
-    delete process.env.SENTRY_AUTH_TOKEN;
-    delete process.env.SENTRY_HOST;
-    delete process.env.SENTRY_URL;
+    delete process.env["SENTRY_AUTH_TOKEN"];
+    delete process.env["SENTRY_HOST"];
+    delete process.env["SENTRY_URL"];
 
     await applySentryCliRcEnvShim(testDir);
     expect(readEnv("SENTRY_AUTH_TOKEN")).toBeUndefined();

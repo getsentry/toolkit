@@ -198,6 +198,7 @@ describe("running `mcp`", () => {
       mocks.serveMcp.mockClear();
       process.exitCode = originalExitCode;
 
+      // oxlint-disable-next-line no-await-in-loop -- each case clears the shared serveMcp mock and exit code
       await runCli(
         [...leading, "mcp", "--host=sentry.example.com"],
         SENTRY_CLI,
@@ -233,12 +234,12 @@ describe("running `mcp`", () => {
     vi.spyOn(process, "cwd").mockImplementation(() => {
       throw Object.assign(new Error("uv_cwd"), { code: "ENOENT" });
     });
-    const savedPwd = process.env.PWD;
-    process.env.PWD = "/deleted/worktree";
+    const savedPwd = process.env["PWD"];
+    process.env["PWD"] = "/deleted/worktree";
     try {
       await runCli(["mcp", "--host=sentry.example.com"], SENTRY_CLI);
     } finally {
-      process.env.PWD = savedPwd;
+      process.env["PWD"] = savedPwd;
       vi.mocked(process.cwd).mockRestore();
     }
 

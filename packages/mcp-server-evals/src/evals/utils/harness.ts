@@ -30,7 +30,8 @@ type EvalTaskResult = {
   toolCalls?: Array<{ name: string; arguments?: unknown }>;
 };
 
-type EvalTaskRunner = (input: string) => Promise<EvalTaskResult>;
+/** Like the legacy `describeEval` task, a runner may return only its output. */
+type EvalTaskRunner = (input: string) => Promise<EvalTaskResult | string>;
 
 type EvalHarness = Harness<EvalCase, string>;
 
@@ -53,7 +54,8 @@ export function createTaskHarness(
     run: async ({ input: { input } }) => {
       let result: EvalTaskResult;
       try {
-        result = await task(input);
+        const output = await task(input);
+        result = typeof output === "string" ? { result: output } : output;
       } catch (error) {
         // Record the prompt, not the whole case with its expectations.
         throw attachHarnessRunToError(

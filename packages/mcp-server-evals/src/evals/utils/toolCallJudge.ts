@@ -16,7 +16,9 @@ export function ToolCallJudge(
     judge.assess({
       ...ctx,
       input: ctx.input.input,
-      expectedTools: ctx.input.expectedTools,
+      ...(ctx.input.expectedTools
+        ? { expectedTools: ctx.input.expectedTools }
+        : {}),
     }),
   );
 }

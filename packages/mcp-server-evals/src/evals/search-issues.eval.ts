@@ -2,14 +2,15 @@ import { describeEval } from "vitest-evals";
 import {
   createTaskHarness,
   defineEvalCases,
+  type EvalCase,
   FIXTURES,
   NoOpTaskRunner,
   ToolPredictionJudge,
-  type EvalCase,
 } from "./utils";
 
 // Note: This eval requires OPENROUTER_API_KEY to be set in the environment
-// The search_issues tool uses the AI SDK to translate natural language queries
+// The search_issues tool runs the query as written, so the caller writes Sentry
+// issue search syntax
 const cases: EvalCase[] = [
   // Core test: Basic issue search
   {
@@ -23,12 +24,12 @@ const cases: EvalCase[] = [
         name: "search_issues",
         arguments: {
           organizationSlug: FIXTURES.organizationSlug,
-          query: "unresolved issues",
+          query: "is:unresolved",
         },
       },
     ],
   },
-  // Core test: Search with 'me' reference (tests whoami integration)
+  // Core test: Search with 'me' reference (Sentry resolves `me`)
   {
     input: `Find issues assigned to me in ${FIXTURES.organizationSlug}`,
     expectedTools: [
@@ -37,14 +38,10 @@ const cases: EvalCase[] = [
         arguments: {},
       },
       {
-        name: "whoami",
-        arguments: {},
-      },
-      {
         name: "search_issues",
         arguments: {
           organizationSlug: FIXTURES.organizationSlug,
-          query: "issues assigned to me",
+          query: "assigned:me",
         },
       },
     ],
@@ -62,12 +59,12 @@ const cases: EvalCase[] = [
         arguments: {
           organizationSlug: FIXTURES.organizationSlug,
           projectSlugOrId: FIXTURES.projectSlug,
-          query: "database errors",
+          query: "database",
         },
       },
     ],
   },
-  // Core test: Complex natural language query
+  // Core test: Several filters in one query
   {
     input: `Find critical production errors affecting more than 100 users in ${FIXTURES.organizationSlug}`,
     expectedTools: [
@@ -79,7 +76,7 @@ const cases: EvalCase[] = [
         name: "search_issues",
         arguments: {
           organizationSlug: FIXTURES.organizationSlug,
-          query: "critical production errors affecting more than 100 users",
+          query: "level:fatal environment:production userCount:>100",
         },
       },
     ],

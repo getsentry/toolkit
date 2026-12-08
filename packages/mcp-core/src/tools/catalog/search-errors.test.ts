@@ -27,10 +27,9 @@ it("search_errors runs the shared handler locked to errors", async () => {
         "period",
         "regionUrl",
         "limit",
-        "includeExplanation",
+        "timeSeries",
       ],
       "options": {
-        "lockDataset": true,
         "output": "structured",
       },
     }

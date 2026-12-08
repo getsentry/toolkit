@@ -1,7 +1,7 @@
 /**
  * SQLite database connection manager for CLI configuration storage.
  * Uses the sqlite.ts adapter, which selects `node:sqlite` (Node 22.15+) or a
- * bundled WASM driver (`node-sqlite3-wasm`, Node < 22.15) behind one API.
+ * WASM driver (`@sentry/cli-sqlite-wasm`, Node < 22.15) behind one API.
  */
 
 import { chmodSync, existsSync, mkdirSync } from "node:fs";
@@ -24,7 +24,7 @@ import {
   isReadonlyHandlingSilenced,
 } from "./resilient.js";
 import { initSchema, runMigrations } from "./schema.js";
-import { Database, type DatabaseHandle } from "./sqlite.js";
+import { Database, type DatabaseHandle, resolveDriver } from "./sqlite.js";
 
 export {
   CONFIG_DIR_ENV_VAR,
@@ -49,7 +49,7 @@ let dbOpenedPath: string | null = null;
  * in-memory database. {@link getRawDatabase} throws it so repair and backup
  * code never mistake the in-memory database for `cli.db`.
  */
-let openError: unknown;
+let openError: Error | undefined;
 /**
  * Set once {@link detachDatabase} hands `cli.db` to another CLI version.
  * Later reads in this process use a throwaway in-memory database instead.
@@ -187,6 +187,9 @@ function getSharedDatabase({ fallback }: { fallback: boolean }): Database {
     return db;
   }
 
+  // The in-memory fallback needs a driver too. Without one, fail with the
+  // driver's error rather than a warning followed by the same failure.
+  resolveDriver();
   try {
     db = openDatabase(dbPath);
   } catch (error) {
@@ -201,7 +204,7 @@ function getSharedDatabase({ fallback }: { fallback: boolean }): Database {
     } else {
       log.warn(message);
     }
-    openError = error;
+    openError = error instanceof Error ? error : new Error(String(error));
     db = openDatabase(":memory:");
   }
   dbOpenedPath = dbPath;
@@ -275,7 +278,7 @@ function lazyTelemetry(): typeof import("../telemetry.js") | undefined {
   if (
     (typeof SENTRY_CLI_COMPLETION_BUILD !== "undefined" &&
       SENTRY_CLI_COMPLETION_BUILD) ||
-    getEnv().SENTRY_CLI_NO_TELEMETRY === "1"
+    getEnv()["SENTRY_CLI_NO_TELEMETRY"] === "1"
   ) {
     return;
   }
@@ -331,6 +334,9 @@ export function getRawDatabase(): Database {
     getDatabase();
   }
   if (openError !== undefined) {
+    // Inline rather than rethrow(): this module is on the shell-completion
+    // fast path, which has a module budget (test/script/cli-startup.test.ts).
+    // oxlint-disable-next-line typescript/only-throw-error -- rethrows the recorded open error unchanged
     throw openError;
   }
   // After getDatabase() call, rawDb is guaranteed to be set

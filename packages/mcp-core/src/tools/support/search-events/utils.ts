@@ -4,7 +4,11 @@ import {
   type ParseResultToken,
   parseSearch,
 } from "@sentry/search-syntax/parser";
-import { TermOperator, Token } from "@sentry/search-syntax/tokens";
+import {
+  BooleanOperator,
+  TermOperator,
+  Token,
+} from "@sentry/search-syntax/tokens";
 import { getActiveSpan } from "@sentry/core";
 import { z } from "zod";
 import type {
@@ -18,6 +22,7 @@ import type {
   TraceItemType,
 } from "../../../api-client";
 import { UserInputError } from "../../../errors";
+import { withProviderFallback } from "../../../internal/agents/provider-fallback";
 import {
   agentTool,
   recordAgentToolResultCount,
@@ -226,12 +231,145 @@ export function looksLikeSentrySearchSyntax(
 }
 
 /**
- * Note for an untranslated query that ran as literal text and matched nothing.
+ * Time range that a query's absolute `timestamp` bounds ask for, such as
+ * `timestamp:>=2026-01-01T00:00:00Z`.
+ *
+ * A query that runs as written still gets the default `statsPeriod`, which
+ * would cut off a range that starts earlier. Only top-level, non-negated
+ * bounds count; a missing end means until now.
+ */
+export function timeRangeFromTimestampFilters(
+  query?: string,
+): { start: string; end: string } | null {
+  const trimmedQuery = query?.trim().replace(LINE_BREAK_PATTERN, " ");
+  const tokens = trimmedQuery ? parseSearch(trimmedQuery) : null;
+  // A top-level OR means a bound constrains only one branch, so it cannot
+  // narrow the time range of the whole query.
+  if (
+    !tokens ||
+    tokens.some(
+      (token) =>
+        token.type === Token.LOGIC_BOOLEAN &&
+        token.value === BooleanOperator.OR,
+    )
+  ) {
+    return null;
+  }
+  let start: number | undefined;
+  let end: number | undefined;
+  for (const token of tokens) {
+    if (
+      token.type !== Token.FILTER ||
+      token.negated ||
+      token.key.text !== "timestamp" ||
+      token.value.type !== Token.VALUE_ISO_8601_DATE
+    ) {
+      continue;
+    }
+    const time = Date.parse(token.value.text);
+    if (Number.isNaN(time)) {
+      continue;
+    }
+    if (
+      token.operator === TermOperator.GREATER_THAN ||
+      token.operator === TermOperator.GREATER_THAN_EQUAL
+    ) {
+      start = Math.max(start ?? time, time);
+    } else if (
+      token.operator === TermOperator.LESS_THAN ||
+      token.operator === TermOperator.LESS_THAN_EQUAL
+    ) {
+      end = Math.min(end ?? time, time);
+    }
+  }
+  if (start === undefined) {
+    return null;
+  }
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end ?? Date.now()).toISOString(),
+  };
+}
+
+/** A request the search agent suggests. It is shown to the caller, never run. */
+export type SearchSuggestion = {
+  query: string;
+  fields?: readonly string[] | undefined;
+  sort?: string | undefined;
+};
+
+const sameList = (left?: readonly string[], right?: readonly string[]) =>
+  (left ?? []).join("\n") === (right ?? []).join("\n");
+
+/**
+ * Hint that names the agent's suggested request, or null when it would not
+ * help: it changes nothing that ran, drops the whole query, or trades a
+ * structured filter for full-text matching.
+ */
+export function formatSearchSuggestion(params: {
+  ran: SearchSuggestion;
+  suggestion: SearchSuggestion | null;
+  dataset: SearchSyntaxDataset;
+}): string | null {
+  const { ran, suggestion, dataset } = params;
+  if (!suggestion) {
+    return null;
+  }
+  const query = suggestion.query.trim();
+  if (
+    (!query && ran.query.trim() !== "") ||
+    isSemanticFilterDowngrade(ran.query, query, dataset)
+  ) {
+    return null;
+  }
+  const parts = [
+    ...(query !== ran.query.trim() ? [`query \`${query}\``] : []),
+    ...(suggestion.fields?.length && !sameList(suggestion.fields, ran.fields)
+      ? [
+          `fields ${suggestion.fields.map((field) => `\`${field}\``).join(", ")}`,
+        ]
+      : []),
+    ...(suggestion.sort?.trim() && suggestion.sort.trim() !== ran.sort?.trim()
+      ? [`sort \`${suggestion.sort.trim()}\``]
+      : []),
+  ];
+  if (parts.length === 0) {
+    return null;
+  }
+  return `Suggested request, not run: ${parts.join(", ")}. Check that it matches what you meant before you retry with it.`;
+}
+
+/**
+ * Ask a search agent for a suggestion. A suggestion is optional, so a provider
+ * outage or an agent that can't answer gives null instead of failing the
+ * search.
+ */
+export async function suggestWithAgent<T>(
+  operation: string,
+  run: () => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await withProviderFallback<T | null>({
+      operation,
+      fallback: () => null,
+      run,
+    });
+  } catch (error) {
+    if (error instanceof UserInputError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Note for a query of plain words that ran as literal text and matched
+ * nothing, when the agent gave no suggestion.
  *
  * Only multi-word queries without Sentry filters or quotes get the note, so
  * single terms, quoted phrases, and structured searches stay unchanged.
  */
-export function formatUntranslatedQueryNote(
+export function formatLiteralTextQueryNote(
   query: string | undefined,
   syntaxExample: string,
   dataset?: SearchSyntaxDataset,
@@ -244,7 +382,7 @@ export function formatUntranslatedQueryNote(
   ) {
     return null;
   }
-  return `\`query\` was not translated from natural language because no embedded agent or Seer translation was available, so Sentry searched for it as literal text and found nothing. Retry with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
+  return `\`query\` ran as written, so Sentry searched for its words as literal text and found nothing. Retry with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
 }
 
 export function readRegexFilterValue(
@@ -272,13 +410,13 @@ const FULL_TEXT_SEARCH_KEYS = new Set(["message", "log.body"]);
  * transaction:"handle message:hello"). Length is preserved so offsets still
  * map back to the original query.
  */
-function maskQuotedRegions(query: string): string {
+export function maskQuotedRegions(query: string): string {
   let out = "";
   let quote: '"' | "'" | null = null;
   let escaped = false;
 
   for (let i = 0; i < query.length; i += 1) {
-    const char = query[i];
+    const char = query.charAt(i);
     if (escaped) {
       escaped = false;
       out += quote ? "x" : char;
@@ -402,7 +540,9 @@ function searchFilterOccurrences(query: string): SearchFilterOccurrence[] {
   // Read key://pattern// on every dataset: outside logs it is a literal match,
   // so a structured filter rewritten into one is still a downgrade.
   for (const match of masked.matchAll(SENTRY_SEARCH_TOKEN_WITH_REGEX_PATTERN)) {
-    const key = (match.groups?.regexKey ?? match.groups?.key)?.toLowerCase();
+    const key = (
+      match.groups?.["regexKey"] ?? match.groups?.["key"]
+    )?.toLowerCase();
     if (!key) {
       continue;
     }
@@ -607,7 +747,7 @@ function isPrimitive(
 
 function isTagPair(value: unknown): value is { key: string; value: unknown } {
   return (
-    isPlainObject(value) && typeof value.key === "string" && "value" in value
+    isPlainObject(value) && typeof value["key"] === "string" && "value" in value
   );
 }
 
@@ -639,14 +779,14 @@ function hasUserSummaryFields(
 ): boolean {
   return (
     hasUserIdentityFields(value) ||
-    (options.allowId === true && value.id != null)
+    (options.allowId === true && value["id"] != null)
   );
 }
 
 function formatUserSummary(
   value: Record<string, unknown>,
   options: {
-    includeGeo?: boolean;
+    includeGeo?: boolean | undefined;
     allowIdOnly?: boolean;
   } = {},
 ): string | null {
@@ -661,7 +801,7 @@ function formatUserSummary(
   const parts = USER_FIELDS.filter((f) => value[f] != null).map(
     (f) => `${f}=${formatSimpleValue(value[f])}`,
   );
-  const geoSummary = formatUserGeoSummary(value.geo);
+  const geoSummary = formatUserGeoSummary(value["geo"]);
   if (includeGeo && geoSummary) {
     parts.push(`geo=${geoSummary}`);
   }
@@ -697,7 +837,7 @@ function truncateString(value: string, maxLength: number): string {
 
 function safeJsonStringify(value: unknown): string {
   const seen = new WeakSet<object>();
-  return JSON.stringify(value, (_key, currentValue) => {
+  return JSON.stringify(value, (_key, currentValue: unknown) => {
     if (typeof currentValue === "bigint") {
       return currentValue.toString();
     }
@@ -825,9 +965,9 @@ export async function fetchCustomAttributes(
   projectId?: string,
   timeParams?: { statsPeriod?: string; start?: string; end?: string },
   options: {
-    attributeTypes?: TraceItemAttributeType[];
-    substringMatch?: string;
-    query?: string;
+    attributeTypes?: TraceItemAttributeType[] | undefined;
+    substringMatch?: string | undefined;
+    query?: string | undefined;
     context?: boolean;
   } = {},
 ): Promise<{
@@ -917,7 +1057,7 @@ function formatValidationStatusLine({
   valid: boolean;
   name?: string;
   type?: string;
-  error?: string;
+  error?: string | undefined;
   indent?: number;
 }): string {
   const status = valid ? "OK" : "INVALID";
@@ -1106,11 +1246,11 @@ export async function validateEventsSearch(
     fields: string[];
     query: string;
     sort: string;
-    projectId?: string;
-    environment?: string | string[];
-    statsPeriod?: string;
-    start?: string;
-    end?: string;
+    projectId?: string | undefined;
+    environment?: string | string[] | undefined;
+    statsPeriod?: string | undefined;
+    start?: string | undefined;
+    end?: string | undefined;
   },
 ): Promise<EventsValidationResult> {
   return await apiService.validateEvents({
@@ -1225,7 +1365,10 @@ function resolveAvailableFields(
       const replacementAttribute = { ...field, key: replacementKey };
       available.set(replacementKey, replacementAttribute);
       replaced.push(field);
-      fieldTypes[replacementKey] = fieldTypes[key];
+      const fieldType = fieldTypes[key];
+      if (fieldType !== undefined) {
+        fieldTypes[replacementKey] = fieldType;
+      }
       delete fieldTypes[key];
     } else if (!attributeDeprecated && !available.has(key)) {
       available.set(key, field);
@@ -1257,7 +1400,7 @@ function describeField(field: AttributeDescriptor): string {
 export function createDatasetAttributesTool(options: {
   apiService: SentryApiService;
   organizationSlug: string;
-  projectId?: string;
+  projectId?: string | undefined;
 }) {
   const { apiService, organizationSlug, projectId } = options;
   const traceItemAttributeTypeSchema = z.enum([
@@ -1343,21 +1486,18 @@ export function createDatasetAttributesTool(options: {
       let commonFields: Record<string, string> = {};
       let datasetFields: Record<string, string> = {};
       if (substringMatch) {
-        Object.entries(BASE_COMMON_FIELDS).forEach(([key, value]) => {
+        for (const [key, value] of Object.entries(BASE_COMMON_FIELDS)) {
           if (key.includes(substringMatch) || value.includes(substringMatch)) {
             commonFields[key] = value;
           }
-        });
-        Object.entries(DATASET_FIELDS[normalizedDataset]).forEach(
-          ([key, value]) => {
-            if (
-              key.includes(substringMatch) ||
-              value.includes(substringMatch)
-            ) {
-              datasetFields[key] = value;
-            }
-          },
-        );
+        }
+        for (const [key, value] of Object.entries(
+          DATASET_FIELDS[normalizedDataset],
+        )) {
+          if (key.includes(substringMatch) || value.includes(substringMatch)) {
+            datasetFields[key] = value;
+          }
+        }
       } else {
         commonFields = BASE_COMMON_FIELDS;
         datasetFields = DATASET_FIELDS[normalizedDataset];
@@ -1463,7 +1603,7 @@ Use these examples as patterns for constructing your query.`;
 export function createValidateEventsSearchTool(options: {
   apiService: SentryApiService;
   organizationSlug: string;
-  projectId?: string;
+  projectId?: string | undefined;
 }) {
   const { apiService, organizationSlug, projectId } = options;
 

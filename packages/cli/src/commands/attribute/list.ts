@@ -19,7 +19,7 @@ import { sentry } from "../../lib/app-identity.js";
 import {
   ATTRIBUTE_TYPES,
   parseAttributeFilter,
-  parseAttributeTypes,
+  parseAttributeTypeList,
 } from "../../lib/attribute-search.js";
 import { validateLimit } from "../../lib/arg-parsing.js";
 import {
@@ -323,7 +323,7 @@ export const listCommand = buildListCommand("attribute", {
     target: OrgOptionalTarget,
     filter?: string,
   ) {
-    const types = parseAttributeTypes(flags.type);
+    const types = parseAttributeTypeList(flags.type);
     const { query, name } = parseAttributeFilter(filter);
     const { org, project } = await target.resolved;
     const scope = project ? `${org}/${project}` : `${org}/`;

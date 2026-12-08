@@ -27,6 +27,7 @@ import {
   findProjectsBySlug,
   getProject,
   listOrganizations,
+  listOrganizationsUncached,
   listProjects,
   listProjectsPaginated,
   ORG_FANOUT_CONCURRENCY,
@@ -78,6 +79,7 @@ import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
 import { CONFIG_FILENAME, loadSentryCliRc } from "./sentryclirc.js";
+import { getTargetScope } from "./target-scope.js";
 import { setOrgProjectContext, withTracingSpan } from "./telemetry.js";
 import { parseSntrysClaim } from "./token-claims.js";
 import { isAllDigits, shellQuote } from "./utils.js";
@@ -121,15 +123,15 @@ export type ResolvedTarget = {
   /** Project slug for API calls */
   project: string;
   /** Numeric project ID for API query params (avoids "not actively selected" errors) */
-  projectId?: number;
+  projectId?: number | undefined;
   /** Human-readable org name (falls back to slug) */
   orgDisplay: string;
   /** Human-readable project name (falls back to slug) */
   projectDisplay: string;
   /** Source description if auto-detected (e.g., ".env.local", "src/index.ts") */
-  detectedFrom?: string;
+  detectedFrom?: string | undefined;
   /** Package path in monorepo (e.g., "packages/frontend") */
-  packagePath?: string;
+  packagePath?: string | undefined;
   /** Full project data when already fetched (avoids redundant getProject re-fetch) */
   projectData?: SentryProject;
 };
@@ -201,6 +203,57 @@ export async function resolveTargetSlugs(
   };
 }
 
+/**
+ * Resolve the slugs of targets that carry numeric IDs, for display and
+ * aliases, while the IDs already serve the API calls. Start it before the
+ * fetch so the lookups run alongside it. It never rejects: a target whose
+ * lookup fails keeps its IDs. Resolved slugs are cached, so later runs need
+ * no lookup.
+ *
+ * @returns A function from a target to its named version
+ */
+export async function nameTargets(
+  targets: readonly ResolvedTarget[],
+): Promise<(target: ResolvedTarget) => ResolvedTarget> {
+  const limit = pLimit(ORG_FANOUT_CONCURRENCY);
+  const named = await Promise.all(
+    targets.map((target) =>
+      limit(async () => {
+        try {
+          return await resolveTargetSlugs(target);
+        } catch (error) {
+          log.debug(
+            `Failed to resolve slugs for ${target.org}/${target.project}`,
+            error,
+          );
+          return target;
+        }
+      }),
+    ),
+  );
+  const key = (t: ResolvedTarget) => `${t.org}/${t.project}`;
+  const byKey = new Map(targets.map((t, i) => [key(t), named[i] ?? t]));
+  return (target) => byKey.get(key(target)) ?? target;
+}
+
+/**
+ * Rebuild a DSN detection footer from the named targets, leaving out the
+ * targets whose fetch failed, so it lists only the projects the command
+ * showed. Other footers, such as a project search footer, stay as they are.
+ */
+export function nameFooter(
+  footer: string | undefined,
+  targets: readonly ResolvedTarget[],
+  failed: readonly ResolvedTarget[],
+  name: (target: ResolvedTarget) => ResolvedTarget,
+): string | undefined {
+  if (!footer || footer !== formatMultipleProjectsFooter(targets)) {
+    return footer;
+  }
+  const shown = targets.filter((t) => !failed.includes(t));
+  return formatMultipleProjectsFooter(shown.map(name)) || undefined;
+}
+
 /** Look up project identity across numeric-key and discovery caches. */
 function getCachedTargetProject(
   target: ResolvedTarget,
@@ -223,9 +276,9 @@ export type ResolvedTargets = {
   /** All resolved targets */
   targets: ResolvedTarget[];
   /** Footer message to display if multiple projects detected */
-  footer?: string;
+  footer?: string | undefined;
   /** Number of self-hosted DSNs that were detected but couldn't be resolved */
-  skippedSelfHosted?: number;
+  skippedSelfHosted?: number | undefined;
   /** All detected DSNs (for fingerprinting in alias cache) */
   detectedDsns?: DetectedDsn[];
 };
@@ -237,7 +290,7 @@ export type ResolvedOrg = {
   /** Organization slug for API calls */
   org: string;
   /** Source description if auto-detected */
-  detectedFrom?: string;
+  detectedFrom?: string | undefined;
 };
 
 /**
@@ -245,15 +298,15 @@ export type ResolvedOrg = {
  */
 export type ResolveOptions = {
   /** Organization slug */
-  org?: string;
+  org?: string | undefined;
   /** Project slug */
-  project?: string;
+  project?: string | undefined;
   /** Current working directory for DSN detection */
   cwd: string;
   /** Usage hint shown when only one of org/project is provided */
   usageHint?: string;
   /** Format a retry command for an explicit org/project candidate after detection fails. */
-  formatRecoveryCommand?: (target: string) => string;
+  formatRecoveryCommand?: ((target: string) => string) | undefined;
   /**
    * Whether an interactive org/project picker may be shown when auto-detection
    * fails. Only consulted by {@link resolveOrgProjectOrGuide}. When omitted, it
@@ -268,61 +321,29 @@ export type ResolveOptions = {
  */
 export type ResolveOrgOptions = {
   /** Organization slug */
-  org?: string;
+  org?: string | undefined;
   /** Current working directory for DSN detection */
   cwd: string;
 };
 
 /**
- * Resolve organization and project from DSN detection.
+ * Resolve organization and project from DSN detection, the same way
+ * {@link resolveAllTargets} resolves each detected DSN.
  *
- * A SaaS DSN already encodes org+project identity, so this never makes a
+ * A SaaS DSN already encodes org+project identity, so it never makes a
  * discovery API call: it returns cached slugs when available and otherwise
- * builds the target from the DSN's numeric IDs (valid API identifiers).
+ * builds the target from the DSN's numeric IDs (valid API identifiers). A
+ * DSN without an org ID (self-hosted) is looked up by its public key.
  *
  * @param cwd - Current working directory to search for DSN
  * @returns Resolved target with org/project info, or null if DSN not found
+ *   or not resolved
  */
 export async function resolveFromDsn(
   cwd: string,
 ): Promise<ResolvedTarget | null> {
   const dsn = await detectDsn(cwd);
-  if (!(dsn?.orgId && dsn.projectId)) {
-    return null;
-  }
-
-  const detectedFrom = getDsnSourceDescription(dsn);
-
-  // Resolution the DSN detection layer already surfaced (dsn_cache) — no lookup.
-  if (dsn.resolved) {
-    return {
-      org: dsn.resolved.orgSlug,
-      project: dsn.resolved.projectSlug,
-      projectId: toNumericId(dsn.projectId),
-      orgDisplay: dsn.resolved.orgName,
-      projectDisplay: dsn.resolved.projectName,
-      detectedFrom,
-    };
-  }
-
-  // Locally cached slugs — no lookup.
-  const cached = getCachedProject(dsn.orgId, dsn.projectId);
-  if (cached) {
-    return {
-      org: cached.orgSlug,
-      project: cached.projectSlug,
-      projectId: toNumericId(cached.projectId),
-      orgDisplay: cached.orgName,
-      projectDisplay: cached.projectName,
-      detectedFrom,
-    };
-  }
-
-  // The DSN already encodes org+project identity, so skip the getProject
-  // discovery call (and its auth round-trip). Enrich the org slug from the
-  // local regions cache when available, otherwise fall back to the numeric IDs
-  // — the API accepts both as {org,project}_id_or_slug path params.
-  return dsnTargetFromNumericIds(dsn.orgId, dsn.projectId, detectedFrom);
+  return dsn?.projectId ? await resolveDsnToTarget(dsn) : null;
 }
 
 /**
@@ -420,7 +441,6 @@ async function normalizeNumericOrg(orgId: string): Promise<string | null> {
   // so we do a targeted refresh via listOrganizationsUncached().
   let organizations: { id: string; slug: string }[];
   try {
-    const { listOrganizationsUncached } = await import("./api-client.js");
     organizations = await listOrganizationsUncached();
   } catch (error) {
     // Can't verify membership (offline, not authenticated): keep the raw ID
@@ -669,18 +689,19 @@ async function inferFromDirectoryName(cwd: string): Promise<ResolvedTargets> {
   // Cache all matches for faster subsequent lookups
   const [primary] = matches;
   if (primary) {
-    const allResolved = matches.map((m) => ({
+    const toResolvedInfo = (m: (typeof matches)[number]) => ({
       orgSlug: m.orgSlug,
       orgName: m.organization?.name ?? m.orgSlug,
       projectSlug: m.slug,
       projectName: m.name,
-    }));
+    });
+    const allResolved = matches.map(toResolvedInfo);
 
     setCachedDsn(projectRoot, {
       dsn: "", // No DSN for inferred
       projectId: primary.id,
       source: "inferred",
-      resolved: allResolved[0], // Primary for backwards compatibility
+      resolved: toResolvedInfo(primary), // Primary for backwards compatibility
       allResolved,
     });
   }
@@ -723,7 +744,7 @@ function resolveFromEnvVars(): {
   project?: string;
   detectedFrom: string;
 } | null {
-  const rawProject = getEnv().SENTRY_PROJECT?.trim();
+  const rawProject = getEnv()["SENTRY_PROJECT"]?.trim();
 
   // SENTRY_PROJECT=org/project combo takes priority.
   // If the value contains a slash it is always treated as combo notation;
@@ -737,11 +758,11 @@ function resolveFromEnvVars(): {
       return { org, project, detectedFrom: "SENTRY_PROJECT env var" };
     }
     // Malformed combo — fall through without using rawProject as a slug
-    const envOrg = getEnv().SENTRY_ORG?.trim();
+    const envOrg = getEnv()["SENTRY_ORG"]?.trim();
     return envOrg ? { org: envOrg, detectedFrom: "SENTRY_ORG env var" } : null;
   }
 
-  const envOrg = getEnv().SENTRY_ORG?.trim();
+  const envOrg = getEnv()["SENTRY_ORG"]?.trim();
 
   if (envOrg && rawProject) {
     return {
@@ -862,7 +883,7 @@ async function findSimilarProjectsAcrossOrgs(
       });
       nameMatchedSlugs = matchedNames
         .map((n) => nameToSlug.get(n))
-        .filter((s): s is string => s !== null && s !== undefined);
+        .filter((s): s is string => s !== undefined);
     }
 
     // Merge slug matches and name matches, preferring slug matches.
@@ -1092,10 +1113,11 @@ function buildProjectNotFoundSuggestions(
 /**
  * Fetch the numeric project ID for an explicit org/project pair.
  *
- * Throws on auth errors and 404s (user-actionable). Returns undefined
- * for transient failures (network, 500s) so the command can still
- * attempt slug-based querying as a fallback. Callers that cannot fall
- * back to slug scoping pass `strict` to get the underlying error instead.
+ * Throws on auth errors, 404s, and a project outside the session's scope
+ * (user-actionable). Returns undefined for transient failures (network,
+ * 500s) so the command can still attempt slug-based querying as a
+ * fallback. Callers that cannot fall back to slug scoping pass `strict` to
+ * get the underlying error instead.
  *
  * On 404, attempts to list similar projects in the org to help the
  * user find the correct slug (CLI-C0, 36 users).
@@ -1104,7 +1126,9 @@ function buildProjectNotFoundSuggestions(
  * `GET /projects/{org}/{project}/` call on every `<org>/<project>`
  * invocation. The cache is populated by `listProjects()` (batch) and
  * by DSN resolution. Cache entries without a `projectId` fall through
- * to the API call (older rows from before schema v7).
+ * to the API call (older rows from before schema v7). A target-scoped
+ * invocation skips the cache, so the transport sees the lookup and
+ * refuses a project outside the scope (see `target-scope.ts`).
  *
  * @param options.strict - Re-throw non-404 lookup failures instead of
  *   returning `undefined`
@@ -1118,7 +1142,9 @@ export async function fetchProjectId(
   // has already populated the entry for this (org, project) slug pair.
   // Addresses the `sentry.issue.list` "Consecutive HTTP" performance issue
   // where the preflight project lookup ran before every issues fetch.
-  const cached = getCachedProjectBySlug(org, project);
+  const cached = getTargetScope()
+    ? undefined
+    : getCachedProjectBySlug(org, project);
   if (cached?.projectId) {
     const numeric = toNumericId(cached.projectId);
     if (numeric !== undefined) {
@@ -1140,7 +1166,9 @@ export async function fetchProjectId(
         buildProjectNotFoundSuggestions(org, project, similar),
       );
     }
-    if (options.strict) {
+    // The transport refuses a project outside the session's scope with a
+    // ResolutionError. Falling back to slug scoping would list nothing.
+    if (options.strict || projectResult.error instanceof ResolutionError) {
       throw projectResult.error;
     }
     return;
@@ -1982,7 +2010,7 @@ type ContextProjectCandidates = {
   /** Explicit org/project values that the caller may choose. */
   targets: string[];
   /** Explains incomplete discovery without claiming the shown targets are exhaustive. */
-  note?: string;
+  note?: string | undefined;
 };
 
 /** Fetch one page of project candidates without turning discovery failures into command failures. */
@@ -2364,9 +2392,9 @@ export type OrgListResolution = {
   /** Organization slugs to list from */
   orgs: string[];
   /** Optional multi-org footer to display after listing */
-  footer?: string;
+  footer?: string | undefined;
   /** Number of self-hosted DSNs that could not be resolved */
-  skippedSelfHosted?: number;
+  skippedSelfHosted?: number | undefined;
 };
 
 /**
@@ -2595,8 +2623,8 @@ export function resolveProjectBoundFromArg(
  */
 export type MultiTargetResolutionResult = {
   targets: ResolvedTarget[];
-  footer?: string;
-  skippedSelfHosted?: number;
+  footer?: string | undefined;
+  skippedSelfHosted?: number | undefined;
   detectedDsns?: DetectedDsn[];
   /** Set instead of `targets` when `orgWideFallback` applied. */
   soleOrg?: string;
@@ -2611,7 +2639,7 @@ export type ResolveProjectBoundTargetsOptions = {
   /** Format a retry command for an explicit org/project candidate after detection fails. */
   formatRecoveryCommand?: (target: string) => string;
   /** Request-scoped project-search classification from a dispatcher. */
-  projectSearchResolution?: ProjectSearchTargetResolution;
+  projectSearchResolution?: ProjectSearchTargetResolution | undefined;
   /**
    * Auto-detect mode only: enrich targets that lack a numeric `projectId` by
    * fetching from the project API. Useful when env-var / config-default paths

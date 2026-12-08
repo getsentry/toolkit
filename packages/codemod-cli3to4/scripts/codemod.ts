@@ -7,8 +7,11 @@ import type TSX from "codemod:ast-grep/langs/tsx";
  * Migrates programmatic `@sentry/cli` v3 (`SentryCli` class) usage to the v4
  * `sentry` package (`createSentrySDK` factory + typed command methods).
  *
+ * It also moves v4 SDK calls of commands that left the top level, such as
+ * `sdk.proguard.upload` → `sdk["debug-files"].proguard.upload`.
+ *
  * The transform is intentionally conservative: it only touches files that
- * actually import `@sentry/cli`, keeps the user's binding name, and drops a
+ * import `@sentry/cli` or `sentry`, keeps the user's binding name, and drops a
  * `// TODO(sentry-v4)` breadcrumb wherever an option shape changed and needs a
  * manual check rather than guessing.
  */
@@ -26,6 +29,24 @@ const METHOD_MAP: Record<string, [string, string]> = {
   newDeploy: ["release", "deploy"],
   listDeploys: ["release", "deploys"],
 };
+
+/** v4 SDK accessors of commands that moved off the top level → their new path. */
+const MOVED_COMMANDS = new Map([
+  ["proguard", '["debug-files"].proguard'],
+  ["dart-symbol-map", '["debug-files"]["dart-symbol-map"]'],
+  ["wasm-split", '["debug-files"].wasm.split'],
+  ["react-native", '.sourcemap["react-native"]'],
+]);
+
+/** v4 parameter types of those commands, renamed after their new path. */
+const MOVED_TYPES = new Map([
+  ["ProguardUploadParams", "DebugFilesProguardUploadParams"],
+  ["ProguardUuidParams", "DebugFilesProguardUuidParams"],
+  ["DartSymbolMapUploadParams", "DebugFilesDartSymbolMapUploadParams"],
+  ["WasmSplitParams", "DebugFilesWasmSplitParams"],
+  ["ReactNativeGradleParams", "SourcemapReactNativeGradleParams"],
+  ["ReactNativeXcodeParams", "SourcemapReactNativeXcodeParams"],
+]);
 
 /** How each method's positional args fold into the v4 options object. */
 const RESHAPE: Record<
@@ -86,16 +107,13 @@ const operand = (n: Node) =>
 const projectArg = (opts: Node): string | null => {
   if (opts.kind() !== "object") return `${operand(opts)}.projects?.join(",")`;
   const props = opts.children().filter((c) => c.isNamed());
-  if (props.length !== 1) return null;
-  const [p] = props;
-  if (
-    p!.kind() === "shorthand_property_identifier" &&
-    p!.text() === "projects"
-  ) {
+  const p = props[0];
+  if (props.length !== 1 || !p) return null;
+  if (p.kind() === "shorthand_property_identifier" && p.text() === "projects") {
     return `projects.join(",")`;
   }
-  const k = p!.kind() === "pair" ? p!.field("key") : null;
-  const v = p!.field("value");
+  const k = p.kind() === "pair" ? p.field("key") : null;
+  const v = p.field("value");
   if (!k || !v || unquote(k.text()) !== "projects") return null;
   const items =
     v.kind() === "array" ? v.children().filter((c) => c.isNamed()) : [];
@@ -181,7 +199,9 @@ const codemod: Codemod<L> = async (root) => {
 
   /** Empty a call's argument list, keeping the parens: `X(null,\n)` → `X()`. */
   const clearArgs = (call: Node): Edit => {
-    const r = call.field("arguments")!.range();
+    const args = call.field("arguments");
+    if (!args) throw new Error(`call has no argument list: ${call.text()}`);
+    const r = args.range();
     return {
       startPos: r.start.index + 1,
       endPos: r.end.index - 1,
@@ -381,7 +401,7 @@ const codemod: Codemod<L> = async (root) => {
   }
   const newExprIds = new Set(newExprs.map((n) => n.id()));
   /** An SDK instance: a variable from step 2, or `new X()` inline. */
-  const isInstance = (recv: Node | null): boolean => {
+  const isInstance = (recv: Node | null): recv is Node => {
     while (recv?.kind() === "parenthesized_expression") {
       recv = recv.children().find(named) ?? null;
     }
@@ -411,21 +431,22 @@ const codemod: Codemod<L> = async (root) => {
     const a = argsOf(ne);
     let options: Node | null = null;
     let ambiguous = false;
-    if (a.length >= 2) {
-      if (isNullish(a[1]!)) {
+    const [first, second] = a;
+    if (first && second) {
+      if (isNullish(second)) {
         // `new X(cfg, null)` → `X()` (also drops any trailing comma).
         edits.push(clearArgs(ne));
       } else {
         // Drop the configFile positional (removed in v4).
         edits.push({
-          startPos: a[0]!.range().start.index,
-          endPos: a[1]!.range().start.index,
+          startPos: first.range().start.index,
+          endPos: second.range().start.index,
           insertedText: "",
         });
-        options = a[1]!;
+        options = second;
       }
-    } else if (a.length === 1) {
-      const arg = a[0]!;
+    } else if (first) {
+      const arg = first;
       if (isNullish(arg)) {
         edits.push(clearArgs(ne)); // `new X(null)` → `X()`
       } else if (arg.kind() === "object") {
@@ -507,7 +528,7 @@ const codemod: Codemod<L> = async (root) => {
         "run(...) passes raw CLI args verbatim; remap v3 command names to v4 (releases→release, new→create, login→auth login, …) and verify flags. NOTE: v3's second `execute` arg (`live`) is dropped — v4 `run()` always captures and returns output (v3 `live:false` behavior); if you passed `live:true`/`'rejectOnError'` for streamed stdio, adjust accordingly",
       ),
     );
-    edits.push(replaceAfter(recv!, call, `.run(${runArgs})`));
+    edits.push(replaceAfter(recv, call, `.run(${runArgs})`));
   }
 
   // 4b) `<instance>.releases.<method>(...)` → `<instance>.<route>.<target>({…})`.
@@ -583,6 +604,118 @@ const codemod: Codemod<L> = async (root) => {
       ),
     );
     edits.push(replaceAfter(recv, call, `.sourcemap.inject(${args})`));
+  }
+
+  // 5) v4 SDK calls of moved commands: replace the old accessor with the new
+  //    path, `sdk.proguard.upload(…)` → `sdk["debug-files"].proguard.upload(…)`.
+  //    SDK factories are the v3 bindings rewritten above plus v4 imports.
+  const factories = new Set(bindings);
+  const modules = new Set(nsBindings);
+  for (const imp of rootNode.findAll({
+    rule: {
+      kind: "import_statement",
+      has: { field: "source", regex: "^[\"']sentry[\"']$" },
+    },
+  })) {
+    const clause = imp.children().find((c) => c.kind() === "import_clause");
+    const def = clause?.children().find((c) => c.kind() === "identifier");
+    const nsId = clause
+      ?.children()
+      .find((c) => c.kind() === "namespace_import")
+      ?.children()
+      .find((c) => c.kind() === "identifier");
+    if (def) factories.add(def.text());
+    if (nsId) modules.add(nsId.text());
+    for (const spec of imp.findAll({ rule: { kind: "import_specifier" } })) {
+      const name = spec.field("name")?.text();
+      const local = spec.field("alias")?.text() ?? name;
+      if (!name || !local) continue;
+      const renamed = MOVED_TYPES.get(name);
+      if (name === "createSentrySDK") factories.add(local);
+      else if (renamed) {
+        const typeOnly = /^type\s/.test(spec.text()) ? "type " : "";
+        edits.push(replaceNode(spec, `${typeOnly}${renamed} as ${local}`));
+      }
+    }
+  }
+  for (const call of rootNode.findAll({ rule: { pattern: "require($SRC)" } })) {
+    const src = call.getMatch("SRC");
+    if (!src || unquote(src.text()) !== "sentry") continue;
+    const parent = call.parent();
+    const prop =
+      parent?.kind() === "member_expression"
+        ? parent.field("property")?.text()
+        : undefined;
+    const decl = (prop ? parent : call)?.parent();
+    const id = decl?.kind() === "variable_declarator" && decl.field("name");
+    if (!id) continue;
+    if (id.kind() === "identifier") {
+      if (!prop) modules.add(id.text());
+      else if (prop === "default" || prop === "createSentrySDK") {
+        factories.add(id.text());
+      }
+    } else if (id.kind() === "object_pattern") {
+      for (const c of id.children()) {
+        if (
+          c.kind() === "shorthand_property_identifier_pattern" &&
+          c.text() === "createSentrySDK"
+        ) {
+          factories.add(c.text());
+        } else if (c.kind() === "pair_pattern") {
+          const k = c.field("key");
+          const v = c.field("value");
+          if (k && v && /^(default|createSentrySDK)$/.test(unquote(k.text()))) {
+            factories.add(v.text());
+          }
+        }
+      }
+    }
+  }
+  const isFactory = (f: Node | null): boolean => {
+    if (!f) return false;
+    if (f.kind() === "identifier") return factories.has(f.text());
+    if (f.kind() !== "member_expression") return false;
+    const obj = f.field("object");
+    return (
+      /^(default|createSentrySDK)$/.test(f.field("property")?.text() ?? "") &&
+      !!obj &&
+      (modules.has(obj.text()) ||
+        /^require\(\s*["']sentry["']\s*\)$/.test(obj.text()))
+    );
+  };
+  const sdkCalls = new Set<number>();
+  const sdkNames = new Set(instanceNames);
+  for (const call of rootNode.findAll({ rule: { kind: "call_expression" } })) {
+    if (!isFactory(call.field("function"))) continue;
+    sdkCalls.add(call.id());
+    const p = call.parent();
+    const id = p?.kind() === "variable_declarator" && p.field("name");
+    if (id && id.kind() === "identifier") sdkNames.add(id.text());
+  }
+  const isSdk = (recv: Node | null): recv is Node => {
+    while (recv?.kind() === "parenthesized_expression") {
+      recv = recv.children().find(named) ?? null;
+    }
+    if (!recv) return false;
+    if (recv.kind() === "call_expression") return sdkCalls.has(recv.id());
+    if (recv.kind() === "identifier") return sdkNames.has(recv.text());
+    return isInstance(recv);
+  };
+  for (const m of rootNode.findAll({
+    rule: {
+      any: [{ kind: "member_expression" }, { kind: "subscript_expression" }],
+    },
+  })) {
+    const key =
+      m.kind() === "member_expression"
+        ? m.field("property")?.text()
+        : m.field("index")?.kind() === "string"
+          ? unquote(m.field("index")?.text() ?? "")
+          : undefined;
+    const path = key ? MOVED_COMMANDS.get(key) : undefined;
+    const obj = m.field("object");
+    if (!path || !isSdk(obj)) continue;
+    edits.push(replaceAfter(obj, m, path));
   }
 
   return edits.length ? rootNode.commitEdits(edits) : null;

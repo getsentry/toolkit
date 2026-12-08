@@ -1,21 +1,74 @@
 /** Real CLI process coverage for daemon discovery, isolated telemetry and leases. */
+import { execFile, spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:net";
 import { createServer as createHttpServer } from "node:http";
 import { rmSync } from "node:fs";
-import { readFile, stat, rm, utimes, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import {
+  chmod,
+  mkdir,
+  readFile,
+  stat,
+  rm,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
+import { delimiter, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, test } from "vitest";
 import { runCli } from "../fixture.js";
-import { useTestConfigDir } from "../helpers.js";
+import { at, must, useTestConfigDir } from "../helpers.js";
 
-/** Capability URLs returned explicitly by session creation. */
+/** URLs returned by session creation. */
 type Session = {
   id: string;
   ingestUrl: string;
   streamUrl: string;
-  directoryUrl: string;
 };
+
+type ListedSession = {
+  id: string;
+  label: string;
+  state: string;
+  streamUrl: string;
+};
+
+/** Read the next session list that the daemon's `/stream` sends. */
+async function nextSessionList(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  buffered: { text: string },
+): Promise<ListedSession[]> {
+  for (;;) {
+    const end = buffered.text.indexOf("\n\n");
+    if (end !== -1) {
+      const frame = buffered.text.slice(0, end);
+      buffered.text = buffered.text.slice(end + 2);
+      expect(frame).toContain("event: sentry.local.sessions");
+      return (
+        JSON.parse(at(frame.match(/data: (.+)/)!, 1)) as {
+          sessions: ListedSession[];
+        }
+      ).sessions;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- reads one SSE frame at a time
+    const chunk = await reader.read();
+    if (chunk.done) throw new Error("Session list stream closed");
+    buffered.text += new TextDecoder().decode(chunk.value);
+  }
+}
+
+/** The daemon's current session list, read once from its `/stream`. */
+async function listSessions(session: Session): Promise<ListedSession[]> {
+  const response = await fetch(new URL("/stream", session.streamUrl), {
+    signal: AbortSignal.timeout(5000),
+  });
+  const reader = response.body!.getReader();
+  try {
+    return await nextSessionList(reader, { text: "" });
+  } finally {
+    await reader.cancel();
+  }
+}
 
 const fetch = (globalThis as { __originalFetch: typeof globalThis.fetch })
   .__originalFetch;
@@ -32,6 +85,14 @@ async function cli(...args: string[]) {
   });
 }
 
+/**
+ * A TCP listener that holds a port and never answers. It reads what clients
+ * send, so it sees them disconnect and `close()` does not wait on them.
+ */
+function createSilentServer() {
+  return createServer((socket) => socket.resume());
+}
+
 async function availablePort(): Promise<number> {
   const server = createServer();
   await new Promise<void>((resolve, reject) => {
@@ -46,6 +107,27 @@ async function availablePort(): Promise<number> {
     server.close((error) => (error ? reject(error) : resolve())),
   );
   return address.port;
+}
+
+/**
+ * Ports Node's fetch refuses to dial ("bad port"), though a server can bind
+ * them. Returns one that is free here, or undefined if all are taken.
+ */
+async function freeFetchBlockedPort(): Promise<number | undefined> {
+  for (const port of [6000, 6665, 6666, 6667, 6668, 6669, 6697, 10080]) {
+    const server = createServer();
+    // oxlint-disable-next-line no-await-in-loop -- tries ports in order and stops at the first free one
+    const bound = await new Promise<boolean>((resolve) => {
+      server.once("error", () => resolve(false));
+      server.listen(port, "127.0.0.1", () => resolve(true));
+    });
+    if (bound) {
+      // oxlint-disable-next-line no-await-in-loop -- tries ports in order and stops at the first free one
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+      return port;
+    }
+  }
+  return undefined;
 }
 
 async function createSession(
@@ -75,7 +157,7 @@ async function ingest(session: Session, eventId: string, message: string) {
     headers: { "Content-Type": "application/x-sentry-envelope" },
     body: `${JSON.stringify({ event_id: eventId })}\n{"type":"event"}\n${JSON.stringify({ event_id: eventId, message })}`,
   });
-  expect(response.status).toBe(204);
+  expect(response.status).toBe(200);
 }
 
 afterEach(async () => {
@@ -114,11 +196,14 @@ describe("Local daemon E2E", () => {
       { env },
     );
     expect(created.exitCode, created.stderr).toBe(0);
-    for (const result of [
-      created,
-      await runCli(["local", "session", "view", "viewer-link"], { env }),
-      await runCli(["local", "daemon", "status"], { env }),
-    ]) {
+    const { id } = JSON.parse(
+      (await cli("session", "view", "viewer-link")).stdout,
+    ) as { id: string };
+    for (const [result, session] of [
+      [created, id],
+      [await runCli(["local", "session", "view", "viewer-link"], { env }), id],
+      [await runCli(["local", "daemon", "status"], { env }), null],
+    ] as const) {
       expect(result.exitCode, result.stderr).toBe(0);
       const link = result.stdout.match(/View events at (https:\/\/\S+)/)?.[1];
       expect(link).toBeTruthy();
@@ -127,10 +212,56 @@ describe("Local daemon E2E", () => {
       expect(url.searchParams.get("url")).toBe(
         `http://127.0.0.1:${port}/stream`,
       );
+      // Session summaries name their session.
+      expect(url.searchParams.get("session")).toBe(session);
     }
     const json = await cli("session", "view", "viewer-link");
     expect(json.stdout).not.toContain("View events at");
     expect(JSON.parse(json.stdout).label).toBe("viewer-link");
+  }, 30_000);
+
+  test("human list output is a table, and event view takes a unique ID prefix", async () => {
+    const env = {
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+      SENTRY_AUTH_TOKEN: "",
+      SENTRY_TOKEN: "",
+    };
+    const session = await createSession("lists", await availablePort());
+    const first = `c0ffee00${"1".repeat(24)}`;
+    const second = `c0ffee00${"2".repeat(24)}`;
+    await ingest(session, first, "first listed event");
+    await ingest(session, second, "second listed event");
+
+    for (const command of ["session", "event", "envelope"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
+      const human = await runCli(
+        ["local", command, "list", ...(command === "session" ? [] : ["lists"])],
+        { env },
+      );
+      expect(human.exitCode, human.stderr).toBe(0);
+      expect(human.stdout).toMatch(/│ ID +│/);
+      expect(human.stdout).not.toContain("{");
+    }
+    const events = await runCli(["local", "event", "list", "lists"], { env });
+    expect(events.stdout).toContain("c0ffee001");
+    expect(events.stdout).toContain("first listed event");
+    const json = JSON.parse((await cli("event", "list", "lists")).stdout) as {
+      events: { eventId: string }[];
+    };
+    expect(json.events.map(({ eventId }) => eventId).sort()).toEqual([
+      first,
+      second,
+    ]);
+
+    const viewed = await cli("event", "view", "lists", "c0ffee001");
+    expect(viewed.exitCode, viewed.stderr).toBe(0);
+    expect(JSON.parse(viewed.stdout)).toMatchObject({ eventId: first });
+    const ambiguous = await cli("event", "view", "lists", "c0ffee00");
+    expect(ambiguous.exitCode).toBe(23);
+    expect(ambiguous.stderr).toContain(
+      'Local event ID "c0ffee00" matches more than one event in session "lists".',
+    );
   }, 30_000);
 
   test("hosted session discovery switches isolated streams and preserves retained sessions", async () => {
@@ -140,32 +271,57 @@ describe("Local daemon E2E", () => {
     await ingest(web, "web-id", "web-only");
     await ingest(worker, "worker-id", "worker-only");
     const origin = { Origin: "https://local.sentry.dev" };
-    // A user only needs the daemon address; /stream supplies discovery metadata.
-    const bootstrap = await fetch(`http://127.0.0.1:${port}/stream`, {
+    // A user only needs the daemon address; /stream sends the session list.
+    const listing = await fetch(`http://127.0.0.1:${port}/stream`, {
       headers: origin,
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(10_000),
     });
-    expect(bootstrap.status).toBe(200);
-    expect(bootstrap.headers.get("Access-Control-Allow-Origin")).toBe(
+    expect(listing.status).toBe(200);
+    expect(listing.headers.get("Access-Control-Allow-Origin")).toBe(
       "https://local.sentry.dev",
     );
-    const bootstrapReader = bootstrap.body!.getReader();
-    let directoryUrl: string;
+    const listReader = listing.body!.getReader();
+    const buffered = { text: "" };
     try {
-      let text = "";
-      while (!text.includes("\n\n")) {
-        const chunk = await bootstrapReader.read();
-        if (chunk.done) throw new Error("Bootstrap stream closed");
-        text += new TextDecoder().decode(chunk.value);
+      const sessions = await nextSessionList(listReader, buffered);
+      expect(sessions).toHaveLength(2);
+      expect(JSON.stringify(sessions)).not.toContain("ingestUrl");
+      expect(sessions.find((s) => s.id === web.id)?.streamUrl).toBe(
+        `http://127.0.0.1:${port}/stream/${web.id}`,
+      );
+      for (const [id, expected, excluded] of [
+        [web.id, "web-only", "worker-only"],
+        [worker.id, "worker-only", "web-only"],
+        [web.id, "web-only", "worker-only"],
+      ] as const) {
+        const session = sessions.find((s) => s.id === id)!;
+        // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
+        const stream = await fetch(session.streamUrl, {
+          headers: origin,
+          signal: AbortSignal.timeout(5000),
+        });
+        const reader = stream.body!.getReader();
+        try {
+          let text = "";
+          while (!text.includes(expected)) {
+            // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+            const chunk = await reader.read();
+            if (chunk.done) throw new Error("Stream closed");
+            text += new TextDecoder().decode(chunk.value);
+          }
+          expect(text).not.toContain(excluded);
+        } finally {
+          // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
+          await reader.cancel();
+        }
       }
-      expect(text).toContain("event: sentry.local.directory");
-      directoryUrl = (
-        JSON.parse(text.match(/data: (.+)/)![1]) as { directoryUrl: string }
-      ).directoryUrl;
+      // Closing a session updates the open list right away.
+      expect((await cli("session", "close", worker.id)).exitCode).toBe(0);
+      const refreshed = await nextSessionList(listReader, buffered);
+      expect(refreshed.find((s) => s.id === worker.id)?.state).toBe("retained");
     } finally {
-      await bootstrapReader.cancel();
+      await listReader.cancel();
     }
-    expect(directoryUrl).toBe(web.directoryUrl);
     expect(
       (
         await fetch(`http://127.0.0.1:${port}/stream`, {
@@ -173,63 +329,15 @@ describe("Local daemon E2E", () => {
         })
       ).status,
     ).toBe(403);
-    const bootstrapPreflight = await fetch(`http://127.0.0.1:${port}/stream`, {
-      method: "OPTIONS",
-      headers: {
-        ...origin,
-        "Access-Control-Request-Method": "GET",
-        "Access-Control-Request-Private-Network": "true",
-      },
-    });
-    expect(bootstrapPreflight.status).toBe(204);
     expect(
-      bootstrapPreflight.headers.get("Access-Control-Allow-Private-Network"),
-    ).toBe("true");
-    const response = await fetch(directoryUrl, { headers: origin });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
-      "https://local.sentry.dev",
-    );
-    const directory = (await response.json()) as {
-      sessions: {
-        id: string;
-        label: string;
-        state: string;
-        streamUrl: string;
-      }[];
-    };
-    expect(directory.sessions).toHaveLength(2);
-    expect(JSON.stringify(directory)).not.toContain("ingestUrl");
-    for (const [id, expected, excluded] of [
-      [web.id, "web-only", "worker-only"],
-      [worker.id, "worker-only", "web-only"],
-      [web.id, "web-only", "worker-only"],
-    ]) {
-      const session = directory.sessions.find((s) => s.id === id)!;
-      const stream = await fetch(session.streamUrl, {
-        headers: origin,
-        signal: AbortSignal.timeout(5000),
-      });
-      const reader = stream.body!.getReader();
-      try {
-        let text = "";
-        while (!text.includes(expected)) {
-          const chunk = await reader.read();
-          if (chunk.done) throw new Error("Stream closed");
-          text += new TextDecoder().decode(chunk.value);
-        }
-        expect(text).not.toContain(excluded);
-      } finally {
-        await reader.cancel();
-      }
-    }
-    const wrong = new URL(web.directoryUrl);
-    wrong.searchParams.set(
-      "cap",
-      new URL(web.streamUrl).searchParams.get("cap")!,
-    );
-    expect((await fetch(wrong, { headers: origin })).status).toBe(401);
-    const preflight = await fetch(web.directoryUrl, {
+      (
+        await fetch(`http://127.0.0.1:${port}/stream`, {
+          method: "POST",
+          headers: origin,
+        })
+      ).status,
+    ).toBe(403);
+    const preflight = await fetch(`http://127.0.0.1:${port}/stream`, {
       method: "OPTIONS",
       headers: {
         ...origin,
@@ -240,24 +348,6 @@ describe("Local daemon E2E", () => {
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("Access-Control-Allow-Private-Network")).toBe(
       "true",
-    );
-    expect(
-      (
-        await fetch(web.directoryUrl, {
-          headers: { Origin: "https://evil.example" },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await fetch(web.directoryUrl, { method: "POST", headers: origin }))
-        .status,
-    ).toBe(403);
-    expect((await cli("session", "close", worker.id)).exitCode).toBe(0);
-    const refreshed = (await (
-      await fetch(web.directoryUrl, { headers: origin })
-    ).json()) as typeof directory;
-    expect(refreshed.sessions.find((s) => s.id === worker.id)?.state).toBe(
-      "retained",
     );
     expect(
       JSON.parse((await cli("event", "list", worker.id)).stdout).events,
@@ -275,28 +365,27 @@ describe("Local daemon E2E", () => {
     });
     expect(rejected.status).toBe(410);
     for (let attempt = 0; attempt < 2; attempt++) {
+      // oxlint-disable-next-line no-await-in-loop -- the second read checks the archive survives the first
       const archive = await fetch(session.streamUrl, {
         signal: AbortSignal.timeout(5000),
       });
+      // oxlint-disable-next-line no-await-in-loop -- the second read checks the archive survives the first
       const text = await archive.text();
       expect(text).toContain("saved-before-close");
       expect(text).toContain("event: sentry.local.session");
       expect(text).toContain('"state":"retained"');
       expect(text).not.toContain("must-not-arrive");
     }
-    const reset = new URL(session.streamUrl);
-    reset.pathname = reset.pathname.replace(/\/stream$/, "/ui/reset");
+    const reset = `${session.streamUrl}/ui/reset`;
     expect((await fetch(reset, { method: "POST" })).status).toBe(204);
     const empty = await (
       await fetch(session.streamUrl, { signal: AbortSignal.timeout(5000) })
     ).text();
     expect(empty).toContain('"state":"retained"');
     expect(empty).not.toContain("saved-before-close");
-    const directory = (await (await fetch(session.directoryUrl)).json()) as {
-      sessions: { id: string; state: string }[];
-    };
     expect(
-      directory.sessions.find((entry) => entry.id === session.id)?.state,
+      (await listSessions(session)).find((entry) => entry.id === session.id)
+        ?.state,
     ).toBe("retained");
   }, 30_000);
 
@@ -363,7 +452,10 @@ describe("Local daemon E2E", () => {
             };
             expect(after.pid).not.toBe(before.pid);
           } else {
-            expect(JSON.parse(result.stdout)).toEqual({ stopped: true });
+            expect(JSON.parse(result.stdout)).toEqual({
+              stopped: true,
+              capturingSessions: [],
+            });
             await expect(readFile(statePath, "utf8")).rejects.toMatchObject({
               code: "ENOENT",
             });
@@ -399,24 +491,46 @@ describe("Local daemon E2E", () => {
     30_000,
   );
 
-  test("surfaces duplicate session name guidance through the CLI", async () => {
+  test("resolves a reused session name to its newest open session through the CLI", async () => {
     const port = await availablePort();
     const first = await createSession("duplicate", port);
-    await createSession("duplicate", port);
+    const second = await createSession("duplicate", port);
     for (const parts of [
       ["session", "view"],
-      ["session", "close"],
       ["event", "list"],
       ["envelope", "list"],
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const result = await cli(...parts, "duplicate");
-      expect(result.exitCode).not.toBe(0);
-      expect(result.stderr).toContain("ambiguous; use its session ID");
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stderr).toContain(
+        `2 open sessions share that name; using the newest, ${second.id}.`,
+      );
+      expect(result.stderr).toContain(`${first.id} (open, started`);
+      if (parts[0] === "session")
+        expect(JSON.parse(result.stdout)).toMatchObject({ id: second.id });
     }
-    expect((await cli("session", "view", first.id)).exitCode).toBe(0);
+
+    const refused = await cli("session", "close", "duplicate");
+    expect(refused.exitCode).toBe(23);
+    expect(refused.stderr).toContain(
+      'Local session name "duplicate" matches more than one session.',
+    );
+    expect(refused.stderr).toContain(
+      `Use session ID ${first.id} (open, started`,
+    );
+    const closed = await cli("session", "close", second.id);
+    expect(closed.exitCode, closed.stderr).toBe(0);
+    const remaining = await cli("session", "view", "duplicate");
+    expect(remaining.exitCode, remaining.stderr).toBe(0);
+    expect(remaining.stderr).not.toContain("share that name");
+    expect(JSON.parse(remaining.stdout)).toMatchObject({
+      id: first.id,
+      state: "open",
+    });
   }, 30_000);
 
-  test("isolates sessions and capabilities, queries retained telemetry and clears only one session", async () => {
+  test("isolates sessions, queries retained telemetry and clears only one session", async () => {
     const port = await availablePort();
     const [web, worker] = await Promise.all([
       createSession("web", port),
@@ -436,14 +550,6 @@ describe("Local daemon E2E", () => {
     expect(status.stdout).not.toContain(state.token);
     const base = `http://${state.host}:${state.port}/_local/v1`;
     expect((await fetch(`${base}/sessions`)).status).toBe(401);
-    expect(
-      (await fetch(web.streamUrl, { method: "POST", body: "invalid" })).status,
-    ).toBe(401);
-    const wrongSession = new URL(web.ingestUrl);
-    wrongSession.pathname = wrongSession.pathname.replace(web.id, worker.id);
-    expect(
-      (await fetch(wrongSession, { method: "POST", body: "invalid" })).status,
-    ).toBe(401);
 
     await ingest(web, "a".repeat(32), "web event");
     await ingest(worker, "b".repeat(32), "worker event");
@@ -477,14 +583,14 @@ describe("Local daemon E2E", () => {
     expect(reader).toBeDefined();
     let replay = "";
     while (!replay.includes("web event")) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const chunk = await reader!.read();
       if (chunk.done) throw new Error("Stream ended before retained event");
       replay += new TextDecoder().decode(chunk.value);
     }
     expect(replay).toContain("web event");
     await reader?.cancel();
-    const resetUrl = new URL(web.streamUrl);
-    resetUrl.pathname = resetUrl.pathname.replace(/\/stream$/, "/ui/reset");
+    const resetUrl = `${web.streamUrl}/ui/reset`;
     expect(
       (
         await fetch(resetUrl, {
@@ -534,6 +640,7 @@ describe("Local daemon E2E", () => {
     let text = "";
     async function until(marker: string) {
       while (!text.includes(marker)) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const chunk = await reader.read();
         if (chunk.done) throw new Error("Stream closed");
         text += new TextDecoder().decode(chunk.value);
@@ -572,8 +679,7 @@ describe("Local daemon E2E", () => {
       );
       expect(rejected.exitCode).not.toBe(0);
       expect(rejected.stderr).toContain("4 retained envelopes");
-      const uiUrl = new URL(session.streamUrl);
-      uiUrl.pathname = uiUrl.pathname.replace(/stream$/, "ui/retention");
+      const uiUrl = `${session.streamUrl}/ui/retention`;
       const updated = await fetch(uiUrl, {
         method: "POST",
         headers: {
@@ -587,8 +693,7 @@ describe("Local daemon E2E", () => {
       expect(
         JSON.parse((await cli("event", "list", session.id)).stdout).events,
       ).toHaveLength(4);
-      const reset = new URL(session.streamUrl);
-      reset.pathname = reset.pathname.replace(/stream$/, "ui/reset");
+      const reset = `${session.streamUrl}/ui/reset`;
       expect((await fetch(reset, { method: "POST" })).status).toBe(204);
       expect(
         (await cli("session", "retention", session.id, "--max-envelopes", "1"))
@@ -603,6 +708,7 @@ describe("Local daemon E2E", () => {
       await reader.cancel();
     }
     for (const value of ["0", "1.5", "50001"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const invalid = await cli(
         "session",
         "create",
@@ -624,6 +730,7 @@ describe("Local daemon E2E", () => {
         { event_id: "payload-event", transaction: "payload ID transaction" },
       ],
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- ingests into one session in order
       const response = await fetch(session.ingestUrl, {
         method: "POST",
         headers: { "Content-Type": "application/x-sentry-envelope" },
@@ -631,7 +738,7 @@ describe("Local daemon E2E", () => {
           .map((value) => JSON.stringify(value))
           .join("\n"),
       });
-      expect(response.status).toBe(204);
+      expect(response.status).toBe(200);
     }
     const listed = await cli("event", "list", session.id);
     expect(listed.exitCode, listed.stderr).toBe(0);
@@ -641,6 +748,7 @@ describe("Local daemon E2E", () => {
         .sort(),
     ).toEqual(["item-event", "payload-event"]);
     for (const eventId of ["item-event", "payload-event"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const viewed = await cli("event", "view", session.id, eventId);
       expect(viewed.exitCode, viewed.stderr).toBe(0);
       expect(JSON.parse(viewed.stdout).eventId).toBe(eventId);
@@ -656,12 +764,13 @@ describe("Local daemon E2E", () => {
     const { events } = JSON.parse(listed.stdout) as {
       events: { envelopeId: string }[];
     };
-    const envelopeId = events[0]?.envelopeId;
-    expect(envelopeId).toBeDefined();
+    const envelopeId = must(events[0]?.envelopeId, "a listed envelope");
     for (const parts of [["My App"], ["My", "App"]]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const event = await cli("event", "view", ...parts, eventId);
       expect(event.exitCode, event.stderr).toBe(0);
       expect(event.stdout).toContain("multi-word session event");
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const raw = await cli("envelope", "view", ...parts, envelopeId);
       expect(raw.exitCode, raw.stderr).toBe(0);
       const envelope = JSON.parse(raw.stdout) as { data: string };
@@ -670,6 +779,7 @@ describe("Local daemon E2E", () => {
       );
     }
     for (const command of ["event", "envelope"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const missingId = await cli(command, "view", session.id);
       expect(missingId.exitCode).not.toBe(0);
       expect(missingId.stderr).toContain(`Provide a session and ${command} ID`);
@@ -686,7 +796,7 @@ describe("Local daemon E2E", () => {
       if (url !== process.env.VITE_SENTRY_SPOTLIGHT) process.exit(2);
       fetch(url, {method:'POST', headers:{'Content-Type':'application/x-sentry-envelope'},
       body:'{"event_id":"${"c".repeat(32)}"}\\n{"type":"event"}\\n{"message":"wrapped app"}'})
-      .then(r => {if (r.status !== 204) process.exitCode=3; console.error('app completed');})
+      .then(async r => {const b = await r.json(); if (r.status !== 200 || b.id !== '${"c".repeat(32)}') process.exitCode=3; console.error('app completed');})
       .catch(() => {process.exitCode=4;});`,
     );
     const result = await runCli(
@@ -728,6 +838,185 @@ describe("Local daemon E2E", () => {
     ).toContain("wrapped app");
   }, 30_000);
 
+  test("joins an open session and hands an app without Spotlight support its DSN", async () => {
+    const port = await availablePort();
+    const session = await createSession("shared", port);
+    // A stand-in for a Go app, whose SDK reads only SENTRY_DSN.
+    const app = join(getConfigDir(), "go-app.cjs");
+    await writeFile(
+      app,
+      `const dsn = new URL(process.env.SENTRY_DSN);
+const path = dsn.pathname.replace(/\\/0$/, "");
+fetch(dsn.origin + path + "/api/0/envelope/", {
+  method: "POST",
+  headers: { "Content-Type": "application/x-sentry-envelope" },
+  body: '{"event_id":"${"d".repeat(32)}"}\\n{"type":"event"}\\n{"message":"dsn only app"}',
+}).then((r) => { if (r.status !== 200) process.exitCode = 3; });
+`,
+    );
+    let go = join(getConfigDir(), "go");
+    if (process.platform === "win32") {
+      go = `${go}.cmd`;
+      await writeFile(go, `@"${process.execPath}" "${app}" %*\r\n`);
+    } else {
+      await writeFile(
+        go,
+        `#!/bin/sh\nexec "${process.execPath}" "${app}" "$@"\n`,
+      );
+      await chmod(go, 0o755);
+    }
+    const result = await runCli(
+      [
+        "local",
+        "run",
+        "--session",
+        "shared",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--",
+        go,
+        "run",
+        ".",
+      ],
+      {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+          SENTRY_DSN: "",
+        },
+      },
+    );
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stderr).toContain(
+      `Joining open session shared (${session.id})`,
+    );
+    expect(result.stderr).toContain(
+      "SENTRY_SPOTLIGHT and SENTRY_DSN configured",
+    );
+    // The run joined the session `session create` made, so it stays open.
+    expect(JSON.parse((await cli("session", "list")).stdout)).toMatchObject({
+      sessions: [{ id: session.id, label: "shared", state: "open" }],
+    });
+    expect(
+      (await cli("event", "view", "shared", "d".repeat(32))).stdout,
+    ).toContain("dsn only app");
+  }, 30_000);
+
+  test("leaves no session behind when the app cannot start", async () => {
+    const result = await runCli(
+      [
+        "local",
+        "run",
+        "--session",
+        "broken",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(await availablePort()),
+        "--",
+        join(getConfigDir(), "missing-program"),
+      ],
+      {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      },
+    );
+    expect(result.exitCode).not.toBe(0);
+    expect(JSON.parse((await cli("session", "list")).stdout)).toEqual({
+      sessions: [],
+    });
+  }, 30_000);
+
+  test("a killed run does not hold its session open for later runs", async () => {
+    const dir = getConfigDir();
+    const pidFile = join(dir, "held-app.pid");
+    const script = join(dir, "held-app.cjs");
+    await writeFile(
+      script,
+      `require("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+setInterval(() => {}, 1000);
+`,
+    );
+    const port = await availablePort();
+    const { getCliCommand } = await import("../fixture.js");
+    const [executable, ...prefix] = getCliCommand();
+    if (!executable) throw new Error("Missing CLI executable");
+    const run = spawn(
+      executable,
+      [
+        ...prefix,
+        "local",
+        "run",
+        "--session",
+        "held",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--",
+        process.execPath,
+        script,
+      ],
+      {
+        cwd: join(import.meta.dirname, "../.."),
+        detached: true,
+        env: {
+          ...process.env,
+          SENTRY_CONFIG_DIR: dir,
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+        stdio: "ignore",
+      },
+    );
+    const closed = new Promise((resolve) => run.once("close", resolve));
+    const sessions = async () =>
+      (
+        JSON.parse((await cli("session", "list")).stdout) as {
+          sessions: { id: string; label: string; state: string }[];
+        }
+      ).sessions.filter((session) => session.label === "held");
+    try {
+      await expect
+        .poll(() => readFile(pidFile, "utf8").catch(() => ""), {
+          timeout: 15_000,
+        })
+        .not.toBe("");
+      const [held] = await sessions();
+      expect(held).toMatchObject({ state: "open" });
+      // Like a closed terminal tab or an OOM kill: the run gets no chance to
+      // release its session. Only the CLI's own pid is signalled.
+      run.kill("SIGKILL");
+      await closed;
+      // The daemon waits a short grace for the run's stream to reconnect.
+      await expect
+        .poll(async () => (await sessions()).map((session) => session.state), {
+          interval: 1000,
+          timeout: 30_000,
+        })
+        .toEqual(["retained"]);
+    } finally {
+      run.kill("SIGKILL");
+      const pid = Number(await readFile(pidFile, "utf8").catch(() => "0"));
+      if (pid > 0) {
+        try {
+          process.kill(pid, "SIGKILL");
+        } catch {
+          // The app already exited.
+        }
+      }
+    }
+  }, 60_000);
+
   test("captures telemetry from the real Sentry Node SDK through the injected URL", async () => {
     const port = await availablePort();
     const result = await runCli(
@@ -768,14 +1057,8 @@ describe("Local daemon E2E", () => {
     const eventId = result.stderr.match(/SDK_EVENT:([a-f0-9]{32})/)?.[1];
     expect(eventId, result.stderr).toBeDefined();
     expect(result.stdout).toContain("Local real SDK event");
-    const session = JSON.parse(
-      (await cli("session", "view", "sdk")).stdout,
-    ) as Session;
     expect(result.stderr).toContain("configured for session");
     expect(result.stderr).toContain("session view");
-    expect(result.stderr).not.toContain(
-      new URL(session.ingestUrl).pathname.split("/").at(-1),
-    );
     expect((await cli("event", "list", "sdk")).stdout).toContain(eventId);
     expect((await cli("event", "view", "sdk", eventId ?? "")).stdout).toContain(
       "Local real SDK event",
@@ -900,7 +1183,7 @@ describe("Local daemon E2E", () => {
   }, 30000);
 
   test("waits for the port retry window during concurrent daemon startup", async () => {
-    const server = createServer();
+    const server = createSilentServer();
     await new Promise<void>((resolve) =>
       server.listen(0, "127.0.0.1", resolve),
     );
@@ -930,7 +1213,7 @@ describe("Local daemon E2E", () => {
   }, 30_000);
 
   test("reports a failed daemon startup without leaving an owner or late listener", async () => {
-    const server = createServer();
+    const server = createSilentServer();
     await new Promise<void>((resolve) =>
       server.listen(0, "127.0.0.1", resolve),
     );
@@ -947,15 +1230,16 @@ describe("Local daemon E2E", () => {
         String(address.port),
       );
       expect(result.exitCode).not.toBe(0);
-      expect(result.stderr).toContain("exited before startup");
-      for (const filename of [
-        "local-control-plane.owner",
-        "local-control-plane.lock",
-      ]) {
-        await expect(
-          readFile(join(getConfigDir(), filename), "utf8"),
-        ).rejects.toMatchObject({ code: "ENOENT" });
-      }
+      expect(result.stderr).toContain(`Port ${address.port} is already in use`);
+      await Promise.all(
+        ["local-control-plane.owner", "local-control-plane.lock"].map(
+          async (filename) => {
+            await expect(
+              readFile(join(getConfigDir(), filename), "utf8"),
+            ).rejects.toMatchObject({ code: "ENOENT" });
+          },
+        ),
+      );
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await sleep(1000);
       expect(JSON.parse((await cli("daemon", "status")).stdout)).toEqual({
@@ -1007,11 +1291,92 @@ describe("Local daemon E2E", () => {
     expect(serve.stderr).toContain("--session");
   }, 30_000);
 
+  test("stop names the sessions still capturing, and their run stops waiting for the daemon", async () => {
+    const { spawn } = await import("node:child_process");
+    const { getCliCommand } = await import("../fixture.js");
+    const dir = getConfigDir();
+    const ready = join(dir, "app-ready");
+    const script = join(dir, "long-app.cjs");
+    // Ends by itself so a run that the test kills never leaves it behind.
+    await writeFile(
+      script,
+      `require("node:fs").writeFileSync(${JSON.stringify(ready)}, "");
+setTimeout(() => {}, 20000);`,
+    );
+    const [executable, ...prefix] = getCliCommand();
+    if (!executable) throw new Error("Missing CLI executable");
+    const run = spawn(
+      executable,
+      [
+        ...prefix,
+        "local",
+        "run",
+        "--session",
+        "capturing",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(await availablePort()),
+        "--",
+        process.execPath,
+        script,
+      ],
+      {
+        cwd: join(import.meta.dirname, "../.."),
+        env: {
+          ...process.env,
+          SENTRY_CONFIG_DIR: dir,
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    let stderr = "";
+    run.stderr.on("data", (chunk: Buffer) => {
+      stderr += chunk.toString();
+    });
+    run.stdout.resume();
+    const closed = new Promise<void>((resolve, reject) => {
+      run.once("close", () => resolve());
+      run.once("error", reject);
+    });
+    try {
+      await expect
+        .poll(() => stat(ready).then(Boolean, () => false), {
+          timeout: 15_000,
+        })
+        .toBe(true);
+      const stopped = await cli("daemon", "stop");
+      expect(stopped.exitCode, stopped.stderr).toBe(0);
+      expect(JSON.parse(stopped.stdout)).toMatchObject({
+        stopped: true,
+        capturingSessions: [{ label: "capturing" }],
+      });
+      expect(stopped.stderr).toContain("1 session was still capturing");
+      await expect
+        .poll(() => stderr, { timeout: 10_000 })
+        .toContain(
+          "The Local daemon stopped or restarted, so this session is no longer capturing",
+        );
+      // The app keeps running; only the event tail stops.
+      expect(run.exitCode, stderr).toBeNull();
+      expect(stderr).not.toContain("reconnecting in 2s");
+    } finally {
+      run.kill("SIGTERM");
+      await closed;
+    }
+  }, 30_000);
+
   test("restarts on the configured port and preserves singleton discovery", async () => {
     const port = await availablePort();
-    await createSession("restart", port);
+    const session = await createSession("restart", port);
     const result = await cli("daemon", "restart");
     expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stderr).toContain(
+      `Restarted the Local daemon while 1 session was still capturing: restart (${session.id})`,
+    );
     expect(JSON.parse(result.stdout)).toMatchObject({
       host: "127.0.0.1",
       port,
@@ -1022,6 +1387,265 @@ describe("Local daemon E2E", () => {
 });
 
 describe("Local foreground commands", () => {
+  /** `local run` on 127.0.0.1:`port` with a child that prints a marker. */
+  async function runMarkerApp(port: number) {
+    return await runCli(
+      [
+        "local",
+        "run",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        String(port),
+        "--",
+        process.execPath,
+        "-e",
+        'console.log("child-ran")',
+      ],
+      {
+        env: {
+          SENTRY_CONFIG_DIR: getConfigDir(),
+          SENTRY_CLI_NO_TELEMETRY: "1",
+          SENTRY_AUTH_TOKEN: "",
+          SENTRY_TOKEN: "",
+        },
+      },
+    );
+  }
+
+  test("run --port 0 binds an OS-assigned port and runs the app", async () => {
+    const result = await runMarkerApp(0);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain("child-ran");
+  }, 30000);
+
+  test("run binds a free port that fetch refuses to dial", async () => {
+    const port = await freeFetchBlockedPort();
+    if (port === undefined) return;
+    const result = await runMarkerApp(port);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(result.stdout).toContain("child-ran");
+  }, 30000);
+
+  test("run rejects a held port that fetch refuses to dial", async () => {
+    const port = await freeFetchBlockedPort();
+    if (port === undefined) return;
+    const holder = createSilentServer();
+    await new Promise<void>((resolve, reject) => {
+      holder.once("error", reject);
+      holder.listen(port, "127.0.0.1", resolve);
+    });
+    try {
+      const result = await runMarkerApp(port);
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stdout).not.toContain("child-ran");
+      expect(result.stderr).toContain(`Port ${port} is already in use`);
+    } finally {
+      await new Promise<void>((resolve) => holder.close(() => resolve()));
+    }
+  }, 30000);
+
+  test.each(["bin", "node_modules/.bin"])(
+    "runs a batch-file command from %s on PATH with its arguments intact",
+    async (binPath) => {
+      // CLI-3T4: on Windows `print-args` is a .cmd file found by bare name,
+      // where spawn alone fails with ENOENT (no PATHEXT) or EINVAL
+      // (CVE-2024-27980). The arguments must reach the program unchanged and
+      // none of them may run as a cmd.exe command (BatBadBut).
+      const dir = getConfigDir();
+      const binDir = join(dir, ...binPath.split("/"));
+      await mkdir(binDir, { recursive: true });
+      const printArgs = join(dir, "print-args.cjs");
+      await writeFile(
+        printArgs,
+        "console.log(JSON.stringify(process.argv.slice(2)));",
+      );
+      const command = join(binDir, "print-args");
+      if (process.platform === "win32") {
+        await writeFile(
+          `${command}.cmd`,
+          `@"${process.execPath}" "${printArgs}" %*\r\n`,
+        );
+      } else {
+        await writeFile(
+          command,
+          `#!/bin/sh\nexec "${process.execPath}" "${printArgs}" "$@"\n`,
+        );
+        await chmod(command, 0o755);
+      }
+      const pathKey =
+        Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ??
+        "PATH";
+      const args = [
+        "a b",
+        "x&y",
+        'say "hi"',
+        'say "a&b"',
+        'x"&echo INJECTED&"',
+        "100%",
+        "%PATH%",
+        "a^b",
+      ];
+      const result = await runCli(
+        [
+          "local",
+          "run",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          String(await availablePort()),
+          "--",
+          "print-args",
+          ...args,
+        ],
+        {
+          env: {
+            SENTRY_CONFIG_DIR: dir,
+            SENTRY_CLI_NO_TELEMETRY: "1",
+            [pathKey]: `${binDir}${delimiter}${process.env[pathKey] ?? ""}`,
+          },
+        },
+      );
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(result.stdout).toContain(JSON.stringify(args));
+      const lines = `${result.stdout}\n${result.stderr}`.split(/\r?\n/);
+      expect(lines.map((line) => line.trim())).not.toContain("INJECTED");
+    },
+    30000,
+  );
+
+  /**
+   * An app that counts its SIGINTs in `count` and writes its pid next to it,
+   * then dies from SIGINT half a second after the first one, which leaves
+   * time for a duplicate to arrive.
+   */
+  async function sigintCountingApp() {
+    const dir = getConfigDir();
+    const count = join(dir, "sigint-count");
+    const pidFile = join(dir, "sigint-app.pid");
+    const script = join(dir, "sigint-app.cjs");
+    await writeFile(
+      script,
+      `const fs = require("node:fs");
+let n = 0;
+fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+fs.writeFileSync(${JSON.stringify(count)}, "0");
+process.on("SIGINT", () => {
+  fs.writeFileSync(${JSON.stringify(count)}, String(++n));
+  if (n === 1) setTimeout(() => { process.removeAllListeners("SIGINT"); process.kill(process.pid, "SIGINT"); }, 500);
+});
+setInterval(() => {}, 1000);
+`,
+    );
+    const { getCliCommand } = await import("../fixture.js");
+    const command = [
+      ...getCliCommand(),
+      "local",
+      "run",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      String(await availablePort()),
+      "--",
+      process.execPath,
+      script,
+    ];
+    const env = {
+      ...process.env,
+      SENTRY_CONFIG_DIR: dir,
+      SENTRY_CLI_NO_TELEMETRY: "1",
+    };
+    /** Kill the app if it outlived the CLI, and say whether it had. */
+    const killOrphan = async () => {
+      const pid = Number(await readFile(pidFile, "utf8").catch(() => "0"));
+      if (pid <= 0) return false;
+      try {
+        process.kill(pid, "SIGKILL");
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    return { command, env, count, killOrphan };
+  }
+
+  test.skipIf(process.platform === "win32")(
+    "passes a SIGINT sent only to the CLI on to the app once and exits like the app",
+    async () => {
+      const app = await sigintCountingApp();
+      const [executable, ...args] = app.command;
+      if (!executable) throw new Error("Missing CLI executable");
+      // Detached: its own session with no terminal, so a Ctrl-C in the
+      // terminal running the tests can't reach the app.
+      const cli = spawn(executable, args, {
+        cwd: join(import.meta.dirname, "../.."),
+        detached: true,
+        env: app.env,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      let stderr = "";
+      cli.stderr.on("data", (chunk: Buffer) => {
+        stderr += chunk.toString();
+      });
+      cli.stdout.resume();
+      const closed = new Promise<number | null>((resolve, reject) => {
+        cli.once("close", (code) => resolve(code));
+        cli.once("error", reject);
+      });
+      try {
+        await expect
+          .poll(() => readFile(app.count, "utf8").catch(() => ""), {
+            timeout: 15000,
+          })
+          .toBe("0");
+        // Only the CLI's own pid, never its process group.
+        cli.kill("SIGINT");
+        expect(await closed, stderr).toBe(130);
+        expect(await readFile(app.count, "utf8")).toBe("1");
+        expect(stderr).not.toContain("Error:");
+      } finally {
+        cli.kill("SIGKILL");
+        await app.killOrphan();
+      }
+    },
+    30000,
+  );
+
+  // On a terminal the app is in the foreground process group with the CLI,
+  // so Ctrl-C reaches both, while `kill -INT <cli pid>` reaches only the CLI.
+  const hasPython =
+    process.platform !== "win32" &&
+    spawnSync("python3", ["--version"]).status === 0;
+  test.skipIf(!hasPython).each([
+    ["Ctrl-C in the terminal", "ctrl-c"],
+    ["a SIGINT sent only to the CLI", "kill"],
+  ])(
+    "on a terminal, %s stops the app with one SIGINT",
+    async (_name, mode) => {
+      const app = await sigintCountingApp();
+      let stdout: string;
+      let orphaned: boolean;
+      try {
+        ({ stdout } = await promisify(execFile)(
+          "python3",
+          [
+            join(import.meta.dirname, "../fixtures/pty-interrupt.py"),
+            app.count,
+            mode,
+            ...app.command,
+          ],
+          { cwd: join(import.meta.dirname, "../.."), env: app.env },
+        ));
+      } finally {
+        orphaned = await app.killOrphan();
+      }
+      expect(orphaned, "the app outlived the CLI").toBe(false);
+      expect(JSON.parse(stdout)).toEqual({ exitCode: 130 });
+      expect(await readFile(app.count, "utf8")).toBe("1");
+    },
+    60000,
+  );
+
   test("rejects verification with a retained session before running the application", async () => {
     const marker = join(getConfigDir(), "verify-session-child-ran");
     const script = join(getConfigDir(), "verify-session-child.cjs");
@@ -1083,6 +1707,7 @@ describe("Local foreground commands", () => {
       });
       const before = retention.buffer.read({ all: true });
       for (const explicit of [true, false]) {
+        // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
         const result = await runCli(
           [
             "local",

@@ -1,17 +1,26 @@
 /**
  * sentry issue unresolve (aliased: reopen)
  *
- * Move an issue back to the "unresolved" state. Inverse of `issue resolve`.
+ * Move one or more issues back to the "unresolved" state. Inverse of
+ * `issue resolve`.
  */
 
 import type { SentryContext } from "../../context.js";
 import { updateIssueStatus } from "../../lib/api-client.js";
+import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { formatIssueDetails, muted } from "../../lib/formatters/index.js";
+import { filterFieldsIfSet } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import type { SentryIssue } from "../../types/index.js";
-import { type IssueTarget, issuePositional } from "./positional.js";
+import { type IssuesArguments, issuesPositional } from "./positional.js";
+import {
+  formatIssueUpdates,
+  type IssueStatusUpdates,
+  jsonTransformIssueUpdates,
+  updateIssues,
+} from "./status-update.js";
 
 const log = logger.withTag("issue.unresolve");
 
@@ -26,15 +35,21 @@ function formatUnresolved(issue: SentryIssue): string {
   return `${muted("Reopened")}\n\n${formatIssueDetails(issue)}`;
 }
 
+const usageHint = () => sentry`issue unresolve <issue> [<issue>...]`;
+
 export const unresolveCommand = buildCommand({
   docs: {
-    brief: "Reopen a resolved issue",
+    brief: "Reopen one or more resolved issues",
     fullDescription:
-      "Mark an issue as unresolved. Inverse of `sentry issue resolve`.",
+      "Mark issues as unresolved. Inverse of `sentry issue resolve`.",
     examples: [
       {
         description: "Reopen a resolved issue",
         run: "issue unresolve CLI-G5",
+      },
+      {
+        description: "Reopen several issues",
+        run: "issue unresolve CLI-G5 CLI-G6 CLI-G7",
       },
       {
         description: "`reopen` is an alias for `unresolve`",
@@ -47,23 +62,37 @@ export const unresolveCommand = buildCommand({
     ],
   },
   output: {
-    human: formatUnresolved,
+    human: (data: IssueStatusUpdates<SentryIssue>) =>
+      formatIssueUpdates(data, formatUnresolved),
+    jsonTransform: (data: IssueStatusUpdates<SentryIssue>, fields?: string[]) =>
+      jsonTransformIssueUpdates(data, (issue) =>
+        filterFieldsIfSet(issue, fields),
+      ),
   },
   parameters: {
-    positional: issuePositional({ command: COMMAND }),
+    positional: issuesPositional({
+      brief: "One or more issue IDs, or quoted search text",
+      usageHint,
+      distinct: true,
+    }),
   },
   async *func(
     this: SentryContext,
     _flags: UnresolveFlags,
-    target: IssueTarget,
+    issues: IssuesArguments,
   ) {
-    const { org, issue } = await target.resolved;
-
-    const updated = await updateIssueStatus(issue.id, "unresolved", {
-      orgSlug: org,
-    });
-
-    log.debug(`Reopened ${updated.shortId}`);
-    yield new CommandOutput(updated);
+    const result = await updateIssues(
+      await issues.resolved,
+      this.cwd,
+      COMMAND,
+      async ({ org, issue }) => {
+        const updated = await updateIssueStatus(issue.id, "unresolved", {
+          orgSlug: org,
+        });
+        log.debug(`Reopened ${updated.shortId}`);
+        return updated;
+      },
+    );
+    yield new CommandOutput(result);
   },
 });

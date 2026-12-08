@@ -1,5 +1,3 @@
-#!/usr/bin/env tsx
-
 /**
  * Build script for Sentry CLI
  *
@@ -26,6 +24,9 @@
  *     sentry-darwin-x64
  *     sentry-linux-arm64
  *     sentry-linux-x64
+ *     sentry-linux-x64-musl
+ *     sentry-linux-arm64-musl
+ *     sentry-windows-arm64.exe
  *     sentry-windows-x64.exe
  *   dist-build/           (chunks and sourcemaps, embedded and uploaded)
  */
@@ -36,7 +37,7 @@ import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { buildCarExtract } from "./build-car-extract.js";
 import { promisify } from "node:util";
-import { gzip } from "node:zlib";
+import { constants as zlibConstants, gzip, zstdCompress } from "node:zlib";
 import { type BuildOptions, build as esbuild } from "esbuild";
 import { fossilize } from "fossilize";
 import {
@@ -50,54 +51,110 @@ import {
   REQUIRE_ALIAS_FILTER,
   requireAliasPlugin,
 } from "./lib/require-alias-plugin.js";
+import { brotliMax } from "./lib/brotli.js";
 import { buildSplitBundle } from "./lib/split-bundle.js";
+import { umdRequirePlugin } from "./lib/umd-require-plugin.js";
 import { zodEnglishLocalesPlugin } from "./lib/zod-locales-plugin.js";
 import { zodV3StubPlugin } from "./lib/zod-v3-stub-plugin.js";
 import { textImportPlugin } from "./text-import-plugin.js";
 import { logger } from "../src/lib/logger.js";
 
 const gzipAsync = promisify(gzip);
+const zstdCompressAsync = promisify(zstdCompress);
+
+/**
+ * zstd settings for release downloads: level 19 with a 128 MiB window. The
+ * window spans (nearly) the whole binary, and 2^27 is the largest window
+ * that the `zstd` CLI and `node:zlib` decode without extra flags.
+ */
+const ZSTD_PARAMS = {
+  [zlibConstants.ZSTD_c_compressionLevel]: 19,
+  [zlibConstants.ZSTD_c_windowLog]: 27,
+};
 
 const pkg = JSON.parse(await readFile("package.json", "utf-8"));
 const VERSION: string = pkg.version;
 
-/** Pin to Node 22 LTS for SEA binaries */
-/** Node version for SEA binaries. "lts" resolves to the latest LTS via fossilize. */
-const NODE_VERSION = "lts";
+/**
+ * Node version for SEA binaries. fossilize resolves "24" to the newest 24.x
+ * release that nodejs.org or the Node.js unofficial builds have for every
+ * platform in the build, so a linux-arm64-musl build can embed an older
+ * release than the others. CI builds each target on its own.
+ *
+ * Not "lts": Node 25 and later build Linux glibc binaries with clang and link
+ * libatomic.so.1 dynamically, which slim Debian and Ubuntu images don't have
+ * (https://github.com/nodejs/node/issues/60790). Move to a newer major once
+ * its official Linux builds no longer need libatomic.
+ */
+const NODE_VERSION = "24";
 
 /**
  * Optional OAuth client ID override baked into the binary. When unset, the
  * binary uses the committed sentry.io default in src/lib/oauth.ts.
  */
-const SENTRY_CLIENT_ID = process.env.SENTRY_CLIENT_ID;
+const SENTRY_CLIENT_ID = process.env["SENTRY_CLIENT_ID"];
 
-/** Build targets configuration */
+/**
+ * Build targets configuration. `libc: "musl"` marks a Linux build on Node's
+ * musl archive; every other Linux build targets glibc.
+ */
 type BuildTarget = {
   os: "darwin" | "linux" | "win32";
   arch: "arm64" | "x64";
+  libc?: "musl";
 };
 
+/**
+ * Each target needs a Node.js build from nodejs.org or, for targets such as
+ * linux-arm64-musl, the Node.js unofficial builds. Platforms with no target,
+ * such as 32-bit x86 or armv7, use the npm package instead.
+ */
 const ALL_TARGETS: BuildTarget[] = [
   { os: "darwin", arch: "arm64" },
   { os: "darwin", arch: "x64" },
   { os: "linux", arch: "arm64" },
   { os: "linux", arch: "x64" },
+  { os: "linux", arch: "x64", libc: "musl" },
+  { os: "linux", arch: "arm64", libc: "musl" },
+  { os: "win32", arch: "arm64" },
   { os: "win32", arch: "x64" },
 ];
 
+/** `--target` name of a target, such as `linux-x64-musl` or `windows-x64`. */
+function getTargetName(target: BuildTarget): string {
+  const platformName = target.os === "win32" ? "windows" : target.os;
+  const libcSuffix = target.libc ? `-${target.libc}` : "";
+  return `${platformName}-${target.arch}${libcSuffix}`;
+}
+
 /** Get package name for a target (uses "windows" instead of "win32") */
 function getPackageName(target: BuildTarget): string {
-  const platformName = target.os === "win32" ? "windows" : target.os;
-  return `sentry-${platformName}-${target.arch}`;
+  return `sentry-${getTargetName(target)}`;
 }
 
 /**
- * Map our BuildTarget to fossilize's platform string.
- * Fossilize uses Node's archive naming: "win" not "win32".
+ * Map our BuildTarget to fossilize's platform string, which names the Node
+ * archive to download (`node-v<version>-<platform>`): "win" not "win32",
+ * and a `-musl` suffix for musl builds.
  */
 function getFossilizePlatform(target: BuildTarget): string {
   const os = target.os === "win32" ? "win" : target.os;
-  return `${os}-${target.arch}`;
+  const libcSuffix = target.libc ? `-${target.libc}` : "";
+  return `${os}-${target.arch}${libcSuffix}`;
+}
+
+/**
+ * The libc of this machine on Linux. Node's report names the glibc version
+ * only when Node runs on glibc.
+ */
+function getHostLibc(): BuildTarget["libc"] {
+  if (process.platform !== "linux") {
+    return;
+  }
+  const report = process.report.getReport() as {
+    header?: { glibcVersionRuntime?: string };
+  };
+  return report.header?.glibcVersionRuntime ? undefined : "musl";
 }
 
 /**
@@ -138,25 +195,14 @@ const BUNDLE_OPTIONS = {
   // supported in CJS). Node SEA runs embedded JS as CJS.
   target: "node24",
   treeShaking: true,
-  // Externalize the Ink + React stack from the esbuild bundling
-  // step. The main bundle never calls `import("ink")` at runtime —
-  // the sidecar is pre-bundled by text-import-plugin as a
-  // self-contained JS file with ink/react inlined. Keeping these
-  // external avoids pulling CJS React wrappers into the bundle.
   external: [
-    "ink",
-    "react",
-    "react/*",
-    "react-reconciler",
-    "react-reconciler/*",
     // The DIF loader resolves this .wasm at runtime (dev only); never bundle it.
     "@sentry/symbolic/symbolic_bg.wasm",
     // WASM SQLite fallback for Node.js < 22.15. The SEA binary always
     // embeds a modern LTS Node.js (>= 22.15) and uses the native
-    // node:sqlite driver, so this fallback branch is dead code here.
-    // Externalizing it keeps the driver (and its ~1MB .wasm) out of the
-    // binary entirely — see src/lib/db/sqlite.ts resolveDriver().
-    "node-sqlite3-wasm",
+    // node:sqlite driver, so this fallback branch is dead code here —
+    // see src/lib/db/sqlite.ts resolveDriver().
+    "@sentry/cli-sqlite-wasm",
   ],
   minify: true,
   sourcemap: true,
@@ -172,6 +218,9 @@ const BUNDLE_OPTIONS = {
     // Tree-shakes the SDK's runtime module hooks, which can't instrument a
     // bundle and would hook the host app in library mode.
     __SENTRY_CHANNEL_INJECTION__: "false",
+    // The SEA main script runs `__complete` from `complete.cjs`, so
+    // `src/bin.ts` drops its own completion branch.
+    SENTRY_CLI_SEPARATE_COMPLETION: "true",
   },
   plugins: [
     textImportPlugin,
@@ -179,6 +228,8 @@ const BUNDLE_OPTIONS = {
     zodV3StubPlugin,
     // `_require()` → `require()`, so esbuild bundles the lazy requires
     requireAliasPlugin,
+    // `function (require, …)` UMD factories (simple-plist) → bundled requires
+    umdRequirePlugin,
   ],
 } satisfies BuildOptions;
 
@@ -216,7 +267,6 @@ async function bundleJs(): Promise<Bundle | undefined> {
     const cli = await buildSplitBundle({
       entryPoints: { cli: "./src/bin.ts" },
       outdir: BUILD_DIR,
-      format: "cjs",
       lazyRequireImporters: REQUIRE_ALIAS_FILTER,
       options: BUNDLE_OPTIONS,
     });
@@ -279,7 +329,7 @@ async function uploadSourcemapsToSentry(
   if (injected.length === 0) {
     return;
   }
-  if (!process.env.SENTRY_AUTH_TOKEN) {
+  if (!process.env["SENTRY_AUTH_TOKEN"]) {
     logger.info("No SENTRY_AUTH_TOKEN, skipping sourcemap upload");
     return;
   }
@@ -304,17 +354,10 @@ async function compileAllTargets(
   // node:sea.getAsset() under the same keys.
   const assets = [...bundle.files];
 
-  // text-import-plugin pre-bundles the Ink picker sidecar into BUILD_DIR.
-  // Pass it to fossilize as a SEA asset; `ink-ui.ts` reads it back with
-  // node:sea.getAsset("dist-build/ink-app.js").
-  const INK_SIDECAR = `${BUILD_DIR}/ink-app.js`;
-  if (existsSync(INK_SIDECAR)) {
-    assets.push(INK_SIDECAR);
-  }
-
-  // Embed the DIF parser WASM (from @sentry/symbolic) as a SEA asset. The
-  // runtime loads it via node:sea.getRawAsset(DIF_WASM_ASSET_KEY) — the asset
-  // key MUST equal this path string (see src/lib/dif/index.ts).
+  // Embed the DIF parser WASM (from @sentry/symbolic) as a Brotli-compressed
+  // SEA asset, the same file the npm package ships. The runtime loads it via
+  // node:sea.getRawAsset(DIF_WASM_ASSET_KEY) and decompresses it in memory —
+  // the asset key MUST equal this path string (see src/lib/dif/index.ts).
   //
   // Resolve via Node module resolution rather than a hardcoded
   // node_modules path: in the pnpm workspace @sentry/symbolic may live in the
@@ -335,8 +378,8 @@ async function compileAllTargets(
       `Missing @sentry/symbolic WASM at ${DIF_WASM_SRC}. Run: pnpm install`,
     );
   }
-  const DIF_WASM = `${BUILD_DIR}/symbolic_bg.wasm`;
-  copyFileSync(DIF_WASM_SRC, DIF_WASM);
+  const DIF_WASM = `${BUILD_DIR}/symbolic_bg.wasm.br`;
+  await writeFile(DIF_WASM, brotliMax(await readFile(DIF_WASM_SRC)));
   assets.push(DIF_WASM);
 
   // Embed the Spleen dashboard glyph subset. The asset key matches the path
@@ -377,9 +420,9 @@ async function compileAllTargets(
         assets,
         outDir: "dist-bin",
         outputName: "sentry",
-        cacheDir: process.env.FOSSILIZE_CACHE_DIR ?? ".node-cache",
+        cacheDir: process.env["FOSSILIZE_CACHE_DIR"] ?? ".node-cache",
         concurrencyLimit: Number(
-          process.env.FOSSILIZE_CONCURRENCY_LIMIT ?? "3",
+          process.env["FOSSILIZE_CONCURRENCY_LIMIT"] ?? "3",
         ),
         noBundle: true,
         holePunch: true,
@@ -390,7 +433,7 @@ async function compileAllTargets(
         // writes. process.env is untouched, so child processes still
         // inherit the user's NODE_OPTIONS.
         ignoreNodeOptions: true,
-        sign: envFlag(process.env.FOSSILIZE_SIGN),
+        sign: envFlag(process.env["FOSSILIZE_SIGN"]),
       },
       SEA_MAIN_JS,
     );
@@ -404,6 +447,7 @@ async function compileAllTargets(
   let failures = 0;
   for (const target of targets) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- each target compresses a full binary; one at a time keeps memory bounded
       await postProcessTarget(target);
       successes += 1;
     } catch (error) {
@@ -441,29 +485,41 @@ async function postProcessTarget(target: BuildTarget): Promise<void> {
 
   logger.log(`  -> ${outfile}`);
 
-  // On main and release branches (RELEASE_BUILD=1), create gzip-compressed
-  // copies for release downloads / GHCR nightly (~70% smaller with hole-punch).
-  if (process.env.RELEASE_BUILD) {
+  // On main and release branches (RELEASE_BUILD=1), create compressed copies
+  // for downloads. `.gz` serves GHCR nightlies, the CDN, Homebrew, and hosts
+  // without zstd; `.zst` is ~28% smaller and preferred by `install` and
+  // `cli upgrade`.
+  if (process.env["RELEASE_BUILD"]) {
     const binary = await readFile(outfile);
-    const compressed = await gzipAsync(Buffer.from(binary), { level: 6 });
-    await writeFile(`${outfile}.gz`, compressed);
-    const ratio = (
-      (1 - compressed.byteLength / binary.byteLength) *
-      100
-    ).toFixed(0);
-    logger.log(`  -> ${outfile}.gz (${ratio}% smaller)`);
+    const [gz, zst] = await Promise.all([
+      gzipAsync(binary, { level: 6 }),
+      zstdCompressAsync(binary, { params: ZSTD_PARAMS }),
+    ]);
+    await Promise.all(
+      (
+        [
+          [".gz", gz],
+          [".zst", zst],
+        ] as const
+      ).map(async ([ext, compressed]) => {
+        await writeFile(`${outfile}${ext}`, compressed);
+        const ratio = (
+          (1 - compressed.byteLength / binary.byteLength) *
+          100
+        ).toFixed(0);
+        logger.log(`  -> ${outfile}${ext} (${ratio}% smaller)`);
+      }),
+    );
   }
 }
 
-/** Parse target string (e.g., "darwin-x64", "linux-arm64") into BuildTarget */
+/**
+ * Parse target string (e.g., "darwin-x64", "linux-x64-musl") into
+ * BuildTarget. "win32-" is accepted as an alias for "windows-".
+ */
 function parseTarget(targetStr: string): BuildTarget | null {
-  // Handle "windows" alias for "win32"
-  const normalized = targetStr.replace("windows-", "win32-");
-  const parts = normalized.split("-");
-  const os = parts[0] as BuildTarget["os"];
-  const arch = parts[1] as BuildTarget["arch"];
-
-  const target = ALL_TARGETS.find((t) => t.os === os && t.arch === arch);
+  const normalized = targetStr.replace(/^win32-/, "windows-");
+  const target = ALL_TARGETS.find((t) => getTargetName(t) === normalized);
   return target ?? null;
 }
 
@@ -484,18 +540,24 @@ async function build(): Promise<void> {
     const target = parseTarget(targetArg);
     if (!target) {
       logger.error(
-        `Invalid target: ${targetArg}\nValid targets: ${ALL_TARGETS.map((t) => `${t.os === "win32" ? "windows" : t.os}-${t.arch}`).join(", ")}`,
+        `Invalid target: ${targetArg}\nValid targets: ${ALL_TARGETS.map(getTargetName).join(", ")}`,
       );
       process.exit(1);
     }
     targets = [target];
     logger.info(`Building for target: ${getPackageName(target)}`);
   } else if (singleBuild) {
+    const hostLibc = getHostLibc();
     const currentTarget = ALL_TARGETS.find(
-      (t) => t.os === process.platform && t.arch === process.arch,
+      (t) =>
+        t.os === process.platform &&
+        t.arch === process.arch &&
+        t.libc === hostLibc,
     );
     if (!currentTarget) {
-      logger.error(`Unsupported platform: ${process.platform}-${process.arch}`);
+      logger.error(
+        `Unsupported platform: ${process.platform}-${process.arch}${hostLibc ? `-${hostLibc}` : ""}`,
+      );
       process.exit(1);
     }
     targets = [currentTarget];
