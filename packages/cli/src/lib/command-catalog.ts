@@ -89,7 +89,7 @@ function parametersSchema(command: Command): JsonSchema {
     // `maxItems` rather than `items: false` ends the tuple: VS Code Copilot
     // rejects an array whose `items` is not a schema. `items` only covers
     // positions past `prefixItems`, which `maxItems` rules out.
-    properties.positional = {
+    properties["positional"] = {
       type: "array",
       prefixItems: positional.parameters.map(positionalSchema),
       items: { type: "string" },
@@ -98,7 +98,7 @@ function parametersSchema(command: Command): JsonSchema {
     };
     if (minItems > 0) required.push("positional");
   } else if (positional?.kind === "array") {
-    properties.positional = {
+    properties["positional"] = {
       type: "array",
       items: positionalSchema(positional.parameter, 0),
     };
@@ -113,7 +113,7 @@ function parametersSchema(command: Command): JsonSchema {
     if (!optional && def.default === undefined) requiredFlags.push(name);
   }
   if (Object.keys(flagProperties).length > 0) {
-    properties.flags = {
+    properties["flags"] = {
       type: "object",
       properties: flagProperties,
       ...(requiredFlags.length > 0 ? { required: requiredFlags } : {}),

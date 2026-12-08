@@ -71,11 +71,11 @@ describe("command catalog", () => {
         apiOperations: api[info.path] ?? [],
       });
       expect(
-        Object.keys(entry?.parameters.properties?.flags?.properties ?? {}),
+        Object.keys(entry?.parameters.properties?.["flags"]?.properties ?? {}),
       ).toEqual(flags.map((flag) => flag.name));
       expect(
-        entry?.parameters.properties?.positional?.prefixItems?.length ??
-          (entry?.parameters.properties?.positional ? 1 : 0),
+        entry?.parameters.properties?.["positional"]?.prefixItems?.length ??
+          (entry?.parameters.properties?.["positional"] ? 1 : 0),
       ).toBe(info.positionals.length);
     }
   });
@@ -85,8 +85,8 @@ describe("command catalog", () => {
       if (!schema || typeof schema !== "object") return [];
       const node = schema as Record<string, unknown>;
       const own =
-        node.type === "array" &&
-        (typeof node.items !== "object" || node.items === null)
+        node["type"] === "array" &&
+        (typeof node["items"] !== "object" || node["items"] === null)
           ? [path]
           : [];
       return [
@@ -131,7 +131,8 @@ describe("command catalog", () => {
       },
       __exposure: "stdio-only",
     };
-    const hidden: Command = { ...command, __exposure: undefined };
+    const hidden: Command = { ...command };
+    delete hidden.__exposure;
     const thing: RouteMap = {
       brief: "Things",
       getAllEntries: () => [
