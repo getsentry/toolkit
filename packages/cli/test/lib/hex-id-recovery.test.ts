@@ -60,6 +60,14 @@ describe("preNormalize", () => {
     });
   });
 
+  test("strips a key= or key: label (CLI-1F5)", () => {
+    expect(preNormalize(`id=${VALID_32}`)).toEqual({ cleaned: VALID_32 });
+    expect(preNormalize(`event_id: ${VALID_32}`)).toEqual({
+      cleaned: VALID_32,
+    });
+    expect(preNormalize("trace-id=abc12345")).toEqual({ cleaned: "abc12345" });
+  });
+
   test("strips span- URL fragment prefix", () => {
     expect(preNormalize("span-abc12345")).toEqual({ cleaned: "abc12345" });
   });
@@ -492,6 +500,21 @@ describe("recoverHexId decision tree", () => {
     const r = await recoverHexId(`event-${VALID_32}`, "event", CLEAN_CTX);
     expect(r.kind).toBe("stripped");
     expect(r.kind === "stripped" && r.id).toBe(VALID_32);
+    expect(adapterCalled).toBe(false);
+  });
+
+  test("id=<event ID> is stripped to the ID without a lookup (CLI-1F5)", async () => {
+    let adapterCalled = false;
+    stubAdapter("event", async () => {
+      adapterCalled = true;
+      return [];
+    });
+    const r = await recoverHexId(`id=${VALID_32}`, "event", CLEAN_CTX);
+    expect(r).toMatchObject({
+      kind: "stripped",
+      id: VALID_32,
+      stripped: "id=",
+    });
     expect(adapterCalled).toBe(false);
   });
 
