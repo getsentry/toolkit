@@ -11,9 +11,6 @@ export const attributeRoute = buildRouteMap({
     brief: topLevelBrief("attribute"),
     fullDescription:
       "List and view the attributes available on spans, logs, and trace metrics.\n\n" +
-      "Commands:\n" +
-      "  list     List attribute keys with their type and source\n" +
-      "  view     View an attribute's details\n\n" +
       "Alias: `sentry attributes` → `sentry attribute list`",
     hideRoute: {},
   },
