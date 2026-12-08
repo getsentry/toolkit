@@ -259,6 +259,12 @@ Local viewer guidance clarifies flags, connection flows, redirects, and hosted-v
 
 The release tightens CLI security and targeting, changes authentication and upload workflows, expands documentation, and updates transport and upgrade behavior.
 
+### Breaking Changes 🛠
+
+The `getsentry/sentry-cli` Docker image is now v4, including its `latest` tag. It is built on distroless instead of Alpine, so it has no shell, and its binary moved from `/bin/sentry-cli` to `/usr/local/bin/sentry`. CI jobs that run a script inside the image, such as GitLab CI jobs, fail with `exec: "sh": executable file not found in $PATH`. To stay on v3, use `getsentry/sentry-cli:3`. For v4 replacements, see [Docker in the v3 migration guide](https://cli.sentry.dev/migrating-from-v3/#docker).
+
+- Publish the CLI Docker image as getsentry/sentry-cli by @BYK with @sentry-junior in [#2513](https://github.com/getsentry/toolkit/pull/2513)
+
 ### New Features ✨
 
 CLI, documentation, HTTP, Local, MCP, and installation updates expand setup, caching, privacy controls, developer integrations, and platform guidance.
@@ -277,7 +283,6 @@ CLI wizards add setup choices and non-interactive controls across Apple, Android
 - Wait for upload processing in CI by default by @sentry-junior in [#2794](https://github.com/getsentry/toolkit/pull/2794)
 - Add --mcp/--no-mcp to answer the wizard's MCP question by @antonis with @sentry-junior in [#2789](https://github.com/getsentry/toolkit/pull/2789)
 - Align --wait and --ignore-file flags across upload commands by @BYK with @sentry-junior in [#2721](https://github.com/getsentry/toolkit/pull/2721)
-- Publish the CLI Docker image as getsentry/sentry-cli by @BYK with @sentry-junior in [#2513](https://github.com/getsentry/toolkit/pull/2513)
 - Publish CLI releases under the v3 sentry-cli names by @BYK with @sentry-junior in [#2514](https://github.com/getsentry/toolkit/pull/2514)
 - Warn in CI when a token without a URL claim goes to self-hosted by @BYK with @sentry-junior in [#2675](https://github.com/getsentry/toolkit/pull/2675)
 - Ask about tracing in the React Native wizard by @antonis with @claude in [#2673](https://github.com/getsentry/toolkit/pull/2673)
