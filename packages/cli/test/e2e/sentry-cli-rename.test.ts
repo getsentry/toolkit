@@ -272,7 +272,7 @@ describe.skipIf(process.platform === "win32")(
 
     test("a v3 flag runs as its v4 equivalent", async () => {
       const result = await sh(
-        `sentry-cli debug-files upload --auth-token ${TEST_TOKEN} --org ${TEST_ORG} --project ${TEST_PROJECT} ./dSYMs`,
+        `sentry-cli -o ${TEST_ORG} -p ${TEST_PROJECT} debug-files upload --auth-token ${TEST_TOKEN} ./dSYMs`,
       );
 
       expect(result.status, result.stderr).toBe(0);

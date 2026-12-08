@@ -69,12 +69,19 @@ const FORWARDED_COMMANDS: readonly (readonly [string, string])[] = [
   ["sourcemaps", "upload"],
 ];
 
-/** v3 global flags, which v3 took before the command, and whether each takes a value. */
+/**
+ * Flags that v3 took before the command, and whether each takes a value: its
+ * global flags, and the org and project of the upload commands.
+ */
 const V3_GLOBAL_FLAGS: ReadonlyMap<string, boolean> = new Map([
   ["--auth-token", true],
   ["--url", true],
   ["--header", true],
   ["--log-level", true],
+  ["--org", true],
+  ["-o", true],
+  ["--project", true],
+  ["-p", true],
   ["--quiet", false],
   ["--silent", false],
   ["--allow-failure", false],

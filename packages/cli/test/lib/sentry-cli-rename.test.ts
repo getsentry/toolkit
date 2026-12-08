@@ -42,6 +42,8 @@ describe("runsForwardedV3Command", () => {
     [["--auth-token", "T", "debug-files", "upload", "./out"]],
     [["--url=https://sentry.example.com", "--quiet", "sourcemaps", "upload"]],
     [["--log-level", "debug", "debug-files", "upload", "--help"]],
+    [["--org", "org", "--project", "app", "debug-files", "upload", "./out"]],
+    [["-o", "org", "-p", "app", "sourcemaps", "upload", "./dist"]],
   ])("%j: yes", (args) => {
     expect(runsForwardedV3Command(args)).toBe(true);
   });
@@ -60,6 +62,7 @@ describe("runsForwardedV3Command", () => {
     [["issue", "list"]],
     [["login"]],
     // An unknown leading flag could take the command as its value
+    [["--release", "1.0", "debug-files", "upload"]],
     [["--org", "debug-files", "upload"]],
     [["--quiet=1", "debug-files", "upload"]],
     [["--auth-token"]],
