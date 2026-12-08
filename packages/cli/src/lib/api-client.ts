@@ -106,6 +106,14 @@ export {
   prepareRawApiRequest,
   rawApiRequest,
 } from "./api/infrastructure.js";
+export {
+  getIssueActivity,
+  type IssueActivity,
+  type IssueActivityData,
+  listIssueComments,
+  listIssueUserReports,
+  type UserReport,
+} from "./api/issue-activity.js";
 export { getIssueTag } from "./api/issue-tags.js";
 export {
   buildIssueListCollapse,

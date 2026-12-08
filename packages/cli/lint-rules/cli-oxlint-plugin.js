@@ -496,6 +496,11 @@ const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
       "openSnapshotArchive",
     ],
   ],
+  // Issue activity, notes, and user reports are private endpoints with no generated operation.
+  [
+    "lib/api/issue-activity.ts",
+    ["getIssueActivity", "listIssueComments", "listIssueUserReports"],
+  ],
   // Unauthenticated transport for the generated shared-issue call on another host.
   ["lib/api/issues.ts", ["getSharedIssue"]],
   // Unauthenticated transport for the generated handoff claim before login exists.

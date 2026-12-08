@@ -1,5 +1,6 @@
 import { buildRouteMap } from "../../lib/route-map.js";
 import { topLevelBrief } from "../../top-level-briefs.js";
+import { activityCommand } from "./activity.js";
 import { archiveCommand } from "./archive.js";
 import { eventsCommand } from "./events.js";
 import { explainCommand } from "./explain.js";
@@ -11,6 +12,7 @@ import { resolveCommand } from "./resolve.js";
 import { tagsCommand } from "./tags.js";
 import { unlinkCommand } from "./unlink.js";
 import { unresolveCommand } from "./unresolve.js";
+import { userReportsCommand } from "./user-reports.js";
 import { viewCommand } from "./view.js";
 
 export const issueRoute = buildRouteMap({
@@ -18,6 +20,8 @@ export const issueRoute = buildRouteMap({
     list: listCommand,
     events: eventsCommand,
     tags: tagsCommand,
+    activity: activityCommand,
+    "user-reports": userReportsCommand,
     explain: explainCommand,
     plan: planCommand,
     view: viewCommand,
@@ -39,6 +43,8 @@ export const issueRoute = buildRouteMap({
       "  list       List issues in a project\n" +
       "  events     List events for a specific issue\n" +
       "  tags       Show the top values of an issue tag\n" +
+      "  activity   Show the activity feed and comments of an issue\n" +
+      "  user-reports  List the user reports on an issue\n" +
       "  view       View details of one or more issues\n" +
       "  explain    Analyze one or more issues using Seer AI\n" +
       "  plan       Generate a solution plan using Seer AI\n" +

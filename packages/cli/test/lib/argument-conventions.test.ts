@@ -35,6 +35,7 @@ import { spamCommand as feedbackSpamCommand } from "../../src/commands/feedback/
 import { unresolveCommand as feedbackUnresolveCommand } from "../../src/commands/feedback/unresolve.js";
 import { viewCommand as feedbackViewCommand } from "../../src/commands/feedback/view.js";
 import { deleteCommand as integrationDeleteCommand } from "../../src/commands/integration/delete.js";
+import { activityCommand as issueActivityCommand } from "../../src/commands/issue/activity.js";
 import { archiveCommand } from "../../src/commands/issue/archive.js";
 import { eventsCommand as issueEventsCommand } from "../../src/commands/issue/events.js";
 import { explainCommand as issueExplainCommand } from "../../src/commands/issue/explain.js";
@@ -45,6 +46,7 @@ import { resolveCommand as issueResolveCommand } from "../../src/commands/issue/
 import { tagsCommand as issueTagsCommand } from "../../src/commands/issue/tags.js";
 import { unlinkCommand as issueUnlinkCommand } from "../../src/commands/issue/unlink.js";
 import { unresolveCommand as issueUnresolveCommand } from "../../src/commands/issue/unresolve.js";
+import { userReportsCommand as issueUserReportsCommand } from "../../src/commands/issue/user-reports.js";
 import { viewCommand as issueViewCommand } from "../../src/commands/issue/view.js";
 import { listCommand as logListCommand } from "../../src/commands/log/list.js";
 import { viewCommand as logViewCommand } from "../../src/commands/log/view.js";
@@ -494,6 +496,8 @@ const ISSUE_COMMANDS: readonly [
   ["issue events", issueEventsCommand],
   ["issue plan", issuePlanCommand],
   ["issue tags", issueTagsCommand],
+  ["issue activity", issueActivityCommand],
+  ["issue user-reports", issueUserReportsCommand],
   ["issue link", issueLinkCommand],
   ["issue unlink", issueUnlinkCommand],
   ["event list", eventListCommand],
