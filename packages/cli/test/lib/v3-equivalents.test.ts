@@ -36,7 +36,7 @@ function find(args: string[], extraPositional = false) {
 function equivalent(
   args: string[],
   extraPositional = false,
-): Omit<V4Equivalent, "run"> | undefined {
+): Pick<V4Equivalent, "commands" | "notes"> | undefined {
   const found = find(args, extraPositional);
   // The program is `npx -y sentry` when the tests run through npx
   const program = getInvocationCommand();
@@ -415,6 +415,37 @@ describe("findV4Equivalent", () => {
     });
   });
 
+  describe("moved top-level commands", () => {
+    test.each([
+      [["login"], "sentry auth login"],
+      [["logout"], "sentry auth logout"],
+      [["update"], "sentry cli upgrade"],
+      [["uninstall"], "sentry cli uninstall"],
+      [["upload-dif", "./out"], "sentry debug-files upload ./out"],
+      [["upload-dsym", "./out"], "sentry debug-files upload ./out"],
+      [
+        ["upload-proguard", "mapping.txt"],
+        "sentry debug-files proguard upload mapping.txt",
+      ],
+      [["difutil", "check", "a.dSYM"], "sentry debug-files check a.dSYM"],
+      [
+        ["--auth-token", "T", "upload-dif", "-o", "acme", "-p", "web", "./out"],
+        "SENTRY_AUTH_TOKEN=<token> sentry debug-files upload ./out --org acme --project web",
+      ],
+    ])("%j runs %s", (args, command) => {
+      expect(equivalent(args)?.commands).toEqual([command]);
+      expect(find(args)?.moved).toBe(true);
+    });
+
+    test("difutil without a debug-files subcommand has no equivalent", () => {
+      expect(find(["difutil", "id", "a.dSYM"])).toBeUndefined();
+    });
+
+    test("a v4 route is not moved", () => {
+      expect(find(["send-event", "-m", "hi"])?.moved).not.toBe(true);
+    });
+  });
+
   describe("v4 syntax", () => {
     test.each([
       [["release", "create", "1.0.0", "--bogus"]],
@@ -579,6 +610,22 @@ describe("argument errors for v3 syntax", () => {
     expect(stderr).toContain("release create 1.0.0");
     expect(stderr).not.toContain("No flag registered");
     // The v4 command's exit code, not 252
+    expect(exitCode).toBe(1);
+  });
+
+  test("a moved v3 command runs its v4 command, with a warning", async () => {
+    const { ran, reruns, stderr, exitCode } = await runAsCli([
+      "upload-dif",
+      "--include-sources",
+      "./out",
+    ]);
+    expect(ran).toBe(true);
+    expect(reruns.map((r) => r.argv)).toEqual([
+      ["debug-files", "upload", "--include-sources", "./out"],
+    ]);
+    expect(stderr).toContain("sentry-cli v3 syntax");
+    expect(stderr).toContain("debug-files upload --include-sources ./out");
+    expect(stderr).not.toContain("Command not found");
     expect(exitCode).toBe(1);
   });
 

@@ -204,8 +204,9 @@ one, with a warning that names the v4 command: a subcommand after a plural
 group (`releases new 1.0.0`), v3 flags such as `-o` and `-p`, and
 `--auth-token`, `--url`, `--header` and `--allow-failure`. When the v4 command
 needs something the v3 line doesn't give, it fails and names the v4 command.
-Commands that [moved](#moved-commands), such as `upload-dif` and `login`, are
-not translated: update those calls.
+Commands that [moved](#moved-commands) to a new group with the same
+arguments, such as `upload-dif` and `login`, run as their v4 command too;
+`deploys` doesn't.
 
 Output and exit codes changed (see [Output and scripting](#output-and-scripting)
 and [Exit codes](#exit-codes)). A v3 script that parses `sentry-cli` text

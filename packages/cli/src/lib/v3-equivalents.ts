@@ -32,6 +32,12 @@ export type V4Equivalent = {
    * not pass, such as a deploy environment.
    */
   readonly run?: V4Run;
+  /**
+   * The command is a top-level v3 command that moved under a v4 group, such
+   * as `upload-dif`. v4 has no route for it, so no argument error asks for
+   * this equivalent; the caller looks it up before running.
+   */
+  readonly moved: boolean;
 };
 
 /** The v4 commands to run in place of a v3 one. */
@@ -648,6 +654,45 @@ function isRouteName(word: string): boolean {
   );
 }
 
+/**
+ * Top-level v3 commands that moved under a v4 group, and the words v4 runs in
+ * their place. `difutil` maps only the subcommands `debug-files` has.
+ */
+const MOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
+  login: ["auth", "login"],
+  logout: ["auth", "logout"],
+  update: ["cli", "upgrade"],
+  uninstall: ["cli", "uninstall"],
+  "upload-dif": ["debug-files", "upload"],
+  "upload-dsym": ["debug-files", "upload"],
+  "upload-proguard": ["debug-files", "proguard", "upload"],
+  difutil: ["debug-files"],
+};
+
+/**
+ * The v4 route and the words after it for a moved v3 command, or `undefined`
+ * when `name` isn't one.
+ */
+function movedCommand(
+  name: string,
+  after: readonly string[],
+): { route: string; after: string[] } | undefined {
+  const moved = Object.hasOwn(MOVED_COMMANDS, name)
+    ? MOVED_COMMANDS[name]
+    : undefined;
+  if (!moved || isRouteName(name)) {
+    return;
+  }
+  const [route = "", ...words] = moved;
+  if (name === "difutil") {
+    const sub = after[firstPositional(after)];
+    if (sub === undefined || !isSubcommand(route, sub)) {
+      return;
+    }
+  }
+  return { route, after: [...words, ...after] };
+}
+
 /** The flags before the command name, sorted by what v4 does with them. */
 type Leading = {
   /** v4 global flags, kept before the command. */
@@ -762,11 +807,15 @@ export function findV4Equivalent(
     notes.push("v4 reads command flags only after the command.");
   }
 
-  const singular = options.pluralAliases[commandName];
-  const route = singular ?? commandName;
+  const moved = movedCommand(commandName, all.slice(leading.commandIndex + 1));
+  if (moved) {
+    changed = true;
+  }
+  const singular = moved ? undefined : options.pluralAliases[commandName];
+  const route = moved?.route ?? singular ?? commandName;
   // The command flags v3 took before the command go through the same
   // translation as the ones after it, ahead of any `--`.
-  const after = all.slice(leading.commandIndex + 1);
+  const after = moved?.after ?? all.slice(leading.commandIndex + 1);
   const escape = after.includes("--") ? after.indexOf("--") : after.length;
   const rest = [
     ...after.slice(0, escape),
@@ -831,6 +880,7 @@ export function findV4Equivalent(
   return {
     commands,
     notes: [...new Set(notes)],
+    moved: moved !== undefined,
     ...(runnable && {
       run: {
         argvs: lines.map((line) => line.words.map((w) => w.raw)),
