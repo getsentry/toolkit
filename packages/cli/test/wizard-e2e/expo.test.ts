@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import {
@@ -70,7 +71,7 @@ describe("Expo", () => {
       "replaysSessionSampleRate: 0.1",
       "replaysOnErrorSampleRate: 1",
       "integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()]",
-      "export default Sentry.wrap(function TabLayout() {",
+      "export default Sentry.wrap(function RootLayout() {",
     ]);
   });
 
@@ -104,8 +105,10 @@ module.exports = config;`,
       `${projectDir}/.env.local`,
       `SENTRY_AUTH_TOKEN=${TEST_ARGS.AUTH_TOKEN}`,
     );
-    const gitignore = readFileSync(`${projectDir}/.gitignore`, "utf-8");
-    expect(gitignore.split(/\r?\n/)).toContain(".env.local");
+    const ignored = spawnSync("git", ["check-ignore", "-q", ".env.local"], {
+      cwd: projectDir,
+    });
+    expect(ignored.status).toBe(0);
   });
 
   test("native files are not patched", () => {
