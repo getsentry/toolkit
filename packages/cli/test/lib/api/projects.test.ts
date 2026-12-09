@@ -12,6 +12,7 @@ import * as Sentry from "@sentry/node";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   createProjectWithDsn,
+  findProjectsByPattern,
   listProjects,
 } from "../../../src/lib/api/projects.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
@@ -374,5 +375,16 @@ describe("listProjects region discovery", () => {
       requests.filter((path) => path === "/api/0/organizations/no-org-read/"),
     ).toHaveLength(1);
     expect(requests).toHaveLength(3);
+  });
+});
+
+describe("findProjectsByPattern", () => {
+  test("returns empty without making API requests for empty or whitespace patterns", async () => {
+    const fetchSpy = vi.fn<typeof globalThis.fetch>();
+    globalThis.fetch = fetchSpy;
+
+    await expect(findProjectsByPattern("")).resolves.toEqual([]);
+    await expect(findProjectsByPattern("   ")).resolves.toEqual([]);
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 });
