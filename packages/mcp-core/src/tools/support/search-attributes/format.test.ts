@@ -111,6 +111,7 @@ describe("buildFindResult", () => {
       aliases: [],
       deprecated: false,
       replacementKey: null,
+      source: "user",
     });
   });
 

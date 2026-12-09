@@ -47,6 +47,7 @@ const attributeOutputSchema = z.object({
     .string()
     .describe("The user facing name of the attribute in the Sentry product"),
   type: z.enum(["string", "number", "boolean", "array"]),
+  source: z.enum(["sentry", "user"]),
   addedBySentry: z.boolean(),
   description: z.string().nullable(),
   examples: z.array(z.union([z.string(), z.number(), z.boolean()])),
@@ -285,6 +286,7 @@ function toAttributeOutput({
     key,
     name,
     type,
+    source: attributeSource.source_type,
     addedBySentry: attributeSource.source_type === "sentry",
     description: description,
     examples: context?.examples ?? [],
