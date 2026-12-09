@@ -4014,7 +4014,7 @@
   {
     "name": "get_agent_conversation_details",
     "title": "Get Agent Conversation Details",
-    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters. To find conversations, use search_agent_conversations.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4036,6 +4036,14 @@
         },
         "end": {
           "description": "End of the lookup window; requires start.",
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string",
+          "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+        },
+        "spanId": {
+          "description": "Span ID to jump to: returns the transcript page that holds this span. Not with `cursor`.",
           "type": "string"
         },
         "regionUrl": {
@@ -4475,6 +4483,50 @@
               }
             ]
           }
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "number"
+            },
+            "totalPages": {
+              "type": "number"
+            },
+            "totalEvents": {
+              "type": "number"
+            },
+            "eventCount": {
+              "type": "number"
+            },
+            "remainingEvents": {
+              "type": "number"
+            },
+            "spanSummaryCount": {
+              "type": "number"
+            },
+            "remainingSpanSummaries": {
+              "type": "number"
+            },
+            "nextCursor": {
+              "type": ["string", "null"]
+            },
+            "previousCursor": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "number",
+            "totalPages",
+            "totalEvents",
+            "eventCount",
+            "remainingEvents",
+            "spanSummaryCount",
+            "remainingSpanSummaries",
+            "nextCursor",
+            "previousCursor"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -4494,7 +4546,8 @@
         "toolCallCount",
         "totalTokens",
         "spanSummaries",
-        "timeline"
+        "timeline",
+        "page"
       ],
       "additionalProperties": false
     },
@@ -4529,6 +4582,14 @@
           "description": "End of the lookup window; requires start.",
           "type": "string"
         },
+        "cursor": {
+          "type": "string",
+          "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+        },
+        "spanId": {
+          "description": "Span ID to jump to: returns the transcript page that holds this span. Not with `cursor`.",
+          "type": "string"
+        },
         "regionUrl": {
           "type": "string",
           "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
@@ -4966,6 +5027,50 @@
               }
             ]
           }
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "number"
+            },
+            "totalPages": {
+              "type": "number"
+            },
+            "totalEvents": {
+              "type": "number"
+            },
+            "eventCount": {
+              "type": "number"
+            },
+            "remainingEvents": {
+              "type": "number"
+            },
+            "spanSummaryCount": {
+              "type": "number"
+            },
+            "remainingSpanSummaries": {
+              "type": "number"
+            },
+            "nextCursor": {
+              "type": ["string", "null"]
+            },
+            "previousCursor": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "number",
+            "totalPages",
+            "totalEvents",
+            "eventCount",
+            "remainingEvents",
+            "spanSummaryCount",
+            "remainingSpanSummaries",
+            "nextCursor",
+            "previousCursor"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
@@ -4985,7 +5090,8 @@
         "toolCallCount",
         "totalTokens",
         "spanSummaries",
-        "timeline"
+        "timeline",
+        "page"
       ],
       "additionalProperties": false
     },

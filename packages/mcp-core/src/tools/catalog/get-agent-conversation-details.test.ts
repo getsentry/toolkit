@@ -125,6 +125,45 @@ function mockConversationEndpoint(
   );
 }
 
+type TranscriptPageForTest = {
+  number: number;
+  totalPages: number;
+  totalEvents: number;
+  eventCount: number;
+  remainingEvents: number;
+  spanSummaryCount: number;
+  remainingSpanSummaries: number;
+  nextCursor: string | null;
+  previousCursor: string | null;
+};
+
+type PagedConversationDetailsForTest = ConversationDetailsForTest & {
+  page: TranscriptPageForTest;
+};
+
+async function readPage(
+  params: Parameters<typeof getAIConversationDetails.handler>[0],
+): Promise<PagedConversationDetailsForTest> {
+  const result = await getAIConversationDetails.handler(params, baseContext);
+  return getStructuredContent<PagedConversationDetailsForTest>(result);
+}
+
+/** Follows `page.nextCursor` and joins every page's timeline and span summaries. */
+async function readAllPages(
+  params: Parameters<typeof getAIConversationDetails.handler>[0],
+): Promise<ConversationDetailsForTest> {
+  let page = await readPage(params);
+  const timeline = [...page.timeline];
+  const spanSummaries = [...page.spanSummaries];
+  while (page.page.nextCursor) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the previous page's cursor
+    page = await readPage({ ...params, cursor: page.page.nextCursor });
+    timeline.push(...page.timeline);
+    spanSummaries.push(...page.spanSummaries);
+  }
+  return { ...page, timeline, spanSummaries };
+}
+
 describe("get_agent_conversation_details", () => {
   it("returns structured conversation details", async () => {
     mockConversationEndpoint(
@@ -198,6 +237,17 @@ describe("get_agent_conversation_details", () => {
         },
         "messageCount": 4,
         "organizationSlug": "test-org",
+        "page": {
+          "eventCount": 5,
+          "nextCursor": null,
+          "number": 1,
+          "previousCursor": null,
+          "remainingEvents": 0,
+          "remainingSpanSummaries": 0,
+          "spanSummaryCount": 3,
+          "totalEvents": 5,
+          "totalPages": 1,
+        },
         "projects": [
           "mcp-server",
         ],
@@ -424,16 +474,11 @@ describe("get_agent_conversation_details", () => {
       },
     ]);
 
-    const result = await getAIConversationDetails.handler(
-      {
-        organizationSlug: "test-org",
-        conversationId: "conv-large-attrs",
-      },
-      baseContext,
-    );
-
-    const structuredContent =
-      getStructuredContent<ConversationDetailsForTest>(result);
+    // The payloads overflow one page, so read the whole transcript.
+    const structuredContent = await readAllPages({
+      organizationSlug: "test-org",
+      conversationId: "conv-large-attrs",
+    });
     expect(structuredContent.timeline).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -1028,5 +1073,189 @@ describe("get_agent_conversation_details", () => {
         ],
       }
     `);
+  });
+
+  describe("transcript pages", () => {
+    const LONG_TRACE = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const agentSpan: Record<string, unknown> = {
+      "gen_ai.conversation.id": "conv-long",
+      parent_span: null,
+      "precise.start_ts": 1713805000,
+      "precise.finish_ts": 1713805999,
+      project: "mcp-server",
+      "project.id": 4509109107622913,
+      "span.name": "gen_ai.invoke_agent",
+      "span.op": "gen_ai.invoke_agent",
+      "span.status": "ok",
+      span_id: "agent00000000000",
+      trace: LONG_TRACE,
+      "gen_ai.operation.type": "agent",
+      "gen_ai.agent.name": "triage-agent",
+    };
+    // Each turn is a few thousand characters, so 12 of them span several pages.
+    const longSpans = [
+      agentSpan,
+      ...Array.from({ length: 12 }, (_, turn) => ({
+        "gen_ai.conversation.id": "conv-long",
+        parent_span: "agent00000000000",
+        "precise.start_ts": 1713805000 + turn * 10 + 1,
+        "precise.finish_ts": 1713805000 + turn * 10 + 2,
+        project: "mcp-server",
+        "project.id": 4509109107622913,
+        "span.name": "gen_ai.chat",
+        "span.op": "gen_ai.chat",
+        "span.status": "ok",
+        span_id: `turn${String(turn).padStart(12, "0")}`,
+        trace: LONG_TRACE,
+        "gen_ai.operation.type": "ai_client",
+        "gen_ai.input.messages": JSON.stringify([
+          { role: "user", content: `Question ${turn}: ${"q".repeat(1500)}` },
+        ]),
+        "gen_ai.output.messages": JSON.stringify([
+          { role: "assistant", content: `Answer ${turn}: ${"a".repeat(1500)}` },
+        ]),
+        "gen_ai.usage.total_tokens": 10,
+      })),
+    ];
+
+    it("pages a long transcript and keeps totals conversation-wide", async () => {
+      mockConversationEndpoint("test-org", "conv-long", longSpans);
+
+      const first = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      });
+
+      expect(first["spanCount"]).toBe(13);
+      expect(first["messageCount"]).toBe(24);
+      expect(first["totalTokens"]).toBe(120);
+      expect(first.page).toMatchInlineSnapshot(`
+        {
+          "eventCount": 3,
+          "nextCursor": "events:3",
+          "number": 1,
+          "previousCursor": null,
+          "remainingEvents": 21,
+          "remainingSpanSummaries": 10,
+          "spanSummaryCount": 3,
+          "totalEvents": 24,
+          "totalPages": 8,
+        }
+      `);
+      expect(JSON.stringify(first).length).toBeLessThan(30_000);
+
+      const second = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+        cursor: first.page.nextCursor ?? undefined,
+      });
+      expect(second.page.number).toBe(2);
+      expect(second.page.previousCursor).toBe("events:0");
+      expect(second["messageCount"]).toBe(24);
+      expect(second.page.remainingEvents).toBe(
+        first.page.remainingEvents - second.page.eventCount,
+      );
+
+      const all = await readAllPages({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      });
+      expect(all.timeline).toHaveLength(24);
+      expect(all.timeline.map((event) => event.spanId)).toEqual(
+        longSpans
+          .slice(1)
+          .flatMap((span) => [span["span_id"], span["span_id"]]),
+      );
+      expect(all.spanSummaries.map((summary) => summary.spanId)).toEqual(
+        longSpans.map((span) => span["span_id"]),
+      );
+    });
+
+    it("returns the page that holds a span", async () => {
+      mockConversationEndpoint("test-org", "conv-long", longSpans);
+
+      const focused = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+        spanId: "turn000000000009",
+      });
+      expect(focused.page.number).toBeGreaterThan(1);
+      expect(focused.timeline.map((event) => event.spanId)).toContain(
+        "turn000000000009",
+      );
+
+      // The agent span has no timeline event; it rides with the first turn it starts before.
+      const agent = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+        spanId: "AGENT00000000000",
+      });
+      expect(agent.page.number).toBe(1);
+      expect(agent.spanSummaries[0]?.spanId).toBe("agent00000000000");
+    });
+
+    it("pages span summaries when no span has a timeline event", async () => {
+      const agentSpans = Array.from({ length: 40 }, (_, index) => ({
+        ...agentSpan,
+        span_id: `agent${String(index).padStart(11, "0")}`,
+        "precise.start_ts": 1713805000 + index,
+        "precise.finish_ts": 1713805000 + index + 1,
+        "gen_ai.system_instructions": "s".repeat(2000),
+      }));
+      mockConversationEndpoint("test-org", "conv-long", agentSpans);
+
+      const first = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      });
+      expect(first.timeline).toEqual([]);
+      expect(first.page.totalEvents).toBe(0);
+      expect(first.page.nextCursor).not.toBeNull();
+      expect(
+        first.page.spanSummaryCount + first.page.remainingSpanSummaries,
+      ).toBe(40);
+
+      const all = await readAllPages({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      });
+      expect(all.spanSummaries).toHaveLength(40);
+    });
+
+    it.each([
+      [
+        "a cursor with a span ID",
+        { cursor: "events:0", spanId: "turn000000000001" },
+        "Pass either `cursor` or `spanId`, not both.",
+      ],
+      [
+        "a malformed cursor",
+        { cursor: "page-2" },
+        "Invalid cursor. Pass `page.nextCursor` or `page.previousCursor` from the previous get_agent_conversation_details call, with the same other inputs.",
+      ],
+      [
+        "a cursor past the end",
+        { cursor: "events:999" },
+        "Invalid cursor. Pass `page.nextCursor` or `page.previousCursor` from the previous get_agent_conversation_details call, with the same other inputs.",
+      ],
+      [
+        "a span outside the conversation",
+        { spanId: "ffffffffffffffff" },
+        "Span ffffffffffffffff is not part of conversation conv-long. Use a span ID from its `timeline` or `spanSummaries`.",
+      ],
+    ])("rejects %s", async (_label, paging, message) => {
+      mockConversationEndpoint("test-org", "conv-long", longSpans);
+
+      await expect(
+        getAIConversationDetails.handler(
+          {
+            organizationSlug: "test-org",
+            conversationId: "conv-long",
+            ...paging,
+          },
+          baseContext,
+        ),
+      ).rejects.toThrow(message);
+    });
   });
 });

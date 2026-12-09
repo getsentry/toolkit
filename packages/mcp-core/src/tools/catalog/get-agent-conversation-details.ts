@@ -8,7 +8,11 @@ import { omitUndefined } from "../../internal/type-guards";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { structuredResult } from "../../internal/tool-helpers/results";
-import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
+import {
+  ParamCursor,
+  ParamOrganizationSlug,
+  ParamRegionUrl,
+} from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import {
@@ -16,6 +20,7 @@ import {
   findConversationIssues,
   issueHintSchema,
 } from "../support/agent-conversation-issues";
+import { paginateTranscript } from "../support/agent-transcript-pages";
 
 type ToolCall = {
   type: "tool_call";
@@ -186,6 +191,18 @@ const spanSummarySchema = z.object({
   genAi: genAiAttributesSchema.optional(),
 });
 
+const transcriptPageSchema = z.object({
+  number: z.number(),
+  totalPages: z.number(),
+  totalEvents: z.number(),
+  eventCount: z.number(),
+  remainingEvents: z.number(),
+  spanSummaryCount: z.number(),
+  remainingSpanSummaries: z.number(),
+  nextCursor: z.string().nullable(),
+  previousCursor: z.string().nullable(),
+});
+
 export const aiConversationDetailsOutputSchema = z.object({
   conversationId: z.string(),
   title: z.string().nullable(),
@@ -206,6 +223,7 @@ export const aiConversationDetailsOutputSchema = z.object({
   totalTokens: z.number(),
   spanSummaries: z.array(spanSummarySchema),
   timeline: z.array(timelineEventSchema),
+  page: transcriptPageSchema,
 });
 
 type AIConversationDetailsOutput = z.infer<
@@ -679,16 +697,29 @@ function countAICalls(spans: AIConversationSpan[]): number {
 }
 
 /** Builds the stable structured artifact returned as conversation details. */
-function buildConversationArtifact(
-  apiService: SentryApiService,
-  organizationSlug: string,
-  conversationId: string,
-  title: string | null,
-  spans: AIConversationSpan[],
-  lookupWindow: LookupWindow,
-  errors: number,
-  issues: ConversationIssues | undefined,
-): AIConversationDetailsOutput {
+function buildConversationArtifact({
+  apiService,
+  organizationSlug,
+  conversationId,
+  title,
+  spans,
+  lookupWindow,
+  errors,
+  issues,
+  cursor,
+  spanId,
+}: {
+  apiService: SentryApiService;
+  organizationSlug: string;
+  conversationId: string;
+  title: string | null;
+  spans: AIConversationSpan[];
+  lookupWindow: LookupWindow;
+  errors: number;
+  issues: ConversationIssues | undefined;
+  cursor: string | undefined;
+  spanId: string | undefined;
+}): AIConversationDetailsOutput {
   const timeline = extractTimeline(spans);
   const spanSummaries = spans.map(buildSpanSummary).sort((a, b) => {
     const timestampDiff = a.timestamp - b.timestamp;
@@ -696,6 +727,13 @@ function buildConversationArtifact(
       return timestampDiff;
     }
     return a.spanId.localeCompare(b.spanId);
+  });
+  const paged = paginateTranscript({
+    events: timeline,
+    summaries: spanSummaries,
+    cursor,
+    spanId,
+    conversationLabel: `conversation ${conversationId}`,
   });
   const traceIds = [...new Set(spans.map((span) => span.trace))].sort();
   const projects = [...new Set(spans.map((span) => span.project))].sort();
@@ -732,8 +770,9 @@ function buildConversationArtifact(
       (sum, span) => sum + numeric(span["gen_ai.usage.total_tokens"]),
       0,
     ),
-    spanSummaries,
-    timeline,
+    spanSummaries: paged.summaries,
+    timeline: paged.events,
+    page: paged.page,
   });
 }
 
@@ -744,7 +783,7 @@ export default defineTool({
   requiredScopes: ["event:read", "project:read"],
 
   description:
-    "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+    "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters. To find conversations, use search_agent_conversations.",
 
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
@@ -769,6 +808,14 @@ export default defineTool({
       .trim()
       .optional()
       .describe("End of the lookup window; requires start."),
+    cursor: ParamCursor.optional(),
+    spanId: z
+      .string()
+      .trim()
+      .optional()
+      .describe(
+        "Span ID to jump to: returns the transcript page that holds this span. Not with `cursor`.",
+      ),
     regionUrl: ParamRegionUrl.optional(),
   },
 
@@ -839,16 +886,18 @@ export default defineTool({
           ).get(params.conversationId)
         : undefined;
 
-    const artifact = buildConversationArtifact(
+    const artifact = buildConversationArtifact({
       apiService,
-      params.organizationSlug,
-      params.conversationId,
-      conversation.title,
-      conversation.spans,
+      organizationSlug: params.organizationSlug,
+      conversationId: params.conversationId,
+      title: conversation.title,
+      spans: conversation.spans,
       lookupWindow,
       errors,
       issues,
-    );
+      cursor: params.cursor,
+      spanId: params.spanId,
+    });
     return structuredResult(artifact);
   },
 });
