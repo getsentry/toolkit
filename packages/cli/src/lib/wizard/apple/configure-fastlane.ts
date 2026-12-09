@@ -32,6 +32,7 @@ export async function configureFastlane({
   debug(`Fastfile found, asking user if they want to configure Fastlane`);
   const shouldAddLane = await abortIfCancelled(
     clack.confirm({
+      id: "fastlane",
       message:
         "Found a Fastfile in your project. Do you want to configure a lane to upload debug symbols to Sentry?",
     }),

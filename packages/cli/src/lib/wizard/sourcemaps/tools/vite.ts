@@ -123,6 +123,7 @@ export async function addVitePluginToConfig(
     if (hasSentryContent(mod.$ast as t.Program)) {
       const shouldContinue = await abortIfCancelled(
         clack.select({
+          id: "modify-vite-config",
           message: `${prettyViteConfigFilename} already contains Sentry-related code. Should the wizard modify it anyway?`,
           options: [
             {

@@ -22,7 +22,10 @@ import {
   sourceContextKts,
 } from "../../../../src/lib/wizard/android/templates.js";
 import { execute } from "../../../../src/lib/wizard/utils/bash.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import {
+  clack,
+  terminal,
+} from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 vi.mock("../../../../src/lib/error-reporting.js", () => ({
   reportCliError: vi.fn(),
@@ -81,7 +84,9 @@ android-library = { id = "com.android.library", version.ref = "agp" }
 
     function mockPrompts() {
       return {
-        text: vi.spyOn(clack, "text").mockResolvedValue("custom/build.gradle"),
+        text: vi
+          .spyOn(terminal, "text")
+          .mockResolvedValue("custom/build.gradle"),
         select: vi
           .spyOn(clack, "select")
           .mockImplementation(async (opts) => opts.options[1]?.value),

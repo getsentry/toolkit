@@ -316,7 +316,11 @@ async function selectHostedTestTargetName({
   }
 
   const selection = await abortIfCancelled(
-    askForItemSelection(hostedTestTargetNames, promptMessage),
+    askForItemSelection(
+      hostedTestTargetNames,
+      promptMessage,
+      "hosted-test-target",
+    ),
   );
   return selection.value;
 }

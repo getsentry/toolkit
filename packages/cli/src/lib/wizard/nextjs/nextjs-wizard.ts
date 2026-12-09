@@ -294,6 +294,7 @@ The wizard will import ${chalk.cyan(
 
       const shouldContinue = await abortIfCancelled(
         clack.confirm({
+          id: "nextjs-error-page-modified",
           message: `Did you modify your ${chalk.cyan(
             path.join(...pagesLocation, underscoreErrorPageFile),
           )} file as described above?`,
@@ -320,6 +321,7 @@ The wizard will import ${chalk.cyan(
 
       const shouldContinue = await abortIfCancelled(
         clack.confirm({
+          id: "nextjs-error-page-added",
           message: `Did you add the code to your ${chalk.cyan(
             path.join(...pagesLocation, underscoreErrorPageFile),
           )} file as described above?`,
@@ -390,6 +392,7 @@ The wizard will import ${chalk.cyan(
 
       const shouldContinue = await abortIfCancelled(
         clack.confirm({
+          id: "nextjs-global-error-added",
           message: `Did you add the code to your ${chalk.cyan(
             path.join(...appDirLocation, globalErrorPageFile),
           )} file as described above?`,
@@ -431,6 +434,7 @@ The wizard will import ${chalk.cyan(
   if (isLikelyUsingTurbopack || isLikelyUsingTurbopack === null) {
     await abortIfCancelled(
       clack.select({
+        id: "nextjs-turbopack-warning",
         message:
           "Warning: The Sentry SDK is only compatible with Turbopack on Next.js version 15.4.1 or later.",
         options: [
@@ -543,6 +547,7 @@ async function createOrMergeNextJsFiles(
 
         const overwriteExistingConfigs = await abortIfCancelled(
           clack.confirm({
+            id: "overwrite-sentry-config",
             message: `Found existing Sentry ${configVariant} config (${existingConfigs.join(
               ", ",
             )}). Overwrite ${existingConfigs.length > 1 ? "them" : "it"}?`,
@@ -878,6 +883,7 @@ async function createOrMergeNextJsFiles(
       if (probablyIncludesSdk) {
         const injectAnyhow = await abortIfCancelled(
           clack.confirm({
+            id: "modify-next-config",
             message: `${chalk.cyan(
               foundNextConfigFileFilename,
             )} already contains Sentry SDK configuration. Should the wizard modify it anyways?`,
@@ -922,6 +928,7 @@ async function createOrMergeNextJsFiles(
       if (probablyIncludesSdk) {
         const injectAnyhow = await abortIfCancelled(
           clack.confirm({
+            id: "modify-next-config",
             message: `${chalk.cyan(
               foundNextConfigFileFilename,
             )} already contains Sentry SDK configuration. Should the wizard modify it anyways?`,
@@ -1039,6 +1046,7 @@ async function createOrMergeNextJsFiles(
 
         const shouldContinue = await abortIfCancelled(
           clack.confirm({
+            id: "next-config-snippet-added",
             message: `Are you done putting the snippet above into ${chalk.cyan(
               foundNextConfigFileFilename,
             )}?`,
@@ -1283,6 +1291,7 @@ async function askShouldSetTunnelRoute() {
   return await traceStep("ask-tunnelRoute-option", async (span) => {
     const shouldSetTunnelRoute = await abortIfCancelled(
       clack.select({
+        id: "tunnel-route",
         message:
           "Do you want to route Sentry requests in the browser through your Next.js server to avoid ad blockers?",
         options: [

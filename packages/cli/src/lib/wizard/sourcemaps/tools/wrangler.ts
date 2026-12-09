@@ -71,6 +71,7 @@ Otherwise, let's proceed with the Wrangler setup.`,
 
   const proceed = await abortIfCancelled(
     clack.confirm({
+      id: "wrangler-setup",
       message: "Do you want to proceed with the Wrangler setup?",
     }),
   );
@@ -207,6 +208,7 @@ If things don't work yet, try overwriting the script and continue with the wizar
 
     const overwrite = await abortIfCancelled(
       clack.select({
+        id: "overwrite-sentry-script",
         message: "Do you want to overwrite it?",
         options: [
           { label: "Yes", value: true, hint: "Overwrite the existing script" },
@@ -236,6 +238,7 @@ async function getDeployCommand(): Promise<string | undefined> {
     !!deployCommand &&
     (await abortIfCancelled(
       clack.confirm({
+        id: "deploy-command-confirmed",
         message: `Is ${chalk.cyan(
           `${packageManager.runScriptCommand} ${deployCommand}`,
         )} your build and deploy command?`,
@@ -245,6 +248,7 @@ async function getDeployCommand(): Promise<string | undefined> {
   if (Object.keys(scripts).length && (!deployCommand || !isDeployCommand)) {
     deployCommand = await abortIfCancelled(
       clack.select({
+        id: "deploy-command",
         message: `Which ${packageManager.name} command in your ${chalk.cyan(
           "package.json",
         )} builds your worker and deploys it?`,

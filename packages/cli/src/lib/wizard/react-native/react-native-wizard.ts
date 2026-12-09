@@ -226,6 +226,7 @@ Or setup using ${chalk.cyan(
   } else {
     const continueWithoutSdk = await abortIfCancelled(
       clack.confirm({
+        id: "continue-unknown-sdk-version",
         message:
           "Could not detect Sentry React Native SDK version. Do you want to continue anyway?",
       }),
@@ -441,6 +442,7 @@ ${chalk.cyan(issuesStreamUrl)}`);
 
   return await abortIfCancelled(
     clack.confirm({
+      id: "test-event-sent",
       message: `Have you successfully sent a test event?`,
     }),
   );

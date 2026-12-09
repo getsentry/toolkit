@@ -62,6 +62,7 @@ async function configureCI(
 ): Promise<void> {
   const isUsingCI = await abortIfCancelled(
     clack.select({
+      id: "uses-ci",
       message: `Are you using a CI/CD tool to build and deploy your application?`,
       options: [
         {
@@ -151,6 +152,7 @@ ${getCIEnvVars(authToken, uploadTarget).join("\n")}
 
   const addedEnvVarToCI = await abortIfCancelled(
     clack.select({
+      id: "ci-configured",
       message: "Did you configure CI as shown above?",
       options: [
         { label: "Yes, continue!", value: true },

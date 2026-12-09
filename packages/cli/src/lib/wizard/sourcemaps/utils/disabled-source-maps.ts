@@ -17,6 +17,7 @@ export async function askShouldRemoveDisabledSourceMaps(
 ): Promise<boolean> {
   const shouldRemove = await abortIfCancelled(
     clack.select({
+      id: "enable-source-maps",
       message: `Source maps are disabled by ${chalk.cyan(
         setting,
       )} in ${prettyConfigFilename}. Should the wizard remove this setting so that Sentry can un-minify your stack traces?`,

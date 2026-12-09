@@ -10,7 +10,7 @@ import {
   setWizardAnswers,
 } from "../../../../src/lib/wizard/utils/answers.js";
 import { getOrAskForProjectData } from "../../../../src/lib/wizard/utils/clack/index.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import type { WizardProjectData } from "../../../../src/lib/wizard/utils/project-data.js";
 
 vi.mock("../../../../src/lib/wizard/utils/clack/index.js", async () => ({
@@ -221,7 +221,7 @@ describe("runAppleWizard", () => {
       >,
     ): string[] {
       const asked: string[] = [];
-      vi.spyOn(clack, "select").mockImplementation(({ message }) => {
+      vi.spyOn(terminal, "select").mockImplementation(({ message }) => {
         const flag = (["tracing", "logs", "profiling", "replay"] as const).find(
           (candidate) => message === answerFlagQuestion(candidate),
         );

@@ -11,7 +11,7 @@ import { clack } from "./prompts.js";
 import { abortIfCancelled, showCopyPasteInstructions } from "./index.js";
 import { WizardExitError } from "../../../errors.js";
 import { debug } from "../debug.js";
-import { answerFlagQuestion, answerOrAsk } from "../answers.js";
+import { answerFlagQuestion } from "../answers.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
 
 const SENTRY_MCP_BASE_URL = "https://mcp.sentry.dev/mcp";
@@ -343,6 +343,7 @@ async function showJetBrainsMcpConfig(
   // Ask if user wants to copy to clipboard
   const shouldCopy: boolean = await abortIfCancelled(
     clack.select({
+      id: "copy-mcp-config",
       message: "Copy configuration to clipboard?",
       options: [
         { label: "Yes", value: true },
@@ -398,6 +399,7 @@ async function showGenericMcpConfig(
   // Ask if user wants to copy to clipboard
   const shouldCopy: boolean = await abortIfCancelled(
     clack.select({
+      id: "copy-mcp-config",
       message: "Copy configuration to clipboard?",
       options: [
         { label: "Yes", value: true },
@@ -455,6 +457,7 @@ async function explainMCP(): Promise<boolean> {
   // Ask again after explanation
   const shouldAddAfterExplanation: boolean = await abortIfCancelled(
     clack.select({
+      id: "configure-mcp-now",
       message: "Would you like to configure MCP for your IDE now?",
       options: [
         { label: "Yes", value: true },
@@ -470,7 +473,8 @@ async function explainMCP(): Promise<boolean> {
 /**
  * Offers to add a project-scoped MCP server configuration for the Sentry MCP.
  * Supports Cursor, VS Code, and Claude Code. `--mcp` and `--no-mcp` answer
- * the first question; the editor question after a yes has no flag.
+ * the first question; `mcp-editors` in an `--answers` file answers the
+ * editor question after a yes.
  * @param orgSlug - Optional organization slug to include in the MCP URL
  * @param projectSlug - Optional project slug to include in the MCP URL
  */
@@ -478,33 +482,29 @@ export async function offerProjectScopedMcpConfig(
   orgSlug?: string,
   projectSlug?: string,
 ): Promise<void> {
-  type InitialChoice = "yes" | "no" | "explain";
+  const choice = await abortIfCancelled(
+    clack.select<boolean | "explain">({
+      id: "mcp",
+      message: answerFlagQuestion("mcp"),
+      options: [
+        { label: "Yes", value: true },
+        { label: "No", value: false, hint: "You can add it later anytime" },
+        {
+          label: "What is MCP?",
+          value: "explain",
+          hint: "Learn about MCP benefits",
+        },
+      ],
+      initialValue: true,
+    }),
+  );
+  const shouldAdd = choice === "explain" ? await explainMCP() : choice;
 
-  // Unset when `--mcp` or `--no-mcp` answered the question.
-  let initialChoice: InitialChoice | undefined;
-  const shouldAdd = await answerOrAsk("mcp", async () => {
-    initialChoice = await abortIfCancelled(
-      clack.select<InitialChoice>({
-        message: answerFlagQuestion("mcp"),
-        options: [
-          { label: "Yes", value: "yes" },
-          { label: "No", value: "no", hint: "You can add it later anytime" },
-          {
-            label: "What is MCP?",
-            value: "explain",
-            hint: "Learn about MCP benefits",
-          },
-        ],
-        initialValue: "yes",
-      }),
-    );
-    return initialChoice === "explain"
-      ? await explainMCP()
-      : initialChoice === "yes";
-  });
-
-  Sentry.setTag("mcp-choice", initialChoice ?? (shouldAdd ? "yes" : "no"));
-  if (initialChoice === "explain") {
+  Sentry.setTag(
+    "mcp-choice",
+    choice === "explain" ? "explain" : choice ? "yes" : "no",
+  );
+  if (choice === "explain") {
     Sentry.setTag("mcp-configured-after-explain", shouldAdd);
   }
 
@@ -524,6 +524,7 @@ export async function offerProjectScopedMcpConfig(
     | "other";
   const editors: EditorChoice[] = await abortIfCancelled(
     clack.multiselect({
+      id: "mcp-editors",
       message: "Which editor(s) do you want to configure?",
       options: [
         { value: "cursor", label: "Cursor (project .cursor/mcp.json)" },

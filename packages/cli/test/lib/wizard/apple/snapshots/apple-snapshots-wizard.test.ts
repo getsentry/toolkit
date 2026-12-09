@@ -224,6 +224,7 @@ describe("runAppleSnapshotsWizard", () => {
     expect(mocks.askForItemSelection).toHaveBeenCalledWith(
       ["AppTests", "AppSnapshotTests"],
       "Which test target should render SnapshotPreviews?",
+      "hosted-test-target",
     );
     expect(mocks.configureSnapshotPreviewsXcodeProject).toHaveBeenCalledWith({
       xcodeProject,
@@ -421,6 +422,7 @@ describe("runAppleSnapshotsWizard", () => {
     expect(mocks.askForItemSelection).toHaveBeenCalledWith(
       ["AppTests", "AppSnapshotTests"],
       "Which hosted XCTest target should render SnapshotPreviews?",
+      "hosted-test-target",
     );
     expect(mocks.configureSnapshotPreviewsXcodeProject).toHaveBeenCalledWith({
       xcodeProject,

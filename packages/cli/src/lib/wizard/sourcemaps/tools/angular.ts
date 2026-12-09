@@ -42,6 +42,7 @@ export async function configureAngularSourcemapGenerationFlow(): Promise<void> {
 
   await abortIfCancelled(
     clack.select({
+      id: "angular-source-maps-verified",
       message: `Verify that you are generating source maps when building your Angular app.`,
       options: [
         {

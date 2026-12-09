@@ -65,6 +65,7 @@ export async function lookupXcodeProject({
         askForItemSelection(
           xcodeProjFiles,
           "Which project do you want to add Sentry to?",
+          "xcode-project",
         ),
       )
     ).value;
@@ -117,7 +118,7 @@ export async function selectXcodeTarget(
     Sentry.setTag("multiple-targets", true);
     target = (
       await traceStep("Choose target", () =>
-        askForItemSelection(targetNames, promptMessage),
+        askForItemSelection(targetNames, promptMessage, "xcode-target"),
       )
     ).value;
   }

@@ -48,8 +48,8 @@ import { fulfillsVersionRange } from "../semver.js";
 import type { Feature } from "../types.js";
 import {
   answerFlagQuestion,
-  answerOrAsk,
   type WizardAnswerFlag,
+  type WizardQuestionId,
 } from "../answers.js";
 import { clack } from "./prompts.js";
 
@@ -214,6 +214,7 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
 
       const continueWithoutGit = await abortIfCancelled(
         clack.confirm({
+          id: "continue-without-git",
           message:
             "You are not inside a git repository. The wizard will create and update files. Do you want to continue anyway?",
         }),
@@ -250,6 +251,7 @@ The wizard will create and update files.`,
 
       const continueWithDirtyRepo = await abortIfCancelled(
         clack.confirm({
+          id: "continue-with-uncommitted-changes",
           message: "Do you want to continue anyway?",
         }),
       );
@@ -266,19 +268,28 @@ The wizard will create and update files.`,
 export async function askToInstallSentryCLI(): Promise<boolean> {
   return await abortIfCancelled(
     clack.confirm({
+      id: "install-sentry-cli",
       message:
         "You don't have Sentry CLI installed. Do you want to install it?",
     }),
   );
 }
 
+/**
+ * Ask which of `items` to use.
+ *
+ * @param id - The question's id, as a string literal at each call, so
+ *   `script/generate.ts wizard-questions` finds it
+ */
 export async function askForItemSelection(
   items: string[],
   message: string,
+  id: WizardQuestionId,
 ): Promise<{ value: string; index: number }> {
   const selection: { value: string; index: number } | symbol =
     await abortIfCancelled(
       clack.select({
+        id: id,
         maxItems: 12,
         message: message,
         options: items.map((item, index) => {
@@ -331,6 +342,7 @@ export async function confirmContinueIfPackageVersionNotSupported({
     );
     const continueWithUnsupportedVersion = await abortIfCancelled(
       clack.confirm({
+        id: "continue-unsupported-version",
         message: "Do you want to continue anyway?",
       }),
     );
@@ -427,14 +439,13 @@ export async function installPackage({
 }: InstallPackageOptions): Promise<{ packageManager?: PackageManager }> {
   return await traceStep("install-package", async () => {
     if (alreadyInstalled && askBeforeUpdating) {
-      const shouldUpdatePackage = await answerOrAsk("update-packages", () =>
-        abortIfCancelled(
-          clack.confirm({
-            message: `The ${chalk.bold.cyan(
-              packageNameDisplayLabel ?? packageName,
-            )} package is already installed. Do you want to update it to the latest version?`,
-          }),
-        ),
+      const shouldUpdatePackage = await abortIfCancelled(
+        clack.confirm({
+          id: "update-packages",
+          message: `The ${chalk.bold.cyan(
+            packageNameDisplayLabel ?? packageName,
+          )} package is already installed. Do you want to update it to the latest version?`,
+        }),
       );
 
       if (!shouldUpdatePackage) {
@@ -977,8 +988,8 @@ function runFormatterCommand(
  * @param message - The question, which names the formatters the project has
  */
 async function confirmRunFormatters(message: string): Promise<boolean> {
-  return await answerOrAsk("run-formatters", () =>
-    abortIfCancelled(clack.confirm({ message })),
+  return await abortIfCancelled(
+    clack.confirm({ id: "run-formatters", message }),
   );
 }
 
@@ -1224,6 +1235,7 @@ export async function ensurePackageIsInstalled(
       Sentry.setTag(`${packageName.toLowerCase()}-installed`, false);
       const continueWithoutPackage = await abortIfCancelled(
         clack.confirm({
+          id: "continue-without-package",
           message: `${packageName} does not seem to be installed. Do you still want to continue?`,
           initialValue: false,
         }),
@@ -1325,6 +1337,7 @@ export async function getPackageManager(
 
   const selectedPackageManager = await abortIfCancelled(
     clack.select({
+      id: "package-manager",
       message: "Please select your package manager.",
       options: packageManagers.map((packageManager) => ({
         value: packageManager,
@@ -1368,6 +1381,7 @@ export async function askForToolConfigPath(
 ): Promise<string | undefined> {
   const hasConfig = await abortIfCancelled(
     clack.confirm({
+      id: "has-tool-config",
       message: `Do you have a ${toolName} config file (e.g. ${chalk.cyan(
         configFileName,
       )})?`,
@@ -1381,6 +1395,7 @@ export async function askForToolConfigPath(
 
   return await abortIfCancelled(
     clack.text({
+      id: "tool-config-path",
       message: `Please enter the path to your ${toolName} config file:`,
       placeholder: join(".", configFileName),
       validate: (value) => {
@@ -1455,6 +1470,7 @@ export async function showCopyPasteInstructions(
 
   await abortIfCancelled(
     clack.select({
+      id: "snippet-applied",
       message: "Did you apply the snippet above?",
       options: [{ label: "Yes, continue!", value: true }],
       initialValue: true,
@@ -1561,33 +1577,32 @@ type FlagQuestionHints = {
 };
 
 /**
- * Ask the yes/no question `flag` answers, in the wording
- * `WIZARD_ANSWER_FLAGS` gives it, unless the flag already answered it.
+ * Ask the yes/no question `flag`, in the wording `WIZARD_ANSWER_FLAGS`
+ * gives it, unless its flag or the `--answers` file already answered it.
  * "Yes" is preselected.
  */
 export async function askFlagQuestion(
   flag: WizardAnswerFlag,
   { enabledHint, disabledHint }: FlagQuestionHints = {},
 ): Promise<boolean> {
-  return await answerOrAsk(flag, () =>
-    abortIfCancelled(
-      clack.select({
-        message: answerFlagQuestion(flag),
-        initialValue: true,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            ...(enabledHint && { hint: enabledHint }),
-          },
-          {
-            value: false,
-            label: "No",
-            ...(disabledHint && { hint: disabledHint }),
-          },
-        ],
-      }),
-    ),
+  return await abortIfCancelled(
+    clack.select({
+      id: flag,
+      message: answerFlagQuestion(flag),
+      initialValue: true,
+      options: [
+        {
+          value: true,
+          label: "Yes",
+          ...(enabledHint && { hint: enabledHint }),
+        },
+        {
+          value: false,
+          label: "No",
+          ...(disabledHint && { hint: disabledHint }),
+        },
+      ],
+    }),
   );
 }
 
@@ -1638,6 +1653,7 @@ export async function askShouldInstallPackage(
   return await traceStep(`ask-install-package`, () =>
     abortIfCancelled(
       clack.confirm({
+        id: "install-package",
         message: `Do you want to install ${chalk.cyan(pkgName)}?`,
       }),
     ),
@@ -1651,6 +1667,7 @@ export async function askShouldAddPackageOverride(
   return await traceStep(`ask-add-package-override`, () =>
     abortIfCancelled(
       clack.confirm({
+        id: "add-package-override",
         message: `Do you want to add an override for ${chalk.cyan(
           pkgName,
         )} version ${chalk.cyan(pkgVersion)}?`,
@@ -1697,6 +1714,7 @@ export async function askToRunBuildOrEnterPathOrProceed({
 
   const whatToDo = await abortIfCancelled(
     clack.select({
+      id: "missing-build-artifacts",
       message: `We couldn't find build artifacts at "${relativeArtifactPath}". What would you like to do?`,
       options,
       initialValue: buildCommand ? "run-build" : "manual",
@@ -1747,6 +1765,7 @@ async function promptForAlternativeArtifactPath(): Promise<string | undefined> {
 
     const confirmed = await abortIfCancelled(
       clack.select({
+        id: "use-detected-build-folder",
         message: `Detected one possible build folder. Use "${onlyFolder}" as your build artifacts folder?`,
         options: [
           {
@@ -1763,6 +1782,7 @@ async function promptForAlternativeArtifactPath(): Promise<string | undefined> {
 
   const selected = await abortIfCancelled(
     clack.select<string | false>({
+      id: "detected-build-folder",
       message: `Detected multiple possible build folders. Is one of these your build artifacts folder?`,
       options: [
         ...folders.map((f) => ({ value: f, label: f })),

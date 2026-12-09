@@ -148,6 +148,7 @@ export async function addSentryToFastlane(
     const selectedLane = await askForItemSelection(
       laneNames,
       "Select lane to add Sentry to:",
+      "fastlane-lane",
     );
     const lane = lanes[selectedLane.index];
     if (!lane) {
