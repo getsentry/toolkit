@@ -100,10 +100,17 @@ export async function addSDKModule(
   }
 
   try {
+    // The client source maps below are the user's, so the module keeps them
+    // in the build output unless `sourcemaps.delete` is `true`. Leave a value
+    // the user already set alone.
+    const keepsUserDeleteSetting =
+      getDefaultExportOptions(module)["sentry"]?.["sourcemaps"]?.["delete"] !==
+      undefined;
     addNuxtModule(module, "@sentry/nuxt/module", "sentry", {
       org: options.org,
       project: options.project,
       ...(options.selfHosted && { sentryUrl: options.url }),
+      ...(!keepsUserDeleteSetting && { sourcemaps: { delete: true } }),
     });
   } catch (e) {
     Sentry.setTag(failureTagKey, "adding-sentry-options-failed");
