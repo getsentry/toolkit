@@ -66,7 +66,6 @@ import { hashIdentity } from "./identity-hash.js";
 import { getDatabase, withDbSpan } from "./index.js";
 import { clearCompletionCache } from "./completion-cache.js";
 import { clearAllIssueOrgCache } from "./issue-org-cache.js";
-import { clearRepoProjectCache } from "./repo-project-cache.js";
 import { clearTrustedHostState } from "./regions.js";
 import { getLoginCommand } from "../app-identity.js";
 
@@ -859,7 +858,9 @@ function clearUnscopedIdentityCaches(): void {
   const db = getDatabase();
   db.query("DELETE FROM pagination_cursors").run();
   clearAllIssueOrgCache();
-  clearRepoProjectCache();
+  // Inline, not `clearRepoProjectCache()`: importing that module would load
+  // valibot on the shell completion fast path.
+  db.query("DELETE FROM repo_project_cache").run();
   clearCompletionCache();
   clearTrustedHostState();
 }
