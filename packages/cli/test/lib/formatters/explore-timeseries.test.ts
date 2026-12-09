@@ -234,6 +234,35 @@ describe("formatExploreTimeSeriesHuman", () => {
       "Annotations: none in this window.",
     );
   });
+
+  test("JSON carries only the overlay fields, not the nullable row extras", () => {
+    const data = makeData();
+    data.annotations = [
+      {
+        id: "1",
+        organizationId: "1",
+        projectId: null,
+        startTimestamp: "2026-01-01T00:07:00Z",
+        endTimestamp: null,
+        intervalType: "point",
+        annotationType: "sdk_update",
+        scope: "global",
+        pinned: false,
+        title: "Upgraded SDK",
+        description: "Bumped to 8.2",
+        dateAdded: "2026-01-01T00:07:00Z",
+      },
+    ];
+    const json = jsonTransformExploreTimeSeries(data) as {
+      annotations: Record<string, unknown>[];
+    };
+    expect(at(json.annotations, 0)).toEqual({
+      startTimestamp: "2026-01-01T00:07:00Z",
+      annotationType: "sdk_update",
+      title: "Upgraded SDK",
+      description: "Bumped to 8.2",
+    });
+  });
 });
 
 /** Decode the emitted Kitty RGBA payload, including continuation chunks. */

@@ -136,6 +136,24 @@ function formatBuckets(series: TimeSeries, buckets: Bucket[]): string {
   return formatTable(rows, columns);
 }
 
+/** The overlay fields, shared by the human table and JSON. */
+type AnnotationOverlayRow = {
+  startTimestamp: string;
+  annotationType: string;
+  title: string;
+  description: string;
+};
+
+/** Keep only the always-present overlay fields; drop the nullable row extras. */
+function overlayFields(annotation: TimeseriesAnnotation): AnnotationOverlayRow {
+  return {
+    startTimestamp: annotation.startTimestamp,
+    annotationType: annotation.annotationType,
+    title: annotation.title,
+    description: annotation.description,
+  };
+}
+
 /** One line per external event overlapping the chart window, oldest first. */
 function formatAnnotationsSection(
   annotations: readonly TimeseriesAnnotation[],
@@ -143,11 +161,11 @@ function formatAnnotationsSection(
   if (annotations.length === 0) {
     return renderMarkdown("Annotations: none in this window.");
   }
-  const rows = annotations.map((annotation) => ({
-    time: formatUtcTimestamp(Date.parse(annotation.startTimestamp)),
-    type: annotation.annotationType,
-    title: text(annotation.title),
-    description: text(annotation.description),
+  const rows = annotations.map(overlayFields).map((row) => ({
+    time: formatUtcTimestamp(Date.parse(row.startTimestamp)),
+    type: row.annotationType,
+    title: text(row.title),
+    description: text(row.description),
   }));
   const columns = [
     { header: "TIME (UTC)", value: (row: (typeof rows)[number]) => row.time },
@@ -218,11 +236,14 @@ export function jsonTransformExploreTimeSeries(
   data: ExploreTimeSeriesData,
   fields?: string[],
 ): unknown {
-  const { org: _org, project: _project, ...response } = data;
+  const { org: _org, project: _project, annotations, ...rest } = data;
+  const response = annotations
+    ? { ...rest, annotations: annotations.map(overlayFields) }
+    : rest;
   if (!fields?.length) {
     return response;
   }
-  // --fields projects bucket values only; annotations pass through whole.
+  // --fields projects bucket values only; annotations keep the overlay fields.
   return {
     ...response,
     timeSeries: response.timeSeries.map((series) => ({
