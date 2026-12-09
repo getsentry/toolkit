@@ -86,11 +86,11 @@ import uptimeChecksFixture from "./fixtures/uptime-checks.json" with { type: "js
 import uptimeMonitorFixture from "./fixtures/uptime-monitor.json" with { type: "json" };
 import userFixture from "./fixtures/user.json" with { type: "json" };
 import { issueFixture2 } from "./payloads";
-import { eventsTimeSeriesResponse } from "./events-timeseries";
 import {
   confidenceEventsResponse,
   confidenceTimeSeriesResponse,
-} from "./time-series-confidence";
+  eventsTimeSeriesResponse,
+} from "./events-timeseries";
 
 /** The default `events` response for the spans dataset. */
 function eventsSpansResponse(url: URL): Response {

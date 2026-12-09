@@ -2,7 +2,7 @@ import { describeEval } from "vitest-evals/legacy";
 import { FIXTURES, McpToolCallTaskRunner, RubricScorer } from "./utils";
 
 // Each case's transaction has fixed data in the mocks package
-// (time-series-confidence.ts). Every series has one spike, about 2.5x the
+// (events-timeseries.ts). Every series has one spike, about 2.5x the
 // buckets around it.
 describeEval("time-series-confidence", {
   data: async () => {
