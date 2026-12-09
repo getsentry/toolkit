@@ -8,7 +8,13 @@
  * `getDatabase()` returns a store that only fails writes to persistent tables.
  */
 
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import Module, { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -241,6 +247,37 @@ describe("getDatabase without the WASM SQLite package", () => {
     test("CI points at the install step's Node.js", () => {
       expect(messageIn({ GITHUB_ACTIONS: "true" })).toContain("In CI");
     });
+
+    /** A PATH with a fake `node` that reports `version`. */
+    function pathWithNode(version: string): string {
+      const dir = mkdtempSync(join(getConfigDir(), "bin-"));
+      writeFileSync(join(dir, "node"), `#!/bin/sh\necho ${version}\n`, {
+        mode: 0o755,
+      });
+      return dir;
+    }
+
+    test.skipIf(process.platform === "win32")(
+      "names a Node.js on PATH that has node:sqlite",
+      () => {
+        const dir = pathWithNode("v24.15.0");
+        expect(messageIn({ PATH: dir })).toContain(
+          `Node.js v24.15.0 at ${join(dir, "node")}, also on your PATH`,
+        );
+        expect(
+          messageIn({ PATH: dir, XCODE_VERSION_ACTUAL: "1600" }),
+        ).toContain(`such as ${join(dir, "node")}, Node.js v24.15.0`);
+      },
+    );
+
+    test.skipIf(process.platform === "win32")(
+      "skips a Node.js on PATH that is too old",
+      () => {
+        expect(messageIn({ PATH: pathWithNode("v22.14.0") })).not.toContain(
+          "also on your PATH",
+        );
+      },
+    );
 
     test("with no hints, it names the common causes", () => {
       expect(messageIn({})).toContain("a build tool that runs its own Node.js");

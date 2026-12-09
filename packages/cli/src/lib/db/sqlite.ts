@@ -34,6 +34,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { delimiter, join } from "node:path";
 import { launchedThroughNpx } from "../app-identity.js";
 import { getEnv } from "../env.js";
 import { ConfigError } from "../errors.js";
@@ -191,14 +192,16 @@ type ResolvedDriver = {
 };
 
 /**
- * Whether the current runtime provides a usable built-in `node:sqlite`.
+ * Whether the current runtime, or the Node.js `version` given, provides a
+ * usable built-in `node:sqlite`.
  *
  * Bun sets `process.versions.node` to a compat version but does not ship
  * `node:sqlite`; the try/catch in {@link resolveDriver} is the ultimate
  * guard, this is just the fast happy-path check.
  */
-function hasNativeNodeSqlite(): boolean {
-  const [major = 0, minor = 0] = process.versions.node
+function hasNativeNodeSqlite(version = process.versions.node): boolean {
+  const [major = 0, minor = 0] = version
+    .replace(/^v/, "")
     .split(".")
     .map((n) => Number.parseInt(n, 10));
   const [minMajor, minMinor] = NODE_SQLITE_MIN_VERSION;
@@ -242,13 +245,21 @@ function describeRuntimeSource(
   env: NodeJS.ProcessEnv,
   minVersion: string,
 ): string {
+  const newer = findNodeWithSqliteOnPath(env);
   const hints: string[] = [];
   if (env["XCODE_VERSION_ACTUAL"]) {
     const nodeBinary = env["NODE_BINARY"] ? ` (${env["NODE_BINARY"]})` : "";
+    const example = newer
+      ? `${newer.path}, Node.js ${newer.version} on this PATH`
+      : "the output of `command -v node` in your terminal";
     hints.push(
       `This is an Xcode build, which runs the Node.js in NODE_BINARY${nodeBinary}. ` +
         "React Native writes it to ios/.xcode.env.local on the first pod install and never updates it: " +
-        `point it at Node.js ${minVersion}+, such as the output of \`command -v node\` in your terminal.`,
+        `point it at Node.js ${minVersion}+, such as ${example}.`,
+    );
+  } else if (newer) {
+    hints.push(
+      `Node.js ${newer.version} at ${newer.path}, also on your PATH, has node:sqlite: run the CLI with that one.`,
     );
   }
   if (launchedThroughNpx()) {
@@ -266,6 +277,41 @@ function describeRuntimeSource(
   return hints.length > 0
     ? hints.join(" ")
     : "This happens with a global install or npx cache shared between Node.js versions, or a build tool that runs its own Node.js.";
+}
+
+/**
+ * The first `node` on `env.PATH`, other than this one, whose version has
+ * `node:sqlite`. Runs each candidate's `--version`, which is fine on this
+ * error path only.
+ */
+function findNodeWithSqliteOnPath(
+  env: NodeJS.ProcessEnv,
+): { path: string; version: string } | undefined {
+  const { execFileSync } = _require(
+    "node:child_process",
+  ) as typeof import("node:child_process");
+  const name = process.platform === "win32" ? "node.exe" : "node";
+  const seen = new Set([process.execPath]);
+  for (const dir of (env["PATH"] ?? "").split(delimiter)) {
+    const path = join(dir, name);
+    if (!dir || seen.has(path) || !existsSync(path)) {
+      continue;
+    }
+    seen.add(path);
+    try {
+      const version = execFileSync(path, ["--version"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 2000,
+      }).trim();
+      if (hasNativeNodeSqlite(version)) {
+        return { path, version };
+      }
+    } catch (error) {
+      log.debug(`Could not run ${path} --version`, error);
+    }
+  }
+  return;
 }
 
 /**
