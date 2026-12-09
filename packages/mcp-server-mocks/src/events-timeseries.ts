@@ -111,7 +111,11 @@ function releaseValue(
 }
 
 export function eventsTimeSeriesResponse(request: Request): Response {
-  const params = new URL(request.url).searchParams;
+  const url = new URL(request.url);
+  const confidenceResponse = confidenceTimeSeriesResponse(url);
+  if (confidenceResponse) return confidenceResponse;
+
+  const params = url.searchParams;
   const yAxes = params.getAll("yAxis");
   if (!params.get("dataset") || yAxes.length === 0) {
     return HttpResponse.json(
@@ -310,7 +314,7 @@ function findScenario(url: URL): Scenario | undefined {
 }
 
 /** The scenario's series for an `events-timeseries` request, if it has one. */
-export function confidenceTimeSeriesResponse(url: URL): Response | undefined {
+function confidenceTimeSeriesResponse(url: URL): Response | undefined {
   const scenario = findScenario(url);
   if (!scenario) return undefined;
   const timeSeries = url.searchParams.getAll("yAxis").map((yAxis) => ({

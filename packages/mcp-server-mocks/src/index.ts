@@ -88,12 +88,14 @@ import userFixture from "./fixtures/user.json" with { type: "json" };
 import { issueFixture2 } from "./payloads";
 import {
   confidenceEventsResponse,
-  confidenceTimeSeriesResponse,
   eventsTimeSeriesResponse,
 } from "./events-timeseries";
 
-/** The default `events` response for the spans dataset. */
+/** The `events` response for the spans dataset. */
 function eventsSpansResponse(url: URL): Response {
+  const confidenceResponse = confidenceEventsResponse(url);
+  if (confidenceResponse) return confidenceResponse;
+
   const query = url.searchParams.get("query");
   const fields = url.searchParams.getAll("field");
   //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
@@ -615,9 +617,7 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   {
     method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/events-timeseries/",
-    fetch: ({ request }) =>
-      confidenceTimeSeriesResponse(new URL(request.url)) ??
-      eventsTimeSeriesResponse(request),
+    fetch: ({ request }) => eventsTimeSeriesResponse(request),
   },
   {
     method: "get",
@@ -629,7 +629,7 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       const fields = url.searchParams.getAll("field");
 
       if (dataset === "spans") {
-        return confidenceEventsResponse(url) ?? eventsSpansResponse(url);
+        return eventsSpansResponse(url);
       }
       if (dataset === "errors") {
         //https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=errors&per_page=10&referrer=sentry-mcp&sort=-count&statsPeriod=1w&field=issue&field=title&field=project&field=last_seen%28%29&field=count%28%29&query=
