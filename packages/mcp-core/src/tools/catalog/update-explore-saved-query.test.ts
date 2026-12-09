@@ -4,11 +4,12 @@ import { mswServer, projectFixture } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
 import { expect, it, vi } from "vitest";
 import { z } from "zod";
-import type { ExploreSavedQueryDefinition } from "../../api-client/explore-saved-query";
+import { exploreSavedQueryDefinition } from "../../api-client/explore-saved-query";
 import { buildServer } from "../../server";
 import { getServerContext } from "../../test-setup";
 import {
   collectionUrl,
+  checkoutProjectUrl,
   detailUrl,
   organizationSlug,
   savedQueryId,
@@ -21,7 +22,9 @@ import tool from "./update-explore-saved-query";
 const detailArgs = { organizationSlug, savedQueryId };
 
 it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
-  let stored: unknown;
+  const { projects, ...definition } = spanDefinition;
+  const initial = { ...spanDefinition, queryPriority: "faster" };
+  let stored = exploreSavedQueryDefinition.parse(initial);
   const eventsUrl = `https://sentry.io/api/0/organizations/${organizationSlug}/events-timeseries/`;
   const search = vi.fn((query: URLSearchParams) =>
     HttpResponse.json({
@@ -34,31 +37,22 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
   );
   mswServer.use(
     http.post(collectionUrl, async ({ request }) => {
-      stored = await request.json();
-      return HttpResponse.json(
-        { id: savedQueryId, expired: false, ...spanDefinition },
-        { status: 201 },
-      );
+      stored = exploreSavedQueryDefinition.parse(await request.json());
+      return HttpResponse.json(savedQueryRecord(stored), { status: 201 });
     }),
-    http.get(detailUrl, () =>
-      HttpResponse.json({
-        id: savedQueryId,
-        expired: false,
-        ...z.record(z.string(), z.unknown()).parse(stored),
-      }),
-    ),
+    http.get(detailUrl, () => HttpResponse.json(savedQueryRecord(stored))),
     http.put(detailUrl, async ({ request }) => {
-      stored = await request.json();
-      return HttpResponse.json({
-        id: savedQueryId,
-        expired: false,
-        ...z.record(z.string(), z.unknown()).parse(stored),
-      });
+      const submitted = exploreSavedQueryDefinition.parse(await request.json());
+      expect(submitted).not.toHaveProperty("queryPriority");
+      stored = { ...submitted, queryPriority: stored.queryPriority };
+      return HttpResponse.json(savedQueryRecord(stored));
     }),
+    http.get(checkoutProjectUrl, () =>
+      HttpResponse.json({ ...projectFixture, id: "123", slug: "checkout" }),
+    ),
     http.get(
-      `https://sentry.io/api/0/projects/${organizationSlug}/checkout/`,
-      () =>
-        HttpResponse.json({ ...projectFixture, id: "123", slug: "checkout" }),
+      `https://sentry.io/api/0/projects/${organizationSlug}/${projects[0]}/`,
+      () => HttpResponse.json({ ...projectFixture, id: 123, slug: "checkout" }),
     ),
     http.get(eventsUrl, ({ request }) =>
       search(new URL(request.url).searchParams),
@@ -78,10 +72,17 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
     await client.listTools();
     const create = await client.callTool({
       name: "create_explore_saved_query",
-      arguments: { organizationSlug, definition: spanDefinition },
+      arguments: {
+        organizationSlug,
+        definition: {
+          ...definition,
+          queryPriority: initial.queryPriority,
+          projectFilter: { scope: "selected", projectSlugs: ["checkout"] },
+        },
+      },
     });
     expect(create.isError).toBeFalsy();
-    expect(stored).toEqual(spanDefinition);
+    expect(stored).toEqual(initial);
 
     const rename = await client.callTool({
       name: "update_explore_saved_query",
@@ -98,9 +99,12 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
           "id": "42",
           "interval": "1h",
           "name": "Checkout p95",
-          "projects": [
-            123,
-          ],
+          "projectFilter": {
+            "projectSlugs": [
+              "checkout",
+            ],
+            "scope": "selected",
+          },
           "query": [
             {
               "aggregateField": [
@@ -128,12 +132,13 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
               "query": "span.op:http.server",
             },
           ],
+          "queryPriority": "faster",
           "savedQueriesUrl": "https://test-org.sentry.io/explore/saved-queries/?query=Checkout+p95",
           "statsPeriod": "24h",
         },
       }
     `);
-    expect(stored).toEqual({ ...spanDefinition, name: "Checkout p95" });
+    expect(stored).toEqual({ ...initial, name: "Checkout p95" });
 
     const query = spanDefinition.query.map((entry) => ({
       ...entry,
@@ -146,7 +151,7 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
       arguments: { ...detailArgs, changes: { query } },
     });
     expect(clear.isError).toBeFalsy();
-    expect(stored).toEqual({ ...spanDefinition, name: "Checkout p95", query });
+    expect(stored).toEqual({ ...initial, name: "Checkout p95", query });
 
     const get = await client.callTool({
       name: "get_explore_saved_query",
@@ -154,7 +159,13 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
     });
     const { savedQuery } = savedQueryOutputSchema.parse(get.structuredContent);
     expect(savedQuery.query).toEqual(query);
-    expect(savedQuery.projects).toEqual([123]);
+    expect(savedQuery.queryPriority).toBe("faster");
+    expect(savedQuery.projectFilter).toEqual({
+      scope: "selected",
+      projectSlugs: ["checkout"],
+    });
+    if (savedQuery.projectFilter.scope !== "selected")
+      throw new Error("Expected selected projects");
     const restored = savedQuery.query[0];
     const axes = restored?.aggregateField?.flatMap((chart) =>
       chart.yAxes
@@ -168,7 +179,7 @@ it("saves, edits, reloads, and reruns the stored axes over MCP", async () => {
       name: "search_traces",
       arguments: {
         organizationSlug,
-        projectSlug: "checkout",
+        projectSlug: savedQuery.projectFilter.projectSlugs[0],
         query: `${restored?.query} environment:${savedQuery.environment?.[0]}`,
         period: savedQuery.statsPeriod,
         timeSeries: { axes, interval: savedQuery.interval },
@@ -223,18 +234,16 @@ it("rejects a project change outside the scoped session before writing", async (
     http.get(detailUrl, () =>
       HttpResponse.json(savedQueryRecord(spanDefinition)),
     ),
-    http.get(
-      `https://sentry.io/api/0/projects/${organizationSlug}/checkout/`,
-      () =>
-        HttpResponse.json({ ...projectFixture, id: "123", slug: "checkout" }),
+    http.get(checkoutProjectUrl, () =>
+      HttpResponse.json({ ...projectFixture, id: "123", slug: "checkout" }),
     ),
     http.put(detailUrl, write),
   );
   const params = z.object(tool.inputSchema).parse({
     ...detailArgs,
     changes: {
-      projects: [-1],
-    } satisfies Partial<ExploreSavedQueryDefinition>,
+      projectFilter: { scope: "all" },
+    },
   });
   await expect(
     tool.handler(

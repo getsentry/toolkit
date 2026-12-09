@@ -702,15 +702,6 @@
                 "ai_conversations"
               ]
             },
-            "projects": {
-              "description": "Project IDs. Use [-1] for All Projects or [] for My Projects.",
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": -1,
-                "maximum": 9007199254740991
-              }
-            },
             "query": {
               "minItems": 1,
               "type": "array",
@@ -768,6 +759,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -805,6 +797,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -961,6 +954,52 @@
                   "type": "null"
                 }
               ]
+            },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
             }
           },
           "required": ["name", "dataset", "query"],
@@ -990,14 +1029,6 @@
                 "replays",
                 "ai_conversations"
               ]
-            },
-            "projects": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
             },
             "query": {
               "minItems": 1,
@@ -1056,6 +1087,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -1093,6 +1125,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -1256,6 +1289,52 @@
             "expired": {
               "type": "boolean"
             },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
+            },
             "savedQueriesUrl": {
               "type": "string",
               "description": "Sentry's Saved Queries page filtered by the saved query name. Open the matching query there."
@@ -1264,10 +1343,10 @@
           "required": [
             "name",
             "dataset",
-            "projects",
             "query",
             "id",
             "expired",
+            "projectFilter",
             "savedQueriesUrl"
           ],
           "additionalProperties": false
@@ -1276,7 +1355,7 @@
       "required": ["savedQuery"],
       "additionalProperties": false
     },
-    "requiredScopes": ["saved_query:write"],
+    "requiredScopes": ["project:read", "saved_query:write"],
     "skills": ["project-management"],
     "surface": "direct"
   },
@@ -7483,14 +7562,6 @@
                 "ai_conversations"
               ]
             },
-            "projects": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
-            },
             "query": {
               "minItems": 1,
               "type": "array",
@@ -7548,6 +7619,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -7585,6 +7657,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -7748,6 +7821,52 @@
             "expired": {
               "type": "boolean"
             },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
+            },
             "savedQueriesUrl": {
               "type": "string",
               "description": "Sentry's Saved Queries page filtered by the saved query name. Open the matching query there."
@@ -7756,10 +7875,10 @@
           "required": [
             "name",
             "dataset",
-            "projects",
             "query",
             "id",
             "expired",
+            "projectFilter",
             "savedQueriesUrl"
           ],
           "additionalProperties": false
@@ -7768,7 +7887,7 @@
       "required": ["savedQuery"],
       "additionalProperties": false
     },
-    "requiredScopes": ["saved_query:read"],
+    "requiredScopes": ["project:read", "saved_query:read"],
     "skills": ["inspect"],
     "surface": "direct"
   },
@@ -18559,15 +18678,6 @@
                 "ai_conversations"
               ]
             },
-            "projects": {
-              "description": "Project IDs. Use [-1] for All Projects or [] for My Projects.",
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": -1,
-                "maximum": 9007199254740991
-              }
-            },
             "query": {
               "minItems": 1,
               "type": "array",
@@ -18625,6 +18735,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -18662,6 +18773,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -18818,6 +18930,52 @@
                   "type": "null"
                 }
               ]
+            },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
             }
           },
           "additionalProperties": false
@@ -18846,14 +19004,6 @@
                 "replays",
                 "ai_conversations"
               ]
-            },
-            "projects": {
-              "type": "array",
-              "items": {
-                "type": "integer",
-                "minimum": -9007199254740991,
-                "maximum": 9007199254740991
-              }
             },
             "query": {
               "minItems": 1,
@@ -18912,6 +19062,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -18949,6 +19100,7 @@
                               }
                             },
                             "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
                               "type": "integer",
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
@@ -19112,6 +19264,52 @@
             "expired": {
               "type": "boolean"
             },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
+            },
             "savedQueriesUrl": {
               "type": "string",
               "description": "Sentry's Saved Queries page filtered by the saved query name. Open the matching query there."
@@ -19120,10 +19318,10 @@
           "required": [
             "name",
             "dataset",
-            "projects",
             "query",
             "id",
             "expired",
+            "projectFilter",
             "savedQueriesUrl"
           ],
           "additionalProperties": false
@@ -19132,7 +19330,7 @@
       "required": ["savedQuery"],
       "additionalProperties": false
     },
-    "requiredScopes": ["saved_query:read", "saved_query:write"],
+    "requiredScopes": ["project:read", "saved_query:read", "saved_query:write"],
     "skills": ["project-management"],
     "surface": "direct"
   },

@@ -17,6 +17,9 @@ Use `create_explore_saved_query` to save a query and
 transformations in order. To give two charts different transformations on the
 same aggregate, add a separate `aggregateField` entry for each chart.
 
+Use `projectFilter` with scope `selected` and a list of `projectSlugs` to target
+specific projects. Use scope `all` for All Projects or `my` for My Projects.
+
 Send only the fields you want to change to `update_explore_saved_query`.
 Supplying `query` replaces the full list. To edit a chart, retrieve the saved
 list, change that chart, and send the list back. Set `transformations` to `[]`
@@ -31,8 +34,9 @@ ordered axes in the search tool. Repeat the aggregate for each saved axis.
 
 Retrieval requires the Inspect skill and a token with `saved_query:read`.
 Creation requires the Project Management skill and `saved_query:write`.
-Updating requires both scopes. In a project-scoped session, saved queries
-must target exactly that project.
+Updating requires both scopes. The tools use `project:read` to resolve
+selected projects. In a project-scoped session, saved queries must target
+exactly that project.
 
 ## Develop and Test
 

@@ -208,6 +208,9 @@ const TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET: Record<
 
 const MOCK_ATTRIBUTE_LAST_SEEN = "2025-07-15T09:30:00+00:00";
 
+const savedExploreQueries = new Map<string, Record<string, unknown>>();
+const savedExplorePath = "/api/0/organizations/sentry-mcp-evals/explore/saved/";
+
 type IssueUpdateBody = {
   assignedTo?: unknown;
   ignoreCount?: number;
@@ -467,6 +470,37 @@ export const restHandlers: HttpHandler[] = buildHandlers([
         widgets: [],
         isFavorited: false,
       }),
+  },
+  {
+    method: "post",
+    path: savedExplorePath,
+    fetch: async ({ request }) => {
+      const definition = await readJsonBody(request);
+      const id = String(42 + savedExploreQueries.size);
+      savedExploreQueries.set(id, definition);
+      return savedExploreQueryResponse(id, 201);
+    },
+  },
+  {
+    method: "get",
+    path: `${savedExplorePath}:id/`,
+    fetch: ({ params }) => savedExploreQueryResponse(String(params["id"])),
+  },
+  {
+    method: "put",
+    path: `${savedExplorePath}:id/`,
+    fetch: async ({ request, params }) => {
+      const id = String(params["id"]);
+      const definition = await readJsonBody(request);
+      const previous = savedExploreQueries.get(id);
+      if (previous) {
+        savedExploreQueries.set(id, {
+          queryPriority: previous["queryPriority"],
+          ...definition,
+        });
+      }
+      return savedExploreQueryResponse(id);
+    },
   },
   {
     method: "post",
@@ -2283,6 +2317,26 @@ function stringField(
 ): string | undefined {
   const value = body[key];
   return typeof value === "string" ? value : undefined;
+}
+
+function savedExploreQueryResponse(id: string, status = 200) {
+  const definition = savedExploreQueries.get(id);
+  if (!definition) {
+    return HttpResponse.json(
+      { detail: "Saved query not found." },
+      { status: 404 },
+    );
+  }
+  return HttpResponse.json(
+    {
+      projects: [],
+      ...definition,
+      id,
+      expired: false,
+      queryPriority: definition["queryPriority"] ?? "normal",
+    },
+    { status },
+  );
 }
 // Export utilities for creating mock servers
 export { setupMockServer, startMockServer } from "./utils";

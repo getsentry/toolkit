@@ -1,10 +1,10 @@
-import { exploreSavedQueryDefinition } from "../../api-client/explore-saved-query";
 import { UserInputError } from "../../errors";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { withFreshRead } from "../../internal/fresh-reads";
 import { omitUndefined } from "../../internal/type-guards";
 import {
   resolveSavedQueryTarget,
+  savedQueryDefinition,
   savedQueryId,
   savedQueryOutputSchema,
   savedQueryResult,
@@ -17,7 +17,7 @@ export default defineTool({
   description:
     "Update an Explore saved query by ID. Omitted top-level fields keep their saved values. Supplying query replaces the entire query list. Copy the saved list before editing a chart and use transformations: [] to clear its pipeline.",
   skills: ["project-management"],
-  requiredScopes: ["saved_query:read", "saved_query:write"],
+  requiredScopes: ["project:read", "saved_query:read", "saved_query:write"],
   annotations: {
     readOnlyHint: false,
     destructiveHint: true,
@@ -27,25 +27,24 @@ export default defineTool({
   inputSchema: {
     ...savedQueryTarget,
     savedQueryId,
-    changes: exploreSavedQueryDefinition.partial(),
+    changes: savedQueryDefinition.partial(),
   },
   outputSchema: savedQueryOutputSchema,
   async handler(params, context) {
     const { organizationSlug, savedQueryId: id } = params;
-    const changes = omitUndefined(params.changes);
-    if (Object.keys(changes).length === 0) {
+    const { projectFilter, ...changes } = omitUndefined(params.changes);
+    if (!projectFilter && Object.keys(changes).length === 0) {
       throw new UserInputError(
         "Provide at least one field to update on the saved query.",
       );
     }
 
-    const { api, assertProjectScope } = await resolveSavedQueryTarget(
-      params,
-      context,
-    );
+    const { api, assertProjectScope, resolveProjectIds, resolveProjectFilter } =
+      await resolveSavedQueryTarget(params, context);
     const {
       id: _,
       expired,
+      // Sentry preserves the stored priority when PUT omits it.
       queryPriority: _queryPriority,
       ...definition
     } = await withFreshRead(() =>
@@ -58,13 +57,21 @@ export default defineTool({
       );
     }
 
-    const updated = { ...definition, ...changes };
-    assertProjectScope(updated.projects);
+    const projects = projectFilter
+      ? await resolveProjectIds(projectFilter)
+      : definition.projects;
+    assertProjectScope(projects);
+    await resolveProjectFilter(projects);
     const savedQuery = await api.saveExploreQuery(
       organizationSlug,
-      updated,
+      { ...definition, ...changes, projects },
       id,
     );
-    return savedQueryResult(api, organizationSlug, savedQuery);
+    return savedQueryResult(
+      api,
+      organizationSlug,
+      savedQuery,
+      await resolveProjectFilter(savedQuery.projects),
+    );
   },
 });

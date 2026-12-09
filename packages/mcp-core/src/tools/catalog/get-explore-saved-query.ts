@@ -13,7 +13,7 @@ export default defineTool({
   description:
     "Retrieve an Explore saved query by ID, including filters, project scope, interval, and each chart's ordered transformations. Returns the saved configuration and a link to open it from Saved Queries.",
   skills: ["inspect"],
-  requiredScopes: ["saved_query:read"],
+  requiredScopes: ["project:read", "saved_query:read"],
   annotations: {
     readOnlyHint: true,
     destructiveHint: false,
@@ -22,15 +22,18 @@ export default defineTool({
   inputSchema: { ...savedQueryTarget, savedQueryId },
   outputSchema: savedQueryOutputSchema,
   async handler(params, context) {
-    const { api, assertProjectScope } = await resolveSavedQueryTarget(
-      params,
-      context,
-    );
+    const { api, assertProjectScope, resolveProjectFilter } =
+      await resolveSavedQueryTarget(params, context);
     const savedQuery = await api.getExploreSavedQuery(
       params.organizationSlug,
       params.savedQueryId,
     );
     assertProjectScope(savedQuery.projects);
-    return savedQueryResult(api, params.organizationSlug, savedQuery);
+    return savedQueryResult(
+      api,
+      params.organizationSlug,
+      savedQuery,
+      await resolveProjectFilter(savedQuery.projects),
+    );
   },
 });

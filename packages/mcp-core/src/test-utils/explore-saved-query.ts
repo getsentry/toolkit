@@ -4,6 +4,7 @@ export const organizationSlug = "test-org";
 export const savedQueryId = "42";
 export const collectionUrl = `https://sentry.io/api/0/organizations/${organizationSlug}/explore/saved/`;
 export const detailUrl = `${collectionUrl}${savedQueryId}/`;
+export const checkoutProjectUrl = `https://sentry.io/api/0/projects/${organizationSlug}/checkout/`;
 
 export const spanDefinition = {
   name: "Checkout latency",

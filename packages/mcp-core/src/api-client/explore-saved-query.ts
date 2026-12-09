@@ -10,7 +10,12 @@ const metricSchema = z.strictObject({
 
 const visualizationSchema = z.strictObject({
   yAxes: z.array(z.string()),
-  chartType: z.int().optional(),
+  chartType: z
+    .int()
+    .optional()
+    .describe(
+      "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+    ),
   transformations: z
     .array(z.string().min(1))
     .optional()

@@ -1,7 +1,7 @@
 import OAuthProvider from "@cloudflare/workers-oauth-provider";
 import * as Sentry from "@sentry/cloudflare";
 import { logWarn } from "@sentry/mcp-core/telem/logging";
-import { SCOPES } from "../constants";
+import { getOAuthScopes } from "../constants";
 import app from "./app";
 import {
   UTM_SOURCE_ATTRIBUTE,
@@ -217,7 +217,7 @@ const wrappedOAuthProvider = {
       return await finalizeResponse(
         request,
         url,
-        createProtectedResourceMetadataResponse(url),
+        createProtectedResourceMetadataResponse(url, getOAuthScopes(env)),
       );
     }
 
@@ -357,7 +357,7 @@ const wrappedOAuthProvider = {
       resourceMatchCanonical: true,
       tokenExchangeCallback: (options) =>
         tokenExchangeCallback(options, env, request, clientFamily),
-      scopesSupported: Object.keys(SCOPES),
+      scopesSupported: getOAuthScopes(env),
       // Expire grants after 30 days to prevent unbounded KV accumulation.
       // Sentry access tokens also have a 30-day lifetime, so re-auth is
       // required after this window regardless.

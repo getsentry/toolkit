@@ -1,4 +1,4 @@
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, projectFixture } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
 import { expect, it } from "vitest";
 import { z } from "zod";
@@ -7,14 +7,43 @@ import {
   collectionUrl,
   organizationSlug,
   savedQueryRecord,
+  spanDefinition,
+  checkoutProjectUrl,
 } from "../../test-utils/explore-saved-query";
 import tool from "./create-explore-saved-query";
+
+it("defaults to the scoped project when Sentry returns a numeric ID", async () => {
+  const { projects: _, ...definition } = spanDefinition;
+  mswServer.use(
+    http.get(checkoutProjectUrl, () =>
+      HttpResponse.json({ ...projectFixture, id: 123, slug: "checkout" }),
+    ),
+    http.post(collectionUrl, async ({ request }) => {
+      expect(await request.json()).toEqual(spanDefinition);
+      return HttpResponse.json(savedQueryRecord(spanDefinition), {
+        status: 201,
+      });
+    }),
+  );
+  const params = z
+    .object(tool.inputSchema)
+    .parse({ organizationSlug, definition });
+  const result = await tool.handler(
+    params,
+    getServerContext({
+      constraints: { organizationSlug, projectSlug: "checkout" },
+    }),
+  );
+  expect(result.structuredContent.savedQuery.projectFilter).toEqual({
+    scope: "selected",
+    projectSlugs: ["checkout"],
+  });
+});
 
 it("saves the metric identity and ordered visualization", async () => {
   const definition = {
     name: "Orders",
     dataset: "metrics",
-    projects: [-1],
     statsPeriod: "12h",
     interval: "30m",
     query: [
@@ -31,13 +60,16 @@ it("saves the metric identity and ordered visualization", async () => {
       },
     ],
   };
-  const params = z
-    .object(tool.inputSchema)
-    .parse({ organizationSlug, definition });
+  const params = z.object(tool.inputSchema).parse({
+    organizationSlug,
+    definition: { ...definition, projectFilter: { scope: "all" } },
+  });
   mswServer.use(
     http.post(collectionUrl, async ({ request }) => {
-      expect(await request.json()).toEqual(definition);
-      return HttpResponse.json(savedQueryRecord(params.definition), {
+      const { projectFilter: _, ...savedDefinition } = params.definition;
+      const stored = { ...savedDefinition, projects: [-1] };
+      expect(await request.json()).toEqual(stored);
+      return HttpResponse.json(savedQueryRecord(stored), {
         status: 201,
       });
     }),
@@ -51,9 +83,9 @@ it("saves the metric identity and ordered visualization", async () => {
         "id": "42",
         "interval": "30m",
         "name": "Orders",
-        "projects": [
-          -1,
-        ],
+        "projectFilter": {
+          "scope": "all",
+        },
         "query": [
           {
             "aggregateField": [

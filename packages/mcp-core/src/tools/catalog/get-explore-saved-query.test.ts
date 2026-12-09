@@ -60,7 +60,9 @@ it("retrieves a saved log visualization and provides its Saved Queries link", as
         "expired": false,
         "id": "42",
         "name": "Error logs",
-        "projects": [],
+        "projectFilter": {
+          "scope": "my",
+        },
         "query": [
           {
             "mode": "aggregate",

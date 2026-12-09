@@ -15,6 +15,32 @@ const EXPECTED_OAUTH_SCOPES = [
 ];
 
 describe("app", () => {
+  it.each([
+    "/.well-known/oauth-protected-resource/mcp",
+    "/.well-known/oauth-authorization-server/mcp",
+  ])(
+    "advertises the older scope set for a custom upstream at %s",
+    async (path) => {
+      const response = await app.request(
+        path,
+        { headers: TEST_HEADERS },
+        {
+          SENTRY_HOST: "sentry.example.com",
+        },
+      );
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        scopes_supported: [
+          "org:read",
+          "project:write",
+          "team:write",
+          "event:write",
+          "alerts:write",
+        ],
+      });
+    },
+  );
+
   describe("GET /", () => {
     it("should return markdown when Accept includes text/markdown", async () => {
       const res = await app.request("https://mcp.sentry.dev/", {

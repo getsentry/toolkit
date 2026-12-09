@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { z } from "zod";
-import { SCOPES } from "../../constants";
+import { getOAuthScopes } from "../../constants";
 import type { Env } from "../types";
 import { createErrorPage, createSuccessPage } from "../lib/html-utils";
 import { logIssue, logWarn } from "@sentry/mcp-core/telem/logging";
@@ -141,7 +141,7 @@ export async function getOrRegisterChatClient(
     grant_types: ["authorization_code"],
     response_types: ["code"],
     token_endpoint_auth_method: "none", // PKCE, no client secret
-    scope: Object.keys(SCOPES).join(" "),
+    scope: getOAuthScopes(env).join(" "),
   };
 
   const response = await fetch(registrationUrl, {
@@ -281,7 +281,7 @@ export default new Hono<{
       authUrl.searchParams.set("client_id", clientId);
       authUrl.searchParams.set("redirect_uri", redirectUri);
       authUrl.searchParams.set("response_type", "code");
-      authUrl.searchParams.set("scope", Object.keys(SCOPES).join(" "));
+      authUrl.searchParams.set("scope", getOAuthScopes(c.env).join(" "));
       authUrl.searchParams.set("state", state);
       authUrl.searchParams.set("code_challenge", codeChallenge);
       authUrl.searchParams.set("code_challenge_method", "S256");

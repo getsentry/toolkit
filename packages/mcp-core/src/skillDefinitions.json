@@ -105,7 +105,7 @@
       {
         "name": "get_explore_saved_query",
         "description": "Retrieve an Explore saved query by ID, including filters, project scope, interval, and each chart's ordered transformations. Returns the saved configuration and a link to open it from Saved Queries.",
-        "requiredScopes": ["saved_query:read"]
+        "requiredScopes": ["project:read", "saved_query:read"]
       },
       {
         "name": "get_issue_activity",
@@ -596,7 +596,7 @@
       {
         "name": "create_explore_saved_query",
         "description": "Save an Explore query with its dataset, project filters, time range, interval, and ordered chart transformations. Use get_explore_saved_query to retrieve it by ID.",
-        "requiredScopes": ["saved_query:write"]
+        "requiredScopes": ["project:read", "saved_query:write"]
       },
       {
         "name": "create_metric_monitor",
@@ -691,7 +691,11 @@
       {
         "name": "update_explore_saved_query",
         "description": "Update an Explore saved query by ID. Omitted top-level fields keep their saved values. Supplying query replaces the entire query list. Copy the saved list before editing a chart and use transformations: [] to clear its pipeline.",
-        "requiredScopes": ["saved_query:read", "saved_query:write"]
+        "requiredScopes": [
+          "project:read",
+          "saved_query:read",
+          "saved_query:write"
+        ]
       },
       {
         "name": "update_metric_monitor",
