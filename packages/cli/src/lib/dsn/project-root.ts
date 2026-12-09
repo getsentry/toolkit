@@ -18,6 +18,8 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import pLimit from "p-limit";
 import picomatch from "picomatch";
+import { handleFileError, isRegularFile } from "../fs-utils.js";
+import { logger } from "../logger.js";
 import { anyTrue } from "../promises.js";
 import {
   applyGlobalFallbacks,
@@ -30,9 +32,10 @@ import {
 import { withFsSpan, withTracingSpan } from "../telemetry.js";
 import { walkUpFrom } from "../walk-up.js";
 import { ENV_FILES, extractDsnFromEnvContent } from "./env-file.js";
-import { handleFileError, isRegularFile } from "../fs-utils.js";
 import { createDetectedDsn } from "./parser.js";
 import type { DetectedDsn } from "./types.js";
+
+const log = logger.withTag("dsn-project-root");
 
 /** Why a directory was chosen as project root */
 export type ProjectRootReason =
@@ -170,10 +173,37 @@ const BUILD_SYSTEM_MARKERS = [
 ] as const;
 
 /**
- * Regex for detecting root=true in .editorconfig.
- * Leading whitespace is valid per EditorConfig spec (allows indentation).
+ * Regex for detecting `root = true` in an .editorconfig preamble (optional
+ * inline `#` or `;` comment allowed).
  */
-const EDITORCONFIG_ROOT_REGEX = /^\s*root\s*=\s*true\s*$/im;
+const EDITORCONFIG_ROOT_LINE = /^\s*root\s*=\s*true\s*(?:[#;].*)?$/i;
+
+function getErrorCode(error: unknown): unknown {
+  return typeof error === "object" && error !== null && "code" in error
+    ? error.code
+    : undefined;
+}
+
+/**
+ * Per the EditorConfig spec, `root = true` only marks a repository boundary
+ * when it appears in the top-level preamble before the first `[section]` header.
+ */
+function hasEditorConfigRootInPreamble(content: string): boolean {
+  const normalized = content.startsWith("\uFEFF") ? content.slice(1) : content;
+  for (const rawLine of normalized.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (!line || line.startsWith("#") || line.startsWith(";")) {
+      continue;
+    }
+    if (line.startsWith("[")) {
+      return false;
+    }
+    if (EDITORCONFIG_ROOT_LINE.test(line)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Maximum concurrent stat() calls across all project-root detection work.
@@ -196,11 +226,16 @@ const statLimit = pLimit(STAT_CONCURRENCY);
  * Check if a path exists (file or directory) using stat.
  */
 async function pathExists(filePath: string): Promise<boolean> {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     await stat(filePath);
     return true;
-  } catch {
+  } catch (error) {
+    const code = getErrorCode(error);
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      log.debug(
+        `Failed to stat ${filePath}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     return false;
   }
 }
@@ -239,7 +274,6 @@ async function anyGlobMatches(
   // surfaces when iterating. Wrap the full open+iterate in one try/catch.
   // No explicit handle.close() needed: for-await-of auto-closes the Dir
   // handle when the loop exits (including early return or break).
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     // Pre-compile matchers outside the loop to avoid recompiling per entry.
     const matchers = patterns.map((p) => picomatch(p, { dot: true }));
@@ -249,7 +283,13 @@ async function anyGlobMatches(
       }
     }
     return false;
-  } catch {
+  } catch (error) {
+    const code = getErrorCode(error);
+    if (code !== "ENOENT" && code !== "ENOTDIR") {
+      log.debug(
+        `Failed to scan ${dir} for marker globs: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
     return false;
   }
 }
@@ -271,7 +311,7 @@ async function checkEditorConfigRoot(dir: string): Promise<boolean> {
       return false;
     }
     const content = await readFile(editorConfigPath, "utf-8");
-    return EDITORCONFIG_ROOT_REGEX.test(content);
+    return hasEditorConfigRootInPreamble(content);
   } catch (error) {
     handleFileError(error, {
       operation: "checkEditorConfigRoot",
@@ -381,7 +421,10 @@ function checkEnvForDsn(dir: string): Promise<DetectedDsn | null> {
         const content = await readFile(filePath, "utf-8");
         const dsn = extractDsnFromEnvContent(content);
         if (dsn) {
-          return createDetectedDsn(dsn, "env_file", filename);
+          const detected = createDetectedDsn(dsn, "env_file", filename);
+          if (detected) {
+            return detected;
+          }
         }
       } catch (error) {
         handleFileError(error, { operation: "checkEnvForDsn", path: filePath });
@@ -396,10 +439,12 @@ function checkEnvForDsn(dir: string): Promise<DetectedDsn | null> {
  * Returns home directory if it exists, otherwise filesystem root.
  */
 export function getStopBoundary(): string {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     return homedir();
-  } catch {
+  } catch (error) {
+    log.debug(
+      `Failed to resolve home directory stop boundary, falling back to "/": ${error instanceof Error ? error.message : String(error)}`,
+    );
     return "/";
   }
 }
