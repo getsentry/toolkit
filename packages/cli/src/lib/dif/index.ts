@@ -27,6 +27,7 @@ import {
   SourceBundleWriter,
 } from "@sentry/symbolic";
 import { toArrayBufferBytes } from "../bytes.js";
+import { reportCliError } from "../error-reporting.js";
 import { logger } from "../logger.js";
 import { getSeaRawAsset } from "../sea-assets.js";
 
@@ -126,17 +127,23 @@ function ensureInitialized(): void {
  * without this each file's bytes stay in the 4 GiB WASM heap until the
  * allocator aborts with `RuntimeError: unreachable`.
  *
- * A failure to free one handle (the module is unusable after a trap) is
- * logged and the rest are still freed. Each `free()` unregisters its
- * finalizer first, so none of them runs later against a broken module and
- * crashes the process.
+ * A handle fails to free only when an earlier call trapped and left the
+ * module unusable. The first failure is reported to Sentry, since the caller
+ * may have swallowed the trap itself, and the rest are still freed. Each
+ * `free()` unregisters its finalizer first, so none of them runs later
+ * against a broken module and crashes the process.
  */
 function freeHandles(handles: readonly { free(): void }[]): void {
+  let reported = false;
   for (const handle of handles) {
     try {
       handle.free();
     } catch (err) {
       log.debug("Failed to free a DIF parser handle", err);
+      if (!reported) {
+        reported = true;
+        reportCliError(err, { tags: { "dif.step": "free-handle" } });
+      }
     }
   }
 }
