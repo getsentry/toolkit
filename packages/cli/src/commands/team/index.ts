@@ -8,9 +8,7 @@ export const teamRoute = buildRouteMap({
   },
   docs: {
     brief: topLevelBrief("team"),
-    fullDescription:
-      "List and manage teams in your Sentry organizations.\n\n" +
-      "Alias: `sentry teams` → `sentry team list`",
+    fullDescription: "List and manage teams in your Sentry organizations.",
     hideRoute: {},
   },
 });

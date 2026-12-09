@@ -21,7 +21,6 @@ export const spanRoute = buildRouteMap({
       "List and explore individual spans within distributed traces or across projects.\n\n" +
       "Commands:\n" +
       "  list     List spans in a project or trace\n" +
-      "  view     View details of specific spans\n\n" +
-      "Alias: `sentry spans` → `sentry span list`",
+      "  view     View details of specific spans",
   },
 });

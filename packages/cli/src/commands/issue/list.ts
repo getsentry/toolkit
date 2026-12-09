@@ -1701,8 +1701,7 @@ export const listCommand = buildListCommand("issue", {
       '  Quoted:   message:"exact phrase with spaces"\n' +
       "  Built-in: is:unresolved, is:resolved, assigned:me, has:user\n" +
       "  Dates:    age:-24h (last 24h), firstSeen:+7d (older than 7d)\n" +
-      "  Docs:     https://docs.sentry.io/concepts/search/\n\n" +
-      "Alias: `sentry issues` → `sentry issue list`",
+      "  Docs:     https://docs.sentry.io/concepts/search/",
     examples: [
       {
         description: "List issues (project auto-detected)",

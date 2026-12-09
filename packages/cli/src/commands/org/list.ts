@@ -404,8 +404,7 @@ export const listCommand = buildCommand({
       "With SENTRY_FORCE_ENV_TOKEN=1, only the env token is used.\n\n" +
       "Pass a filter to only list organizations whose slug or name matches it,\n" +
       "ignoring case: exactly, as a prefix or substring, or with a small typo\n" +
-      "(best matches first), or as a glob like 'acme-*'.\n\n" +
-      "Alias: `sentry orgs` → `sentry org list`",
+      "(best matches first), or as a glob like 'acme-*'.",
     examples: [
       { description: "List organizations", run: "org list" },
       {

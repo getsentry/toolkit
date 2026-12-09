@@ -198,9 +198,7 @@ export const listCommand = buildListCommand("trace", {
   docs: {
     brief: "List recent traces in a project",
     fullDescription:
-      "List recent traces from Sentry projects.\n\n" +
-      `${TARGET_PATTERN_NOTE}\n\n` +
-      "Alias: `sentry traces` → `sentry trace list`",
+      "List recent traces from Sentry projects.\n\n" + TARGET_PATTERN_NOTE,
     examples: [
       { description: "List recent traces", run: "trace list" },
       {
