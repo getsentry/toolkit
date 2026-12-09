@@ -10,7 +10,7 @@
  * it can't be run as is. Nothing here runs a command.
  *
  * Mappings follow the migration guide
- * (`apps/cli-docs/src/content/docs/migrating-from-v3.md`) and its shim.
+ * (`apps/cli-docs/src/content/docs/migrating-from-v3.md`).
  */
 
 import { sentry } from "./app-identity.js";

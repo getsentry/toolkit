@@ -18,11 +18,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, test } from "vitest";
 import {
-  SENTRY_CLI_FORWARDED_WARNING,
-  SENTRY_CLI_RENAMED_EXIT_CODE,
-  SENTRY_CLI_RENAMED_MESSAGE,
   SENTRY_CLI_SHIM_ARG,
-} from "../../src/lib/sentry-cli-rename.js";
+  SENTRY_CLI_WARNING,
+} from "../../src/lib/sentry-cli-compat.js";
 import { shellQuote } from "../../src/lib/utils.js";
 import { getCliCommand } from "../fixture.js";
 import { cleanupTestDir, createTestConfigDir } from "../helpers.js";
@@ -68,78 +66,76 @@ function runThroughLink(args: string[]) {
   }
 }
 
+/** A debug file with a known debug ID (see symbolication.test.ts). */
+const LIBCRASH = join(
+  import.meta.dirname,
+  "../fixtures/symbolication/libcrash.so",
+);
+const LIBCRASH_DEBUG_ID = "9aff09cf-f6b3-7516-1d8f-a743dadbd154";
+
 describe("run as sentry-cli", () => {
-  test("says the command is now sentry and fails, even for --version", () => {
+  const version = run(["--version"]).stdout;
+
+  test("--version prints the v4 version, with the warning on stderr", () => {
     const result = run(["--version"], "sentry-cli");
 
-    expect(result.status).toBe(SENTRY_CLI_RENAMED_EXIT_CODE);
-    expect(result.stderr).toBe(SENTRY_CLI_RENAMED_MESSAGE);
-    expect(result.stdout).toBe("");
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe(version);
+    expect(result.stderr).toBe(SENTRY_CLI_WARNING);
   });
 
   // Symlinks need extra rights on Windows.
   test.skipIf(process.platform === "win32")(
-    "says the command is now sentry through a sentry-cli symlink",
+    "runs as sentry through a sentry-cli symlink",
     () => {
       const result = runThroughLink(["--version"]);
 
-      expect(result.status).toBe(SENTRY_CLI_RENAMED_EXIT_CODE);
-      expect(result.stderr).toBe(SENTRY_CLI_RENAMED_MESSAGE);
-      expect(result.stdout).toBe("");
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe(version);
+      expect(result.stderr).toBe(SENTRY_CLI_WARNING);
     },
   );
 
-  test("says the command is now sentry from the install script's sentry-cli", () => {
+  test("runs as sentry from the install script's sentry-cli", () => {
     const result = run([SENTRY_CLI_SHIM_ARG, "--version"]);
 
-    expect(result.status).toBe(SENTRY_CLI_RENAMED_EXIT_CODE);
-    expect(result.stderr).toBe(SENTRY_CLI_RENAMED_MESSAGE);
-    expect(result.stdout).toBe("");
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe(version);
+    expect(result.stderr).toBe(SENTRY_CLI_WARNING);
   });
 
-  test.each([
-    ["releases", "new", "1.0.0"],
-    ["sourcemaps", "inject", "./dist"],
-    ["debug-files", "check", "./out"],
-  ])("still says the command is now sentry for %s %s", (...args) => {
-    const result = run(args, "sentry-cli");
-
-    expect(result.status).toBe(SENTRY_CLI_RENAMED_EXIT_CODE);
-    expect(result.stderr).toBe(SENTRY_CLI_RENAMED_MESSAGE);
-  });
-
-  test.each([
-    {
-      name: "argv0",
-      args: ["debug-files", "upload", "--help"],
-      argv0: "sentry-cli",
-    },
-    {
-      name: "install script",
-      args: [SENTRY_CLI_SHIM_ARG, "sourcemaps", "upload", "--help"],
-    },
-  ])(
-    "runs a v3 upload command as sentry, with a warning ($name)",
-    ({ args, argv0 }) => {
-      const result = run(args, argv0);
-
-      expect(result.status, result.stderr).toBe(0);
-      expect(result.stderr).toBe(SENTRY_CLI_FORWARDED_WARNING);
-      expect(result.stdout).toContain("upload");
-    },
-  );
-
-  test("runs as sentry when the first argument is sentry-cli", () => {
-    const result = run(["sentry-cli"]);
-
-    expect(result.stderr).not.toContain("sentry-cli is now sentry");
-  });
-
-  test("runs a hidden v3 alias as sentry", () => {
-    const result = run(["releases", "--help"]);
+  test("runs v4 syntax, and keeps --json output free of the warning", () => {
+    const result = run(
+      ["debug-files", "check", LIBCRASH, "--json"],
+      "sentry-cli",
+    );
 
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stderr).not.toContain("sentry-cli is now sentry");
+    expect(result.stderr).toBe(SENTRY_CLI_WARNING);
+    expect(JSON.parse(result.stdout).objects[0].debugId).toBe(
+      LIBCRASH_DEBUG_ID,
+    );
+  });
+
+  test("runs a hidden v3 alias", () => {
+    const result = run(["releases", "--help"], "sentry-cli");
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toBe(SENTRY_CLI_WARNING);
+    expect(result.stdout).toContain("releases");
+  });
+
+  test("does not warn as sentry", () => {
+    const result = run(["--version"]);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).not.toContain(SENTRY_CLI_WARNING);
+  });
+
+  test("does not warn when the first argument is sentry-cli", () => {
+    const result = run(["sentry-cli"]);
+
+    expect(result.stderr).not.toContain(SENTRY_CLI_WARNING);
   });
 });
 
@@ -164,13 +160,6 @@ else
   echo "warning: sentry-cli not installed, download from https://github.com/getsentry/sentry-cli/releases"
 fi
 `;
-
-/** A debug file with a known debug ID (see symbolication.test.ts). */
-const LIBCRASH = join(
-  import.meta.dirname,
-  "../fixtures/symbolication/libcrash.so",
-);
-const LIBCRASH_DEBUG_ID = "9aff09cf-f6b3-7516-1d8f-a743dadbd154";
 
 /**
  * Put a `sentry-cli` in `dir` that runs the CLI through a link named
@@ -276,7 +265,7 @@ describe.skipIf(process.platform === "win32")(
       );
 
       expect(result.status, result.stderr).toBe(0);
-      expect(result.stderr).toContain(SENTRY_CLI_FORWARDED_WARNING);
+      expect(result.stderr).toContain(SENTRY_CLI_WARNING);
       expect(result.stderr).toContain("this is sentry-cli v3 syntax");
       expect(store.difs.map((dif) => dif.debugId)).toContain(LIBCRASH_DEBUG_ID);
     });
