@@ -150,8 +150,9 @@ brew install getsentry/tools/sentry-cli@3
 The v4 image keeps the `getsentry/sentry-cli` name and the `/work` working
 directory, so `docker run --rm -v "$PWD:/work" getsentry/sentry-cli <command>`
 keeps working once you update the [command names](#command-changes). `latest`
-is v4. To stay on v3, use `getsentry/sentry-cli:3`, which follows the newest
-3.x release, or a 3.x version tag. What changed:
+is v4, and from 4.8.0, `4` follows the newest 4.x release. To stay on v3, use
+`getsentry/sentry-cli:3`, which follows the newest 3.x release, or a 3.x
+version tag. What changed:
 
 - The entrypoint runs `sentry`. Like v3, it runs `sh` instead when that's the
   first argument; unlike v3, it doesn't drop a leading `sentry-cli` argument.

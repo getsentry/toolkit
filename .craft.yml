@@ -206,6 +206,16 @@ workspaces:
         target:
           image: getsentry/sentry-cli
           format: "{{{image}}}:latest"
+      # `4` tracks 4.x, like getsentry/sentry-cli's `3`. Craft's docker target
+      # has no major-version variable, so v5 needs this changed. Like `latest`,
+      # every release moves it, including prereleases and patches of an older
+      # minor.
+      - name: docker
+        id: Docker Hub (4)
+        source: ghcr.io/getsentry/toolkit/sentry-cli
+        target:
+          image: getsentry/sentry-cli
+          format: "{{{image}}}:4"
     # Fail before publishing anything if an artifact for the v3 names is missing.
     requireNames:
       - *npm-sentry-cli
