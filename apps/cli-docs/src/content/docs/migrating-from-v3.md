@@ -228,7 +228,6 @@ These are identical, or the old plural form still works as a shortcut:
 | v3 | v4 |
 |----|----|
 | `sentry-cli info` | `sentry info` |
-| `sentry-cli send-event …` | `sentry send-event …` |
 | `sentry-cli bash-hook` | `sentry bash-hook` |
 | `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
 | `sentry-cli debug-files …` | `sentry debug-files …` |
@@ -285,6 +284,7 @@ These live under a different group now:
 | `sentry-cli logout` | `sentry auth logout` |
 | `sentry-cli update` | `sentry cli upgrade` |
 | `sentry-cli uninstall` | `sentry cli uninstall` |
+| `sentry-cli send-event …` | `sentry event send …` |
 | `sentry-cli deploys new …` | `sentry release deploy …` (create) |
 | `sentry-cli deploys list …` | `sentry release deploys …` (list) |
 | `sentry-cli upload-dif …` | `sentry debug-files upload …` |
@@ -298,9 +298,10 @@ These live under a different group now:
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
-The `proguard`, `dart-symbol-map`, and `react-native` groups are the exception:
-their v3 names still work for now, hidden from `--help`, so build scripts that
-call them keep running. They may be removed later, so switch to the new names.
+`send-event` and the `proguard`, `dart-symbol-map`, and `react-native` groups
+are the exception: their v3 names still work for now, hidden from `--help`, so
+build scripts that call them keep running. They may be removed later, so switch
+to the new names.
 
 `debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
