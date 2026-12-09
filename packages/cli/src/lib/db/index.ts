@@ -24,7 +24,12 @@ import {
   isReadonlyHandlingSilenced,
 } from "./resilient.js";
 import { initSchema, runMigrations } from "./schema.js";
-import { Database, type DatabaseHandle, resolveDriver } from "./sqlite.js";
+import {
+  Database,
+  type DatabaseHandle,
+  MissingSqliteDriverError,
+  resolveDriver,
+} from "./sqlite.js";
 
 export {
   CONFIG_DIR_ENV_VAR,
@@ -55,6 +60,58 @@ let openError: Error | undefined;
  * Later reads in this process use a throwaway in-memory database instead.
  */
 let detached = false;
+
+/**
+ * The missing-driver error last seen by {@link hasDriver}, so it is logged
+ * once and {@link requireLocalDatabase} can throw it.
+ */
+let missingDriver: MissingSqliteDriverError | undefined;
+
+/**
+ * Whether this runtime has a SQLite driver (Node.js 22.15+, or an older
+ * Node.js with `@sentry/cli-sqlite-wasm`). `resolveDriver` remembers the
+ * answer, so this is cheap to call on every `getDatabase()`.
+ */
+function hasDriver(): boolean {
+  try {
+    resolveDriver();
+    return true;
+  } catch (error) {
+    if (!(error instanceof MissingSqliteDriverError)) {
+      throw error;
+    }
+    if (missingDriver !== error) {
+      missingDriver = error;
+      log.debug(
+        `${error.message} Running without the local database: nothing is cached or saved, and auth comes from environment variables.`,
+      );
+    }
+    return false;
+  }
+}
+
+/**
+ * The error a command that must keep local state (a login, a default) throws
+ * when this runtime has no SQLite driver, or `undefined` when it has one.
+ */
+export function localDatabaseUnavailable():
+  | MissingSqliteDriverError
+  | undefined {
+  return hasDriver() ? undefined : missingDriver;
+}
+
+/**
+ * Throw {@link MissingSqliteDriverError} when this runtime has no SQLite
+ * driver. Commands that persist what the user asked for (`auth login`,
+ * `cli defaults`) call it before they change anything; every other command
+ * runs on the null store instead.
+ */
+export function requireLocalDatabase(): void {
+  const error = localDatabaseUnavailable();
+  if (error) {
+    throw error;
+  }
+}
 
 /**
  * Whether the process-exit close handler has been registered.
@@ -135,10 +192,17 @@ function setDbPermissions(): void {
  * a read-only config directory, a corrupt file), this warns and uses an
  * in-memory database for the rest of the process, so the command still runs.
  *
+ * With no SQLite driver at all, even an in-memory database can't open, so
+ * this returns the null store: reads miss and writes are dropped. Commands
+ * that must persist call {@link requireLocalDatabase} first.
+ *
  * An invocation with persistence off gets a read-only view instead (see
  * {@link getReadOnlyDatabase}).
  */
 export function getDatabase(): DatabaseHandle {
+  if (!hasDriver()) {
+    return nullDatabase;
+  }
   if (isPersistenceDisabled()) {
     return getReadOnlyDatabase();
   }
@@ -189,7 +253,7 @@ function getSharedDatabase({ fallback }: { fallback: boolean }): Database {
 
   // The in-memory fallback needs a driver too. Without one, fail with the
   // driver's error rather than a warning followed by the same failure.
-  resolveDriver();
+  requireLocalDatabase();
   try {
     db = openDatabase(dbPath);
   } catch (error) {
@@ -329,6 +393,7 @@ export function getRawDatabase(): Database {
   if (isPersistenceDisabled()) {
     throw new Error("The local database is off for this invocation");
   }
+  requireLocalDatabase();
   if (!rawDb) {
     // Ensure database is initialized
     getDatabase();

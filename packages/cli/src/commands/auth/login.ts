@@ -31,7 +31,7 @@ import {
   parseLoginEmail,
   splitLoginTarget,
 } from "../../lib/db/accounts.js";
-import { getDbPath } from "../../lib/db/index.js";
+import { getDbPath, requireLocalDatabase } from "../../lib/db/index.js";
 import { getUserInfo, setUserInfo } from "../../lib/db/user.js";
 import { getEnv } from "../../lib/env.js";
 import {
@@ -612,6 +612,8 @@ export const loginCommand = buildCommand({
     // existing session. An empty --token is invalid, not an OAuth request.
     const token =
       flags.token === undefined ? undefined : normalizeAuthToken(flags.token);
+    // A login has nowhere to go without a SQLite driver.
+    requireLocalDatabase();
 
     // Apply --url first so the device flow / token refresh target the
     // requested instance. Default URL persistence is deferred until login

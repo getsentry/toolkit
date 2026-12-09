@@ -51,6 +51,8 @@ import {
   withCompletionTarget,
 } from "./completion-target.js";
 import { getAuthConfig, hasUsableStoredAccount } from "./db/auth.js";
+import { localDatabaseUnavailable } from "./db/index.js";
+import { MissingSqliteDriverError } from "./db/sqlite.js";
 import { getEnv } from "./env.js";
 import { AuthError, CliError, OutputError } from "./errors.js";
 import { warning } from "./formatters/colors.js";
@@ -915,6 +917,14 @@ export function buildCommand<
       // A usable stored account defers the check: the command's target may
       // select it even when the account in effect is logged out.
       if (requiresAuth && !getAuthConfig() && !hasUsableStoredAccount()) {
+        // Without a SQLite driver a stored login can't be read, and logging
+        // in can't store one, so say why instead of offering a login.
+        const noDatabase = localDatabaseUnavailable();
+        if (noDatabase) {
+          throw new MissingSqliteDriverError(
+            `Set SENTRY_AUTH_TOKEN to authenticate without a stored login. ${noDatabase.suggestion ?? ""}`.trim(),
+          );
+        }
         throw new AuthError("not_authenticated");
       }
 

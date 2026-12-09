@@ -7,7 +7,7 @@
  * backup code never act on the in-memory copy.
  */
 
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import Module, { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -15,6 +15,7 @@ import {
   closeDatabase,
   getDatabase,
   getRawDatabase,
+  requireLocalDatabase,
 } from "../../../src/lib/db/index.js";
 import {
   resetReadonlyWarning,
@@ -22,6 +23,7 @@ import {
 } from "../../../src/lib/db/resilient.js";
 import {
   __setDriverForTests,
+  MissingSqliteDriverError,
   WASM_DRIVER_PACKAGE,
 } from "../../../src/lib/db/sqlite.js";
 import { getMetadata, setMetadata } from "../../../src/lib/db/utils.js";
@@ -154,28 +156,38 @@ describe("getDatabase when cli.db can't be opened", () => {
 });
 
 describe("getDatabase without the WASM SQLite package", () => {
-  test("fails with a ConfigError instead of the in-memory fallback", () => {
+  test("runs on the null store, and requireLocalDatabase throws the driver error", () => {
     __setDriverForTests("wasm");
     const restore = hideWasmDriverPackage();
     const stderr = captureStderr();
-    let error: unknown;
     try {
-      getDatabase();
-    } catch (thrown) {
-      error = thrown;
+      // Reads miss and writes are dropped.
+      const db = getDatabase();
+      setMetadata(db, { k: "v" });
+      expect(getMetadata(db, ["k"]).size).toBe(0);
+
+      let error: unknown;
+      try {
+        requireLocalDatabase();
+      } catch (thrown) {
+        error = thrown;
+      }
+      expect(error).toBeInstanceOf(MissingSqliteDriverError);
+      const configError = error as ConfigError;
+      expect(configError.exitCode).toBe(EXIT.CONFIG);
+      expect(configError.message).toContain(
+        `${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed`,
+      );
+      expect(configError.format()).toContain("Node.js 22.15 or later");
+      expect(configError.format()).toContain("https://cli.sentry.dev/install");
+      expect(() => getRawDatabase()).toThrow(MissingSqliteDriverError);
     } finally {
       restore();
     }
 
-    expect(error).toBeInstanceOf(ConfigError);
-    const configError = error as ConfigError;
-    expect(configError.exitCode).toBe(EXIT.CONFIG);
-    expect(configError.message).toContain(
-      `${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed`,
-    );
-    expect(configError.format()).toContain("Node.js 22.15 or later");
-    expect(configError.format()).toContain("https://cli.sentry.dev/install");
-    expect(stderr()).not.toContain("Could not open the local database");
+    // Nothing on stdout or stderr, and no cli.db.
+    expect(stderr()).toBe("");
+    expect(existsSync(join(getConfigDir(), "cli.db"))).toBe(false);
   });
 
   test("opens cli.db once the package is there", () => {

@@ -208,12 +208,15 @@ function hasNativeNodeSqlite(): boolean {
 
 let resolvedDriver: ResolvedDriver | null = null;
 
+/** Remembered so a runtime with no driver looks for one only once. */
+let missingDriverError: MissingSqliteDriverError | null = null;
+
 /**
  * Test-only override for which driver {@link resolveDriver} returns.
  * `null` means "use normal runtime detection".
  * @internal
  */
-let forcedDriverKind: DriverKind | null = null;
+let forcedDriverKind: DriverKind | "missing" | null = null;
 
 /**
  * Force a specific backing driver for the next connection(s), or reset to
@@ -221,13 +224,38 @@ let forcedDriverKind: DriverKind | null = null;
  * change takes effect immediately.
  *
  * Intended for tests that need to exercise the WASM fallback on a modern
- * Node.js (where native `node:sqlite` would otherwise be chosen).
+ * Node.js (where native `node:sqlite` would otherwise be chosen), or, with
+ * `"missing"`, a runtime that has neither driver.
  *
  * @internal
  */
-export function __setDriverForTests(kind: DriverKind | null): void {
+export function __setDriverForTests(kind: DriverKind | "missing" | null): void {
   forcedDriverKind = kind;
   resolvedDriver = null;
+  missingDriverError = null;
+}
+
+/**
+ * This runtime has no built-in `node:sqlite`, and {@link WASM_DRIVER_PACKAGE}
+ * is not installed.
+ *
+ * `getDatabase()` treats it as "no local database" and hands out the null
+ * store, so most commands still run. Commands that must persist what the user
+ * asked for, such as `auth login`, throw it.
+ */
+export class MissingSqliteDriverError extends ConfigError {
+  constructor(
+    suggestion = `Run the CLI on Node.js ${NODE_SQLITE_MIN_VERSION.join(".")} or later, or install the standalone binary: curl -fsSL https://cli.sentry.dev/install | bash`,
+  ) {
+    const runtime = process.versions["bun"]
+      ? `Bun ${process.versions["bun"]}`
+      : `Node.js ${process.version}`;
+    super(
+      `${runtime} has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed.`,
+      suggestion,
+    );
+    this.name = "MissingSqliteDriverError";
+  }
 }
 
 /**
@@ -235,7 +263,7 @@ export function __setDriverForTests(kind: DriverKind | null): void {
  *
  * npm skips the package when the CLI was installed on Node.js 22.15+ (such
  * as an `npx` cache or a global install shared with an older Node.js), so a
- * missing package gets a {@link ConfigError} that says how to fix it.
+ * missing package gets a {@link MissingSqliteDriverError}.
  */
 // oxlint-disable-next-line typescript/no-explicit-any -- driver types loaded lazily
 function loadWasmDriver(): any {
@@ -248,13 +276,7 @@ function loadWasmDriver(): any {
       throw error;
     }
     log.debug(`Could not load ${WASM_DRIVER_PACKAGE}`, error);
-    const runtime = process.versions["bun"]
-      ? `Bun ${process.versions["bun"]}`
-      : `Node.js ${process.version}`;
-    throw new ConfigError(
-      `${runtime} has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed.`,
-      `Run the CLI on Node.js ${NODE_SQLITE_MIN_VERSION.join(".")} or later, or install the standalone binary: curl -fsSL https://cli.sentry.dev/install | bash`,
-    );
+    throw new MissingSqliteDriverError();
   }
 }
 
@@ -274,6 +296,12 @@ function loadWasmDriver(): any {
 export function resolveDriver(): ResolvedDriver {
   if (resolvedDriver) {
     return resolvedDriver;
+  }
+  if (forcedDriverKind === "missing") {
+    missingDriverError ??= new MissingSqliteDriverError();
+  }
+  if (missingDriverError) {
+    throw missingDriverError;
   }
 
   if (
@@ -299,7 +327,14 @@ export function resolveDriver(): ResolvedDriver {
     }
   }
 
-  resolvedDriver = { Ctor: loadWasmDriver(), kind: "wasm" };
+  try {
+    resolvedDriver = { Ctor: loadWasmDriver(), kind: "wasm" };
+  } catch (error) {
+    if (error instanceof MissingSqliteDriverError) {
+      missingDriverError = error;
+    }
+    throw error;
+  }
   return resolvedDriver;
 }
 

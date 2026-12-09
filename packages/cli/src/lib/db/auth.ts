@@ -63,7 +63,7 @@ import {
 } from "./accounts.js";
 import { getAccountScope, resetAccountScopes } from "./account-scope.js";
 import { hashIdentity } from "./identity-hash.js";
-import { getDatabase, withDbSpan } from "./index.js";
+import { getDatabase, requireLocalDatabase, withDbSpan } from "./index.js";
 import { clearCompletionCache } from "./completion-cache.js";
 import { clearAllIssueOrgCache } from "./issue-org-cache.js";
 import { clearTrustedHostState } from "./regions.js";
@@ -692,6 +692,8 @@ export function setAuthToken(
   options?: SetAuthTokenOptions,
 ): string {
   const normalizedToken = normalizeAuthToken(token);
+  // Credentials the user logged in with must not vanish into the null store.
+  requireLocalDatabase();
   const reauthorizeId = options?.accountId;
   if (!reauthorizeId) {
     // A login, not a refresh: it targets the stored active account (or a

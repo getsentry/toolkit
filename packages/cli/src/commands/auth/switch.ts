@@ -17,6 +17,7 @@ import {
   completingParser,
   parseAccountSelector,
 } from "../../lib/completion-target.js";
+import { requireLocalDatabase } from "../../lib/db/index.js";
 import {
   type AccountSummary,
   getAccountRow,
@@ -124,6 +125,7 @@ export const switchCommand = buildCommand({
     },
   },
   async *func(this: SentryContext, flags: SwitchFlags, selector?: string) {
+    requireLocalDatabase();
     const accounts = listAccounts();
     if (accounts.length === 0) {
       throw new AuthError("not_authenticated", undefined, {

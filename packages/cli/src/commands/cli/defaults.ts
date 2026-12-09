@@ -19,6 +19,7 @@ import { choiceParser } from "../../lib/completion-target.js";
 import { normalizeUrl } from "../../lib/constants.js";
 import { readCaCertFile } from "../../lib/custom-ca.js";
 import { parseCustomHeaders } from "../../lib/custom-headers.js";
+import { requireLocalDatabase } from "../../lib/db/index.js";
 import {
   clearAllDefaults,
   getOnOffPreference,
@@ -375,6 +376,10 @@ export const defaultsCommand = buildCommand({
       );
     }
     const keyArg = isShowVerb ? undefined : rawKeyArg;
+    // Setting or clearing a default has nowhere to go without a SQLite driver.
+    if (flags.clear || valueArg !== undefined) {
+      requireLocalDatabase();
+    }
 
     // No key specified — show all or clear all
     if (!keyArg) {
