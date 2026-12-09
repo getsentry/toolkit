@@ -183,39 +183,53 @@ export function validateHexId(value: string, label: string): string {
   return normalized;
 }
 
+/** Dash-separated hex groups (no leading, trailing, or consecutive dashes). */
+const DASHED_SPAN_ID_RE = /^[0-9a-f]+(?:-[0-9a-f]+)+$/;
+
+function normalizeSpanId(value: string): string {
+  const trimmed = value.trim().toLowerCase();
+  if (DASHED_SPAN_ID_RE.test(trimmed)) {
+    const stripped = trimmed.replace(DASH_GLOBAL_RE, "");
+    if (SPAN_ID_RE.test(stripped)) {
+      return stripped;
+    }
+  }
+  return trimmed;
+}
+
 /** Non-throwing check: whether {@link validateSpanId} accepts `value`. */
 export function isSpanId(value: string): boolean {
-  return SPAN_ID_RE.test(
-    value.trim().toLowerCase().replace(DASH_GLOBAL_RE, ""),
-  );
+  return SPAN_ID_RE.test(normalizeSpanId(value));
 }
 
 /**
  * Validate that a string is a 16-character hexadecimal span ID.
  * Trims whitespace and normalizes to lowercase before validation.
  *
- * Dashes are stripped automatically so users can paste IDs in dash-separated
- * formats (e.g., from debugging tools that format span IDs with dashes).
+ * Internal single dashes are stripped when the remaining hex digits form a
+ * 16-character span ID (e.g., from debugging tools that format span IDs with
+ * dashes). Leading, trailing, or consecutive dashes are not stripped so
+ * flag-like inputs are rejected and invalid values are preserved in errors.
  *
  * @param value - The string to validate
  * @returns The trimmed, lowercased, validated span ID
  * @throws {ValidationError} If the format is invalid
  */
 export function validateSpanId(value: string): string {
-  const trimmed = value.trim().toLowerCase().replace(DASH_GLOBAL_RE, "");
+  const normalized = normalizeSpanId(value);
 
-  if (!SPAN_ID_RE.test(trimmed)) {
+  if (!SPAN_ID_RE.test(normalized)) {
     const display =
-      trimmed.length > MAX_DISPLAY_LENGTH
-        ? `${trimmed.slice(0, MAX_DISPLAY_LENGTH - 3)}...`
-        : trimmed;
+      normalized.length > MAX_DISPLAY_LENGTH
+        ? `${normalized.slice(0, MAX_DISPLAY_LENGTH - 3)}...`
+        : normalized;
 
     let message =
       `Invalid span ID "${display}". Expected a 16-character hexadecimal string.\n\n` +
       "Example: a1b2c3d4e5f67890";
 
-    // Detect 32-char hex (trace/log ID) passed as span ID
-    if (HEX_ID_RE.test(trimmed)) {
+    // Detect 32-char hex or UUID (trace/log ID) passed as span ID
+    if (HEX_ID_RE.test(normalizeHexId(normalized))) {
       message +=
         "\n\nThis looks like a trace ID (32 characters), not a span ID.";
     }
@@ -223,7 +237,7 @@ export function validateSpanId(value: string): string {
     throw new ValidationError(message);
   }
 
-  return trimmed;
+  return normalized;
 }
 
 // ---------------------------------------------------------------------------
@@ -293,6 +307,10 @@ export function ageInDaysFromUuidV7(
   if (!decoded) {
     return null;
   }
-  const diffMs = now.getTime() - decoded.createdAt.getTime();
+  const nowMs = now.getTime();
+  if (!Number.isFinite(nowMs)) {
+    return null;
+  }
+  const diffMs = nowMs - decoded.createdAt.getTime();
   return diffMs / (24 * 60 * 60 * 1000);
 }
