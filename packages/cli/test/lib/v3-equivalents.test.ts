@@ -50,21 +50,39 @@ function equivalent(
 
 describe("findV4Equivalent", () => {
   describe("releases <subcommand>", () => {
+    const PLURAL = "v4 renamed releases to release.";
+    const FILES_RENAMED =
+      "v4 renamed release files upload-sourcemaps to sourcemap upload.";
     test.each([
-      [["releases", "new", "1.0.0"], "sentry release create 1.0.0"],
-      [["releases", "finalize", "1.0.0"], "sentry release finalize 1.0.0"],
+      [
+        ["releases", "new", "1.0.0"],
+        "sentry release create 1.0.0",
+        [PLURAL, "v4 renamed release new to release create."],
+      ],
+      [
+        ["releases", "finalize", "1.0.0"],
+        "sentry release finalize 1.0.0",
+        [PLURAL],
+      ],
       [
         ["releases", "set-commits", "1.0.0", "--auto"],
         "sentry release set-commits 1.0.0 --auto",
+        [PLURAL],
       ],
       [
         ["releases", "set-commits", "1.0.0", "-c", "acme/web@abc123"],
         "sentry release set-commits 1.0.0 --commit acme/web@abc123",
+        [PLURAL, "v4 spells -c as --commit."],
       ],
-      [["releases", "info", "1.0.0"], "sentry release view 1.0.0"],
+      [
+        ["releases", "info", "1.0.0"],
+        "sentry release view 1.0.0",
+        [PLURAL, "v4 renamed release info to release view."],
+      ],
       [
         ["releases", "new", "1.0.0", "--finalize", "--url", "https://x.test/1"],
         "sentry release create 1.0.0 --finalize --url https://x.test/1",
+        [PLURAL, "v4 renamed release new to release create."],
       ],
       [
         [
@@ -78,24 +96,29 @@ describe("findV4Equivalent", () => {
           "web",
         ],
         "sentry release deploy 1.0.0 production web",
+        [PLURAL, "v4 renamed release deploys new to release deploy."],
       ],
       [
         ["releases", "deploys", "1.0.0", "new", "-u", "https://ci.test/42"],
         "sentry release deploy 1.0.0 <environment> --url https://ci.test/42",
+        [
+          PLURAL,
+          "v4 renamed release deploys new to release deploy.",
+          "v4 spells -u as --url.",
+        ],
       ],
       [
         ["releases", "deploys", "1.0.0", "list"],
         "sentry release deploys 1.0.0",
+        [PLURAL],
       ],
       [
         ["releases", "deploys", "list", "1.0.0"],
         "sentry release deploys 1.0.0",
+        [PLURAL],
       ],
-    ])("%j → %s", (args, command) => {
-      expect(equivalent(args, true)).toEqual({
-        commands: [command],
-        notes: [],
-      });
+    ])("%j → %s", (args, command, notes) => {
+      expect(equivalent(args, true)).toEqual({ commands: [command], notes });
     });
 
     test("releases files upload-sourcemaps becomes sourcemap upload --release", () => {
@@ -117,7 +140,11 @@ describe("findV4Equivalent", () => {
         commands: [
           "sentry sourcemap upload ./dist --url-prefix '~/static/js' --release 1.0.0",
         ],
-        notes: ["--rewrite is the default in v4; dropped."],
+        notes: [
+          PLURAL,
+          FILES_RENAMED,
+          "--rewrite is the default in v4; dropped.",
+        ],
       });
     });
 
@@ -132,7 +159,7 @@ describe("findV4Equivalent", () => {
           "sentry sourcemap upload ./a --release 1.0.0",
           "sentry sourcemap upload ./b --release 1.0.0",
         ],
-        notes: ["v4 uploads one directory per run."],
+        notes: [PLURAL, FILES_RENAMED, "v4 uploads one directory per run."],
       });
     });
 
@@ -144,7 +171,8 @@ describe("findV4Equivalent", () => {
           true,
         );
         expect(found?.commands).toEqual([]);
-        expect(found?.notes[0]).toContain(
+        expect(found?.notes).toHaveLength(2);
+        expect(found?.notes[1]).toContain(
           "sourcemap upload <directory> --release 1.0.0",
         );
       },
@@ -158,17 +186,27 @@ describe("findV4Equivalent", () => {
   });
 
   describe("releases -o / -p", () => {
+    const PLURAL = "v4 renamed releases to release.";
+    const LIST_TARGET =
+      "v4 takes the org and project as <org>/<project>, not as flags.";
+    const ORG_VERSION = "v4 takes the org as <org>/<version>, not as a flag.";
     test.each([
-      [["releases", "-p", "web"], "sentry release list web"],
-      [["releases", "-o", "acme"], "sentry release list acme/"],
-      [["releases", "-o", "acme", "-p", "web"], "sentry release list acme/web"],
+      [["releases", "-p", "web"], "sentry release list web", [LIST_TARGET]],
+      [["releases", "-o", "acme"], "sentry release list acme/", [LIST_TARGET]],
+      [
+        ["releases", "-o", "acme", "-p", "web"],
+        "sentry release list acme/web",
+        [LIST_TARGET],
+      ],
       [
         ["releases", "-o", "acme", "-p", "web", "new", "1.0.0"],
         "sentry release create acme/1.0.0 -p web",
+        ["v4 renamed release new to release create.", ORG_VERSION],
       ],
       [
         ["releases", "--org", "acme", "--project", "web", "finalize", "1.0.0"],
         "sentry release finalize acme/1.0.0",
+        [ORG_VERSION],
       ],
       [
         [
@@ -184,9 +222,13 @@ describe("findV4Equivalent", () => {
           "prod",
         ],
         "sentry release deploy acme/1.0.0 prod",
+        [ORG_VERSION, "v4 renamed release deploys new to release deploy."],
       ],
-    ])("%j → %s", (args, command) => {
-      expect(equivalent(args)).toEqual({ commands: [command], notes: [] });
+    ])("%j → %s", (args, command, notes) => {
+      expect(equivalent(args)).toEqual({
+        commands: [command],
+        notes: [PLURAL, ...notes],
+      });
     });
   });
 
@@ -223,7 +265,11 @@ describe("findV4Equivalent", () => {
         commands: [
           "SENTRY_URL=https://sentry.example.com sentry release create 1.0.0",
         ],
-        notes: ["v4 reads the Sentry URL from SENTRY_URL, not --url."],
+        notes: [
+          "v4 reads the Sentry URL from SENTRY_URL, not --url.",
+          "v4 renamed releases to release.",
+          "v4 renamed release new to release create.",
+        ],
       });
     });
 
@@ -246,11 +292,18 @@ describe("findV4Equivalent", () => {
         equivalent(["--release", "1.0.0", "sourcemaps", "upload", "./dist"]),
       ).toEqual({
         commands: ["sentry sourcemap upload ./dist --release 1.0.0"],
-        notes: ["v4 reads command flags only after the command."],
+        notes: [
+          "v4 reads command flags only after the command.",
+          "v4 renamed sourcemaps to sourcemap.",
+        ],
       });
-      expect(equivalent(["-c", "next", "issues", "list"])?.commands).toEqual([
-        "sentry issue list -c next",
-      ]);
+      expect(equivalent(["-c", "next", "issues", "list"])).toEqual({
+        commands: ["sentry issue list -c next"],
+        notes: [
+          "v4 reads command flags only after the command.",
+          "v4 renamed issues to issue.",
+        ],
+      });
     });
 
     test("v4 global flags before the command stay", () => {
@@ -273,7 +326,10 @@ describe("findV4Equivalent", () => {
         equivalent(["--allow-failure", "sourcemaps", "upload", "./dist"]),
       ).toEqual({
         commands: ["sentry sourcemap upload ./dist || true"],
-        notes: ["v4 has no --allow-failure; `|| true` ignores a failure."],
+        notes: [
+          "v4 has no --allow-failure; `|| true` ignores a failure.",
+          "v4 renamed sourcemaps to sourcemap.",
+        ],
       });
     });
 
@@ -282,11 +338,16 @@ describe("findV4Equivalent", () => {
         equivalent(["-o", "acme", "-p", "web", "releases", "new", "1.0.0"]),
       ).toEqual({
         commands: ["sentry release create acme/1.0.0 -p web"],
-        notes: ["v4 reads command flags only after the command."],
+        notes: [
+          "v4 reads command flags only after the command.",
+          "v4 renamed releases to release.",
+          "v4 renamed release new to release create.",
+          "v4 takes the org as <org>/<version>, not as a flag.",
+        ],
       });
       expect(
         equivalent(["-o", "acme", "debug-files", "upload", "./b"])?.commands,
-      ).toEqual(["sentry debug-files upload ./b --org acme"]);
+      ).toEqual(["SENTRY_ORG=acme sentry debug-files upload ./b"]);
     });
 
     test("a route name as a flag value is not the command", () => {
@@ -296,16 +357,41 @@ describe("findV4Equivalent", () => {
     });
 
     test("a plural alias without a subcommand names the list command", () => {
-      expect(equivalent(["projects", "-o", "acme"])?.commands).toEqual([
-        "sentry project list --org acme",
-      ]);
+      expect(equivalent(["projects", "-o", "acme"])).toEqual({
+        commands: ["SENTRY_ORG=acme sentry project list"],
+        notes: [
+          "v4 renamed projects to project list.",
+          "v4 reads the org from SENTRY_ORG, not -o.",
+        ],
+      });
     });
 
-    test("debug-files upload -o/-p become --org/--project", () => {
+    test("debug-files upload -o/-p become SENTRY_ORG/SENTRY_PROJECT", () => {
+      const found = find([
+        "debug-files",
+        "upload",
+        "-o",
+        "acme",
+        "-p",
+        "ios",
+        "./b",
+      ]);
+      expect(found?.run).toEqual({
+        argvs: [["debug-files", "upload", "./b"]],
+        env: { SENTRY_ORG: "acme", SENTRY_PROJECT: "ios" },
+        allowFailure: false,
+      });
       expect(
-        equivalent(["debug-files", "upload", "-o", "acme", "-p", "ios", "./b"])
-          ?.commands,
-      ).toEqual(["sentry debug-files upload ./b --org acme --project ios"]);
+        equivalent(["debug-files", "upload", "-o", "acme", "-p", "ios", "./b"]),
+      ).toEqual({
+        commands: [
+          "SENTRY_ORG=acme SENTRY_PROJECT=ios sentry debug-files upload ./b",
+        ],
+        notes: [
+          "v4 reads the org from SENTRY_ORG, not -o.",
+          "v4 reads the project from SENTRY_PROJECT, not -p.",
+        ],
+      });
     });
   });
 
@@ -316,6 +402,7 @@ describe("findV4Equivalent", () => {
       ).toEqual({
         commands: ["sentry sourcemap upload ./dist"],
         notes: [
+          "v4 renamed sourcemaps to sourcemap.",
           "--validate is not in v4. To check how each file's sourcemap resolves, run: sentry sourcemap resolve ./dist",
         ].map((n) => n.replace("sentry", getInvocationCommand())),
       });
@@ -333,10 +420,16 @@ describe("findV4Equivalent", () => {
           "--wait-for",
           "600",
           "./dist",
-        ])?.commands,
-      ).toEqual([
-        "sentry sourcemap upload ./dist --url-prefix '~/' --ext .js --wait=600",
-      ]);
+        ]),
+      ).toEqual({
+        commands: [
+          "sentry sourcemap upload ./dist --url-prefix '~/' --ext .js --wait=600",
+        ],
+        notes: [
+          "v4 renamed sourcemaps to sourcemap.",
+          "v4 spells -u as --url-prefix, -x as --ext and --wait-for as --wait=<value>.",
+        ],
+      });
     });
 
     test("release set-commits --ignore-missing is the v4 default", () => {

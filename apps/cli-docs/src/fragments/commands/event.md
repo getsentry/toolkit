@@ -48,8 +48,3 @@ Event IDs can be found:
 1. In the Sentry UI when viewing an issue's events
 2. In the output of `sentry issue view` commands
 3. In error reports sent to Sentry (as `event_id`)
-
-## Backward compatibility
-
-The old sentry-cli top-level command `sentry send-event` is available as a
-hidden alias for `sentry event send`.

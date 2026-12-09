@@ -221,6 +221,10 @@ upload-sourcemaps:
     - sentry sourcemap upload ./dist
 ```
 
+From 4.8.0, the image also has a `sentry-cli` that runs `sentry` with a
+warning, so job scripts written for v3 keep running. Call `sentry` in new
+scripts; see [Migrating from v3](../migrating-from-v3/#the-sentry-cli--sentry-rename).
+
 To use the CLI in your own glibc-based image, copy the binary:
 
 ```dockerfile

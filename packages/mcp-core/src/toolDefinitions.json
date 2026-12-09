@@ -4101,6 +4101,32 @@
         "spanCount": {
           "type": "number"
         },
+        "errors": {
+          "type": "number"
+        },
+        "issueCount": {
+          "type": "number"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issueId": {
+                "type": "string"
+              },
+              "shortId": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": ["issueId", "shortId", "url"],
+            "additionalProperties": false
+          }
+        },
         "aiCallCount": {
           "type": "number"
         },
@@ -4259,6 +4285,10 @@
                   "userEmail": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "metadata": {
                     "type": "object",
                     "properties": {
@@ -4383,6 +4413,10 @@
                   "input": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "genAi": {
                     "type": "object",
                     "properties": {
@@ -4454,6 +4488,7 @@
         "traceIds",
         "projects",
         "spanCount",
+        "errors",
         "aiCallCount",
         "messageCount",
         "toolCallCount",
@@ -4557,6 +4592,32 @@
         "spanCount": {
           "type": "number"
         },
+        "errors": {
+          "type": "number"
+        },
+        "issueCount": {
+          "type": "number"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issueId": {
+                "type": "string"
+              },
+              "shortId": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": ["issueId", "shortId", "url"],
+            "additionalProperties": false
+          }
+        },
         "aiCallCount": {
           "type": "number"
         },
@@ -4715,6 +4776,10 @@
                   "userEmail": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "metadata": {
                     "type": "object",
                     "properties": {
@@ -4839,6 +4904,10 @@
                   "input": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "genAi": {
                     "type": "object",
                     "properties": {
@@ -4910,6 +4979,7 @@
         "traceIds",
         "projects",
         "spanCount",
+        "errors",
         "aiCallCount",
         "messageCount",
         "toolCallCount",
@@ -13145,7 +13215,7 @@
   {
     "name": "search_agent_conversations",
     "title": "Search Agent Conversations",
-    "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+    "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13298,6 +13368,29 @@
               },
               "errors": {
                 "type": "number"
+              },
+              "issueCount": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issueId": {
+                      "type": "string"
+                    },
+                    "shortId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["issueId", "shortId", "url"],
+                  "additionalProperties": false
+                }
               },
               "aiCallCount": {
                 "type": "number"
@@ -13560,6 +13653,29 @@
               },
               "errors": {
                 "type": "number"
+              },
+              "issueCount": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issueId": {
+                      "type": "string"
+                    },
+                    "shortId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["issueId", "shortId", "url"],
+                  "additionalProperties": false
+                }
               },
               "aiCallCount": {
                 "type": "number"
