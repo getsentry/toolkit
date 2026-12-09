@@ -70,14 +70,21 @@ sentry auth status
 
 v4 is also published under the v3 names, so upgrading through the channel you
 already use gets you v4. Every channel installs a `sentry` command; none
-installs a `sentry-cli` that runs v4. Pin the major version to stay on v3.
+installs a `sentry-cli` that runs v4, except as below. Pin the major version
+to stay on v3.
 
 The v4 binary, when run as `sentry-cli`, and PyPI `sentry-cli`'s `sentry-cli`
 command print that the command is now `sentry`, link this guide and the v3
 pins, and exit 1. They never run v4 commands. From 4.3.0, the install script
 (`https://cli.sentry.dev/install`, which `https://sentry.io/get-cli/` runs) also
 puts a `sentry-cli` next to `sentry` that does the same, unless another
-`sentry-cli` is already on your `PATH`.
+`sentry-cli` is already on your `PATH`. From 4.7.0, so do `@sentry/cli`'s
+`sentry-cli` bin and the Homebrew `sentry` formula's `sentry-cli`. The formula
+leaves it out when another `sentry-cli`, such as `sentry-cli@3`'s, is on your
+`PATH`. The `sentry` npm package has no `sentry-cli` bin, so it can be
+installed next to `@sentry/cli@3`. `@sentry/cli`'s `sentry-cli` runs as `sentry`
+when pnpm or npm on Windows installed it: their bin shims don't pass on the
+name.
 
 | v3 channel | What a v4 upgrade does | Stay on v3 |
 |------------|------------------------|------------|
@@ -135,17 +142,19 @@ keeps working once you update the [command names](#command-changes). `latest`
 is v4. To stay on v3, use `getsentry/sentry-cli:3`, which follows the newest
 3.x release, or a 3.x version tag. What changed:
 
-- The entrypoint runs `sentry` directly. The v3 entrypoint dropped a leading
-  `sentry-cli` argument and ran `sh` when asked; v4 passes every argument to
-  `sentry`.
-- The base image is distroless instead of Alpine, so there is no shell. Jobs
-  that clear the entrypoint and run a script in the image, such as GitLab CI
-  jobs, need another way to install the CLI.
-- The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`. The image
-  includes `git`.
+- The entrypoint runs `sentry`. Like v3, it runs `sh` instead when that's the
+  first argument; unlike v3, it doesn't drop a leading `sentry-cli` argument.
+- The base image is distroless with a BusyBox shell instead of Alpine. Images
+  from 4.0.0 through 4.7.0 have no shell, so GitLab CI jobs need 4.8.0 or
+  later.
+- The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`, so scripts
+  that run in the image must call `sentry`. v3 command syntax that has a
+  single v4 equivalent runs under `sentry` with a warning. The image includes
+  `git`.
 
-Copying the binary into your own image needs the new path. The v4 binary needs
-glibc and `libatomic1`, so it doesn't run on Alpine:
+Copying the binary into your own image needs the new path. The image's binary
+needs glibc, so it doesn't run on Alpine; there, use the
+[musl build](../getting-started/#direct-download) instead:
 
 ```dockerfile
 # v3
@@ -155,8 +164,7 @@ COPY --from=getsentry/sentry-cli:3 /bin/sentry-cli /usr/local/bin/sentry-cli
 COPY --from=getsentry/sentry-cli /usr/local/bin/sentry /usr/local/bin/sentry
 ```
 
-A GitLab CI job can't use the v4 image, because GitLab runs the job's script
-with a shell. Pin `getsentry/sentry-cli:3`, or run v4 in an image that has one:
+A GitLab CI job keeps the same shape; rename the binary and the command:
 
 ```yaml
 # v3
@@ -169,9 +177,11 @@ upload-sourcemaps:
 
 # v4
 upload-sourcemaps:
-  image: node:22
+  image:
+    name: getsentry/sentry-cli:4.8.0
+    entrypoint: [""]
   script:
-    - npx --yes sentry@4 sourcemap upload ./dist
+    - sentry sourcemap upload ./dist
 ```
 
 See [Docker](../getting-started/#docker) for usage.
@@ -217,13 +227,22 @@ These are identical, or the old plural form still works as a shortcut:
 
 Command **groups** are singular now. The plural name still works as a shortcut
 for the bare **list** (`sentry releases` → lists releases), but any
-**subcommand** must use the singular form. The plural form with a subcommand
-fails instead of running it:
+**subcommand** must use the singular form. For now, the CLI runs the singular
+command for you and warns that a future release will stop accepting the
+plural form:
 
-- `sentry releases new 1.0.0` exits with code 252 and suggests
-  `sentry release new 1.0.0`.
+- `sentry releases new 1.0.0` warns and runs `sentry release create 1.0.0`.
 - `sentry releases propose-version` exits with code 21 and names
   `sentry release propose-version`.
+
+The same goes for other v3 syntax that v4 rejects, such as `-o`/`-p`,
+`--auth-token`, `--url` before the command, `releases files … upload-sourcemaps`,
+`releases deploys … new`, and flags v4 dropped: the CLI warns and runs the v4
+command built from your arguments. Where v4 takes one directory per run, as
+`sourcemap upload` does, it runs one command per directory and stops at the
+first that fails. When an argument v3 also required is missing, such as a
+deploy environment, the command fails with code 252 and the error names the v4
+command to run.
 
 | v3 | v4 |
 |----|----|
@@ -612,8 +631,9 @@ await sdk.release.finalize({ orgVersion: "1.0.0" });
 :::note
 The `sentry` npm package requires **Node.js 20+** (v3's `@sentry/cli` supported
 older runtimes). On Node.js 22.15+ it uses the built-in `node:sqlite` module; on
-Node.js 20–22.14 it transparently falls back to a bundled WASM SQLite driver, so
-no native module or extra install step is needed. The standalone binary bundles
+Node.js 20–22.14 it falls back to a WASM SQLite driver from the optional
+`@sentry/cli-sqlite-wasm` dependency, which npm and pnpm install only on those
+versions, so no native module or extra install step is needed. The standalone binary bundles
 its own runtime and is unaffected by your installed Node.js version.
 
 For best performance we strongly recommend the standalone binary or Node.js

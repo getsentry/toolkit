@@ -234,7 +234,7 @@ describe("search_issues", () => {
     `);
   });
 
-  it("falls back to the original query when the AI provider is unavailable", async () => {
+  it("keeps Sentry's rejection when the AI provider is unavailable", async () => {
     mockGenerateText.mockRejectedValue(
       new APICallError({
         message: "Workspace budget exceeded",
@@ -250,31 +250,36 @@ describe("search_issues", () => {
         "https://sentry.io/api/0/organizations/*/issues/",
         ({ request }) => {
           const url = new URL(request.url);
-          expect(url.searchParams.get("query")).toBe("is:unresolved");
+          expect(url.searchParams.get("query")).toBe(
+            "is:unresolved userCount:>lots",
+          );
           expect(url.searchParams.get("sort")).toBe("freq");
-          return HttpResponse.json([]);
+          return HttpResponse.json(
+            { detail: "Invalid number: lots" },
+            { status: 400 },
+          );
         },
       ),
     );
 
-    const result = await runSearch(
-      {
-        organizationSlug: "test-org",
-        query: "is:unresolved",
-        sort: "freq",
-        projectSlugOrId: null,
-        regionUrl: null,
-        limit: 10,
-        period: "30d",
-      },
-      mockContext,
-    );
-
-    expect(result.issues).toEqual([]);
-    expect(result.notes).toEqual([EMPTY_NOTE]);
+    await expect(
+      runSearch(
+        {
+          organizationSlug: "test-org",
+          query: "is:unresolved userCount:>lots",
+          sort: "freq",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: "30d",
+        },
+        mockContext,
+      ),
+    ).rejects.toThrow("Invalid number: lots");
+    expect(mockGenerateText).toHaveBeenCalled();
   });
 
-  it("falls back when the AI SDK wraps a provider outage in RetryError", async () => {
+  it("keeps Sentry's rejection when the AI SDK wraps a provider outage in RetryError", async () => {
     const serverError = new APICallError({
       message: "Internal server error",
       url: "https://openrouter.ai/api/v1/chat/completions",
@@ -295,28 +300,33 @@ describe("search_issues", () => {
         "https://sentry.io/api/0/organizations/*/issues/",
         ({ request }) => {
           const url = new URL(request.url);
-          expect(url.searchParams.get("query")).toBe("is:unresolved");
+          expect(url.searchParams.get("query")).toBe(
+            "is:unresolved userCount:>lots",
+          );
           expect(url.searchParams.get("sort")).toBe("date");
-          return HttpResponse.json([]);
+          return HttpResponse.json(
+            { detail: "Invalid number: lots" },
+            { status: 400 },
+          );
         },
       ),
     );
 
-    const result = await runSearch(
-      {
-        organizationSlug: "test-org",
-        query: "is:unresolved",
-        sort: "date",
-        projectSlugOrId: null,
-        regionUrl: null,
-        limit: 10,
-        period: "30d",
-      },
-      mockContext,
-    );
-
-    expect(result.issues).toEqual([]);
-    expect(result.notes).toEqual([EMPTY_NOTE]);
+    await expect(
+      runSearch(
+        {
+          organizationSlug: "test-org",
+          query: "is:unresolved userCount:>lots",
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: "30d",
+        },
+        mockContext,
+      ),
+    ).rejects.toThrow("Invalid number: lots");
+    expect(mockGenerateText).toHaveBeenCalled();
   });
 
   it("should search issues with direct query syntax (no agent)", async () => {
@@ -587,7 +597,7 @@ describe("search_issues", () => {
     ).rejects.toThrow("Invalid number: is:unresolved userCount:>lots");
   });
 
-  it("runs a mixed query as written and suggests a fix when nothing matched", async () => {
+  it("runs a mixed query as written and skips the agent when nothing matched", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("is:unresolved level:error", "date"),
     );
@@ -617,9 +627,9 @@ describe("search_issues", () => {
     );
 
     expect(queries).toEqual(["is:unresolved store:853 checkout errors"]);
-    expect(mockGenerateText).toHaveBeenCalledTimes(1);
-    expect(result.notes[0]).toBe(
-      "**Note:** Nothing matched the query as written. Suggested request, not run: query `is:unresolved level:error`. Check that it matches what you meant before you retry with it.",
+    expect(mockGenerateText).not.toHaveBeenCalled();
+    expect(result.notes).not.toContainEqual(
+      expect.stringContaining("Suggested request"),
     );
   });
 

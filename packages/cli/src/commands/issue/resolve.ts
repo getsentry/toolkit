@@ -1,18 +1,19 @@
 /**
  * sentry issue resolve
  *
- * Mark an issue as resolved, optionally tied to a release, the next
- * release, or a specific commit. Mirrors the "Resolve" dropdown in the
+ * Mark one or more issues as resolved, optionally tied to a release, the
+ * next release, or a specific commit. Mirrors the "Resolve" dropdown in the
  * Sentry web UI.
  *
  * ## Flow
  *
- * 1. Parse positional issue arg (same formats as `issue view`)
+ * 1. Parse positional issue args (same formats as `issue view`)
  * 2. Parse `--in` spec (static release/next-release vs commit-requiring)
- * 3. Resolve to numeric group ID + org via `resolveIssue`
- * 4. For commit specs, resolve `{commit, repository}` via git + repo cache
+ * 3. Resolve each issue to numeric group ID + org via `resolveIssue`
+ * 4. For commit specs, resolve `{commit, repository}` via git + repo cache,
+ *    once per org
  * 5. `updateIssueStatus(issueId, "resolved", { statusDetails, orgSlug })`
- * 6. Emit the updated issue
+ * 6. Emit the updated issues
  */
 
 import type { SentryContext } from "../../context.js";
@@ -24,17 +25,122 @@ import {
   type ResolveStatusDetails,
   updateIssueStatus,
 } from "../../lib/api-client.js";
+import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser } from "../../lib/completion-target.js";
+import {
+  ApiError,
+  ISSUE_RESOLVE_FIELD,
+  lookupKnownKey,
+  ResolutionError,
+  validationError,
+} from "../../lib/errors.js";
 import { formatIssueDetails, muted } from "../../lib/formatters/index.js";
 import { filterFieldsIfSet } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import type { SentryIssue } from "../../types/index.js";
 import { resolveCommitSpec } from "./resolve-commit-spec.js";
-import { type IssueTarget, issuePositional } from "./positional.js";
+import { type IssuesArguments, issuesPositional } from "./positional.js";
+import {
+  formatIssueUpdates,
+  type IssueStatusUpdates,
+  jsonTransformIssueUpdates,
+  updateIssues,
+} from "./status-update.js";
 
 const log = logger.withTag("issue.resolve");
+
+/**
+ * Sentry's `code`s for a resolve it rejects (getsentry/sentry#134047), each
+ * with the message text that identifies it on servers that don't send codes
+ * yet, such as older self-hosted ones.
+ */
+const RESOLVE_FAILURES = {
+  release_not_found: "Unable to find a release with the given version",
+  no_releases: "No release data present",
+  commit_not_found: "Unable to find the given commit",
+  issue_not_manually_resolvable: "Cannot manually resolve",
+} as const;
+
+type ResolveFailure = keyof typeof RESOLVE_FAILURES;
+
+/** Which known resolve failure a 400 is: by its `code`, else by its message. */
+function resolveFailure(error: ApiError): ResolveFailure | undefined {
+  if (lookupKnownKey(RESOLVE_FAILURES, error.code)) {
+    return error.code as ResolveFailure;
+  }
+  const { detail } = error;
+  if (!detail) {
+    return;
+  }
+  return (Object.keys(RESOLVE_FAILURES) as ResolveFailure[]).find((failure) =>
+    detail.includes(RESOLVE_FAILURES[failure]),
+  );
+}
+
+/**
+ * Turn Sentry's 400s for a `--in` value or an issue it won't resolve into
+ * errors that say what to change (CLI-48K). Any other error, including other
+ * 400s, is returned unchanged so real CLI bugs stay reported.
+ */
+function explainResolveError(
+  error: unknown,
+  org: string,
+  shortId: string,
+  statusDetails: ResolveStatusDetails | undefined,
+): unknown {
+  if (!(error instanceof ApiError && error.status === 400)) {
+    return error;
+  }
+  const failure = resolveFailure(error);
+  if (
+    failure === "release_not_found" &&
+    statusDetails &&
+    "inRelease" in statusDetails
+  ) {
+    return new ResolutionError(
+      `Release '${statusDetails.inRelease}'`,
+      `not found in organization '${org}'`,
+      sentry`release list ${org}/`,
+      [
+        `Create it first with ${sentry`release create ${org}/${statusDetails.inRelease}`}`,
+        `Resolve in the next release instead with ${sentry`issue resolve ${shortId} --in @next`}`,
+      ],
+    );
+  }
+  if (failure === "no_releases") {
+    return validationError(
+      `Can't resolve ${shortId} in the next release: its project has no releases in Sentry yet.`,
+      [
+        sentry`issue resolve ${shortId} --in <version>`,
+        sentry`issue resolve ${shortId}`,
+      ],
+      ISSUE_RESOLVE_FIELD,
+    );
+  }
+  if (
+    failure === "commit_not_found" &&
+    statusDetails &&
+    "inCommit" in statusDetails
+  ) {
+    const { commit, repository } = statusDetails.inCommit;
+    return validationError(
+      `Sentry has no commit ${commit} in repository '${repository}'.`,
+      [sentry`issue resolve ${shortId} --in <version>`],
+      ISSUE_RESOLVE_FIELD,
+      "Push the commit and wait for Sentry to receive it, or associate it with a release first.",
+    );
+  }
+  if (failure === "issue_not_manually_resolvable") {
+    return validationError(
+      `Sentry doesn't let you resolve ${shortId} by hand: it resolves on its own, for example when its monitor recovers.`,
+      [sentry`issue archive ${shortId}`],
+      ISSUE_RESOLVE_FIELD,
+    );
+  }
+  return error;
+}
 
 /** Subcommand name passed to resolveIssue for error-hint construction. */
 const COMMAND = "resolve";
@@ -88,18 +194,25 @@ function formatResolved(result: ResolveResult): string {
   return `${head}\n\n${formatIssueDetails(issue)}`;
 }
 
-function jsonTransform(result: ResolveResult, fields?: string[]): unknown {
-  return filterFieldsIfSet(
-    { ...result.issue, resolved_in: result.spec ?? undefined },
-    fields,
+function jsonTransform(
+  data: IssueStatusUpdates<ResolveResult>,
+  fields?: string[],
+): unknown {
+  return jsonTransformIssueUpdates(data, (result) =>
+    filterFieldsIfSet(
+      { ...result.issue, resolved_in: result.spec ?? undefined },
+      fields,
+    ),
   );
 }
 
+const usageHint = () => sentry`issue resolve <issue> [<issue>...]`;
+
 export const resolveCommand = buildCommand({
   docs: {
-    brief: "Mark an issue as resolved",
+    brief: "Mark one or more issues as resolved",
     fullDescription:
-      "Resolve an issue, optionally tied to a release or commit.\n\n" +
+      "Resolve issues, optionally tied to a release or commit.\n\n" +
       "Resolution spec (--in / -i):\n" +
       `  ${RESOLVE_NEXT_RELEASE_SENTINEL}                        Resolve in the next release (tied to HEAD)\n` +
       `  ${RESOLVE_COMMIT_SENTINEL}                      Resolve in the current git HEAD — auto-detects repo\n` +
@@ -138,17 +251,26 @@ export const resolveCommand = buildCommand({
         run: "issue resolve CLI-G5 --in @commit:getsentry/cli@abc123def",
       },
       {
+        description: "Resolve several issues in the same release",
+        run: "issue resolve CLI-G5 CLI-G6 CLI-G7 --in 0.26.1",
+      },
+      {
         description: "Resolve an issue in an explicit organization",
         run: "issue resolve my-org/CLI-G5",
       },
     ],
   },
   output: {
-    human: formatResolved,
+    human: (data: IssueStatusUpdates<ResolveResult>) =>
+      formatIssueUpdates(data, formatResolved),
     jsonTransform,
   },
   parameters: {
-    positional: issuePositional({ command: COMMAND }),
+    positional: issuesPositional({
+      brief: "One or more issue IDs, or quoted search text",
+      usageHint,
+      distinct: true,
+    }),
     flags: {
       in: {
         kind: "parsed",
@@ -164,34 +286,57 @@ export const resolveCommand = buildCommand({
       i: "in",
     },
   },
-  async *func(this: SentryContext, flags: ResolveFlags, target: IssueTarget) {
+  async *func(
+    this: SentryContext,
+    flags: ResolveFlags,
+    issues: IssuesArguments,
+  ) {
     const { cwd } = this;
     const parsed = parseResolveSpec(flags.in);
 
-    const { org, issue } = await target.resolved;
-
     // Static specs (release / next-release / omitted) are ready to send.
     // Commit specs need git + Sentry-repo lookup before they become a
-    // concrete { inCommit: { commit, repository } } payload.
-    let statusDetails: ResolveStatusDetails | undefined;
-    if (parsed?.kind === "static") {
-      statusDetails = parsed.details;
-    } else if (parsed?.kind === "commit") {
-      const resolved = await resolveCommitSpec(parsed.spec, org, cwd);
-      statusDetails = { inCommit: resolved };
+    // concrete { inCommit: { commit, repository } } payload. The repo is
+    // per org, so issues in the same org share one lookup.
+    const commitsByOrg = new Map<
+      string,
+      Promise<{ commit: string; repository: string }>
+    >();
+    async function statusDetailsFor(
+      org: string,
+    ): Promise<ResolveStatusDetails | undefined> {
+      if (parsed?.kind === "static") {
+        return parsed.details;
+      }
+      if (parsed?.kind !== "commit") {
+        return;
+      }
+      let commit = commitsByOrg.get(org);
+      if (!commit) {
+        commit = resolveCommitSpec(parsed.spec, org, cwd);
+        commitsByOrg.set(org, commit);
+      }
+      return { inCommit: await commit };
     }
 
-    const updated = await updateIssueStatus(issue.id, "resolved", {
-      statusDetails,
-      orgSlug: org,
-    });
-
-    log.debug(
-      `Resolved ${updated.shortId} ${describeSpec(statusDetails ?? null)}`,
+    const result = await updateIssues(
+      await issues.resolved,
+      cwd,
+      COMMAND,
+      async ({ org, issue }): Promise<ResolveResult> => {
+        const statusDetails = await statusDetailsFor(org);
+        const updated = await updateIssueStatus(issue.id, "resolved", {
+          statusDetails,
+          orgSlug: org,
+        }).catch((error: unknown) => {
+          throw explainResolveError(error, org, issue.shortId, statusDetails);
+        });
+        log.debug(
+          `Resolved ${updated.shortId} ${describeSpec(statusDetails ?? null)}`,
+        );
+        return { issue: updated, spec: statusDetails ?? null };
+      },
     );
-    yield new CommandOutput({
-      issue: updated,
-      spec: statusDetails ?? null,
-    });
+    yield new CommandOutput(result);
   },
 });

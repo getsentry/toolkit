@@ -123,7 +123,7 @@ https://us.sentry.io/api/0/organizations/sentry/events/?dataset=spans&field=ai.m
 - Does NOT support timestamp filters in query (use `statsPeriod` instead)
 - Severity levels: fatal, error, warning, info, debug, trace
 - Common aggregate functions: `count()`, `epm()`
-- Regex filters on string attributes: `message://timeout after \d+ms//` (RE2, unquoted, max 64 characters); prefer wildcards for plain substrings, prefixes, and suffixes
+- Regex filters on string attributes: `message://timeout after \d+ms//` (RE2, unquoted, max 256 characters); prefer wildcards for plain substrings, prefixes, and suffixes
 
 #### Metrics Dataset
 
@@ -590,7 +590,8 @@ The search_events tool handles the complexity of multiple API patterns:
      inline. `tools/support/search-events/search-syntax.ts` holds that pointer
      and the syntax text the suggestion agent prompt uses
    - When Sentry rejects the query or it matches nothing, the search agent
-     suggests a fix that the result shows as a hint and never runs
+     suggests a fix that the result shows as a hint and never runs;
+     `search_issues` asks only on a rejection
    - Aggregate functions and groupBy fields are derived from the fields array
 
 2. **Field Handling**

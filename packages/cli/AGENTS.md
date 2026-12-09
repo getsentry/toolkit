@@ -65,6 +65,11 @@ pnpm exec vitest                         # Watch mode
 
 When adding a package, always use `pnpm add -D <package>` (the `-D` flag).
 
+The one exception is the optional dependency `@sentry/cli-sqlite-wasm`
+(`packages/cli-sqlite-wasm`), the WASM SQLite driver that only Node.js < 22.15
+and Bun load. Its `engines` range keeps npm from installing it elsewhere, and
+`check:deps` rejects any other optional dependency. Don't add more.
+
 When the `@sentry/api` SDK provides types for an API response, import them directly from `@sentry/api` instead of creating redundant Valibot schemas in `src/types/sentry.ts`.
 
 Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A route that has no generated operation, or a request to a non-API host, goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list with a one-line reason.
@@ -162,7 +167,7 @@ Top-level layout:
 - **`src/index.ts`** — the library (`createSentrySDK`). It imports no command
   and no CLI runner: each SDK call loads only the top-level routes it runs
   (`src/sdk-app.ts`, the SDK's `app-for-args.ts`), from the same split chunks
-  in `dist/index.cjs` and `dist/index.mjs`.
+  as the CLI. `dist/index.mjs` only re-exports `dist/index.cjs`.
 - **`src/mcp-server.ts`** — entry point for the standalone `@sentry/mcp-server`
   bundle (built by `packages/mcp-server/script/bundle.ts`). It must not import anything that
   only the CLI needs; the bundle script fails on commands, markdown rendering,

@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-init
-version: 4.7.0-dev.0
+version: 4.8.0-dev.0
 description: Print instructions for a coding agent to set up Sentry
 requires:
   bins: ["sentry"]

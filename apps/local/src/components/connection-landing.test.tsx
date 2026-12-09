@@ -25,11 +25,20 @@ test("first run copies a capture command and can connect to a running receiver",
     screen.getByRole("heading", { name: "Capture a local session" }),
   ).not.toBeNull();
   fireEvent.click(
+    screen.getByRole("button", { name: "Copy npx local run command" }),
+  );
+  expect(writeText).toHaveBeenCalledWith(
+    "npx sentry@latest local run --session web --open",
+  );
+  fireEvent.click(
     screen.getByRole("button", { name: "Copy local run command" }),
   );
   expect(writeText).toHaveBeenCalledWith(
     "sentry local run --session web --open",
   );
+  expect(
+    screen.getByRole("link", { name: "Sentry CLI" }).getAttribute("href"),
+  ).toBe("https://cli.sentry.dev/");
   expect(
     screen.getByRole("heading", { name: "Connect to a running app" }),
   ).not.toBeNull();
@@ -53,7 +62,7 @@ test("switching receivers preserves the current feed and does not show onboardin
   ).not.toBeNull();
   expect(screen.getByText(/current feed stays open/)).not.toBeNull();
   expect(
-    screen.queryByRole("button", { name: "Copy local run command" }),
+    screen.queryByRole("button", { name: /local run command/ }),
   ).toBeNull();
 });
 
