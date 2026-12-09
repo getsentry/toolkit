@@ -199,7 +199,7 @@
       },
       {
         "name": "search_agent_conversations",
-        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -319,7 +319,7 @@
       },
       {
         "name": "search_agent_conversations",
-        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -500,7 +500,7 @@
       },
       {
         "name": "search_agent_conversations",
-        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {

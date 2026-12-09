@@ -1,5 +1,5 @@
 import { http, HttpResponse } from "msw";
-import { assert, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 import { mswServer } from "@sentry/mcp-server-mocks";
 import searchAIConversations from "./search-agent-conversations";
 import { getServerContext } from "../../test-setup";
@@ -48,7 +48,24 @@ const longConversation = {
   lastOutput: `${"The worker timed out while calling inventory. ".repeat(20)}Next step.`,
 };
 
+const EVENTS_URL = "https://sentry.io/api/0/organizations/test-org/events/";
+
+function traceIssueRow(
+  trace: string,
+  issueId: number,
+  shortId: string,
+  count: number,
+) {
+  return { trace, issue: shortId, "issue.id": issueId, "count()": count };
+}
+
 describe("search_agent_conversations", () => {
+  beforeEach(() => {
+    mswServer.use(
+      http.get(EVENTS_URL, () => HttpResponse.json({ data: [], meta: {} })),
+    );
+  });
+
   it("returns conversation-shaped search results", async () => {
     mswServer.use(
       http.get(
@@ -62,6 +79,25 @@ describe("search_agent_conversations", () => {
           return HttpResponse.json([baseConversation]);
         },
       ),
+      http.get(EVENTS_URL, ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get("dataset")).toBe("errors");
+        expect(url.searchParams.get("query")).toBe(
+          "trace:[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]",
+        );
+        expect(url.searchParams.get("statsPeriod")).toBe("7d");
+        return HttpResponse.json({
+          data: [
+            traceIssueRow(
+              "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              6001,
+              "CHECKOUT-1",
+              3,
+            ),
+          ],
+          meta: {},
+        });
+      }),
     );
 
     const result = await searchAIConversations.handler(
@@ -101,6 +137,14 @@ describe("search_agent_conversations", () => {
             "firstInputPreview": "What failed in checkout?",
             "flow": [
               "triage-agent",
+            ],
+            "issueCount": 1,
+            "issues": [
+              {
+                "issueId": "6001",
+                "shortId": "CHECKOUT-1",
+                "url": "https://test-org.sentry.io/issues/CHECKOUT-1",
+              },
             ],
             "lastOutputPreview": "The checkout worker is timing out.",
             "sampleTraceIds": [
@@ -374,6 +418,114 @@ describe("search_agent_conversations", () => {
     expect(getStructuredContent<{ searchUrl: string }>(result).searchUrl).toBe(
       "https://test-org.sentry.io/explore/conversations/?statsPeriod=7d&sort=-conversation.totalCost",
     );
+  });
+
+  it("adds the top issues of failed conversations from one errors query", async () => {
+    const eventRequests: URL[] = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/agents/conversations/",
+        () =>
+          HttpResponse.json([
+            longConversation,
+            {
+              ...baseConversation,
+              conversationId: "conv-ok",
+              errors: 0,
+              traceIds: ["eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+            },
+            {
+              ...baseConversation,
+              conversationId: "conv-no-issues",
+              traceIds: ["ffffffffffffffffffffffffffffffff"],
+            },
+          ]),
+      ),
+      http.get(EVENTS_URL, ({ request }) => {
+        eventRequests.push(new URL(request.url));
+        return HttpResponse.json({
+          data: [
+            traceIssueRow("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", 1, "API-1", 2),
+            traceIssueRow("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", 2, "API-2", 5),
+            traceIssueRow("cccccccccccccccccccccccccccccccc", 1, "API-1", 4),
+            traceIssueRow("dddddddddddddddddddddddddddddddd", 3, "API-3", 1),
+          ],
+          meta: {},
+        });
+      }),
+    );
+
+    const result = await searchAIConversations.handler(
+      { organizationSlug: "test-org", period: "30d", limit: 10 },
+      getServerContext(),
+    );
+
+    expect(eventRequests).toHaveLength(1);
+    expect(eventRequests[0]?.searchParams.get("query")).toBe(
+      "trace:[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa,bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,cccccccccccccccccccccccccccccccc,dddddddddddddddddddddddddddddddd,ffffffffffffffffffffffffffffffff]",
+    );
+    const { conversations } = getStructuredContent<{
+      conversations: Array<Record<string, unknown>>;
+    }>(result);
+    expect(
+      conversations.map(({ conversationId, issueCount, issues }) => ({
+        conversationId,
+        issueCount,
+        issues,
+      })),
+    ).toMatchInlineSnapshot(`
+      [
+        {
+          "conversationId": "conv-long",
+          "issueCount": 3,
+          "issues": [
+            {
+              "issueId": "1",
+              "shortId": "API-1",
+              "url": "https://test-org.sentry.io/issues/API-1",
+            },
+            {
+              "issueId": "2",
+              "shortId": "API-2",
+              "url": "https://test-org.sentry.io/issues/API-2",
+            },
+          ],
+        },
+        {
+          "conversationId": "conv-ok",
+          "issueCount": undefined,
+          "issues": undefined,
+        },
+        {
+          "conversationId": "conv-no-issues",
+          "issueCount": 0,
+          "issues": [],
+        },
+      ]
+    `);
+  });
+
+  it("leaves out issues when the issue lookup fails", async () => {
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/agents/conversations/",
+        () => HttpResponse.json([baseConversation]),
+      ),
+      http.get(EVENTS_URL, () =>
+        HttpResponse.json({ detail: "Invalid query" }, { status: 400 }),
+      ),
+    );
+
+    const result = await searchAIConversations.handler(
+      { organizationSlug: "test-org", period: "30d", limit: 10 },
+      getServerContext(),
+    );
+
+    const { conversations } = getStructuredContent<{
+      conversations: Array<Record<string, unknown>>;
+    }>(result);
+    expect(conversations[0]).not.toHaveProperty("issueCount");
+    expect(conversations[0]).not.toHaveProperty("issues");
   });
 
   it("lets absolute time ranges override period", async () => {

@@ -192,6 +192,7 @@ describe("get_agent_conversation_details", () => {
         "aiCallCount": 2,
         "conversationId": "conv-123",
         "endTimestamp": 1713805405000,
+        "errors": 0,
         "lookupWindow": {
           "statsPeriod": "30d",
         },
@@ -869,5 +870,163 @@ describe("get_agent_conversation_details", () => {
         }),
       ]),
     );
+  });
+
+  it("marks steps whose content was not recorded", async () => {
+    const metadataOnlySpans = [
+      {
+        ...conversationSpans[0],
+        "gen_ai.conversation.id": "conv-metadata",
+        "gen_ai.input.messages": undefined,
+        "gen_ai.output.messages": undefined,
+        "gen_ai.system_instructions": undefined,
+      },
+      {
+        ...conversationSpans[1],
+        "gen_ai.conversation.id": "conv-metadata",
+        "gen_ai.tool.call.arguments": undefined,
+        "gen_ai.tool.input": undefined,
+      },
+      {
+        ...conversationSpans[1],
+        "gen_ai.conversation.id": "conv-metadata",
+        span_id: "4444444444444444",
+        "precise.start_ts": 1713805402,
+        "precise.finish_ts": 1713805403,
+        "gen_ai.tool.call.arguments": undefined,
+        "gen_ai.tool.input": undefined,
+        "gen_ai.tool.call.result": JSON.stringify({ rows: 0 }),
+      },
+    ];
+    mockConversationEndpoint("test-org", "conv-metadata", metadataOnlySpans);
+
+    const result = await getAIConversationDetails.handler(
+      { organizationSlug: "test-org", conversationId: "conv-metadata" },
+      baseContext,
+    );
+
+    const structuredContent = getStructuredContent(result);
+    expect(structuredContent["messageCount"]).toBe(0);
+    expect(structuredContent["aiCallCount"]).toBe(1);
+    expect(structuredContent["timeline"]).toMatchInlineSnapshot(`
+      [
+        {
+          "content": "",
+          "contentRecorded": false,
+          "genAi": {
+            "agentName": "triage-agent",
+            "costTotalTokens": 42,
+            "operationType": "ai_client",
+            "requestModel": "gpt-5-mini",
+            "responseModel": "gpt-5-mini-2026-05-01",
+            "usageTotalTokens": 42,
+          },
+          "metadata": {
+            "agentName": "triage-agent",
+            "durationMs": 1500,
+            "model": "gpt-5-mini-2026-05-01",
+            "status": "ok",
+            "totalTokens": 42,
+          },
+          "role": "assistant",
+          "spanId": "1111111111111111",
+          "timestamp": 1713805401500,
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "message",
+        },
+        {
+          "contentRecorded": false,
+          "durationMs": 300,
+          "genAi": {
+            "operationType": "tool",
+          },
+          "name": "search_events",
+          "spanId": "2222222222222222",
+          "status": "ok",
+          "timestamp": 1713805401700,
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "tool_call",
+        },
+        {
+          "durationMs": 1000,
+          "genAi": {
+            "operationType": "tool",
+          },
+          "name": "search_events",
+          "spanId": "4444444444444444",
+          "status": "ok",
+          "timestamp": 1713805402000,
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "tool_call",
+        },
+      ]
+    `);
+  });
+
+  it("adds the top issues in the traces of a conversation with failed spans", async () => {
+    const eventRequests: URL[] = [];
+    mockConversationEndpoint("test-org", "conv-failed", [
+      { ...conversationSpans[0], "gen_ai.conversation.id": "conv-failed" },
+      {
+        ...conversationSpans[1],
+        "gen_ai.conversation.id": "conv-failed",
+        "span.status": "internal_error",
+      },
+    ]);
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          eventRequests.push(new URL(request.url));
+          return HttpResponse.json({
+            data: [
+              {
+                trace: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                issue: "MCP-SERVER-7",
+                "issue.id": 7001,
+                "count()": 4,
+              },
+              {
+                trace: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                issue: null,
+                "issue.id": 0,
+                "count()": 1,
+              },
+            ],
+            meta: {},
+          });
+        },
+      ),
+    );
+
+    const result = await getAIConversationDetails.handler(
+      { organizationSlug: "test-org", conversationId: "conv-failed" },
+      baseContext,
+    );
+
+    expect(eventRequests).toHaveLength(1);
+    expect(eventRequests[0]?.searchParams.get("dataset")).toBe("errors");
+    expect(eventRequests[0]?.searchParams.get("query")).toBe(
+      "trace:[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]",
+    );
+    expect(eventRequests[0]?.searchParams.get("statsPeriod")).toBe("30d");
+    const structuredContent = getStructuredContent(result);
+    expect({
+      errors: structuredContent["errors"],
+      issueCount: structuredContent["issueCount"],
+      issues: structuredContent["issues"],
+    }).toMatchInlineSnapshot(`
+      {
+        "errors": 1,
+        "issueCount": 1,
+        "issues": [
+          {
+            "issueId": "7001",
+            "shortId": "MCP-SERVER-7",
+            "url": "https://test-org.sentry.io/issues/MCP-SERVER-7",
+          },
+        ],
+      }
+    `);
   });
 });

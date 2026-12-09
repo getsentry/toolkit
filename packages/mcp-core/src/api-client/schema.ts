@@ -1886,6 +1886,7 @@ export const AIConversationSpanSchema = z
     "gen_ai.response.text": NullableOptionalStringSchema,
     "gen_ai.tool.name": NullableOptionalStringSchema,
     "gen_ai.tool.call.arguments": NullableOptionalStringSchema,
+    "gen_ai.tool.call.result": NullableOptionalStringSchema,
     "gen_ai.tool.input": NullableOptionalStringSchema,
     "gen_ai.usage.total_tokens": NullableStringOrNumberSchema,
     "gen_ai.request.model": NullableOptionalStringSchema,

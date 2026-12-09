@@ -11,6 +11,11 @@ import { structuredResult } from "../../internal/tool-helpers/results";
 import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
+import {
+  type ConversationIssues,
+  findConversationIssues,
+  issueHintSchema,
+} from "../support/agent-conversation-issues";
 
 type ToolCall = {
   type: "tool_call";
@@ -22,6 +27,7 @@ type ToolCall = {
   status?: string;
   arguments?: string;
   input?: string;
+  contentRecorded?: false;
   genAi?: GenAIAttributes;
 };
 
@@ -33,6 +39,7 @@ type ConversationMessage = {
   spanId: string;
   traceId: string;
   userEmail?: string;
+  contentRecorded?: false;
   metadata?: {
     agentName?: string;
     model?: string;
@@ -126,6 +133,7 @@ const toolCallSchema = z.object({
   status: z.string().optional(),
   arguments: z.string().optional(),
   input: z.string().optional(),
+  contentRecorded: z.literal(false).optional(),
   genAi: toolCallGenAiAttributesSchema.optional(),
 });
 
@@ -137,6 +145,7 @@ const conversationMessageSchema = z.object({
   spanId: z.string(),
   traceId: z.string(),
   userEmail: z.string().optional(),
+  contentRecorded: z.literal(false).optional(),
   metadata: z
     .object({
       agentName: z.string().optional(),
@@ -188,6 +197,9 @@ export const aiConversationDetailsOutputSchema = z.object({
   traceIds: z.array(z.string()),
   projects: z.array(z.string()),
   spanCount: z.number(),
+  errors: z.number(),
+  issueCount: z.number().optional(),
+  issues: z.array(issueHintSchema).optional(),
   aiCallCount: z.number(),
   messageCount: z.number(),
   toolCallCount: z.number(),
@@ -497,6 +509,42 @@ function buildToolCallGenAIAttributes(
     : undefined;
 }
 
+// Attributes that hold what a step said or did, as opposed to its metadata.
+const LLM_CONTENT_ATTRIBUTES = [
+  "gen_ai.input.messages",
+  "gen_ai.output.messages",
+  "gen_ai.request.messages",
+  "gen_ai.response.text",
+  "gen_ai.response.object",
+] as const;
+const TOOL_CONTENT_ATTRIBUTES = [
+  "gen_ai.tool.call.arguments",
+  "gen_ai.tool.input",
+  "gen_ai.tool.call.result",
+] as const;
+
+/** Marks a step whose span recorded none of its content, so it is not read as empty. */
+function contentNotRecorded(
+  span: AIConversationSpan,
+  attributes: readonly (keyof AIConversationSpan)[],
+): false | undefined {
+  return attributes.some((attribute) => span[attribute]) ? undefined : false;
+}
+
+// Sentry's failure_count(): a status other than ok, cancelled, or unknown.
+const NON_FAILURE_STATUSES = new Set(["ok", "cancelled", "unknown"]);
+
+function countFailedSpans(spans: AIConversationSpan[]): number {
+  return spans.filter((span) => {
+    const status = span["span.status"];
+    return (
+      getOperationType(span) !== undefined &&
+      status !== undefined &&
+      !NON_FAILURE_STATUSES.has(status)
+    );
+  }).length;
+}
+
 function buildToolCall(span: AIConversationSpan): ToolCall | null {
   const name = span["gen_ai.tool.name"];
   if (!name) {
@@ -514,6 +562,7 @@ function buildToolCall(span: AIConversationSpan): ToolCall | null {
     status: span["span.status"],
     arguments: genAi?.toolCallArguments,
     input: genAi?.toolInput,
+    contentRecorded: contentNotRecorded(span, TOOL_CONTENT_ATTRIBUTES),
     genAi: buildToolCallGenAIAttributes(genAi),
   });
 }
@@ -560,6 +609,24 @@ function buildMessageEvents(span: AIConversationSpan): ConversationMessage[] {
         genAi,
       }),
     );
+  } else if (events.length === 0) {
+    const contentRecorded = contentNotRecorded(span, LLM_CONTENT_ATTRIBUTES);
+    // Keep the LLM call in the timeline when its span recorded only metadata.
+    if (contentRecorded === false) {
+      events.push(
+        omitUndefined({
+          type: "message" as const,
+          role: "assistant" as const,
+          content: "",
+          contentRecorded,
+          timestamp: timestampMs(span["precise.finish_ts"]),
+          spanId: span.span_id,
+          traceId: span.trace,
+          metadata,
+          genAi,
+        }),
+      );
+    }
   } else {
     const lastEvent = events.at(-1);
     if (lastEvent) {
@@ -619,6 +686,8 @@ function buildConversationArtifact(
   title: string | null,
   spans: AIConversationSpan[],
   lookupWindow: LookupWindow,
+  errors: number,
+  issues: ConversationIssues | undefined,
 ): AIConversationDetailsOutput {
   const timeline = extractTimeline(spans);
   const spanSummaries = spans.map(buildSpanSummary).sort((a, b) => {
@@ -651,8 +720,12 @@ function buildConversationArtifact(
     traceIds,
     projects,
     spanCount: spans.length,
+    errors,
+    ...issues,
     aiCallCount: countAICalls(spans),
-    messageCount: timeline.filter((event) => event.type === "message").length,
+    messageCount: timeline.filter(
+      (event) => event.type === "message" && event.contentRecorded !== false,
+    ).length,
     toolCallCount: timeline.filter((event) => event.type === "tool_call")
       .length,
     totalTokens: spans.reduce(
@@ -720,16 +793,15 @@ export default defineTool({
       regionUrl: params.regionUrl ?? undefined,
     });
 
-    let projectId: string | undefined;
+    let constrainedProjectId: string | undefined;
     if (context.constraints.projectSlug) {
       const constrainedProject = await apiService.getProject({
         organizationSlug: params.organizationSlug,
         projectSlugOrId: context.constraints.projectSlug,
       });
-      projectId = String(constrainedProject.id);
-    } else if (params.project) {
-      projectId = params.project;
+      constrainedProjectId = String(constrainedProject.id);
     }
+    const projectId = constrainedProjectId ?? params.project;
 
     const conversation = await apiService.getAIConversation(
       {
@@ -742,15 +814,40 @@ export default defineTool({
       undefined,
     );
 
+    const lookupWindow =
+      params.start && params.end
+        ? { start: params.start, end: params.end }
+        : { statsPeriod: "30d" };
+    const errors = countFailedSpans(conversation.spans);
+    const issues =
+      errors > 0
+        ? (
+            await findConversationIssues({
+              apiService,
+              organizationSlug: params.organizationSlug,
+              conversations: [
+                {
+                  conversationId: params.conversationId,
+                  traceIds: [
+                    ...new Set(conversation.spans.map((span) => span.trace)),
+                  ],
+                },
+              ],
+              projectId: constrainedProjectId,
+              ...lookupWindow,
+            })
+          ).get(params.conversationId)
+        : undefined;
+
     const artifact = buildConversationArtifact(
       apiService,
       params.organizationSlug,
       params.conversationId,
       conversation.title,
       conversation.spans,
-      params.start && params.end
-        ? { start: params.start, end: params.end }
-        : { statsPeriod: "30d" },
+      lookupWindow,
+      errors,
+      issues,
     );
     return structuredResult(artifact);
   },

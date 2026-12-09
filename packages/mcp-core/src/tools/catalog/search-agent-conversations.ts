@@ -14,6 +14,11 @@ import {
   ParamRegionUrl,
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
+import {
+  type ConversationIssues,
+  findConversationIssues,
+  issueHintSchema,
+} from "../support/agent-conversation-issues";
 import type { ServerContext } from "../../types";
 import { isNumericId } from "../../utils/slug-validation";
 
@@ -62,6 +67,8 @@ const aiConversationSearchResultSchema = z.object({
   endTimestamp: z.number(),
   durationMs: z.number(),
   errors: z.number(),
+  issueCount: z.number().optional(),
+  issues: z.array(issueHintSchema).optional(),
   aiCallCount: z.number(),
   toolCallCount: z.number(),
   toolErrorCount: z.number(),
@@ -178,6 +185,7 @@ function buildArtifact(
   apiService: SentryApiService,
   organizationSlug: string,
   conversations: AIConversationSummary[],
+  issuesByConversation: Map<string, ConversationIssues>,
   nextCursor: string | null,
   searchUrl: string,
 ): SearchAIConversationsOutput {
@@ -212,6 +220,7 @@ function buildArtifact(
         title,
         flow,
         errors,
+        ...issuesByConversation.get(conversationId),
         aiCallCount: llmCalls,
         toolCallCount: toolCalls,
         totalTokens,
@@ -239,7 +248,7 @@ export default defineTool({
   skills: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read", "project:read"],
   description:
-    "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+    "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     query: z
@@ -341,10 +350,23 @@ export default defineTool({
       sort: params.sort,
     });
 
+    const issuesByConversation = await findConversationIssues({
+      apiService,
+      organizationSlug,
+      conversations: conversations
+        .filter((conversation) => conversation.errors > 0)
+        .map(({ conversationId, traceIds }) => ({ conversationId, traceIds })),
+      projectId: context.constraints.projectSlug ? projectIds?.[0] : undefined,
+      statsPeriod,
+      start: params.start,
+      end: params.end,
+    });
+
     const artifact = buildArtifact(
       apiService,
       organizationSlug,
       conversations,
+      issuesByConversation,
       nextCursor,
       searchUrl,
     );
