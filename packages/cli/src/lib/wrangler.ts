@@ -15,7 +15,7 @@
  * option set to the binding, with a DSN set, so the CLI prints that hint.
  */
 
-import { access, readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { sentry } from "./app-identity.js";
 import { logger } from "./logger.js";
@@ -379,23 +379,28 @@ async function hasWranglerConfig(
 ): Promise<boolean> {
   if (
     args.some(
-      (arg, index) => arg === "--config" && typeof args[index + 1] === "string",
+      (arg, index) => arg === "--config" && Boolean(args[index + 1]?.trim()),
     ) ||
     args.some(
-      (arg) => arg.startsWith("--config=") || WRANGLER_CONFIG_RE.test(arg),
+      (arg) =>
+        (arg.startsWith("--config=") &&
+          arg.slice("--config=".length).trim().length > 0) ||
+        WRANGLER_CONFIG_RE.test(arg),
     )
   ) {
     return true;
   }
 
   for (const filename of WRANGLER_CONFIG_FILES) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
       // oxlint-disable-next-line no-await-in-loop -- checks candidates in priority order and stops at the first match
-      await access(join(cwd, filename));
-      return true;
-    } catch {
-      // Try the next supported Wrangler filename.
+      if ((await stat(join(cwd, filename))).isFile()) {
+        return true;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException | null)?.code !== "ENOENT") {
+        logger.debug(`Could not inspect ${filename} for Wrangler`, error);
+      }
     }
   }
   return false;
