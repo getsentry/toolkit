@@ -4,7 +4,10 @@
 
 import fc from "fast-check";
 import { describe, expect, test } from "vitest";
-import { pickProjectsForPath } from "../../../src/lib/api/repositories.js";
+import {
+  pickProjectsForPath,
+  sortByLinkStrength,
+} from "../../../src/lib/api/repositories.js";
 
 const segment = fc.constantFrom("packages", "web", "api", "shared", "src");
 const dirPath = fc
@@ -60,5 +63,41 @@ describe("pickProjectsForPath", () => {
     expect(slugs("packages/shared/")).toEqual(["web"]);
     expect(slugs("packages/webby/")).toEqual(["root"]);
     expect(slugs("")).toEqual(["root"]);
+  });
+});
+
+const linkSource = fc.constantFrom(
+  "manual",
+  "scm_onboarding",
+  "seer_preference",
+  "auto_event",
+  "auto_name_match",
+  "unknown",
+);
+const PRIORITY: Record<string, number> = {
+  manual: 500,
+  scm_onboarding: 500,
+  seer_preference: 500,
+  auto_event: 200,
+  auto_name_match: 100,
+};
+
+describe("sortByLinkStrength", () => {
+  test("sorts strongest link first and keeps the order of equal links", () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.record({ id: fc.nat(), source: linkSource })),
+        (projects) => {
+          const sorted = sortByLinkStrength(projects);
+          const key = (p: { source: string }) => PRIORITY[p.source] ?? 0;
+          expect(sorted).toEqual(
+            projects
+              .map((p, i) => ({ p, i }))
+              .sort((a, b) => key(b.p) - key(a.p) || a.i - b.i)
+              .map(({ p }) => p),
+          );
+        },
+      ),
+    );
   });
 });

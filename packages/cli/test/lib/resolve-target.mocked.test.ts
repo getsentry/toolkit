@@ -35,6 +35,7 @@ import type {
   getDefaultProject,
 } from "../../src/lib/db/defaults.js";
 import type { getCachedDsn } from "../../src/lib/db/dsn-cache.js";
+import type { getCachedRepoProjects } from "../../src/lib/db/repo-project-cache.js";
 import type {
   getCachedProject,
   getCachedProjectByDsnKey,
@@ -68,6 +69,8 @@ const {
   mockFindRepositoryProjects,
   mockInferRepositoryName,
   mockGetWorkTreePrefix,
+  mockGetCachedRepoProjects,
+  mockSetCachedRepoProjects,
 } = vi.hoisted(() => ({
   mockGetDefaultOrganization: vi.fn<typeof getDefaultOrganization>(() => null),
   mockGetDefaultProject: vi.fn<typeof getDefaultProject>(() => null),
@@ -122,6 +125,17 @@ const {
   ),
   mockInferRepositoryName: vi.fn<typeof inferRepositoryName>(() => undefined),
   mockGetWorkTreePrefix: vi.fn<typeof getWorkTreePrefix>(() => undefined),
+  mockGetCachedRepoProjects: vi.fn<typeof getCachedRepoProjects>(
+    () => undefined,
+  ),
+  mockSetCachedRepoProjects: vi.fn(() => {
+    /* no-op */
+  }),
+}));
+
+vi.mock("../../src/lib/db/repo-project-cache.js", () => ({
+  getCachedRepoProjects: mockGetCachedRepoProjects,
+  setCachedRepoProjects: mockSetCachedRepoProjects,
 }));
 
 vi.mock("../../src/lib/git.js", async (importOriginal) => ({
@@ -235,6 +249,8 @@ function resetAllMocks() {
   mockFindRepositoryProjects.mockReset();
   mockInferRepositoryName.mockReset();
   mockGetWorkTreePrefix.mockReset();
+  mockGetCachedRepoProjects.mockReset();
+  mockSetCachedRepoProjects.mockReset();
 
   // Set sensible defaults
   mockGetDefaultOrganization.mockReturnValue(null);
@@ -263,6 +279,7 @@ function resetAllMocks() {
   mockFindRepositoryProjects.mockResolvedValue([]);
   mockInferRepositoryName.mockReturnValue(undefined);
   mockGetWorkTreePrefix.mockReturnValue(undefined);
+  mockGetCachedRepoProjects.mockReturnValue(undefined);
 }
 
 /** Links `acme/web` to projects in two organizations. */
@@ -1071,13 +1088,89 @@ describe("resolveAllTargets", () => {
 
     expect(result.targets.map((t) => `${t.org}/${t.project}`)).toEqual([
       "acme/web",
-      "acme/web-legacy",
       "acme-eu/web-eu",
+      "acme/web-legacy",
     ]);
     expect(result.footer).toBe(
       'Found 3 projects linked to repository "acme/web"',
     );
     expect(mockFindProjectsByPattern).not.toHaveBeenCalled();
+  });
+
+  test("caches the linked projects of every organization, strongest link first", async () => {
+    linkRepositoryToProjects();
+
+    await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(mockSetCachedRepoProjects).toHaveBeenCalledWith("acme/web", [
+      expect.objectContaining({ orgSlug: "acme", slug: "web" }),
+      expect.objectContaining({ orgSlug: "acme-eu", slug: "web-eu" }),
+      expect.objectContaining({ orgSlug: "acme", slug: "web-legacy" }),
+    ]);
+  });
+
+  test("does not cache the lookup when an organization's search fails", async () => {
+    linkRepositoryToProjects();
+    mockFindRepositoryProjects.mockImplementation(async (orgSlug) => {
+      if (orgSlug === "acme-eu") {
+        throw new Error("network down");
+      }
+      return [{ id: "10", slug: "web", source: "manual" }];
+    });
+
+    const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(result.targets.map((t) => t.project)).toEqual(["web"]);
+    expect(mockSetCachedRepoProjects).not.toHaveBeenCalled();
+  });
+
+  test("uses the cached lookup without searching the organizations", async () => {
+    mockInferRepositoryName.mockReturnValue({
+      name: "acme/web",
+      remote: "origin",
+    });
+    mockGetCachedRepoProjects.mockReturnValue([
+      {
+        orgSlug: "acme",
+        orgName: "Acme",
+        id: "10",
+        slug: "web",
+        source: "manual",
+      },
+    ]);
+
+    const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(result.targets.map((t) => `${t.org}/${t.project}`)).toEqual([
+      "acme/web",
+    ]);
+    expect(mockListOrganizations).not.toHaveBeenCalled();
+  });
+
+  test("falls through to directory inference when the cache says the repository has no link", async () => {
+    mockInferRepositoryName.mockReturnValue({
+      name: "acme/web",
+      remote: "origin",
+    });
+    mockGetCachedRepoProjects.mockReturnValue([]);
+    mockFindProjectRoot.mockResolvedValue({
+      projectRoot: "/home/user/my-app",
+      detectedFrom: "package.json",
+    });
+    mockFindProjectsByPattern.mockResolvedValue([
+      {
+        id: "789",
+        slug: "my-app",
+        name: "My App",
+        orgSlug: "inferred-org",
+        organization: { id: "1", slug: "inferred-org", name: "Inferred Org" },
+      },
+    ]);
+
+    const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(result.targets.map((t) => t.project)).toEqual(["my-app"]);
+    expect(mockListOrganizations).not.toHaveBeenCalled();
   });
 
   test("keeps the linked projects whose code mappings cover the current directory", async () => {

@@ -268,6 +268,33 @@ export async function findRepositoryProjects(
   return parsed.success ? parsed.output : [];
 }
 
+/**
+ * How strong each kind of link is, from Sentry's `SOURCE_PRIORITY`. The
+ * server sorts the projects of one organization by it; this sorts the
+ * projects of several organizations together.
+ */
+const LINK_PRIORITY: Record<string, number> = {
+  manual: 500,
+  scm_onboarding: 500,
+  seer_preference: 500,
+  auto_event: 200,
+  auto_name_match: 100,
+};
+
+/**
+ * Sort linked projects strongest link first. Projects with equally strong
+ * links keep their order.
+ *
+ * @param projects - Linked projects, such as those of several organizations
+ * @returns A sorted copy
+ */
+export function sortByLinkStrength<T extends { source: string }>(
+  projects: T[],
+): T[] {
+  const priority = (p: T) => LINK_PRIORITY[p.source] ?? 0;
+  return projects.toSorted((a, b) => priority(b) - priority(a));
+}
+
 /** Leading `./` and `/` of a source root, which do not change the path. */
 const LEADING_ROOT_RE = /^(?:\.\/|\/)+/;
 

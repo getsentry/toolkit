@@ -36,7 +36,7 @@ import {
   type ProjectWithOrg,
   resolveOrgDisplayName,
 } from "./api-client.js";
-import { pickProjectsForPath } from "./api/repositories.js";
+import { pickProjectsForPath, sortByLinkStrength } from "./api/repositories.js";
 import { sentry } from "./app-identity.js";
 import {
   looksLikeIssueShortId,
@@ -51,6 +51,11 @@ import {
   setDefaultProject,
 } from "./db/defaults.js";
 import { getCachedDsn, setCachedDsn } from "./db/dsn-cache.js";
+import {
+  type CachedRepoProject,
+  getCachedRepoProjects,
+  setCachedRepoProjects,
+} from "./db/repo-project-cache.js";
 import {
   getCachedProject,
   getCachedProjectByDsnKey,
@@ -731,12 +736,64 @@ async function inferFromDirectoryName(cwd: string): Promise<ResolvedTargets> {
 }
 
 /**
+ * Search every accessible organization for the projects linked to a
+ * repository, strongest link first, and cache the result.
+ *
+ * Like directory name inference, it finds nothing when the user is not
+ * logged in or the API fails, so detection falls through to the next step.
+ * A result is cached only when every organization answered, so a failed
+ * search is not remembered as "no linked project".
+ *
+ * @param repoName - Repository path from the git remote (`owner/repo`)
+ * @returns The linked projects with their organizations
+ */
+async function fetchRepositoryProjects(
+  repoName: string,
+): Promise<CachedRepoProject[]> {
+  let orgs: SentryOrganization[];
+  try {
+    orgs = await listOrganizations();
+  } catch (error) {
+    log.debug("Could not list organizations for repository lookup", error);
+    return [];
+  }
+
+  // `null` marks an organization whose search failed.
+  const perOrg = await mapBounded(
+    orgs,
+    async (org) => {
+      try {
+        const projects = await findRepositoryProjects(org.slug, repoName);
+        const orgName = resolveOrgDisplayName(org.slug, org.name);
+        return projects.map((p) => ({ ...p, orgSlug: org.slug, orgName }));
+      } catch (error) {
+        log.debug(`Could not look up "${repoName}" in '${org.slug}'`, error);
+        return null;
+      }
+    },
+    ORG_FANOUT_CONCURRENCY,
+  );
+
+  const linked = sortByLinkStrength(perOrg.flatMap((p) => p ?? []));
+  const complete = perOrg.every((p) => p !== null);
+  if (complete) {
+    try {
+      setCachedRepoProjects(repoName, linked);
+    } catch (error) {
+      log.debug(`Could not cache the projects linked to "${repoName}"`, error);
+    }
+  }
+  return linked;
+}
+
+/**
  * Find the projects that Sentry links to the checkout's repository.
  *
  * Reads the repository from the `upstream` or `origin` remote, finds it in
  * every accessible organization, and returns the projects linked to it,
- * strongest link first. In a monorepo, only the projects whose code
- * mappings cover the current directory are returned. Sentry makes these links during SCM-first project
+ * strongest link first across organizations. In a monorepo, only the
+ * projects whose code mappings cover the current directory are returned.
+ * The lookup is cached per repository for a day. Sentry makes these links during SCM-first project
  * creation, when it derives code mappings, and in project settings.
  *
  * @param cwd - Current working directory
@@ -749,46 +806,21 @@ async function inferFromRepository(cwd: string): Promise<ResolvedTargets> {
     return { targets: [] };
   }
 
-  // Like directory name inference, skip the lookup when the user is not
-  // logged in or the API fails, so detection falls through to the next step.
-  let orgs: SentryOrganization[];
-  try {
-    orgs = await listOrganizations();
-  } catch (error) {
-    log.debug("Could not list organizations for repository lookup", error);
-    return { targets: [] };
-  }
+  const linked =
+    getCachedRepoProjects(repo.name) ??
+    (await fetchRepositoryProjects(repo.name));
 
-  const results = await mapBounded(
-    orgs,
-    async (org) => {
-      try {
-        return {
-          org,
-          projects: await findRepositoryProjects(org.slug, repo.name),
-        };
-      } catch (error) {
-        log.debug(`Could not look up "${repo.name}" in '${org.slug}'`, error);
-        return { org, projects: [] };
-      }
-    },
-    ORG_FANOUT_CONCURRENCY,
-  );
-
-  const linked = results.flatMap(({ org, projects }) =>
-    projects.map((project) => ({ ...project, org })),
-  );
   // In a monorepo, keep the projects whose code mappings cover this directory.
   const prefix = getWorkTreePrefix(cwd);
   const owners =
     prefix === undefined ? linked : pickProjectsForPath(linked, prefix);
 
   const detectedFrom = `repository "${repo.name}"`;
-  const targets: ResolvedTarget[] = owners.map(({ org, ...p }) => ({
-    org: org.slug,
+  const targets: ResolvedTarget[] = owners.map((p) => ({
+    org: p.orgSlug,
     project: p.slug,
     projectId: toNumericId(p.id),
-    orgDisplay: resolveOrgDisplayName(org.slug, org.name),
+    orgDisplay: p.orgName,
     projectDisplay: p.slug,
     detectedFrom,
   }));
