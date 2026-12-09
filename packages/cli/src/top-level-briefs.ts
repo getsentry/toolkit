@@ -46,8 +46,6 @@ export const TOP_LEVEL_BRIEFS = {
   sourcemap: "Manage sourcemaps",
   span: "List and view spans in projects or traces",
   status: "Check Sentry service status",
-  "timeseries-annotation":
-    "External events that could change the shape of your data",
   trace: "View distributed traces",
   trial: "Manage product trials",
   init: "Print instructions for a coding agent to set up Sentry",

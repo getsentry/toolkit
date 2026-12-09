@@ -84,7 +84,6 @@ toolkit/
 │       │   │   ├── span/        # list, view
 │       │   │   ├── status/      # show
 │       │   │   ├── team/        # list
-│       │   │   ├── timeseries-annotation/# list
 │       │   │   ├── token/       # create, delete, list
 │       │   │   ├── trace/       # list, logs, view
 │       │   │   ├── trial/       # list, start

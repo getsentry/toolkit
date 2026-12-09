@@ -5,6 +5,7 @@
 
 import { text } from "@sentry/toolkit-core/markdown";
 import type { EventsTimeSeriesResponse } from "../api/explore.js";
+import type { TimeseriesAnnotation } from "../../output-schemas/timeseries-annotation.js";
 import { formatLegendLabel } from "./chart-presentation.js";
 import { formatExploreTimeSeriesChart } from "./explore-timeseries-chart.js";
 import { filterFields } from "./json.js";
@@ -25,6 +26,8 @@ export type ExploreTimeSeriesData = EventsTimeSeriesResponse & {
   org: string;
   /** Optional project slug, omitted from JSON output. */
   project?: string | undefined;
+  /** External events overlapping the window, when --annotations is set. */
+  annotations?: readonly TimeseriesAnnotation[] | undefined;
 };
 
 type TimeSeries = EventsTimeSeriesResponse["timeSeries"][number];
@@ -133,6 +136,32 @@ function formatBuckets(series: TimeSeries, buckets: Bucket[]): string {
   return formatTable(rows, columns);
 }
 
+/** One line per external event overlapping the chart window, oldest first. */
+function formatAnnotationsSection(
+  annotations: readonly TimeseriesAnnotation[],
+): string {
+  if (annotations.length === 0) {
+    return renderMarkdown("Annotations: none in this window.");
+  }
+  const rows = annotations.map((annotation) => ({
+    time: formatUtcTimestamp(Date.parse(annotation.startTimestamp)),
+    type: annotation.annotationType,
+    title: text(annotation.title),
+    description: text(annotation.description),
+  }));
+  const columns = [
+    { header: "TIME (UTC)", value: (row: (typeof rows)[number]) => row.time },
+    { header: "TYPE", value: (row: (typeof rows)[number]) => row.type },
+    { header: "TITLE", value: (row: (typeof rows)[number]) => row.title },
+    {
+      header: "DESCRIPTION",
+      value: (row: (typeof rows)[number]) => row.description,
+      shrinkable: true,
+    },
+  ];
+  return `${renderMarkdown("Annotations overlapping this window:")}\n\n${formatTable(rows, columns)}`;
+}
+
 /**
  * Render temporal buckets in UTC, with a table fallback for terminals or series
  * without graphics support. JSON and the original bucket values stay untouched.
@@ -174,6 +203,9 @@ export function formatExploreTimeSeriesHuman(
   if (ingestionDetails.length > 0) {
     sections.push(renderMarkdown(ingestionDetails.join(" · ")));
   }
+  if (data.annotations) {
+    sections.push(formatAnnotationsSection(data.annotations));
+  }
   return sections.join("\n\n");
 }
 
@@ -190,6 +222,7 @@ export function jsonTransformExploreTimeSeries(
   if (!fields?.length) {
     return response;
   }
+  // --fields projects bucket values only; annotations pass through whole.
   return {
     ...response,
     timeSeries: response.timeSeries.map((series) => ({

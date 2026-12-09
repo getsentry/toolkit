@@ -59,8 +59,6 @@ import { listCommand as spanListCommand } from "./commands/span/list.js";
 import { statusRoute } from "./commands/status/index.js";
 import { teamRoute } from "./commands/team/index.js";
 import { listCommand as teamListCommand } from "./commands/team/list.js";
-import { timeseriesAnnotationRoute } from "./commands/timeseries-annotation/index.js";
-import { listCommand as timeseriesAnnotationListCommand } from "./commands/timeseries-annotation/list.js";
 import { tokenRoute } from "./commands/token/index.js";
 import { listCommand as tokenListCommand } from "./commands/token/list.js";
 import { traceRoute } from "./commands/trace/index.js";
@@ -113,7 +111,6 @@ export const routes = buildSentryRoutes({
   sourcemaps: sourcemapRoute,
   span: spanRoute,
   status: statusRoute,
-  "timeseries-annotation": timeseriesAnnotationRoute,
   trace: traceRoute,
   trial: trialRoute,
   init: initCommand,
@@ -150,7 +147,6 @@ export const routes = buildSentryRoutes({
   monitors: monitorListCommand,
   spans: spanListCommand,
   traces: traceListCommand,
-  "timeseries-annotations": timeseriesAnnotationListCommand,
   trials: trialListCommand,
   whoami: whoamiCommand,
 });

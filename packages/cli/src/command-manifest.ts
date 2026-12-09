@@ -124,10 +124,6 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   ),
   span: route(() => import("./commands/span/index.js"), "spanRoute"),
   status: route(() => import("./commands/status/index.js"), "statusRoute"),
-  "timeseries-annotation": route(
-    () => import("./commands/timeseries-annotation/index.js"),
-    "timeseriesAnnotationRoute",
-  ),
   trace: route(() => import("./commands/trace/index.js"), "traceRoute"),
   trial: route(() => import("./commands/trial/index.js"), "trialRoute"),
   init: route(() => import("./commands/init.js"), "initCommand"),
@@ -198,10 +194,6 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   monitors: hidden(() => import("./commands/monitor/list.js"), "listCommand"),
   spans: hidden(() => import("./commands/span/list.js"), "listCommand"),
   traces: hidden(() => import("./commands/trace/list.js"), "listCommand"),
-  "timeseries-annotations": hidden(
-    () => import("./commands/timeseries-annotation/list.js"),
-    "listCommand",
-  ),
   trials: hidden(() => import("./commands/trial/list.js"), "listCommand"),
   whoami: hidden(() => import("./commands/auth/whoami.js"), "whoamiCommand"),
 };

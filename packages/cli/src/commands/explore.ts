@@ -16,6 +16,7 @@ import type { SentryContext } from "../context.js";
 import {
   isReplaySortValue,
   listReplays,
+  listTimeseriesAnnotations,
   REPLAY_SORT_FIELDS,
   queryEvents,
   queryEventsTimeSeries,
@@ -118,6 +119,25 @@ const DEFAULT_PERIOD = "24h";
 /** Command key for pagination cursor storage */
 const PAGINATION_KEY = "explore";
 
+/**
+ * Annotation scopes to overlay for an explore dataset: the dataset's own scope
+ * plus `global`, which draws on every timeline. Omitting a dataset-specific
+ * scope would also pull in annotations meant for other charts.
+ */
+function annotationScopesForDataset(dataset: string): string[] {
+  const own: Record<string, string> = {
+    errors: "errors",
+    spans: "spans",
+    logs: "logs",
+    tracemetrics: "tracemetrics",
+  };
+  const scope = own[dataset];
+  return scope ? [scope, "global"] : ["global"];
+}
+
+/** Cap on overlaid annotations; a crowded window is still readable, not paged. */
+const ANNOTATION_OVERLAY_LIMIT = 100;
+
 const DATASETS = buildDatasetParser(
   ["errors", "spans", "tracemetrics", "logs", "replays"],
   [...LEGACY_TRANSACTION_DATASETS],
@@ -167,6 +187,7 @@ type ExploreFlags = {
   readonly limit?: number;
   /** Bucket duration or "auto"; omitted for tabular output. */
   readonly "time-series"?: string;
+  readonly annotations?: boolean;
   readonly cursor?: string;
   readonly json: boolean;
   readonly fresh: boolean;
@@ -538,6 +559,12 @@ function resolveEventsQuery(
 /** Reject table-only flags and dimensions before a temporal query is sent. */
 function validateTimeSeriesFlags(flags: ExploreFlags): void {
   if (flags["time-series"] === undefined) {
+    if (flags.annotations) {
+      throw new ValidationError(
+        "--annotations overlays external events on a time series. Add --time-series.",
+        "annotations",
+      );
+    }
     return;
   }
   for (const flag of ["cursor", "limit", "sort"] as const) {
@@ -902,6 +929,12 @@ export const exploreCommand = buildListCommand("explore", {
         optional: true,
         inferEmpty: true,
       },
+      annotations: {
+        kind: "boolean",
+        brief:
+          "Overlay external events (deploys, outages, feature flags) on the time series. Requires --time-series.",
+        optional: true,
+      },
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -1032,11 +1065,23 @@ export const exploreCommand = buildListCommand("explore", {
             throw toSearchQueryError(fieldError, flags.query);
           }),
       );
+      const annotations = flags.annotations
+        ? (
+            await listTimeseriesAnnotations(org, {
+              project: projectId ? String(projectId) : project,
+              environment,
+              scope: annotationScopesForDataset(resolved.dataset),
+              limit: ANNOTATION_OVERLAY_LIMIT,
+              ...timeParams,
+            })
+          ).data
+        : undefined;
       yield new CommandOutput({
         ...response,
         dataset: resolved.dataset,
         org,
         project,
+        ...(annotations ? { annotations } : {}),
       });
       return;
     }

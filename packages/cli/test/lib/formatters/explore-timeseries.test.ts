@@ -202,6 +202,38 @@ describe("formatExploreTimeSeriesHuman", () => {
       "No time series returned",
     );
   });
+
+  test("overlays annotations, rendering ISO start timestamps in UTC", () => {
+    const data = makeData();
+    data.annotations = [
+      {
+        id: "1",
+        organizationId: "1",
+        startTimestamp: "2026-01-01T00:07:00Z",
+        endTimestamp: null,
+        intervalType: "point",
+        annotationType: "sdk_update",
+        pinned: false,
+        title: "Upgraded SDK",
+        description: "Bumped to 8.2",
+        dateAdded: "2026-01-01T00:07:00Z",
+      },
+    ];
+    const output = formatExploreTimeSeriesHuman(data);
+    expect(output).toContain("Annotations overlapping this window");
+    // Regression: ISO ms must not be divided to seconds (would print 1970).
+    expect(output).toContain("2026-01-01 00:07:00");
+    expect(output).toContain("sdk_update");
+    expect(output).toContain("Upgraded SDK");
+  });
+
+  test("shows the empty annotation line when the window has none", () => {
+    const data = makeData();
+    data.annotations = [];
+    expect(formatExploreTimeSeriesHuman(data)).toContain(
+      "Annotations: none in this window.",
+    );
+  });
 });
 
 /** Decode the emitted Kitty RGBA payload, including continuation chunks. */
