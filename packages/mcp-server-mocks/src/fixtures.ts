@@ -289,7 +289,7 @@ export function createCspEvent(
 
 /**
  * Create a FeedbackIssue with optional overrides.
- * Represents a user feedback submission from the User Feedback Widget.
+ * Represents a feedback submission from the Feedback widget.
  *
  * @param overrides - Partial issue properties to override
  * @returns A complete FeedbackIssue object
