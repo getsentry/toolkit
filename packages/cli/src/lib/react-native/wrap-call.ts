@@ -28,14 +28,19 @@ export type SourceMapReport = {
   hermes_sourcemap_path?: string | undefined;
 };
 
+/** Whether a parsed JSON value is a non-null, non-array object. */
+function isJsonObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Whether this process is a Node Single Executable Application. */
 export function isSea(): boolean {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const req = createRequire(import.meta.url);
     const sea = req("node:sea") as { isSea?: () => boolean };
     return sea.isSea?.() === true;
-  } catch {
+  } catch (err) {
+    log.debug("Could not query node:sea status", err);
     return false;
   }
 }
@@ -54,10 +59,28 @@ function loadReport(path: string): SourceMapReport {
   if (!existsSync(path)) {
     return {};
   }
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
-    return JSON.parse(readFileSync(path, "utf-8")) as SourceMapReport;
-  } catch {
+    const parsed: unknown = JSON.parse(readFileSync(path, "utf-8"));
+    if (!isJsonObject(parsed)) {
+      log.debug("Ignoring non-object sourcemap report JSON");
+      return {};
+    }
+    const report: SourceMapReport = {};
+    if (typeof parsed["packager_bundle_path"] === "string") {
+      report.packager_bundle_path = parsed["packager_bundle_path"];
+    }
+    if (typeof parsed["packager_sourcemap_path"] === "string") {
+      report.packager_sourcemap_path = parsed["packager_sourcemap_path"];
+    }
+    if (typeof parsed["hermes_bundle_path"] === "string") {
+      report.hermes_bundle_path = parsed["hermes_bundle_path"];
+    }
+    if (typeof parsed["hermes_sourcemap_path"] === "string") {
+      report.hermes_sourcemap_path = parsed["hermes_sourcemap_path"];
+    }
+    return report;
+  } catch (err) {
+    log.debug("Could not parse sourcemap report JSON; starting fresh", err);
     return {};
   }
 }
@@ -116,18 +139,21 @@ function copyDebugId(report: SourceMapReport): void {
     log.debug("Missing packager/Hermes sourcemap path; skipping debug id copy");
     return;
   }
-  let pkg: Record<string, unknown>;
-  let hermes: Record<string, unknown>;
+  let rawPkg: unknown;
+  let rawHermes: unknown;
   try {
-    pkg = JSON.parse(readFileSync(pkgPath, "utf-8")) as Record<string, unknown>;
-    hermes = JSON.parse(readFileSync(hermesPath, "utf-8")) as Record<
-      string,
-      unknown
-    >;
+    rawPkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
+    rawHermes = JSON.parse(readFileSync(hermesPath, "utf-8"));
   } catch (err) {
     log.debug("Could not read sourcemaps for debug id copy", err);
     return;
   }
+  if (!(isJsonObject(rawPkg) && isJsonObject(rawHermes))) {
+    log.debug("Skipping debug id copy because sourcemap JSON is not an object");
+    return;
+  }
+  const pkg = rawPkg;
+  const hermes = rawHermes;
   if ("debugId" in hermes || "debug_id" in hermes) {
     return;
   }
