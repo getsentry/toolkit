@@ -34,6 +34,9 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { delimiter, join } from "node:path";
+import { launchedThroughNpx } from "../app-identity.js";
+import { getEnv } from "../env.js";
 import { ConfigError } from "../errors.js";
 import { logger } from "../logger.js";
 import { isProcessRunning } from "../process-utils.js";
@@ -189,14 +192,16 @@ type ResolvedDriver = {
 };
 
 /**
- * Whether the current runtime provides a usable built-in `node:sqlite`.
+ * Whether the current runtime, or the Node.js `version` given, provides a
+ * usable built-in `node:sqlite`.
  *
  * Bun sets `process.versions.node` to a compat version but does not ship
  * `node:sqlite`; the try/catch in {@link resolveDriver} is the ultimate
  * guard, this is just the fast happy-path check.
  */
-function hasNativeNodeSqlite(): boolean {
-  const [major = 0, minor = 0] = process.versions.node
+function hasNativeNodeSqlite(version = process.versions.node): boolean {
+  const [major = 0, minor = 0] = version
+    .replace(/^v/, "")
     .split(".")
     .map((n) => Number.parseInt(n, 10));
   const [minMajor, minMinor] = NODE_SQLITE_MIN_VERSION;
@@ -228,14 +233,123 @@ let forcedDriverKind: DriverKind | null = null;
 export function __setDriverForTests(kind: DriverKind | null): void {
   forcedDriverKind = kind;
   resolvedDriver = null;
+  missingDriver = null;
+}
+
+/**
+ * Where this Node.js likely came from, guessed from the environment, so the
+ * error can say what to change. `ci.js` is required lazily: the error is rare
+ * and this module is on the shell-completion fast path.
+ */
+function describeRuntimeSource(
+  env: NodeJS.ProcessEnv,
+  minVersion: string,
+): string {
+  const newer = findNodeWithSqliteOnPath(env);
+  const hints: string[] = [];
+  if (env["XCODE_VERSION_ACTUAL"]) {
+    const nodeBinary = env["NODE_BINARY"] ? ` (${env["NODE_BINARY"]})` : "";
+    const example = newer
+      ? `${newer.path}, Node.js ${newer.version} on this PATH`
+      : "the output of `command -v node` in your terminal";
+    hints.push(
+      `This is an Xcode build, which runs the Node.js in NODE_BINARY${nodeBinary}. ` +
+        "React Native writes it to ios/.xcode.env.local on the first pod install and never updates it: " +
+        `point it at Node.js ${minVersion}+, such as ${example}.`,
+    );
+  } else if (newer) {
+    hints.push(
+      `Node.js ${newer.version} at ${newer.path}, also on your PATH, has node:sqlite: run the CLI with that one.`,
+    );
+  }
+  if (launchedThroughNpx()) {
+    hints.push(
+      "npx shares its cache (~/.npm/_npx) across Node.js versions, so a CLI it installed on a newer Node.js has no driver here. " +
+        "Remove ~/.npm/_npx so npx installs it again for this Node.js.",
+    );
+  }
+  const { isCi } = _require("../ci.js") as typeof import("../ci.js");
+  if (isCi(env)) {
+    hints.push(
+      "In CI, install dependencies with the Node.js that runs the CLI, and don't restore node_modules cached from another Node.js version.",
+    );
+  }
+  return hints.length > 0
+    ? hints.join(" ")
+    : "This happens with a global install or npx cache shared between Node.js versions, or a build tool that runs its own Node.js.";
+}
+
+/**
+ * The first `node` on `env.PATH`, other than this one, whose version has
+ * `node:sqlite`. Runs each candidate's `--version`, which is fine on this
+ * error path only.
+ */
+function findNodeWithSqliteOnPath(
+  env: NodeJS.ProcessEnv,
+): { path: string; version: string } | undefined {
+  const { execFileSync } = _require(
+    "node:child_process",
+  ) as typeof import("node:child_process");
+  const name = process.platform === "win32" ? "node.exe" : "node";
+  const seen = new Set([process.execPath]);
+  for (const dir of (env["PATH"] ?? "").split(delimiter)) {
+    const path = join(dir, name);
+    if (!dir || seen.has(path) || !existsSync(path)) {
+      continue;
+    }
+    seen.add(path);
+    try {
+      const version = execFileSync(path, ["--version"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 2000,
+      }).trim();
+      if (hasNativeNodeSqlite(version)) {
+        return { path, version };
+      }
+    } catch (error) {
+      log.debug(`Could not run ${path} --version`, error);
+    }
+  }
+  return;
+}
+
+/**
+ * The runtime has no `node:sqlite` and {@link WASM_DRIVER_PACKAGE} is not
+ * installed, so the CLI has no SQLite driver. `getDatabase()` then returns a
+ * store that reads nothing and throws this on writes to persistent tables, so
+ * only commands that must save something fail.
+ *
+ * npm and pnpm skip the package when they install on Node.js 22.15+, because
+ * of its `engines` range. The CLI then has no driver wherever an older
+ * Node.js runs that install, such as an Xcode build phase whose
+ * `NODE_BINARY` still points at an older version.
+ */
+export class MissingSqliteDriverError extends ConfigError {
+  /**
+   * @param problem What the CLI can't do without the database, such as
+   *   save a login. Defaults to saving anything.
+   */
+  constructor(problem = "Can't save to the Sentry CLI's local database") {
+    const runtime = process.versions["bun"]
+      ? `Bun ${process.versions["bun"]}`
+      : `Node.js ${process.version}`;
+    const minVersion = NODE_SQLITE_MIN_VERSION.join(".");
+    super(
+      `${problem}: ${runtime} (${process.execPath}) has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE} isn't installed.\n\n` +
+        `npm and pnpm skip ${WASM_DRIVER_PACKAGE} when they install on Node.js ${minVersion}+, so the CLI was likely installed with a newer Node.js than the one running it now. ` +
+        describeRuntimeSource(getEnv(), minVersion),
+      `Run the CLI with Node.js ${minVersion} or later, reinstall dependencies with this Node.js, or install the standalone binary (curl -fsSL https://cli.sentry.dev/install | bash). ` +
+        "Commands that only need an auth token work without the local database: set SENTRY_AUTH_TOKEN.",
+    );
+    this.name = "MissingSqliteDriverError";
+  }
 }
 
 /**
  * Load the WASM driver from {@link WASM_DRIVER_PACKAGE}.
  *
- * npm skips the package when the CLI was installed on Node.js 22.15+ (such
- * as an `npx` cache or a global install shared with an older Node.js), so a
- * missing package gets a {@link ConfigError} that says how to fix it.
+ * @throws {MissingSqliteDriverError} When the package is not installed.
  */
 // oxlint-disable-next-line typescript/no-explicit-any -- driver types loaded lazily
 function loadWasmDriver(): any {
@@ -248,15 +362,12 @@ function loadWasmDriver(): any {
       throw error;
     }
     log.debug(`Could not load ${WASM_DRIVER_PACKAGE}`, error);
-    const runtime = process.versions["bun"]
-      ? `Bun ${process.versions["bun"]}`
-      : `Node.js ${process.version}`;
-    throw new ConfigError(
-      `${runtime} has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed.`,
-      `Run the CLI on Node.js ${NODE_SQLITE_MIN_VERSION.join(".")} or later, or install the standalone binary: curl -fsSL https://cli.sentry.dev/install | bash`,
-    );
+    throw new MissingSqliteDriverError();
   }
 }
+
+/** The miss from {@link loadWasmDriver}, so the package is looked up once. */
+let missingDriver: MissingSqliteDriverError | null = null;
 
 /**
  * Resolve the SQLite database constructor for the current runtime.
@@ -268,12 +379,15 @@ function loadWasmDriver(): any {
  * bundle marks {@link WASM_DRIVER_PACKAGE} external. The standalone binary
  * always runs Node.js ≥ 22.15, so the branch is dead code there.
  *
- * @throws {ConfigError} When the runtime needs the WASM driver and it is not
- *   installed.
+ * @throws {MissingSqliteDriverError} When the runtime needs the WASM driver
+ *   and it is not installed.
  */
 export function resolveDriver(): ResolvedDriver {
   if (resolvedDriver) {
     return resolvedDriver;
+  }
+  if (missingDriver) {
+    throw missingDriver;
   }
 
   if (
@@ -299,8 +413,28 @@ export function resolveDriver(): ResolvedDriver {
     }
   }
 
-  resolvedDriver = { Ctor: loadWasmDriver(), kind: "wasm" };
+  try {
+    resolvedDriver = { Ctor: loadWasmDriver(), kind: "wasm" };
+  } catch (error) {
+    if (error instanceof MissingSqliteDriverError) {
+      missingDriver = error;
+    }
+    throw error;
+  }
   return resolvedDriver;
+}
+
+/** Whether this runtime has no SQLite driver (see {@link MissingSqliteDriverError}). */
+export function isSqliteDriverMissing(): boolean {
+  try {
+    resolveDriver();
+    return false;
+  } catch (error) {
+    if (error instanceof MissingSqliteDriverError) {
+      return true;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -640,8 +774,8 @@ export class Database {
 }
 
 /**
- * The part of {@link Database} that `getDatabase()` callers use. The null
- * store (`null-store.ts`) implements it without a SQLite driver.
+ * The part of {@link Database} that `getDatabase()` callers use. The stores in
+ * `read-only.ts` implement it without a connection.
  */
 export type DatabaseHandle = Pick<
   Database,

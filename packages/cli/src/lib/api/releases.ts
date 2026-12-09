@@ -12,6 +12,7 @@ import {
   deleteOrganizationRelease,
   getOrganizationPreviousReleaseWithCommits,
   getOrganizationRelease,
+  type ListOrganizationReleasesData,
   listOrganizationReleaseDeploys,
   listOrganizationReleases,
   listProjectEnvironments as sdkListProjectEnvironments,
@@ -97,7 +98,7 @@ export type ListReleasesOptions = {
   cursor?: string | undefined;
   perPage?: number;
   query?: string | undefined;
-  sort?: string;
+  sort?: ReleaseSortValue;
   /** Include per-project health/adoption data in the response. */
   health?: boolean;
   /** Filter by numeric project IDs (repeated query param). */
@@ -130,28 +131,21 @@ export async function listReleasesPaginated(
   const result = await listOrganizationReleases({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    // Most query params are supported at runtime but absent from the OpenAPI spec
     query: {
       cursor: options.cursor,
       per_page: options.perPage ?? 25,
       query: options.query,
       sort: options.sort,
-      flatten: options.sort && SESSION_SORTS.has(options.sort) ? 1 : undefined,
-      health: options.health ? 1 : undefined,
+      flatten:
+        options.sort && SESSION_SORTS.has(options.sort) ? "1" : undefined,
+      health: options.health ? "1" : undefined,
       project: options.project,
       environment: options.environment,
       statsPeriod: options.statsPeriod,
       status: options.status,
-    } as {
-      cursor?: string;
-      per_page?: number;
-      query?: string;
-      sort?: string;
-      flatten?: number;
-      health?: number;
-      project?: number[];
-      environment?: string[];
-      statsPeriod?: string;
+    } as NonNullable<ListOrganizationReleasesData["query"]> & {
+      // Supported at runtime but absent from the OpenAPI spec
+      health?: "1";
       status?: string;
     },
   });

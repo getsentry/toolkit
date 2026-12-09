@@ -268,12 +268,6 @@ for (const [index, [key, patchPath]] of patchEntries.entries()) {
  * `--sort -count` sorts descending. Pure insertion, guarded by the
  * `isDashWordValue` required marker. Its absence means `--sort -count` fails
  * with "No alias registered for -c".
- *
- * xcode (undeclared variables): `lib/pbxProject.js` assigns to variables it
- * never declares, such as `for (key in sections)` in `allUuids`. The built CLI
- * runs it in strict mode, where that throws a `ReferenceError`. The patch
- * declares them with `var`. The stale marker is the undeclared loop in
- * `allUuids`, which every `generateUuid` call reaches.
  */
 const CONTENT_ASSERTIONS: ReadonlyArray<{
   /** Installed file to inspect, relative to the resolved node_modules dir. */
@@ -288,12 +282,6 @@ const CONTENT_ASSERTIONS: ReadonlyArray<{
   /** Human-readable explanation shown on failure. */
   description: string;
 }> = [
-  {
-    file: "xcode/lib/pbxProject.js",
-    staleMarker: "for (key in sections)",
-    description:
-      "xcode: undeclared variables not declared (the Apple and React Native wizards will crash with a ReferenceError when they add a build phase)",
-  },
   {
     file: "@stricli/core/dist/index.js",
     staleMarker: 'checkForReservedAliases(aliases, ["h", "H"])',
