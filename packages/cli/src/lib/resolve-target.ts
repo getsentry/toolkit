@@ -36,6 +36,7 @@ import {
   type ProjectWithOrg,
   resolveOrgDisplayName,
 } from "./api-client.js";
+import { pickProjectsForPath } from "./api/repositories.js";
 import { sentry } from "./app-identity.js";
 import {
   looksLikeIssueShortId,
@@ -78,7 +79,7 @@ import {
 } from "./errors.js";
 import { mapBounded } from "./fan-out.js";
 import { fuzzyMatch } from "./fuzzy.js";
-import { inferRepositoryName } from "./git.js";
+import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
@@ -734,7 +735,8 @@ async function inferFromDirectoryName(cwd: string): Promise<ResolvedTargets> {
  *
  * Reads the repository from the `upstream` or `origin` remote, finds it in
  * every accessible organization, and returns the projects linked to it,
- * strongest link first. Sentry makes these links during SCM-first project
+ * strongest link first. In a monorepo, only the projects whose code
+ * mappings cover the current directory are returned. Sentry makes these links during SCM-first project
  * creation, when it derives code mappings, and in project settings.
  *
  * @param cwd - Current working directory
@@ -773,17 +775,23 @@ async function inferFromRepository(cwd: string): Promise<ResolvedTargets> {
     ORG_FANOUT_CONCURRENCY,
   );
 
-  const detectedFrom = `repository "${repo.name}"`;
-  const targets: ResolvedTarget[] = results.flatMap(({ org, projects }) =>
-    projects.map((p) => ({
-      org: org.slug,
-      project: p.slug,
-      projectId: toNumericId(p.id),
-      orgDisplay: resolveOrgDisplayName(org.slug, org.name),
-      projectDisplay: p.slug,
-      detectedFrom,
-    })),
+  const linked = results.flatMap(({ org, projects }) =>
+    projects.map((project) => ({ ...project, org })),
   );
+  // In a monorepo, keep the projects whose code mappings cover this directory.
+  const prefix = getWorkTreePrefix(cwd);
+  const owners =
+    prefix === undefined ? linked : pickProjectsForPath(linked, prefix);
+
+  const detectedFrom = `repository "${repo.name}"`;
+  const targets: ResolvedTarget[] = owners.map(({ org, ...p }) => ({
+    org: org.slug,
+    project: p.slug,
+    projectId: toNumericId(p.id),
+    orgDisplay: resolveOrgDisplayName(org.slug, org.name),
+    projectDisplay: p.slug,
+    detectedFrom,
+  }));
 
   return {
     targets,

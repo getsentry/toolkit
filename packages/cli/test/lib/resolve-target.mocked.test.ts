@@ -26,7 +26,10 @@ import type {
   listOrganizations,
   listOrganizationsUncached,
 } from "../../src/lib/api-client.js";
-import type { inferRepositoryName } from "../../src/lib/git.js";
+import type {
+  getWorkTreePrefix,
+  inferRepositoryName,
+} from "../../src/lib/git.js";
 import type {
   getDefaultOrganization,
   getDefaultProject,
@@ -64,6 +67,7 @@ const {
   mockListOrganizations,
   mockFindRepositoryProjects,
   mockInferRepositoryName,
+  mockGetWorkTreePrefix,
 } = vi.hoisted(() => ({
   mockGetDefaultOrganization: vi.fn<typeof getDefaultOrganization>(() => null),
   mockGetDefaultProject: vi.fn<typeof getDefaultProject>(() => null),
@@ -117,11 +121,13 @@ const {
     Promise.resolve([]),
   ),
   mockInferRepositoryName: vi.fn<typeof inferRepositoryName>(() => undefined),
+  mockGetWorkTreePrefix: vi.fn<typeof getWorkTreePrefix>(() => undefined),
 }));
 
 vi.mock("../../src/lib/git.js", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../src/lib/git.js")>()),
   inferRepositoryName: mockInferRepositoryName,
+  getWorkTreePrefix: mockGetWorkTreePrefix,
 }));
 
 // Mock all dependency modules
@@ -228,6 +234,7 @@ function resetAllMocks() {
   mockListOrganizations.mockReset();
   mockFindRepositoryProjects.mockReset();
   mockInferRepositoryName.mockReset();
+  mockGetWorkTreePrefix.mockReset();
 
   // Set sensible defaults
   mockGetDefaultOrganization.mockReturnValue(null);
@@ -255,6 +262,7 @@ function resetAllMocks() {
   mockListOrganizations.mockResolvedValue([]);
   mockFindRepositoryProjects.mockResolvedValue([]);
   mockInferRepositoryName.mockReturnValue(undefined);
+  mockGetWorkTreePrefix.mockReturnValue(undefined);
 }
 
 /** Links `acme/web` to projects in two organizations. */
@@ -1070,6 +1078,35 @@ describe("resolveAllTargets", () => {
       'Found 3 projects linked to repository "acme/web"',
     );
     expect(mockFindProjectsByPattern).not.toHaveBeenCalled();
+  });
+
+  test("keeps the linked projects whose code mappings cover the current directory", async () => {
+    linkRepositoryToProjects();
+    mockFindRepositoryProjects.mockImplementation(async (orgSlug) =>
+      orgSlug === "acme"
+        ? [
+            {
+              id: "10",
+              slug: "web",
+              source: "manual",
+              sourceRoots: ["apps/web/"],
+            },
+            {
+              id: "11",
+              slug: "api",
+              source: "manual",
+              sourceRoots: ["apps/api/"],
+            },
+          ]
+        : [],
+    );
+    mockGetWorkTreePrefix.mockReturnValue("apps/web/src/");
+
+    const result = await resolveAllTargets({
+      cwd: "/home/user/mono/apps/web/src",
+    });
+
+    expect(result.targets.map((t) => t.project)).toEqual(["web"]);
   });
 
   test("returns empty targets when a public-key DSN cannot be resolved", async () => {

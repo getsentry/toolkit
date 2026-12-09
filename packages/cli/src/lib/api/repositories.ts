@@ -9,6 +9,7 @@ import {
   array,
   type InferOutput,
   looseObject,
+  optional,
   safeParse,
   string,
 } from "valibot";
@@ -236,6 +237,8 @@ const LinkedProjectSchema = looseObject({
   id: string(),
   slug: string(),
   source: string(),
+  /** Source roots of the project's code mappings, such as `packages/web/` */
+  sourceRoots: optional(array(string())),
 });
 
 /** A project linked to a repository, strongest link first. */
@@ -263,4 +266,49 @@ export async function findRepositoryProjects(
   ]);
   const parsed = safeParse(array(LinkedProjectSchema), match?.["projects"]);
   return parsed.success ? parsed.output : [];
+}
+
+/** Leading `./` and `/` of a source root, which do not change the path. */
+const LEADING_ROOT_RE = /^(?:\.\/|\/)+/;
+
+/**
+ * Length of the deepest source root that contains `prefix`, or -1 when none
+ * does. A root contains the directory when the directory is the root or
+ * inside it, and `""` is the repository root.
+ */
+function deepestRootLength(sourceRoots: string[], prefix: string): number {
+  let deepest = -1;
+  for (const sourceRoot of sourceRoots) {
+    const root = sourceRoot.replace(LEADING_ROOT_RE, "");
+    const dir = root === "" || root.endsWith("/") ? root : `${root}/`;
+    if (prefix.startsWith(dir) && dir.length > deepest) {
+      deepest = dir.length;
+    }
+  }
+  return deepest;
+}
+
+/**
+ * Keep the linked projects that own a directory of a monorepo.
+ *
+ * Code mappings name the part of the repository each project's code lives
+ * in. The projects whose source roots contain the directory most closely
+ * win. When no project has a source root that contains it, all projects
+ * stay, in their order.
+ *
+ * @param projects - Linked projects, strongest link first
+ * @param prefix - Directory inside the work tree, such as `packages/web/`
+ *   (`""` is the root)
+ * @returns The projects that own the directory, in their order
+ */
+export function pickProjectsForPath<
+  T extends { sourceRoots?: string[] | undefined },
+>(projects: T[], prefix: string): T[] {
+  const depths = projects.map((p) =>
+    deepestRootLength(p.sourceRoots ?? [], prefix),
+  );
+  const deepest = Math.max(-1, ...depths);
+  return deepest < 0
+    ? projects
+    : projects.filter((_, i) => depths[i] === deepest);
 }
