@@ -12,6 +12,7 @@ export const timeseriesAnnotationRoute = buildRouteMap({
   routes: {
     list: listCommand,
   },
+  defaultCommand: "list",
   docs: {
     brief: topLevelBrief("timeseries-annotation"),
     fullDescription:
