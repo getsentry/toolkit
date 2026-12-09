@@ -30,6 +30,8 @@ vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
 import { NO_REPO_INTEGRATIONS_MESSAGE } from "../../../src/lib/api/releases.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../../src/lib/api-client.js";
+import { getDatabase } from "../../../src/lib/db/index.js";
+import { setMetadata } from "../../../src/lib/db/utils.js";
 import { ApiError, ValidationError } from "../../../src/lib/errors.js";
 
 vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
@@ -1163,5 +1165,144 @@ describe("release set-commits --from", () => {
         "1.0.0",
       ),
     ).rejects.toThrow("--from cannot be combined with --auto or --commit");
+  });
+});
+
+describe("release set-commits repo integration cache", () => {
+  let setCommitsAutoSpy: MockInstance<(typeof apiClient)["setCommitsAuto"]>;
+  let setCommitsLocalSpy: MockInstance<(typeof apiClient)["setCommitsLocal"]>;
+  let getPreviousReleaseCommitSpy: MockInstance<
+    (typeof apiClient)["getPreviousReleaseCommit"]
+  >;
+  let resolveOrgSpy: MockInstance<(typeof resolveTarget)["resolveOrg"]>;
+  let isInsideGitWorkTreeSpy: MockInstance<
+    (typeof gitLib)["isInsideGitWorkTree"]
+  >;
+  let getRepositoryNameSpy: MockInstance<(typeof gitLib)["getRepositoryName"]>;
+  let getCommitLogSpy: MockInstance<(typeof gitLib)["getCommitLog"]>;
+
+  beforeEach(() => {
+    setCommitsAutoSpy = vi
+      .spyOn(apiClient, "setCommitsAuto")
+      .mockResolvedValue(sampleRelease);
+    setCommitsLocalSpy = vi
+      .spyOn(apiClient, "setCommitsLocal")
+      .mockResolvedValue(sampleRelease);
+    getPreviousReleaseCommitSpy = vi
+      .spyOn(apiClient, "getPreviousReleaseCommit")
+      .mockResolvedValue(undefined);
+    resolveOrgSpy = vi
+      .spyOn(resolveTarget, "resolveOrg")
+      .mockResolvedValue({ org: "cache-org" });
+    isInsideGitWorkTreeSpy = vi
+      .spyOn(gitLib, "isInsideGitWorkTree")
+      .mockReturnValue(true);
+    getRepositoryNameSpy = vi
+      .spyOn(gitLib, "getRepositoryName")
+      .mockReturnValue("owner/repo");
+    getCommitLogSpy = vi.spyOn(gitLib, "getCommitLog").mockReturnValue([
+      {
+        id: "abc123",
+        message: "feat: test",
+        author_name: "Dev",
+        author_email: "dev@example.com",
+        timestamp: "2025-01-01T00:00:00Z",
+      },
+    ]);
+  });
+
+  afterEach(() => {
+    setCommitsAutoSpy.mockRestore();
+    setCommitsLocalSpy.mockRestore();
+    getPreviousReleaseCommitSpy.mockRestore();
+    resolveOrgSpy.mockRestore();
+    isInsideGitWorkTreeSpy.mockRestore();
+    getRepositoryNameSpy.mockRestore();
+    getCommitLogSpy.mockRestore();
+  });
+
+  test("ignores a future-dated negative cache entry caused by clock skew", async () => {
+    const db = getDatabase();
+    setMetadata(db, {
+      "repos_configured.cache-org": "false",
+      "repos_configured.cache-org.checked_at": String(Date.now() + 60_000),
+    });
+
+    const { context } = createMockContext();
+    const func = await loadCommand(setCommitsCommand);
+    await func.call(
+      context,
+      {
+        auto: false,
+        local: false,
+        clear: false,
+        commit: undefined,
+        "initial-depth": 20,
+        json: true,
+      },
+      "1.0.0",
+    );
+
+    expect(setCommitsAutoSpy).toHaveBeenCalledWith(
+      "cache-org",
+      "1.0.0",
+      "/tmp",
+    );
+    expect(setCommitsLocalSpy).not.toHaveBeenCalled();
+  });
+
+  test("skips setCommitsAuto when a fresh negative cache entry is within TTL", async () => {
+    const db = getDatabase();
+    setMetadata(db, {
+      "repos_configured.cache-org": "false",
+      "repos_configured.cache-org.checked_at": String(Date.now() - 1_000),
+    });
+
+    const { context } = createMockContext();
+    const func = await loadCommand(setCommitsCommand);
+    await func.call(
+      context,
+      {
+        auto: false,
+        local: false,
+        clear: false,
+        commit: undefined,
+        "initial-depth": 20,
+        json: true,
+      },
+      "1.0.0",
+    );
+
+    expect(setCommitsAutoSpy).not.toHaveBeenCalled();
+    expect(setCommitsLocalSpy).toHaveBeenCalledOnce();
+  });
+
+  test("ignores a non-numeric checked_at timestamp in the negative cache", async () => {
+    const db = getDatabase();
+    setMetadata(db, {
+      "repos_configured.cache-org": "false",
+      "repos_configured.cache-org.checked_at": "not-a-timestamp",
+    });
+
+    const { context } = createMockContext();
+    const func = await loadCommand(setCommitsCommand);
+    await func.call(
+      context,
+      {
+        auto: false,
+        local: false,
+        clear: false,
+        commit: undefined,
+        "initial-depth": 20,
+        json: true,
+      },
+      "1.0.0",
+    );
+
+    expect(setCommitsAutoSpy).toHaveBeenCalledWith(
+      "cache-org",
+      "1.0.0",
+      "/tmp",
+    );
   });
 });
