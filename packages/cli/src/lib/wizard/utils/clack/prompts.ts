@@ -102,7 +102,7 @@ function withRequiredInput<K extends QuestionPrompt>(
           process.stdout.write(SHOW_CURSOR);
         }
         clackPrompts.cancel(
-          `The wizard needs an answer to this question ("${id}"), but its input ended. Run ${sentry`wizard`} in an interactive terminal, or ${howToAnswer(id)}.`,
+          `The wizard needs an answer to this question (${JSON.stringify(id)}), but its input ended. Run ${sentry`wizard`} in an interactive terminal, or ${howToAnswer(id)}.`,
         );
         Sentry.setTag("wizard.outcome", "no-input");
         reject(new WizardExitError(1));
