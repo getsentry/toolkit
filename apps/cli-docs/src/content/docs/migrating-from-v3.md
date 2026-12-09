@@ -151,10 +151,11 @@ is v4. To stay on v3, use `getsentry/sentry-cli:3`, which follows the newest
 - The base image is distroless with a BusyBox shell instead of Alpine. Images
   from 4.0.0 through 4.7.0 have no shell, so GitLab CI jobs need 4.8.0 or
   later.
-- The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`, so scripts
-  that run in the image must call `sentry`. v3 command syntax that has a
-  single v4 equivalent runs under `sentry` with a warning. The image includes
-  `git`.
+- The binary is `/usr/local/bin/sentry`. From 4.8.0, the image also has a
+  `sentry-cli` that runs it with a warning, so v3 job scripts keep running
+  (see [the rename](#the-sentry-cli--sentry-rename)); images from 4.0.0
+  through 4.7.0 have no `sentry-cli`. Call `sentry` in new scripts. The image
+  includes `git`.
 
 Copying the binary into your own image needs the new path. The image's binary
 needs glibc, so it doesn't run on Alpine; there, use the
@@ -195,8 +196,9 @@ See [Docker](../getting-started/#docker) for usage.
 Run as `sentry-cli`, v4 runs as `sentry`. It prints a one-line warning on
 stderr that the command is now `sentry`, then runs the command; `--version`
 prints the v4 version. This covers `@sentry/cli`'s `sentry-cli` bin, the
-Homebrew formula's `sentry-cli`, the install script's, and a v4 binary saved
-as `sentry-cli` (see [Where v3 was published](#where-v3-was-published)).
+Homebrew formula's `sentry-cli`, the install script's, the Docker image's
+from 4.8.0, and a v4 binary saved as `sentry-cli` (see
+[Where v3 was published](#where-v3-was-published) and [Docker](#docker)).
 
 Like `sentry`, it runs v3 syntax as its v4 equivalent when there is a single
 one, with a warning that names the v4 command: a subcommand after a plural
