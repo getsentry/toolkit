@@ -55,7 +55,7 @@ const cases: TimeSeriesCase[] = [
   },
   {
     request:
-      "Show me the hourly time series of sums for the `checkout.requests` counter metric with unit `none` in production. Apply a three-bucket simple moving average first, then fill any remaining gaps with zero.",
+      "Show me a time series of sums for the `checkout.requests` counter metric with unit `none`. Use `environment:production` as the search query and set the bucket interval to `1h`. Apply a three-bucket simple moving average first, then fill any remaining gaps with zero.",
     tool: "search_metrics",
     query: isProductionCheckoutMetricsQuery,
     axes: [
