@@ -713,14 +713,15 @@ const rules = {
               if (
                 call(node, "query") &&
                 node.arguments.length > 0 &&
-                /(?:SELECT value FROM|DELETE FROM) metadata/.test(
+                /(?:SELECT value FROM|DELETE FROM) (?:cache_)?metadata/.test(
                   context.sourceCode.getText(node.arguments[0]),
                 )
               )
                 report(node);
               if (
                 node.callee.name === "runUpsert" &&
-                node.arguments[1]?.value === "metadata"
+                (node.arguments[1]?.value === "metadata" ||
+                  node.arguments[1]?.value === "cache_metadata")
               )
                 report(node);
             },

@@ -26,7 +26,14 @@ import {
   TABLE_SCHEMAS,
 } from "../../../src/lib/db/schema.js";
 import { __setDriverForTests, Database } from "../../../src/lib/db/sqlite.js";
-import { touchCacheEntry, upsert } from "../../../src/lib/db/utils.js";
+import {
+  clearMetadata,
+  getMetadata,
+  type MetadataTable,
+  setMetadata,
+  touchCacheEntry,
+  upsert,
+} from "../../../src/lib/db/utils.js";
 import { useTestConfigDir } from "../../helpers.js";
 
 const CLI_DIR = join(import.meta.dirname, "../../..");
@@ -43,6 +50,12 @@ const SQL_START = /^\s*(?:SELECT|WITH|INSERT|REPLACE|UPDATE|DELETE)\s/;
 const DYNAMIC: Record<string, { skipped: boolean } | { checkedBy: string }> = {
   "lib/db/utils.ts: INSERT INTO 1 (1) VALUES (1) ON CONFLICT(1) 1": {
     checkedBy: "upsert(), run for every table",
+  },
+  "lib/db/utils.ts: SELECT key, value FROM 1 WHERE key IN (1)": {
+    checkedBy: "the metadata helpers, run for each key-value table",
+  },
+  "lib/db/utils.ts: DELETE FROM 1 WHERE key IN (1)": {
+    checkedBy: "the metadata helpers, run for each key-value table",
   },
   "lib/db/utils.ts: UPDATE 1 SET last_accessed = ? WHERE 1 = ?": {
     checkedBy: "touchCacheEntry(), run for every cache table",
@@ -272,6 +285,44 @@ describe("the no-driver store matches SQLite on", () => {
 
     expect(writtenTables(sql)).toEqual(new Set([table]));
     expect(isSkipped(sql)).toBe(CACHE_TABLES.includes(table));
+  });
+});
+
+describe("the metadata helpers", () => {
+  type QueryRunner = Parameters<typeof getMetadata>[0];
+
+  /** The SQL a helper sends, from a runner that only records it. */
+  function sqlOf(helper: (db: QueryRunner) => void): string[] {
+    const sent: string[] = [];
+    const runner = {
+      query: (sql: string) => {
+        sent.push(sql);
+        return { all: () => [], get: () => null, run: () => ({}) };
+      },
+      transaction: (fn: () => void) => fn,
+    } as unknown as QueryRunner;
+    helper(runner);
+    return sent;
+  }
+
+  const tables: MetadataTable[] = ["metadata", "cache_metadata"];
+
+  test.each(tables)("on %s", (table) => {
+    const reads = sqlOf((db) => getMetadata(db, ["a", "b"], table));
+    const writes = [
+      ...sqlOf((db) => setMetadata(db, { a: "1" }, table)),
+      ...sqlOf((db) => clearMetadata(db, ["a", "b"], table)),
+    ];
+
+    for (const sql of reads) {
+      expect(writtenTables(sql)).toEqual(new Set());
+      expect(isSkipped(sql)).toBe(true);
+    }
+    expect(writes).toHaveLength(2);
+    for (const sql of writes) {
+      expect(writtenTables(sql)).toEqual(new Set([table]));
+      expect(isSkipped(sql)).toBe(CACHE_TABLES.includes(table));
+    }
   });
 });
 
