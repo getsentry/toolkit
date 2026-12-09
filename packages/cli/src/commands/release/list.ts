@@ -518,9 +518,7 @@ async function handleAutoDetectWithProject(
   const merged = results.flat();
 
   // Client-side sort matching the --sort flag, then trim with project guarantee
-  const comparator = buildMergeSorter(
-    (effectiveExtra.sort ?? "date") as ReleaseSortValue,
-  );
+  const comparator = buildMergeSorter(effectiveExtra.sort ?? "date");
   merged.sort(comparator);
   const limited = isMultiProject
     ? trimWithProjectGuarantee(merged, flags.limit, comparator)
