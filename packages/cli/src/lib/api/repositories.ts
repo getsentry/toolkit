@@ -5,10 +5,18 @@
  */
 
 import { listOrganizationRepos } from "@sentry/api";
+import {
+  array,
+  type InferOutput,
+  looseObject,
+  safeParse,
+  string,
+} from "valibot";
 
 import type { SentryRepository } from "../../types/index.js";
 import { getCachedRepos, setCachedRepos } from "../db/repo-cache.js";
 import { ApiError } from "../errors.js";
+import { isSameRepository } from "../git.js";
 import { logger } from "../logger.js";
 
 import {
@@ -53,7 +61,8 @@ export async function listRepositories(
  *
  * @param orgSlug - Organization slug
  * @param options - Pagination options, plus `query` to keep only repositories
- *   whose name contains it (case-insensitive, matched by the server)
+ *   whose name contains it (case-insensitive, matched by the server) and
+ *   `expand` for optional fields, such as `projects`
  * @returns Single page of repositories with cursor metadata
  * @throws {ApiError} When the response is not an array of repositories
  */
@@ -63,6 +72,7 @@ export async function listRepositoriesPaginated(
     cursor?: string | undefined;
     perPage?: number | undefined;
     query?: string | undefined;
+    expand?: string[] | undefined;
   } = {},
 ): Promise<PaginatedResponse<SentryRepository[]>> {
   const config = getOrgSdkConfig();
@@ -74,6 +84,7 @@ export async function listRepositoriesPaginated(
       cursor: options.cursor,
       per_page: options.perPage ?? 25,
       query: options.query,
+      expand: options.expand,
     }),
   });
 
@@ -157,4 +168,99 @@ export async function listRepositoriesCached(
     );
   }
   return fresh;
+}
+
+/** Characters that GitLab slugs use where the display name has spaces. */
+const SLUG_SEPARATOR_RE = /[-_.]+/g;
+
+/**
+ * Search the org's repositories for the local repository.
+ *
+ * Asks the server to filter by name (orgs can have tens of thousands of
+ * repositories). The full path is tried first; GitLab names do not contain
+ * it (`Group / Project`), so the last path segment is tried next, then that
+ * segment with `-`, `_`, and `.` read as spaces, since GitLab derives the
+ * slug `my-project` from the display name `My Project`. Hits must match the
+ * exact name or the URL path, so a loose query cannot pick the wrong
+ * repository.
+ *
+ * @param expand - Optional repository fields to expand, such as `projects`
+ * @returns The match, whether any search returned repositories, and the
+ *   repositories that were returned (for "did you mean" hints)
+ */
+export async function findSentryRepository(
+  orgSlug: string,
+  localRepo: string,
+  expand?: string[],
+): Promise<{
+  match?: SentryRepository;
+  foundAnyRepos: boolean;
+  candidates: SentryRepository[];
+}> {
+  const lastSegment = localRepo.split("/").at(-1) ?? localRepo;
+  const spacedSegment = lastSegment.replace(SLUG_SEPARATOR_RE, " ");
+  const queries = [...new Set([localRepo, lastSegment, spacedSegment])];
+  const candidates: SentryRepository[] = [];
+  let foundAnyRepos = false;
+
+  for (const query of queries) {
+    let cursor: string | undefined;
+    for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+      // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
+      const result = await listRepositoriesPaginated(orgSlug, {
+        cursor,
+        perPage: API_MAX_PER_PAGE,
+        query,
+        expand,
+      });
+      if (result.data.length > 0) {
+        foundAnyRepos = true;
+      }
+      const match = result.data.find((r) => isSameRepository(r, localRepo));
+      if (match) {
+        return { match, foundAnyRepos, candidates };
+      }
+      candidates.push(...result.data);
+      if (!result.nextCursor) {
+        break;
+      }
+      cursor = result.nextCursor;
+    }
+  }
+
+  return { foundAnyRepos, candidates };
+}
+
+/** A project linked to a repository, as `expand=projects` returns it. */
+const LinkedProjectSchema = looseObject({
+  id: string(),
+  slug: string(),
+  source: string(),
+});
+
+/** A project linked to a repository, strongest link first. */
+export type LinkedProject = InferOutput<typeof LinkedProjectSchema>;
+
+/**
+ * Find the projects that an organization links to the local repository.
+ *
+ * Sentry links projects to repositories during SCM-first project creation,
+ * when it derives code mappings, and in project settings. The server lists
+ * them strongest link first. A server too old to expand `projects` returns
+ * none, so callers fall back to their next detection step.
+ *
+ * @param orgSlug - Organization to search
+ * @param localRepo - Repository path from the git remote (`owner/repo`)
+ * @returns The linked projects, or an empty list when the repository is
+ *   not in Sentry or has no linked project
+ */
+export async function findRepositoryProjects(
+  orgSlug: string,
+  localRepo: string,
+): Promise<LinkedProject[]> {
+  const { match } = await findSentryRepository(orgSlug, localRepo, [
+    "projects",
+  ]);
+  const parsed = safeParse(array(LinkedProjectSchema), match?.["projects"]);
+  return parsed.success ? parsed.output : [];
 }

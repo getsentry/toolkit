@@ -22,8 +22,11 @@ import { formatMultipleProjectsFooter } from "../../src/lib/dsn/errors.js";
 import type {
   findProjectByDsn,
   findProjectsByPattern,
+  findRepositoryProjects,
+  listOrganizations,
   listOrganizationsUncached,
 } from "../../src/lib/api-client.js";
+import type { inferRepositoryName } from "../../src/lib/git.js";
 import type {
   getDefaultOrganization,
   getDefaultProject,
@@ -58,6 +61,9 @@ const {
   mockFindProjectsByPattern,
   mockListOrganizationsUncached,
   mockGetOrgByNumericId,
+  mockListOrganizations,
+  mockFindRepositoryProjects,
+  mockInferRepositoryName,
 } = vi.hoisted(() => ({
   mockGetDefaultOrganization: vi.fn<typeof getDefaultOrganization>(() => null),
   mockGetDefaultProject: vi.fn<typeof getDefaultProject>(() => null),
@@ -104,6 +110,18 @@ const {
   mockGetOrgByNumericId: vi.fn(
     () => undefined as { slug: string; regionUrl: string } | undefined,
   ),
+  mockListOrganizations: vi.fn<typeof listOrganizations>(() =>
+    Promise.resolve([]),
+  ),
+  mockFindRepositoryProjects: vi.fn<typeof findRepositoryProjects>(() =>
+    Promise.resolve([]),
+  ),
+  mockInferRepositoryName: vi.fn<typeof inferRepositoryName>(() => undefined),
+}));
+
+vi.mock("../../src/lib/git.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../src/lib/git.js")>()),
+  inferRepositoryName: mockInferRepositoryName,
 }));
 
 // Mock all dependency modules
@@ -169,9 +187,11 @@ vi.mock("../../src/lib/api-client.js", () => ({
   findProjectByDsn: mockFindProjectByDsn,
   findProjectsByPattern: mockFindProjectsByPattern,
   findProjectsBySlug: vi.fn(() => Promise.resolve({ projects: [], orgs: [] })),
-  listOrganizations: vi.fn(() => Promise.resolve([])),
+  findRepositoryProjects: mockFindRepositoryProjects,
+  listOrganizations: mockListOrganizations,
   listOrganizationsUncached: mockListOrganizationsUncached,
   listProjects: vi.fn(() => Promise.resolve([])),
+  ORG_FANOUT_CONCURRENCY: 5,
   resolveOrgDisplayName: vi.fn((slug: string, name?: string) => name ?? slug),
 }));
 
@@ -205,6 +225,9 @@ function resetAllMocks() {
   mockFindProjectsByPattern.mockReset();
   mockListOrganizationsUncached.mockReset();
   mockGetOrgByNumericId.mockReset();
+  mockListOrganizations.mockReset();
+  mockFindRepositoryProjects.mockReset();
+  mockInferRepositoryName.mockReset();
 
   // Set sensible defaults
   mockGetDefaultOrganization.mockReturnValue(null);
@@ -229,6 +252,29 @@ function resetAllMocks() {
   mockFindProjectsByPattern.mockResolvedValue([]);
   mockListOrganizationsUncached.mockResolvedValue([]);
   mockGetOrgByNumericId.mockReturnValue(undefined);
+  mockListOrganizations.mockResolvedValue([]);
+  mockFindRepositoryProjects.mockResolvedValue([]);
+  mockInferRepositoryName.mockReturnValue(undefined);
+}
+
+/** Links `acme/web` to projects in two organizations. */
+function linkRepositoryToProjects() {
+  mockInferRepositoryName.mockReturnValue({
+    name: "acme/web",
+    remote: "origin",
+  });
+  mockListOrganizations.mockResolvedValue([
+    { id: "1", slug: "acme", name: "Acme" },
+    { id: "2", slug: "acme-eu", name: "Acme EU" },
+  ] as Awaited<ReturnType<typeof listOrganizations>>);
+  mockFindRepositoryProjects.mockImplementation(async (orgSlug) =>
+    orgSlug === "acme"
+      ? [
+          { id: "10", slug: "web", source: "scm_onboarding" },
+          { id: "11", slug: "web-legacy", source: "auto_name_match" },
+        ]
+      : [{ id: "20", slug: "web-eu", source: "manual" }],
+  );
 }
 
 // ============================================================================
@@ -762,6 +808,49 @@ describe("resolveOrgAndProject", () => {
     expect(result?.project).toBe("my-project");
   });
 
+  test("uses the strongest project linked to the git remote's repository", async () => {
+    linkRepositoryToProjects();
+
+    const result = await resolveOrgAndProject({ cwd: "/home/user/my-project" });
+
+    expect(result).toMatchObject({
+      org: "acme",
+      project: "web",
+      projectId: 10,
+      orgDisplay: "Acme",
+      detectedFrom: 'repository "acme/web" (1 of 3 linked projects)',
+    });
+    expect(mockFindProjectsByPattern).not.toHaveBeenCalled();
+  });
+
+  test("falls back to directory inference when the repository has no linked project", async () => {
+    mockInferRepositoryName.mockReturnValue({
+      name: "acme/web",
+      remote: "origin",
+    });
+    mockListOrganizations.mockResolvedValue([
+      { id: "1", slug: "acme", name: "Acme" },
+    ] as Awaited<ReturnType<typeof listOrganizations>>);
+    mockFindRepositoryProjects.mockRejectedValue(new Error("network down"));
+    mockFindProjectRoot.mockResolvedValue({
+      projectRoot: "/home/user/my-project",
+      detectedFrom: "package.json",
+    });
+    mockFindProjectsByPattern.mockResolvedValue([
+      {
+        id: "789",
+        slug: "my-project",
+        name: "My Project",
+        orgSlug: "inferred-org",
+        organization: { id: "1", slug: "inferred-org", name: "Inferred Org" },
+      },
+    ]);
+
+    const result = await resolveOrgAndProject({ cwd: "/home/user/my-project" });
+
+    expect(result?.project).toBe("my-project");
+  });
+
   test("returns null when no resolution method succeeds", async () => {
     mockGetDefaultOrganization.mockReturnValue(null);
     mockGetDefaultProject.mockReturnValue(null);
@@ -965,6 +1054,22 @@ describe("resolveAllTargets", () => {
     expect(result.targets).toHaveLength(1);
     expect(at(result.targets, 0).org).toBe("inferred-org");
     expect(at(result.targets, 0).project).toBe("my-app");
+  });
+
+  test("returns every project linked to the git remote's repository", async () => {
+    linkRepositoryToProjects();
+
+    const result = await resolveAllTargets({ cwd: "/home/user/my-app" });
+
+    expect(result.targets.map((t) => `${t.org}/${t.project}`)).toEqual([
+      "acme/web",
+      "acme/web-legacy",
+      "acme-eu/web-eu",
+    ]);
+    expect(result.footer).toBe(
+      'Found 3 projects linked to repository "acme/web"',
+    );
+    expect(mockFindProjectsByPattern).not.toHaveBeenCalled();
   });
 
   test("returns empty targets when a public-key DSN cannot be resolved", async () => {
