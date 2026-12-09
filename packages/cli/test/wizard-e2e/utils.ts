@@ -520,6 +520,22 @@ export async function checkIfBuilds(projectDir: string): Promise<void> {
   expect(await runner.waitForStatusCode(0, { timeout: 120_000 })).toBe(true);
 }
 
+/**
+ * Check that `npx expo export` bundles the JavaScript of the Expo app in
+ * `projectDir` for `platform`, without a native build.
+ */
+export async function checkIfExpoBundles(
+  projectDir: string,
+  platform: "android" | "ios" | "web",
+): Promise<void> {
+  const runner = new ProcessRunner(
+    "npx",
+    ["expo", "export", "--platform", platform],
+    { cwd: projectDir },
+  );
+  expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+}
+
 /** Check that `npm run lint` succeeds. */
 export async function checkIfLints(projectDir: string): Promise<void> {
   const runner = new ProcessRunner("npm", ["run", "lint"], {
