@@ -1,9 +1,10 @@
 /**
  * Timeseries annotation reads.
  *
- * `GET /organizations/{org}/timeseries-annotations/` is not in the OpenAPI
- * catalog this CLI generates `@sentry/api` from, so the call goes through
- * `apiRequestToRegion`. Revisit once the route lands in `@sentry/api`.
+ * `GET /organizations/{org}/timeseries-annotations/` is public_experimental
+ * but not yet in the OpenAPI catalog this CLI generates `@sentry/api` from, so
+ * the call goes through `apiRequestToRegion`. Revisit once the route lands in
+ * `@sentry/api`.
  * Omitting `annotationType` asks for every kind the organization returns.
  * This module does not invent rows.
  *
