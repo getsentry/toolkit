@@ -114,6 +114,7 @@ describe("search_agent_conversations", () => {
               "search_events",
             ],
             "totalCost": "$0.626",
+            "totalCostUsd": 0.626072,
             "totalTokens": 1200,
             "traceCount": 1,
             "url": "https://test-org.sentry.io/explore/conversations/conv-123/",
@@ -165,14 +166,18 @@ describe("search_agent_conversations", () => {
     );
 
     const structuredContent = getStructuredContent<{
-      conversations: Array<{ totalCost: string }>;
+      conversations: Array<{ totalCost: string; totalCostUsd: number }>;
     }>(result);
 
     expect(
-      structuredContent.conversations.map(
-        (conversation) => conversation.totalCost,
-      ),
-    ).toEqual(["<$0.01", "—"]);
+      structuredContent.conversations.map(({ totalCost, totalCostUsd }) => ({
+        totalCost,
+        totalCostUsd,
+      })),
+    ).toEqual([
+      { totalCost: "<$0.01", totalCostUsd: 0.00333 },
+      { totalCost: "—", totalCostUsd: 0 },
+    ]);
   });
 
   it("keeps search results concise for large conversations", async () => {
@@ -339,6 +344,36 @@ describe("search_agent_conversations", () => {
       nextCursor: "page-2",
       conversations: [],
     });
+  });
+
+  it("passes sort to the API and the search URL", async () => {
+    let requestUrl: string | undefined;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/agents/conversations/",
+        ({ request }) => {
+          requestUrl = request.url;
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    const result = await searchAIConversations.handler(
+      {
+        organizationSlug: "test-org",
+        period: "7d",
+        sort: "-conversation.totalCost",
+        limit: 10,
+      },
+      getServerContext(),
+    );
+
+    expect(new URL(requestUrl!).searchParams.get("sort")).toBe(
+      "-conversation.totalCost",
+    );
+    expect(getStructuredContent<{ searchUrl: string }>(result).searchUrl).toBe(
+      "https://test-org.sentry.io/explore/conversations/?statsPeriod=7d&sort=-conversation.totalCost",
+    );
   });
 
   it("lets absolute time ranges override period", async () => {

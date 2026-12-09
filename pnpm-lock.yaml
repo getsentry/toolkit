@@ -214,8 +214,8 @@ catalogs:
       specifier: ^1.2.3
       version: 1.2.3
     '@sentry/api':
-      specifier: 3.14.1
-      version: 3.14.1
+      specifier: 3.17.0
+      version: 3.17.0
     '@sentry/cloudflare':
       specifier: 11.25.0
       version: 11.25.0
@@ -392,7 +392,6 @@ overrides:
   sharp: ^0.35.5
   source-map-js: ^1.2.2
   undici: ^7.30.1
-  xcode@3>uuid: ^11.1.1
   zod: ^4.6.6
   '@sentry/wizard>sentry': workspace:*
   '@spotlightjs/spotlight>sentry': workspace:*
@@ -405,7 +404,6 @@ pnpmfileChecksum: sha256-Ov3KZHuKeE0QxRj4zRZgvSDmIYPKMRpTDJcVa6X3RPs=
 patchedDependencies:
   '@cloudflare/workers-oauth-provider@0.10.3': b344570966186aa3fd016da543e99aabf3abd9a7b1cb6ba1ad038239e4305efa
   '@stricli/core@1.2.8': 67ee55399dc26258eb9202c063a5dc595c4af6aaacaa3498a471dbe2bce6a919
-  xcode@3.0.1: b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415
 
 importers:
 
@@ -724,7 +722,7 @@ importers:
         version: 2.1.7(hono@4.13.18)
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.14.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.17.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.25.0
@@ -879,8 +877,8 @@ importers:
         specifier: ^10.0.0
         version: 10.0.1
       xcode:
-        specifier: 3.0.1
-        version: 3.0.1(patch_hash=b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415)
+        specifier: 4.0.0
+        version: 4.0.0
       yauzl:
         specifier: 3.4.0
         version: 3.4.0
@@ -1105,7 +1103,7 @@ importers:
         version: 2.4.0
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.14.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.17.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.25.0
@@ -1314,7 +1312,7 @@ importers:
     dependencies:
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.14.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.17.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/http':
         specifier: workspace:*
         version: link:../http
@@ -4612,8 +4610,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@sentry/api@3.14.1':
-    resolution: {integrity: sha512-CIE6603WOq3Yqh/UUeIinrDGNW2lxTUs9nrhH9X/dWz4NuB7cJSFyTK2jygtsEG2H6PRIEXgE6sJevNGG52KJg==}
+  '@sentry/api@3.17.0':
+    resolution: {integrity: sha512-ybvtD0NZi1uXqh7NrhW/+9i3+5eVmICw07foRVyMNpfn5R1M3jSsatmBJKknUrs14y+MB4gtF7MZ3raKgFhsJA==}
     engines: {node: '>=22'}
     peerDependencies:
       valibot: '*'
@@ -8619,10 +8617,6 @@ packages:
   util-deprecate@1.0.2:
     resolution: {integrity: sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==}
 
-  uuid@11.1.1:
-    resolution: {integrity: sha512-vIYxrBCC/N/K+Js3qSN88go7kIfNPssr/hHCesKCQNAjmgvYS2oqr69kIufEG+O4+PfezOH4EbIeHCfFov8ZgQ==}
-    hasBin: true
-
   uuidv7@1.2.1:
     resolution: {integrity: sha512-4kPkK3/XTQW9Hbm4CaqfICn+kY9LJtDVEOfgsRRra/+n2Ofg4NqzRFceAkxvQ/Ud/6BpHOPzj8cirqM7TzTN5Q==}
     hasBin: true
@@ -9045,9 +9039,9 @@ packages:
       utf-8-validate:
         optional: true
 
-  xcode@3.0.1:
-    resolution: {integrity: sha512-kCz5k7J7XbJtjABOvkc5lJmkiDh8VhjVCGNiqdKCscmVpdVUpEAyXv1xmCLkQJ5dsHqx3IPO4XW+NTDhU/fatA==}
-    engines: {node: '>=10.0.0'}
+  xcode@4.0.0:
+    resolution: {integrity: sha512-dDaoWzc9EP2fp9FS9PVZUkyvFxY4y1TOV9pcKaKLk++Ei/qb97XDFEVP7GnW7Osii/TzVABJ0jq2F+9/lq0TVA==}
+    engines: {node: '>=14.17.0'}
 
   xml-name-validator@5.0.0:
     resolution: {integrity: sha512-EvGK8EJ3DhaHfbRlETOWAS5pO9MZITeauHKJyb8wyajUfQUenkIg2MvLDTZ4T/TgIcm3HU0TFBgWWboAZ30UHg==}
@@ -11834,7 +11828,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.62.4':
     optional: true
 
-  '@sentry/api@3.14.1(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)':
+  '@sentry/api@3.17.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       p-limit: 7.3.3
       typescript: '@typescript/typescript6@6.0.2'
@@ -16423,8 +16417,6 @@ snapshots:
 
   util-deprecate@1.0.2: {}
 
-  uuid@11.1.1: {}
-
   uuidv7@1.2.1: {}
 
   valibot@1.4.2(typescript@7.0.2):
@@ -16813,10 +16805,9 @@ snapshots:
 
   ws@8.22.0: {}
 
-  xcode@3.0.1(patch_hash=b5dd0abe87c0c91b4336cc33be5226cab3b1b0e67491ea3eb14c68299798b415):
+  xcode@4.0.0:
     dependencies:
       simple-plist: 1.3.1
-      uuid: 11.1.1
 
   xml-name-validator@5.0.0: {}
 

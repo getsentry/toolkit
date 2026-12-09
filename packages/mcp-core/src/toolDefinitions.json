@@ -13154,7 +13154,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Search filter for conversations.",
+          "description": "Sentry search on spans. A conversation matches if any span does; AND terms can match different spans. Totals take comparisons: `conversation.toolErrors:>0`. E.g. `user.email:a@b.co`, `gen_ai.conversation.id:\"c1\"`, `gen_ai.tool.name:x`, `app.tenant:acme`.",
           "type": "string"
         },
         "project": {
@@ -13193,9 +13193,9 @@
         },
         "period": {
           "default": "30d",
+          "description": "Relative time window, e.g. `24h` or `7d`. Conversations are searchable for the last 30 days.",
           "type": "string",
-          "pattern": "^\\d+[mhdw]$",
-          "description": "Relative time window, e.g. `30m`, `24h`, `7d`, `90d`."
+          "pattern": "^\\d+[mhdw]$"
         },
         "start": {
           "description": "Start of the search window; requires end and overrides period.",
@@ -13204,6 +13204,36 @@
         "end": {
           "description": "End of the search window; requires start.",
           "type": "string"
+        },
+        "sort": {
+          "description": "Field to sort by; prefix `-` for descending. Omit for most recent first.",
+          "type": "string",
+          "enum": [
+            "conversation.conversationId",
+            "-conversation.conversationId",
+            "conversation.age",
+            "-conversation.age",
+            "conversation.timeSpan",
+            "-conversation.timeSpan",
+            "conversation.errors",
+            "-conversation.errors",
+            "conversation.generationDuration",
+            "-conversation.generationDuration",
+            "conversation.inputTokens",
+            "-conversation.inputTokens",
+            "conversation.llmCalls",
+            "-conversation.llmCalls",
+            "conversation.outputTokens",
+            "-conversation.outputTokens",
+            "conversation.toolCalls",
+            "-conversation.toolCalls",
+            "conversation.toolErrors",
+            "-conversation.toolErrors",
+            "conversation.totalCost",
+            "-conversation.totalCost",
+            "conversation.totalTokens",
+            "-conversation.totalTokens"
+          ]
         },
         "cursor": {
           "description": "Pagination cursor from a previous response.",
@@ -13284,6 +13314,9 @@
               "totalCost": {
                 "type": "string"
               },
+              "totalCostUsd": {
+                "type": "number"
+              },
               "traceCount": {
                 "type": "number"
               },
@@ -13345,6 +13378,7 @@
               "toolErrorCount",
               "totalTokens",
               "totalCost",
+              "totalCostUsd",
               "traceCount",
               "sampleTraceIds",
               "firstInputPreview",
@@ -13382,7 +13416,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Search filter for conversations.",
+          "description": "Sentry search on spans. A conversation matches if any span does; AND terms can match different spans. Totals take comparisons: `conversation.toolErrors:>0`. E.g. `user.email:a@b.co`, `gen_ai.conversation.id:\"c1\"`, `gen_ai.tool.name:x`, `app.tenant:acme`.",
           "type": "string"
         },
         "project": {
@@ -13421,9 +13455,9 @@
         },
         "period": {
           "default": "30d",
+          "description": "Relative time window, e.g. `24h` or `7d`. Conversations are searchable for the last 30 days.",
           "type": "string",
-          "pattern": "^\\d+[mhdw]$",
-          "description": "Relative time window, e.g. `30m`, `24h`, `7d`, `90d`."
+          "pattern": "^\\d+[mhdw]$"
         },
         "start": {
           "description": "Start of the search window; requires end and overrides period.",
@@ -13432,6 +13466,36 @@
         "end": {
           "description": "End of the search window; requires start.",
           "type": "string"
+        },
+        "sort": {
+          "description": "Field to sort by; prefix `-` for descending. Omit for most recent first.",
+          "type": "string",
+          "enum": [
+            "conversation.conversationId",
+            "-conversation.conversationId",
+            "conversation.age",
+            "-conversation.age",
+            "conversation.timeSpan",
+            "-conversation.timeSpan",
+            "conversation.errors",
+            "-conversation.errors",
+            "conversation.generationDuration",
+            "-conversation.generationDuration",
+            "conversation.inputTokens",
+            "-conversation.inputTokens",
+            "conversation.llmCalls",
+            "-conversation.llmCalls",
+            "conversation.outputTokens",
+            "-conversation.outputTokens",
+            "conversation.toolCalls",
+            "-conversation.toolCalls",
+            "conversation.toolErrors",
+            "-conversation.toolErrors",
+            "conversation.totalCost",
+            "-conversation.totalCost",
+            "conversation.totalTokens",
+            "-conversation.totalTokens"
+          ]
         },
         "cursor": {
           "description": "Pagination cursor from a previous response.",
@@ -13512,6 +13576,9 @@
               "totalCost": {
                 "type": "string"
               },
+              "totalCostUsd": {
+                "type": "number"
+              },
               "traceCount": {
                 "type": "number"
               },
@@ -13573,6 +13640,7 @@
               "toolErrorCount",
               "totalTokens",
               "totalCost",
+              "totalCostUsd",
               "traceCount",
               "sampleTraceIds",
               "firstInputPreview",
@@ -13699,8 +13767,9 @@
                   "type": "string",
                   "enum": ["string", "number", "boolean", "array"]
                 },
-                "addedBySentry": {
-                  "type": "boolean"
+                "source": {
+                  "type": "string",
+                  "enum": ["sentry", "user"]
                 },
                 "description": {
                   "type": ["string", "null"]
@@ -13791,7 +13860,7 @@
                 "key",
                 "name",
                 "type",
-                "addedBySentry",
+                "source",
                 "description",
                 "examples",
                 "aliases",
@@ -13823,8 +13892,9 @@
                 "type": "string",
                 "enum": ["string", "number", "boolean", "array"]
               },
-              "addedBySentry": {
-                "type": "boolean"
+              "source": {
+                "type": "string",
+                "enum": ["sentry", "user"]
               },
               "description": {
                 "type": ["string", "null"]
@@ -13853,7 +13923,7 @@
               "key",
               "name",
               "type",
-              "addedBySentry",
+              "source",
               "description",
               "examples",
               "aliases",

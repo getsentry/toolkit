@@ -479,13 +479,13 @@ export type EventsValidationResult = {
   orderby: EventsAttributeValidationResult[];
 };
 
-const TraceItemAttributeTypeSchema = z.enum([
+export const TraceItemAttributeTypeSchema = z.enum([
   "string",
   "number",
   "boolean",
   "array",
 ]);
-const TraceItemAttributeSourceSchema = z.object({
+export const TraceItemAttributeSourceSchema = z.object({
   source_type: z.enum(["sentry", "user"]),
   is_transformed_alias: z.boolean().optional(),
 });
@@ -1004,6 +1004,7 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      sort?: string | undefined;
     },
   ): string {
     return getAIConversationsUrlUtil(
@@ -5012,6 +5013,7 @@ export class SentryApiService {
       statsPeriod,
       start,
       end,
+      sort,
       limit,
       cursor,
     }: {
@@ -5022,6 +5024,8 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      /** A field from AI_CONVERSATIONS_SORT_FIELDS, `-` prefixed for descending. */
+      sort?: string | undefined;
       limit?: number;
       cursor?: string | undefined;
     },
@@ -5049,6 +5053,9 @@ export class SentryApiService {
       }
     }
     applyTimeParams(queryParams, statsPeriod, start, end);
+    if (sort) {
+      queryParams.set("sort", sort);
+    }
     if (limit !== undefined) {
       queryParams.set("per_page", String(limit));
     }

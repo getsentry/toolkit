@@ -77,6 +77,7 @@ import searchAgentConversations from "./search-agent-conversations";
 import addIssueNote from "./add-issue-note";
 import onboardingStatusUpdate from "./onboarding-status-update";
 import searchAttributes from "./search-attributes";
+import updateAttribute from "./update-attribute";
 import submitFeedbackToSentryTeam from "./submit-feedback-to-sentry-team";
 import { withFreshReadInput } from "../../internal/fresh-reads";
 import type { ToolConfig } from "../types";
@@ -174,6 +175,7 @@ const catalogTools = withFreshReadInputs({
   link_issue: linkIssue,
   unlink_issue: unlinkIssue,
   search_attributes: searchAttributes,
+  update_attribute: updateAttribute,
   search_errors: searchErrors,
   search_logs: searchLogs,
   search_traces: searchTraces,

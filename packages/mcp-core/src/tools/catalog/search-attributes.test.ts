@@ -504,7 +504,7 @@ describe("search_attributes", () => {
         output.attributes.find(({ key }) => key === "environment"),
       ).toMatchObject({
         type: "string",
-        addedBySentry: true,
+        source: "sentry",
         description: "The sentry environment.",
         examples: ["production"],
         deprecated: true,
@@ -514,7 +514,7 @@ describe("search_attributes", () => {
       expect(
         output.attributes.find(({ key }) => key === "retry.count"),
       ).toMatchObject({
-        addedBySentry: true,
+        source: "sentry",
         aliases: [],
         deprecated: false,
         description: null,
@@ -534,7 +534,6 @@ describe("search_attributes", () => {
         {
           "attributes": [
             {
-              "addedBySentry": true,
               "aliases": [],
               "deprecated": true,
               "description": "The HTTP method used.",
@@ -542,10 +541,10 @@ describe("search_attributes", () => {
               "key": "http.method",
               "name": "http.method",
               "replacementKey": "http.request.method",
+              "source": "sentry",
               "type": "string",
             },
             {
-              "addedBySentry": false,
               "aliases": [],
               "deprecated": false,
               "description": null,
@@ -553,10 +552,10 @@ describe("search_attributes", () => {
               "key": "app.tier",
               "name": "app.tier",
               "replacementKey": null,
+              "source": "user",
               "type": "string",
             },
             {
-              "addedBySentry": true,
               "aliases": [
                 "method",
               ],
@@ -569,6 +568,7 @@ describe("search_attributes", () => {
               "key": "http.request.method",
               "name": "http.request.method",
               "replacementKey": null,
+              "source": "sentry",
               "type": "string",
             },
           ],
@@ -649,7 +649,7 @@ describe("search_attributes", () => {
         best: {
           key: "http.status_code",
           type: "number",
-          addedBySentry: true,
+          source: "sentry",
           description: "The status code of the HTTP response.",
           examples: [404],
           deprecated: true,
@@ -734,7 +734,6 @@ describe("search_attributes", () => {
           {
             "attributes": [
               {
-                "addedBySentry": true,
                 "aliases": [],
                 "deprecated": true,
                 "description": "The HTTP method used.",
@@ -742,11 +741,11 @@ describe("search_attributes", () => {
                 "key": "http.method",
                 "name": "http.method",
                 "replacementKey": "http.request.method",
+                "source": "sentry",
                 "type": "string",
               },
             ],
             "best": {
-              "addedBySentry": true,
               "aliases": [
                 "method",
               ],
@@ -773,6 +772,7 @@ describe("search_attributes", () => {
               "lastSeen": "2026-11-30T10:00:00+00:00",
               "name": "http.request.method",
               "replacementKey": null,
+              "source": "sentry",
               "type": "string",
               "unit": null,
             },

@@ -110,6 +110,49 @@ describe("release deploy", () => {
     expect(output).toContain("Deploy Created");
   });
 
+  describe("numeric id from a Sentry-compatible server", () => {
+    // Sentry sends `id` as a string, but Sentry-compatible servers such as
+    // GlitchTip send a number (CLI-625).
+    const numericIdDeploy = {
+      ...sampleDeploy,
+      id: 42,
+      dateFinished: null,
+    } as unknown as SentryDeploy;
+
+    test("renders human output", async () => {
+      resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+      createRelaseDeploySpy.mockResolvedValue(numericIdDeploy);
+
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(deployCommand);
+      await func.call(context, { json: false }, "my-org/1.0.0", "production");
+
+      const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+      expect(output).toContain("Deploy Created");
+      expect(output).toMatch(/ID\s+│\s+42\s+│/);
+      expect(output).toMatch(/Name\s+│\s+—\s+│/);
+      expect(output).toMatch(/Finished\s+│\s+—\s+│/);
+    });
+
+    test("keeps the id as sent in --json output", async () => {
+      resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+      createRelaseDeploySpy.mockResolvedValue(numericIdDeploy);
+
+      const { context, stdoutWrite } = createMockContext();
+      const func = await loadCommand(deployCommand);
+      await func.call(context, { json: true }, "my-org/1.0.0", "production");
+
+      const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
+      expect(JSON.parse(output)).toMatchObject({
+        id: 42,
+        name: null,
+        url: null,
+        dateStarted: null,
+        dateFinished: null,
+      });
+    });
+  });
+
   test("passes deploy name as third positional", async () => {
     resolveOrgSpy.mockResolvedValue({ org: "my-org" });
     createRelaseDeploySpy.mockResolvedValue({
