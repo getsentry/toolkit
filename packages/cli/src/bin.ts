@@ -9,14 +9,7 @@
 // Must stay the first import: later imports can load node:sqlite.
 import "./lib/suppress-sqlite-warning.js";
 import { wrapCall } from "./lib/react-native/wrap-call.js";
-import {
-  runsAsSentryCli,
-  runsForwardedV3Command,
-  SENTRY_CLI_FORWARDED_WARNING,
-  SENTRY_CLI_RENAMED_EXIT_CODE,
-  SENTRY_CLI_RENAMED_MESSAGE,
-  SENTRY_CLI_SHIM_ARG,
-} from "./lib/sentry-cli-rename.js";
+import { warnWhenRunAsSentryCli } from "./lib/sentry-cli-compat.js";
 import { installStreamErrorHandlers } from "./lib/stream-errors.js";
 import { SENTRY_CLI } from "./sentry-cli.js";
 
@@ -37,20 +30,9 @@ if (process.env["__SENTRY_RN_WRAP_XCODE_CALL"] === "1") {
   process.exit(wrapCall());
 }
 
-const fromSentryCliShim = process.argv[2] === SENTRY_CLI_SHIM_ARG;
-if (fromSentryCliShim) {
-  process.argv.splice(2, 1);
-}
-const asSentryCli =
-  fromSentryCliShim ||
-  runsAsSentryCli(process.argv0, process.execPath, process.argv[1] ?? "");
+warnWhenRunAsSentryCli(process);
 
-if (asSentryCli && !runsForwardedV3Command(process.argv.slice(2))) {
-  // A v3 script that got this binary as `sentry-cli`: say it is `sentry` now
-  // instead of running v4 commands it was not written for.
-  process.stderr.write(SENTRY_CLI_RENAMED_MESSAGE);
-  process.exitCode = SENTRY_CLI_RENAMED_EXIT_CODE;
-} else if (
+if (
   process.argv[2] === "__complete" &&
   !(
     typeof SENTRY_CLI_SEPARATE_COMPLETION !== "undefined" &&
@@ -64,11 +46,6 @@ if (asSentryCli && !runsForwardedV3Command(process.argv.slice(2))) {
     process.exitCode = 0;
   });
 } else {
-  if (asSentryCli) {
-    // A v3 upload command, which a build step may run without failing the
-    // build when it fails: run it as `sentry`.
-    process.stderr.write(SENTRY_CLI_FORWARDED_WARNING);
-  }
   installStreamErrorHandlers();
   // startCli handles its own errors — this is a safety net for truly unexpected rejections
   import("./cli.js")

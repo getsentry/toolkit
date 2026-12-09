@@ -29,10 +29,7 @@ import {
   toolkitDownload,
 } from "./install-scenarios.js";
 import { CI_ENV_VARS } from "../../src/lib/ci.js";
-import {
-  SENTRY_CLI_RENAMED_EXIT_CODE,
-  SENTRY_CLI_SHIM_ARG,
-} from "../../src/lib/sentry-cli-rename.js";
+import { SENTRY_CLI_SHIM_ARG } from "../../src/lib/sentry-cli-compat.js";
 import { at } from "../helpers.js";
 
 const installScript = join(import.meta.dirname, "..", "..", "install");
@@ -709,7 +706,7 @@ exit 127
       expect(recorded("setup-args")).toEqual([]);
     });
 
-    test("does not write the sentry-cli that says it is now sentry", () => {
+    test("does not write the sentry-cli that runs sentry", () => {
       const result = install();
 
       expect(result.status, result.output).toBe(0);
@@ -966,9 +963,9 @@ exec ${realCurl} "\${args[@]}"
 
     test("exits with the exit code of sentry", () => {
       install();
-      env["SENTRY_TEST_POST_EXIT"] = String(SENTRY_CLI_RENAMED_EXIT_CODE);
+      env["SENTRY_TEST_POST_EXIT"] = "3";
 
-      expect(runShim(["--version"]).status).toBe(SENTRY_CLI_RENAMED_EXIT_CODE);
+      expect(runShim(["--version"]).status).toBe(3);
     });
 
     test("replaces its own sentry-cli on a later install", () => {
