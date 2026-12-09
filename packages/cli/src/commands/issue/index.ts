@@ -50,8 +50,7 @@ export const issueRoute = buildRouteMap({
       "  unlink     Remove an external issue link\n\n" +
       "Magic selectors (available for view, events, tags, explain, plan, resolve, unresolve, archive):\n" +
       "  @latest          Most recent unresolved issue\n" +
-      "  @most_frequent   Issue with the highest event frequency\n\n" +
-      "Alias: `sentry issues` → `sentry issue list`",
+      "  @most_frequent   Issue with the highest event frequency",
     hideRoute: {},
   },
 });

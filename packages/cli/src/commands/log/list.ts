@@ -198,8 +198,7 @@ export const listCommand = buildListCommand(
       fullDescription:
         "List logs from Sentry projects. To stream new logs as they arrive, use `sentry log tail`.\n\n" +
         `${TARGET_PATTERN_NOTE}\n\n` +
-        "Pass a 32-character trace ID instead of a project to filter by trace.\n\n" +
-        "Alias: `sentry logs` → `sentry log list`",
+        "Pass a 32-character trace ID instead of a project to filter by trace.",
       examples: [
         { description: "List the last 100 logs", run: "log list" },
         {

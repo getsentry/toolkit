@@ -24,8 +24,7 @@ export const replayRoute = buildRouteMap({
       "Commands:\n" +
       "  list     List recent replays in an org or project\n" +
       "  view     View details of a specific replay\n" +
-      "  download Download a replay recording as rrweb JSON\n\n" +
-      "Alias: `sentry replays` → `sentry replay list`",
+      "  download Download a replay recording as rrweb JSON",
     hideRoute: {},
   },
 });

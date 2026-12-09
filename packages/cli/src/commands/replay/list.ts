@@ -256,8 +256,7 @@ export const listCommand = buildListCommand("replay", {
     brief: "List recent Session Replays",
     fullDescription:
       "List recent Session Replays from Sentry.\n\n" +
-      `${targetPatternExplanation()}\n\n` +
-      "Alias: `sentry replays` → `sentry replay list`",
+      targetPatternExplanation(),
     examples: [
       {
         description: "List recent replays (project auto-detected)",

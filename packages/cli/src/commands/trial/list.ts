@@ -180,8 +180,7 @@ export const listCommand = buildCommand({
     brief: "List product trials",
     fullDescription:
       "List product trials for an organization, including available,\n" +
-      "active, and expired trials.\n\n" +
-      "Alias: `sentry trials` → `sentry trial list`",
+      "active, and expired trials.",
     examples: [
       {
         description: "List all trials for the current organization",

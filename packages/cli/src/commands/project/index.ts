@@ -15,9 +15,7 @@ export const projectRoute = buildRouteMap({
   defaultCommand: "view",
   docs: {
     brief: topLevelBrief("project"),
-    fullDescription:
-      "List and manage Sentry projects in your organizations.\n\n" +
-      "Alias: `sentry projects` → `sentry project list`",
+    fullDescription: "List and manage Sentry projects in your organizations.",
     hideRoute: {},
   },
 });
