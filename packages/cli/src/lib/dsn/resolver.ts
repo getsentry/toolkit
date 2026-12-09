@@ -15,12 +15,15 @@ import {
 import { sentry } from "../app-identity.js";
 import { getCachedDsn, updateCachedResolution } from "../db/dsn-cache.js";
 import { mapBounded } from "../fan-out.js";
+import { logger } from "../logger.js";
 import { getDsnSourceDescription } from "./detector.js";
 import type {
   DetectedDsn,
   ResolvedProject,
   ResolvedProjectInfo,
 } from "./types.js";
+
+const log = logger.withTag("dsn.resolver");
 
 /**
  * Resolve a detected DSN to full project information
@@ -77,7 +80,7 @@ export async function resolveProject(
       projectName: project.name,
     };
 
-    updateCachedResolution(cwd, resolved);
+    updateCachedResolution(cwd, resolved, dsn.raw);
 
     return {
       ...resolved,
@@ -89,7 +92,7 @@ export async function resolveProject(
   const resolved = await fetchProjectInfo(dsn.orgId, dsn.projectId);
 
   // Update cache with resolution
-  updateCachedResolution(cwd, resolved);
+  updateCachedResolution(cwd, resolved, dsn.raw);
 
   return {
     ...resolved,
@@ -136,7 +139,7 @@ async function fetchProjectInfo(
 
   return {
     orgSlug: org.slug,
-    orgName: org.name,
+    orgName: resolveOrgDisplayName(org.slug, org.name),
     projectSlug: project.slug,
     projectName: project.name,
   };
@@ -159,32 +162,35 @@ type AccessibleProject = {
  * @returns Array of org/project pairs
  */
 export async function getAccessibleProjects(): Promise<AccessibleProject[]> {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const orgs = await listOrganizations();
 
     const orgProjects = await mapBounded(
       orgs,
       async (org): Promise<AccessibleProject[]> => {
-        // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
         try {
           const projects = await listProjects(org.slug);
           return projects.map((project) => ({
             org: org.slug,
             project: project.slug,
-            orgName: org.name,
+            orgName: resolveOrgDisplayName(org.slug, org.name),
             projectName: project.name,
           }));
-        } catch {
+        } catch (error) {
           // Skip orgs we can't access
+          log.debug(
+            `Failed to list projects for organization ${org.slug}:`,
+            error,
+          );
           return [];
         }
       },
       ORG_FANOUT_CONCURRENCY,
     );
     return orgProjects.flat();
-  } catch {
+  } catch (error) {
     // Not authenticated or API error
+    log.debug("Failed to list accessible organizations:", error);
     return [];
   }
 }
