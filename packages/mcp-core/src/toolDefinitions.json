@@ -8187,7 +8187,7 @@
   {
     "name": "get_issue_details",
     "title": "Get Issue Details",
-    "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+    "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, replays, and the tool calls behind an agent's feedback. Can also return installed package versions for one event. Use search_issues to list issues.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -9430,6 +9430,83 @@
               "type": "null"
             }
           ]
+        },
+        "agentFeedbackToolCalls": {
+          "type": "object",
+          "properties": {
+            "reportedTool": {
+              "type": "string",
+              "description": "The tool the agent named in its report."
+            },
+            "scope": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "mcp.session.id",
+                    "user.id",
+                    "user.email",
+                    "user.username",
+                    "trace"
+                  ]
+                },
+                "value": {
+                  "type": "string"
+                }
+              },
+              "required": ["key", "value"],
+              "additionalProperties": false,
+              "description": "What the calls were matched on: the MCP session, else the user, else the trace."
+            },
+            "calls": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "toolName": {
+                    "type": ["string", "null"]
+                  },
+                  "status": {
+                    "type": ["string", "null"]
+                  },
+                  "durationMs": {
+                    "type": ["number", "null"]
+                  },
+                  "secondsBeforeReport": {
+                    "type": ["number", "null"]
+                  },
+                  "traceId": {
+                    "type": "string"
+                  },
+                  "spanId": {
+                    "type": "string"
+                  },
+                  "failed": {
+                    "type": "boolean"
+                  },
+                  "reported": {
+                    "type": "boolean",
+                    "description": "The call the report is about: the first failed call of the reported tool, else its latest call."
+                  }
+                },
+                "required": [
+                  "toolName",
+                  "status",
+                  "durationMs",
+                  "secondsBeforeReport",
+                  "traceId",
+                  "spanId",
+                  "failed",
+                  "reported"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": ["reportedTool", "scope", "calls"],
+          "additionalProperties": false,
+          "description": "MCP tool calls in the 10 minutes before an agent's feedback report, newest first, up to 25. Pass a call's traceId and spanId to get_span_details for its arguments and result."
         },
         "suggestedActions": {
           "type": "array",

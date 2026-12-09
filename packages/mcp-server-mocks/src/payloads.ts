@@ -19,6 +19,7 @@ import flamegraphFixture from "./fixtures/flamegraph.json" with { type: "json" }
 import transactionProfileV1Fixture from "./fixtures/transaction-profile-v1.json" with { type: "json" };
 import transactionProfileV1MissingFunctionFixture from "./fixtures/transaction-profile-v1-missing-function.json" with { type: "json" };
 import issueFixture from "./fixtures/issue.json" with { type: "json" };
+import mcpToolCallsSpansFixture from "./fixtures/mcp-tool-calls-spans.json" with { type: "json" };
 import issueNullCulpritFixture from "./fixtures/issue-null-culprit.json" with { type: "json" };
 import issueTagValuesFixture from "./fixtures/issue-tag-values.json" with { type: "json" };
 import organizationFixture from "./fixtures/organization.json" with { type: "json" };
@@ -77,6 +78,7 @@ export {
   issueFixture2,
   issueNullCulpritFixture,
   issueTagValuesFixture,
+  mcpToolCallsSpansFixture,
   organizationFixture,
   performanceEventFixture,
   projectFixture,
@@ -104,6 +106,7 @@ export {
 
 // Re-export fixture factories
 export {
+  createAgentFeedbackEvent,
   createDefaultEvent,
   createGenericEvent,
   createUnknownEvent,

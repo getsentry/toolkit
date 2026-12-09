@@ -114,7 +114,7 @@
       },
       {
         "name": "get_issue_details",
-        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, replays, and the tool calls behind an agent's feedback. Can also return installed package versions for one event. Use search_issues to list issues.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -309,7 +309,7 @@
       },
       {
         "name": "get_issue_details",
-        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, replays, and the tool calls behind an agent's feedback. Can also return installed package versions for one event. Use search_issues to list issues.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -485,7 +485,7 @@
       },
       {
         "name": "get_issue_details",
-        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, replays, and the tool calls behind an agent's feedback. Can also return installed package versions for one event. Use search_issues to list issues.",
         "requiredScopes": ["event:read"]
       },
       {

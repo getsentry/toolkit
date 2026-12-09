@@ -31,6 +31,7 @@ import performanceEventFixtureJson from "./fixtures/performance-event.json" with
 import cspIssueFixtureJson from "./fixtures/csp-issue.json" with { type: "json" };
 import cspEventFixtureJson from "./fixtures/csp-event.json" with { type: "json" };
 import feedbackIssueFixtureJson from "./fixtures/feedback-issue.json" with { type: "json" };
+import agentFeedbackEventFixtureJson from "./fixtures/agent-feedback-event.json" with { type: "json" };
 
 // Type helper for deep partial overrides
 type DeepPartial<T> = T extends object
@@ -55,6 +56,7 @@ const performanceEventFixture: LooseFixture = performanceEventFixtureJson;
 const cspIssueFixture: LooseFixture = cspIssueFixtureJson;
 const cspEventFixture: LooseFixture = cspEventFixtureJson;
 const feedbackIssueFixture: LooseFixture = feedbackIssueFixtureJson;
+const agentFeedbackEventFixture: LooseFixture = agentFeedbackEventFixtureJson;
 
 /**
  * Deep merge helper that recursively merges objects.
@@ -309,4 +311,24 @@ export function createFeedbackIssue(
   overrides: DeepPartial<typeof feedbackIssueFixture> = {},
 ): typeof feedbackIssueFixture {
   return deepMerge(structuredClone(feedbackIssueFixture), overrides);
+}
+
+/**
+ * Create a feedback event an MCP agent sent about a tool, with optional overrides.
+ * It names the tool in the `feedback.tool` tag and carries the MCP session ID.
+ *
+ * @param overrides - Partial event properties to override
+ * @returns A complete GenericEvent object
+ *
+ * @example
+ * ```typescript
+ * const event = createAgentFeedbackEvent({
+ *   tags: [{ key: "feedback.tool", value: "get_issue_details" }],
+ * });
+ * ```
+ */
+export function createAgentFeedbackEvent(
+  overrides: DeepPartial<typeof agentFeedbackEventFixture> = {},
+): typeof agentFeedbackEventFixture {
+  return deepMerge(structuredClone(agentFeedbackEventFixture), overrides);
 }

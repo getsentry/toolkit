@@ -1,5 +1,6 @@
 import {
   autofixStateFixture,
+  createAgentFeedbackEvent,
   createCspEvent,
   createCspIssue,
   createDefaultEvent,
@@ -11,6 +12,7 @@ import {
   createUnsupportedIssue,
   eventFixture,
   issueNullCulpritFixture,
+  mcpToolCallsSpansFixture,
   mswServer,
   relatedIssuesFixture,
 } from "@sentry/mcp-server-mocks";
@@ -3816,5 +3818,277 @@ describe("side quests", () => {
 
       expect(await getStackQuest()).toBeNull();
     });
+  });
+});
+
+describe("get_issue_details tool calls on agent feedback", () => {
+  const org = "sentry-mcp-evals";
+  const base = `https://sentry.io/api/0/organizations/${org}`;
+  const traceId = "aaaabbbbccccddddeeeeffff00001111";
+
+  /**
+   * Serves the event and routes the span searches: the agent conversation lookup gets nothing,
+   * and the tool call lookup goes to `onToolCalls`.
+   */
+  function useAgentFeedbackEvent(
+    event: ReturnType<typeof createAgentFeedbackEvent>,
+    onToolCalls: (url: URL) => Response | Promise<Response>,
+  ) {
+    mswServer.use(
+      http.get(`${base}/issues/6507376925/events/latest/`, () =>
+        HttpResponse.json(event),
+      ),
+      http.get(`${base}/events/`, ({ request }) => {
+        const url = new URL(request.url);
+        if (url.searchParams.get("query")?.includes("gen_ai.conversation.id")) {
+          return HttpResponse.json({ data: [] });
+        }
+        return onToolCalls(url);
+      }),
+      http.get(`${base}/trace/:traceId/`, () => HttpResponse.json([])),
+    );
+  }
+
+  async function getDetails() {
+    return parsePayload(
+      await getIssueDetails.handler(
+        {
+          organizationSlug: org,
+          issueId: "CLOUDFLARE-MCP-41",
+          eventId: undefined,
+          issueUrl: undefined,
+          regionUrl: null,
+        },
+        baseContext,
+      ),
+    );
+  }
+
+  it("lists the calls in the agent's MCP session and points at the reported one", async () => {
+    let toolCallUrl: URL | undefined;
+    useAgentFeedbackEvent(createAgentFeedbackEvent(), (url) => {
+      toolCallUrl = url;
+      return HttpResponse.json(mcpToolCallsSpansFixture);
+    });
+
+    const payload = await getDetails();
+
+    expect(toolCallUrl?.searchParams.get("dataset")).toBe("spans");
+    expect(toolCallUrl?.searchParams.get("query")).toBe(
+      "span.op:mcp.server mcp.method.name:tools/call mcp.session.id:session-abc-123 !span_id:feedbacksubmit01",
+    );
+    expect(toolCallUrl?.searchParams.getAll("field")).toEqual([
+      "id",
+      "trace",
+      "gen_ai.tool.name",
+      "mcp.tool.name",
+      "span.status",
+      "span.duration",
+      "timestamp",
+    ]);
+    expect(toolCallUrl?.searchParams.get("project")).toBe("4509062593708032");
+    expect(toolCallUrl?.searchParams.get("sort")).toBe("-timestamp");
+    expect(toolCallUrl?.searchParams.get("per_page")).toBe("25");
+    // ten minutes before the report, and a second after since its time is cut to the second
+    expect(toolCallUrl?.searchParams.get("start")).toBe(
+      "2025-04-12T10:20:00.000Z",
+    );
+    expect(toolCallUrl?.searchParams.get("end")).toBe(
+      "2025-04-12T10:30:01.000Z",
+    );
+
+    expect(payload.agentFeedbackToolCalls).toMatchInlineSnapshot(`
+      {
+        "calls": [
+          {
+            "durationMs": 812.4,
+            "failed": false,
+            "reported": false,
+            "secondsBeforeReport": 8,
+            "spanId": "toolcall0000003",
+            "status": "ok",
+            "toolName": "search_issues",
+            "traceId": "aaaabbbbccccddddeeeeffff00001111",
+          },
+          {
+            "durationMs": 143,
+            "failed": true,
+            "reported": true,
+            "secondsBeforeReport": 29,
+            "spanId": "toolcall0000002",
+            "status": "invalid_argument",
+            "toolName": "search_issues",
+            "traceId": "aaaabbbbccccddddeeeeffff00001111",
+          },
+          {
+            "durationMs": 95,
+            "failed": false,
+            "reported": false,
+            "secondsBeforeReport": 290,
+            "spanId": "toolcall0000001",
+            "status": "unknown",
+            "toolName": "find_organizations",
+            "traceId": "9999888877776666555544443333aaaa",
+          },
+        ],
+        "reportedTool": "search_issues",
+        "scope": {
+          "key": "mcp.session.id",
+          "value": "session-abc-123",
+        },
+      }
+    `);
+    expect(payload.suggestedActions[0]).toMatchInlineSnapshot(`
+      {
+        "arguments": {
+          "organizationSlug": "sentry-mcp-evals",
+          "spanId": "toolcall0000002",
+          "traceId": "aaaabbbbccccddddeeeeffff00001111",
+        },
+        "reason": "Read the arguments and result of the search_issues call this feedback reports.",
+        "toolName": "get_span_details",
+        "type": "tool_call",
+      }
+    `);
+  });
+
+  it("falls back to the user when there is no MCP session", async () => {
+    let query: string | null = null;
+    useAgentFeedbackEvent(
+      createAgentFeedbackEvent({
+        tags: [{ key: "feedback.tool", value: "search_issues" }],
+        contexts: { trace: { data: { "mcp.session.id": undefined } } },
+      }),
+      (url) => {
+        query = url.searchParams.get("query");
+        return HttpResponse.json(mcpToolCallsSpansFixture);
+      },
+    );
+
+    const payload = await getDetails();
+
+    expect(query).toBe(
+      "span.op:mcp.server mcp.method.name:tools/call user.id:agent-user-1 !span_id:feedbacksubmit01",
+    );
+    expect(payload.agentFeedbackToolCalls?.scope).toEqual({
+      key: "user.id",
+      value: "agent-user-1",
+    });
+  });
+
+  it("never scopes to the IP address, so the trace is used instead", async () => {
+    let query: string | null = null;
+    useAgentFeedbackEvent(
+      createAgentFeedbackEvent({
+        tags: [{ key: "feedback.tool", value: "search_issues" }],
+        contexts: { trace: { data: { "mcp.session.id": undefined } } },
+        user: { id: null, email: null, username: null },
+      }),
+      (url) => {
+        query = url.searchParams.get("query");
+        return HttpResponse.json({ data: [] });
+      },
+    );
+
+    const payload = await getDetails();
+
+    expect(query).toBe(
+      `span.op:mcp.server mcp.method.name:tools/call trace:${traceId} !span_id:feedbacksubmit01`,
+    );
+    expect(payload.agentFeedbackToolCalls).toEqual({
+      reportedTool: "search_issues",
+      scope: { key: "trace", value: traceId },
+      calls: [],
+    });
+    expect(
+      payload.suggestedActions.map((action) => action.toolName),
+    ).not.toContain("get_span_details");
+  });
+
+  it("skips the lookup when nothing scopes it", async () => {
+    let lookups = 0;
+    useAgentFeedbackEvent(
+      createAgentFeedbackEvent({
+        tags: [{ key: "feedback.tool", value: "search_issues" }],
+        contexts: {
+          trace: { data: { "mcp.session.id": undefined } },
+        },
+        user: { id: null, email: null, username: null },
+        // Relay made this trace up because the SDK sent none
+        _meta: {
+          contexts: {
+            trace: { trace_id: { "": { err: [["trace_id.missing", {}]] } } },
+          },
+        },
+      }),
+      () => {
+        lookups += 1;
+        return HttpResponse.json({ data: [] });
+      },
+    );
+
+    const payload = await getDetails();
+
+    expect(lookups).toBe(0);
+    expect(payload).not.toHaveProperty("agentFeedbackToolCalls");
+  });
+
+  it("skips the lookup when the agent named no tool", async () => {
+    let lookups = 0;
+    useAgentFeedbackEvent(
+      createAgentFeedbackEvent({
+        tags: [{ key: "mcp.session.id", value: "session-abc-123" }],
+      }),
+      () => {
+        lookups += 1;
+        return HttpResponse.json(mcpToolCallsSpansFixture);
+      },
+    );
+
+    const payload = await getDetails();
+
+    expect(lookups).toBe(0);
+    expect(payload).not.toHaveProperty("agentFeedbackToolCalls");
+  });
+
+  it("skips the lookup for feedback a person sent", async () => {
+    let lookups = 0;
+    useAgentFeedbackEvent(
+      createAgentFeedbackEvent({
+        contexts: { feedback: { source: "new_feedback_envelope" } },
+      }),
+      () => {
+        lookups += 1;
+        return HttpResponse.json(mcpToolCallsSpansFixture);
+      },
+    );
+
+    const payload = await getDetails();
+
+    expect(lookups).toBe(0);
+    expect(payload).not.toHaveProperty("agentFeedbackToolCalls");
+  });
+
+  it("still returns the issue when the lookup fails", async () => {
+    const logIssueSpy = vi.spyOn(logging, "logIssue");
+    useAgentFeedbackEvent(createAgentFeedbackEvent(), () =>
+      HttpResponse.json({ detail: "Internal Error" }, { status: 500 }),
+    );
+
+    const payload = await getDetails();
+
+    expect(payload.issue.shortId).toBe("CLOUDFLARE-MCP-41");
+    expect(payload).not.toHaveProperty("agentFeedbackToolCalls");
+    expect(logIssueSpy).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        loggerScope: [
+          "tools",
+          "get-issue-details",
+          "agent-feedback-tool-calls",
+        ],
+      }),
+    );
+    logIssueSpy.mockRestore();
   });
 });
