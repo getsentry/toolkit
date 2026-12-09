@@ -13703,9 +13703,6 @@
                   "type": "string",
                   "enum": ["sentry", "user"]
                 },
-                "addedBySentry": {
-                  "type": "boolean"
-                },
                 "description": {
                   "type": ["string", "null"]
                 },
@@ -13796,7 +13793,6 @@
                 "name",
                 "type",
                 "source",
-                "addedBySentry",
                 "description",
                 "examples",
                 "aliases",
@@ -13832,9 +13828,6 @@
                 "type": "string",
                 "enum": ["sentry", "user"]
               },
-              "addedBySentry": {
-                "type": "boolean"
-              },
               "description": {
                 "type": ["string", "null"]
               },
@@ -13863,7 +13856,6 @@
               "name",
               "type",
               "source",
-              "addedBySentry",
               "description",
               "examples",
               "aliases",

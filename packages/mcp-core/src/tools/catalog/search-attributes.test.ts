@@ -504,7 +504,7 @@ describe("search_attributes", () => {
         output.attributes.find(({ key }) => key === "environment"),
       ).toMatchObject({
         type: "string",
-        addedBySentry: true,
+        source: "sentry",
         description: "The sentry environment.",
         examples: ["production"],
         deprecated: true,
@@ -514,7 +514,7 @@ describe("search_attributes", () => {
       expect(
         output.attributes.find(({ key }) => key === "retry.count"),
       ).toMatchObject({
-        addedBySentry: true,
+        source: "sentry",
         aliases: [],
         deprecated: false,
         description: null,
@@ -534,7 +534,6 @@ describe("search_attributes", () => {
         {
           "attributes": [
             {
-              "addedBySentry": true,
               "aliases": [],
               "deprecated": true,
               "description": "The HTTP method used.",
@@ -546,7 +545,6 @@ describe("search_attributes", () => {
               "type": "string",
             },
             {
-              "addedBySentry": false,
               "aliases": [],
               "deprecated": false,
               "description": null,
@@ -558,7 +556,6 @@ describe("search_attributes", () => {
               "type": "string",
             },
             {
-              "addedBySentry": true,
               "aliases": [
                 "method",
               ],
@@ -652,7 +649,7 @@ describe("search_attributes", () => {
         best: {
           key: "http.status_code",
           type: "number",
-          addedBySentry: true,
+          source: "sentry",
           description: "The status code of the HTTP response.",
           examples: [404],
           deprecated: true,
@@ -737,7 +734,6 @@ describe("search_attributes", () => {
           {
             "attributes": [
               {
-                "addedBySentry": true,
                 "aliases": [],
                 "deprecated": true,
                 "description": "The HTTP method used.",
@@ -750,7 +746,6 @@ describe("search_attributes", () => {
               },
             ],
             "best": {
-              "addedBySentry": true,
               "aliases": [
                 "method",
               ],

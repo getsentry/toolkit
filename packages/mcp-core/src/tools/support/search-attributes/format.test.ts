@@ -42,7 +42,7 @@ describe("buildFindResult", () => {
       best: {
         key: "log.legacy_level",
         type: "string",
-        addedBySentry: true,
+        source: "sentry",
         description: null,
         examples: [],
         aliases: ["level"],
@@ -93,7 +93,7 @@ describe("buildFindResult", () => {
       key: "http.route",
       name: "http.route",
       // The attribute's own source wins over the details'.
-      addedBySentry: true,
+      source: "sentry",
       description: "The matched route.",
       isInOtel: true,
       hasCustomDescription: true,
@@ -105,7 +105,6 @@ describe("buildFindResult", () => {
       key: "app.route",
       name: "app.route",
       type: "string",
-      addedBySentry: false,
       description: null,
       examples: [],
       aliases: [],
