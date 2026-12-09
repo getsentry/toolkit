@@ -6,9 +6,12 @@
  * system binaries required. The same WASM code path parses Mach-O/ELF/PE/PDB.
  */
 
-import { describe, expect, test } from "vitest";
+import { DebugSession, ObjectFile } from "@sentry/symbolic";
+import { afterEach, describe, expect, test, vi } from "vitest";
 import {
+  createIl2cppLineMapping,
   createSourceBundle,
+  extractEmbeddedPpdb,
   listSources,
   parseDebugFile,
   peekFormat,
@@ -212,6 +215,41 @@ describe("listSources", () => {
 
   test("throws on unrecognized data", () => {
     expect(() => listSources(toBytes("not an object file"))).toThrow();
+  });
+});
+
+describe("WASM handle cleanup", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  // Each ObjectFile and DebugSession keeps the file's bytes alive in WASM
+  // memory. Finalizers never run inside the synchronous source-bundle loop of
+  // `debug-files upload`, so a handle left for them to free pins every file
+  // until the 4 GiB WASM heap runs out (`RuntimeError: unreachable`).
+  const fat = () => new Uint8Array(watchFatMachO());
+  const cases: [string, () => unknown][] = [
+    ["parseDebugFile", () => parseDebugFile(fat())],
+    ["splitDebugFile", () => splitDebugFile(fat())],
+    ["extractEmbeddedPpdb", () => extractEmbeddedPpdb(fat())],
+    ["createSourceBundle", () => createSourceBundle(fat(), "x", () => null)],
+    [
+      "createIl2cppLineMapping",
+      () => createIl2cppLineMapping(fat(), () => null),
+    ],
+    ["listSources", () => listSources(fat())],
+  ];
+
+  test.each(cases)("%s frees every object it reads", (_name, run) => {
+    const free = vi.spyOn(ObjectFile.prototype, "free");
+    run();
+    expect(free).toHaveBeenCalledTimes(2);
+  });
+
+  test("listSources frees each debug session", () => {
+    const free = vi.spyOn(DebugSession.prototype, "free");
+    listSources(fat());
+    expect(free).toHaveBeenCalledTimes(2);
   });
 });
 
