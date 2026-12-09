@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-event
-version: 4.7.0-dev.0
+version: 4.8.0-dev.0
 description: View, list, and send Sentry events
 requires:
   bins: ["sentry"]
@@ -231,7 +231,7 @@ sentry event send --raw ./crash.json
 sentry event send --raw ./captured.envelope
 
 # Send with an explicit DSN
-sentry event send "https://key@o123.ingest.us.sentry.io/456" -m "Test"
+sentry event send "https://examplePublicKey@o0.ingest.sentry.io/0" -m "Test"
 
 # Send to a project (logged-in session; the CLI fetches its sole active DSN)
 sentry event send my-project -m "Test"

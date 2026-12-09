@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-token
-version: 4.7.0-dev.0
+version: 4.8.0-dev.0
 description: Manage org auth tokens
 requires:
   bins: ["sentry"]

@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { TraceItemAttribute } from "../../../api-client";
+import type {
+  TraceItemAttribute,
+  TraceItemAttributeDetails,
+} from "../../../api-client";
 import { buildFindResult, buildListResult } from "./format";
 
 function attribute(
@@ -32,6 +35,7 @@ describe("buildFindResult", () => {
           candidates: [],
           reason: null,
         },
+        bestMatchAttributeDetails: undefined,
       }),
     ).toMatchObject({
       resultType: "matches",
@@ -43,10 +47,70 @@ describe("buildFindResult", () => {
         examples: [],
         aliases: ["level"],
         deprecated: true,
+        isInOtel: null,
+        hasCustomDescription: null,
         replacementKey: null,
+        changelog: [],
+        lastSeen: null,
+        datasets: [],
+        unit: null,
       },
       attributes: [],
       notes: ["Use a key with `search_logs` to query its values."],
+    });
+  });
+
+  it("fills in what only the details have, and takes their context", () => {
+    const details: TraceItemAttributeDetails = {
+      // The endpoint can resolve a span key to its stored `sentry.` name.
+      name: "sentry.http.route",
+      attributeType: "string",
+      attributeSource: { source_type: "user" },
+      datasets: ["spans"],
+      context: { brief: "The matched route.", isInOtel: true, isCustom: true },
+      stats: { spans: { lastSeen: null, cardinality: 4, modifiedCount: 0 } },
+      lastSeen: "2026-11-30T10:00:00+00:00",
+      changelog: [{ version: "0.2.0", prs: [123] }],
+    };
+
+    const output = buildFindResult({
+      dataset: "spans",
+      period: "14d",
+      query: "route",
+      totalAttributes: 5,
+      matches: {
+        best: attribute("http.route", {
+          attributeSource: { source_type: "sentry" },
+          context: { brief: "Stale description." },
+        }),
+        candidates: [attribute("app.route")],
+        reason: null,
+      },
+      bestMatchAttributeDetails: details,
+    });
+
+    expect(output.best).toMatchObject({
+      key: "http.route",
+      name: "http.route",
+      // The attribute's own source wins over the details'.
+      addedBySentry: true,
+      description: "The matched route.",
+      isInOtel: true,
+      hasCustomDescription: true,
+      changelog: [{ version: "0.2.0", prs: [123] }],
+      lastSeen: "2026-11-30T10:00:00+00:00",
+    });
+    // Candidates leave out the fields only the best match gets.
+    expect(output.attributes[0]).toEqual({
+      key: "app.route",
+      name: "app.route",
+      type: "string",
+      addedBySentry: false,
+      description: null,
+      examples: [],
+      aliases: [],
+      deprecated: false,
+      replacementKey: null,
     });
   });
 
@@ -57,6 +121,7 @@ describe("buildFindResult", () => {
       query: "payment provider",
       totalAttributes: 0,
       matches: { candidates: [], reason: null },
+      bestMatchAttributeDetails: undefined,
     });
 
     expect(output.notes).toEqual([

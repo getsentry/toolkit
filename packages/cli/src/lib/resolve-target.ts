@@ -79,6 +79,7 @@ import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
 import { CONFIG_FILENAME, loadSentryCliRc } from "./sentryclirc.js";
+import { getTargetScope } from "./target-scope.js";
 import { setOrgProjectContext, withTracingSpan } from "./telemetry.js";
 import { parseSntrysClaim } from "./token-claims.js";
 import { isAllDigits, shellQuote } from "./utils.js";
@@ -200,6 +201,57 @@ export async function resolveTargetSlugs(
     projectDisplay: info.name,
     projectData: info,
   };
+}
+
+/**
+ * Resolve the slugs of targets that carry numeric IDs, for display and
+ * aliases, while the IDs already serve the API calls. Start it before the
+ * fetch so the lookups run alongside it. It never rejects: a target whose
+ * lookup fails keeps its IDs. Resolved slugs are cached, so later runs need
+ * no lookup.
+ *
+ * @returns A function from a target to its named version
+ */
+export async function nameTargets(
+  targets: readonly ResolvedTarget[],
+): Promise<(target: ResolvedTarget) => ResolvedTarget> {
+  const limit = pLimit(ORG_FANOUT_CONCURRENCY);
+  const named = await Promise.all(
+    targets.map((target) =>
+      limit(async () => {
+        try {
+          return await resolveTargetSlugs(target);
+        } catch (error) {
+          log.debug(
+            `Failed to resolve slugs for ${target.org}/${target.project}`,
+            error,
+          );
+          return target;
+        }
+      }),
+    ),
+  );
+  const key = (t: ResolvedTarget) => `${t.org}/${t.project}`;
+  const byKey = new Map(targets.map((t, i) => [key(t), named[i] ?? t]));
+  return (target) => byKey.get(key(target)) ?? target;
+}
+
+/**
+ * Rebuild a DSN detection footer from the named targets, leaving out the
+ * targets whose fetch failed, so it lists only the projects the command
+ * showed. Other footers, such as a project search footer, stay as they are.
+ */
+export function nameFooter(
+  footer: string | undefined,
+  targets: readonly ResolvedTarget[],
+  failed: readonly ResolvedTarget[],
+  name: (target: ResolvedTarget) => ResolvedTarget,
+): string | undefined {
+  if (!footer || footer !== formatMultipleProjectsFooter(targets)) {
+    return footer;
+  }
+  const shown = targets.filter((t) => !failed.includes(t));
+  return formatMultipleProjectsFooter(shown.map(name)) || undefined;
 }
 
 /** Look up project identity across numeric-key and discovery caches. */
@@ -1061,10 +1113,11 @@ function buildProjectNotFoundSuggestions(
 /**
  * Fetch the numeric project ID for an explicit org/project pair.
  *
- * Throws on auth errors and 404s (user-actionable). Returns undefined
- * for transient failures (network, 500s) so the command can still
- * attempt slug-based querying as a fallback. Callers that cannot fall
- * back to slug scoping pass `strict` to get the underlying error instead.
+ * Throws on auth errors, 404s, and a project outside the session's scope
+ * (user-actionable). Returns undefined for transient failures (network,
+ * 500s) so the command can still attempt slug-based querying as a
+ * fallback. Callers that cannot fall back to slug scoping pass `strict` to
+ * get the underlying error instead.
  *
  * On 404, attempts to list similar projects in the org to help the
  * user find the correct slug (CLI-C0, 36 users).
@@ -1073,7 +1126,9 @@ function buildProjectNotFoundSuggestions(
  * `GET /projects/{org}/{project}/` call on every `<org>/<project>`
  * invocation. The cache is populated by `listProjects()` (batch) and
  * by DSN resolution. Cache entries without a `projectId` fall through
- * to the API call (older rows from before schema v7).
+ * to the API call (older rows from before schema v7). A target-scoped
+ * invocation skips the cache, so the transport sees the lookup and
+ * refuses a project outside the scope (see `target-scope.ts`).
  *
  * @param options.strict - Re-throw non-404 lookup failures instead of
  *   returning `undefined`
@@ -1087,7 +1142,9 @@ export async function fetchProjectId(
   // has already populated the entry for this (org, project) slug pair.
   // Addresses the `sentry.issue.list` "Consecutive HTTP" performance issue
   // where the preflight project lookup ran before every issues fetch.
-  const cached = getCachedProjectBySlug(org, project);
+  const cached = getTargetScope()
+    ? undefined
+    : getCachedProjectBySlug(org, project);
   if (cached?.projectId) {
     const numeric = toNumericId(cached.projectId);
     if (numeric !== undefined) {
@@ -1109,7 +1166,9 @@ export async function fetchProjectId(
         buildProjectNotFoundSuggestions(org, project, similar),
       );
     }
-    if (options.strict) {
+    // The transport refuses a project outside the session's scope with a
+    // ResolutionError. Falling back to slug scoping would list nothing.
+    if (options.strict || projectResult.error instanceof ResolutionError) {
       throw projectResult.error;
     }
     return;

@@ -491,9 +491,6 @@ const ISSUE_COMMANDS: readonly [
   readonly [string, unknown],
   ...(readonly [string, unknown])[],
 ] = [
-  ["issue resolve", issueResolveCommand],
-  ["issue unresolve", issueUnresolveCommand],
-  ["issue archive", archiveCommand],
   ["issue events", issueEventsCommand],
   ["issue plan", issuePlanCommand],
   ["issue tags", issueTagsCommand],
@@ -533,7 +530,7 @@ describe("issue arguments", () => {
     ISSUE_INPUTS.flatMap((input) =>
       others.map(([name, command]) => [input, name, command] as const),
     ),
-  )("%s reads the same in %s as in issue resolve", (input, _name, command) => {
+  )("%s reads the same in %s as in issue events", (input, _name, command) => {
     expect(parseIssue(command, input).parsed).toEqual(
       parseIssue(reference, input).parsed,
     );
@@ -569,6 +566,9 @@ const MULTI_ISSUE_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["issue view", issueViewCommand],
   ["issue explain", issueExplainCommand],
   ["issue merge", issueMergeCommand],
+  ["issue resolve", issueResolveCommand],
+  ["issue unresolve", issueUnresolveCommand],
+  ["issue archive", archiveCommand],
 ];
 
 /** The issues a multi-issue command parsed. */
@@ -582,7 +582,7 @@ function parseIssues(command: unknown, args: readonly string[]) {
 describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
   const [[, reference]] = ISSUE_COMMANDS;
 
-  test("reads each issue as issue resolve does", () => {
+  test("reads each issue as issue events does", () => {
     expect(parseIssues(command, ISSUE_INPUTS)).toEqual(
       ISSUE_INPUTS.map((input) => parseIssue(reference, input).parsed),
     );

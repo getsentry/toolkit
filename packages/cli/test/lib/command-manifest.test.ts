@@ -49,6 +49,25 @@ describe("COMMAND_MANIFEST", () => {
   });
 });
 
+describe("moved commands", () => {
+  // Build scripts call the old names, such as the React Native SDK's
+  // `sentry-cli react-native xcode` in its Xcode build phase.
+  test.each([
+    ["react-native", "sourcemap react-native"],
+    ["proguard", "debug-files proguard"],
+    ["dart-symbol-map", "debug-files dart-symbol-map"],
+    ["wasm-split", "debug-files wasm split"],
+  ])("`%s` still routes to `%s`", (name, path) => {
+    let moved: object | undefined = routes;
+    for (const part of path.split(" ")) {
+      expect(moved && "getRoutingTargetForInput" in moved).toBe(true);
+      moved = (moved as typeof routes).getRoutingTargetForInput(part);
+    }
+    expect(routes.getRoutingTargetForInput(name)).toBe(moved);
+    expect(COMMAND_MANIFEST[name]?.hidden).toBe(true);
+  });
+});
+
 describe("generated/top-level-routes.json", () => {
   test("is what the route tree says", () => {
     // On failure, run `pnpm run generate:top-level-routes`

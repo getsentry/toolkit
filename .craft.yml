@@ -157,6 +157,21 @@ workspaces:
               # are cleaned up by `brew uninstall`. Writing into $HOME from
               # post_install does not work: it runs under a throwaway HOME.
               generate_completions_from_executable(bin/"sentry", "cli", "completion")
+              # Run as `sentry-cli`, the binary says the command is now `sentry`
+              # and exits 1, so v3 scripts don't get "command not found".
+              bin.install_symlink "sentry" => "sentry-cli" unless other_sentry_cli?
+            end
+
+            # Another `sentry-cli`, such as sentry-cli@3's, keeps working: a
+            # shim would shadow it on PATH, and its link would conflict with
+            # the shim's, which leaves `sentry` unlinked. This formula's own
+            # shim from an earlier version does not count.
+            def other_sentry_cli?
+              cellar = "#{HOMEBREW_CELLAR.realpath}/#{name}/"
+              [HOMEBREW_PREFIX/"bin", *ORIGINAL_PATHS].any? do |dir|
+                cli = dir/"sentry-cli"
+                cli.exist? && !cli.realpath.to_s.start_with?(cellar)
+              end
             end
 
             def caveats
@@ -173,6 +188,9 @@ workspaces:
 
             test do
               assert_match version.to_s, shell_output("#{bin}/sentry --version").chomp
+              if (bin/"sentry-cli").exist?
+                assert_match "sentry-cli is now sentry", shell_output("#{bin}/sentry-cli --version 2>&1", 1)
+              end
             end
           end
       # The Docker image: cli-build.yml pushes it to GHCR, tagged with the
@@ -201,7 +219,10 @@ workspaces:
   # moves forward from 9.x, and CLI releases don't bump or publish it.
   # `spotlight` is the deprecated @spotlightjs/spotlight forwarder to
   # `sentry local`, which starts at 5.0.0 after Spotlight's 4.x the same way.
-  packages/{http,logger,wizard,spotlight}:
+  # `cli-sqlite-wasm` is the CLI's optional WASM SQLite driver. Its version is
+  # the node-sqlite3-wasm version it pins, so release it with that exact
+  # `version`, before the CLI release that pins it.
+  packages/{http,logger,wizard,spotlight,cli-sqlite-wasm}:
     changelog:
       policy: auto
     releaseBranchPrefix: "release/{{workspaceName}}"

@@ -50,6 +50,9 @@ overrides:
   # here instead. `pnpm pack` ignores overrides, so the tarball keeps the range.
   "@sentry/wizard>sentry": "workspace:*"
   "@spotlightjs/spotlight>sentry": "workspace:*"
+  # The CLI pins the published version; link the workspace copy instead, so
+  # it is tested before it is published. `pnpm pack` keeps the pin.
+  "sentry>@sentry/cli-sqlite-wasm": "workspace:*"
 
 catalog:
   "@ast-grep/cli": ^0.51.2

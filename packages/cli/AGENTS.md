@@ -65,6 +65,11 @@ pnpm exec vitest                         # Watch mode
 
 When adding a package, always use `pnpm add -D <package>` (the `-D` flag).
 
+The one exception is the optional dependency `@sentry/cli-sqlite-wasm`
+(`packages/cli-sqlite-wasm`), the WASM SQLite driver that only Node.js < 22.15
+and Bun load. Its `engines` range keeps npm from installing it elsewhere, and
+`check:deps` rejects any other optional dependency. Don't add more.
+
 When the `@sentry/api` SDK provides types for an API response, import them directly from `@sentry/api` instead of creating redundant Valibot schemas in `src/types/sentry.ts`.
 
 Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A route that has no generated operation, or a request to a non-API host, goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list with a one-line reason.
@@ -162,20 +167,28 @@ Top-level layout:
 - **`src/index.ts`** — the library (`createSentrySDK`). It imports no command
   and no CLI runner: each SDK call loads only the top-level routes it runs
   (`src/sdk-app.ts`, the SDK's `app-for-args.ts`), from the same split chunks
-  in `dist/index.cjs` and `dist/index.mjs`.
+  as the CLI. `dist/index.mjs` only re-exports `dist/index.cjs`.
 - **`src/mcp-server.ts`** — entry point for the standalone `@sentry/mcp-server`
   bundle (built by `packages/mcp-server/script/bundle.ts`). It must not import anything that
   only the CLI needs; the bundle script fails on commands, markdown rendering,
   agent skills, completions, terminal images, and the SQLite WASM fallback.
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
-  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dart-symbol-map`,
-  `dashboard`, `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`, `local`,
-  `log`, `monitor`, `org`, `platform`, `proguard`, `project`, `react-native`,
-  `release`, `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`,
-  `team`, `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
-  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`,
-  `wasm-split.ts`, plus the hidden `bash-hook.ts`, `send-event.ts`, and
-  `send-envelope.ts`).
+  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
+  `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
+  `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
+  `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
+  `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
+  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
+  the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
+  command for one platform, language, or build tool goes in the group for
+  the artifact it handles, not at the top level: `debug-files proguard`,
+  `debug-files dart-symbol-map`, `debug-files wasm split`, and
+  `sourcemap react-native`. When a command moves, keep its old top-level
+  name as a hidden route in `app.ts` and the manifest, because build scripts
+  call it. The library SDK drops hidden routes, so add the old SDK accessor
+  and parameter types to `MOVED_COMMANDS` and `MOVED_TYPES` in
+  `packages/codemod-cli3to4/scripts/codemod.ts`, and list them in the
+  migration guide.
 - **`src/lib/`** — shared utilities. Key subtrees: `api/` (domain API modules),
   `db/` (SQLite layer), `dsn/` (DSN detection with one language-agnostic regex),
   `scan/` (file walker and scanned extensions), and `formatters/` (output

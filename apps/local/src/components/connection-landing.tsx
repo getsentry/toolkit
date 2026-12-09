@@ -139,14 +139,15 @@ export type ConnectionLandingProps = ConnectionFormProps & {
   phase: "probing" | "failed" | "editing";
 };
 
-const RUN_COMMAND = "sentry local run --session web --open";
+const RUN_ARGS = "local run --session web --open";
+const NPX_COMMAND = `npx sentry@latest ${RUN_ARGS}`;
+const RUN_COMMAND = `sentry ${RUN_ARGS}`;
 
 /** A focused landing when no captured events are available to inspect. */
 export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
   const titleId = useId();
   const isProbing = phase === "probing";
   const [copied, copyToClipboard] = useCopyToClipboard();
-  const isCopied = copied === RUN_COMMAND;
   return (
     <section
       aria-labelledby={titleId}
@@ -180,28 +181,30 @@ export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
           </p>
         </div>
         <LandingStep title="Start your app">
-          <div className="flex items-center gap-1 rounded-md bg-muted py-1 pr-1 pl-3">
-            <code className="min-w-0 flex-1 overflow-x-auto py-1.5 font-mono text-xs whitespace-nowrap">
-              <span className="text-muted-foreground select-none">$ </span>
-              {RUN_COMMAND}
-            </code>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              className="size-8"
-              aria-label={isCopied ? "Copied" : "Copy local run command"}
-              onClick={() => {
-                void copyToClipboard(RUN_COMMAND);
-              }}
+          <CommandLine
+            command={NPX_COMMAND}
+            copied={copied}
+            onCopy={copyToClipboard}
+            copyLabel="Copy npx local run command"
+          />
+          <p className="text-xs text-muted-foreground">
+            With{" "}
+            <a
+              className="text-primary underline"
+              href="https://cli.sentry.dev/"
+              target="_blank"
+              rel="noreferrer"
             >
-              {isCopied ? (
-                <Check className="size-4" aria-hidden="true" />
-              ) : (
-                <Copy className="size-4" aria-hidden="true" />
-              )}
-            </Button>
-          </div>
+              Sentry CLI
+            </a>{" "}
+            installed:
+          </p>
+          <CommandLine
+            command={RUN_COMMAND}
+            copied={copied}
+            onCopy={copyToClipboard}
+            copyLabel="Copy local run command"
+          />
           <p className="text-xs leading-5 text-muted-foreground">
             Run it in your project. It finds your dev command and opens this
             page. Add{" "}
@@ -224,6 +227,44 @@ export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
         </LandingStep>
       </div>
     </section>
+  );
+}
+
+function CommandLine({
+  command,
+  copied,
+  copyLabel,
+  onCopy,
+}: {
+  command: string;
+  copied: string | null;
+  copyLabel: string;
+  onCopy: (text: string) => Promise<void>;
+}) {
+  const isCopied = copied === command;
+  return (
+    <div className="flex items-center gap-1 rounded-md bg-muted py-1 pr-1 pl-3">
+      <code className="min-w-0 flex-1 overflow-x-auto py-1.5 font-mono text-xs whitespace-nowrap">
+        <span className="text-muted-foreground select-none">$ </span>
+        {command}
+      </code>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-8"
+        aria-label={isCopied ? "Copied" : copyLabel}
+        onClick={() => {
+          void onCopy(command);
+        }}
+      >
+        {isCopied ? (
+          <Check className="size-4" aria-hidden="true" />
+        ) : (
+          <Copy className="size-4" aria-hidden="true" />
+        )}
+      </Button>
+    </div>
   );
 }
 

@@ -12,7 +12,14 @@ export const NPM_ALIAS_NAME = "@sentry/cli";
 
 /**
  * Repack a `sentry` npm tarball as `@sentry/cli`, with the same files and the
- * given README. npm names the result `sentry-cli-<version>.tgz`.
+ * given README, and a `sentry-cli` bin that runs the `sentry` bin's file. Run
+ * as `sentry-cli`, that file says the command is now `sentry` (see
+ * src/lib/sentry-cli-rename.ts). Both bins name one file, so npm's `npx
+ * @sentry/cli` still runs the first, `sentry`. Only this package gets the
+ * bin: `sentry` can be installed next to `@sentry/cli@3`, whose `sentry-cli`
+ * it would replace, or block with EEXIST in a global install.
+ *
+ * npm names the result `sentry-cli-<version>.tgz`.
  *
  * @param tarball - Tarball from `npm pack` of the `sentry` package
  * @param readme - README that replaces the package's own
@@ -31,6 +38,7 @@ export async function packNpmAlias(
     const manifestPath = join(packageDir, "package.json");
     const manifest = JSON.parse(await readFile(manifestPath, "utf-8"));
     manifest.name = NPM_ALIAS_NAME;
+    manifest.bin = { ...manifest.bin, "sentry-cli": manifest.bin.sentry };
     manifest.publishConfig = { access: "public" };
     await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`);
     await copyFile(readme, join(packageDir, "README.md"));

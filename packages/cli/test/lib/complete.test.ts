@@ -677,9 +677,7 @@ describe("getCompletions: issues", () => {
     ).toContain("CLI-1A");
     expect(await getCompletions(["issue", "link", "CLI-1A"], "")).toEqual([]);
     expect(await getCompletions(["issue", "unlink", "CLI-1A"], "")).toEqual([]);
-    expect(await getCompletions(["issue", "resolve", "CLI-1A"], "")).toEqual(
-      [],
-    );
+    expect(await getCompletions(["issue", "plan", "CLI-1A"], "")).toEqual([]);
     // Variadic issue commands complete every positional.
     expect(
       (await getCompletions(["issue", "view", "CLI-9"], "CLI")).map(
@@ -784,18 +782,20 @@ describe("getCompletions: paths", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test("file positionals list files and directories, directories with a slash", async () => {
-    expect(await values(["wasm-split"], `${dir}/`)).toEqual([
+    expect(await values(["debug-files", "wasm", "split"], `${dir}/`)).toEqual([
       `${dir}/app.wasm`,
       `${dir}/dist/`,
       `${dir}/out/`,
     ]);
-    expect(await values(["wasm-split"], `${dir}/a`)).toEqual([
+    expect(await values(["debug-files", "wasm", "split"], `${dir}/a`)).toEqual([
       `${dir}/app.wasm`,
     ]);
   });
 
   test("dotfiles are listed only for a partial starting with a dot", async () => {
-    expect(await values(["wasm-split"], `${dir}/.`)).toEqual([`${dir}/.env`]);
+    expect(await values(["debug-files", "wasm", "split"], `${dir}/.`)).toEqual([
+      `${dir}/.env`,
+    ]);
   });
 
   test("directory positionals list directories only", async () => {
@@ -806,7 +806,9 @@ describe("getCompletions: paths", () => {
   });
 
   test("a partial in a missing directory completes nothing", async () => {
-    expect(await values(["wasm-split"], `${dir}/missing/a`)).toEqual([]);
+    expect(
+      await values(["debug-files", "wasm", "split"], `${dir}/missing/a`),
+    ).toEqual([]);
   });
 });
 

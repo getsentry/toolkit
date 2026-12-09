@@ -180,6 +180,12 @@ const SENTINEL_VALUES: ReadonlySet<string> = new Set([
 /** URL-fragment prefixes that precede a raw ID in Sentry URLs. */
 const URL_FRAGMENT_PREFIXES = ["span-", "txn-", "event-", "trace-"] as const;
 
+/**
+ * A `key=` or `key:` label in front of an ID, such as `id=`, `event_id=`, or
+ * `trace-id:`, which agents copy from logs or JSON (CLI-1F5).
+ */
+const ID_KEY_PREFIX_RE = /^[a-z]*[_-]?id\s*[=:]\s*/;
+
 /** Threshold (slash-separated segments) above which a path is "over-nested". */
 const OVER_NESTED_MIN_SEGMENTS = 4;
 
@@ -197,22 +203,29 @@ const SLUG_REDIRECT_COMMAND: Record<HexEntityType, LazyCommand | undefined> = {
 // ---------------------------------------------------------------------------
 
 /**
- * Strip URL fragment prefixes (`span-`, `trace-`, ...) from a lowercased
- * input. Repeatedly, so it is idempotent: a pathological double-prefixed
- * input like `span-span-abc` would otherwise keep its inner prefix.
+ * The URL fragment prefix (`span-`, `trace-`, ...) or `key=` label (`id=`,
+ * `event_id:`, ...) at the start of a lowercased input, if any.
+ */
+function leadingIdPrefix(lowered: string): string | undefined {
+  return (
+    URL_FRAGMENT_PREFIXES.find((prefix) => lowered.startsWith(prefix)) ??
+    lowered.match(ID_KEY_PREFIX_RE)?.[0]
+  );
+}
+
+/**
+ * Strip URL fragment prefixes and `key=` labels from a lowercased input.
+ * Repeatedly, so it is idempotent: a pathological double-prefixed input
+ * like `span-span-abc` would otherwise keep its inner prefix.
  */
 function stripUrlFragmentPrefixes(lowered: string): string {
   let cleaned = lowered;
-  let stripped = true;
-  while (stripped) {
-    stripped = false;
-    for (const prefix of URL_FRAGMENT_PREFIXES) {
-      if (cleaned.startsWith(prefix)) {
-        cleaned = cleaned.slice(prefix.length);
-        stripped = true;
-        break;
-      }
-    }
+  for (
+    let prefix = leadingIdPrefix(cleaned);
+    prefix;
+    prefix = leadingIdPrefix(cleaned)
+  ) {
+    cleaned = cleaned.slice(prefix.length);
   }
   return cleaned;
 }
@@ -221,8 +234,8 @@ function stripUrlFragmentPrefixes(lowered: string): string {
  * Pre-normalize a raw input before further analysis. Pipeline:
  *
  * 1. Trim whitespace and lowercase.
- * 2. Peel URL-fragment prefixes (`span-`, `txn-`, `event-`, `trace-`)
- *    repeatedly until none apply. The loop ensures idempotence for
+ * 2. Peel URL-fragment prefixes (`span-`, `txn-`, `event-`, `trace-`) and
+ *    `key=` labels (`id=`, `event_id:`) repeatedly until none apply. The loop ensures idempotence for
  *    pathological inputs like `span-span-abc`.
  * 3. If the result matches a shell/pipeline sentinel (`null`, `latest`,
  *    …), short-circuit with `sentinel` set — runs AFTER prefix-stripping
@@ -909,17 +922,13 @@ function describeStrippedParts(raw: string, cleaned: string): string {
   // we report every one that was stripped.
   const parts: string[] = [];
   let remaining = raw;
-  let stripped = true;
-  while (stripped) {
-    stripped = false;
-    for (const prefix of URL_FRAGMENT_PREFIXES) {
-      if (remaining.startsWith(prefix)) {
-        parts.push(prefix);
-        remaining = remaining.slice(prefix.length);
-        stripped = true;
-        break;
-      }
-    }
+  for (
+    let prefix = leadingIdPrefix(remaining);
+    prefix;
+    prefix = leadingIdPrefix(remaining)
+  ) {
+    parts.push(prefix);
+    remaining = remaining.slice(prefix.length);
   }
   if (remaining.includes("-")) {
     parts.push("UUID dashes");
@@ -1038,7 +1047,7 @@ export function handleRecoveryResult(
   switch (result.kind) {
     case "stripped":
       scoped.warn(
-        `Stripped trailing '${result.stripped}' from ${options.entityType} ID. Using ${result.id}.`,
+        `Stripped '${result.stripped}' from the ${options.entityType} ID. Pass the ID alone next time: ${result.id}`,
       );
       return result.id;
     case "fuzzy": {

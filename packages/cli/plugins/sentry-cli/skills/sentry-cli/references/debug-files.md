@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-debug-files
-version: 4.7.0-dev.0
+version: 4.8.0-dev.0
 description: Work with debug information files
 requires:
   bins: ["sentry"]
@@ -194,6 +194,126 @@ sentry debug-files bundle-jvm --output ./out --debug-id <uuid> --exclude generat
 
 # Output as JSON
 sentry debug-files bundle-jvm --output ./out --debug-id <uuid> --json ./src
+```
+
+### `sentry debug-files proguard upload <path...>`
+
+Upload ProGuard/R8 mapping files to Sentry
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<path...>` | Paths to ProGuard/R8 mapping files |
+
+**Flags:**
+- `-u, --uuid <value> - Force a specific UUID instead of computing from file content (only valid with a single file)`
+- `--no-upload - Compute and print UUIDs without uploading (dry-run)`
+- `--require-one - Require at least one mapping file (error if none provided)`
+- `--write-properties <value> - Write the mapping UUIDs to this Java properties file as io.sentry.ProguardUuids`
+
+**Examples:**
+
+```bash
+# Upload a ProGuard/R8 mapping file
+sentry debug-files proguard upload ./app/build/outputs/mapping/release/mapping.txt
+
+# Upload multiple mapping files
+sentry debug-files proguard upload mapping-release.txt mapping-debug.txt
+
+# Validate without uploading
+sentry debug-files proguard upload mapping.txt --no-upload
+
+# Fail if no mapping files are found (useful in CI)
+sentry debug-files proguard upload ./mapping/ --require-one
+
+# Upload with an explicit UUID
+sentry debug-files proguard upload mapping.txt --uuid 5db7294d-87fc-5726-a5c0-4a90679657a5
+```
+
+### `sentry debug-files proguard uuid <path>`
+
+Compute the UUID for a ProGuard mapping file
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<path>` | Path to the ProGuard mapping file |
+
+**Examples:**
+
+```bash
+# Compute the UUID for a ProGuard/R8 mapping file
+sentry debug-files proguard uuid ./app/build/outputs/mapping/release/mapping.txt
+
+# Output as JSON (includes the file path)
+sentry debug-files proguard uuid mapping.txt --json
+```
+
+### `sentry debug-files dart-symbol-map upload <path>`
+
+Upload a Dart/Flutter symbol map to Sentry
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<path>` | Path to the dart symbol map JSON file |
+
+**Flags:**
+- `-d, --debug-id <value> - Debug ID (UUID) from the companion native debug file`
+- `--no-upload - Validate the file without uploading (dry-run)`
+
+**Examples:**
+
+```bash
+# Upload a Dart symbol map with a debug ID
+sentry debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json
+
+# Validate without uploading
+sentry debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --no-upload
+
+# Output as JSON
+sentry debug-files dart-symbol-map upload --debug-id 12345678-1234-1234-1234-123456789abc mapping.json --json
+```
+
+### `sentry debug-files wasm split <input>`
+
+Add build ids to WebAssembly modules and split out debug data
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<input>` | Path to the wasm file |
+
+**Flags:**
+- `-o, --out <value> - Path to the output wasm file (default: modify input in place)`
+- `-d, --debug-out <value> - Path to the output debug wasm file (default: debug data stays in the input)`
+- `--strip - Strip the file of debug info`
+- `--strip-names - Strip the file of symbol names (only with --strip)`
+- `-q, --quiet - Do not print the build id`
+- `--build-id <value> - Explicit build id to use, as a UUID`
+- `--external-dwarf-url <value> - URL for browsers to fetch the separate DWARF debug symbol file`
+
+**Examples:**
+
+```bash
+# Add a build ID to a module in place and print it
+sentry debug-files wasm split app.wasm
+
+# Capture the build ID for a later upload
+BUILD_ID=$(sentry debug-files wasm split app.wasm)
+
+# Split debug data into a companion and ship a stripped binary
+sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
+
+# Also drop function names from the shipped binary
+sentry debug-files wasm split app.wasm -d app.debug.wasm --strip --strip-names
+
+# Point browsers at a companion served from a CDN
+sentry debug-files wasm split app.wasm -o dist/app.wasm -d dist/app.debug.wasm --strip --external-dwarf-url https://cdn.example.com/debug/app.debug.wasm
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

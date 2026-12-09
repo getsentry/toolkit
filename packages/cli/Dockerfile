@@ -8,15 +8,29 @@
 # `release propose-version`, and `code-mappings upload` read the mounted
 # checkout with git, which needs libpcre2 and zlib. A checkout mounted from the
 # host belongs to another user, so git must trust the /work mount point.
+#
+# CI runners such as GitLab's run a job's script in the image with `sh`, and
+# the script calls tools such as grep and mkdir, so the image also has
+# Debian's static BusyBox: one binary, about 2 MB, with `sh` and its other
+# applets linked in /bin, which distroless leaves empty. distroless's own
+# `:debug` images add BusyBox the same way. There is still no package manager.
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS deps
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends git \
+    && apt-get install -y --no-install-recommends git busybox-static \
     && git config --system --add safe.directory /work \
-    && mkdir /deps \
+    && mkdir -p /deps/bin \
     && cp -L --parents /etc/gitconfig /usr/bin/git \
         /lib/*-linux-gnu/libpcre2-8.so.0 \
         /lib/*-linux-gnu/libz.so.1 \
-        /deps/
+        /deps/ \
+    && cp /bin/busybox /deps/bin/busybox \
+    && applets=$(/deps/bin/busybox --list) \
+    && for applet in $applets; do \
+        case $applet in \
+        busybox) ;; \
+        *) ln -s busybox "/deps/bin/$applet" || exit ;; \
+        esac; \
+    done
 
 FROM gcr.io/distroless/cc-debian12@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa
 
@@ -28,10 +42,11 @@ COPY --from=deps /deps/ /
 
 ARG TARGETARCH
 COPY --chmod=555 dist-bin/sentry-linux-$TARGETARCH /usr/local/bin/sentry
+COPY --chmod=555 docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 
 # A container can't upgrade its own image; pull a newer tag instead.
 ENV SENTRY_CLI_NO_UPDATE_CHECK=1
 
 # Same as the v3 image: mount the project at /work.
 WORKDIR /work
-ENTRYPOINT ["/usr/local/bin/sentry"]
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]

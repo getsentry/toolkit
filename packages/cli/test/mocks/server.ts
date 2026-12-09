@@ -9,7 +9,10 @@ export type RouteHandler = (
 
 export type MockResponse = {
   status?: number;
+  /** JSON-encoded into the response body. */
   body?: unknown;
+  /** Bytes sent as-is instead of `body`, such as a stored upload. */
+  raw?: Uint8Array;
   headers?: Record<string, string>;
 };
 
@@ -110,13 +113,14 @@ async function toWebRequest(
   }
   const method = req.method ?? "GET";
   const hasBody = method !== "GET" && method !== "HEAD";
-  let body: string | undefined;
+  let body: Uint8Array<ArrayBuffer> | undefined;
   if (hasBody) {
     const chunks: Buffer[] = [];
     for await (const chunk of req) {
       chunks.push(chunk as Buffer);
     }
-    body = Buffer.concat(chunks).toString("utf-8");
+    // Kept as bytes, so multipart uploads with binary parts arrive intact.
+    body = Uint8Array.from(Buffer.concat(chunks));
   }
   return new Request(url, {
     method,
@@ -158,7 +162,7 @@ export function createMockServer(
         const pathname = new URL(req.url).pathname;
 
         let status: number;
-        let body: string | undefined;
+        let body: string | Uint8Array | undefined;
         let headers: Record<string, string> = {
           "Content-Type": "application/json",
         };
@@ -178,7 +182,10 @@ export function createMockServer(
             }
 
             status = responseData.status ?? route.status;
-            if (responseData.body !== undefined) {
+            if (responseData.raw !== undefined) {
+              body = responseData.raw;
+              headers = { "Content-Type": "application/octet-stream" };
+            } else if (responseData.body !== undefined) {
               body = JSON.stringify(responseData.body);
             }
             headers = { ...headers, ...responseData.headers };

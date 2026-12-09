@@ -51,6 +51,7 @@ import {
   REQUIRE_ALIAS_FILTER,
   requireAliasPlugin,
 } from "./lib/require-alias-plugin.js";
+import { brotliMax } from "./lib/brotli.js";
 import { buildSplitBundle } from "./lib/split-bundle.js";
 import { umdRequirePlugin } from "./lib/umd-require-plugin.js";
 import { zodEnglishLocalesPlugin } from "./lib/zod-locales-plugin.js";
@@ -199,10 +200,9 @@ const BUNDLE_OPTIONS = {
     "@sentry/symbolic/symbolic_bg.wasm",
     // WASM SQLite fallback for Node.js < 22.15. The SEA binary always
     // embeds a modern LTS Node.js (>= 22.15) and uses the native
-    // node:sqlite driver, so this fallback branch is dead code here.
-    // Externalizing it keeps the driver (and its ~1MB .wasm) out of the
-    // binary entirely — see src/lib/db/sqlite.ts resolveDriver().
-    "node-sqlite3-wasm",
+    // node:sqlite driver, so this fallback branch is dead code here —
+    // see src/lib/db/sqlite.ts resolveDriver().
+    "@sentry/cli-sqlite-wasm",
   ],
   minify: true,
   sourcemap: true,
@@ -218,6 +218,9 @@ const BUNDLE_OPTIONS = {
     // Tree-shakes the SDK's runtime module hooks, which can't instrument a
     // bundle and would hook the host app in library mode.
     __SENTRY_CHANNEL_INJECTION__: "false",
+    // The SEA main script runs `__complete` from `complete.cjs`, so
+    // `src/bin.ts` drops its own completion branch.
+    SENTRY_CLI_SEPARATE_COMPLETION: "true",
   },
   plugins: [
     textImportPlugin,
@@ -264,7 +267,6 @@ async function bundleJs(): Promise<Bundle | undefined> {
     const cli = await buildSplitBundle({
       entryPoints: { cli: "./src/bin.ts" },
       outdir: BUILD_DIR,
-      format: "cjs",
       lazyRequireImporters: REQUIRE_ALIAS_FILTER,
       options: BUNDLE_OPTIONS,
     });
@@ -352,9 +354,10 @@ async function compileAllTargets(
   // node:sea.getAsset() under the same keys.
   const assets = [...bundle.files];
 
-  // Embed the DIF parser WASM (from @sentry/symbolic) as a SEA asset. The
-  // runtime loads it via node:sea.getRawAsset(DIF_WASM_ASSET_KEY) — the asset
-  // key MUST equal this path string (see src/lib/dif/index.ts).
+  // Embed the DIF parser WASM (from @sentry/symbolic) as a Brotli-compressed
+  // SEA asset, the same file the npm package ships. The runtime loads it via
+  // node:sea.getRawAsset(DIF_WASM_ASSET_KEY) and decompresses it in memory —
+  // the asset key MUST equal this path string (see src/lib/dif/index.ts).
   //
   // Resolve via Node module resolution rather than a hardcoded
   // node_modules path: in the pnpm workspace @sentry/symbolic may live in the
@@ -375,8 +378,8 @@ async function compileAllTargets(
       `Missing @sentry/symbolic WASM at ${DIF_WASM_SRC}. Run: pnpm install`,
     );
   }
-  const DIF_WASM = `${BUILD_DIR}/symbolic_bg.wasm`;
-  copyFileSync(DIF_WASM_SRC, DIF_WASM);
+  const DIF_WASM = `${BUILD_DIR}/symbolic_bg.wasm.br`;
+  await writeFile(DIF_WASM, brotliMax(await readFile(DIF_WASM_SRC)));
   assets.push(DIF_WASM);
 
   // Embed the Spleen dashboard glyph subset. The asset key matches the path

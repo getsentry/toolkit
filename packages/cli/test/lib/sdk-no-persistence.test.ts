@@ -167,7 +167,7 @@ describe("createSentrySDK() without persist", () => {
   });
 
   test("runs a write command", async () => {
-    await sdk().issue.resolve({ issue: "acme/FRONTEND-1" });
+    await sdk().issue.resolve({}, "acme/FRONTEND-1");
 
     expect(
       requests.some(

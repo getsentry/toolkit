@@ -16,6 +16,7 @@ on:
           - logger
           - wizard
           - spotlight
+          - cli-sqlite-wasm
       bump:
         description: "Version bump: auto (from commits), pre (next prerelease), or an explicit bump type"
         required: true

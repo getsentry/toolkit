@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-wizard
-version: 4.7.0-dev.0
+version: 4.8.0-dev.0
 description: Set up the Sentry SDK in your project interactively
 requires:
   bins: ["sentry"]
@@ -23,17 +23,17 @@ Set up the Sentry SDK in your project interactively
 
 **Flags:**
 - `-f, --force - Change a project with uncommitted changes without asking, and install the SDK even when the package manager's checks fail`
-- `--app-target <value> - Xcode app target that SnapshotPreviews uses, instead of picking one (appleSnapshots only)`
-- `--hosted-test-target <value> - Hosted XCTest target that renders the snapshots, instead of picking one (appleSnapshots only)`
+- `--app-target <value> - Xcode app target that SnapshotPreviews uses, instead of picking one (apple-snapshots only)`
+- `--hosted-test-target <value> - Hosted XCTest target that renders the snapshots, instead of picking one (apple-snapshots only)`
 - `--tracing - Answer yes to "Do you want to enable Tracing to track the performance of your application?" instead of asking; --no-tracing answers no`
 - `--replay - Answer yes to "Do you want to enable Session Replay to get a video-like reproduction of errors during a user session?" instead of asking; --no-replay answers no`
 - `--logs - Answer yes to "Do you want to enable Logs to send your application logs to Sentry?" instead of asking; --no-logs answers no`
 - `--profiling - Answer yes to "Do you want to enable Profiling to track application performance in detail?" instead of asking; --no-profiling answers no`
-- `--feedback - Answer yes to "Do you want to enable the User Feedback Widget to collect feedback from your users?" instead of asking; --no-feedback answers no (reactNative only)`
-- `--instrumentation-api - Answer yes to "Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?" instead of asking; --no-instrumentation-api answers no (reactRouter only)`
+- `--feedback - Answer yes to "Do you want to enable the User Feedback Widget to collect feedback from your users?" instead of asking; --no-feedback answers no (react-native only)`
+- `--instrumentation-api - Answer yes to "Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?" instead of asking; --no-instrumentation-api answers no (react-router only)`
 - `--example-page - Answer yes to "Do you want to create an example page to test your Sentry setup?" instead of asking; --no-example-page answers no`
 - `--example-component - Answer yes to "Do you want to create an example component to test your Sentry setup?" instead of asking; --no-example-component answers no (angular, nuxt only)`
-- `--pod-install - Answer yes to "Do you want to run pod install now?" instead of asking; --no-pod-install answers no (reactNative only)`
+- `--pod-install - Answer yes to "Do you want to run pod install now?" instead of asking; --no-pod-install answers no (react-native only)`
 - `--mcp - Answer yes to "Do you want to add a project-scoped MCP server configuration for the Sentry MCP?" instead of asking; --no-mcp answers no`
 
 **Examples:**

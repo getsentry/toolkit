@@ -26,7 +26,7 @@ type FrameworkInfo = {
   frameworkPackage: string;
   troubleshootingDocsLink: string;
   sourcemapsDocsLink: string;
-  integration: "sveltekit" | "reactNative";
+  integration: "sveltekit" | "react-native";
 };
 
 const sdkMap: Record<string, FrameworkInfo> = {
@@ -46,7 +46,7 @@ const sdkMap: Record<string, FrameworkInfo> = {
       "https://docs.sentry.io/platforms/react-native/sourcemaps/",
     troubleshootingDocsLink:
       "https://docs.sentry.io/platforms/react-native/troubleshooting/#source-maps",
-    integration: "reactNative",
+    integration: "react-native",
   },
 };
 
