@@ -1337,15 +1337,16 @@ export function formatSimpleSpanTree(
   options: SpanTreeOptions = {},
 ): string[] {
   return withSerializeSpan("formatSimpleSpanTree", () => {
-    // maxDepth = 0 means disabled (caller should skip, but handle gracefully)
-    if (maxDepth === 0 || spans.length === 0) {
+    // Non-positive, NaN, or fractional < 1 maxDepth means disabled (caller should skip, but handle gracefully)
+    const effectiveMaxDepth =
+      maxDepth === Number.POSITIVE_INFINITY
+        ? Number.MAX_SAFE_INTEGER
+        : Number.isFinite(maxDepth)
+          ? Math.floor(maxDepth)
+          : 0;
+    if (effectiveMaxDepth <= 0 || spans.length === 0) {
       return [];
     }
-
-    // Infinity or large numbers = unlimited depth
-    const effectiveMaxDepth = Number.isFinite(maxDepth)
-      ? maxDepth
-      : Number.MAX_SAFE_INTEGER;
 
     const lines: string[] = [];
     lines.push("");
