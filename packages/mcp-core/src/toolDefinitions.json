@@ -4014,7 +4014,7 @@
   {
     "name": "get_agent_conversation_details",
     "title": "Get Agent Conversation Details",
-    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Lookups are limited to the last 30 days. Pass spanId to read a single span's GenAI attributes (such as inputMessages) in full without the 4,000-character truncation. To find conversations, use search_agent_conversations.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4031,12 +4031,17 @@
           "type": "string"
         },
         "start": {
-          "description": "Start of the lookup window; requires end.",
+          "description": "Start of the lookup window (ISO 8601 timestamp within the last 30 days; requires end). Sentry limits agent conversation lookups to the last 30 days.",
           "type": "string"
         },
         "end": {
-          "description": "End of the lookup window; requires start.",
+          "description": "End of the lookup window (ISO 8601 timestamp within the last 30 days; requires start).",
           "type": "string"
+        },
+        "spanId": {
+          "description": "Span ID from a prior call to return only that span with its full untruncated GenAI attributes (such as inputMessages, outputMessages, and toolDefinitions) instead of truncating at 4,000 characters.",
+          "type": "string",
+          "minLength": 1
         },
         "regionUrl": {
           "type": "string",
@@ -4209,6 +4214,7 @@
                     "type": "string"
                   },
                   "truncatedFields": {
+                    "description": "GenAI payload fields truncated at 4,000 characters; re-call get_agent_conversation_details with spanId to read them in full.",
                     "type": "array",
                     "items": {
                       "type": "string"
@@ -4333,6 +4339,7 @@
                         "type": "string"
                       },
                       "truncatedFields": {
+                        "description": "GenAI payload fields truncated at 4,000 characters; re-call get_agent_conversation_details with spanId to read them in full.",
                         "type": "array",
                         "items": {
                           "type": "string"
@@ -4487,12 +4494,17 @@
           "type": "string"
         },
         "start": {
-          "description": "Start of the lookup window; requires end.",
+          "description": "Start of the lookup window (ISO 8601 timestamp within the last 30 days; requires end). Sentry limits agent conversation lookups to the last 30 days.",
           "type": "string"
         },
         "end": {
-          "description": "End of the lookup window; requires start.",
+          "description": "End of the lookup window (ISO 8601 timestamp within the last 30 days; requires start).",
           "type": "string"
+        },
+        "spanId": {
+          "description": "Span ID from a prior call to return only that span with its full untruncated GenAI attributes (such as inputMessages, outputMessages, and toolDefinitions) instead of truncating at 4,000 characters.",
+          "type": "string",
+          "minLength": 1
         },
         "regionUrl": {
           "type": "string",
@@ -4665,6 +4677,7 @@
                     "type": "string"
                   },
                   "truncatedFields": {
+                    "description": "GenAI payload fields truncated at 4,000 characters; re-call get_agent_conversation_details with spanId to read them in full.",
                     "type": "array",
                     "items": {
                       "type": "string"
@@ -4789,6 +4802,7 @@
                         "type": "string"
                       },
                       "truncatedFields": {
+                        "description": "GenAI payload fields truncated at 4,000 characters; re-call get_agent_conversation_details with spanId to read them in full.",
                         "type": "array",
                         "items": {
                           "type": "string"

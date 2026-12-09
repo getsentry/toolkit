@@ -69,7 +69,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Lookups are limited to the last 30 days. Pass spanId to read a single span's GenAI attributes (such as inputMessages) in full without the 4,000-character truncation. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -294,7 +294,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Lookups are limited to the last 30 days. Pass spanId to read a single span's GenAI attributes (such as inputMessages) in full without the 4,000-character truncation. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -455,7 +455,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Lookups are limited to the last 30 days. Pass spanId to read a single span's GenAI attributes (such as inputMessages) in full without the 4,000-character truncation. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
