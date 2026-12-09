@@ -82,7 +82,7 @@ export function getReportedTool(event: Event): string | undefined {
 
 /**
  * The span search for the calls before the report, or null when there is nothing to scope it
- * to. The IP address is never a scope: Sentry dropped it for privacy.
+ * to. Never scoped by IP address: it's personal data, and the scope goes into the query.
  */
 export function getToolCallSearch(event: Event): {
   scope: ToolCallScope;

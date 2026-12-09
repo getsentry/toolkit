@@ -508,9 +508,8 @@ function toCount(value: unknown): number | null {
 
 /**
  * Follow-up calls, most specific first: the tool call an agent's feedback reports, a metric
- * issue's monitor and query, the related
- * issues, the issue's chart, the agent conversations in the trace, the trace itself,
- * another thread's stacktrace, and the breadcrumbs.
+ * issue's monitor and query, the related issues, the issue's chart, the agent conversations
+ * in the trace, the trace itself, another thread's stacktrace, and the breadcrumbs.
  */
 function buildIssueSuggestedActions({
   organizationSlug,
