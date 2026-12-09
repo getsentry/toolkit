@@ -9,12 +9,15 @@
  * For SaaS DSNs, the host contains the org ID in the pattern: oXXX.ingest...
  */
 
+import { logger } from "../logger.js";
 import {
   type DetectedDsn,
   type DsnSource,
   MONOREPO_ROOTS,
   type ParsedDsn,
 } from "./types.js";
+
+const log = logger.withTag("dsn-parser");
 
 /**
  * Regular expression to match org ID from Sentry SaaS ingest hosts
@@ -77,11 +80,13 @@ export function isPlaceholderNumericId(id: string): boolean {
 export function isPlaceholderPublicKey(publicKey: string): boolean {
   // URL parsers may percent-encode angle-bracket templates such as `%3Ckey%3E`.
   let decoded = publicKey;
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     decoded = decodeURIComponent(publicKey);
-  } catch {
+  } catch (error) {
     // Keep the raw key when it is not valid percent-encoding.
+    log.debug(
+      `Keeping raw DSN public key after percent-decoding error: ${error instanceof Error ? error.message : String(error)}`,
+    );
   }
   return PLACEHOLDER_PUBLIC_KEY_PATTERN.test(decoded);
 }
@@ -103,12 +108,14 @@ export function isPlaceholderPublicKey(publicKey: string): boolean {
  * // }
  */
 export function parseDsn(dsn: string): ParsedDsn | null {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     const url = new URL(dsn);
 
-    // Protocol without the trailing colon
+    // Protocol without the trailing colon — Sentry DSNs are always HTTP(S).
     const protocol = url.protocol.replace(PROTOCOL_COLON_PATTERN, "");
+    if (protocol !== "http" && protocol !== "https") {
+      return null;
+    }
 
     // Public key is the username portion
     const publicKey = url.username;
@@ -129,10 +136,10 @@ export function parseDsn(dsn: string): ParsedDsn | null {
       return null;
     }
 
-    // Try to extract org ID from host (SaaS only).
+    // Try to extract org ID from hostname (SaaS only; ignores any explicit port).
     // `o0` / `o00000` hosts become org IDs that are only zeros — reject those
     // so docs placeholders never become API org context.
-    const orgId = extractOrgIdFromHost(host) ?? undefined;
+    const orgId = extractOrgIdFromHost(url.hostname) ?? undefined;
     if (orgId !== undefined && isPlaceholderNumericId(orgId)) {
       return null;
     }
@@ -144,8 +151,11 @@ export function parseDsn(dsn: string): ParsedDsn | null {
       projectId,
       orgId,
     };
-  } catch {
+  } catch (error) {
     // Invalid URL
+    log.debug(
+      `Failed to parse DSN URL: ${error instanceof Error ? error.message : String(error)}`,
+    );
     return null;
   }
 }
@@ -201,15 +211,23 @@ export function createDetectedDsn(
  * @param sourcePath - Relative path to source file
  * @returns Package path or undefined if at root
  */
+const LEADING_DOT_SLASH = /^(?:\.\/)+/;
+
 export function inferPackagePath(sourcePath: string): string | undefined {
-  const parts = sourcePath.split("/");
+  const normalized = sourcePath
+    .replaceAll("\\", "/")
+    .replace(LEADING_DOT_SLASH, "");
+  const parts = normalized.split("/");
   const root = parts[0];
   const pkg = parts[1];
 
-  // Check if path starts with a common monorepo directory pattern
+  // Require at least `<monorepoRoot>/<package>/<file>` so files directly under
+  // a monorepo root (e.g. `packages/.env`) are not treated as package dirs.
   if (
+    parts.length >= 3 &&
     root &&
     pkg &&
+    !pkg.startsWith(".") &&
     MONOREPO_ROOTS.includes(root as (typeof MONOREPO_ROOTS)[number])
   ) {
     return `${root}/${pkg}`;
