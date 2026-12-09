@@ -223,12 +223,12 @@ export async function lookupCachedResponse(
 
   const store = getStore();
   let key: string;
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     key = await buildCacheKey(method, url, identity);
-  } catch {
+  } catch (error) {
     // Malformed URL or empty identity — skip cache lookup. The request
     // itself will surface any real URL error.
+    log.debug("Skipping response cache lookup for invalid key", error);
     return;
   }
 
@@ -261,14 +261,19 @@ export async function lookupCachedResponse(
         recordCacheHit("http", true);
         span.setAttribute("cache.item_size", lookup.size);
 
-        // Surface cache age for command-level hints (getsentry/cli#785 #1)
-        cacheState().lastHitAgeMs = Date.now() - lookup.createdAt;
+        // Surface cache age for command-level hints (getsentry/cli#785 #1),
+        // clamped at 0 so backward clock skew never shows a negative age.
+        cacheState().lastHitAgeMs = Math.max(0, Date.now() - lookup.createdAt);
         return lookup;
       } catch (error) {
         // Corrupted or version-incompatible policy or body — treat as a miss
-        // and drop the broken entry.
+        // and best-effort drop the broken entry.
         log.debug("Dropping unreadable cache entry", error);
-        await store.delete(key);
+        try {
+          await store.delete(key);
+        } catch (deleteError) {
+          log.debug("Failed to drop unreadable cache entry", deleteError);
+        }
         miss();
         return;
       }
@@ -334,15 +339,14 @@ export async function storeCachedResponse(
 
   const store = getStore();
   let key: string;
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     key = await buildCacheKey(method, url, identity);
-  } catch {
+  } catch (error) {
     // Malformed URL or empty identity — skip caching this response
+    log.debug("Skipping response cache write for invalid key", error);
     return;
   }
 
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     await withCacheSpan(
       url,
@@ -368,8 +372,9 @@ export async function storeCachedResponse(
         "network.peer.address": getCacheDir(),
       },
     );
-  } catch {
-    // Cache write failures are non-fatal — silently ignore
+  } catch (error) {
+    // Cache write failures are non-fatal — log at debug and continue
+    log.debug("Failed to write response cache entry", error);
   }
 }
 
