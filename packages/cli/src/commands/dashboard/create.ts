@@ -16,6 +16,7 @@ import { ORG_PROJECT_TARGET } from "../../lib/completion-target.js";
 import { ContextError, ValidationError } from "../../lib/errors.js";
 import { formatDashboardCreated } from "../../lib/formatters/human.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { logger } from "../../lib/logger.js";
 import {
   type BoundArguments,
   boundArguments,
@@ -32,6 +33,8 @@ import { buildDashboardUrl } from "../../lib/sentry-web-urls.js";
 import { setOrgProjectContext } from "../../lib/telemetry.js";
 import { DashboardCreateOutputSchema } from "../../generated/output-schemas/dashboard.js";
 import { withDashboardErrors } from "./resolve.js";
+
+const log = logger.withTag("dashboard.create");
 
 type CreateFlags = {
   readonly json: boolean;
@@ -62,10 +65,18 @@ function parseCreateInput(args: readonly string[]): CreateInput {
     throw new ValidationError("Dashboard title is required.", "title");
   }
   if (rest.length === 0) {
-    return { title: first, target: { type: "auto-detect" } };
+    const title = first.trim();
+    if (title.length === 0) {
+      throw new ValidationError("Dashboard title is required.", "title");
+    }
+    return { title, target: { type: "auto-detect" } };
+  }
+  const title = rest.join(" ").trim();
+  if (title.length === 0) {
+    throw new ValidationError("Dashboard title is required.", "title");
   }
   const { parsed, baseUrl } = parseOrgProjectInput(first);
-  return { title: rest.join(" "), target: parsed, baseUrl };
+  return { title, target: parsed, baseUrl };
 }
 
 /** Result of resolving org + project IDs from the parsed target */
@@ -89,11 +100,15 @@ async function enrichTargetProjectIds(
       if (t.projectId !== undefined) {
         return t.projectId;
       }
-      // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
       try {
         const info = await getProject(t.org, t.project);
         return toNumericId(info.id);
-      } catch {
+      } catch (error) {
+        log.debug("Failed to look up project ID for dashboard target", {
+          org: t.org,
+          project: t.project,
+          error,
+        });
         return;
       }
     }),
