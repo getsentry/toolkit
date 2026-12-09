@@ -218,6 +218,7 @@ function applyFlagRules(
   positionals: () => readonly string[],
 ): { notes: string[]; changed: boolean } {
   const notes: string[] = [];
+  const renames: string[] = [];
   let changed = false;
   for (const rule of rules) {
     const values = takeFlag(words, rule.from, rule.value);
@@ -231,6 +232,9 @@ function applyFlagRules(
       );
       continue;
     }
+    renames.push(
+      `${rule.from[0]} as ${rule.inline ? `${rule.to}=<value>` : rule.to}`,
+    );
     for (const value of values) {
       if (!rule.value) {
         words.push(rule.to);
@@ -243,6 +247,12 @@ function applyFlagRules(
     if (rule.note) {
       notes.push(rule.note(positionals()));
     }
+  }
+  if (renames.length > 0) {
+    const last = renames.pop();
+    const list =
+      renames.length > 0 ? `${renames.join(", ")} and ${last}` : last;
+    notes.unshift(`v4 spells ${list}.`);
   }
   return { notes, changed };
 }

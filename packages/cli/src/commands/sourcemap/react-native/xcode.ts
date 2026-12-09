@@ -473,6 +473,7 @@ async function preparePair(
 }
 
 export const xcodeCommand = buildCommand({
+  targetFlags: true,
   docs: {
     brief: "Upload React Native sourcemaps (Xcode build step)",
     fullDescription:

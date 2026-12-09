@@ -87,6 +87,8 @@ Upload debug information files to Sentry
 - `--no-upload - Scan and print what would be uploaded without uploading`
 - `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
 - `--no-wait - Exit once Sentry accepts the upload, even in CI`
+- `--org <value> - Organization slug (overrides auto-detection)`
+- `--project <value> - Project slug (overrides auto-detection)`
 
 **Examples:**
 
@@ -211,6 +213,8 @@ Upload ProGuard/R8 mapping files to Sentry
 - `--no-upload - Compute and print UUIDs without uploading (dry-run)`
 - `--require-one - Require at least one mapping file (error if none provided)`
 - `--write-properties <value> - Write the mapping UUIDs to this Java properties file as io.sentry.ProguardUuids`
+- `--org <value> - Organization slug (overrides auto-detection)`
+- `--project <value> - Project slug (overrides auto-detection)`
 
 **Examples:**
 
@@ -264,6 +268,8 @@ Upload a Dart/Flutter symbol map to Sentry
 **Flags:**
 - `-d, --debug-id <value> - Debug ID (UUID) from the companion native debug file`
 - `--no-upload - Validate the file without uploading (dry-run)`
+- `--org <value> - Organization slug (overrides auto-detection)`
+- `--project <value> - Project slug (overrides auto-detection)`
 
 **Examples:**
 

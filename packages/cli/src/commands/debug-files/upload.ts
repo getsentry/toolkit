@@ -560,6 +560,7 @@ async function* doUpload(
 }
 
 export const uploadCommand = buildCommand({
+  targetFlags: true,
   // Auth is not required for --no-upload (dry-run). The upload path calls
   // resolveOrgAndProject which triggers auth resolution.
   auth: false,
@@ -570,7 +571,8 @@ export const uploadCommand = buildCommand({
       "upload them to Sentry using the chunk-upload protocol. Supports " +
       "Mach-O/dSYM, ELF, PE/PDB, Portable PDB, WebAssembly, Breakpad, source " +
       "bundles, and DXIL shader binaries. Directories are scanned recursively.\n\n" +
-      "Org/project are auto-detected from DSN, env vars, or config defaults.\n\n" +
+      "Org/project are auto-detected from DSN, env vars, or config defaults; " +
+      "--org and --project override them.\n\n" +
       "Filters:\n" +
       "  --type     Only upload files of the given type (repeatable):\n" +
       "             dsym, elf, pe, pdb, portablepdb, wasm, breakpad,\n" +

@@ -154,6 +154,7 @@ function deduplicateMappings(mappings: ProguardMapping[]): ProguardMapping[] {
 // ── Command ─────────────────────────────────────────────────────────
 
 export const uploadCommand = buildCommand({
+  targetFlags: true,
   // Auth is not required for --no-upload (dry-run mode).
   // The upload path calls resolveOrgAndProject which triggers auth.
   auth: false,
@@ -163,7 +164,8 @@ export const uploadCommand = buildCommand({
       "Upload one or more ProGuard/R8 mapping files to Sentry using " +
       "the chunk-upload protocol. Each mapping is identified by a " +
       "deterministic UUID derived from its content.\n\n" +
-      "Org/project are auto-detected from DSN, env vars, or config defaults.",
+      "Org/project are auto-detected from DSN, env vars, or config defaults; " +
+      "--org and --project override them.",
     examples: [
       {
         description: "Upload a ProGuard/R8 mapping file",

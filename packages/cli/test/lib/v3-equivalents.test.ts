@@ -57,10 +57,6 @@ describe("findV4Equivalent", () => {
         ["releases", "set-commits", "1.0.0", "--auto"],
         "sentry release set-commits 1.0.0 --auto",
       ],
-      [
-        ["releases", "set-commits", "1.0.0", "-c", "acme/web@abc123"],
-        "sentry release set-commits 1.0.0 --commit acme/web@abc123",
-      ],
       [["releases", "info", "1.0.0"], "sentry release view 1.0.0"],
       [
         ["releases", "new", "1.0.0", "--finalize", "--url", "https://x.test/1"],
@@ -80,10 +76,6 @@ describe("findV4Equivalent", () => {
         "sentry release deploy 1.0.0 production web",
       ],
       [
-        ["releases", "deploys", "1.0.0", "new", "-u", "https://ci.test/42"],
-        "sentry release deploy 1.0.0 <environment> --url https://ci.test/42",
-      ],
-      [
         ["releases", "deploys", "1.0.0", "list"],
         "sentry release deploys 1.0.0",
       ],
@@ -95,6 +87,24 @@ describe("findV4Equivalent", () => {
       expect(equivalent(args, true)).toEqual({
         commands: [command],
         notes: [],
+      });
+    });
+
+    test.each([
+      [
+        ["releases", "set-commits", "1.0.0", "-c", "acme/web@abc123"],
+        "sentry release set-commits 1.0.0 --commit acme/web@abc123",
+        "v4 spells -c as --commit.",
+      ],
+      [
+        ["releases", "deploys", "1.0.0", "new", "-u", "https://ci.test/42"],
+        "sentry release deploy 1.0.0 <environment> --url https://ci.test/42",
+        "v4 spells -u as --url.",
+      ],
+    ])("%j → %s, naming the renamed flag", (args, command, note) => {
+      expect(equivalent(args, true)).toEqual({
+        commands: [command],
+        notes: [note],
       });
     });
 
@@ -303,9 +313,11 @@ describe("findV4Equivalent", () => {
 
     test("debug-files upload -o/-p become --org/--project", () => {
       expect(
-        equivalent(["debug-files", "upload", "-o", "acme", "-p", "ios", "./b"])
-          ?.commands,
-      ).toEqual(["sentry debug-files upload ./b --org acme --project ios"]);
+        equivalent(["debug-files", "upload", "-o", "acme", "-p", "ios", "./b"]),
+      ).toEqual({
+        commands: ["sentry debug-files upload ./b --org acme --project ios"],
+        notes: ["v4 spells -o as --org and -p as --project."],
+      });
     });
   });
 
@@ -333,10 +345,15 @@ describe("findV4Equivalent", () => {
           "--wait-for",
           "600",
           "./dist",
-        ])?.commands,
-      ).toEqual([
-        "sentry sourcemap upload ./dist --url-prefix '~/' --ext .js --wait=600",
-      ]);
+        ]),
+      ).toEqual({
+        commands: [
+          "sentry sourcemap upload ./dist --url-prefix '~/' --ext .js --wait=600",
+        ],
+        notes: [
+          "v4 spells -u as --url-prefix, -x as --ext and --wait-for as --wait=<value>.",
+        ],
+      });
     });
 
     test("release set-commits --ignore-missing is the v4 default", () => {

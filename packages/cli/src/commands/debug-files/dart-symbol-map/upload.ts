@@ -158,6 +158,7 @@ async function readMappingFile(path: string): Promise<Buffer<ArrayBuffer>> {
 // Command
 
 export const uploadCommand = buildCommand({
+  targetFlags: true,
   // Auth is not required for --no-upload (dry-run mode).
   // The upload path calls resolveOrgAndProject which triggers auth.
   auth: false,

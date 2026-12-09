@@ -238,13 +238,15 @@ function buildArtifactPair(
 }
 
 export const uploadCommand = buildCommand({
+  targetFlags: true,
   docs: {
     brief: "Upload sourcemaps to Sentry",
     fullDescription:
       "Upload JavaScript sourcemaps and source files to Sentry using " +
       "debug-ID-based matching.\n\n" +
       "Automatically injects missing debug IDs and runtime registration snippets, preserving existing IDs.\n" +
-      "Org/project are auto-detected from DSN, env vars, or config defaults.\n\n" +
+      "Org/project are auto-detected from DSN, env vars, or config defaults; " +
+      "--org and --project override them.\n\n" +
       "Exits with an error if zero JS + sourcemap pairs are discovered " +
       "(typical cause: bundler not emitting .map files). Pass " +
       "--allow-empty to suppress this check for directories that may " +

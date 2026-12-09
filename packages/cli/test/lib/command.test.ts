@@ -2118,4 +2118,34 @@ describe("buildCommand --org/--project compat flags", () => {
     // not some other branch.
     expect(resolved?.detectedFrom).toContain("env var");
   });
+
+  test.each([
+    [true, true],
+    [false, false],
+  ])(
+    "targetFlags: %s lists them in --help: %s",
+    async (targetFlags, listed) => {
+      const command = buildCommand<Record<string, never>, [], TestContext>({
+        auth: false,
+        targetFlags,
+        docs: { brief: "Test" },
+        parameters: {},
+        async *func() {
+          // no-op
+        },
+      });
+      const routeMap = buildRouteMap({
+        routes: { test: command },
+        docs: { brief: "Test app" },
+      });
+      const app = buildApplication(routeMap, { name: "test" });
+      const ctx = createTestContext();
+
+      await run(app, ["test", "--help"], ctx as TestContext);
+
+      const help = ctx.output.join("");
+      expect(help.includes("--org")).toBe(listed);
+      expect(help.includes("--project")).toBe(listed);
+    },
+  );
 });

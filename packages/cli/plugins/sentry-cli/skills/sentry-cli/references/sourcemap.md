@@ -67,6 +67,8 @@ Upload sourcemaps to Sentry
 - `--allow-empty - Exit successfully when no JS + sourcemap pairs are found or the directory does not exist (default: error out to catch silent build misconfigurations)`
 - `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
 - `--no-wait - Exit once Sentry accepts the upload, even in CI`
+- `--org <value> - Organization slug (overrides auto-detection)`
+- `--project <value> - Project slug (overrides auto-detection)`
 
 **Examples:**
 
@@ -141,6 +143,8 @@ Upload a React Native bundle + sourcemap (Gradle build step)
 - `--dist <value>... - Distribution(s) to publish (repeatable; requires --release)`
 - `--wait[=<value>] - Wait for the server to fully process the uploaded files, up to the given seconds (default: 300, 0 = no limit; on in CI)`
 - `--no-wait - Exit once Sentry accepts the upload, even in CI`
+- `--org <value> - Organization slug (overrides auto-detection)`
+- `--project <value> - Project slug (overrides auto-detection)`
 
 **Examples:**
 
@@ -172,6 +176,8 @@ Upload React Native sourcemaps (Xcode build step)
 - `--no-wait - Exit once Sentry accepts the upload, even in CI`
 - `--no-auto-release - Don't read the release from Xcode project files`
 - `--allow-xcode-infoplist-preprocessing - Run the C preprocessor over Info.plist (INFOPLIST_PREPROCESS)`
+- `--org <value> - Organization slug (overrides auto-detection)`
+- `--project <value> - Project slug (overrides auto-detection)`
 
 **Examples:**
 
