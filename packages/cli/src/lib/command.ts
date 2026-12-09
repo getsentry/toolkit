@@ -242,15 +242,6 @@ type LocalCommandBuilderArguments<
    * commands.
    */
   readonly streams?: true | { readonly flag: string };
-  /**
-   * List the injected `--org` and `--project` flags in help and the docs.
-   * Defaults to `false`, which keeps them hidden.
-   *
-   * Set it on commands whose positionals are not a target, such as
-   * `debug-files upload <path>...`: there these flags are the only way to
-   * name the org and project on the command line.
-   */
-  readonly targetFlags?: boolean;
 };
 
 // ---------------------------------------------------------------------------
@@ -341,8 +332,7 @@ export const FIELDS_FLAG = {
  * Backward-compatibility shim for the older `sentry-cli` that accepted
  * `--org` on every command. LLMs trained on the old CLI generate this flag.
  * The value is written to `SENTRY_ORG` so the existing resolution chain
- * in `resolve-target.ts` picks it up at priority #2 (env vars). Commands
- * with `targetFlags` list it in help.
+ * in `resolve-target.ts` picks it up at priority #2 (env vars).
  */
 const ORG_FLAG = {
   kind: "parsed" as const,
@@ -540,20 +530,6 @@ const GLOBAL_FLAG_DEFAULTS: Record<string, unknown> = {
   project: PROJECT_FLAG,
 };
 
-/** `--org` and `--project` as listed by commands with `targetFlags`. */
-const VISIBLE_TARGET_FLAGS: Record<string, unknown> = {
-  org: {
-    ...ORG_FLAG,
-    brief: "Organization slug (overrides auto-detection)",
-    hidden: false,
-  },
-  project: {
-    ...PROJECT_FLAG,
-    brief: "Project slug (overrides auto-detection)",
-    hidden: false,
-  },
-};
-
 /** Flags that are always stripped (command never sees them). */
 const ALWAYS_STRIP = new Set([LOG_LEVEL_KEY]);
 
@@ -569,8 +545,7 @@ const ALWAYS_STRIP = new Set([LOG_LEVEL_KEY]);
 function mergeGlobalFlags(
   existingFlags: Record<string, unknown>,
   // oxlint-disable-next-line typescript/no-explicit-any -- OutputConfig type is erased at the builder level
-  outputConfig: OutputConfig<any> | undefined,
-  showTargetFlags: boolean,
+  outputConfig?: OutputConfig<any>,
 ): {
   mergedFlags: Record<string, unknown>;
   commandOwnsOrg: boolean;
@@ -586,10 +561,7 @@ function mergeGlobalFlags(
 
   for (const [name, shape] of Object.entries(GLOBAL_FLAG_DEFAULTS)) {
     if (!(name in existingFlags)) {
-      mergedFlags[name] =
-        showTargetFlags && name in VISIBLE_TARGET_FLAGS
-          ? VISIBLE_TARGET_FLAGS[name]
-          : shape;
+      mergedFlags[name] = shape;
       stripKeys.add(name);
     }
   }
@@ -644,11 +616,7 @@ export function buildCommand<
   >;
 
   const { mergedFlags, commandOwnsOrg, commandOwnsProject, stripKeys } =
-    mergeGlobalFlags(
-      existingFlags,
-      outputConfig,
-      builderArgs.targetFlags === true,
-    );
+    mergeGlobalFlags(existingFlags, outputConfig);
 
   const enrichedDocs = enrichDocsWithSchema(
     prepareNativeDocs(builderArgs.docs),

@@ -334,7 +334,6 @@ function formatUploadResult(data: SnapshotUploadResult): string {
 }
 
 export const uploadCommand = buildCommand({
-  targetFlags: true,
   docs: {
     brief: "Upload snapshots to a project",
     fullDescription:

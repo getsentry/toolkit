@@ -178,7 +178,6 @@ async function uploadOne(
 }
 
 export const uploadCommand = buildCommand({
-  targetFlags: true,
   docs: {
     brief: "Upload builds to a project",
     fullDescription:

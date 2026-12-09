@@ -205,20 +205,41 @@ type FlagRule = {
   readonly value: boolean;
   /** The v4 flag; unset when v4 dropped it. */
   readonly to?: string;
+  /** The variable v4 reads the value from instead, and what it holds. */
+  readonly env?: { readonly name: string; readonly holds: string };
   /** The v4 flag takes its value only as `--flag=value`. */
   readonly inline?: true;
   /** Why it was dropped, or what replaces it. Defaults to "not in v4". */
   readonly note?: (args: readonly string[]) => string;
 };
 
-/** Apply `rules` to `words`, appending renamed flags and returning notes. */
+/** `a`, `a and b`, `a, b and c`. */
+function joinAnd(items: readonly string[]): string {
+  return items.length > 1
+    ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
+    : (items[0] ?? "");
+}
+
+/** Flags translated by {@link applyFlagRules}. */
+type FlagTranslation = {
+  readonly notes: string[];
+  readonly changed: boolean;
+  /** Variables that take the place of v3 flags. */
+  readonly env: Record<string, string>;
+};
+
+/**
+ * Apply `rules` to `words`, appending renamed flags, and return notes that
+ * name each renamed, dropped, or variable-backed flag.
+ */
 function applyFlagRules(
   words: string[],
   rules: readonly FlagRule[],
   positionals: () => readonly string[],
-): { notes: string[]; changed: boolean } {
+): FlagTranslation {
   const notes: string[] = [];
   const renames: string[] = [];
+  const env: Record<string, string> = {};
   let changed = false;
   for (const rule of rules) {
     const values = takeFlag(words, rule.from, rule.value);
@@ -226,6 +247,13 @@ function applyFlagRules(
       continue;
     }
     changed = true;
+    if (rule.env !== undefined) {
+      env[rule.env.name] = values.at(-1) ?? "";
+      notes.push(
+        `v4 reads the ${rule.env.holds} from ${rule.env.name}, not ${rule.from[0]}.`,
+      );
+      continue;
+    }
     if (rule.to === undefined) {
       notes.push(
         rule.note?.(positionals()) ?? `${rule.from[0]} is not in v4; dropped.`,
@@ -249,12 +277,9 @@ function applyFlagRules(
     }
   }
   if (renames.length > 0) {
-    const last = renames.pop();
-    const list =
-      renames.length > 0 ? `${renames.join(", ")} and ${last}` : last;
-    notes.unshift(`v4 spells ${list}.`);
+    notes.unshift(`v4 spells ${joinAnd(renames)}.`);
   }
-  return { notes, changed };
+  return { notes, changed, env };
 }
 
 /** The first positional (a directory), or a placeholder. */
@@ -297,13 +322,21 @@ const SOURCEMAP_UPLOAD_RULES: readonly FlagRule[] = [
   { from: ["--bundle-sourcemap"], value: true },
 ];
 
-/** v3 `-o`, which v4 spells `--org` on every command. */
-const ORG_RULE: FlagRule = { from: ["-o"], value: true, to: "--org" };
+/** v3 `-o`, which v4 reads from `SENTRY_ORG` on every command. */
+const ORG_RULE: FlagRule = {
+  from: ["-o"],
+  value: true,
+  env: { name: "SENTRY_ORG", holds: "org" },
+};
 
-/** v3 `-o`/`-p` of commands where v4 has no `-p`. */
+/** v3 `-o`/`-p` of commands that take no target argument in v4. */
 const ORG_PROJECT_RULES: readonly FlagRule[] = [
   ORG_RULE,
-  { from: ["-p"], value: true, to: "--project" },
+  {
+    from: ["-p"],
+    value: true,
+    env: { name: "SENTRY_PROJECT", holds: "project" },
+  },
 ];
 
 /** `sentry-cli debug-files upload` flags that v4 renamed or dropped. */
@@ -337,6 +370,8 @@ type Translation = {
   readonly notes: readonly string[];
   /** Whether it differs from what the user typed, past the plural alias. */
   readonly changed: boolean;
+  /** Variables that take the place of v3 flags, such as `SENTRY_ORG`. */
+  readonly env?: Readonly<Record<string, string>>;
 };
 
 function words(...raw: (string | Word | undefined)[]): Word[] {
@@ -374,13 +409,20 @@ function translateReleaseFiles(
     };
   }
   const targetFlags = [
-    ...(org ? ["--org", org] : []),
-    ...projects.flatMap((p) => ["--project", p]),
+    ...(org ? ["-o", org] : []),
+    ...projects.flatMap((p) => ["-p", p]),
   ];
-  return translateSourcemapUpload(
+  const upload = translateSourcemapUpload(
     [...args, "--release", version ?? "<version>", ...targetFlags],
     true,
   );
+  return {
+    ...upload,
+    notes: [
+      "v4 renamed release files upload-sourcemaps to sourcemap upload.",
+      ...upload.notes,
+    ],
+  };
 }
 
 const DEPLOY_ACTIONS = new Set(["new", "list"]);
@@ -441,7 +483,7 @@ function translateDeploys(
         ...args,
       ),
     ],
-    notes,
+    notes: ["v4 renamed release deploys new to release deploy.", ...notes],
     changed: true,
   };
 }
@@ -476,10 +518,14 @@ function translateRelease(
   if (sub === "files") {
     return translateReleaseFiles(args, org, projects);
   }
+  const orgNote = org
+    ? ["v4 takes the org as <org>/<version>, not as a flag."]
+    : [];
   if (sub === "deploys") {
     const deploys = translateDeploys(args, org);
     return {
       ...deploys,
+      notes: [...orgNote, ...deploys.notes],
       changed: fromPlural || targetFlags || deploys.changed,
     };
   }
@@ -488,7 +534,9 @@ function translateRelease(
     const target = org ? `${org}/${project}` : project || undefined;
     return {
       commands: [words("release", "list", target, ...args)],
-      notes: [],
+      notes: targetFlags
+        ? ["v4 takes the org and project as <org>/<project>, not as flags."]
+        : [],
       changed: targetFlags,
     };
   }
@@ -505,7 +553,13 @@ function translateRelease(
     v4Sub === "create" ? projects.flatMap((p) => ["-p", p]) : [];
   return {
     commands: [words("release", v4Sub, version, ...projectFlags, ...args)],
-    notes,
+    notes: [
+      ...(v4Sub === sub
+        ? []
+        : [`v4 renamed release ${sub} to release ${v4Sub}.`]),
+      ...(version === undefined ? [] : orgNote),
+      ...notes,
+    ],
     changed: fromPlural || targetFlags || changed || v4Sub !== sub,
   };
 }
@@ -544,6 +598,7 @@ function translateSourcemapUpload(
     commands,
     notes,
     changed: changedBefore || flagRules.changed || paths.length > 1,
+    env: flagRules.env,
   };
 }
 
@@ -567,20 +622,27 @@ function translateCommand(
   if ((route === "sourcemap" || route === "sourcemaps") && sub === "upload") {
     const args = [...rest];
     takePositional(args);
-    return translateSourcemapUpload(args, false);
+    const upload = translateSourcemapUpload(args, false);
+    return route === "sourcemaps"
+      ? {
+          ...upload,
+          notes: ["v4 renamed sourcemaps to sourcemap.", ...upload.notes],
+        }
+      : upload;
   }
   const args = [...rest];
   const rules =
     route === "debug-files" && sub === "upload"
       ? DEBUG_FILES_UPLOAD_RULES
       : [ORG_RULE];
-  const { notes, changed } = applyFlagRules(args, rules, () => []);
+  const { notes, changed, env } = applyFlagRules(args, rules, () => []);
   return {
     commands: [
       words(route, listAlias && sub !== "list" ? "list" : undefined, ...args),
     ],
     notes,
     changed: fromPlural || changed,
+    env,
   };
 }
 
@@ -795,13 +857,18 @@ export function findV4Equivalent(
       (sub !== undefined &&
         positionalCount(rest) > 1 &&
         isSubcommand(route, sub)));
-  const translation = translateCommand(
-    route,
-    rest,
-    fromPlural,
-    singular !== undefined && !fromPlural,
-  );
+  const listAlias = singular !== undefined && !fromPlural;
+  const translation = translateCommand(route, rest, fromPlural, listAlias);
+  if (singular !== undefined) {
+    notes.push(
+      `v4 renamed ${commandName} to ${listAlias && sub !== "list" ? `${route} list` : route}.`,
+    );
+  }
   notes.push(...translation.notes);
+  for (const [name, value] of Object.entries(translation.env ?? {})) {
+    runEnv[name] = value;
+    env.push({ raw: `${name}=${value}` });
+  }
 
   const lines = translation.commands.map((command) => {
     const tail = [...command];

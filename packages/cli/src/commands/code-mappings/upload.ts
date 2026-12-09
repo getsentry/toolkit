@@ -170,7 +170,6 @@ async function readAndValidateMappings(
 // Command
 
 export const uploadCommand = buildCommand({
-  targetFlags: true,
   auth: true,
   docs: {
     brief: "Upload code mappings for stack trace linking",

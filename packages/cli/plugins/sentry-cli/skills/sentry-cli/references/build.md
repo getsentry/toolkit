@@ -36,8 +36,6 @@ Upload builds to a project
 - `--pr-number <value> - Pull request number (auto-detected in pull_request GitHub Actions runs)`
 - `--force-git-metadata - Force collecting git metadata even outside CI (conflicts with --no-git-metadata)`
 - `--no-git-metadata - Disable automatic git metadata collection`
-- `--org <value> - Organization slug (overrides auto-detection)`
-- `--project <value> - Project slug (overrides auto-detection)`
 
 **Examples:**
 

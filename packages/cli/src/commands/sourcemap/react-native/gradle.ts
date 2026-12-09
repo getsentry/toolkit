@@ -127,7 +127,6 @@ function buildArtifacts(
 }
 
 export const gradleCommand = buildCommand({
-  targetFlags: true,
   docs: {
     brief: "Upload a React Native bundle + sourcemap (Gradle build step)",
     fullDescription:
