@@ -3,6 +3,9 @@
  */
 
 import { userInfo } from "node:os";
+import { logger } from "./logger.js";
+
+const log = logger.withTag("utils");
 
 const ALL_DIGITS_PATTERN = /^\d+$/;
 const SINGLE_QUOTE_PATTERN = /['\u2018-\u201b]/g;
@@ -28,6 +31,9 @@ export function isAllDigits(str: string): boolean {
  * countChar("org/project/rule", "/") // 2
  */
 export function countChar(str: string, char: string): number {
+  if (char.length === 0) {
+    return 0;
+  }
   let count = 0;
   for (let i = str.indexOf(char); i !== -1; i = str.indexOf(char, i + 1)) {
     count += 1;
@@ -106,19 +112,16 @@ export function slugify(name: string): string {
  * Used for building `chown` instructions and messages.
  */
 export function getRealUsername(): string {
-  // userInfo() can throw on systems with missing or corrupted passwd entries.
-  let osUsername = "";
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-  try {
-    osUsername = userInfo().username;
-  } catch {
-    // Fall through to the "$(whoami)" literal below.
+  const envUser =
+    process.env["SUDO_USER"] || process.env["USER"] || process.env["USERNAME"];
+  if (envUser) {
+    return envUser;
   }
-  return (
-    process.env["SUDO_USER"] ||
-    process.env["USER"] ||
-    process.env["USERNAME"] ||
-    osUsername ||
-    "$(whoami)"
-  );
+  // userInfo() can throw on systems with missing or corrupted passwd entries.
+  try {
+    return userInfo().username || "$(whoami)";
+  } catch (error) {
+    log.debug("Failed to read OS userInfo", error);
+    return "$(whoami)";
+  }
 }
