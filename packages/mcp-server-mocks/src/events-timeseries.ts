@@ -110,108 +110,6 @@ function releaseValue(
   return release.duration * (1 + 0.12 * Math.sin(index / 3 + releaseIndex));
 }
 
-interface BucketSampling {
-  confidence: "low" | "high";
-  sampleRate: number;
-}
-
-const LOW_CONFIDENCE: BucketSampling = { confidence: "low", sampleRate: 0.01 };
-
-/**
- * Sampling scenarios for ungrouped series, chosen by a transaction name in
- * the query. Each bucket gets `confidence`, `sampleRate`, and `sampleCount`,
- * and the series `meta.dataScanned`, as Sentry returns for EAP datasets. A
- * query that names none of these transactions gets no sampling fields.
- */
-const SAMPLING_SCENARIOS: Record<
-  string,
-  (index: number, spikeIndex: number) => BucketSampling
-> = {
-  // The spike comes from a few spans with a low client sample rate.
-  "/cart/checkout": (index, spikeIndex) =>
-    index === spikeIndex
-      ? LOW_CONFIDENCE
-      : { confidence: "high", sampleRate: 0.5 },
-  // Every bucket comes from a few spans with a low client sample rate.
-  "/reports/export": () => LOW_CONFIDENCE,
-  // Every span is stored.
-  "/catalog/search": () => ({ confidence: "high", sampleRate: 1 }),
-};
-
-function samplingFields(
-  sampling: BucketSampling,
-  yAxis: string,
-  value: number,
-) {
-  // A count is extrapolated from its samples, so they agree. Other aggregates
-  // get a sample count that matches their confidence.
-  const sampleCount = isCount(yAxis)
-    ? Math.max(1, Math.round(value * sampling.sampleRate))
-    : sampling.confidence === "low"
-      ? 2
-      : 200;
-  return { ...sampling, sampleCount };
-}
-
-function findSamplingScenario(query: string) {
-  return Object.entries(SAMPLING_SCENARIOS).find(([transaction]) =>
-    query.includes(transaction),
-  );
-}
-
-/**
- * A one-row `events` table for an aggregate query on the spans dataset that
- * names a sampling scenario's transaction, so a table query agrees with the
- * scenario's series instead of finding no spans. Returns undefined for any
- * other query.
- */
-export function samplingScenarioEventsResponse(url: URL): Response | undefined {
-  if (url.searchParams.get("dataset") !== "spans") return undefined;
-  const found = findSamplingScenario(url.searchParams.get("query") ?? "");
-  const fields = url.searchParams.getAll("field");
-  if (!found || !fields.some((field) => field.includes("("))) {
-    return undefined;
-  }
-  const [transaction, scenario] = found;
-  // Most of the range's spans fall outside the spike, so a bucket away from
-  // it sets the confidence of the whole range.
-  const { confidence } = scenario(0, -1);
-  const value = (field: string) => {
-    if (!field.includes("(")) return transaction;
-    if (isCount(field)) return confidence === "low" ? 20 : 12_000;
-    return isDuration(field) ? 260 : 1;
-  };
-  const type = (field: string) =>
-    !field.includes("(")
-      ? "string"
-      : isDuration(field) && !isCount(field)
-        ? "duration"
-        : "integer";
-  return HttpResponse.json({
-    data: [Object.fromEntries(fields.map((field) => [field, value(field)]))],
-    meta: {
-      fields: Object.fromEntries(fields.map((field) => [field, type(field)])),
-      units: Object.fromEntries(
-        fields.map((field) => [
-          field,
-          type(field) === "duration" ? "millisecond" : null,
-        ]),
-      ),
-      dataset: "spans",
-      dataScanned: "full",
-      accuracy: {
-        confidence: [
-          Object.fromEntries(
-            fields
-              .filter((field) => field.includes("("))
-              .map((field) => [field, confidence]),
-          ),
-        ],
-      },
-    },
-  });
-}
-
 export function eventsTimeSeriesResponse(request: Request): Response {
   const params = new URL(request.url).searchParams;
   const yAxes = params.getAll("yAxis");
@@ -283,28 +181,17 @@ export function eventsTimeSeriesResponse(request: Request): Response {
     params.get("query")?.includes(`issue.id:${ISSUE_PLATFORM_ISSUE_ID}`);
 
   if (!groupBy) {
-    const query = params.get("query") ?? "";
-    const scenario = findSamplingScenario(query)?.[1];
-    const spikeIndex = Math.floor(bucketCount * 0.7);
     const timeSeries = yAxes.map((yAxis) => ({
       yAxis,
       values: Array.from({ length: bucketCount }, (_, index) => {
         if (wrongDataset) return bucket(index, 0);
         const wave = Math.sin((index / bucketCount) * Math.PI * 4);
-        const spike = index === spikeIndex ? 2.5 : 1;
+        const spike = index === Math.floor(bucketCount * 0.7) ? 2.5 : 1;
         // An issue's affected users trail its events.
         const base = isDuration(yAxis) ? 180 : isUsers(yAxis) ? 9 : 40;
-        const value = Math.round(base * (1.4 + wave) * spike);
-        return {
-          ...bucket(index, value),
-          ...(scenario &&
-            samplingFields(scenario(index, spikeIndex), yAxis, value)),
-        };
+        return bucket(index, Math.round(base * (1.4 + wave) * spike));
       }),
-      meta: {
-        ...meta(yAxis),
-        ...(scenario && { dataScanned: "full" as const }),
-      },
+      meta: meta(yAxis),
     }));
     return HttpResponse.json({
       timeSeries,

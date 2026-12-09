@@ -1,9 +1,9 @@
 import { describeEval } from "vitest-evals/legacy";
 import { FIXTURES, McpToolCallTaskRunner, RubricScorer } from "./utils";
 
-// The events-timeseries mock gives each of these transactions per-bucket
-// sampling confidence (see SAMPLING_SCENARIOS in the mocks package). Every
-// series has one spike, about 2.5x the buckets around it.
+// Each case's transaction has fixed data in the mocks package
+// (time-series-confidence.ts). Every series has one spike, about 2.5x the
+// buckets around it.
 describeEval("time-series-confidence", {
   data: async () => {
     return [
