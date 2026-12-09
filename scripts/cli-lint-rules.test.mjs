@@ -509,6 +509,16 @@ tester.run("no-raw-metadata-queries", plugin.rules["no-raw-metadata-queries"], {
       code: "runUpsert(db, 'metadata', data, keys);",
       errors: 1,
     },
+    {
+      filename: source,
+      code: "runUpsert(db, 'cache_metadata', data, keys);",
+      errors: 1,
+    },
+    {
+      filename: source,
+      code: "db.query('DELETE FROM cache_metadata WHERE key = ?');",
+      errors: 1,
+    },
   ],
 });
 
