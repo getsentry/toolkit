@@ -205,4 +205,60 @@ describe("formatMetricAlertView", () => {
     expect(output).toContain("notification configuration is unverified");
     expect(output).not.toContain("No workflows connected.");
   });
+
+  test("does not resolve Object.prototype keys as condition operators", () => {
+    const output = view({
+      rule: {
+        ...rule,
+        conditionGroup: apiConditionGroup({
+          logicType: "any",
+          conditions: [
+            { type: "toString", comparison: 10, conditionResult: 75 },
+            { type: "constructor", comparison: 5, conditionResult: 0 },
+          ],
+        }),
+      },
+      workflows: [],
+    });
+
+    expect(output).toContain("toString 10 → high (75)");
+    expect(output).toContain("constructor 5 → OK / recovery (0)");
+    expect(output).not.toContain("function toString");
+    expect(output).not.toContain("function Object");
+  });
+
+  test("preserves numeric zero action targets and safely formats non-JSON values", () => {
+    const circular: Record<string, unknown> = {};
+    circular["self"] = circular;
+
+    const output = view({
+      rule: {
+        ...rule,
+        config: circular,
+      },
+      workflows: [
+        {
+          ...workflow,
+          triggers: {
+            logicType: "any",
+            conditions: [],
+            actions: [
+              {
+                type: "webhook",
+                status: "active",
+                config: { targetDisplay: "", targetIdentifier: 0 },
+                data: { toJSON: () => undefined },
+              },
+            ],
+          } as unknown as GetOrganizationWorkflowResponse["triggers"],
+          actionFilters: [],
+        },
+      ],
+    });
+
+    expect(output).toContain("[Circular *1]");
+    expect(output).toContain("toJSON");
+    expect(output).toMatch(/Target\s+│\s+0/);
+    expect(output).not.toMatch(/Target\s+│\s+not returned/);
+  });
 });
