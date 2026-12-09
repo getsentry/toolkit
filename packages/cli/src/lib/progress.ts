@@ -17,6 +17,9 @@
  */
 
 import { formatBytes } from "./formatters/numbers.js";
+import { logger } from "./logger.js";
+
+const log = logger.withTag("progress");
 
 /** Callback that sets the surrounding spinner's message text. */
 export type SetMessage = (message: string) => void;
@@ -90,7 +93,11 @@ export function makeByteProgress(
   let lastEmit = 0;
 
   const render = (): string => {
-    if (totalBytes === null || totalBytes <= 0) {
+    if (
+      totalBytes === null ||
+      !Number.isFinite(totalBytes) ||
+      totalBytes <= 0
+    ) {
       return `${label} ${formatBytes(written)}`;
     }
     const frac = Math.min(written / totalBytes, 1);
@@ -106,16 +113,17 @@ export function makeByteProgress(
 
   const emit = (): void => {
     // Cosmetic only — a formatting or callback failure must never propagate.
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
     try {
       setMessage?.(render());
-    } catch {
-      // ignore — progress is cosmetic
+    } catch (error) {
+      log.debug("Progress callback failed", error);
     }
   };
 
   const onProgress = (bytes: number): void => {
-    written += bytes;
+    if (Number.isFinite(bytes) && bytes > 0) {
+      written += bytes;
+    }
     if (!setMessage) {
       return;
     }
