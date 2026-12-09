@@ -38,6 +38,9 @@ import {
   buildSourceCodeIntegrationsUrl,
 } from "./sentry-urls.js";
 import { getLoginCommand, getUrlLoginCommand, sentry } from "./app-identity.js";
+import { logger } from "./logger.js";
+
+const log = logger.withTag("errors");
 
 // ---------------------------------------------------------------------------
 // Exit code constants
@@ -1056,6 +1059,17 @@ export class AbortError extends Error {
  * @param value - Any thrown or unknown value
  * @returns Human-readable string representation
  */
+/** Safely coerce an object to a string even for null-prototype or throwing `toString()`. */
+function safeFallbackString(value: object): string {
+  try {
+    // oxlint-disable-next-line typescript/no-base-to-string -- keep custom toString() output when JSON fails
+    return String(value);
+  } catch (error) {
+    log.debug("Failed to coerce error object with String():", error);
+    return Object.prototype.toString.call(value);
+  }
+}
+
 export function stringifyUnknown(value: unknown): string {
   if (typeof value === "string") {
     return value;
@@ -1064,15 +1078,17 @@ export function stringifyUnknown(value: unknown): string {
     return value.message;
   }
   if (value && typeof value === "object") {
-    // JSON.stringify can throw on circular references or BigInt values.
-    // Fall back to String() which is always safe.
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+    // JSON.stringify can throw on circular references or BigInt values, and
+    // returns `undefined` at runtime when `toJSON()` returns `undefined`.
     try {
-      return JSON.stringify(value);
-    } catch {
-      // oxlint-disable-next-line typescript/no-base-to-string -- keep custom toString() output when JSON fails
-      return String(value);
+      const serialized: string | undefined = JSON.stringify(value);
+      if (typeof serialized === "string") {
+        return serialized;
+      }
+    } catch (error) {
+      log.debug("Failed to JSON-stringify unknown error value:", error);
     }
+    return safeFallbackString(value);
   }
   return String(value);
 }
