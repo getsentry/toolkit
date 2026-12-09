@@ -1061,10 +1061,9 @@ export const RequestEntrySchema = z
   .object({
     method: z.string().nullable(),
     url: z.string().url().nullable(),
-    // TODO:
-    // query: z.array(z.tuple([z.string(), z.string()])).nullable(),
-    // data: z.unknown().nullable(),
-    // headers: z.array(z.tuple([z.string(), z.string()])).nullable(),
+    // [name, value] pairs; consumers skip malformed entries
+    query: z.unknown(),
+    headers: z.unknown(),
   })
   .partial();
 
