@@ -19,7 +19,7 @@
  * @module
  */
 
-import { CACHE_TABLES } from "./schema.js";
+import { CACHE_TABLES, TABLE_SCHEMAS } from "./schema.js";
 import type { DatabaseHandle } from "./sqlite.js";
 
 type Statement = ReturnType<DatabaseHandle["query"]>;
@@ -60,17 +60,23 @@ export function readOnlyView(db: DatabaseHandle): DatabaseHandle {
   };
 }
 
-/** The table an `INSERT`, `REPLACE`, `UPDATE`, or `DELETE` writes. */
-const WRITE_TARGET =
-  /^\s*(?:(?:INSERT|REPLACE)(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`]?(\w+)/i;
+const CACHE_TABLE_NAMES = new Set(CACHE_TABLES);
+const TABLE_NAMES = new Set(Object.keys(TABLE_SCHEMAS));
 
-/** Whether `sql` reads, or writes only a cache table, so it can be skipped. */
+/**
+ * Whether `sql` reads, or writes only a cache table, so it can be skipped.
+ *
+ * SQLite names the table an `INSERT`, `REPLACE`, `UPDATE`, or `DELETE` writes
+ * before any subquery, so the first word that is one of the CLI's tables is
+ * the target. A statement that names none can't be classified and isn't
+ * skipped.
+ */
 function isSkippable(sql: string): boolean {
   if (READ_STATEMENT.test(sql)) {
     return true;
   }
-  const table = WRITE_TARGET.exec(sql)?.[1];
-  return table !== undefined && CACHE_TABLES.includes(table);
+  const table = sql.split(/[^\w]+/).find((word) => TABLE_NAMES.has(word));
+  return table !== undefined && CACHE_TABLE_NAMES.has(table);
 }
 
 /**

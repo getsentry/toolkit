@@ -175,6 +175,10 @@ describe("getDatabase without the WASM SQLite package", () => {
       expect(getMetadata(db, ["x"]).size).toBe(0);
       db.query("INSERT INTO project_cache (cache_key) VALUES (?)").run("k");
       db.query("DELETE FROM project_aliases").run();
+      // `account_id` is a column, not the persistent `accounts` table.
+      db.query(
+        "INSERT OR REPLACE INTO org_regions (org_slug, account_id) VALUES (?, ?)",
+      ).run("org", 1);
     });
 
     expect(stderr()).toBe("");
@@ -202,6 +206,45 @@ describe("getDatabase without the WASM SQLite package", () => {
     );
     expect(driverError.format()).toContain("Node.js 22.15 or later");
     expect(driverError.format()).toContain("SENTRY_AUTH_TOKEN");
+  });
+
+  test("an UPDATE of a persistent table throws", () => {
+    withoutDriver(() => {
+      const statement = getDatabase().query(
+        "UPDATE accounts SET is_active = 0 WHERE is_active = 1",
+      );
+      expect(() => statement.run()).toThrow(MissingSqliteDriverError);
+    });
+  });
+
+  describe("the error says where this Node.js likely came from", () => {
+    /** The error message under `env`, with nothing else hinting at a source. */
+    function messageIn(env: NodeJS.ProcessEnv): string {
+      return withEnv(env, () => new MissingSqliteDriverError().message);
+    }
+
+    test("an Xcode build names NODE_BINARY and .xcode.env.local", () => {
+      const message = messageIn({
+        XCODE_VERSION_ACTUAL: "1600",
+        NODE_BINARY: "/opt/node20/bin/node",
+      });
+      expect(message).toContain(
+        "runs the Node.js in NODE_BINARY (/opt/node20/bin/node)",
+      );
+      expect(message).toContain("ios/.xcode.env.local");
+    });
+
+    test("npx points at its shared cache", () => {
+      expect(messageIn({ npm_command: "exec" })).toContain("~/.npm/_npx");
+    });
+
+    test("CI points at the install step's Node.js", () => {
+      expect(messageIn({ GITHUB_ACTIONS: "true" })).toContain("In CI");
+    });
+
+    test("with no hints, it names the common causes", () => {
+      expect(messageIn({})).toContain("a build tool that runs its own Node.js");
+    });
   });
 
   test("getRawDatabase throws MissingSqliteDriverError", () => {

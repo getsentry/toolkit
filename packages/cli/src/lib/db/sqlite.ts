@@ -34,6 +34,8 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { launchedThroughNpx } from "../app-identity.js";
+import { getEnv } from "../env.js";
 import { ConfigError } from "../errors.js";
 import { logger } from "../logger.js";
 import { isProcessRunning } from "../process-utils.js";
@@ -232,6 +234,41 @@ export function __setDriverForTests(kind: DriverKind | null): void {
 }
 
 /**
+ * Where this Node.js likely came from, guessed from the environment, so the
+ * error can say what to change. `ci.js` is required lazily: the error is rare
+ * and this module is on the shell-completion fast path.
+ */
+function describeRuntimeSource(
+  env: NodeJS.ProcessEnv,
+  minVersion: string,
+): string {
+  const hints: string[] = [];
+  if (env["XCODE_VERSION_ACTUAL"]) {
+    const nodeBinary = env["NODE_BINARY"] ? ` (${env["NODE_BINARY"]})` : "";
+    hints.push(
+      `This is an Xcode build, which runs the Node.js in NODE_BINARY${nodeBinary}. ` +
+        "React Native writes it to ios/.xcode.env.local on the first pod install and never updates it: " +
+        `point it at Node.js ${minVersion}+, such as the output of \`command -v node\` in your terminal.`,
+    );
+  }
+  if (launchedThroughNpx()) {
+    hints.push(
+      "npx shares its cache (~/.npm/_npx) across Node.js versions, so a CLI it installed on a newer Node.js has no driver here. " +
+        "Remove ~/.npm/_npx so npx installs it again for this Node.js.",
+    );
+  }
+  const { isCi } = _require("../ci.js") as typeof import("../ci.js");
+  if (isCi(env)) {
+    hints.push(
+      "In CI, install dependencies with the Node.js that runs the CLI, and don't restore node_modules cached from another Node.js version.",
+    );
+  }
+  return hints.length > 0
+    ? hints.join(" ")
+    : "This happens with a global install or npx cache shared between Node.js versions, or a build tool that runs its own Node.js.";
+}
+
+/**
  * The runtime has no `node:sqlite` and {@link WASM_DRIVER_PACKAGE} is not
  * installed, so the CLI has no SQLite driver. `getDatabase()` then returns a
  * store that reads nothing and throws this on writes to persistent tables, so
@@ -254,8 +291,8 @@ export class MissingSqliteDriverError extends ConfigError {
     const minVersion = NODE_SQLITE_MIN_VERSION.join(".");
     super(
       `${problem}: ${runtime} (${process.execPath}) has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE} isn't installed.\n\n` +
-        `npm and pnpm skip ${WASM_DRIVER_PACKAGE} when they install on Node.js ${minVersion}+, so the CLI was likely installed with a newer Node.js than the one running it now, ` +
-        "such as an Xcode build whose NODE_BINARY (in ios/.xcode.env.local) points at an older version.",
+        `npm and pnpm skip ${WASM_DRIVER_PACKAGE} when they install on Node.js ${minVersion}+, so the CLI was likely installed with a newer Node.js than the one running it now. ` +
+        describeRuntimeSource(getEnv(), minVersion),
       `Run the CLI with Node.js ${minVersion} or later, reinstall dependencies with this Node.js, or install the standalone binary (curl -fsSL https://cli.sentry.dev/install | bash). ` +
         "Commands that only need an auth token work without the local database: set SENTRY_AUTH_TOKEN.",
     );
