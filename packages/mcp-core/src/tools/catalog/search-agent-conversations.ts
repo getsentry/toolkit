@@ -1,6 +1,6 @@
 // Catalog-only Agent Conversations search. This owns the MCP-facing projection for
-// Sentry's conversation list endpoint and intentionally exposes backend default
-// ordering until alternate sorting is applied by the API.
+// Sentry's conversation list endpoint. Omitting `sort` keeps the backend default
+// order (`-conversation.age`, most recent first).
 import { z } from "zod";
 import type { AIConversationSummary, SentryApiService } from "../../api-client";
 import { UserInputError } from "../../errors";
@@ -18,6 +18,34 @@ import type { ServerContext } from "../../types";
 import { isNumericId } from "../../utils/slug-validation";
 
 const PREVIEW_LENGTH = 240;
+// The sort enum of the conversation list endpoint: AI_CONVERSATIONS_SORT_FIELDS in
+// getsentry/sentry src/sentry/ai_monitoring/constants.py, each also with `-`.
+const SORT_OPTIONS = [
+  "conversation.conversationId",
+  "-conversation.conversationId",
+  "conversation.age",
+  "-conversation.age",
+  "conversation.timeSpan",
+  "-conversation.timeSpan",
+  "conversation.errors",
+  "-conversation.errors",
+  "conversation.generationDuration",
+  "-conversation.generationDuration",
+  "conversation.inputTokens",
+  "-conversation.inputTokens",
+  "conversation.llmCalls",
+  "-conversation.llmCalls",
+  "conversation.outputTokens",
+  "-conversation.outputTokens",
+  "conversation.toolCalls",
+  "-conversation.toolCalls",
+  "conversation.toolErrors",
+  "-conversation.toolErrors",
+  "conversation.totalCost",
+  "-conversation.totalCost",
+  "conversation.totalTokens",
+  "-conversation.totalTokens",
+] as const;
 const TRACE_ID_SAMPLE_SIZE = 3;
 const usdFormatter = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -39,6 +67,7 @@ const aiConversationSearchResultSchema = z.object({
   toolErrorCount: z.number(),
   totalTokens: z.number(),
   totalCost: z.string(),
+  totalCostUsd: z.number(),
   traceCount: z.number(),
   sampleTraceIds: z.array(z.string()),
   firstInputPreview: z.string().nullable(),
@@ -127,6 +156,11 @@ function formatLLMCost(cost: number): string {
   return usdFormatter.format(cost);
 }
 
+// The API sums float costs, so trim the float noise (0.6260719999999997).
+function roundUsd(cost: number): number {
+  return Math.round(cost * 1e6) / 1e6;
+}
+
 function projectUser(user: AIConversationSummary["user"]) {
   if (!user) {
     return null;
@@ -182,6 +216,7 @@ function buildArtifact(
         toolCallCount: toolCalls,
         totalTokens,
         totalCost: formatLLMCost(totalCost),
+        totalCostUsd: roundUsd(totalCost),
         startTimestamp,
         endTimestamp,
         traceCount,
@@ -211,7 +246,9 @@ export default defineTool({
       .string()
       .trim()
       .optional()
-      .describe("Search filter for conversations."),
+      .describe(
+        'Sentry search on spans. A conversation matches if any span does; AND terms can match different spans. Totals take comparisons: `conversation.toolErrors:>0`. E.g. `user.email:a@b.co`, `gen_ai.conversation.id:"c1"`, `gen_ai.tool.name:x`, `app.tenant:acme`.',
+      ),
     project: z
       .union([ParamProjectSlug, z.array(ParamProjectSlug).min(1)])
       .optional()
@@ -223,7 +260,9 @@ export default defineTool({
       ])
       .optional()
       .describe("Environment name, or an array of environments."),
-    period: ParamPeriod.default("30d"),
+    period: ParamPeriod.default("30d").describe(
+      "Relative time window, e.g. `24h` or `7d`. Conversations are searchable for the last 30 days.",
+    ),
     start: z
       .string()
       .trim()
@@ -236,6 +275,12 @@ export default defineTool({
       .trim()
       .optional()
       .describe("End of the search window; requires start."),
+    sort: z
+      .enum(SORT_OPTIONS)
+      .optional()
+      .describe(
+        "Field to sort by; prefix `-` for descending. Omit for most recent first.",
+      ),
     cursor: z
       .string()
       .trim()
@@ -281,6 +326,7 @@ export default defineTool({
         statsPeriod,
         start: params.start,
         end: params.end,
+        sort: params.sort,
         limit: params.limit,
         cursor: params.cursor,
       });
@@ -292,6 +338,7 @@ export default defineTool({
       statsPeriod,
       start: params.start,
       end: params.end,
+      sort: params.sort,
     });
 
     const artifact = buildArtifact(
