@@ -7,6 +7,7 @@
 import type { SentryContext } from "../../../context.js";
 import {
   createIssueAlertRule,
+  listProjectEnvironments,
   resolveErrorDetectorId,
 } from "../../../lib/api-client.js";
 import type { ParsedOrgProject } from "../../../lib/arg-parsing.js";
@@ -34,6 +35,7 @@ import {
   orgProjectTarget,
 } from "../../../lib/target-positional.js";
 import {
+  explainIssueAlertError,
   ISSUE_MATCH_MODES,
   ISSUE_TRIGGER_NAMES,
   matchToLogicType,
@@ -43,6 +45,7 @@ import {
   triggerLogicType,
   validateIssueActions,
   validateIssueTriggers,
+  validateFrequency,
 } from "../mutation-utils.js";
 import type {
   IssueAlertCreateBody,
@@ -234,12 +237,7 @@ export const createCommand = buildCommand({
     if (!flags.name.trim()) {
       throw new ValidationError("Rule name cannot be empty.", "name");
     }
-    if (flags.frequency <= 0) {
-      throw new ValidationError(
-        "frequency must be greater than 0.",
-        "frequency",
-      );
-    }
+    validateFrequency(flags.frequency);
 
     const conditions = parseIssueConditions(flags.condition);
     const actions = parseJsonObjectList(flags.action, "action");
@@ -289,7 +287,14 @@ export const createCommand = buildCommand({
       return { hint: "Dry run - no issue alert rule was created." };
     }
 
-    const created = await createIssueAlertRule(org, body);
+    let created: Awaited<ReturnType<typeof createIssueAlertRule>>;
+    try {
+      created = await createIssueAlertRule(org, body);
+    } catch (error) {
+      throw await explainIssueAlertError(error, body.environment, async () =>
+        (await listProjectEnvironments(org, project)).map((env) => env.name),
+      );
+    }
     yield new CommandOutput({
       org,
       project,

@@ -173,21 +173,29 @@ function formatV4Equivalent(
 }
 
 /**
- * Run `argv` with `execute`. When v4 rejects it as sentry-cli v3 syntax and
- * {@link findV4Equivalent} builds the v4 commands for it, run those instead,
- * in order, until one fails: the argument error printed a warning naming
- * them, not the error. The exit code is the last v4 command's.
+ * Run `argv` with `runners.run`. When v4 rejects it as sentry-cli v3 syntax
+ * and {@link findV4Equivalent} builds the v4 commands for it, run those with
+ * `runners.runV4` instead, in order, until one fails: the argument error
+ * printed a warning naming them, not the error. The exit code is the last v4
+ * command's.
+ *
+ * A v4 command can name a route `argv` didn't, such as `sourcemap` for
+ * `sourcemaps upload`, so `runV4` must run it in an application that has
+ * that route.
  *
  * @returns Whether it ran the v4 command
  */
 export async function runWithV4Equivalent(
   argv: readonly string[],
-  execute: (argv: string[]) => Promise<void>,
+  runners: {
+    readonly run: (argv: string[]) => Promise<void>;
+    readonly runV4: (argv: string[]) => Promise<void>;
+  },
 ): Promise<boolean> {
   takeV3Rerun();
   v3Rerun.enabled = true;
   try {
-    await execute([...argv]);
+    await runners.run([...argv]);
   } finally {
     v3Rerun.enabled = false;
   }
@@ -211,7 +219,7 @@ export async function runWithV4Equivalent(
     await withEnv(env, async () => {
       for (const command of pending.argvs) {
         // oxlint-disable-next-line no-await-in-loop -- each runs after the one before succeeds
-        await execute([...command]);
+        await runners.runV4([...command]);
         if (Number(process.exitCode ?? 0) !== 0) {
           break;
         }

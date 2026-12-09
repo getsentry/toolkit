@@ -19,6 +19,7 @@ import { customFetch, warnIfSaasWithEnvCa } from "./custom-ca.js";
 import { applyCustomHeaders } from "./custom-headers.js";
 import {
   ApiError,
+  HANDOFF_SIGN_IN_FIELD,
   HostScopeError,
   RateLimitError,
   ValidationError,
@@ -176,7 +177,7 @@ export async function completeAgentHandoff(
   if (!login) {
     throw new ValidationError(
       "Sentry handoff sign-in failed. Ask the user to copy a new handoff prompt and try again.",
-      "handoff",
+      HANDOFF_SIGN_IN_FIELD,
     );
   }
 

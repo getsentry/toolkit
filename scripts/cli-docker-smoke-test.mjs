@@ -1,6 +1,8 @@
 /**
  * Smoke-tests the CLI Docker image that cli-build.yml pushes. On each platform
- * the CLI starts, and `release propose-version` reads the commit through the
+ * the CLI starts, both directly and from a script run as `sh -c` the way
+ * GitLab CI runs a job in the image, with the image's entrypoint and with
+ * `entrypoint: [""]`. `release propose-version` reads the commit through the
  * git copied into the image from the checkout mounted at /work, the image's
  * working directory. Run it from the repository root:
  *
@@ -29,6 +31,22 @@ export function smokeTestImage({ image, platforms, checkout, head, docker }) {
     const version = docker([...run, image, "--version"]).trim();
     if (!version) {
       throw new Error(`${platform}: sentry --version printed nothing`);
+    }
+    for (const entrypoint of [[], ["--entrypoint", ""]]) {
+      const fromShell = docker([
+        ...run,
+        ...entrypoint,
+        image,
+        "sh",
+        "-c",
+        "sentry --version",
+      ]).trim();
+      if (fromShell !== version) {
+        const how = entrypoint.length ? ' with --entrypoint ""' : "";
+        throw new Error(
+          `${platform}: sh -c "sentry --version"${how} printed ${JSON.stringify(fromShell)}, expected ${version}`,
+        );
+      }
     }
     // propose-version needs a token but makes no API call.
     const proposed = docker([

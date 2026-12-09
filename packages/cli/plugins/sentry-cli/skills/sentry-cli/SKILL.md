@@ -517,6 +517,7 @@ Manage Sentry alert rules
 Explore span, log, and metric attributes
 
 - `sentry attribute list [<target>] [<filter>]` — List attribute keys for spans, logs, or metrics
+- `sentry attribute view <attribute...>` — View an attribute's details
 
 → Full flags and examples: `references/attribute.md`
 
