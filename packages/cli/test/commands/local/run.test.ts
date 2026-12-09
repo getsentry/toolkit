@@ -339,6 +339,27 @@ describe("sentry local run", () => {
     });
   });
 
+  test("rejects --session with a non-loopback --host before starting the daemon (CLI-5CY)", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+
+    await expect(
+      func.call(
+        makeContext(),
+        {
+          port: 0,
+          host: "0.0.0.0",
+          verify: false,
+          timeout: 0,
+          session: "web",
+        },
+        "true",
+      ),
+    ).rejects.toMatchObject({
+      field: "host.not_loopback",
+      message: expect.stringContaining("--session requires a loopback --host"),
+    });
+  });
+
   test("injects SENTRY_SPOTLIGHT as a Wrangler Worker binding", async () => {
     await writeFile(join(tmpDir, "wrangler.jsonc"), "{}");
     const fakeWrangler = join(tmpDir, "wrangler");

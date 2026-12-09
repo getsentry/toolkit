@@ -1336,6 +1336,41 @@ describe("buildApp", () => {
   });
 });
 
+describe("sentry local serve --session", () => {
+  test("rejects a non-loopback --host before starting the daemon (CLI-5CY)", async () => {
+    const daemon = await import("../../../src/commands/local/daemon.js");
+    const create = vi.spyOn(daemon, "createLocalDaemonSession");
+    const func = (await serverCommand.loader()) as unknown as ServeFunc;
+    try {
+      const error = await func
+        .call(
+          { cwd: "/web" },
+          {
+            port: 8969,
+            host: "0.0.0.0",
+            quiet: true,
+            filter: [],
+            format: "human",
+            attributes: false,
+            open: false,
+            session: "web",
+          },
+        )
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error).toMatchObject({
+        field: "host.not_loopback",
+        message: expect.stringContaining(
+          "--session requires a loopback --host",
+        ),
+      });
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      create.mockRestore();
+    }
+  });
+});
+
 describe("sentry local serve on a port held by another process", () => {
   test("fails instead of attaching", async () => {
     const foreign = new Hono();

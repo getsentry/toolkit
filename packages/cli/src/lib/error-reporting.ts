@@ -196,8 +196,8 @@ export function classifySilenced(error: unknown): SilenceReason | null {
     return "user_input_error";
   }
   // A ValidationError with field "host.not_loopback" means the user passed
-  // `--open` with a `--host` the browser UI cannot reach, such as 0.0.0.0.
-  // The user sees which hosts work (CLI-3XY).
+  // `--open` or `--session` with a non-loopback `--host`, such as 0.0.0.0.
+  // The user sees which hosts work (CLI-3XY, CLI-5CY).
   if (
     error instanceof ValidationError &&
     error.field === HOST_NOT_LOOPBACK_FIELD
