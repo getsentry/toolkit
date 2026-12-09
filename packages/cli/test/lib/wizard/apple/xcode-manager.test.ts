@@ -7,6 +7,7 @@ import process from "node:process";
 import { log } from "@clack/prompts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
+  PBXFileSystemSynchronizedBuildFileExceptionSet,
   PBXNativeTarget,
   PBXShellScriptBuildPhase,
   XCBuildConfiguration,
@@ -2332,6 +2333,57 @@ describe("XcodeManager", () => {
               "Excluded-File.swift",
             ),
           );
+        });
+      });
+      describe("when files are listed in membershipExceptions", () => {
+        it("should only exclude the exact path relative to the group", () => {
+          // -- Arrange --
+          const tempDir = fs.mkdtempSync(
+            path.join(os.tmpdir(), "synchronized-exceptions"),
+          );
+          fs.cpSync(
+            path.dirname(path.dirname(projectWithSynchronizedFolders)),
+            tempDir,
+            { recursive: true },
+          );
+          const sources = path.join(tempDir, "Sources");
+          const excluded = [
+            path.join(sources, "View.swift"),
+            path.join(sources, "Legacy", "Old.swift"),
+          ];
+          const included = [
+            path.join(sources, "ContentView.swift"),
+            path.join(sources, "Screens", "View.swift"),
+            path.join(sources, "LegacyBridge.swift"),
+          ];
+          for (const file of [...excluded, ...included]) {
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, "");
+          }
+          const xcodeProject = new XcodeProject(
+            path.join(tempDir, "Project.xcodeproj", "project.pbxproj"),
+          );
+          const exceptionSet = xcodeProject.objects
+            .PBXFileSystemSynchronizedBuildFileExceptionSet?.[
+            "D467AD792DA3D3E300F46EB2"
+          ] as PBXFileSystemSynchronizedBuildFileExceptionSet;
+          exceptionSet.membershipExceptions = ['"View.swift"', "Legacy"];
+          const nativeTargetId = "D4E604CC2D50CEEC00CAB00F";
+          const nativeTarget = xcodeProject.objects.PBXNativeTarget?.[
+            nativeTargetId
+          ] as PBXNativeTarget;
+
+          // -- Act --
+          const files = xcodeProject.findFilesInSynchronizedRootGroups({
+            id: nativeTargetId,
+            obj: nativeTarget,
+          });
+
+          // -- Assert --
+          expect(files).toEqual(expect.arrayContaining(included));
+          for (const file of excluded) {
+            expect(files).not.toContain(file);
+          }
         });
       });
     });

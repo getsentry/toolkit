@@ -1958,7 +1958,11 @@ export class XcodeProject {
     const files = this.getAbsoluteFilePathsInDirectoryTree(absoluteGroupPath);
 
     // Filter out files that are excluded by the exception sets
-    const filteredFiles = this.filterFilesByExceptionSets(files, exceptionSets);
+    const filteredFiles = this.filterFilesByExceptionSets(
+      files,
+      exceptionSets,
+      absoluteGroupPath,
+    );
 
     return filteredFiles;
   }
@@ -2005,15 +2009,25 @@ export class XcodeProject {
   private filterFilesByExceptionSets(
     files: ProjectFile[],
     exceptionSets: XcodeProjectObjectWithId<PBXFileSystemSynchronizedBuildFileExceptionSet>[],
+    groupPath: string,
   ): ProjectFile[] {
     // Iterate over all files and filter out files that are excluded by any exception sets
     return files.filter((file) => {
+      // Exceptions are "/"-separated paths relative to the synchronized group
+      const relativePath = path
+        .relative(groupPath, file.path)
+        .split(path.sep)
+        .join("/");
       return !exceptionSets.some((exceptionSet) => {
         const membershipExceptions =
           exceptionSet.obj.membershipExceptions ?? [];
-        return membershipExceptions.some((path) => {
-          const unescapedPath = path.replace(/"/g, "");
-          return file.path.includes(unescapedPath);
+        return membershipExceptions.some((exception) => {
+          const unescapedPath = exception.replace(/"/g, "");
+          // An exception can name a file or a folder
+          return (
+            relativePath === unescapedPath ||
+            relativePath.startsWith(`${unescapedPath}/`)
+          );
         });
       });
     });
