@@ -4,10 +4,11 @@
  * The database only holds caches and settings, so a `cli.db` that can't be
  * opened must not fail the command. `getDatabase()` warns and uses an
  * in-memory database instead; `getRawDatabase()` keeps throwing so repair and
- * backup code never act on the in-memory copy.
+ * backup code never act on the in-memory copy. With no SQLite driver at all,
+ * `getDatabase()` returns a store that only fails writes to persistent tables.
  */
 
-import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import Module, { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -22,11 +23,12 @@ import {
 } from "../../../src/lib/db/resilient.js";
 import {
   __setDriverForTests,
+  MissingSqliteDriverError,
   WASM_DRIVER_PACKAGE,
 } from "../../../src/lib/db/sqlite.js";
 import { getMetadata, setMetadata } from "../../../src/lib/db/utils.js";
 import { NO_PERSISTENCE_ENV_VAR, withEnv } from "../../../src/lib/env.js";
-import { ConfigError, EXIT } from "../../../src/lib/errors.js";
+import { EXIT } from "../../../src/lib/errors.js";
 import { useTestConfigDir } from "../../helpers.js";
 
 const getConfigDir = useTestConfigDir("db-open-fallback-");
@@ -154,28 +156,58 @@ describe("getDatabase when cli.db can't be opened", () => {
 });
 
 describe("getDatabase without the WASM SQLite package", () => {
-  test("fails with a ConfigError instead of the in-memory fallback", () => {
+  /** Run `fn` with no SQLite driver, as on Node.js < 22.15 without the package. */
+  function withoutDriver<T>(fn: () => T): T {
     __setDriverForTests("wasm");
     const restore = hideWasmDriverPackage();
-    const stderr = captureStderr();
-    let error: unknown;
     try {
-      getDatabase();
-    } catch (thrown) {
-      error = thrown;
+      return fn();
     } finally {
       restore();
     }
+  }
 
-    expect(error).toBeInstanceOf(ConfigError);
-    const configError = error as ConfigError;
-    expect(configError.exitCode).toBe(EXIT.CONFIG);
-    expect(configError.message).toContain(
-      `${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed`,
+  test("reads miss and cache writes are dropped, silently", () => {
+    const stderr = captureStderr();
+
+    withoutDriver(() => {
+      const db = getDatabase();
+      expect(getMetadata(db, ["x"]).size).toBe(0);
+      db.query("INSERT INTO project_cache (cache_key) VALUES (?)").run("k");
+      db.query("DELETE FROM project_aliases").run();
+    });
+
+    expect(stderr()).toBe("");
+    expect(existsSync(join(getConfigDir(), "cli.db"))).toBe(false);
+  });
+
+  test("writes to persistent tables throw MissingSqliteDriverError", () => {
+    const error = withoutDriver(() => {
+      try {
+        setMetadata(getDatabase(), { "fallback-test": "ok" });
+      } catch (thrown) {
+        return thrown;
+      }
+      return;
+    });
+
+    expect(error).toBeInstanceOf(MissingSqliteDriverError);
+    const driverError = error as MissingSqliteDriverError;
+    expect(driverError.exitCode).toBe(EXIT.CONFIG);
+    expect(driverError.message).toContain(
+      `${WASM_DRIVER_PACKAGE} isn't installed`,
     );
-    expect(configError.format()).toContain("Node.js 22.15 or later");
-    expect(configError.format()).toContain("https://cli.sentry.dev/install");
-    expect(stderr()).not.toContain("Could not open the local database");
+    expect(driverError.message).toContain(
+      "likely installed with a newer Node.js than the one running it now",
+    );
+    expect(driverError.format()).toContain("Node.js 22.15 or later");
+    expect(driverError.format()).toContain("SENTRY_AUTH_TOKEN");
+  });
+
+  test("getRawDatabase throws MissingSqliteDriverError", () => {
+    withoutDriver(() => {
+      expect(() => getRawDatabase()).toThrow(MissingSqliteDriverError);
+    });
   });
 
   test("opens cli.db once the package is there", () => {

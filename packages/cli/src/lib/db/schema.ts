@@ -650,7 +650,7 @@ function repairWrongPrimaryKeys(db: Database, result: RepairResult): void {
 }
 
 /** Tables not marked persistent: caches the CLI can fetch or detect again. */
-const CACHE_TABLES = Object.entries(TABLE_SCHEMAS)
+export const CACHE_TABLES = Object.entries(TABLE_SCHEMAS)
   .filter(([, schema]) => !schema.persistent)
   .map(([name]) => name);
 

@@ -228,14 +228,45 @@ let forcedDriverKind: DriverKind | null = null;
 export function __setDriverForTests(kind: DriverKind | null): void {
   forcedDriverKind = kind;
   resolvedDriver = null;
+  missingDriver = null;
+}
+
+/**
+ * The runtime has no `node:sqlite` and {@link WASM_DRIVER_PACKAGE} is not
+ * installed, so the CLI has no SQLite driver. `getDatabase()` then returns a
+ * store that reads nothing and throws this on writes to persistent tables, so
+ * only commands that must save something fail.
+ *
+ * npm and pnpm skip the package when they install on Node.js 22.15+, because
+ * of its `engines` range. The CLI then has no driver wherever an older
+ * Node.js runs that install, such as an Xcode build phase whose
+ * `NODE_BINARY` still points at an older version.
+ */
+export class MissingSqliteDriverError extends ConfigError {
+  /**
+   * @param problem What the CLI can't do without the database, such as
+   *   save a login. Defaults to saving anything.
+   */
+  constructor(problem = "Can't save to the Sentry CLI's local database") {
+    const runtime = process.versions["bun"]
+      ? `Bun ${process.versions["bun"]}`
+      : `Node.js ${process.version}`;
+    const minVersion = NODE_SQLITE_MIN_VERSION.join(".");
+    super(
+      `${problem}: ${runtime} (${process.execPath}) has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE} isn't installed.\n\n` +
+        `npm and pnpm skip ${WASM_DRIVER_PACKAGE} when they install on Node.js ${minVersion}+, so the CLI was likely installed with a newer Node.js than the one running it now, ` +
+        "such as an Xcode build whose NODE_BINARY (in ios/.xcode.env.local) points at an older version.",
+      `Run the CLI with Node.js ${minVersion} or later, reinstall dependencies with this Node.js, or install the standalone binary (curl -fsSL https://cli.sentry.dev/install | bash). ` +
+        "Commands that only need an auth token work without the local database: set SENTRY_AUTH_TOKEN.",
+    );
+    this.name = "MissingSqliteDriverError";
+  }
 }
 
 /**
  * Load the WASM driver from {@link WASM_DRIVER_PACKAGE}.
  *
- * npm skips the package when the CLI was installed on Node.js 22.15+ (such
- * as an `npx` cache or a global install shared with an older Node.js), so a
- * missing package gets a {@link ConfigError} that says how to fix it.
+ * @throws {MissingSqliteDriverError} When the package is not installed.
  */
 // oxlint-disable-next-line typescript/no-explicit-any -- driver types loaded lazily
 function loadWasmDriver(): any {
@@ -248,15 +279,12 @@ function loadWasmDriver(): any {
       throw error;
     }
     log.debug(`Could not load ${WASM_DRIVER_PACKAGE}`, error);
-    const runtime = process.versions["bun"]
-      ? `Bun ${process.versions["bun"]}`
-      : `Node.js ${process.version}`;
-    throw new ConfigError(
-      `${runtime} has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE}, the driver the Sentry CLI uses instead, is not installed.`,
-      `Run the CLI on Node.js ${NODE_SQLITE_MIN_VERSION.join(".")} or later, or install the standalone binary: curl -fsSL https://cli.sentry.dev/install | bash`,
-    );
+    throw new MissingSqliteDriverError();
   }
 }
+
+/** The miss from {@link loadWasmDriver}, so the package is looked up once. */
+let missingDriver: MissingSqliteDriverError | null = null;
 
 /**
  * Resolve the SQLite database constructor for the current runtime.
@@ -268,12 +296,15 @@ function loadWasmDriver(): any {
  * bundle marks {@link WASM_DRIVER_PACKAGE} external. The standalone binary
  * always runs Node.js ≥ 22.15, so the branch is dead code there.
  *
- * @throws {ConfigError} When the runtime needs the WASM driver and it is not
- *   installed.
+ * @throws {MissingSqliteDriverError} When the runtime needs the WASM driver
+ *   and it is not installed.
  */
 export function resolveDriver(): ResolvedDriver {
   if (resolvedDriver) {
     return resolvedDriver;
+  }
+  if (missingDriver) {
+    throw missingDriver;
   }
 
   if (
@@ -299,8 +330,28 @@ export function resolveDriver(): ResolvedDriver {
     }
   }
 
-  resolvedDriver = { Ctor: loadWasmDriver(), kind: "wasm" };
+  try {
+    resolvedDriver = { Ctor: loadWasmDriver(), kind: "wasm" };
+  } catch (error) {
+    if (error instanceof MissingSqliteDriverError) {
+      missingDriver = error;
+    }
+    throw error;
+  }
   return resolvedDriver;
+}
+
+/** Whether this runtime has no SQLite driver (see {@link MissingSqliteDriverError}). */
+export function isSqliteDriverMissing(): boolean {
+  try {
+    resolveDriver();
+    return false;
+  } catch (error) {
+    if (error instanceof MissingSqliteDriverError) {
+      return true;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -640,8 +691,8 @@ export class Database {
 }
 
 /**
- * The part of {@link Database} that `getDatabase()` callers use. The null
- * store (`null-store.ts`) implements it without a SQLite driver.
+ * The part of {@link Database} that `getDatabase()` callers use. The stores in
+ * `read-only.ts` implement it without a connection.
  */
 export type DatabaseHandle = Pick<
   Database,

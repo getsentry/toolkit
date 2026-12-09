@@ -11,9 +11,15 @@
  * do nothing. It skips schema setup and migrations, which read rows they
  * expect to exist, so callers must not depend on any table being present.
  *
+ * {@link writeFailingDatabase} stands in when there's no SQLite driver: reads
+ * miss the same way and cache writes are dropped, but writes to persistent
+ * tables (logins, settings) throw, so a command that must save something
+ * fails instead of losing it.
+ *
  * @module
  */
 
+import { CACHE_TABLES } from "./schema.js";
 import type { DatabaseHandle } from "./sqlite.js";
 
 type Statement = ReturnType<DatabaseHandle["query"]>;
@@ -51,5 +57,35 @@ export function readOnlyView(db: DatabaseHandle): DatabaseHandle {
   return {
     ...nullDatabase,
     query: (sql) => (READ_STATEMENT.test(sql) ? db.query(sql) : nullStatement),
+  };
+}
+
+/** The table an `INSERT`, `REPLACE`, `UPDATE`, or `DELETE` writes. */
+const WRITE_TARGET =
+  /^\s*(?:(?:INSERT|REPLACE)(?:\s+OR\s+\w+)?\s+INTO|UPDATE(?:\s+OR\s+\w+)?|DELETE\s+FROM)\s+["`]?(\w+)/i;
+
+/** Whether `sql` reads, or writes only a cache table, so it can be skipped. */
+function isSkippable(sql: string): boolean {
+  if (READ_STATEMENT.test(sql)) {
+    return true;
+  }
+  const table = WRITE_TARGET.exec(sql)?.[1];
+  return table !== undefined && CACHE_TABLES.includes(table);
+}
+
+/**
+ * A store that reads nothing, drops writes to cache tables, and throws
+ * `error` on every other statement: writes to persistent tables, `exec()`,
+ * and SQL it can't classify.
+ */
+export function writeFailingDatabase(error: Error): DatabaseHandle {
+  const fail = (): never => {
+    throw error;
+  };
+  const failingStatement: Statement = { get: fail, all: fail, run: fail };
+  return {
+    ...nullDatabase,
+    exec: fail,
+    query: (sql) => (isSkippable(sql) ? nullStatement : failingStatement),
   };
 }
