@@ -229,7 +229,6 @@ These are identical, or the old plural form still works as a shortcut:
 | v3 | v4 |
 |----|----|
 | `sentry-cli info` | `sentry info` |
-| `sentry-cli send-event …` | `sentry send-event …` |
 | `sentry-cli bash-hook` | `sentry bash-hook` |
 | `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
 | `sentry-cli debug-files …` | `sentry debug-files …` |
@@ -286,6 +285,7 @@ These live under a different group now:
 | `sentry-cli logout` | `sentry auth logout` |
 | `sentry-cli update` | `sentry cli upgrade` |
 | `sentry-cli uninstall` | `sentry cli uninstall` |
+| `sentry-cli send-event …` | `sentry event send …` |
 | `sentry-cli deploys new …` | `sentry release deploy …` (create) |
 | `sentry-cli deploys list …` | `sentry release deploys …` (list) |
 | `sentry-cli upload-dif …` | `sentry debug-files upload …` |
@@ -299,9 +299,9 @@ These live under a different group now:
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
-The `proguard`, `dart-symbol-map`, and `react-native` groups are the exception:
-their v3 names still work for now, hidden from `--help`, so build scripts that
-call them keep running. They may be removed later, so switch to the new names;
+`send-event` and the `proguard`, `dart-symbol-map`, and `react-native` groups
+are the exception: their v3 names still work for now, hidden from `--help`, so
+build scripts that call them keep running. They may be removed later, so switch to the new names;
 the [shim](#drop-in-compatibility-shim) already does.
 
 `debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
@@ -488,6 +488,7 @@ sentry-cli() {
     # Moved commands
     login)                   shift; "${run[@]}" auth login "${login_args[@]}" "$@" ;;
     logout)                  shift; "${run[@]}" auth logout "$@" ;;
+    send-event)              shift; "${run[@]}" event send "$@" ;;
     send-envelope)           printf 'sentry-cli: use sentry event send <envelope-file> --raw and update v3 flags\n' >&2; return 64 ;;
     update)                  shift; "${run[@]}" cli upgrade "$@" ;;
     uninstall)               shift; "${run[@]}" cli uninstall "$@" ;;

@@ -48,6 +48,7 @@ for (const [name, args, expected] of [
   ["issue resolution after --org", ["issues", "--org", "acme", "resolve", "ISSUE-1"], ["--org", "acme", "issue", "resolve", "ISSUE-1"]],
   ["bare project list after --project", ["projects", "--project", "demo"], ["--project", "demo", "project", "list"]],
   ["release creation without group flags", ["releases", "new", "1.0.0"], ["release", "new", "1.0.0"]],
+  ["send-event moves under event", ["send-event", "-m", "hello"], ["event", "send", "-m", "hello"]],
 ]) {
   test(name, () => {
     const result = runShim(args);
