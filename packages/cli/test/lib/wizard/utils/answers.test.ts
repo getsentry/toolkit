@@ -139,6 +139,31 @@ describe("a prompt whose question was answered", () => {
       ),
     );
   });
+
+  it("fails when the flow asks again a question it answered, instead of looping on a rejected answer", async () => {
+    // `configureSentryCLI` asks for the artifacts path until it exists; a
+    // given path that doesn't exist would be returned forever.
+    setWizardAnswers({}, { "build-artifacts-path": "./missing" });
+    const ask = () =>
+      clack.text({
+        id: "build-artifacts-path",
+        message: "Where are your build artifacts located?",
+      });
+
+    await expect(ask()).resolves.toBe("./missing");
+    await expect(ask()).rejects.toThrow(
+      'The answer to "build-artifacts-path" (./missing) didn\'t work, and the wizard asked again.',
+    );
+  });
+
+  it("returns a yes/no answer every time its question is asked", async () => {
+    setWizardAnswers({ "update-packages": false });
+    const ask = () =>
+      clack.confirm({ id: "update-packages", message: "Update it?" });
+
+    await expect(ask()).resolves.toBe(false);
+    await expect(ask()).resolves.toBe(false);
+  });
 });
 
 describe("parseWizardAnswers", () => {

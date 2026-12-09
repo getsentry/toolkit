@@ -160,6 +160,14 @@ function sharedSpec(id: string): WizardAnswerFlagSpec | undefined {
 }
 
 /**
+ * The questions a given answer other than yes or no has answered in this
+ * run, by id and wording. A flow asks such a question again only when it
+ * rejected the answer, such as a build artifacts path that doesn't exist,
+ * and the same answer would be rejected forever.
+ */
+const answeredOnce = new Set<string>();
+
+/**
  * Store the answers of this run, replacing those of an earlier one. Called
  * once by `sentry wizard` before the flow starts.
  *
@@ -175,6 +183,7 @@ export function setWizardAnswers(
       answer === undefined ? [] : [[id, { value: answer, source }] as const],
     );
   answers = new Map([...given(fromFile, "file"), ...given(fromFlags, "flag")]);
+  answeredOnce.clear();
 }
 
 /** The question `flag` answers, as the prompt shows it. */
@@ -265,7 +274,9 @@ function badAnswer(id: string, problem: string): ValidationError {
  * answered it.
  *
  * @throws {ValidationError} When the answer doesn't fit the question, such
- *   as a value none of the options has, or text `validate` rejects
+ *   as a value none of the options has, or text `validate` rejects, or when
+ *   the flow asks again a question it already answered with something other
+ *   than yes or no, because it didn't accept that answer
  */
 export function givenAnswer(
   prompt: QuestionPrompt,
@@ -327,6 +338,16 @@ export function givenAnswer(
       ? "--answers"
       : `--${value === false ? "no-" : ""}${opts.id}`;
   const label = sharedSpec(opts.id)?.label;
+  if (typeof returned !== "boolean") {
+    const asked = `${opts.id}\0${opts.message}`;
+    if (answeredOnce.has(asked)) {
+      throw badAnswer(
+        opts.id,
+        `(${shown}) didn't work, and the wizard asked again. Change the answer, or leave it out and answer in an interactive terminal`,
+      );
+    }
+    answeredOnce.add(asked);
+  }
   const line = label
     ? `${label}: ${shown} (${source})`
     : `${opts.message} ${chalk.cyan(shown)} (${source})`;
