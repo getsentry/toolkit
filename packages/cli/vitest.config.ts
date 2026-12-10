@@ -103,7 +103,7 @@ export default defineConfig({
     conditions: ["import", "module", "default"],
   },
   test: {
-    setupFiles: ["./test/preload.ts"],
+    setupFiles: ["./test/preload.ts", "./test/instant-retry.ts"],
     testTimeout: 15_000,
     isolate: true,
     pool: "forks",
