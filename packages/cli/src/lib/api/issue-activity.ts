@@ -18,7 +18,9 @@ import {
   number,
   object,
   optional,
+  pipe,
   string,
+  transform,
   union,
   unknown,
 } from "valibot";
@@ -139,6 +141,22 @@ const UserReportSchema = looseObject({
   ),
 });
 
+/**
+ * A list that Sentry serializes item by item with `serialize()`, which
+ * returns `null` for an item whose serializer raises
+ * (`src/sentry/api/serializers/base.py`). Drop those instead of failing the
+ * whole list.
+ */
+const serializedList = <T extends GenericSchema>(item: T) =>
+  pipe(
+    array(nullable(item)),
+    transform((items) =>
+      items.filter(
+        (entry): entry is NonNullable<typeof entry> => entry !== null,
+      ),
+    ),
+  );
+
 /** A legacy user report on an issue, as the API returns it. */
 export type UserReport = InferOutput<typeof UserReportSchema>;
 
@@ -157,7 +175,7 @@ export async function getIssueActivity(
   const { data } = await apiRequestToRegion(
     await resolveOrgRegion(orgSlug),
     `/organizations/${orgSlug}/issues/${issueId}/activities/`,
-    { schema: looseObject({ activity: array(IssueActivitySchema) }) },
+    { schema: looseObject({ activity: serializedList(IssueActivitySchema) }) },
   );
   return data.activity;
 }
@@ -178,7 +196,10 @@ export async function listIssueComments(
   const { data } = await apiRequestToRegion(
     await resolveOrgRegion(orgSlug),
     `/organizations/${orgSlug}/issues/${issueId}/notes/`,
-    { params: { per_page: limit }, schema: array(IssueActivitySchema) },
+    {
+      params: { per_page: limit },
+      schema: serializedList(IssueActivitySchema),
+    },
   );
   return data;
 }
@@ -201,7 +222,7 @@ export async function listIssueUserReports(
     `/organizations/${orgSlug}/issues/${issueId}/user-reports/`,
     {
       params: { per_page: options.limit, cursor: options.cursor },
-      schema: array(UserReportSchema),
+      schema: serializedList(UserReportSchema),
     },
   );
   const { nextCursor } = parseLinkHeader(headers.get("link") ?? null);

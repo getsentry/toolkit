@@ -267,6 +267,34 @@ describe("issue activity", () => {
     expect(urls[0]?.searchParams.get("per_page")).toBe("50");
     expect(json().activity).toHaveLength(1);
   });
+
+  test("drops the null entries Sentry serializes for a failed item", async () => {
+    serve({ activity: [null, ACTIVITY[0], null] });
+    const { context, json } = createMockContext();
+    const func = await loadCommand(activityCommand);
+    await func.call(
+      context,
+      { json: true, limit: 25, comments: false },
+      "CLI-G5",
+    );
+
+    expect(json().activity.map((entry: { id: string }) => entry.id)).toEqual([
+      "10",
+    ]);
+  });
+
+  test("--comments drops null notes", async () => {
+    serve([null, ACTIVITY[0]]);
+    const { context, json } = createMockContext();
+    const func = await loadCommand(activityCommand);
+    await func.call(
+      context,
+      { json: true, limit: 25, comments: true },
+      "CLI-G5",
+    );
+
+    expect(json().activity).toHaveLength(1);
+  });
 });
 
 describe("issue user-reports", () => {
@@ -338,6 +366,17 @@ describe("issue user-reports", () => {
       hasMore: false,
       hasPrev: false,
     });
+  });
+
+  test("drops null reports", async () => {
+    serve([REPORTS[1], null]);
+    const { context, json } = createMockContext();
+    const func = await loadCommand(userReportsCommand);
+    await func.call(context, { json: true, limit: 25 }, "CLI-G5");
+
+    expect(json().data.map((report: { id: string }) => report.id)).toEqual([
+      "2",
+    ]);
   });
 
   test("passes the next page's cursor on", async () => {
