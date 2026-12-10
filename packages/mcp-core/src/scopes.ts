@@ -5,4 +5,6 @@ export const SCOPES = {
   "team:write": "Write team data",
   "event:write": "Write event data",
   "alerts:write": "Write alert rules",
+  "saved_query:read": "Read saved queries",
+  "saved_query:write": "Write saved queries",
 };

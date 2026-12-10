@@ -58,12 +58,17 @@ not mean the same thing.
 
 ### Upstream Sentry Scopes
 
-When we redirect to Sentry OAuth, we always request the shared Sentry scope set
-defined in `packages/mcp-core/src/scopes.ts`:
+When we redirect to Sentry OAuth on a Sentry-hosted domain, we request the scope
+set defined in `packages/mcp-core/src/scopes.ts`.
 
 ```text
-org:read project:write team:write event:write alerts:write
+org:read project:write team:write event:write alerts:write saved_query:read saved_query:write
 ```
+
+Workers with a custom `SENTRY_HOST` leave out the `saved_query` scopes by
+default so older self-hosted servers can still authorize. On a custom upstream
+that supports both scopes, set `SENTRY_OAUTH_SAVED_QUERY_SCOPES=true` to request
+them. OAuth discovery advertises the same scope set.
 
 We ask Sentry for this broader shared token because:
 

@@ -6,7 +6,7 @@ import {
 import * as Sentry from "@sentry/cloudflare";
 import { logWarn } from "@sentry/mcp-core/telem/logging";
 import { type Context, Hono } from "hono";
-import { SCOPES } from "../../../constants";
+import { getOAuthScopes } from "../../../constants";
 import {
   getRememberedSkillsForClient,
   parseRedirectApproval,
@@ -66,7 +66,7 @@ async function redirectToUpstream(
         SENTRY_AUTH_URL,
         `https://${env.SENTRY_HOST || "sentry.io"}`,
       ).href,
-      scope: Object.keys(SCOPES).join(" "),
+      scope: getOAuthScopes(env).join(" "),
       client_id: env.SENTRY_CLIENT_ID,
       redirect_uri: new URL("/oauth/callback", request.url).href,
       state: stateOverride ?? btoa(JSON.stringify(oauthReqInfo)),

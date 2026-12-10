@@ -611,56 +611,68 @@ describe("oauth authorize routes", () => {
       expect(response.status).toBe(302);
     });
 
-    it("should encode skills in the redirect state", async () => {
-      const oauthReqInfo = {
-        clientId: "test-client",
-        redirectUri: "https://example.com/callback",
-        scope: ["read", "write"],
-        state: "original-state",
-      };
-      const formData = new FormData();
-      // Use HMAC-signed state matching what the app will verify
-      const signedState = await signState(
-        {
-          req: { oauthReqInfo },
-          iat: Date.now(),
-          exp: Date.now() + 10 * 60 * 1000,
-        },
-        testEnv.COOKIE_SECRET!,
-      );
-      formData.append("state", signedState);
-      formData.append("skill", "triage");
-      formData.append("skill", "project-management");
-      const request = new Request("http://localhost/oauth/authorize", {
-        method: "POST",
-        body: formData,
-      });
-      const response = await app.fetch(request, testEnv);
-      expect(response.status).toBe(302);
-      const location = response.headers.get("location");
-      expect(location).toBeTruthy();
-      const redirectUrl = new URL(location!);
-      expect(redirectUrl.hostname).toBe("sentry.io");
-      expect(redirectUrl.pathname).toBe("/oauth/authorize/");
-      expect(redirectUrl.searchParams.get("scope")?.split(" ")).toContain(
-        "alerts:write",
-      );
-      const stateParam = redirectUrl.searchParams.get("state");
-      expect(stateParam).toBeTruthy();
-      const decodedState = await verifyAndParseState(
-        stateParam!,
-        testEnv.COOKIE_SECRET!,
-      );
-      expect((decodedState.req as any).skills).toEqual([
-        "triage",
-        "project-management",
-      ]);
-      expect((decodedState.req as any).clientId).toBe("test-client");
-      expect((decodedState.req as any).redirectUri).toBe(
-        "https://example.com/callback",
-      );
-      expect((decodedState.req as any).scope).toEqual(["read", "write"]);
-    });
+    it.each([
+      { host: "sentry.io", enabled: undefined, savedQueries: true },
+      { host: "sentry.example.com", enabled: undefined, savedQueries: false },
+      { host: "sentry.example.com", enabled: "true", savedQueries: true },
+    ])(
+      "encodes skills and requests scopes supported by $host ($enabled)",
+      async ({ host, enabled, savedQueries }) => {
+        const oauthReqInfo = {
+          clientId: "test-client",
+          redirectUri: "https://example.com/callback",
+          scope: ["read", "write"],
+          state: "original-state",
+        };
+        const formData = new FormData();
+        // Use HMAC-signed state matching what the app will verify
+        const signedState = await signState(
+          {
+            req: { oauthReqInfo },
+            iat: Date.now(),
+            exp: Date.now() + 10 * 60 * 1000,
+          },
+          testEnv.COOKIE_SECRET!,
+        );
+        formData.append("state", signedState);
+        formData.append("skill", "triage");
+        formData.append("skill", "project-management");
+        const request = new Request("http://localhost/oauth/authorize", {
+          method: "POST",
+          body: formData,
+        });
+        const response = await app.fetch(request, {
+          ...testEnv,
+          SENTRY_HOST: host,
+          ...(enabled && { SENTRY_OAUTH_SAVED_QUERY_SCOPES: enabled }),
+        });
+        expect(response.status).toBe(302);
+        const location = response.headers.get("location");
+        expect(location).toBeTruthy();
+        const redirectUrl = new URL(location!);
+        expect(redirectUrl.hostname).toBe(host);
+        expect(redirectUrl.pathname).toBe("/oauth/authorize/");
+        const scopes = redirectUrl.searchParams.get("scope")?.split(" ") ?? [];
+        expect(scopes).toContain("alerts:write");
+        expect(scopes.includes("saved_query:read")).toBe(savedQueries);
+        expect(scopes.includes("saved_query:write")).toBe(savedQueries);
+        const stateParam = redirectUrl.searchParams.get("state");
+        expect(stateParam).toBeTruthy();
+        const decodedState = await verifyAndParseState(
+          stateParam!,
+          testEnv.COOKIE_SECRET!,
+        );
+        expect((decodedState.req as any).skills).toEqual([
+          "triage",
+          "project-management",
+        ]);
+        expect((decodedState.req as any).clientId).toBe("test-client");
+        expect((decodedState.req as any).redirectUri).toBe(
+          "https://example.com/callback",
+        );
+        expect((decodedState.req as any).scope).toEqual(["read", "write"]);
+      },
+    );
 
     it("uses submitted skills rather than remembered skills for redirect state", async () => {
       mockOAuthProvider.lookupClient.mockResolvedValue({

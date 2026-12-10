@@ -2,6 +2,7 @@ import { logIssue } from "@sentry/mcp-core/telem/logging";
 import { type Context, Hono } from "hono";
 import { csrf } from "hono/csrf";
 import { secureHeaders } from "hono/secure-headers";
+import { getOAuthScopes } from "../constants";
 import { generateHomepageMarkdown } from "../homepage-content";
 import { createScopedAuthorizationServerMetadataResponse } from "./authorization-server-metadata";
 import { createRequestLogger } from "./logging";
@@ -21,8 +22,13 @@ function getBaseUrl(c: Context): string {
 }
 
 // RFC 9728: OAuth 2.0 Protected Resource Metadata handler
-function handleOAuthProtectedResourceMetadata(c: Context): Response {
-  return createProtectedResourceMetadataResponse(new URL(c.req.url));
+function handleOAuthProtectedResourceMetadata(
+  c: Context<{ Bindings: Env }>,
+): Response {
+  return createProtectedResourceMetadataResponse(
+    new URL(c.req.url),
+    getOAuthScopes(c.env),
+  );
 }
 
 const app = new Hono<{
@@ -111,10 +117,16 @@ const app = new Hono<{
   // Compatibility shim for clients that probe path-scoped RFC 8414 discovery
   // endpoints instead of RFC 9728 protected resource metadata.
   .get("/.well-known/oauth-authorization-server/mcp", (c) =>
-    createScopedAuthorizationServerMetadataResponse(new URL(c.req.url)),
+    createScopedAuthorizationServerMetadataResponse(
+      new URL(c.req.url),
+      getOAuthScopes(c.env),
+    ),
   )
   .get("/.well-known/oauth-authorization-server/mcp/*", (c) =>
-    createScopedAuthorizationServerMetadataResponse(new URL(c.req.url)),
+    createScopedAuthorizationServerMetadataResponse(
+      new URL(c.req.url),
+      getOAuthScopes(c.env),
+    ),
   )
   .route("/oauth", sentryOauth)
   .route("/api/auth", chatOauth)

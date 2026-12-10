@@ -661,6 +661,705 @@
     "surface": "direct"
   },
   {
+    "name": "create_explore_saved_query",
+    "title": "Create Explore Saved Query",
+    "description": "Save an Explore query with its dataset, project filters, time range, interval, and ordered chart transformations. Use get_explore_saved_query to retrieve it by ID.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "definition": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "dataset": {
+              "type": "string",
+              "enum": [
+                "spans",
+                "logs",
+                "metrics",
+                "segment_spans",
+                "replays",
+                "ai_conversations"
+              ]
+            },
+            "query": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["samples", "aggregate"]
+                  },
+                  "query": {
+                    "description": "Sentry search filter.",
+                    "type": ["string", "null"]
+                  },
+                  "fields": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "orderby": {
+                    "type": ["string", "null"]
+                  },
+                  "groupby": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "visualize": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": ["yAxes"],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateField": {
+                    "description": "Ordered charts and groupings. Use separate chart entries for duplicate axes with different transformations.",
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "groupBy": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateOrderby": {
+                    "type": ["string", "null"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "caseInsensitive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+              }
+            },
+            "statsPeriod": {
+              "description": "Relative time range, such as 24h. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "start": {
+              "description": "Absolute start time in ISO 8601. Set with end.",
+              "type": ["string", "null"]
+            },
+            "end": {
+              "description": "Absolute end time in ISO 8601. Set with start.",
+              "type": ["string", "null"]
+            },
+            "interval": {
+              "description": "Bucket size, such as 5m. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "environment": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "crossEvents": {
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["spans", "logs", "metrics"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["query", "type"],
+                "additionalProperties": false
+              }
+            },
+            "agent": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "errorsOnly": {
+              "type": ["boolean", "null"]
+            },
+            "queryPriority": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["normal", "faster"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
+            }
+          },
+          "required": ["name", "dataset", "query"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["organizationSlug", "definition"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "savedQuery": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "dataset": {
+              "type": "string",
+              "enum": [
+                "spans",
+                "logs",
+                "metrics",
+                "segment_spans",
+                "replays",
+                "ai_conversations"
+              ]
+            },
+            "query": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["samples", "aggregate"]
+                  },
+                  "query": {
+                    "description": "Sentry search filter.",
+                    "type": ["string", "null"]
+                  },
+                  "fields": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "orderby": {
+                    "type": ["string", "null"]
+                  },
+                  "groupby": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "visualize": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": ["yAxes"],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateField": {
+                    "description": "Ordered charts and groupings. Use separate chart entries for duplicate axes with different transformations.",
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "groupBy": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateOrderby": {
+                    "type": ["string", "null"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "caseInsensitive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+              }
+            },
+            "statsPeriod": {
+              "description": "Relative time range, such as 24h. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "start": {
+              "description": "Absolute start time in ISO 8601. Set with end.",
+              "type": ["string", "null"]
+            },
+            "end": {
+              "description": "Absolute end time in ISO 8601. Set with start.",
+              "type": ["string", "null"]
+            },
+            "interval": {
+              "description": "Bucket size, such as 5m. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "environment": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "crossEvents": {
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["spans", "logs", "metrics"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["query", "type"],
+                "additionalProperties": false
+              }
+            },
+            "agent": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "errorsOnly": {
+              "type": ["boolean", "null"]
+            },
+            "queryPriority": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["normal", "faster"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "expired": {
+              "type": "boolean"
+            },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
+            },
+            "savedQueriesUrl": {
+              "type": "string",
+              "description": "Sentry's Saved Queries page filtered by the saved query name. Open the matching query there."
+            }
+          },
+          "required": [
+            "name",
+            "dataset",
+            "query",
+            "id",
+            "expired",
+            "projectFilter",
+            "savedQueriesUrl"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["savedQuery"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["project:read", "saved_query:write"],
+    "skills": ["project-management"],
+    "surface": "direct"
+  },
+  {
     "name": "create_metric_monitor",
     "title": "Create Metric Monitor",
     "description": "Create a Sentry Metric Monitor that detects when a metric, such as an error count or latency, crosses a static, percent-change, or dynamic threshold. New monitors start active.\nCopy a monitor's setup from get_metric_monitor_details. Notifications come from Alerts: create_alert_rule. Cron jobs: find_monitors. URL checks: find_uptime_monitors.\nCreation can persist before an error or timeout; check find_metric_monitors before retrying.",
@@ -6992,6 +7691,392 @@
     },
     "requiredScopes": ["event:read"],
     "skills": ["inspect", "triage", "seer"],
+    "surface": "direct"
+  },
+  {
+    "name": "get_explore_saved_query",
+    "title": "Get Explore Saved Query",
+    "description": "Retrieve an Explore saved query by ID, including filters, project scope, interval, and each chart's ordered transformations. Returns the saved configuration and a link to open it from Saved Queries.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "savedQueryId": {
+          "type": "string",
+          "pattern": "^[1-9]\\d*$",
+          "description": "Numeric Explore saved query ID."
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug", "savedQueryId"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "savedQuery": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "dataset": {
+              "type": "string",
+              "enum": [
+                "spans",
+                "logs",
+                "metrics",
+                "segment_spans",
+                "replays",
+                "ai_conversations"
+              ]
+            },
+            "query": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["samples", "aggregate"]
+                  },
+                  "query": {
+                    "description": "Sentry search filter.",
+                    "type": ["string", "null"]
+                  },
+                  "fields": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "orderby": {
+                    "type": ["string", "null"]
+                  },
+                  "groupby": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "visualize": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": ["yAxes"],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateField": {
+                    "description": "Ordered charts and groupings. Use separate chart entries for duplicate axes with different transformations.",
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "groupBy": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateOrderby": {
+                    "type": ["string", "null"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "caseInsensitive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+              }
+            },
+            "statsPeriod": {
+              "description": "Relative time range, such as 24h. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "start": {
+              "description": "Absolute start time in ISO 8601. Set with end.",
+              "type": ["string", "null"]
+            },
+            "end": {
+              "description": "Absolute end time in ISO 8601. Set with start.",
+              "type": ["string", "null"]
+            },
+            "interval": {
+              "description": "Bucket size, such as 5m. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "environment": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "crossEvents": {
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["spans", "logs", "metrics"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["query", "type"],
+                "additionalProperties": false
+              }
+            },
+            "agent": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "errorsOnly": {
+              "type": ["boolean", "null"]
+            },
+            "queryPriority": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["normal", "faster"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "expired": {
+              "type": "boolean"
+            },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
+            },
+            "savedQueriesUrl": {
+              "type": "string",
+              "description": "Sentry's Saved Queries page filtered by the saved query name. Open the matching query there."
+            }
+          },
+          "required": [
+            "name",
+            "dataset",
+            "query",
+            "id",
+            "expired",
+            "projectFilter",
+            "savedQueriesUrl"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["savedQuery"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["project:read", "saved_query:read"],
+    "skills": ["inspect"],
     "surface": "direct"
   },
   {
@@ -17984,6 +19069,709 @@
       "additionalProperties": false
     },
     "requiredScopes": ["project:write"],
+    "skills": ["project-management"],
+    "surface": "direct"
+  },
+  {
+    "name": "update_explore_saved_query",
+    "title": "Update Explore Saved Query",
+    "description": "Update an Explore saved query by ID. Omitted top-level fields keep their saved values. Supplying query replaces the entire query list. Copy the saved list before editing a chart and use transformations: [] to clear its pipeline.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "savedQueryId": {
+          "type": "string",
+          "pattern": "^[1-9]\\d*$",
+          "description": "Numeric Explore saved query ID."
+        },
+        "changes": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "dataset": {
+              "type": "string",
+              "enum": [
+                "spans",
+                "logs",
+                "metrics",
+                "segment_spans",
+                "replays",
+                "ai_conversations"
+              ]
+            },
+            "query": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["samples", "aggregate"]
+                  },
+                  "query": {
+                    "description": "Sentry search filter.",
+                    "type": ["string", "null"]
+                  },
+                  "fields": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "orderby": {
+                    "type": ["string", "null"]
+                  },
+                  "groupby": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "visualize": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": ["yAxes"],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateField": {
+                    "description": "Ordered charts and groupings. Use separate chart entries for duplicate axes with different transformations.",
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "groupBy": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateOrderby": {
+                    "type": ["string", "null"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "caseInsensitive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+              }
+            },
+            "statsPeriod": {
+              "description": "Relative time range, such as 24h. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "start": {
+              "description": "Absolute start time in ISO 8601. Set with end.",
+              "type": ["string", "null"]
+            },
+            "end": {
+              "description": "Absolute end time in ISO 8601. Set with start.",
+              "type": ["string", "null"]
+            },
+            "interval": {
+              "description": "Bucket size, such as 5m. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "environment": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "crossEvents": {
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["spans", "logs", "metrics"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["query", "type"],
+                "additionalProperties": false
+              }
+            },
+            "agent": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "errorsOnly": {
+              "type": ["boolean", "null"]
+            },
+            "queryPriority": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["normal", "faster"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "required": ["organizationSlug", "savedQueryId", "changes"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "savedQuery": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 255
+            },
+            "dataset": {
+              "type": "string",
+              "enum": [
+                "spans",
+                "logs",
+                "metrics",
+                "segment_spans",
+                "replays",
+                "ai_conversations"
+              ]
+            },
+            "query": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "mode": {
+                    "type": "string",
+                    "enum": ["samples", "aggregate"]
+                  },
+                  "query": {
+                    "description": "Sentry search filter.",
+                    "type": ["string", "null"]
+                  },
+                  "fields": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "orderby": {
+                    "type": ["string", "null"]
+                  },
+                  "groupby": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "visualize": {
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            }
+                          },
+                          "required": ["yAxes"],
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateField": {
+                    "description": "Ordered charts and groupings. Use separate chart entries for duplicate axes with different transformations.",
+                    "anyOf": [
+                      {
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "yAxes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "chartType": {
+                              "description": "Explore chart type: 0 bar, 1 line, 2 area, 3 heatmap. Omit to use the dataset default.",
+                              "type": "integer",
+                              "minimum": -9007199254740991,
+                              "maximum": 9007199254740991
+                            },
+                            "transformations": {
+                              "description": "Ordered fill(...) and smooth(...) expressions. Use [] to clear.",
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "groupBy": {
+                              "type": "string"
+                            }
+                          },
+                          "additionalProperties": false
+                        }
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "aggregateOrderby": {
+                    "type": ["string", "null"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "caseInsensitive": {
+                    "type": "boolean"
+                  }
+                },
+                "required": ["mode"],
+                "additionalProperties": false
+              }
+            },
+            "statsPeriod": {
+              "description": "Relative time range, such as 24h. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "start": {
+              "description": "Absolute start time in ISO 8601. Set with end.",
+              "type": ["string", "null"]
+            },
+            "end": {
+              "description": "Absolute end time in ISO 8601. Set with start.",
+              "type": ["string", "null"]
+            },
+            "interval": {
+              "description": "Bucket size, such as 5m. Use null to clear.",
+              "type": ["string", "null"]
+            },
+            "environment": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "crossEvents": {
+              "maxItems": 2,
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "query": {
+                    "type": "string"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": ["spans", "logs", "metrics"]
+                  },
+                  "metric": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": "string",
+                            "enum": ["counter", "gauge", "distribution"]
+                          },
+                          "unit": {
+                            "type": ["string", "null"]
+                          }
+                        },
+                        "required": ["name", "type"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": ["query", "type"],
+                "additionalProperties": false
+              }
+            },
+            "agent": {
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "errorsOnly": {
+              "type": ["boolean", "null"]
+            },
+            "queryPriority": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["normal", "faster"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "id": {
+              "type": "string"
+            },
+            "expired": {
+              "type": "boolean"
+            },
+            "projectFilter": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "all"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "my"
+                    }
+                  },
+                  "required": ["scope"],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "scope": {
+                      "type": "string",
+                      "const": "selected"
+                    },
+                    "projectSlugs": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "description": "The project slug. In `org/project` notation, the part after the slash."
+                      }
+                    }
+                  },
+                  "required": ["scope", "projectSlugs"],
+                  "additionalProperties": false
+                }
+              ],
+              "description": "Select All Projects, My Projects, or specific projects by slug. On create, omit for My Projects or the active session project."
+            },
+            "savedQueriesUrl": {
+              "type": "string",
+              "description": "Sentry's Saved Queries page filtered by the saved query name. Open the matching query there."
+            }
+          },
+          "required": [
+            "name",
+            "dataset",
+            "query",
+            "id",
+            "expired",
+            "projectFilter",
+            "savedQueriesUrl"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["savedQuery"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["project:read", "saved_query:read", "saved_query:write"],
     "skills": ["project-management"],
     "surface": "direct"
   },

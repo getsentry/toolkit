@@ -17,6 +17,10 @@ export function isFreshRead(): boolean {
   return freshScope.getStore() === true;
 }
 
+export function withFreshRead<T>(read: () => T): T {
+  return freshScope.run(true, read);
+}
+
 /**
  * Add the `fresh` input to a read tool. The handler runs in a fresh scope when
  * the caller sets it, and never sees the input itself.
@@ -27,7 +31,7 @@ export function withFreshReadInput<T extends ToolConfig>(tool: T): T {
     inputSchema: { ...tool.inputSchema, fresh: ParamFresh },
     handler: async ({ fresh, ...params }, context) =>
       fresh === true
-        ? await freshScope.run(true, () => tool.handler(params, context))
+        ? await withFreshRead(() => tool.handler(params, context))
         : await tool.handler(params, context),
   };
 }

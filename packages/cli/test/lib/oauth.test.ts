@@ -141,13 +141,13 @@ describe("device code request scopes", () => {
     );
   }
 
-  test("drops the token scopes a server doesn't know from the default login", async () => {
+  test("drops optional scopes a server doesn't know from the default login", async () => {
     // Fake timers keep the poll that follows from reaching the network.
     vi.useFakeTimers();
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(unknownScope("org:tokens"))
-      .mockResolvedValueOnce(unknownScope("org:ci"))
+      .mockResolvedValueOnce(unknownScope("saved_query:read"))
+      .mockResolvedValueOnce(unknownScope("saved_query:write"))
       .mockResolvedValueOnce(Response.json(deviceCode))
       .mockReturnValue(new Promise(() => undefined));
     vi.stubGlobal("fetch", fetchMock);
@@ -156,9 +156,14 @@ describe("device code request scopes", () => {
     void performDeviceFlow({ onUserCode }, 30_000);
     await vi.waitFor(() => expect(onUserCode).toHaveBeenCalledOnce());
     const [first, second, third] = requestedScopes(fetchMock);
-    expect(first).toEqual([...OAUTH_SCOPES, "org:tokens", "org:ci"]);
-    expect(second).toEqual([...OAUTH_SCOPES, "org:ci"]);
-    expect(third).toEqual([...OAUTH_SCOPES]);
+    const baseline = [...OAUTH_SCOPES, "org:tokens", "org:ci"];
+    expect(first).toEqual([
+      ...baseline,
+      "saved_query:read",
+      "saved_query:write",
+    ]);
+    expect(second).toEqual([...baseline, "saved_query:write"]);
+    expect(third).toEqual(baseline);
   });
 
   test.each([
@@ -200,8 +205,14 @@ describe("resolveOAuthScopeString", () => {
     expect(OAUTH_SCOPES).not.toContain("org:admin");
   });
 
-  test("default (no selection) asks for OAUTH_SCOPES and the token scopes", () => {
-    const defaults = [...OAUTH_SCOPES, "org:tokens", "org:ci"].join(" ");
+  test("default (no selection) asks for OAUTH_SCOPES and optional scopes", () => {
+    const defaults = [
+      ...OAUTH_SCOPES,
+      "org:tokens",
+      "org:ci",
+      "saved_query:read",
+      "saved_query:write",
+    ].join(" ");
     expect(resolveOAuthScopeString()).toBe(defaults);
     expect(resolveOAuthScopeString({})).toBe(defaults);
   });
