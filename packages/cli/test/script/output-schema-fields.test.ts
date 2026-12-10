@@ -125,6 +125,24 @@ describe("extractSchemaFields", () => {
     ]);
   });
 
+  test("lists the item fields of a union of arrays", () => {
+    // `release create`'s `projects`: full projects, or `{ slug }` with --dry-run
+    const [field] = extractSchemaFields(
+      object({
+        projects: optional(
+          pipe(
+            union([
+              array(object({ id: string(), slug: string() })),
+              array(object({ slug: string() })),
+            ]),
+            description("Projects"),
+          ),
+        ),
+      }),
+    );
+    expect(field?.items?.map((item) => item.name)).toEqual(["id", "slug"]);
+  });
+
   test("prefers a description the CLI adds over the API's", () => {
     const [field] = extractSchemaFields(
       object({ formatted: pipe(apiField, description("CLI description")) }),

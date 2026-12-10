@@ -186,8 +186,7 @@ function fieldsOf(objects: ValibotSchemaNode[]): SchemaFieldInfo[] {
         continue;
       }
       const { type, optional } = valibotTypeToString(fieldSchema);
-      const item = arrayItemOf(fieldSchema);
-      const items = item ? fieldsOf(objectsOf(item)) : [];
+      const items = fieldsOf(arrayItemsOf(fieldSchema).flatMap(objectsOf));
       fields.set(name, {
         name,
         type,
@@ -200,15 +199,21 @@ function fieldsOf(objects: ValibotSchemaNode[]): SchemaFieldInfo[] {
   return [...fields.values()];
 }
 
-/** The item schema of an array field, through pipes and wrappers. */
-function arrayItemOf(schema: ValibotSchemaNode): ValibotSchemaNode | undefined {
+/**
+ * The item schemas of an array field, through pipes, wrappers and unions:
+ * one per array a union can hold, none when the field is no array.
+ */
+function arrayItemsOf(schema: ValibotSchemaNode): ValibotSchemaNode[] {
   const node = unwrapPipe(schema);
   if (node.type === "array") {
-    return node.item;
+    return node.item ? [node.item] : [];
+  }
+  if (node.type === "union" || node.type === "variant") {
+    return (node.options as ValibotSchemaNode[]).flatMap(arrayItemsOf);
   }
   return node.wrapped && WRAPPER_TYPES.has(node.type)
-    ? arrayItemOf(node.wrapped)
-    : undefined;
+    ? arrayItemsOf(node.wrapped)
+    : [];
 }
 
 /**

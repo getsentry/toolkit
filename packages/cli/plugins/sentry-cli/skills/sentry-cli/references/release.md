@@ -184,6 +184,8 @@ Create a release
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | number | Release ID |
@@ -205,6 +207,17 @@ Create a release
 | `authors` | array | Authors of the release's commits |
 | `owner` | object \| null | Release owner |
 | `projects` | array | Projects in the release (only slug with --dry-run) |
+| `projects[].healthData` | object \| null | Release health data for the project. Only included when health data is requested |
+| `projects[].dateReleased` | string \| null | When the release was released in the project (ISO 8601) |
+| `projects[].dateCreated` | string \| null | When the release was created (ISO 8601) |
+| `projects[].dateStarted` | string \| null | When work on the release started (ISO 8601) |
+| `projects[].id` | number | ID of the project |
+| `projects[].slug` | string | Slug of the project |
+| `projects[].name` | string | Name of the project |
+| `projects[].platform` | string \| null | Platform of the project |
+| `projects[].platforms` | array \| null | Platforms of the project |
+| `projects[].hasHealthData` | boolean | Whether the release has session data in the project |
+| `projects[].newGroups` | number | Number of new issues first seen in the release in the project |
 | `adoptionStages` | object \| null | Adoption stage of the release in each project, keyed by project slug |
 | `dryRun` | boolean | True when --dry-run made no change |
 
