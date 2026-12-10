@@ -40,6 +40,8 @@ a terminal, with as little setup as the current project allows.
   `SENTRY_CLI_NO_TELEMETRY=1` or `DO_NOT_TRACK=1` turns it off.
 - `-f` means `--fresh` in every command that can bypass the response cache,
   and a cached result's footer names the flag that refreshes that command.
+  `sentry issue explain` and `sentry issue plan` have no `--fresh`, because
+  Seer state is never cached; their `-f` is `--force`, which starts a new run.
 - A command's hint (the line under its output, such as a pagination or
   cache-age notice) goes to stdout only when stdout is a terminal. When
   stdout is piped, the hint goes to stderr, so a script that captures

@@ -206,9 +206,8 @@ Analyze one or more issues using Seer AI
 | `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
-- `--force - Force new analysis even if one exists`
+- `-f, --force - Force new analysis even if one exists`
 - `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **Examples:**
 
@@ -249,9 +248,8 @@ Generate a solution plan using Seer AI
 | `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 
 **Flags:**
-- `--force - Force new plan even if one exists`
+- `-f, --force - Force new plan even if one exists`
 - `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **Examples:**
 

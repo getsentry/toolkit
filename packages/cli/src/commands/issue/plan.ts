@@ -19,11 +19,6 @@ import {
   formatSolution,
   handleSeerApiError,
 } from "../../lib/formatters/seer.js";
-import {
-  applyFreshFlag,
-  FRESH_ALIASES,
-  FRESH_FLAG,
-} from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
 import {
@@ -59,7 +54,6 @@ import {
 type PlanFlags = {
   readonly json: boolean;
   readonly force: boolean;
-  readonly fresh: boolean;
   readonly instruction?: string;
   readonly fields?: string[];
 };
@@ -380,12 +374,10 @@ export const planCommand = buildCommand({
         default: false,
       },
       instruction: SEER_INSTRUCTION_FLAG,
-      fresh: FRESH_FLAG,
     },
-    aliases: FRESH_ALIASES,
+    aliases: { f: "force" },
   },
   async *func(this: SentryContext, flags: PlanFlags, target: IssueTarget) {
-    applyFreshFlag(flags);
     const { cwd } = this;
     const issueArg = requireIssueArgument(target.parsed, { command: "plan" });
     const issueInHint = issueArgumentInHint(issueArg);

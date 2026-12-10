@@ -33,7 +33,7 @@ vi.mock("../../../src/lib/api-client.js", () => ({
   triggerSolutionPlanning: vi.fn(async () => ({})),
 }));
 
-const PLAN_FLAGS = { json: false, force: false, fresh: false } as const;
+const PLAN_FLAGS = { json: false, force: false } as const;
 
 function sampleCause(id: number, description: string): RootCause {
   return { id, description };
