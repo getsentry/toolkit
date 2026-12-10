@@ -1,6 +1,9 @@
 import type { ListOrganizationEventsDroppedResponse } from "@sentry/api";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { analyticsCommand } from "../../../src/commands/event/analytics.js";
+import {
+  analyticsCommand,
+  parseDropQuery,
+} from "../../../src/commands/event/analytics.js";
 
 vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
@@ -163,7 +166,7 @@ describe("event analytics", () => {
     expect(rows[0].events).toBe(5);
   });
 
-  test("sends --time-series, --outcome, and --reason, and adds a series to each row", async () => {
+  test("sends --time-series and the --query filters, and adds a series to each row", async () => {
     getDroppedEventsSpy.mockResolvedValue(
       response({
         meta: {
@@ -196,8 +199,7 @@ describe("event analytics", () => {
         dataset: "errors",
         period: parsePeriod("2h"),
         "time-series": "1h",
-        outcome: "rate_limited",
-        reason: "spike_protection",
+        query: parseDropQuery("outcome:rate_limited reason:spike_protection"),
         json: true,
       },
       boundTarget("my-org", "my-proj"),
@@ -262,4 +264,35 @@ describe("event analytics", () => {
       expect(getDroppedEventsSpy).not.toHaveBeenCalled();
     },
   );
+
+  describe("--query", () => {
+    test.each([
+      ["outcome:filtered", { outcome: "filtered" }],
+      ["reason:key_quota", { reason: "key_quota" }],
+      [
+        'reason:"spike_protection"  outcome:rate_limited',
+        { outcome: "rate_limited", reason: "spike_protection" },
+      ],
+    ])("parses %s", (query, expected) => {
+      expect(parseDropQuery(query)).toEqual(expected);
+    });
+
+    test.each([
+      "!outcome:filtered",
+      "outcome:filtered OR outcome:invalid",
+      "outcome:[filtered,invalid]",
+      "reason:spike*",
+      "reason:a reason:b",
+      "release:1.0",
+      "spike_protection",
+    ])("rejects %s", (query) => {
+      expect(() => parseDropQuery(query)).toThrow("Unsupported query term");
+    });
+
+    test("rejects an unknown outcome", () => {
+      expect(() => parseDropQuery("outcome:dropped")).toThrow(
+        'Unknown outcome "dropped"',
+      );
+    });
+  });
 });
