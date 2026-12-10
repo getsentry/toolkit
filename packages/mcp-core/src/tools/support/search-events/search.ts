@@ -360,6 +360,55 @@ const environmentParam = (description: string) =>
     .describe(description);
 
 /**
+ * Split a comma-separated column list, ignoring commas inside function calls,
+ * tag brackets and quoted values, such as `count_if(a,b)` or `tags[a,number]`.
+ */
+function splitFieldList(value: string): string[] {
+  const fields: string[] = [];
+  let current = "";
+  let depth = 0;
+  let quoted = false;
+  let escaped = false;
+
+  for (const char of value) {
+    if (escaped) {
+      escaped = false;
+    } else if (quoted) {
+      escaped = char === "\\";
+      quoted = char !== '"';
+    } else if (char === '"') {
+      quoted = true;
+    } else if (char === "(" || char === "[") {
+      depth++;
+    } else if (char === ")" || char === "]") {
+      depth--;
+    } else if (char === "," && depth === 0) {
+      fields.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  fields.push(current);
+
+  return fields.map((field) => field.trim()).filter(Boolean);
+}
+
+/**
+ * `fields` is advertised as an array, but some agents send a comma-separated
+ * string. Preprocessing accepts it without changing the tool's JSON Schema.
+ */
+const fieldsParam = (description: string) =>
+  z.preprocess((value) => {
+    // Leave JSON-encoded arrays to fail validation instead of mangling them.
+    if (typeof value !== "string" || value.trim().startsWith("[")) {
+      return value;
+    }
+    const fields = splitFieldList(value);
+    return fields.length > 0 ? fields : null;
+  }, z.array(z.string()).nullable().optional().describe(description));
+
+/**
  * Input schema for the legacy multi-dataset search_events tool.
  */
 export function buildSearchEventsInputSchema() {
@@ -369,13 +418,9 @@ export function buildSearchEventsInputSchema() {
       .enum(SEARCH_EVENTS_DATASETS)
       .describe("Dataset to search. The search never switches datasets."),
     query: z.string().trim().optional().describe(EVENT_QUERY_DESCRIPTION),
-    fields: z
-      .array(z.string())
-      .nullable()
-      .optional()
-      .describe(
-        "Columns to return; omit for defaults. Include aggregates such as count() or avg() for statistics. Leave null for replays.",
-      ),
+    fields: fieldsParam(
+      "Columns to return; omit for defaults. Include aggregates such as count() or avg() for statistics. Leave null for replays.",
+    ),
     sort: z
       .string()
       .trim()
@@ -403,13 +448,9 @@ export function buildDatasetSearchInputSchema() {
   return {
     organizationSlug: ParamOrganizationSlug,
     query: z.string().trim().optional().describe(EVENT_QUERY_DESCRIPTION),
-    fields: z
-      .array(z.string())
-      .nullable()
-      .optional()
-      .describe(
-        "Columns to return; omit unless you need exact columns. Include aggregates such as count() or avg() for statistics.",
-      ),
+    fields: fieldsParam(
+      "Columns to return; omit unless you need exact columns. Include aggregates such as count() or avg() for statistics.",
+    ),
     sort: z
       .string()
       .trim()
