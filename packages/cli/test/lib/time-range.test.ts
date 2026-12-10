@@ -11,6 +11,7 @@ import { describe, expect, test, vi } from "vitest";
 import {
   parseDate,
   parsePeriod,
+  parseTimestampFlag,
   serializeTimeRange,
   timeRangeToApiParams,
   timeRangeToSeconds,
@@ -411,5 +412,34 @@ describe("timeRangeToSeconds", () => {
         end: "2024-02-01T00:00:00Z",
       }),
     ).toBeUndefined();
+  });
+});
+
+describe("parseTimestampFlag", () => {
+  test.each([
+    ["Unix seconds", "1700000000", 1_700_000_000],
+    ["decimal Unix seconds", "1700000000.5", 1_700_000_000.5],
+    ["Unix milliseconds", "1700000000123", 1_700_000_000.123],
+    ["ISO 8601 with Z", "2023-11-14T22:13:20Z", 1_700_000_000],
+    ["ISO 8601 with an offset", "2023-11-14T23:13:20+01:00", 1_700_000_000],
+    ["RFC 2822", "Tue, 14 Nov 2023 22:13:20 +0000", 1_700_000_000],
+    ["surrounding whitespace", " 1700000000 ", 1_700_000_000],
+  ])("parses %s", (_format, raw, seconds) => {
+    expect(parseTimestampFlag(raw, "started")).toBe(seconds);
+  });
+
+  test.each([
+    ["empty", ""],
+    ["whitespace", "  "],
+    ["loose text Date.parse accepts", "hello 2020"],
+    ["a relative word", "yesterday"],
+    ["hex", "0x10"],
+    ["exponent", "1e9"],
+    ["an invalid ISO date", "2023-13-45T00:00:00Z"],
+    ["beyond the Date range", "9".repeat(20)],
+  ])("rejects %s", (_case, raw) => {
+    expect(() => parseTimestampFlag(raw, "finished")).toThrow(
+      `Invalid --finished value: '${raw}'`,
+    );
   });
 });
