@@ -560,12 +560,41 @@ describe("parseSentryUrl", () => {
       });
     });
 
+    it("parses a metric alert URL under /issues/", () => {
+      expect(
+        parseSentryUrl(
+          "https://my-org.sentry.io/issues/alerts/rules/details/42/",
+        ),
+      ).toEqual({
+        type: "metric_alert",
+        organizationSlug: "my-org",
+        alertRuleId: "42",
+      });
+    });
+
     it.each([
       "https://my-org.sentry.io/alerts/rules/",
       "https://my-org.sentry.io/alerts/rules/backend/123/details/",
     ])("returns unknown for non-metric alert URL %s", (url) => {
       expect(parseSentryUrl(url).type).toBe("unknown");
     });
+  });
+
+  describe("alert URLs", () => {
+    it.each([
+      "https://my-org.sentry.io/monitors/alerts/852660/",
+      "https://my-org.sentry.io/monitors/alerts/852660/edit/",
+      "https://sentry.io/organizations/my-org/monitors/alerts/852660/",
+    ])(
+      "parses an alert notification URL %s as an Alert, not a monitor",
+      (url) => {
+        expect(parseSentryUrl(url)).toEqual({
+          type: "alert",
+          organizationSlug: "my-org",
+          alertRuleId: "852660",
+        });
+      },
+    );
   });
 
   describe("dashboard URLs", () => {
