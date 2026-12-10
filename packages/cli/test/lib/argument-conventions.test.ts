@@ -28,6 +28,8 @@ import { viewCommand as dashboardViewCommand } from "../../src/commands/dashboar
 import { addCommand as widgetAddCommand } from "../../src/commands/dashboard/widget/add.js";
 import { deleteCommand as widgetDeleteCommand } from "../../src/commands/dashboard/widget/delete.js";
 import { editCommand as widgetEditCommand } from "../../src/commands/dashboard/widget/edit.js";
+import { downloadCommand as eventAttachmentDownloadCommand } from "../../src/commands/event/attachment/download.js";
+import { listCommand as eventAttachmentListCommand } from "../../src/commands/event/attachment/list.js";
 import { listCommand as eventListCommand } from "../../src/commands/event/list.js";
 import { viewCommand as eventViewCommand } from "../../src/commands/event/view.js";
 import { resolveCommand as feedbackResolveCommand } from "../../src/commands/feedback/resolve.js";
@@ -81,6 +83,7 @@ import * as sentryUrlParser from "../../src/lib/sentry-url-parser.js";
 const ID = "aaaa1111bbbb2222cccc3333dddd4444";
 const ID2 = "bbbb2222cccc3333dddd4444eeee5555";
 const SPAN_ID = "aaaa1111bbbb2222";
+const ATTACHMENT_ID = "42";
 const SERVER = "https://sentry.example.com";
 const TRACE_URL = `${SERVER}/organizations/acme/explore/traces/trace/${ID}/`;
 const REPLAY_URL = `${SERVER}/organizations/acme/explore/replays/${ID}/`;
@@ -158,6 +161,26 @@ function readReplay(input: {
   return {
     target: describeTarget(input.target),
     ids: [input.replayId],
+    warnings: input.warnings,
+    ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
+  };
+}
+
+/** An event parsed by `event attachment list` and `download`. */
+type EventInput = {
+  readonly eventId: string;
+  readonly target: ParsedTarget;
+  readonly warnings: readonly string[];
+  readonly baseUrl?: string;
+};
+
+function readEvent(
+  input: EventInput,
+  extraIds: readonly string[] = [],
+): Reading {
+  return {
+    target: describeTarget(input.target),
+    ids: [input.eventId, ...extraIds],
     warnings: input.warnings,
     ...(input.baseUrl ? { baseUrl: input.baseUrl } : {}),
   };
@@ -297,6 +320,30 @@ const ID_COMMANDS: readonly IdCommand[] = [
     separateTarget: true,
   },
   {
+    name: "event attachment list",
+    command: eventAttachmentListCommand,
+    read: (parsed) => readEvent(parsed as EventInput),
+    slashTarget: "project",
+    multiple: false,
+    optional: false,
+    url: EVENT_URL,
+    separateTarget: true,
+  },
+  {
+    name: "event attachment download",
+    command: eventAttachmentDownloadCommand,
+    read: (parsed) => {
+      const input = parsed as { event: EventInput; attachmentId: string };
+      return readEvent(input.event, [input.attachmentId]);
+    },
+    slashTarget: "project",
+    multiple: false,
+    optional: false,
+    url: EVENT_URL,
+    trailing: [ATTACHMENT_ID],
+    separateTarget: true,
+  },
+  {
     name: "replay view",
     command: replayViewCommand,
     read: (parsed) => readReplay(parsed as Parameters<typeof readReplay>[0]),
@@ -428,7 +475,7 @@ describe.each(ID_COMMANDS)("$name", (entry) => {
         expect(reading.ids).toEqual([ID, ID2, ...(entry.trailing ?? [])]);
         expect(reading.warnings).toEqual([]);
       } else {
-        expect(reading.ids).toEqual([ID]);
+        expect(reading.ids).toEqual(idsOf(entry, ID));
         expect(reading.warnings).toEqual([expect.stringMatching(EXTRA)]);
       }
     },
