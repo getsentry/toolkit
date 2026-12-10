@@ -394,6 +394,9 @@ handler ask the agent for a corrected request, and it shows that request as a
 hint that did not run. The calling agent decides whether to run it.
 `search_issues` asks only on a rejection: a valid issue query that matches
 nothing rarely has anything to fix.
+When Sentry rejects a typed built-in key, such as `project.id`, for a value
+of the wrong type, `search_issues` skips the agent and points to `tags[key]`,
+because the caller most likely meant a custom tag with that name.
 
 ### When to Use This Pattern
 

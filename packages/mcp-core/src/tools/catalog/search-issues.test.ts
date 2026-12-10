@@ -563,6 +563,44 @@ describe("search_issues", () => {
     );
   });
 
+  it("points a custom tag that shares a built-in key's name at tags[key]", async () => {
+    // The agent's usual answer swaps the key, which filters on something else.
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("project:prj_abc123", "date"),
+    );
+
+    mswServer.use(
+      http.get("https://sentry.io/api/0/organizations/*/issues/", () =>
+        HttpResponse.json(
+          {
+            detail:
+              "Error parsing search query: project.id: Invalid number: prj_abc123. Expected number then optional k, m, or b suffix (e.g. 500k).",
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    const rejection = runSearch(
+      {
+        organizationSlug: "test-org",
+        query: "project.id:prj_abc123",
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 10,
+        period: "24h",
+      },
+      mockContext,
+    );
+
+    await expect(rejection).rejects.toThrow(
+      /project\.id: Invalid number: prj_abc123[\s\S]*`tags\[project\.id\]:<value>`/,
+    );
+    await expect(rejection).rejects.not.toThrow("project:prj_abc123");
+    expect(mockGenerateText).not.toHaveBeenCalled();
+  });
+
   it("keeps Sentry's rejection of the query as written next to the suggestion", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("is:unresolved userCount:>many", "date"),
