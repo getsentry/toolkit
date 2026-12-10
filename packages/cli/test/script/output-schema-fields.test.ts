@@ -13,6 +13,7 @@ import {
 } from "valibot";
 import { describe, expect, test } from "vitest";
 import {
+  extractDocFields,
   extractSchemaFieldPaths,
   extractSchemaFields,
 } from "../../script/lib/output-schema-fields.js";
@@ -53,7 +54,7 @@ describe("extractSchemaFields", () => {
   });
 
   test("lists the item fields of arrays of objects, through wrappers", () => {
-    const [field] = extractSchemaFields(
+    const [field] = extractDocFields(
       object({
         activity: pipe(
           optional(
@@ -107,8 +108,15 @@ describe("extractSchemaFields", () => {
     });
   });
 
-  test("merges the item fields of union members once per name", () => {
+  test("leaves item fields out of the fields the CLI ships", () => {
     const [field] = extractSchemaFields(
+      object({ activity: array(object({ type: string() })) }),
+    );
+    expect(field).not.toHaveProperty("items");
+  });
+
+  test("merges the item fields of union members once per name", () => {
+    const [field] = extractDocFields(
       object({
         widgets: array(
           union([
@@ -127,7 +135,7 @@ describe("extractSchemaFields", () => {
 
   test("lists the item fields of a union of arrays", () => {
     // `release create`'s `projects`: full projects, or `{ slug }` with --dry-run
-    const [field] = extractSchemaFields(
+    const [field] = extractDocFields(
       object({
         projects: optional(
           pipe(

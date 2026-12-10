@@ -1,8 +1,8 @@
 /**
  * Markdown rendering helpers shared by the docs and skill generators.
  */
-import type { SchemaFieldInfo } from "../src/lib/formatters/output.js";
 import type { CommandInfo, PositionalInfo } from "../src/lib/introspect.js";
+import type { DocFieldInfo } from "./lib/output-schema-fields.js";
 
 /** Render structured command examples in the same form for docs and skills. */
 export function formatCommandExamples(examples: readonly string[]): string {
@@ -58,10 +58,7 @@ export function formatCommandArguments(
 }
 
 /** Table rows for `fields`, with the item fields of arrays as `name[].field`. */
-function jsonFieldRows(
-  fields: readonly SchemaFieldInfo[],
-  prefix = "",
-): string[] {
+function jsonFieldRows(fields: readonly DocFieldInfo[], prefix = ""): string[] {
   return fields.flatMap((field) => {
     const name = `${prefix}${field.name}`;
     // Escape pipe characters to avoid breaking the markdown table structure
@@ -78,7 +75,7 @@ function jsonFieldRows(
  * Format a command's JSON output fields as a Markdown table. Item fields of
  * arrays get their own rows, such as `activity[].type`.
  */
-export function formatJsonFields(fields: readonly SchemaFieldInfo[]): string {
+export function formatJsonFields(fields: readonly DocFieldInfo[]): string {
   const lines = [
     "**JSON Fields** (use `--json --fields` to select specific fields):",
     "",

@@ -534,11 +534,6 @@ export type SchemaFieldInfo = {
   description?: string | undefined;
   /** Whether the field is optional in the schema */
   optional: boolean;
-  /**
-   * Fields of each item, when the field is an array of objects. The skill
-   * references list them as `name[].field` rows.
-   */
-  items?: readonly SchemaFieldInfo[];
 };
 
 /**
