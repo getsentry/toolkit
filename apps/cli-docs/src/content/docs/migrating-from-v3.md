@@ -226,16 +226,19 @@ alias sentry-cli='sentry'
 
 ### Still work unchanged
 
-These are identical:
+These are identical, or the old plural form still works as a shortcut:
 
 | v3 | v4 |
 |----|----|
 | `sentry-cli info` | `sentry info` |
+| `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
 | `sentry-cli debug-files …` | `sentry debug-files …` |
 
 ### Renamed groups (plural → singular)
 
-Command **groups** are singular now. For now, the CLI runs the singular
+Command **groups** are singular now. The plural name still works as a shortcut
+for the bare **list** (`sentry releases` → lists releases), but any
+**subcommand** must use the singular form. For now, the CLI runs the singular
 command for you and warns that a future release will stop accepting the
 plural form:
 
@@ -263,7 +266,6 @@ command to run.
 | `sentry-cli monitors …` | `sentry monitor …` |
 | `sentry-cli repos …` | `sentry repo …` |
 | `sentry-cli events …` | `sentry event …` |
-| `sentry-cli sourcemaps …` | `sentry sourcemap …` |
 
 ```bash
 # v3
@@ -537,7 +539,7 @@ sentry auth login
 
 # Check who you are / token validity
 sentry auth status
-sentry auth whoami
+sentry auth whoami        # or the top-level: sentry whoami
 
 # CI / non-interactive — unchanged from v3
 export SENTRY_AUTH_TOKEN=sntrys_…
@@ -564,13 +566,14 @@ value `1`.
 
 ## Sourcemaps
 
-The group is `sourcemap` now, not `sourcemaps`:
+The command maps `sourcemaps` → `sourcemap` (the plural is aliased, so existing
+invocations keep working):
 
 ```bash
 # v3
 sentry-cli sourcemaps upload ./dist
 
-# v4
+# v4 (either form works)
 sentry sourcemap upload ./dist
 ```
 
