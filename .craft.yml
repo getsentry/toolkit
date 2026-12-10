@@ -226,8 +226,8 @@ workspaces:
       # io.sentry:sentry-cli on Maven Central: a POM, Gradle module metadata,
       # and one .gz binary per platform classifier. See
       # packages/cli/script/lib/maven-bundle.ts. Classified files and the
-      # module metadata of a pom-packaged bundle need Craft 3.17.0. Last, since Central can't take a
-      # version back.
+      # module metadata of a pom-packaged bundle need Craft 3.17.0. Last,
+      # since Central can't take a version back.
       - name: maven
         includeNames: *maven-bundle
         mavenCliPath: mvn
