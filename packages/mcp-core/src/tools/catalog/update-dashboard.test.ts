@@ -275,6 +275,32 @@ describe("update_dashboard", () => {
     expect(written?.["fieldAliases"]).toEqual(["Errors", "", ""]);
   });
 
+  it("edits a text widget that still reports a widget type", async () => {
+    const writes = usePutHandler();
+    const [widget] = dashboardDetailsFixture.widgets;
+    mswServer.use(
+      http.get(
+        endpoint,
+        () =>
+          HttpResponse.json({
+            ...dashboardDetailsFixture,
+            widgets: [
+              {
+                ...widget,
+                displayType: "text",
+                widgetType: "error-events",
+                queries: [],
+              },
+            ],
+          }),
+        { once: true },
+      ),
+    );
+    await update({ updateWidgets: [{ widgetId: "201", title: "Notes" }] });
+
+    expect(writes[0]?.["widgets"]).toEqual([{ id: "201", title: "Notes" }]);
+  });
+
   it("keeps an issue widget's sort when a query edit changes its columns", async () => {
     const writes = usePutHandler();
     const [widget] = dashboardDetailsFixture.widgets;

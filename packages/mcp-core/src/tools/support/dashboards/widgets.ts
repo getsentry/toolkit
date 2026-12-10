@@ -460,7 +460,10 @@ export function buildWidgetChange(
   }
   const displayType = change.displayType ?? existing.displayType ?? "";
   const aggregates = change.aggregates ?? query?.aggregates ?? [];
-  const widgetType = change.widgetType ?? existing.widgetType;
+  // Sentry clears a text widget's widgetType, so a stored one is ignored.
+  const widgetType =
+    change.widgetType ??
+    (displayType === "text" ? undefined : existing.widgetType);
   // A sort on a field the widget no longer selects would break it. Issue
   // sorts name a ranking, not a field, so they survive query edits.
   const previousSort = query?.orderby ?? "";
