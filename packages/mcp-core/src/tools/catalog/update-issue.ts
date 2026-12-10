@@ -857,6 +857,7 @@ async function tryPostReasonComment(
       issueId: string;
       text: string;
     }) => Promise<unknown>;
+    signal?: AbortSignal | undefined;
   },
   organizationSlug: string,
   issueId: string,
@@ -876,7 +877,7 @@ async function tryPostReasonComment(
     if (isDuplicateCommentError(error)) {
       return { posted: true, duplicate: true };
     }
-    if (!(error instanceof ApiClientError)) {
+    if (!apiService.signal?.aborted && !(error instanceof ApiClientError)) {
       logIssue(error);
     }
     return {
@@ -928,6 +929,7 @@ async function tryGetRelatedIssues(
     });
   } catch (error) {
     if (
+      !apiService.signal?.aborted &&
       !(error instanceof ApiClientError) &&
       !(error instanceof ConfigurationError)
     ) {
