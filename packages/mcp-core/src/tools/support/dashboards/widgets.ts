@@ -12,7 +12,9 @@ import {
   type DashboardWidgetWrite,
 } from "../../../api-client";
 import { UserInputError } from "../../../errors";
+import { formatAvailableToolCallInstruction } from "../../../internal/tool-helpers/tool-call-formatting";
 import { isPlainObject } from "../../../internal/type-guards";
+import type { DescriptionContext } from "../../types";
 import { SEARCH_SYNTAX_POINTER } from "../search-events/search-syntax";
 
 // Widget rules mirror getsentry/sentry
@@ -38,6 +40,31 @@ const DEFAULT_SIZES: Record<string, { w: number; h: number }> = {
   table: { w: 6, h: 2 },
 };
 const FALLBACK_SIZE = { w: 3, h: 2 };
+
+/**
+ * The API docs page for each dashboard write. Its request body lists every
+ * widget and query field with its rules, from the same schema Sentry checks
+ * writes against.
+ */
+export const DASHBOARD_API_DOC_PATHS = {
+  create: "/api/dashboards/create-a-new-dashboard-for-an-organization/",
+  update: "/api/dashboards/edit-an-organizations-custom-dashboard/",
+} as const;
+
+/**
+ * Points a dashboard write tool at its API docs page, or null when the
+ * session cannot call get_doc.
+ */
+export function formatDashboardDocInstruction(
+  path: string,
+  context: DescriptionContext,
+): string | null {
+  return formatAvailableToolCallInstruction({
+    toolName: "get_doc",
+    purpose: `with path \`${path}\` for every widget and query field and its rules.`,
+    ...context,
+  });
+}
 
 /** Aggregations each metric type supports, from Sentry's metrics docs. */
 const METRIC_TYPE_FUNCTIONS: Record<string, ReadonlySet<string>> = {

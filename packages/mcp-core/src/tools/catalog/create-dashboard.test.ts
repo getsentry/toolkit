@@ -7,6 +7,7 @@ import {
   getStructuredContent,
 } from "../../test-utils/structured-content";
 import { executeToolHandler } from "../catalog-runtime/availability";
+import { resolveDescription } from "../types";
 import createDashboard, {
   createDashboardOutputSchema,
 } from "./create-dashboard";
@@ -69,6 +70,25 @@ function useCreateHandler(
 }
 
 describe("create_dashboard", () => {
+  it("points at the create API docs when get_doc is available", () => {
+    const description = resolveDescription(createDashboard.description, {
+      experimentalMode: false,
+      availableToolNames: new Set(["create_dashboard", "get_doc"]),
+      directToolNames: new Set(["create_dashboard", "get_doc"]),
+    });
+    expect(description).toContain(
+      "Use the Sentry tool `get_doc` with path `/api/dashboards/create-a-new-dashboard-for-an-organization/`",
+    );
+  });
+
+  it("omits the API docs pointer when get_doc is unavailable", () => {
+    const description = resolveDescription(createDashboard.description, {
+      experimentalMode: false,
+      availableToolNames: new Set(["create_dashboard"]),
+    });
+    expect(description).not.toContain("get_doc");
+  });
+
   it("creates an errors dashboard with widgets placed in rows", async () => {
     const writes = useCreateHandler();
     const result = await create({

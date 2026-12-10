@@ -18,6 +18,8 @@ import {
 import {
   assignWidgetLayouts,
   buildNewWidget,
+  DASHBOARD_API_DOC_PATHS,
+  formatDashboardDocInstruction,
   MAX_DASHBOARD_WIDGETS,
   ParamNewDashboardWidget,
   withDashboardWriteErrors,
@@ -33,11 +35,15 @@ export default defineTool({
   title: "Create Dashboard",
   skills: ["project-management"],
   requiredScopes: ["org:read"],
-  description: [
-    "Create a Sentry dashboard with chart, table, big number, and text widgets over errors, spans, logs, metrics, or issues. Returns the saved dashboard with its URL and widget IDs.",
-    "To change an existing dashboard, use update_dashboard.",
-    "After a timeout or error, check find_dashboards before retrying: it may already exist.",
-  ].join("\n"),
+  description: (context) =>
+    [
+      "Create a Sentry dashboard with chart, table, big number, and text widgets over errors, spans, logs, metrics, or issues. Returns the saved dashboard with its URL and widget IDs.",
+      formatDashboardDocInstruction(DASHBOARD_API_DOC_PATHS.create, context),
+      "To change an existing dashboard, use update_dashboard.",
+      "After a timeout or error, check find_dashboards before retrying: it may already exist.",
+    ]
+      .filter(Boolean)
+      .join("\n"),
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),

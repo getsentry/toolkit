@@ -602,7 +602,7 @@
   {
     "name": "create_dashboard",
     "title": "Create Dashboard",
-    "description": "Create a Sentry dashboard with chart, table, big number, and text widgets over errors, spans, logs, metrics, or issues. Returns the saved dashboard with its URL and widget IDs.\nTo change an existing dashboard, use update_dashboard.\nAfter a timeout or error, check find_dashboards before retrying: it may already exist.",
+    "description": "Create a Sentry dashboard with chart, table, big number, and text widgets over errors, spans, logs, metrics, or issues. Returns the saved dashboard with its URL and widget IDs.\nUse the Sentry tool `get_doc` with path `/api/dashboards/create-a-new-dashboard-for-an-organization/` for every widget and query field and its rules.\nTo change an existing dashboard, use update_dashboard.\nAfter a timeout or error, check find_dashboards before retrying: it may already exist.",
     "inputSchema": {
       "type": "object",
       "properties": {
