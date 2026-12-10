@@ -282,8 +282,6 @@ describe("get_agent_conversation_details", () => {
             "durationMs": 300,
             "genAi": {
               "operationType": "tool",
-              "toolCallArguments": "{"query":"level:error"}",
-              "toolInput": "{"organizationSlug":"test-org"}",
               "toolName": "search_events",
             },
             "parentSpanId": "1111111111111111",
@@ -325,12 +323,9 @@ describe("get_agent_conversation_details", () => {
             "genAi": {
               "agentName": "triage-agent",
               "costTotalTokens": 42,
-              "inputMessages": "[{"role":"system","content":"You are a helpful assistant."},{"role":"user","content":"What failed in production?"}]",
               "operationType": "ai_client",
-              "outputMessages": "[{"role":"assistant","content":"The checkout worker is timing out."}]",
               "requestModel": "gpt-5-mini",
               "responseModel": "gpt-5-mini-2026-05-01",
-              "systemInstructions": "Respond with concise diagnostics.",
               "usageTotalTokens": 42,
             },
             "role": "user",
@@ -345,12 +340,9 @@ describe("get_agent_conversation_details", () => {
             "genAi": {
               "agentName": "triage-agent",
               "costTotalTokens": 42,
-              "inputMessages": "[{"role":"system","content":"You are a helpful assistant."},{"role":"user","content":"What failed in production?"}]",
               "operationType": "ai_client",
-              "outputMessages": "[{"role":"assistant","content":"The checkout worker is timing out."}]",
               "requestModel": "gpt-5-mini",
               "responseModel": "gpt-5-mini-2026-05-01",
-              "systemInstructions": "Respond with concise diagnostics.",
               "usageTotalTokens": 42,
             },
             "metadata": {
@@ -383,9 +375,7 @@ describe("get_agent_conversation_details", () => {
           {
             "content": "Can you inspect the failing event?",
             "genAi": {
-              "inputMessages": "[{"role":"user","content":"Can you inspect the failing event?"}]",
               "operationType": "ai_client",
-              "responseText": "I found the timeout stack trace.",
               "usageTotalTokens": 58,
             },
             "role": "user",
@@ -397,9 +387,7 @@ describe("get_agent_conversation_details", () => {
           {
             "content": "I found the timeout stack trace.",
             "genAi": {
-              "inputMessages": "[{"role":"user","content":"Can you inspect the failing event?"}]",
               "operationType": "ai_client",
-              "responseText": "I found the timeout stack trace.",
               "usageTotalTokens": 58,
             },
             "metadata": {
@@ -456,7 +444,7 @@ describe("get_agent_conversation_details", () => {
     }
   });
 
-  it("truncates large GenAI message and tool payload attributes while preserving span IDs", async () => {
+  it("previews long content once per span and returns a span in full by span ID", async () => {
     const longValue = "x".repeat(4100);
     mockConversationEndpoint("test-org", "conv-large-attrs", [
       {
@@ -474,54 +462,64 @@ describe("get_agent_conversation_details", () => {
       },
     ]);
 
-    // The payloads overflow one page, so read the whole transcript.
-    const structuredContent = await readAllPages({
+    const previews = await readPage({
       organizationSlug: "test-org",
       conversationId: "conv-large-attrs",
     });
-    expect(structuredContent.timeline).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          type: "message",
-          spanId: "large-ai-1",
-          traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          genAi: expect.objectContaining({
-            inputMessages: expect.stringMatching(/\.\.\. \[truncated\]$/),
-            truncatedFields: ["inputMessages"],
-          }),
-        }),
-        expect.objectContaining({
-          type: "tool_call",
-          spanId: "large-tool-1",
-          traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          arguments: expect.stringMatching(/\.\.\. \[truncated\]$/),
-          input: expect.stringMatching(/\.\.\. \[truncated\]$/),
-          genAi: expect.objectContaining({
-            operationType: "tool",
-          }),
-        }),
-      ]),
-    );
-    expect(structuredContent.spanSummaries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          spanId: "large-ai-1",
-          traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          genAi: expect.objectContaining({
-            inputMessages: expect.stringMatching(/\.\.\. \[truncated\]$/),
-            truncatedFields: ["inputMessages"],
-          }),
-        }),
-        expect.objectContaining({
-          spanId: "large-tool-1",
-          traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          genAi: expect.objectContaining({
-            toolCallArguments: expect.stringMatching(/\.\.\. \[truncated\]$/),
-            toolInput: expect.stringMatching(/\.\.\. \[truncated\]$/),
-            truncatedFields: ["toolCallArguments", "toolInput"],
-          }),
-        }),
-      ]),
+    const [userMessage, assistantMessage, toolCall] = previews.timeline;
+    expect(userMessage).toMatchObject({
+      type: "message",
+      spanId: "large-ai-1",
+      content: `${"x".repeat(1000)}… (+3100 chars)`,
+    });
+    // The raw payloads live once, in the span summary.
+    expect(userMessage?.genAi).not.toHaveProperty("inputMessages");
+    expect(assistantMessage?.genAi).not.toHaveProperty("outputMessages");
+    expect(toolCall).toMatchObject({
+      type: "tool_call",
+      spanId: "large-tool-1",
+      arguments: `${"x".repeat(1000)}… (+3100 chars)`,
+      input: `${"x".repeat(1000)}… (+3100 chars)`,
+    });
+    const [aiSummary, toolSummary] = previews.spanSummaries;
+    expect(aiSummary?.genAi).toMatchObject({
+      inputMessages: `${"x".repeat(500)}… (+3600 chars)`,
+      truncatedFields: ["inputMessages"],
+    });
+    expect(toolSummary?.genAi).not.toHaveProperty("toolCallArguments");
+    expect(toolSummary?.genAi).not.toHaveProperty("toolInput");
+    expect(previews["notes"]).toEqual([
+      "Content ending in `… (+N chars)` is a preview. Pass a step's `spanId` for its full content, such as `large-ai-1`.",
+    ]);
+
+    const full = await readPage({
+      organizationSlug: "test-org",
+      conversationId: "conv-large-attrs",
+      spanId: "large-tool-1",
+    });
+    expect(
+      full.timeline.find((event) => event.spanId === "large-tool-1"),
+    ).toMatchObject({ arguments: longValue, input: longValue });
+    // Other spans on the page stay previews.
+    expect(full.timeline[0]).toMatchObject({
+      content: `${"x".repeat(1000)}… (+3100 chars)`,
+    });
+    expect(full["notes"]).toEqual([
+      "Content ending in `… (+N chars)` is a preview. Pass a step's `spanId` for its full content, such as `large-ai-1`.",
+    ]);
+    expect(full.page).toEqual(previews.page);
+
+    const fullAi = await readPage({
+      organizationSlug: "test-org",
+      conversationId: "conv-large-attrs",
+      spanId: "large-ai-1",
+    });
+    expect(fullAi.timeline[0]).toMatchObject({ content: longValue });
+    expect(fullAi.spanSummaries[0]?.genAi).toMatchObject({
+      inputMessages: longValue,
+    });
+    expect(fullAi.spanSummaries[0]?.genAi).not.toHaveProperty(
+      "truncatedFields",
     );
   });
 
@@ -1131,15 +1129,15 @@ describe("get_agent_conversation_details", () => {
       expect(first["totalTokens"]).toBe(120);
       expect(first.page).toMatchInlineSnapshot(`
         {
-          "eventCount": 3,
-          "nextCursor": "events:3",
+          "eventCount": 12,
+          "nextCursor": "events:12",
           "number": 1,
           "previousCursor": null,
-          "remainingEvents": 21,
-          "remainingSpanSummaries": 10,
-          "spanSummaryCount": 3,
+          "remainingEvents": 12,
+          "remainingSpanSummaries": 6,
+          "spanSummaryCount": 7,
           "totalEvents": 24,
-          "totalPages": 8,
+          "totalPages": 2,
         }
       `);
       expect(JSON.stringify(first).length).toBeLessThan(30_000);

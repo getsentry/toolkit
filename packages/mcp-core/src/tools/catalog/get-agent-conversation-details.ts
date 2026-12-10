@@ -80,9 +80,14 @@ type GenAIAttributes = {
   toolInput?: string;
   truncatedFields?: string[];
 };
-type ToolCallGenAIAttributes = Omit<
+type GenAIMetadata = Pick<
   GenAIAttributes,
-  "toolName" | "toolCallArguments" | "toolInput" | "truncatedFields"
+  | "operationType"
+  | "agentName"
+  | "requestModel"
+  | "responseModel"
+  | "usageTotalTokens"
+  | "costTotalTokens"
 >;
 type SpanSummary = {
   spanId: string;
@@ -224,6 +229,7 @@ export const aiConversationDetailsOutputSchema = z.object({
   spanSummaries: z.array(spanSummarySchema),
   timeline: z.array(timelineEventSchema),
   page: transcriptPageSchema,
+  notes: z.array(z.string()).optional(),
 });
 
 type AIConversationDetailsOutput = z.infer<
@@ -264,19 +270,32 @@ function durationMs(span: AIConversationSpan): number {
   );
 }
 
-const MAX_RAW_GEN_AI_ATTRIBUTE_LENGTH = 4000;
+// Preview lengths for content that a page shows by default. Passing a span's
+// `spanId` returns that span in full.
+const CONTENT_PREVIEW_LENGTH = 1000;
+const PAYLOAD_PREVIEW_LENGTH = 500;
 
-function truncateAttribute(
-  field: string,
+/**
+ * How a span's content is projected: as previews of at most `limit`
+ * characters, or in full when `limit` is undefined. `truncatedSpanIds`
+ * collects the spans that had something cut.
+ */
+type Projection = {
+  limit: { content: number; payload: number } | undefined;
+  truncatedSpanIds: Set<string>;
+};
+
+/** Cuts a value to `limit` characters and says how many were left out. */
+function preview(
   value: string | undefined,
-  truncatedFields: string[],
+  limit: number | undefined,
+  onTruncate: () => void,
 ): string | undefined {
-  if (value === undefined || value.length <= MAX_RAW_GEN_AI_ATTRIBUTE_LENGTH) {
+  if (value === undefined || limit === undefined || value.length <= limit) {
     return value;
   }
-
-  truncatedFields.push(field);
-  return `${value.slice(0, MAX_RAW_GEN_AI_ATTRIBUTE_LENGTH)}... [truncated]`;
+  onTruncate();
+  return `${value.slice(0, limit)}… (+${value.length - limit} chars)`;
 }
 
 function getOperationType(span: AIConversationSpan): string | undefined {
@@ -423,12 +442,10 @@ function extractAssistantContent(span: AIConversationSpan): string | null {
   return span["gen_ai.response.text"] ?? span["gen_ai.response.object"] ?? null;
 }
 
-/** Projects documented GenAI fields into the MCP contract and marks truncated raw payloads. */
-function buildGenAIAttributes(
+/** The GenAI metadata a timeline event carries; its payloads live in its span summary. */
+function buildGenAIMetadata(
   span: AIConversationSpan,
-): GenAIAttributes | undefined {
-  const truncatedFields: string[] = [];
-
+): GenAIMetadata | undefined {
   const attributes = omitUndefined({
     operationType: getOperationType(span),
     agentName: span["gen_ai.agent.name"],
@@ -436,60 +453,73 @@ function buildGenAIAttributes(
     responseModel: span["gen_ai.response.model"],
     usageTotalTokens: optionalNumeric(span["gen_ai.usage.total_tokens"]),
     costTotalTokens: optionalNumeric(span["gen_ai.cost.total_tokens"]),
-    systemInstructions: truncateAttribute(
-      "systemInstructions",
-      span["gen_ai.system_instructions"],
-      truncatedFields,
-    ),
-    inputMessages: truncateAttribute(
-      "inputMessages",
-      span["gen_ai.input.messages"],
-      truncatedFields,
-    ),
-    outputMessages: truncateAttribute(
-      "outputMessages",
-      span["gen_ai.output.messages"],
-      truncatedFields,
-    ),
-    requestMessages: truncateAttribute(
-      "requestMessages",
-      span["gen_ai.request.messages"],
-      truncatedFields,
-    ),
-    responseText: truncateAttribute(
-      "responseText",
-      span["gen_ai.response.text"],
-      truncatedFields,
-    ),
-    responseObject: truncateAttribute(
-      "responseObject",
-      span["gen_ai.response.object"],
-      truncatedFields,
-    ),
-    toolDefinitions: truncateAttribute(
-      "toolDefinitions",
-      span["gen_ai.tool.definitions"],
-      truncatedFields,
-    ),
-    toolName: span["gen_ai.tool.name"],
-    toolCallArguments: truncateAttribute(
-      "toolCallArguments",
-      span["gen_ai.tool.call.arguments"],
-      truncatedFields,
-    ),
-    toolInput: truncateAttribute(
-      "toolInput",
-      span["gen_ai.tool.input"],
-      truncatedFields,
-    ),
-    truncatedFields:
-      truncatedFields.length > 0 ? truncatedFields.sort() : undefined,
   });
   return Object.keys(attributes).length > 0 ? attributes : undefined;
 }
 
+/** A tool span with a name gets a tool call event, which shows its arguments and input. */
+function hasToolCallEvent(span: AIConversationSpan): boolean {
+  return getOperationType(span) === "tool" && Boolean(span["gen_ai.tool.name"]);
+}
+
+/**
+ * Projects documented GenAI fields into the MCP contract. Each payload is
+ * shown once: a tool call's arguments and input on its timeline event, and
+ * every other raw payload here, as a preview unless the projection is full.
+ */
+function buildGenAIAttributes(
+  span: AIConversationSpan,
+  projection: Projection,
+): GenAIAttributes | undefined {
+  const truncatedFields: string[] = [];
+  const payload = (
+    field: keyof GenAIAttributes,
+    value: string | undefined,
+  ): string | undefined =>
+    preview(value, projection.limit?.payload, () => {
+      truncatedFields.push(field);
+    });
+  const toolPayloads = !hasToolCallEvent(span);
+
+  const attributes = omitUndefined({
+    ...buildGenAIMetadata(span),
+    systemInstructions: payload(
+      "systemInstructions",
+      span["gen_ai.system_instructions"],
+    ),
+    inputMessages: payload("inputMessages", span["gen_ai.input.messages"]),
+    outputMessages: payload("outputMessages", span["gen_ai.output.messages"]),
+    requestMessages: payload(
+      "requestMessages",
+      span["gen_ai.request.messages"],
+    ),
+    responseText: payload("responseText", span["gen_ai.response.text"]),
+    responseObject: payload("responseObject", span["gen_ai.response.object"]),
+    toolDefinitions: payload(
+      "toolDefinitions",
+      span["gen_ai.tool.definitions"],
+    ),
+    toolName: span["gen_ai.tool.name"],
+    toolCallArguments: toolPayloads
+      ? payload("toolCallArguments", span["gen_ai.tool.call.arguments"])
+      : undefined,
+    toolInput: toolPayloads
+      ? payload("toolInput", span["gen_ai.tool.input"])
+      : undefined,
+    truncatedFields:
+      truncatedFields.length > 0 ? truncatedFields.sort() : undefined,
+  });
+  if (truncatedFields.length > 0) {
+    projection.truncatedSpanIds.add(span.span_id);
+  }
+  return Object.keys(attributes).length > 0 ? attributes : undefined;
+}
+
 /** Builds the MCP-facing span summary with IDs for raw span follow-up. */
-function buildSpanSummary(span: AIConversationSpan): SpanSummary {
+function buildSpanSummary(
+  span: AIConversationSpan,
+  projection: Projection,
+): SpanSummary {
   return omitUndefined({
     spanId: span.span_id,
     traceId: span.trace,
@@ -504,27 +534,19 @@ function buildSpanSummary(span: AIConversationSpan): SpanSummary {
     spanStatus: span["span.status"],
     transaction: span.transaction,
     isTransaction: span.is_transaction,
-    genAi: buildGenAIAttributes(span),
+    genAi: buildGenAIAttributes(span, projection),
   });
 }
 
-function buildToolCallGenAIAttributes(
-  attributes: GenAIAttributes | undefined,
-): ToolCallGenAIAttributes | undefined {
-  if (!attributes) {
-    return undefined;
-  }
-
-  const {
-    toolName: _toolName,
-    toolCallArguments: _toolCallArguments,
-    toolInput: _toolInput,
-    truncatedFields: _truncatedFields,
-    ...timelineAttributes
-  } = attributes;
-  return Object.keys(timelineAttributes).length > 0
-    ? timelineAttributes
-    : undefined;
+/** Previews a timeline event's content and records the span when it was cut. */
+function previewContent(
+  span: AIConversationSpan,
+  value: string | undefined,
+  projection: Projection,
+): string | undefined {
+  return preview(value, projection.limit?.content, () => {
+    projection.truncatedSpanIds.add(span.span_id);
+  });
 }
 
 // Attributes that hold what a step said or did, as opposed to its metadata.
@@ -563,12 +585,14 @@ function countFailedSpans(spans: AIConversationSpan[]): number {
   }).length;
 }
 
-function buildToolCall(span: AIConversationSpan): ToolCall | null {
+function buildToolCall(
+  span: AIConversationSpan,
+  projection: Projection,
+): ToolCall | null {
   const name = span["gen_ai.tool.name"];
   if (!name) {
     return null;
   }
-  const genAi = buildGenAIAttributes(span);
 
   return omitUndefined({
     type: "tool_call" as const,
@@ -578,16 +602,23 @@ function buildToolCall(span: AIConversationSpan): ToolCall | null {
     timestamp: timestampMs(span["precise.start_ts"]),
     durationMs: durationMs(span),
     status: span["span.status"],
-    arguments: genAi?.toolCallArguments,
-    input: genAi?.toolInput,
+    arguments: previewContent(
+      span,
+      span["gen_ai.tool.call.arguments"],
+      projection,
+    ),
+    input: previewContent(span, span["gen_ai.tool.input"], projection),
     contentRecorded: contentNotRecorded(span, TOOL_CONTENT_ATTRIBUTES),
-    genAi: buildToolCallGenAIAttributes(genAi),
+    genAi: buildGenAIMetadata(span),
   });
 }
 
-function buildMessageEvents(span: AIConversationSpan): ConversationMessage[] {
+function buildMessageEvents(
+  span: AIConversationSpan,
+  projection: Projection,
+): ConversationMessage[] {
   const spanDurationMs = durationMs(span);
-  const genAi = buildGenAIAttributes(span);
+  const genAi = buildGenAIMetadata(span);
   const metadata = omitUndefined({
     agentName: span["gen_ai.agent.name"],
     model: span["gen_ai.response.model"] ?? span["gen_ai.request.model"],
@@ -602,7 +633,7 @@ function buildMessageEvents(span: AIConversationSpan): ConversationMessage[] {
       omitUndefined({
         type: "message" as const,
         role: "user" as const,
-        content: userContent,
+        content: previewContent(span, userContent, projection) ?? "",
         timestamp: timestampMs(span["precise.start_ts"]),
         spanId: span.span_id,
         traceId: span.trace,
@@ -619,7 +650,7 @@ function buildMessageEvents(span: AIConversationSpan): ConversationMessage[] {
       omitUndefined({
         type: "message" as const,
         role: "assistant" as const,
-        content: assistantContent,
+        content: previewContent(span, assistantContent, projection) ?? "",
         timestamp: timestampMs(span["precise.finish_ts"]),
         spanId: span.span_id,
         traceId: span.trace,
@@ -663,20 +694,23 @@ function buildMessageEvents(span: AIConversationSpan): ConversationMessage[] {
   return events;
 }
 
-function extractTimeline(spans: AIConversationSpan[]): TimelineEvent[] {
+function extractTimeline(
+  spans: AIConversationSpan[],
+  projection: Projection,
+): TimelineEvent[] {
   const events: TimelineEvent[] = [];
 
   for (const span of spans) {
     const operationType = getOperationType(span);
     if (operationType === "tool") {
-      const toolCall = buildToolCall(span);
+      const toolCall = buildToolCall(span, projection);
       if (toolCall) {
         events.push(toolCall);
       }
       continue;
     }
     if (operationType === "ai_client") {
-      events.push(...buildMessageEvents(span));
+      events.push(...buildMessageEvents(span, projection));
     }
   }
 
@@ -694,6 +728,24 @@ function extractTimeline(spans: AIConversationSpan[]): TimelineEvent[] {
 
 function countAICalls(spans: AIConversationSpan[]): number {
   return spans.filter((span) => getOperationType(span) === "ai_client").length;
+}
+
+/** Replaces the previews of one span on a page with its full content. */
+function showSpanInFull(
+  paged: { events: TimelineEvent[]; summaries: SpanSummary[] },
+  span: AIConversationSpan,
+): { events: TimelineEvent[]; summaries: SpanSummary[] } {
+  const full: Projection = { limit: undefined, truncatedSpanIds: new Set() };
+  const fullEvents = extractTimeline([span], full);
+  let next = 0;
+  return {
+    events: paged.events.map((event) =>
+      event.spanId === span.span_id ? (fullEvents[next++] ?? event) : event,
+    ),
+    summaries: paged.summaries.map((summary) =>
+      summary.spanId === span.span_id ? buildSpanSummary(span, full) : summary,
+    ),
+  };
 }
 
 /** Builds the stable structured artifact returned as conversation details. */
@@ -720,14 +772,21 @@ function buildConversationArtifact({
   cursor: string | undefined;
   spanId: string | undefined;
 }): AIConversationDetailsOutput {
-  const timeline = extractTimeline(spans);
-  const spanSummaries = spans.map(buildSpanSummary).sort((a, b) => {
-    const timestampDiff = a.timestamp - b.timestamp;
-    if (timestampDiff !== 0) {
-      return timestampDiff;
-    }
-    return a.spanId.localeCompare(b.spanId);
-  });
+  const previews: Projection = {
+    limit: { content: CONTENT_PREVIEW_LENGTH, payload: PAYLOAD_PREVIEW_LENGTH },
+    truncatedSpanIds: new Set(),
+  };
+  const timeline = extractTimeline(spans, previews);
+  const spanSummaries = spans
+    .map((span) => buildSpanSummary(span, previews))
+    .sort((a, b) => {
+      const timestampDiff = a.timestamp - b.timestamp;
+      if (timestampDiff !== 0) {
+        return timestampDiff;
+      }
+      return a.spanId.localeCompare(b.spanId);
+    });
+  // Pages are cut on the previews, so a span shown in full never moves a page boundary.
   const paged = paginateTranscript({
     events: timeline,
     summaries: spanSummaries,
@@ -735,6 +794,22 @@ function buildConversationArtifact({
     spanId,
     conversationLabel: `conversation ${conversationId}`,
   });
+  const focusedSpan = spanId
+    ? spans.find((span) => span.span_id === spanId.toLowerCase())
+    : undefined;
+  const page = focusedSpan
+    ? showSpanInFull(paged, focusedSpan)
+    : { events: paged.events, summaries: paged.summaries };
+  const cutSpanIds = [
+    ...new Set(
+      [...page.events, ...page.summaries]
+        .map((item) => item.spanId)
+        .filter(
+          (id) =>
+            id !== focusedSpan?.span_id && previews.truncatedSpanIds.has(id),
+        ),
+    ),
+  ];
   const traceIds = [...new Set(spans.map((span) => span.trace))].sort();
   const projects = [...new Set(spans.map((span) => span.project))].sort();
   const startTimestamp =
@@ -770,9 +845,15 @@ function buildConversationArtifact({
       (sum, span) => sum + numeric(span["gen_ai.usage.total_tokens"]),
       0,
     ),
-    spanSummaries: paged.summaries,
-    timeline: paged.events,
+    spanSummaries: page.summaries,
+    timeline: page.events,
     page: paged.page,
+    notes:
+      cutSpanIds.length > 0
+        ? [
+            `Content ending in \`… (+N chars)\` is a preview. Pass a step's \`spanId\` for its full content, such as \`${cutSpanIds[0]}\`.`,
+          ]
+        : undefined,
   });
 }
 
@@ -783,7 +864,7 @@ export default defineTool({
   requiredScopes: ["event:read", "project:read"],
 
   description:
-    "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters. To find conversations, use search_agent_conversations.",
+    "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
 
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
@@ -814,7 +895,7 @@ export default defineTool({
       .trim()
       .optional()
       .describe(
-        "Span ID to jump to: returns the transcript page that holds this span. Not with `cursor`.",
+        "Span ID to jump to: returns the transcript page that holds this span, with that span's content in full. Not with `cursor`.",
       ),
     regionUrl: ParamRegionUrl.optional(),
   },
