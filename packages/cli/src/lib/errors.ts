@@ -730,8 +730,9 @@ export function validationError(
 }
 
 /**
- * `ValidationError` field for `--open` with a non-loopback `--host`: the
- * browser UI only connects to a loopback receiver (CLI-3XY).
+ * `ValidationError` field for `--open` or `--session` with a non-loopback
+ * `--host`: the browser UI only connects to a loopback receiver (CLI-3XY), and
+ * the Local daemon that hosts sessions only listens on loopback (CLI-5CY).
  */
 export const HOST_NOT_LOOPBACK_FIELD = "host.not_loopback";
 
