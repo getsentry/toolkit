@@ -356,7 +356,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: ${{ env.NODE_VERSION_22 }}
+          node-version: ${{ env.NODE_VERSION_24 }}
           # No cache in a job that builds a release artifact.
           package-manager-cache: false
       - name: Install dependencies
