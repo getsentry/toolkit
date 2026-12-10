@@ -73,6 +73,11 @@ test("Accept: text/markdown follows moved pages with a redirect", () => {
       status: 308,
     });
     assert.deepEqual(route(routes, path, BROWSER_ACCEPT), { path, headers: { Vary: "Accept" } });
+    // Vercel applies the .md rewrite ahead of the redirect, so it must not match.
+    assert.equal(
+      routes.some((r) => r.dest?.endsWith(".md") && new RegExp(r.src).test(path)),
+      false,
+    );
   }
 });
 

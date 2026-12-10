@@ -12,6 +12,11 @@ const HANDOFF_FUNCTION = "install-handoff";
 
 // Page paths: no file extension, and not the install scripts above.
 const PAGE = "^/(?!install(?:\\.ps1)?(?:/|$))(?!.*\\.[^/]*$)";
+// Moved pages. Vercel applies the .md rewrite below before their redirects,
+// so the rewrite has to skip them.
+const MOVED = Object.keys(redirects)
+  .map((from) => from.slice(1))
+  .join("|");
 const WANTS_MARKDOWN = [
   { type: "header", key: "accept", value: { re: ".*text/markdown.*" } },
 ];
@@ -40,9 +45,6 @@ const routes = [
   // `Accept: text/markdown` gets the page's prebuilt .md file, which is
   // served as text/markdown. Pages without one 404. Moved pages redirect
   // instead of serving Astro's HTML redirect page.
-  { src: "^/probe-a/?$", status: 308, headers: { Location: "/getting-started/" } },
-  { src: "^/probe-b/?$", has: WANTS_MARKDOWN, status: 308, headers: { Location: "/getting-started/" } },
-  { src: "^/probe-c/?$", status: 308, headers: { Location: "/commands/debug-files/#x" } },
   ...Object.entries(redirects).map(([from, to]) => ({
     src: `^${from}/?$`,
     has: WANTS_MARKDOWN,
@@ -52,7 +54,7 @@ const routes = [
   { src: `${PAGE}.*$`, headers: { Vary: "Accept" }, continue: true },
   { src: "^/$", has: WANTS_MARKDOWN, dest: "/index.md", check: true },
   {
-    src: `${PAGE}(?!(?:probe-a|${Object.keys(redirects).map((r) => r.slice(1)).join("|")})/?$)(.*[^/])/?$`,
+    src: `${PAGE}(?!(?:${MOVED})/?$)(.*[^/])/?$`,
     has: WANTS_MARKDOWN,
     dest: "/$1.md",
     check: true,
