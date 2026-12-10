@@ -682,6 +682,9 @@ export default defineTool({
       } else {
         const issues = await apiService.listIssues({
           organizationSlug: orgSlug,
+          // An event ID names one event, so look in every project the user
+          // can access, not only their teams' projects (Sentry's default).
+          projectId: "-1",
           query: eventId,
         });
         const found = issues.at(0);
