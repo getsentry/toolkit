@@ -1,3 +1,4 @@
+import { selectThread } from "@sentry/toolkit-core/event-threads";
 import { z } from "zod";
 import { ThreadsEntrySchema } from "../../api-client";
 import type { SentryApiService, ThreadEntrySchema } from "../../api-client";
@@ -14,17 +15,6 @@ import {
 } from "./structured-stacktrace";
 
 type Thread = z.infer<typeof ThreadEntrySchema>;
-type ThreadSelector = string | number | undefined;
-
-type SelectedThread =
-  | {
-      kind: "selected";
-      thread: Thread;
-    }
-  | {
-      kind: "not_found" | "ambiguous";
-      message: string;
-    };
 
 const SELECTOR_HINT =
   "Pass `thread` as a numeric thread id or exact thread name.";
@@ -144,86 +134,4 @@ function getThreads(event: Event): Thread[] {
   const threadsEntry = event.entries.find((entry) => entry.type === "threads");
   const result = ThreadsEntrySchema.safeParse(threadsEntry?.data);
   return result.success ? (result.data.values ?? []) : [];
-}
-
-function selectThread(
-  threads: Thread[],
-  selector: ThreadSelector,
-): SelectedThread {
-  if (selector === undefined) {
-    const selected = selectSentryDefaultThread(threads);
-    return selected
-      ? { kind: "selected", thread: selected }
-      : { kind: "not_found", message: "No threads were found." };
-  }
-
-  if (typeof selector === "number") {
-    return selectUnique(
-      threads,
-      (thread) => String(thread.id) === String(selector),
-      `No thread found with ID ${selector}.`,
-      `Multiple threads matched ID ${selector}.`,
-    );
-  }
-
-  const nameMatch = selectUnique(
-    threads,
-    (thread) => thread.name === selector,
-    "",
-    `Multiple threads matched name "${selector}".`,
-  );
-  if (nameMatch.kind !== "not_found") {
-    return nameMatch;
-  }
-
-  if (/^-?\d+$/.test(selector)) {
-    return selectUnique(
-      threads,
-      (thread) => String(thread.id) === selector,
-      `No thread found with name or ID "${selector}".`,
-      `Multiple threads matched ID ${selector}.`,
-    );
-  }
-
-  return {
-    kind: "not_found",
-    message: `No thread found with name "${selector}".`,
-  };
-}
-
-// Mirrors Sentry's thread UI default: crashed first, otherwise a thread with a
-// stacktrace, otherwise the first available thread.
-function selectSentryDefaultThread(threads: Thread[]): Thread | undefined {
-  const sortedThreads = [...threads].sort(
-    (a, b) => Number(Boolean(b.crashed)) - Number(Boolean(a.crashed)),
-  );
-  return (
-    sortedThreads.find((thread) => thread.crashed) ??
-    sortedThreads.find((thread) => hasFrames(thread)) ??
-    sortedThreads[0]
-  );
-}
-
-function hasFrames(thread: Thread): boolean {
-  return Boolean(thread.stacktrace?.frames.length);
-}
-
-function selectUnique(
-  threads: Thread[],
-  predicate: (thread: Thread) => boolean,
-  notFoundMessage: string,
-  ambiguousMessage: string,
-): SelectedThread {
-  const matches = threads.filter(predicate);
-  const [match] = matches;
-
-  if (!match) {
-    return { kind: "not_found", message: notFoundMessage };
-  }
-
-  if (matches.length > 1) {
-    return { kind: "ambiguous", message: ambiguousMessage };
-  }
-
-  return { kind: "selected", thread: match };
 }
