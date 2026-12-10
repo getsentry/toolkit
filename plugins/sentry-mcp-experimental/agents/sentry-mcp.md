@@ -85,6 +85,7 @@ allowedTools:
   - unlink_issue
   - update_alert_rule
   - update_attribute
+  - update_dashboard
   - update_dsn
   - update_issue
   - update_metric_monitor

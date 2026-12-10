@@ -86,6 +86,7 @@ allowedTools:
   - submit_feedback_to_sentry_team
   - unlink_issue
   - update_alert_rule
+  - update_dashboard
   - update_dsn
   - update_issue
   - update_metric_monitor

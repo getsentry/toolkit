@@ -586,7 +586,7 @@
     "description": "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and dashboards",
     "defaultEnabled": false,
     "order": 5,
-    "toolCount": 27,
+    "toolCount": 28,
     "tools": [
       {
         "name": "add_team_to_project",
@@ -697,6 +697,11 @@
         "name": "update_alert_rule",
         "description": "Update a Sentry Alert (notification workflow): name, status, owner, environment, notification frequency, triggers, notification actions, and connected projects or monitors.\nRead it with get_alert_rule first; get_alert_options lists valid actions, conditions, and sources. Omitted fields stay unchanged.\nMetric Monitor queries and thresholds change with update_metric_monitor; cron and uptime monitors have their own tools.",
         "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "update_dashboard",
+        "description": "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.\nRead it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "update_dsn",

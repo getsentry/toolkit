@@ -19,6 +19,7 @@ export type DashboardWidgetQueryWrite = {
   id?: string;
   name?: string;
   fields?: string[];
+  fieldAliases?: string[];
   aggregates?: string[];
   columns?: string[];
   conditions?: string;

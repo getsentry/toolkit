@@ -18304,6 +18304,543 @@
     "surface": "direct"
   },
   {
+    "name": "update_dashboard",
+    "title": "Update Dashboard",
+    "description": "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.\nRead it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.\nUse the Sentry tool `get_doc` with path `/api/dashboards/edit-an-organizations-custom-dashboard/` for every widget and query field and its rules.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dashboardIdOrTitle": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The dashboard's numeric ID or exact title; a title must match exactly one dashboard, ignoring case."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "addWidgets": {
+          "description": "Widgets to add, placed after the existing ones by default.",
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 15000,
+                "description": "Shown under the title, up to 350 characters. For a text widget, its markdown content."
+              },
+              "displayType": {
+                "type": "string",
+                "enum": [
+                  "line",
+                  "area",
+                  "bar",
+                  "categorical_bar",
+                  "table",
+                  "big_number",
+                  "text"
+                ]
+              },
+              "widgetType": {
+                "type": "string",
+                "enum": [
+                  "error-events",
+                  "spans",
+                  "logs",
+                  "tracemetrics",
+                  "issue"
+                ],
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+              },
+              "aggregates": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Aggregates to plot, such as count() or p95(span.duration). A numeric custom attribute in spans or logs is tags[name,number]. tracemetrics uses aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)."
+              },
+              "groupBy": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet."
+              },
+              "query": {
+                "type": "string",
+                "description": "The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written, such as `level:error url:*checkout*`. Look up keys with search_attributes."
+              },
+              "sort": {
+                "type": "string",
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "Groups or rows to show. Grouped charts default to the most Sentry allows."
+              },
+              "layout": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "w": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  "h": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["x", "y", "w", "h"],
+                "description": "Position in the 6-column grid. Omit to place the widget after the existing ones."
+              }
+            },
+            "required": ["title", "displayType"]
+          }
+        },
+        "updateWidgets": {
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 15000,
+                "description": "Shown under the title, up to 350 characters. For a text widget, its markdown content."
+              },
+              "displayType": {
+                "type": "string",
+                "enum": [
+                  "line",
+                  "area",
+                  "bar",
+                  "categorical_bar",
+                  "table",
+                  "big_number",
+                  "text"
+                ]
+              },
+              "widgetType": {
+                "type": "string",
+                "enum": [
+                  "error-events",
+                  "spans",
+                  "logs",
+                  "tracemetrics",
+                  "issue"
+                ],
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+              },
+              "aggregates": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Aggregates to plot, such as count() or p95(span.duration). A numeric custom attribute in spans or logs is tags[name,number]. tracemetrics uses aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)."
+              },
+              "groupBy": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet."
+              },
+              "query": {
+                "type": "string",
+                "description": "The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written, such as `level:error url:*checkout*`. Look up keys with search_attributes."
+              },
+              "sort": {
+                "type": "string",
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "Groups or rows to show. Grouped charts default to the most Sentry allows."
+              },
+              "layout": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "w": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  "h": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["x", "y", "w", "h"],
+                "description": "Position in the 6-column grid. Omit to place the widget after the existing ones."
+              },
+              "widgetId": {
+                "type": "string",
+                "pattern": "^\\d+$",
+                "description": "Widget ID from get_dashboard_details."
+              }
+            },
+            "required": ["widgetId"]
+          }
+        },
+        "removeWidgetIds": {
+          "description": "IDs of widgets to delete, from get_dashboard_details.",
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          }
+        }
+      },
+      "required": ["organizationSlug", "dashboardIdOrTitle"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "dashboard": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "dateCreated": {
+              "type": ["string", "null"]
+            },
+            "createdBy": {
+              "type": ["string", "null"]
+            },
+            "createdByEmail": {
+              "type": ["string", "null"]
+            },
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "environments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "period": {
+              "type": ["string", "null"]
+            },
+            "start": {
+              "type": ["string", "null"]
+            },
+            "end": {
+              "type": ["string", "null"]
+            },
+            "utc": {
+              "type": ["boolean", "null"]
+            },
+            "expired": {
+              "type": ["boolean", "null"]
+            },
+            "prebuiltId": {
+              "type": ["string", "null"]
+            },
+            "isFavorited": {
+              "type": "boolean"
+            },
+            "filters": {
+              "type": "object",
+              "properties": {
+                "releases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "releaseIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "globalFilters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dataset": {
+                        "type": ["string", "null"]
+                      },
+                      "tagKey": {
+                        "type": ["string", "null"]
+                      },
+                      "value": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["dataset", "tagKey", "value"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["releases", "releaseIds", "globalFilters"],
+              "additionalProperties": false
+            },
+            "widgets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": ["string", "null"]
+                  },
+                  "displayType": {
+                    "type": ["string", "null"]
+                  },
+                  "widgetType": {
+                    "type": ["string", "null"]
+                  },
+                  "datasetSource": {
+                    "type": ["string", "null"]
+                  },
+                  "interval": {
+                    "type": ["string", "null"]
+                  },
+                  "limit": {
+                    "type": ["number", "null"]
+                  },
+                  "layout": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": ["number", "null"]
+                          },
+                          "y": {
+                            "type": ["number", "null"]
+                          },
+                          "w": {
+                            "type": ["number", "null"]
+                          },
+                          "h": {
+                            "type": ["number", "null"]
+                          }
+                        },
+                        "required": ["x", "y", "w", "h"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "queries": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "conditions": {
+                          "type": ["string", "null"]
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "aggregates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "orderby": {
+                          "type": ["string", "null"]
+                        },
+                        "transformations": {
+                          "description": "Saved ordered transformations per aggregate position. Duplicate aggregates are separate entries. Omitted when none are saved; null when this Sentry server does not report transformations.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "aggregateIndex": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "Zero-based position in `aggregates`."
+                                  },
+                                  "aggregate": {
+                                    "description": "Aggregate at that position; null when the query has none there.",
+                                    "type": ["string", "null"]
+                                  },
+                                  "transformations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Saved transformations in application order."
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "aggregateIndex",
+                                  "aggregate",
+                                  "transformations",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "conditions",
+                        "fields",
+                        "aggregates",
+                        "columns",
+                        "orderby"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "description",
+                  "displayType",
+                  "widgetType",
+                  "datasetSource",
+                  "interval",
+                  "limit",
+                  "layout",
+                  "queries"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "url",
+            "dateCreated",
+            "createdBy",
+            "createdByEmail",
+            "projects",
+            "environments",
+            "period",
+            "start",
+            "end",
+            "utc",
+            "expired",
+            "prebuiltId",
+            "isFavorited",
+            "filters",
+            "widgets"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["dashboard"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["org:read"],
+    "skills": ["project-management"],
+    "surface": "direct"
+  },
+  {
     "name": "update_dsn",
     "title": "Update DSN",
     "description": "Update a DSN (client key) on a Sentry project: rename it, activate or deactivate it, set or remove its rate limit, or change JavaScript Loader Script options. Returns the settings Sentry saved; tell the user if any requested setting did not change.",
