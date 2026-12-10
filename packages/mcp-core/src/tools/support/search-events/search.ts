@@ -425,10 +425,17 @@ export function buildDatasetSearchInputSchema() {
   };
 }
 
-export function buildTraceItemSearchInputSchema(yAxisDescription?: string) {
+export function buildTraceItemSearchInput(yAxisDescription?: string) {
   return {
-    ...buildDatasetSearchInputSchema(),
-    timeSeries: buildTransformedTimeSeriesParam(yAxisDescription),
+    inputSchema: {
+      ...buildDatasetSearchInputSchema(),
+      timeSeries: buildTransformedTimeSeriesParam(yAxisDescription),
+    },
+    validateRawInput(params: Readonly<Record<string, unknown>>) {
+      return Object.hasOwn(params, "interval")
+        ? "Set the bucket size with timeSeries.interval. Remove the top-level interval."
+        : undefined;
+    },
   };
 }
 

@@ -52,7 +52,7 @@ import { isClientTransportRejection } from "./telem/sentry";
 import {
   executeToolHandler,
   getAvailableTools,
-  getFilteredInputSchema,
+  getToolInputSchema,
   injectConstraintParams,
   resolveToolDescription,
   type ToolRegistry,
@@ -352,12 +352,12 @@ export function buildServer({
     logIssue(error, transportLogOptions);
   };
   for (const { name, config, handler } of registrations) {
+    const { outputSchema, ...toolConfig } = config;
     server.registerTool(
       name,
       {
-        ...config,
-        outputSchema:
-          config.outputSchema && openOutputSchema(config.outputSchema),
+        ...toolConfig,
+        ...(outputSchema && { outputSchema: openOutputSchema(outputSchema) }),
       },
       handler,
     );
@@ -417,10 +417,6 @@ function configureServer({
   };
 
   for (const { tool } of toolsToRegister) {
-    const filteredInputSchema = getFilteredInputSchema(
-      tool,
-      contextWithToolAvailability,
-    );
     const resolvedDescription = resolveToolDescription(tool, {
       experimentalMode,
       availableToolNames: contextWithToolAvailability.availableToolNames,
@@ -430,7 +426,7 @@ function configureServer({
     const toolRegistration = {
       title: tool.title,
       description: resolvedDescription,
-      inputSchema: filteredInputSchema,
+      inputSchema: getToolInputSchema(tool, contextWithToolAvailability),
       outputSchema: tool.outputSchema,
       annotations: tool.annotations,
       ...(tool._meta && { _meta: tool._meta }),

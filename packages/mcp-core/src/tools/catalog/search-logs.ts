@@ -1,7 +1,7 @@
 import { defineTool } from "../../internal/tool-helpers/define";
 import type { ServerContext } from "../../types";
 import {
-  buildTraceItemSearchInputSchema,
+  buildTraceItemSearchInput,
   runSearchEvents,
   searchToolBase,
 } from "../support/search-events/search";
@@ -15,7 +15,7 @@ export default defineTool({
   name: "search_logs",
   title: "Search Logs",
   description: `Search Sentry logs: application log lines at any severity. Returns individual events, counts, aggregates, or a time series; for grouped issue lists, use search_issues. For exceptions and crashes, use search_errors. ${EVENT_SEARCH_SYNTAX_POINTER} Use severity, not level: \`severity:[error,fatal]\`.`,
-  inputSchema: buildTraceItemSearchInputSchema(),
+  ...buildTraceItemSearchInput(),
   outputSchema: searchLogsOutputSchema,
   async handler(params, context: ServerContext) {
     return await runSearchEvents({ ...params, dataset: "logs" }, context, {

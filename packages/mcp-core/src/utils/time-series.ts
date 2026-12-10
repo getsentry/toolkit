@@ -39,7 +39,9 @@ export function buildTransformedTimeSeriesParam(
       interval: intervalParam,
     })
     .optional()
-    .describe(TIME_SERIES_DESCRIPTION);
+    .describe(
+      `${TIME_SERIES_DESCRIPTION} Set the bucket size with timeSeries.interval, such as 1h.`,
+    );
 }
 
 /**

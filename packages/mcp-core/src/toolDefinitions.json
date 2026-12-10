@@ -15652,7 +15652,7 @@
           "maximum": 100
         },
         "timeSeries": {
-          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.",
+          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort. Set the bucket size with timeSeries.interval, such as 1h.",
           "type": "object",
           "properties": {
             "axes": {
@@ -16037,7 +16037,7 @@
           "maximum": 100
         },
         "timeSeries": {
-          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.",
+          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort. Set the bucket size with timeSeries.interval, such as 1h.",
           "type": "object",
           "properties": {
             "axes": {
@@ -16932,7 +16932,7 @@
           "maximum": 100
         },
         "timeSeries": {
-          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort.",
+          "description": "Return an ungrouped time series of these aggregates over the time range instead of rows, run as written with the query. Omit fields and sort. Set the bucket size with timeSeries.interval, such as 1h.",
           "type": "object",
           "properties": {
             "axes": {
