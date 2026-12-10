@@ -214,8 +214,8 @@ catalogs:
       specifier: ^1.2.3
       version: 1.2.3
     '@sentry/api':
-      specifier: 3.22.0
-      version: 3.22.0
+      specifier: 3.24.0
+      version: 3.24.0
     '@sentry/cloudflare':
       specifier: 11.25.0
       version: 11.25.0
@@ -722,7 +722,7 @@ importers:
         version: 2.1.7(hono@4.13.18)
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.22.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.24.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.25.0
@@ -1103,7 +1103,7 @@ importers:
         version: 2.4.0
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.22.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.24.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/core':
         specifier: 'catalog:'
         version: 11.25.0
@@ -1312,7 +1312,7 @@ importers:
     dependencies:
       '@sentry/api':
         specifier: 'catalog:'
-        version: 3.22.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
+        version: 3.24.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)
       '@sentry/http':
         specifier: workspace:*
         version: link:../http
@@ -4610,8 +4610,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@sentry/api@3.22.0':
-    resolution: {integrity: sha512-m+fK3hhHzWlM0nl4RG04sXWD2fXNKCzc1EG2jGgh9wAdVKLMhwJMtMVJar9b7PEDfcQbeD66E+WCgJCroNN+vQ==}
+  '@sentry/api@3.24.0':
+    resolution: {integrity: sha512-XZ97q7y+3/f/xB7Z3XhXIYITgBhy8pVQdiwidS9JR6AN/1EnH7vdvBpnQ19SjQF/XYekF7SlSg40bwldJTqrrQ==}
     engines: {node: '>=22'}
     peerDependencies:
       valibot: '*'
@@ -6206,6 +6206,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-1T1f+z+4tl9XD+m+0HBgWoL/nm0bOIffyWaUuUSBlFg/86IWvfx+wjNaO/ybU0AJzG9/Mi5hBUgGV6zCmWEN7Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       oxc-resolver: '>=11.0.0'
     peerDependenciesMeta:
@@ -11828,7 +11829,7 @@ snapshots:
   '@rollup/rollup-win32-x64-msvc@4.62.4':
     optional: true
 
-  '@sentry/api@3.22.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)':
+  '@sentry/api@3.24.0(valibot@1.4.2(typescript@7.0.2))(zod@4.6.7)':
     dependencies:
       p-limit: 7.3.3
       typescript: '@typescript/typescript6@6.0.2'
