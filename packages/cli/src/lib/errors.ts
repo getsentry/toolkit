@@ -803,6 +803,19 @@ export class ValidationError extends CliError {
 }
 
 /**
+ * A subcommand passed through a plural alias that maps to a list command,
+ * such as `sentry releases propose-version`. The list can't run it, so the
+ * CLI runs the singular command instead when it can (see
+ * `runWithV4Equivalent`), and fails with this error otherwise.
+ */
+export class PluralSubcommandError extends ValidationError {
+  constructor(message: string) {
+    super(message);
+    this.name = "PluralSubcommandError";
+  }
+}
+
+/**
  * `sentry local run --verify` saw no event from the user's app: it exited,
  * crashed, or timed out first. This reports on the app's Sentry setup, not a
  * CLI failure.
