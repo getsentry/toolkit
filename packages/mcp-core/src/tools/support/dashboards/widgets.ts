@@ -527,13 +527,43 @@ export function buildWidgetChange(
     ...(changesQuery
       ? {
           queries: [
-            buildQuery(
-              widget,
-              query?.id === undefined ? undefined : String(query.id),
-            ),
+            query ? buildQueryChange(widget, query) : buildQuery(widget),
           ],
         }
       : {}),
+  };
+}
+
+/**
+ * Builds the update payload of an existing query. It leaves out the legend
+ * name, so Sentry keeps it. Fields the widget still selects keep their saved
+ * order and aliases, and new ones go at the end.
+ */
+function buildQueryChange(
+  widget: EffectiveWidget,
+  existing: DashboardWidget["queries"][number],
+): DashboardWidgetQueryWrite {
+  const { name: _name, ...query } = buildQuery(
+    widget,
+    existing.id === undefined ? undefined : String(existing.id),
+  );
+  const selected = new Set(query.fields);
+  const kept = new Set(existing.fields.filter((field) => selected.has(field)));
+  const fields = [
+    ...kept,
+    ...(query.fields ?? []).filter((field) => !kept.has(field)),
+  ];
+  const aliases = new Map(
+    existing.fields.map((field, index) => [
+      field,
+      existing.fieldAliases?.[index] ?? "",
+    ]),
+  );
+  const fieldAliases = fields.map((field) => aliases.get(field) ?? "");
+  return {
+    ...query,
+    fields,
+    ...(fieldAliases.some((alias) => alias !== "") ? { fieldAliases } : {}),
   };
 }
 

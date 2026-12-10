@@ -183,10 +183,10 @@ describe("update_dashboard", () => {
         queries: [
           {
             id: "301",
-            name: "",
             aggregates: ["count()", "count_unique(user)"],
             columns: ["browser.name"],
-            fields: ["browser.name", "count()", "count_unique(user)"],
+            // Saved fields keep their place, and new ones go at the end.
+            fields: ["count()", "browser.name", "count_unique(user)"],
             conditions: "error.handled:true",
             // `-count` is the alias of `count()`, which is still selected.
             orderby: "-count",
@@ -198,7 +198,6 @@ describe("update_dashboard", () => {
         queries: [
           {
             id: "302",
-            name: "",
             aggregates: ["count()"],
             columns: ["issue"],
             fields: ["issue", "count()"],
@@ -220,6 +219,60 @@ describe("update_dashboard", () => {
       queries?: Array<{ orderby?: string }>;
     }>;
     expect(widgets[1]?.queries?.[0]?.orderby).toBe("-count_unique(user)");
+  });
+
+  it("keeps a query's saved field order and aliases through a query edit", async () => {
+    const writes = usePutHandler();
+    const [widget] = dashboardDetailsFixture.widgets;
+    const [query] = widget?.queries ?? [];
+    mswServer.use(
+      http.get(
+        endpoint,
+        () =>
+          HttpResponse.json({
+            ...dashboardDetailsFixture,
+            widgets: [
+              {
+                ...widget,
+                displayType: "table",
+                queries: [
+                  {
+                    ...query,
+                    name: "Checkout errors",
+                    aggregates: ["count()", "count_unique(user)"],
+                    columns: ["browser.name"],
+                    fields: ["count()", "browser.name", "count_unique(user)"],
+                    fieldAliases: ["Errors", "", "Users"],
+                    orderby: "-count",
+                  },
+                ],
+              },
+            ],
+          }),
+        { once: true },
+      ),
+    );
+    await update({
+      updateWidgets: [
+        {
+          widgetId: "201",
+          aggregates: ["count()", "p95(transaction.duration)"],
+        },
+      ],
+    });
+
+    const widgets = writes[0]?.["widgets"] as Array<{
+      queries?: Array<Record<string, unknown>>;
+    }>;
+    const [written] = widgets[0]?.queries ?? [];
+    // Leaving the name out keeps the saved legend name.
+    expect(written).not.toHaveProperty("name");
+    expect(written?.["fields"]).toEqual([
+      "count()",
+      "browser.name",
+      "p95(transaction.duration)",
+    ]);
+    expect(written?.["fieldAliases"]).toEqual(["Errors", "", ""]);
   });
 
   it("keeps an issue widget's sort when a query edit changes its columns", async () => {
