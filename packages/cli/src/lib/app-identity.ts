@@ -31,7 +31,7 @@ export function getAppIdentity(): AppIdentity {
  * Whether npm's `npx` (`npm exec`) launched this process. The binary is then
  * not on PATH, so hints must go through `npx` too.
  */
-function launchedThroughNpx(): boolean {
+export function launchedThroughNpx(): boolean {
   return (
     getEnv()["npm_command"] === "exec" ||
     /[\\/]_npx[\\/]/.test(process.argv[1] ?? "")

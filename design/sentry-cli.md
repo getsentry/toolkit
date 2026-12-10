@@ -44,6 +44,14 @@ a terminal, with as little setup as the current project allows.
   cache-age notice) goes to stdout only when stdout is a terminal. When
   stdout is piped, the hint goes to stderr, so a script that captures
   stdout gets only the result. `--json` output never has a hint.
+- Each action is its own verb subcommand, such as `sentry issue assign` and
+  `sentry issue priority`, not one `edit` command whose flags pick the change.
+- A value that a command cannot run without is a positional, never a
+  required flag. Flags are optional add-ons.
+- Magic identifiers start with `@`, such as `@latest` for an issue and `@me`
+  for the logged-in user, so they never clash with an ID or a name.
+- Free text, such as a comment or a feedback message, is the remaining
+  words of the command, so quoting it is optional.
 - Live output is its own command, such as `sentry log tail`, not a mode flag
   on a list or view command. List and view commands return once.
 - The library SDK returns an `AsyncIterable` for exactly the invocations that
@@ -61,6 +69,11 @@ a terminal, with as little setup as the current project allows.
   question from a JSON object keyed by id.
 
 ## Gaps
+
+- Some commands still require a flag, such as `sentry alert metrics create
+  --query` and `sentry dashboard restore --revision`. The debug-file and
+  React Native commands keep the required flags of the sentry-cli v3
+  commands they mirror.
 
 - `sentry wizard --help` lists a flag for every yes/no question, over 50,
   including ones that only confirm a manual step, such as "Did you add the

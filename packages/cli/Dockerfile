@@ -32,6 +32,11 @@ RUN apt-get update \
         esac; \
     done
 
+# Part of the sentry-cli compat layer (src/lib/sentry-cli-compat.ts): v3 job
+# scripts call sentry-cli, which runs sentry with a warning. Delete this with
+# that module.
+RUN mkdir -p /deps/usr/local/bin && ln -s sentry /deps/usr/local/bin/sentry-cli
+
 FROM gcr.io/distroless/cc-debian12@sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa
 
 LABEL org.opencontainers.image.source="https://github.com/getsentry/toolkit" \

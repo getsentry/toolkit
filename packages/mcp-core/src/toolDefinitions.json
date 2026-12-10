@@ -4014,7 +4014,7 @@
   {
     "name": "get_agent_conversation_details",
     "title": "Get Agent Conversation Details",
-    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4036,6 +4036,14 @@
         },
         "end": {
           "description": "End of the lookup window; requires start.",
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string",
+          "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+        },
+        "spanId": {
+          "description": "Span ID to jump to: returns the transcript page that holds this span, with that span's content in full. Not with `cursor`.",
           "type": "string"
         },
         "regionUrl": {
@@ -4100,6 +4108,32 @@
         },
         "spanCount": {
           "type": "number"
+        },
+        "errors": {
+          "type": "number"
+        },
+        "issueCount": {
+          "type": "number"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issueId": {
+                "type": "string"
+              },
+              "shortId": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": ["issueId", "shortId", "url"],
+            "additionalProperties": false
+          }
         },
         "aiCallCount": {
           "type": "number"
@@ -4259,6 +4293,10 @@
                   "userEmail": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "metadata": {
                     "type": "object",
                     "properties": {
@@ -4383,6 +4421,10 @@
                   "input": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "genAi": {
                     "type": "object",
                     "properties": {
@@ -4441,6 +4483,56 @@
               }
             ]
           }
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "number"
+            },
+            "totalPages": {
+              "type": "number"
+            },
+            "totalEvents": {
+              "type": "number"
+            },
+            "eventCount": {
+              "type": "number"
+            },
+            "remainingEvents": {
+              "type": "number"
+            },
+            "spanSummaryCount": {
+              "type": "number"
+            },
+            "remainingSpanSummaries": {
+              "type": "number"
+            },
+            "nextCursor": {
+              "type": ["string", "null"]
+            },
+            "previousCursor": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "number",
+            "totalPages",
+            "totalEvents",
+            "eventCount",
+            "remainingEvents",
+            "spanSummaryCount",
+            "remainingSpanSummaries",
+            "nextCursor",
+            "previousCursor"
+          ],
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -4454,12 +4546,14 @@
         "traceIds",
         "projects",
         "spanCount",
+        "errors",
         "aiCallCount",
         "messageCount",
         "toolCallCount",
         "totalTokens",
         "spanSummaries",
-        "timeline"
+        "timeline",
+        "page"
       ],
       "additionalProperties": false
     },
@@ -4494,6 +4588,14 @@
           "description": "End of the lookup window; requires start.",
           "type": "string"
         },
+        "cursor": {
+          "type": "string",
+          "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+        },
+        "spanId": {
+          "description": "Span ID to jump to: returns the transcript page that holds this span, with that span's content in full. Not with `cursor`.",
+          "type": "string"
+        },
         "regionUrl": {
           "type": "string",
           "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
@@ -4556,6 +4658,32 @@
         },
         "spanCount": {
           "type": "number"
+        },
+        "errors": {
+          "type": "number"
+        },
+        "issueCount": {
+          "type": "number"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issueId": {
+                "type": "string"
+              },
+              "shortId": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": ["issueId", "shortId", "url"],
+            "additionalProperties": false
+          }
         },
         "aiCallCount": {
           "type": "number"
@@ -4715,6 +4843,10 @@
                   "userEmail": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "metadata": {
                     "type": "object",
                     "properties": {
@@ -4839,6 +4971,10 @@
                   "input": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "genAi": {
                     "type": "object",
                     "properties": {
@@ -4897,6 +5033,56 @@
               }
             ]
           }
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "number"
+            },
+            "totalPages": {
+              "type": "number"
+            },
+            "totalEvents": {
+              "type": "number"
+            },
+            "eventCount": {
+              "type": "number"
+            },
+            "remainingEvents": {
+              "type": "number"
+            },
+            "spanSummaryCount": {
+              "type": "number"
+            },
+            "remainingSpanSummaries": {
+              "type": "number"
+            },
+            "nextCursor": {
+              "type": ["string", "null"]
+            },
+            "previousCursor": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "number",
+            "totalPages",
+            "totalEvents",
+            "eventCount",
+            "remainingEvents",
+            "spanSummaryCount",
+            "remainingSpanSummaries",
+            "nextCursor",
+            "previousCursor"
+          ],
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -4910,12 +5096,14 @@
         "traceIds",
         "projects",
         "spanCount",
+        "errors",
         "aiCallCount",
         "messageCount",
         "toolCallCount",
         "totalTokens",
         "spanSummaries",
-        "timeline"
+        "timeline",
+        "page"
       ],
       "additionalProperties": false
     },
@@ -13145,7 +13333,7 @@
   {
     "name": "search_agent_conversations",
     "title": "Search Agent Conversations",
-    "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+    "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13154,7 +13342,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Search filter for conversations.",
+          "description": "Sentry search on spans. A conversation matches if any span does; AND terms can match different spans. Totals take comparisons: `conversation.toolErrors:>0`. E.g. `user.email:a@b.co`, `gen_ai.conversation.id:\"c1\"`, `gen_ai.tool.name:x`, `app.tenant:acme`.",
           "type": "string"
         },
         "project": {
@@ -13193,9 +13381,9 @@
         },
         "period": {
           "default": "30d",
+          "description": "Relative time window, e.g. `24h` or `7d`. Conversations are searchable for the last 30 days.",
           "type": "string",
-          "pattern": "^\\d+[mhdw]$",
-          "description": "Relative time window, e.g. `30m`, `24h`, `7d`, `90d`."
+          "pattern": "^\\d+[mhdw]$"
         },
         "start": {
           "description": "Start of the search window; requires end and overrides period.",
@@ -13204,6 +13392,36 @@
         "end": {
           "description": "End of the search window; requires start.",
           "type": "string"
+        },
+        "sort": {
+          "description": "Field to sort by; prefix `-` for descending. Omit for most recent first.",
+          "type": "string",
+          "enum": [
+            "conversation.conversationId",
+            "-conversation.conversationId",
+            "conversation.age",
+            "-conversation.age",
+            "conversation.timeSpan",
+            "-conversation.timeSpan",
+            "conversation.errors",
+            "-conversation.errors",
+            "conversation.generationDuration",
+            "-conversation.generationDuration",
+            "conversation.inputTokens",
+            "-conversation.inputTokens",
+            "conversation.llmCalls",
+            "-conversation.llmCalls",
+            "conversation.outputTokens",
+            "-conversation.outputTokens",
+            "conversation.toolCalls",
+            "-conversation.toolCalls",
+            "conversation.toolErrors",
+            "-conversation.toolErrors",
+            "conversation.totalCost",
+            "-conversation.totalCost",
+            "conversation.totalTokens",
+            "-conversation.totalTokens"
+          ]
         },
         "cursor": {
           "description": "Pagination cursor from a previous response.",
@@ -13269,6 +13487,29 @@
               "errors": {
                 "type": "number"
               },
+              "issueCount": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issueId": {
+                      "type": "string"
+                    },
+                    "shortId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["issueId", "shortId", "url"],
+                  "additionalProperties": false
+                }
+              },
               "aiCallCount": {
                 "type": "number"
               },
@@ -13281,8 +13522,8 @@
               "totalTokens": {
                 "type": "number"
               },
-              "totalCost": {
-                "type": "string"
+              "totalCostUsd": {
+                "type": "number"
               },
               "traceCount": {
                 "type": "number"
@@ -13344,7 +13585,7 @@
               "toolCallCount",
               "toolErrorCount",
               "totalTokens",
-              "totalCost",
+              "totalCostUsd",
               "traceCount",
               "sampleTraceIds",
               "firstInputPreview",
@@ -13371,6 +13612,151 @@
     "surface": "direct"
   },
   {
+    "name": "search_agent_names",
+    "title": "Search Agent Names",
+    "description": "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "project": {
+          "description": "Project slug or numeric project ID; omit for every project.",
+          "type": "string"
+        },
+        "environment": {
+          "description": "Environment name, or an array of environments.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "period": {
+          "default": "7d",
+          "description": "Relative time window, e.g. `24h` or `7d`.",
+          "type": "string",
+          "pattern": "^\\d+[mhdw]$"
+        },
+        "start": {
+          "description": "Start of the window; requires end and overrides period.",
+          "type": "string"
+        },
+        "end": {
+          "description": "End of the window; requires start.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Case-insensitive substring of the agent name, matched against the 100 most active names.",
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "default": 25,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "regionUrl": {
+          "type": "string",
+          "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string"
+        },
+        "count": {
+          "type": "number"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "runCount": {
+                "type": "number"
+              },
+              "failedRunCount": {
+                "type": "number"
+              },
+              "errorRate": {
+                "type": ["number", "null"]
+              },
+              "conversationCount": {
+                "type": "number"
+              },
+              "aiCallCount": {
+                "type": "number"
+              },
+              "totalTokens": {
+                "type": ["number", "null"]
+              },
+              "totalCostUsd": {
+                "type": ["number", "null"]
+              },
+              "lastSeen": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": [
+              "name",
+              "query",
+              "runCount",
+              "failedRunCount",
+              "errorRate",
+              "conversationCount",
+              "aiCallCount",
+              "totalTokens",
+              "totalCostUsd",
+              "lastSeen"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["organizationSlug", "count", "truncated", "agents", "notes"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["event:read", "project:read"],
+    "skills": ["inspect", "triage", "seer"],
+    "surface": "direct"
+  },
+  {
     "name": "search_ai_conversations",
     "title": "Search AI Conversations (Deprecated)",
     "description": "Deprecated alias for search_agent_conversations; use that tool instead.",
@@ -13382,7 +13768,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Search filter for conversations.",
+          "description": "Sentry search on spans. A conversation matches if any span does; AND terms can match different spans. Totals take comparisons: `conversation.toolErrors:>0`. E.g. `user.email:a@b.co`, `gen_ai.conversation.id:\"c1\"`, `gen_ai.tool.name:x`, `app.tenant:acme`.",
           "type": "string"
         },
         "project": {
@@ -13421,9 +13807,9 @@
         },
         "period": {
           "default": "30d",
+          "description": "Relative time window, e.g. `24h` or `7d`. Conversations are searchable for the last 30 days.",
           "type": "string",
-          "pattern": "^\\d+[mhdw]$",
-          "description": "Relative time window, e.g. `30m`, `24h`, `7d`, `90d`."
+          "pattern": "^\\d+[mhdw]$"
         },
         "start": {
           "description": "Start of the search window; requires end and overrides period.",
@@ -13432,6 +13818,36 @@
         "end": {
           "description": "End of the search window; requires start.",
           "type": "string"
+        },
+        "sort": {
+          "description": "Field to sort by; prefix `-` for descending. Omit for most recent first.",
+          "type": "string",
+          "enum": [
+            "conversation.conversationId",
+            "-conversation.conversationId",
+            "conversation.age",
+            "-conversation.age",
+            "conversation.timeSpan",
+            "-conversation.timeSpan",
+            "conversation.errors",
+            "-conversation.errors",
+            "conversation.generationDuration",
+            "-conversation.generationDuration",
+            "conversation.inputTokens",
+            "-conversation.inputTokens",
+            "conversation.llmCalls",
+            "-conversation.llmCalls",
+            "conversation.outputTokens",
+            "-conversation.outputTokens",
+            "conversation.toolCalls",
+            "-conversation.toolCalls",
+            "conversation.toolErrors",
+            "-conversation.toolErrors",
+            "conversation.totalCost",
+            "-conversation.totalCost",
+            "conversation.totalTokens",
+            "-conversation.totalTokens"
+          ]
         },
         "cursor": {
           "description": "Pagination cursor from a previous response.",
@@ -13497,6 +13913,29 @@
               "errors": {
                 "type": "number"
               },
+              "issueCount": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issueId": {
+                      "type": "string"
+                    },
+                    "shortId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["issueId", "shortId", "url"],
+                  "additionalProperties": false
+                }
+              },
               "aiCallCount": {
                 "type": "number"
               },
@@ -13509,8 +13948,8 @@
               "totalTokens": {
                 "type": "number"
               },
-              "totalCost": {
-                "type": "string"
+              "totalCostUsd": {
+                "type": "number"
               },
               "traceCount": {
                 "type": "number"
@@ -13572,7 +14011,7 @@
               "toolCallCount",
               "toolErrorCount",
               "totalTokens",
-              "totalCost",
+              "totalCostUsd",
               "traceCount",
               "sampleTraceIds",
               "firstInputPreview",

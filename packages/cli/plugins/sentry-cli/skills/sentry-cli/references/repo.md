@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-repo
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Work with Sentry repositories
 requires:
   bins: ["sentry"]

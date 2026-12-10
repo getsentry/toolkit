@@ -201,9 +201,9 @@ working directory is `/work`, so mount your project there and pass a token:
 docker run --rm -v "$PWD:/work" -e SENTRY_AUTH_TOKEN getsentry/sentry-cli sourcemap upload ./dist
 ```
 
-Each release is tagged with its version, and `latest` follows the newest
-release. Pin a version tag in CI. The image doesn't check for updates; pull a
-newer tag to upgrade.
+Each release is tagged with its version, `4` follows the newest 4.x release
+from 4.8.0 on, and `latest` follows the newest release. Pin a version tag in
+CI. The image doesn't check for updates; pull a newer tag to upgrade.
 
 The image includes `git`, so commands such as `release set-commits --auto` and
 `release propose-version` read a checkout mounted at `/work`. Credentials and
@@ -220,6 +220,10 @@ upload-sourcemaps:
   script:
     - sentry sourcemap upload ./dist
 ```
+
+From 4.8.0, the image also has a `sentry-cli` that runs `sentry` with a
+warning, so job scripts written for v3 keep running. Call `sentry` in new
+scripts; see [Migrating from v3](../migrating-from-v3/#the-sentry-cli--sentry-rename).
 
 To use the CLI in your own glibc-based image, copy the binary:
 

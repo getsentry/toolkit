@@ -1,6 +1,6 @@
 ---
 title: Migrating from v3 (sentry-cli)
-description: Upgrade guide from the legacy sentry-cli (v3) to the new sentry CLI (v4), including the sentry-cli → sentry rename, command changes, and copy-paste compatibility shims.
+description: Upgrade guide from the legacy sentry-cli (v3) to the new sentry CLI (v4), including the sentry-cli → sentry rename and command changes.
 ---
 
 Version 4 is a ground-up rewrite of the Sentry CLI. The most visible change is
@@ -9,13 +9,12 @@ the **`sentry`** npm package (not `@sentry/cli`). Most of your commands keep
 working — many old names are kept as hidden aliases — but a handful moved, and
 the output/exit-code behavior was modernized.
 
-This guide covers everything that changed and gives you **copy-paste shims** so
-existing scripts and muscle memory keep working while you migrate.
+This guide covers everything that changed, so you can update your scripts.
 
 :::tip[In a hurry?]
-Add the [compatibility shim](#drop-in-compatibility-shim) to your shell profile
-and most `sentry-cli …` invocations keep working unchanged. Then migrate at your
-own pace.
+Run as `sentry-cli`, v4 runs as `sentry`, with a warning, and runs v3 syntax as
+its v4 equivalent where there is one. See
+[the rename](#the-sentry-cli--sentry-rename). Then migrate at your own pace.
 :::
 
 ## What changed at a glance
@@ -69,22 +68,27 @@ sentry auth status
 ### Where v3 was published
 
 v4 is also published under the v3 names, so upgrading through the channel you
-already use gets you v4. Every channel installs a `sentry` command; none
-installs a `sentry-cli` that runs v4, except as below. Pin the major version
-to stay on v3.
+already use gets you v4. Every channel installs a `sentry` command, and some
+also install a `sentry-cli`, as below. Pin the major version to stay on v3.
 
-The v4 binary, when run as `sentry-cli`, and PyPI `sentry-cli`'s `sentry-cli`
-command print that the command is now `sentry`, link this guide and the v3
-pins, and exit 1. They never run v4 commands. From 4.3.0, the install script
+The v4 binary, when run as `sentry-cli`, runs as `sentry` with a warning (see
+[the rename](#the-sentry-cli--sentry-rename)). PyPI `sentry-cli`'s `sentry-cli`
+command prints that the command is now `sentry`, links this guide and the v3
+pins, and exits 1. From 4.3.0, the install script
 (`https://cli.sentry.dev/install`, which `https://sentry.io/get-cli/` runs) also
-puts a `sentry-cli` next to `sentry` that does the same, unless another
+puts a `sentry-cli` next to `sentry` that runs it as `sentry-cli`, unless another
 `sentry-cli` is already on your `PATH`. From 4.7.0, so do `@sentry/cli`'s
 `sentry-cli` bin and the Homebrew `sentry` formula's `sentry-cli`. The formula
 leaves it out when another `sentry-cli`, such as `sentry-cli@3`'s, is on your
 `PATH`. The `sentry` npm package has no `sentry-cli` bin, so it can be
 installed next to `@sentry/cli@3`. `@sentry/cli`'s `sentry-cli` runs as `sentry`
-when pnpm or npm on Windows installed it: their bin shims don't pass on the
-name.
+with no warning when pnpm or npm on Windows installed it: their bin shims don't
+pass on the name.
+
+Through 4.7.0, the binary run as `sentry-cli` printed that the command is now
+`sentry` and exited 1. The change applies to the binary's own `sentry-cli` (Homebrew,
+`@sentry/cli`) from the next release, and to the install script's `sentry-cli`
+once you run the install script again.
 
 | v3 channel | What a v4 upgrade does | Stay on v3 |
 |------------|------------------------|------------|
@@ -139,18 +143,20 @@ brew install getsentry/tools/sentry-cli@3
 The v4 image keeps the `getsentry/sentry-cli` name and the `/work` working
 directory, so `docker run --rm -v "$PWD:/work" getsentry/sentry-cli <command>`
 keeps working once you update the [command names](#command-changes). `latest`
-is v4. To stay on v3, use `getsentry/sentry-cli:3`, which follows the newest
-3.x release, or a 3.x version tag. What changed:
+is v4, and from 4.8.0, `4` follows the newest 4.x release. To stay on v3, use
+`getsentry/sentry-cli:3`, which follows the newest 3.x release, or a 3.x
+version tag. What changed:
 
 - The entrypoint runs `sentry`. Like v3, it runs `sh` instead when that's the
   first argument; unlike v3, it doesn't drop a leading `sentry-cli` argument.
 - The base image is distroless with a BusyBox shell instead of Alpine. Images
   from 4.0.0 through 4.7.0 have no shell, so GitLab CI jobs need 4.8.0 or
   later.
-- The binary is `/usr/local/bin/sentry`; there is no `sentry-cli`, so scripts
-  that run in the image must call `sentry`. v3 command syntax that has a
-  single v4 equivalent runs under `sentry` with a warning. The image includes
-  `git`.
+- The binary is `/usr/local/bin/sentry`. From 4.8.0, the image also has a
+  `sentry-cli` that runs it with a warning, so v3 job scripts keep running
+  (see [the rename](#the-sentry-cli--sentry-rename)); images from 4.0.0
+  through 4.7.0 have no `sentry-cli`. Call `sentry` in new scripts. The image
+  includes `git`.
 
 Copying the binary into your own image needs the new path. The image's binary
 needs glibc, so it doesn't run on Alpine; there, use the
@@ -188,25 +194,32 @@ See [Docker](../getting-started/#docker) for usage.
 
 ## The `sentry-cli` → `sentry` rename
 
-If you only ever call the top-level binary, the simplest bridge is a plain
-alias so old commands and scripts resolve to the new binary:
+Run as `sentry-cli`, v4 runs as `sentry`. It prints a one-line warning on
+stderr that the command is now `sentry`, then runs the command; `--version`
+prints the v4 version. This covers `@sentry/cli`'s `sentry-cli` bin, the
+Homebrew formula's `sentry-cli`, the install script's, the Docker image's
+from 4.8.0, and a v4 binary saved as `sentry-cli` (see
+[Where v3 was published](#where-v3-was-published) and [Docker](#docker)).
+
+Like `sentry`, it runs v3 syntax as its v4 equivalent when there is a single
+one, with a warning that names the v4 command: a subcommand after a plural
+group (`releases new 1.0.0`), v3 flags such as `-o` and `-p`, and
+`--auth-token`, `--url`, `--header` and `--allow-failure`. When the v4 command
+needs something the v3 line doesn't give, it fails and names the v4 command.
+Commands that [moved](#moved-commands) to a new group with the same
+arguments, such as `upload-dif` and `login`, run as their v4 command too;
+`deploys` doesn't.
+
+Output and exit codes changed (see [Output and scripting](#output-and-scripting)
+and [Exit codes](#exit-codes)). A v3 script that parses `sentry-cli` text
+output or checks for exit code `1` now runs against v4 and can misread it.
+Switch those scripts to `sentry`, and pass `--json` where they read output.
+
+The `sentry` npm package has no `sentry-cli`. If a script calls `sentry-cli`
+and you installed `sentry`, call `sentry` instead, or add an alias:
 
 ```bash
-# ~/.bashrc or ~/.zshrc
 alias sentry-cli='sentry'
-```
-
-This is enough **if** you only used commands whose names didn't move (see the
-[table below](#command-changes)). For the commands that did move, use the
-[compatibility shim](#drop-in-compatibility-shim) instead of a plain alias.
-
-For CI, either update your install step to `npm install -g sentry` and call
-`sentry`, or add a one-line shim in your job:
-
-```bash
-# GitHub Actions / any CI shell
-npm install -g sentry
-sentry-cli() { sentry "$@"; }   # if you didn't use any moved commands
 ```
 
 ## Command changes
@@ -218,7 +231,6 @@ These are identical, or the old plural form still works as a shortcut:
 | v3 | v4 |
 |----|----|
 | `sentry-cli info` | `sentry info` |
-| `sentry-cli send-event …` | `sentry send-event …` |
 | `sentry-cli bash-hook` | `sentry bash-hook` |
 | `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
 | `sentry-cli debug-files …` | `sentry debug-files …` |
@@ -275,6 +287,7 @@ These live under a different group now:
 | `sentry-cli logout` | `sentry auth logout` |
 | `sentry-cli update` | `sentry cli upgrade` |
 | `sentry-cli uninstall` | `sentry cli uninstall` |
+| `sentry-cli send-event …` | `sentry event send …` |
 | `sentry-cli deploys new …` | `sentry release deploy …` (create) |
 | `sentry-cli deploys list …` | `sentry release deploys …` (list) |
 | `sentry-cli upload-dif …` | `sentry debug-files upload …` |
@@ -288,10 +301,10 @@ These live under a different group now:
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
 of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
-The `proguard`, `dart-symbol-map`, and `react-native` groups are the exception:
-their v3 names still work for now, hidden from `--help`, so build scripts that
-call them keep running. They may be removed later, so switch to the new names;
-the [shim](#drop-in-compatibility-shim) already does.
+`send-event` and the `proguard`, `dart-symbol-map`, and `react-native` groups
+are the exception: their v3 names still work for now, hidden from `--help`, so
+build scripts that call them keep running. They may be removed later, so switch
+to the new names.
 
 `debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
@@ -308,210 +321,7 @@ passed them on; v4 passes them to the script.
 
 `sentry-cli send-envelope` also has no direct v4 equivalent. To send an existing
 envelope file, use `sentry event send ./envelope-file --raw` and update any v3
-flags in the call. The shim below cannot translate `send-envelope` for you.
-
-## Drop-in compatibility shim
-
-Paste this shell function into your `~/.bashrc` / `~/.zshrc` (or a CI step). It
-transparently translates every moved/renamed command to its v4 equivalent, so
-existing `sentry-cli …` calls keep working. Anything it doesn't special-case is
-passed straight through to `sentry`.
-
-```bash
-sentry-cli() {
-  # v3 GLOBAL flags that became environment variables in v4 (see the "Global
-  # flags" section below). They precede the command, so translate only the
-  # LEADING run and stop at the first command word — this leaves command-level
-  # flags untouched (notably `--url`, which `release create`/`deploy` use for
-  # the release/deploy URL, not the Sentry host). Other still-valid v4 globals
-  # are collected into `lead` and re-applied before the command.
-  local envs=() lead=() headers="" allow_failure="" login_url="" login_args=()
-  while [ "$#" -gt 0 ]; do
-    case "${1:-}" in
-      --auth-token)   envs+=("SENTRY_AUTH_TOKEN=$2" "SENTRY_FORCE_ENV_TOKEN=1"); shift 2 2>/dev/null || shift ;;
-      --auth-token=*) envs+=("SENTRY_AUTH_TOKEN=${1#*=}" "SENTRY_FORCE_ENV_TOKEN=1"); shift ;;
-      --url)          login_url="$2"; shift 2 2>/dev/null || shift ;;
-      --url=*)        login_url="${1#*=}"; shift ;;
-      # Multiple --header flags merge into one semicolon-separated var.
-      --header)       headers="${headers:+$headers; }$2"; shift 2 2>/dev/null || shift ;;
-      --header=*)     headers="${headers:+$headers; }${1#*=}"; shift ;;
-      # Still-valid v4 globals: keep them (value-taking ones consume a value).
-      --org|--project|--log-level|--fields) lead+=("$1" "$2"); shift 2 2>/dev/null || shift ;;
-      --org=*|--project=*|--log-level=*|--fields=*) lead+=("$1"); shift ;;
-      -v|--verbose|--json) lead+=("$1"); shift ;;
-      # v3 `--allow-failure` (and SENTRY_ALLOW_FAILURE) is gone in v4 and would
-      # be rejected as unknown. Strip it and emulate its "never fail" behavior.
-      --allow-failure) allow_failure=1; shift ;;
-      *)              break ;;
-    esac
-  done
-
-  # v3 accepts auth, headers and allow-failure after the command too. Keep
-  # --url on releases/deploys: there it can name the release or deploy URL.
-  local command="${1:-}" remaining=()
-  if [ -n "$login_url" ]; then
-    if [ "$command" = login ]; then login_args=(--url "$login_url")
-    else envs+=("SENTRY_HOST=$login_url" "SENTRY_URL=$login_url"); fi
-  fi
-  while [ "$#" -gt 0 ]; do
-    case "$1" in
-      --auth-token)
-        [ "$#" -ge 2 ] || { remaining+=("$1"); shift; continue; }
-        envs+=("SENTRY_AUTH_TOKEN=$2" "SENTRY_FORCE_ENV_TOKEN=1"); shift 2 ;;
-      --auth-token=*) envs+=("SENTRY_AUTH_TOKEN=${1#*=}" "SENTRY_FORCE_ENV_TOKEN=1"); shift ;;
-      --header)
-        [ "$#" -ge 2 ] || { remaining+=("$1"); shift; continue; }
-        headers="${headers:+$headers; }$2"; shift 2 ;;
-      --header=*) headers="${headers:+$headers; }${1#*=}"; shift ;;
-      --allow-failure) allow_failure=1; shift ;;
-      --url)
-        if [ "$command" = login ] || [ "$command" = releases ] || [ "$command" = deploys ] || [ "$#" -lt 2 ]; then
-          remaining+=("$1"); shift
-        else
-          envs+=("SENTRY_HOST=$2" "SENTRY_URL=$2"); shift 2
-        fi ;;
-      --url=*)
-        if [ "$command" = login ] || [ "$command" = releases ] || [ "$command" = deploys ]; then
-          remaining+=("$1")
-        else
-          envs+=("SENTRY_HOST=${1#*=}" "SENTRY_URL=${1#*=}")
-        fi
-        shift ;;
-      *) remaining+=("$1"); shift ;;
-    esac
-  done
-  set -- "${remaining[@]}"
-  # Same values v3 accepted for SENTRY_ALLOW_FAILURE.
-  case "${SENTRY_ALLOW_FAILURE:-}" in 1|true) allow_failure=1 ;; esac
-  [ -n "$headers" ] && envs+=("SENTRY_CUSTOM_HEADERS=$headers")
-
-  # `env` runs the real `sentry` (bypassing this function → no recursion),
-  # re-applying any leading global flags before the translated command.
-  local run=(env "${envs[@]}" sentry "${lead[@]}")
-
-  _scli_set_host() {
-    local word inserted="" updated=()
-    for word in "${run[@]}"; do
-      if [ -z "$inserted" ] && [ "$word" = sentry ]; then
-        updated+=("SENTRY_HOST=$1" "SENTRY_URL=$1")
-        inserted=1
-      fi
-      updated+=("$word")
-    done
-    run=("${updated[@]}")
-  }
-
-  # `deploys` handling (top-level or nested under `releases`). Bare/`list` map to
-  # `release deploys` (list); only `new` (create) can't be shimmed — v4 takes the
-  # environment/name as positionals, not v3's `-e`/`-n` flags — so flag those.
-  local deploy_msg='sentry-cli: `deploys new` changed in v4 — environment/name are positionals now:\n  sentry release deploy <version> <environment> [name] [--url … --started … --finished …]\n'
-  _scli_deploys() {
-    local release="" listed="" dargs=()
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --url)
-          [ "$#" -ge 2 ] || break
-          _scli_set_host "$2"; shift 2 ;;
-        --url=*) _scli_set_host "${1#*=}"; shift ;;
-        *) break ;;
-      esac
-    done
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        list) listed=1; shift ;;
-        -r|--release)
-          release="${2:-}"
-          shift 2 2>/dev/null || shift
-          ;;
-        --release=*) release="${1#*=}"; shift ;;
-        new)
-          if [ -z "$listed" ]; then printf '%b' "$deploy_msg" >&2; return 64; fi
-          dargs+=("$1"); shift ;;
-        *) dargs+=("$1"); shift ;;
-      esac
-    done
-    [ -n "$release" ] && dargs=("$release" "${dargs[@]}")
-    "${run[@]}" release deploys "${dargs[@]}"
-  }
-
-  _scli_group() {
-    local grp="$1"; shift
-    # v3 also accepts global flags between a plural group and its subcommand.
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --org|--project|--log-level|--fields)
-          [ "$#" -ge 2 ] || break
-          run+=("$1" "$2"); shift 2 ;;
-        --org=*|--project=*|--log-level=*|--fields=*|-v|--verbose|--json)
-          run+=("$1"); shift ;;
-        --url)
-          [ "$#" -ge 2 ] || break
-          _scli_set_host "$2"; shift 2 ;;
-        --url=*) _scli_set_host "${1#*=}"; shift ;;
-        *) break ;;
-      esac
-    done
-
-    if [ "$grp" = releases ]; then
-      if [ "${1:-}" = deploys ]; then shift; _scli_deploys "$@"; return; fi
-      if [ "$#" -eq 0 ] || [ "${1#-}" != "$1" ]; then "${run[@]}" release list "$@";
-      else "${run[@]}" release "$@"; fi
-      return
-    fi
-
-    case "$grp" in
-      organizations) grp=org ;;
-      projects)       grp=project ;;
-      issues)         grp=issue ;;
-      monitors)       grp=monitor ;;
-      repos)          grp=repo ;;
-      events)         grp=event ;;
-    esac
-    # Some groups default to `view`, so an empty group must explicitly list.
-    if [ "$#" -eq 0 ] || [ "${1#-}" != "$1" ]; then "${run[@]}" "$grp" list "$@";
-    else "${run[@]}" "$grp" "$@"; fi
-  }
-
-  _scli_dispatch() {
-    case "${1:-}" in
-    # Moved commands
-    login)                   shift; "${run[@]}" auth login "${login_args[@]}" "$@" ;;
-    logout)                  shift; "${run[@]}" auth logout "$@" ;;
-    send-envelope)           printf 'sentry-cli: use sentry event send <envelope-file> --raw and update v3 flags\n' >&2; return 64 ;;
-    update)                  shift; "${run[@]}" cli upgrade "$@" ;;
-    uninstall)               shift; "${run[@]}" cli uninstall "$@" ;;
-    deploys)                 shift; _scli_deploys "$@" ;;
-    upload-dif|upload-dsym)  shift; "${run[@]}" debug-files upload "$@" ;;
-    upload-proguard)         shift; "${run[@]}" debug-files proguard upload "$@" ;;
-    proguard|dart-symbol-map) "${run[@]}" debug-files "$@" ;;
-    react-native)            "${run[@]}" sourcemap "$@" ;;
-    difutil)                 shift; "${run[@]}" debug-files "$@" ;;
-
-    # Renamed groups accept v3 globals before the subcommand.
-    releases|organizations|projects|issues|monitors|repos|events)
-      _scli_group "$@" ;;
-
-    # Everything else is unchanged
-    *) "${run[@]}" "$@" ;;
-  esac
-  }
-
-  # v3's `--allow-failure`/`SENTRY_ALLOW_FAILURE` made any command exit 0. v4
-  # dropped it, so emulate here: swallow a non-zero status when it was set.
-  if [ -n "$allow_failure" ]; then
-    _scli_dispatch "$@" || { printf 'sentry-cli: command failed, but --allow-failure/SENTRY_ALLOW_FAILURE was set — exiting 0\n' >&2; return 0; }
-  else
-    _scli_dispatch "$@"
-  fi
-}
-```
-
-:::note
-`env` runs the real `sentry` binary, bypassing the function (no infinite
-recursion), and applies the translated `--auth-token`/`--url`/`--header` values
-for that one call only. In `fish`, port the same preprocessing + `switch`/`case`
-into a `function sentry-cli … end`.
-:::
+flags in the call.
 
 ## Global flags and options
 
@@ -543,25 +353,21 @@ Global flags work before or after the command. Use the long forms: v4 has no
 | `--url <url>` (self-hosted) | `SENTRY_URL` / `SENTRY_HOST`, or pass the URL as a command argument |
 | `--header "K: V"` | `SENTRY_CUSTOM_HEADERS` |
 
-The [compatibility shim](#drop-in-compatibility-shim) above translates
-`--auth-token`, `--url`, and `--header` into these env vars automatically. For
-`--auth-token`, it sets both `SENTRY_AUTH_TOKEN` and
-`SENTRY_FORCE_ENV_TOKEN=1` so the explicit flag overrides stored OAuth
-credentials as it did in v3.
+Given `--auth-token`, `--url`, or `--header`, v4 sets these env vars and runs
+the command, with a warning. For `--auth-token`, it sets both
+`SENTRY_AUTH_TOKEN` and `SENTRY_FORCE_ENV_TOKEN=1` so the explicit flag
+overrides stored OAuth credentials as it did in v3.
 
 ### Dropped
 
 - `--quiet` (and its `--silent` alias) has no direct replacement — pipe the
   output (non-TTY is plain) or use `--log-level error`.
 - `--allow-failure` (and the `SENTRY_ALLOW_FAILURE` env var), which made any
-  command exit `0` even on error, is **not implemented in v4**. `sentry`
-  rejects the flag as unknown and ignores the env var. To keep optional CI
-  steps from failing the build, either:
-  - call `sentry-cli` through the [shim](#drop-in-compatibility-shim) above. It
-    strips `--allow-failure` wherever it appears and honors
-    `SENTRY_ALLOW_FAILURE=1` (or `true`, as in v3): the error is still printed,
-    but the call returns `0`.
-  - or handle the failure yourself, e.g. `sentry sourcemap upload ./dist || true`.
+  command exit `0` even on error, is **not a v4 flag**. Given
+  `--allow-failure`, v4 runs the command without it, with a warning, and exits
+  `0` even when it fails. It ignores `SENTRY_ALLOW_FAILURE`. To keep an
+  optional CI step from failing the build, add `|| true`, e.g.
+  `sentry sourcemap upload ./dist || true`.
 - `SENTRY_API_KEY` (the v3 `apiKey` option) and `SENTRY_VCS_REMOTE` (the
   `vcsRemote` option) are no longer honored — use `SENTRY_AUTH_TOKEN` for auth.
 - `SENTRY_CUSTOM_HEADERS` only applies to self-hosted Sentry; custom headers are

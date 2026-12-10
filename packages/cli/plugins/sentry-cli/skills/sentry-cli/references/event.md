@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-event
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: View, list, and send Sentry events
 requires:
   bins: ["sentry"]
@@ -96,8 +96,8 @@ sentry event view @most_frequent
 # Open in the browser
 sentry event view abc123def456abc123def456abc12345 -w
 
-# Download an attachment listed by --json (with sentry api)
-sentry api 'https://sentry.io/api/0/projects/my-org/my-project/events/EVENT_ID/attachments/ATTACHMENT_ID/?download=1' > screenshot.png
+# Download an attachment the event lists
+sentry event attachment download my-org/my-project/abc123def456abc123def456abc12345 123456
 
 # View an event in an explicit project
 sentry event view my-org/my-project abc123def456abc123def456abc12345
@@ -280,6 +280,86 @@ sentry event analytics my-org/my-project --period 7d
 
 # Select specific JSON fields
 sentry event analytics my-org/my-project --json --fields outcome,reason,events
+```
+
+### `sentry event attachment list <org/project/event-id...>`
+
+List an event's attachments
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/project/event-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; - The event |
+
+**Flags:**
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | ID of the attachment |
+| `event_id` | string | ID of the event the attachment belongs to |
+| `type` | string | Type of the attachment, such as event.attachment or event.minidump |
+| `name` | string | File name of the attachment |
+| `mimetype` | string \| null | MIME type of the attachment |
+| `dateCreated` | string | When the attachment was stored (ISO 8601) |
+| `size` | number | Size of the attachment in bytes |
+| `headers` | object | Legacy field. Only contains Content-Type, which matches mimetype |
+| `sha1` | string \| null | Legacy field, always null |
+| `download` | string | Absolute authenticated API URL for the attachment bytes |
+
+**Examples:**
+
+```bash
+# List an event's attachments
+sentry event attachment list my-org/my-project/abc123def456abc123def456abc12345
+
+# Find the project from the event ID
+sentry event attachment list abc123def456abc123def456abc12345
+
+# Select JSON fields
+sentry event attachment list abc123def456abc123def456abc12345 --json --fields id,name,download
+```
+
+### `sentry event attachment download <org/project/event-id attachment-id...>`
+
+Download an event attachment
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/project/event-id attachment-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment-id&gt; - The event and the attachment's numeric ID |
+
+**Flags:**
+- `-o, --output <value> - Output path (default: attachment-<id>-<name> in the current directory)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | ID of the attachment |
+| `event_id` | string | ID of the event the attachment belongs to |
+| `type` | string | Type of the attachment, such as event.attachment or event.minidump |
+| `name` | string | File name of the attachment |
+| `mimetype` | string \| null | MIME type of the attachment |
+| `dateCreated` | string | When the attachment was stored (ISO 8601) |
+| `size` | number | Size of the attachment in bytes |
+| `headers` | object | Legacy field. Only contains Content-Type, which matches mimetype |
+| `sha1` | string \| null | Legacy field, always null |
+| `download` | string | Absolute authenticated API URL for the attachment bytes |
+| `output` | string | Local path the attachment was written to |
+
+**Examples:**
+
+```bash
+# Download an attachment
+sentry event attachment download my-org/my-project/abc123def456abc123def456abc12345 123456
+
+# Choose where the file goes
+sentry event attachment download abc123def456abc123def456abc12345 123456 --output ./screenshot.png
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

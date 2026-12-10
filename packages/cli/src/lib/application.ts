@@ -141,15 +141,16 @@ function formatV4Equivalent(
   pluralAliases: Readonly<Record<string, string>>,
   exc: unknown,
   ansiColor: boolean,
-): { text: string; run?: V4Run } | undefined {
-  const equivalent = findV4Equivalent(process.argv.slice(2), {
+  args: readonly string[] = process.argv.slice(2),
+): { text: string; run?: V4Run; moved: boolean } | undefined {
+  const equivalent = findV4Equivalent(args, {
     pluralAliases,
     extraPositional: exc instanceof UnexpectedPositionalError,
   });
   if (!equivalent) {
     return;
   }
-  const { commands, notes, run } = equivalent;
+  const { commands, notes, run, moved } = equivalent;
   const noteLines = notes.map((note) => `Note: ${note}`);
   if (v3Rerun.enabled && run) {
     const warn =
@@ -160,7 +161,11 @@ function formatV4Equivalent(
       ...noteLines,
     ].join("\n");
     // Stricli wraps the message in bold red; reset before the warning color
-    return { text: ansiColor ? `\x1B[39m\x1B[22m${warning(text)}` : text, run };
+    return {
+      text: ansiColor ? `\x1B[39m\x1B[22m${warning(text)}` : text,
+      run,
+      moved,
+    };
   }
   const lines =
     commands.length === 1
@@ -169,12 +174,13 @@ function formatV4Equivalent(
         ? ["Did you mean:", ...commands.map((command) => `  ${command}`)]
         : [];
   const hint = `\n${[...lines, ...noteLines].join("\n")}\n`;
-  return { text: ansiColor ? warning(hint) : hint };
+  return { text: ansiColor ? warning(hint) : hint, moved };
 }
 
 /**
  * Run `argv` with `runners.run`. When v4 rejects it as sentry-cli v3 syntax
- * and {@link findV4Equivalent} builds the v4 commands for it, run those with
+ * and {@link findV4Equivalent} builds the v4 commands for it, or `argv` runs
+ * a top-level v3 command that moved under a v4 group (`upload-dif`), run those with
  * `runners.runV4` instead, in order, until one fails: the argument error
  * printed a warning naming them, not the error. The exit code is the last v4
  * command's.
@@ -195,7 +201,14 @@ export async function runWithV4Equivalent(
   takeV3Rerun();
   v3Rerun.enabled = true;
   try {
-    await runners.run([...argv]);
+    // v4 has no route for a moved command, so no argument error asks for it
+    const moved = formatV4Equivalent({}, undefined, false, argv);
+    if (moved?.moved && moved.run) {
+      process.stderr.write(`${warning(moved.text)}\n`);
+      v3Rerun.pending = moved.run;
+    } else {
+      await runners.run([...argv]);
+    }
   } finally {
     v3Rerun.enabled = false;
   }

@@ -157,8 +157,9 @@ workspaces:
               # are cleaned up by `brew uninstall`. Writing into $HOME from
               # post_install does not work: it runs under a throwaway HOME.
               generate_completions_from_executable(bin/"sentry", "cli", "completion")
-              # Run as `sentry-cli`, the binary says the command is now `sentry`
-              # and exits 1, so v3 scripts don't get "command not found".
+              # Run as `sentry-cli`, the binary runs as `sentry` and warns that
+              # the command is now `sentry`, so v3 scripts don't get "command
+              # not found".
               bin.install_symlink "sentry" => "sentry-cli" unless other_sentry_cli?
             end
 
@@ -189,7 +190,9 @@ workspaces:
             test do
               assert_match version.to_s, shell_output("#{bin}/sentry --version").chomp
               if (bin/"sentry-cli").exist?
-                assert_match "sentry-cli is now sentry", shell_output("#{bin}/sentry-cli --version 2>&1", 1)
+                output = shell_output("#{bin}/sentry-cli --version 2>&1")
+                assert_match version.to_s, output
+                assert_match "sentry-cli is now sentry", output
               end
             end
           end
@@ -205,6 +208,16 @@ workspaces:
         target:
           image: getsentry/sentry-cli
           format: "{{{image}}}:latest"
+      # `4` tracks 4.x, like getsentry/sentry-cli's `3`. Craft's docker target
+      # has no major-version variable, so v5 needs this changed. Like `latest`,
+      # every release moves it, including prereleases and patches of an older
+      # minor.
+      - name: docker
+        id: Docker Hub (4)
+        source: ghcr.io/getsentry/toolkit/sentry-cli
+        target:
+          image: getsentry/sentry-cli
+          format: "{{{image}}}:4"
     # Fail before publishing anything if an artifact for the v3 names is missing.
     requireNames:
       - *npm-sentry-cli

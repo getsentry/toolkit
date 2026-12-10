@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-trace
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: View distributed traces
 requires:
   bins: ["sentry"]
