@@ -142,6 +142,20 @@ export type IssuesArguments = BoundArguments<
   readonly IssueArgument[]
 >;
 
+/** The issues without repeats, keeping the first of each. */
+function distinctIssues(
+  issues: readonly IssueArgument[],
+): readonly IssueArgument[] {
+  const seen = new Set<string>();
+  return issues.filter(({ text }) => {
+    if (seen.has(text)) {
+      return false;
+    }
+    seen.add(text);
+    return true;
+  });
+}
+
 /**
  * A positional that takes several issues (`<issue>...`), each in any form
  * {@link issuePositional} takes. Every whitespace-separated word is an
@@ -170,18 +184,67 @@ export function issuesPositional(options: {
         usageHint: usageHint(),
         optional,
       });
-      if (!distinct) {
-        return issues;
-      }
-      const seen = new Set<string>();
-      return issues.filter(({ text }) => {
-        if (seen.has(text)) {
-          return false;
-        }
-        seen.add(text);
-        return true;
-      });
+      return distinct ? distinctIssues(issues) : issues;
     },
     resolve: (issues: readonly IssueArgument[]) => Promise.resolve(issues),
+  });
+}
+
+/** Issues and the value after them, such as the assignee of `issue assign`. */
+export type IssuesWithValue<V> = {
+  readonly issues: readonly IssueArgument[];
+  readonly value: V;
+};
+
+/**
+ * {@link IssuesWithValue}, parsed. Like {@link IssuesArguments}, the issues
+ * come back unresolved.
+ */
+export type IssuesWithValueArguments<V> = BoundArguments<
+  IssuesWithValue<V>,
+  IssuesWithValue<V>
+>;
+
+/**
+ * A positional that takes several issues and one value after them,
+ * `<issue>... <value>`, for a command that cannot run without the value
+ * (`issue assign CLI-G5 CLI-G6 @me`). The last argument is the value, and
+ * the ones before it are issues, as {@link issuesPositional} parses them;
+ * repeated issues are dropped. `func` declares the value's type, as
+ * {@link IssuesWithValueArguments}.
+ *
+ * @param options.placeholder - Name of the arguments in usage lines
+ * @param options.brief - The positional's help text
+ * @param options.usageHint - Usage shown when an issue or the value is missing
+ * @param options.value.label - What the value is, for the missing-value error
+ * @param options.value.parse - Parses the value; may throw
+ */
+export function issuesWithValuePositional(options: {
+  readonly placeholder: string;
+  readonly brief: string;
+  readonly usageHint: LazyCommand;
+  readonly value: {
+    readonly label: string;
+    readonly parse: (raw: string) => unknown;
+  };
+}) {
+  const { placeholder, brief, usageHint, value } = options;
+  return boundArguments({
+    placeholder,
+    brief,
+    kind: ISSUE_TARGET,
+    parse: (raw): IssuesWithValue<unknown> => {
+      if (raw.length === 1) {
+        throw new ContextError(value.label, usageHint(), []);
+      }
+      const issues = parseIssueArguments(raw.slice(0, -1), {
+        usageHint: usageHint(),
+      });
+      return {
+        issues: distinctIssues(issues),
+        value: value.parse(raw.at(-1) ?? ""),
+      };
+    },
+    resolve: (parsed: IssuesWithValue<unknown>) => Promise.resolve(parsed),
   });
 }

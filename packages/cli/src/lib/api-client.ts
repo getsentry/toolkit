@@ -109,6 +109,11 @@ export {
   prepareRawApiRequest,
   rawApiRequest,
 } from "./api/infrastructure.js";
+export {
+  createIssueNote,
+  type IssueNote,
+  isDuplicateNoteError,
+} from "./api/issue-notes.js";
 export { getIssueTag } from "./api/issue-tags.js";
 export {
   buildIssueListCollapse,
@@ -133,6 +138,7 @@ export {
   type ResolveCommitSpec,
   type ResolveStatusDetails,
   tryGetIssueByShortId,
+  updateIssue,
   updateIssueStatus,
 } from "./api/issues.js";
 export {

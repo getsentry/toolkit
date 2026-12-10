@@ -16,7 +16,7 @@ import {
 import { describe, expect, test } from "vitest";
 import {
   parsePeriod,
-  parseTimestampFlag,
+  parseTimestamp,
   serializeTimeRange,
   timeRangeToApiParams,
   timeRangeToSeconds,
@@ -324,7 +324,7 @@ describe("property: timeRangeToSeconds", () => {
   });
 });
 
-describe("property: parseTimestampFlag", () => {
+describe("property: parseTimestamp", () => {
   /** Whole seconds from 1970 up to the millisecond threshold (year 5138). */
   const secondsArb = integer({ min: 0, max: 99_999_999_999 });
 
@@ -332,12 +332,10 @@ describe("property: parseTimestampFlag", () => {
     fcAssert(
       property(secondsArb, (seconds) => {
         const iso = new Date(seconds * 1000).toISOString();
-        expect(parseTimestampFlag(String(seconds), "started")).toBe(seconds);
-        expect(parseTimestampFlag(iso, "started")).toBe(seconds);
+        expect(parseTimestamp(String(seconds))).toBe(iso);
+        expect(parseTimestamp(iso)).toBe(iso);
         if (seconds * 1000 >= 1e11) {
-          expect(parseTimestampFlag(String(seconds * 1000), "started")).toBe(
-            seconds,
-          );
+          expect(parseTimestamp(String(seconds * 1000))).toBe(iso);
         }
       }),
       { numRuns: DEFAULT_NUM_RUNS },
