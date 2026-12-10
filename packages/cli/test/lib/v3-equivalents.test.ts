@@ -567,14 +567,6 @@ describe("findV4Equivalent", () => {
     });
   });
 
-  test.each([[["-V"]], [["--log-level", "info", "-V"]]])(
-    "%j runs sentry --version",
-    (args) => {
-      expect(equivalent(args)?.commands).toEqual(["sentry --version"]);
-      expect(find(args)?.run?.argvs).toEqual([["--version"]]);
-    },
-  );
-
   describe("v3 deploys", () => {
     test.each([
       [

@@ -899,15 +899,6 @@ export function findV4Equivalent(
   }
 
   const leading = readLeading(all);
-  // v3's -V is --version, which printed the version and ran nothing else
-  if (leading.misplaced.includes("-V")) {
-    return {
-      commands: [sentry`--version`],
-      notes: ["v4 has no -V; it prints the version with --version."],
-      moved: false,
-      run: { argvs: [["--version"]], env: {}, allowFailure: false },
-    };
-  }
   const commandName = all[leading.commandIndex];
   if (commandName === undefined) {
     return;

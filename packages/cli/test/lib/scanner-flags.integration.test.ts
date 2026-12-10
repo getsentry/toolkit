@@ -261,6 +261,20 @@ describe("--version at any route depth", () => {
     expect(stdout).toBe(versionLine);
   });
 
+  test("-V before the command prints the version, as in sentry-cli v3", async () => {
+    expect((await runApp(["-V"])).stdout).toBe(versionLine);
+    expect((await runApp(["--log-level", "info", "-V"])).stdout).toBe(
+      versionLine,
+    );
+  });
+
+  test("-V after a command is the command's own alias", async () => {
+    // `local run` takes -V for --verify
+    const { stdout } = await runApp(["local", "run", "-V", "--help"]);
+    expect(stdout).not.toBe(versionLine);
+    expect(stdout).toContain("--verify");
+  });
+
   test("a value flag without its value does not swallow --version", async () => {
     // `--org --version`: `--version` must print the version, not be consumed as
     // the value of `--org` (mirrors the `--org --help` behavior).
