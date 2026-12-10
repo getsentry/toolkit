@@ -4145,7 +4145,8 @@
           "type": "number"
         },
         "totalTokens": {
-          "type": "number"
+          "type": "number",
+          "description": "Sum over AI client spans."
         },
         "spanSummaries": {
           "type": "array",
@@ -4207,9 +4208,11 @@
                     "type": "string"
                   },
                   "usageTotalTokens": {
+                    "description": "On an agent span, a rollup of its children, not extra spend.",
                     "type": "number"
                   },
                   "costTotalTokens": {
+                    "description": "On an agent span, a rollup of its children, not extra spend.",
                     "type": "number"
                   },
                   "systemInstructions": {
@@ -4335,9 +4338,11 @@
                         "type": "string"
                       },
                       "usageTotalTokens": {
+                        "description": "On an agent span, a rollup of its children, not extra spend.",
                         "type": "number"
                       },
                       "costTotalTokens": {
+                        "description": "On an agent span, a rollup of its children, not extra spend.",
                         "type": "number"
                       },
                       "systemInstructions": {
@@ -4441,9 +4446,11 @@
                         "type": "string"
                       },
                       "usageTotalTokens": {
+                        "description": "On an agent span, a rollup of its children, not extra spend.",
                         "type": "number"
                       },
                       "costTotalTokens": {
+                        "description": "On an agent span, a rollup of its children, not extra spend.",
                         "type": "number"
                       },
                       "systemInstructions": {
@@ -4695,7 +4702,8 @@
           "type": "number"
         },
         "totalTokens": {
-          "type": "number"
+          "type": "number",
+          "description": "Sum over AI client spans."
         },
         "spanSummaries": {
           "type": "array",
@@ -4757,9 +4765,11 @@
                     "type": "string"
                   },
                   "usageTotalTokens": {
+                    "description": "On an agent span, a rollup of its children, not extra spend.",
                     "type": "number"
                   },
                   "costTotalTokens": {
+                    "description": "On an agent span, a rollup of its children, not extra spend.",
                     "type": "number"
                   },
                   "systemInstructions": {
@@ -4885,9 +4895,11 @@
                         "type": "string"
                       },
                       "usageTotalTokens": {
+                        "description": "On an agent span, a rollup of its children, not extra spend.",
                         "type": "number"
                       },
                       "costTotalTokens": {
+                        "description": "On an agent span, a rollup of its children, not extra spend.",
                         "type": "number"
                       },
                       "systemInstructions": {
@@ -4991,9 +5003,11 @@
                         "type": "string"
                       },
                       "usageTotalTokens": {
+                        "description": "On an agent span, a rollup of its children, not extra spend.",
                         "type": "number"
                       },
                       "costTotalTokens": {
+                        "description": "On an agent span, a rollup of its children, not extra spend.",
                         "type": "number"
                       },
                       "systemInstructions": {
