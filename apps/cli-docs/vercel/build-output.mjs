@@ -5,6 +5,7 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { redirects } from "../redirects.mjs";
 import { HANDOFF_CODE } from "./install-handoff.mjs";
 
 const HANDOFF_FUNCTION = "install-handoff";
@@ -37,8 +38,15 @@ const routes = [
     dest: `/${HANDOFF_FUNCTION}?script=$1&code=$2`,
   },
   // `Accept: text/markdown` gets the page's prebuilt .md file, which is
-  // served as text/markdown. Pages without one 404.
+  // served as text/markdown. Pages without one 404. Moved pages redirect
+  // instead of serving Astro's HTML redirect page.
   { src: `${PAGE}.*$`, headers: { Vary: "Accept" }, continue: true },
+  ...Object.entries(redirects).map(([from, to]) => ({
+    src: `^${from}/?$`,
+    has: WANTS_MARKDOWN,
+    status: 308,
+    headers: { Location: to },
+  })),
   { src: "^/$", has: WANTS_MARKDOWN, dest: "/index.md", check: true },
   { src: `${PAGE}(.*[^/])/?$`, has: WANTS_MARKDOWN, dest: "/$1.md", check: true },
 ];
