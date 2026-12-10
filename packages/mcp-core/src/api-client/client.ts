@@ -439,6 +439,10 @@ export type TraceItemAttributeDetails = {
   stats: Partial<Record<TraceItemType, TraceItemAttributeDatasetStats>>;
 };
 
+export type TraceItemAttributeSavedContext = z.infer<
+  typeof TraceItemAttributeSavedContextSchema
+>;
+
 export type TraceItemAttributeValidationResult = {
   valid: boolean;
   type?: TraceItemAttributeType;
@@ -650,6 +654,24 @@ const TraceItemAttributeDetailsSchema = z
       ...(changelog && { changelog }),
     }),
   );
+
+/** Context a user saved for a custom attribute; `project` is null org-wide. */
+const TraceItemAttributeSavedContextSchema = z.object({
+  id: z.string(),
+  attributeKey: z.string(),
+  dataset: z.string().nullable(),
+  attributeType: z.string().nullable(),
+  project: z.string().nullable(),
+  brief: z.string().nullable(),
+  additionalContext: z.string().nullable(),
+  examples: z.array(z.string()),
+  dateCreated: z.string(),
+  dateUpdated: z.string(),
+});
+
+const TraceItemAttributeSavedContextListSchema = z.object({
+  contexts: z.array(TraceItemAttributeSavedContextSchema),
+});
 
 /**
  * Sentry API client service for interacting with Sentry's REST API.
@@ -3198,6 +3220,78 @@ export class SentryApiService {
 
     const body = await this.requestJSON(url, undefined, opts);
     return TraceItemAttributeDetailsSchema.parse(body);
+  }
+
+  /**
+   * Create or update the context (a brief description, notes, and example
+   * values) saved for a custom attribute in one or more datasets, scoped to
+   * one project or the whole organization.
+   *
+   * Sentry saves every dataset or none. It answers 400 when any dataset is
+   * rejected: for Sentry-defined attributes and for attributes it hasn't seen
+   * in that dataset's stored data. It answers 404 when the org lacks the logs,
+   * explore, or trace metrics features.
+   *
+   * @param params Update parameters
+   * @param params.organizationSlug Organization identifier
+   * @param params.attributeKey The custom attribute's key
+   * @param params.datasets Trace item datasets to save the same context in
+   * @param params.attributeType The attribute's stored type
+   * @param params.project Project ID or slug, or `-1` for the whole organization
+   * @param params.brief Short description, at most 280 characters
+   * @param params.additionalContext Longer notes; `null` clears them, omit to keep them
+   * @param params.examples Example values; omit to keep the stored ones
+   * @param opts Request options
+   * @returns The saved context for each dataset, in the order sent
+   */
+  async updateTraceItemAttributeContext(
+    {
+      organizationSlug,
+      attributeKey,
+      datasets,
+      attributeType,
+      project,
+      brief,
+      additionalContext,
+      examples,
+    }: {
+      organizationSlug: string;
+      attributeKey: string;
+      datasets: [TraceItemType, ...TraceItemType[]];
+      // Sentry only stores context for these types.
+      attributeType: Exclude<TraceItemAttributeType, "array">;
+      project: string;
+      brief: string;
+      additionalContext?: string | null | undefined;
+      examples?: string[] | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<TraceItemAttributeSavedContext[]> {
+    // Always `datasets`, even for one, so Sentry always answers with a list.
+    // Sentry keeps the stored value of any optional field left out.
+    const updateData: {
+      datasets: TraceItemType[];
+      attributeType: string;
+      brief: string;
+      additionalContext?: string | null;
+      examples?: string[];
+    } = { datasets, attributeType, brief };
+    if (additionalContext !== undefined) {
+      updateData.additionalContext = additionalContext;
+    }
+    if (examples !== undefined) updateData.examples = examples;
+
+    const queryParams = new URLSearchParams({ project });
+    const body = await this.requestJSON(
+      apiPath`/organizations/${organizationSlug}/trace-items/attributes/${attributeKey}/context/` +
+        `?${queryParams.toString()}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(updateData),
+      },
+      opts,
+    );
+    return TraceItemAttributeSavedContextListSchema.parse(body).contexts;
   }
 
   async validateEvents(
