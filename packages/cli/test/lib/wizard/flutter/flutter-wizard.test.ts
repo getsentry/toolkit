@@ -144,7 +144,7 @@ describe("runFlutterWizard", () => {
     expect(message).toContain(
       "flutter build apk --obfuscate --split-debug-info=build/debug-info --extra-gen-snapshot-options=--save-obfuscation-map=build/app/obfuscation.map.json",
     );
-    expect(message).toContain("flutter pub run sentry_dart_plugin");
+    expect(message).toContain("dart run sentry_dart_plugin");
     expect(
       readFileSync(path.join(projectDir, "pubspec.yaml"), "utf8"),
     ).toContain("dart_symbol_map_path: build/app/obfuscation.map.json");
