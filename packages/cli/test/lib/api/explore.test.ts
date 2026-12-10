@@ -519,6 +519,47 @@ describe("queryEventsTimeSeries", () => {
     expect(params.has("query")).toBe(false);
   });
 
+  test("requests the top 5 groups ranked by the first aggregate, with Other for one aggregate", async () => {
+    mockResponse({ timeSeries: [] });
+
+    await queryEventsTimeSeries("timeseries-org", {
+      fields: ["count()"],
+      groupBy: ["release"],
+      interval: "1h",
+    });
+
+    const params = new URL(at(requests, 0).url).searchParams;
+    expect(params.getAll("yAxis")).toEqual(["count()"]);
+    expect(params.getAll("groupBy")).toEqual(["release", "count()"]);
+    expect(params.get("sort")).toBe("-count()");
+    expect(params.get("topEvents")).toBe("5");
+    expect(params.has("excludeOther")).toBe(false);
+  });
+
+  test("ranks groups by an explicit sort and leaves out Other for several aggregates", async () => {
+    mockResponse({ timeSeries: [] });
+
+    await queryEventsTimeSeries("timeseries-org", {
+      fields: ["count()", "p95(span.duration)"],
+      dataset: "spans",
+      groupBy: ["span.op"],
+      sort: "-p95(span.duration)",
+      limit: 3,
+      interval: "5m",
+    });
+
+    const params = new URL(at(requests, 0).url).searchParams;
+    expect(params.getAll("yAxis")).toEqual(["count()", "p95(span.duration)"]);
+    expect(params.getAll("groupBy")).toEqual([
+      "span.op",
+      "count()",
+      "p95(span.duration)",
+    ]);
+    expect(params.get("sort")).toBe("-p95(span.duration)");
+    expect(params.get("topEvents")).toBe("3");
+    expect(params.get("excludeOther")).toBe("1");
+  });
+
   test("uses an absolute range without also sending statsPeriod", async () => {
     mockResponse({ timeSeries: [] });
 

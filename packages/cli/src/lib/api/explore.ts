@@ -6,10 +6,12 @@
  */
 
 import {
+  type ListOrganizationEventsTimeseriesData,
   listOrganizationEvents,
   listOrganizationEventsTimeseries,
   type OrganizationEventsTimeseriesResponse,
 } from "@sentry/api";
+import { resolveEventsSort } from "@sentry/toolkit-core/events-sort";
 
 import type { EventsTableResponse } from "../../types/dashboard.js";
 import { EventsTableResponseSchema } from "../../types/dashboard.js";
@@ -64,14 +66,70 @@ export type ExploreQueryOptions = {
   end?: string | undefined;
 };
 
-/** Options for an ungrouped time series, with environment filters in `query`. */
+/**
+ * Options for a time series, with environment filters in `query`. `fields`
+ * holds the aggregates; `groupBy` splits each into its top groups.
+ */
 export type ExploreTimeSeriesQueryOptions = Pick<
   ExploreQueryOptions,
-  "fields" | "dataset" | "query" | "projectId" | "statsPeriod" | "start" | "end"
+  | "fields"
+  | "dataset"
+  | "query"
+  | "projectId"
+  | "sort"
+  | "statsPeriod"
+  | "start"
+  | "end"
 > & {
   /** Bucket width as a duration, such as `5m`. Must be valid for the requested range. */
   interval: string;
+  /** Columns to group by. Each aggregate gets one series per top group. */
+  groupBy?: string[] | undefined;
+  /** Number of top groups, 1 to {@link MAX_TOP_EVENTS}. Default {@link DEFAULT_TOP_EVENTS}. */
+  limit?: number | undefined;
 };
+
+type EventsTimeseriesQuery = ListOrganizationEventsTimeseriesData["query"];
+
+/** Groups a grouped time series returns when no limit is given, as in the Sentry UI. */
+export const DEFAULT_TOP_EVENTS = 5;
+
+/** Most groups `events-timeseries` returns (`MAX_TOP_EVENTS` in Sentry). */
+export const MAX_TOP_EVENTS = 10;
+
+/**
+ * Build the topEvents params for a grouped timeseries query.
+ *
+ * Mirrors the Sentry UI: `groupBy` carries the group-by columns plus the
+ * aggregates (and the sort column, which Sentry requires to be selected),
+ * and the "Other" series is only requested for a single aggregate, unless
+ * `excludeOther` drops it anyway (a widget with several queries).
+ */
+export function buildTopEventsParams(options: {
+  columns: readonly string[];
+  aggregates: readonly string[];
+  sort?: string | null | undefined;
+  limit?: number | undefined;
+  excludeOther?: boolean | undefined;
+}): Pick<
+  EventsTimeseriesQuery,
+  "groupBy" | "sort" | "topEvents" | "excludeOther"
+> {
+  const { columns, aggregates } = options;
+  const { fields, sort } = resolveEventsSort({
+    fields: [...columns, ...aggregates],
+    sort: options.sort ?? null,
+  });
+  return omitUndefined({
+    groupBy: fields,
+    sort,
+    topEvents: options.limit ?? DEFAULT_TOP_EVENTS,
+    excludeOther:
+      aggregates.length !== 1 || options.excludeOther
+        ? ("1" as const)
+        : undefined,
+  });
+}
 
 type SdkTimeSeries = OrganizationEventsTimeseriesResponse["timeSeries"][number];
 
@@ -95,7 +153,9 @@ export type EventsTimeSeriesResponse = Omit<
 };
 
 /**
- * Query aggregate values over time without grouping or pagination.
+ * Query aggregate values over time, without pagination. With `groupBy`, each
+ * aggregate returns one series per top group (and an "Other" series for a
+ * single aggregate), each naming its group in `groupBy`.
  *
  * Returns the complete API response, including sampling and ingestion metadata.
  */
@@ -119,6 +179,14 @@ export async function queryEventsTimeSeries(
           : (options.statsPeriod ?? "24h"),
       start: options.start,
       end: options.end,
+      ...(options.groupBy !== undefined &&
+        options.groupBy.length > 0 &&
+        buildTopEventsParams({
+          columns: options.groupBy,
+          aggregates: options.fields,
+          sort: options.sort,
+          limit: options.limit,
+        })),
     }),
   });
   return unwrapResult<EventsTimeSeriesResponse>(
