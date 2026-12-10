@@ -27,6 +27,12 @@ describe("rewriteSearchQuery: return shape", () => {
     });
   });
 
+  it("leaves a quoted phrase that contains a colon unchanged", () => {
+    expect(
+      rewriteSearchQuery('"error code: 502"', { issueSearch: true }),
+    ).toEqual({ query: '"error code: 502"', notes: [] });
+  });
+
   it("returns a note per rewrite", () => {
     const result = rewriteSearchQuery("level:error AND project:123");
     expect(result.query).toBe("level:error project_id:123");
