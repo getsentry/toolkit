@@ -51,7 +51,12 @@ const routes = [
   })),
   { src: `${PAGE}.*$`, headers: { Vary: "Accept" }, continue: true },
   { src: "^/$", has: WANTS_MARKDOWN, dest: "/index.md", check: true },
-  { src: `${PAGE}(.*[^/])/?$`, has: WANTS_MARKDOWN, dest: "/$1.md", check: true },
+  {
+    src: `${PAGE}(?!(?:probe-a|${Object.keys(redirects).map((r) => r.slice(1)).join("|")})/?$)(.*[^/])/?$`,
+    has: WANTS_MARKDOWN,
+    dest: "/$1.md",
+    check: true,
+  },
 ];
 
 export function buildOutput(distDir, outputDir) {
