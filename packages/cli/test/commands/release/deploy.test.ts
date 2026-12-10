@@ -195,6 +195,56 @@ describe("release deploy", () => {
     );
   });
 
+  describe("--started and --finished (CLI-252)", () => {
+    test.each([
+      ["Unix seconds", "1700000000", "1700000060"],
+      ["Unix milliseconds", "1700000000000", "1700000060000"],
+      ["ISO 8601", "2023-11-14T22:13:20Z", "2023-11-14T23:14:20+01:00"],
+      [
+        "RFC 2822",
+        "Tue, 14 Nov 2023 22:13:20 +0000",
+        "Tue, 14 Nov 2023 22:14:20 +0000",
+      ],
+    ])("sends %s as ISO 8601", async (_format, started, finished) => {
+      resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+      createRelaseDeploySpy.mockResolvedValue(sampleDeploy);
+
+      const { context } = createMockContext();
+      const func = await loadCommand(deployCommand);
+      await func.call(
+        context,
+        { started, finished, json: true },
+        "1.0.0",
+        "production",
+      );
+
+      expect(createRelaseDeploySpy).toHaveBeenCalledWith("my-org", "1.0.0", {
+        environment: "production",
+        dateStarted: "2023-11-14T22:13:20.000Z",
+        dateFinished: "2023-11-14T22:14:20.000Z",
+      });
+    });
+
+    test.each([["started"], ["finished"]])(
+      "rejects an invalid --%s before calling the API",
+      async (flag) => {
+        resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+
+        const { context } = createMockContext();
+        const func = await loadCommand(deployCommand);
+        await expect(
+          func.call(
+            context,
+            { [flag]: "yesterday", json: true },
+            "1.0.0",
+            "production",
+          ),
+        ).rejects.toThrow(`Invalid --${flag} value: 'yesterday'`);
+        expect(createRelaseDeploySpy).not.toHaveBeenCalled();
+      },
+    );
+  });
+
   test("throws when missing environment", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(deployCommand);

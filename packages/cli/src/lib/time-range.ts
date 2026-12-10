@@ -8,6 +8,9 @@
  *
  * Date-only inputs are normalized using the local machine timezone.
  * Datetimes with explicit timezone offsets are passed through as-is.
+ *
+ * Also parses single point-in-time flags such as `--timestamp` and
+ * `--started` (see {@link parseTimestampFlag}).
  */
 
 import { STATS_PERIOD_UNIT_SECONDS } from "@sentry/toolkit-core/stats-period";
@@ -177,6 +180,63 @@ function normalizeDateOnly(dateStr: string, position: DatePosition): string {
   d.setDate(d.getDate() - 1);
   d.setHours(23, 59, 59, 999);
   return d.toISOString();
+}
+
+/**
+ * Numbers at or above this are epoch milliseconds, not seconds: 1e11 seconds
+ * is the year 5138, while 1e11 milliseconds is 1973.
+ */
+const EPOCH_MILLIS_THRESHOLD = 1e11;
+
+/** The largest epoch milliseconds a `Date` can hold (ECMA-262 §21.4.1.1). */
+const MAX_DATE_MS = 8.64e15;
+
+/** A plain decimal number, such as `1700000000` or `1700000000.5`. */
+const DECIMAL_RE = /^-?\d+(\.\d+)?$/;
+
+/** The date at the start of an ISO 8601 value, such as `2024-01-15`. */
+const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/;
+
+/** The start of an RFC 2822 date, such as `Mon, 15 Jan 2024 12:00`. */
+const RFC_2822_PREFIX_RE =
+  /^(?:[A-Za-z]{3},\s*)?\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}/;
+
+/**
+ * Parse a point-in-time flag value into epoch seconds.
+ *
+ * Accepts the formats sentry-cli v3 took for `--timestamp`, `--started`, and
+ * `--finished`: a Unix timestamp in seconds (integer or decimal), ISO 8601,
+ * and RFC 2822. Numbers of {@link EPOCH_MILLIS_THRESHOLD} and up are read as
+ * epoch milliseconds, which v3 misread as seconds far in the future.
+ *
+ * @param raw - The flag value as typed
+ * @param flag - Flag name without dashes, for the error message
+ * @returns Epoch seconds, possibly fractional
+ * @throws ValidationError when the value is empty, unparseable, or outside
+ *   the range a `Date` can represent
+ */
+export function parseTimestampFlag(raw: string, flag: string): number {
+  const trimmed = raw.trim();
+  let ms: number;
+  if (DECIMAL_RE.test(trimmed)) {
+    const numeric = Number(trimmed);
+    ms = Math.abs(numeric) >= EPOCH_MILLIS_THRESHOLD ? numeric : numeric * 1000;
+  } else if (
+    ISO_DATE_PREFIX_RE.test(trimmed) ||
+    RFC_2822_PREFIX_RE.test(trimmed)
+  ) {
+    ms = Date.parse(trimmed);
+  } else {
+    // `Date.parse` alone also reads loose text such as "hello 2020".
+    ms = Number.NaN;
+  }
+  if (Number.isNaN(ms) || Math.abs(ms) > MAX_DATE_MS) {
+    throw new ValidationError(
+      `Invalid --${flag} value: '${raw}'. Use a Unix timestamp in seconds or milliseconds, an ISO 8601 date (e.g. ${EXAMPLE_START}T12:00:00Z), or an RFC 2822 date.`,
+      flag,
+    );
+  }
+  return ms / 1000;
 }
 
 // ---------------------------------------------------------------------------

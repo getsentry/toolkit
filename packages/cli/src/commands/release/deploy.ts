@@ -25,6 +25,7 @@ import { ReleaseDeployOutputSchema } from "../../generated/output-schemas/releas
 import type { ReleaseDeployOutputFields } from "../../output-schemas/release.js";
 import { sentry } from "../../lib/app-identity.js";
 import { omitUndefined } from "../../lib/omit-undefined.js";
+import { parseTimestampFlag } from "../../lib/time-range.js";
 
 const usageHint = () =>
   sentry`release deploy [<org>/]<version> <environment> [name]`;
@@ -81,6 +82,17 @@ function parseDeployArgs(
     throw new ContextError("Environment", usageHint(), []);
   }
   return { environment, name: name || undefined };
+}
+
+/**
+ * Convert a `--started` or `--finished` value to the ISO 8601 date the API
+ * takes. Also takes the Unix timestamps and RFC 2822 dates that sentry-cli v3
+ * took, so v3 CI scripts keep working.
+ *
+ * @throws ValidationError when the value is not a date
+ */
+function toIsoDate(raw: string, flag: string): string {
+  return new Date(parseTimestampFlag(raw, flag) * 1000).toISOString();
 }
 
 export const deployCommand = buildCommand({
@@ -144,13 +156,13 @@ export const deployCommand = buildCommand({
       started: {
         kind: "parsed",
         parse: parseText,
-        brief: "Deploy start time (ISO 8601)",
+        brief: "Deploy start time (ISO 8601 or Unix timestamp)",
         optional: true,
       },
       finished: {
         kind: "parsed",
         parse: parseText,
-        brief: "Deploy finish time (ISO 8601)",
+        brief: "Deploy finish time (ISO 8601 or Unix timestamp)",
         optional: true,
       },
       time: {
@@ -204,10 +216,10 @@ export const deployCommand = buildCommand({
       body.dateFinished = now.toISOString();
     } else {
       if (flags.started) {
-        body.dateStarted = flags.started;
+        body.dateStarted = toIsoDate(flags.started, "started");
       }
       if (flags.finished) {
-        body.dateFinished = flags.finished;
+        body.dateFinished = toIsoDate(flags.finished, "finished");
       }
     }
 
