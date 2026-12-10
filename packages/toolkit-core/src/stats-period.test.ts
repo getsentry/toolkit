@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  issueChartInterval,
   outcomesIntervalToSeconds,
   statsIntervalToSeconds,
   statsPeriodToSeconds,
@@ -53,4 +54,22 @@ describe("outcomesIntervalToSeconds", () => {
       expect(outcomesIntervalToSeconds(interval)).toBeUndefined();
     },
   );
+});
+
+describe("issueChartInterval", () => {
+  it.each([
+    ["90d", "1d"],
+    ["30d", "12h"],
+    ["14d", "4h"],
+    ["7d", "2h"],
+    ["48h", "1h"],
+    ["24h", "20m"],
+    ["12h", "5m"],
+    ["3h", "2m"],
+    ["1h", "1m"],
+  ])("picks the issue page's bucket for %s", (period, interval) => {
+    expect(issueChartInterval(statsPeriodToSeconds(period) ?? 0)).toBe(
+      interval,
+    );
+  });
 });

@@ -1,3 +1,7 @@
+import {
+  issueChartInterval,
+  statsPeriodToSeconds,
+} from "@sentry/toolkit-core/stats-period";
 import { z } from "zod";
 import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
@@ -36,31 +40,7 @@ const DEFAULT_PERIOD = "14d";
 const EVENTS = "count()";
 const USERS = "count_unique(user)";
 
-const MINUTE_UNITS: Record<string, number> = {
-  m: 1,
-  h: 60,
-  d: 1440,
-  w: 10_080,
-};
-
-/**
- * Bucket size by range in minutes, from the issue page's fidelity ladder
- * (`issuesFidelityLadder` in Sentry's `components/charts/utils.tsx`): 4h
- * for 14 days, so about 85 buckets instead of the 337 that Sentry picks.
- */
-const ISSUE_INTERVALS: [minMinutes: number, interval: string][] = [
-  [86_400, "1d"],
-  [43_200, "12h"],
-  [20_160, "4h"],
-  [10_080, "2h"],
-  [2880, "1h"],
-  [1440, "20m"],
-  [360, "5m"],
-  [180, "2m"],
-  [0, "1m"],
-];
-
-function rangeMinutes(range: TimeRange): number {
+function rangeSeconds(range: TimeRange): number {
   if (range.start !== undefined && range.end !== undefined) {
     const ms = Date.parse(range.end) - Date.parse(range.start);
     if (!(ms > 0)) {
@@ -68,17 +48,9 @@ function rangeMinutes(range: TimeRange): number {
         "`start` and `end` must be ISO 8601 timestamps, with `start` first.",
       );
     }
-    return ms / 60_000;
+    return ms / 1000;
   }
-  const match = /^(\d+)([mhdw])$/.exec(range.statsPeriod ?? DEFAULT_PERIOD);
-  return Number(match?.[1]) * (MINUTE_UNITS[match?.[2] ?? ""] ?? 0);
-}
-
-function issueInterval(range: TimeRange): string {
-  const minutes = rangeMinutes(range);
-  return (
-    ISSUE_INTERVALS.find(([minMinutes]) => minutes >= minMinutes)?.[1] ?? "1m"
-  );
+  return statsPeriodToSeconds(range.statsPeriod ?? DEFAULT_PERIOD) ?? 0;
 }
 
 export default defineTool({
@@ -128,7 +100,7 @@ export default defineTool({
   _meta: uiToolMeta(CHART_UI_RESOURCE),
   async handler(params, context: ServerContext) {
     const timeParams = resolveTimeRange(params, DEFAULT_PERIOD);
-    const interval = issueInterval(timeParams);
+    const interval = issueChartInterval(rangeSeconds(timeParams));
     const { organizationSlug, issueId } = parseIssueParams({
       issueUrl: params.issueUrl,
       issueId: params.issueId,
