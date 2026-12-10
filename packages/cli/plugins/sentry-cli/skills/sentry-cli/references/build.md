@@ -73,7 +73,8 @@ Download a build artifact
 | `<build-id>` | ID of the build to download |
 
 **Flags:**
-- `-o, --output <value> - Output path (default: preprod_artifact_<build-id>.<ext> in the current directory)`
+- `-o, --output <value> - Output path, or - for stdout (default: the artifact's name in the current directory)`
+- `--force - Replace the output file if it already exists`
 
 **Examples:**
 
@@ -83,6 +84,9 @@ sentry build download 1234567890
 
 # Download to a specific path
 sentry build download 1234567890 --output ./app.ipa
+
+# Write the artifact to stdout
+sentry build download 1234567890 --output - > app.ipa
 
 # Output the result as JSON
 sentry build download 1234567890 --json

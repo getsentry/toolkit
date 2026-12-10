@@ -191,4 +191,35 @@ describe("formatEventOutcomes", () => {
     expect(acceptedSection).not.toContain("Reason");
     expect(droppedSection).toContain("Rate Limited: 1 dropped (25.00%)");
   });
+
+  test("adds a trend sparkline to each row with a series", () => {
+    const response: ListOrganizationEventsDroppedResponse = {
+      meta: {
+        dataset: "errors",
+        start: 0,
+        end: 3,
+        interval: 1,
+        suppressedDrops: [],
+      },
+      droppedEvents: [
+        bucket({ start: 0, end: 1, count: 1 }),
+        bucket({ start: 2, end: 3, count: 4 }),
+      ],
+      acceptedEvents: [accepted(8)],
+    };
+
+    const rows = summarizeEventOutcomes(response, { series: true });
+    const out = formatEventOutcomes(rows);
+
+    expect(rows.find((row) => row.reason === "key_quota")?.series).toEqual([
+      { start: 0, end: 1, count: 1 },
+      { start: 1, end: 2, count: 0 },
+      { start: 2, end: 3, count: 4 },
+    ]);
+    expect(out).toContain("Trend");
+    expect(out).toContain("▃⎽█");
+    expect(formatEventOutcomes(summarizeEventOutcomes(response))).not.toContain(
+      "Trend",
+    );
+  });
 });

@@ -24,6 +24,7 @@ View details of one or more events
 **Flags:**
 - `-w, --web - Open in browser`
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
+- `--thread <value> - Thread to show: thread ID, exact name, or @all (default: the crashed thread)`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
@@ -71,6 +72,8 @@ View details of one or more events
 | `formatted` | object | Event rendered as Markdown, XML, or JSON; only returned for API requests with llmFormat |
 | `trace` | object \| null | Trace context, or null when unavailable |
 | `attachments` | array | Event attachments; each includes metadata and an absolute authenticated download URL |
+| `threads` | array | Sentry's default thread (the crashed thread, else the first with a stack trace), the --thread match, or every thread with --thread @all; empty when the event has no threads |
+| `stacktrace` | object \| null | The event-level stack trace, when the event has no threads but has one, as on a captured message |
 
 **Examples:**
 
@@ -92,6 +95,12 @@ sentry event view my-org/my-project
 
 # View the latest event of the most frequent issue
 sentry event view @most_frequent
+
+# Show another thread's stack trace, by ID or exact name
+sentry event view abc123def456abc123def456abc12345 --thread main
+
+# Show every thread's stack trace
+sentry event view abc123def456abc123def456abc12345 --thread @all
 
 # Open in the browser
 sentry event view abc123def456abc123def456abc12345 -w
@@ -253,6 +262,10 @@ Analytics for events Sentry accepted and dropped
 **Flags:**
 - `-d, --dataset <value> - Dropped-data type: errors, spans, logs, metrics - (default: "errors")`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "7d")`
+- `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
+- `-i, --interval <value> - Alias of --time-series`
+- `--outcome <value> - Count only drops with this outcome`
+- `--reason <value> - Count only drops with this reason, such as spike_protection`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -265,6 +278,7 @@ Analytics for events Sentry accepted and dropped
 | `events` | number | Events in this slice |
 | `share` | number | Fraction of total volume (0-1), not a percentage string |
 | `tags` | array | Drop classification: intentional or unintentional; empty for accepted |
+| `series` | array | With --time-series: the slice's events per bucket over the whole range, oldest first; 0 when none |
 
 **Examples:**
 
@@ -277,6 +291,12 @@ sentry event analytics my-org/my-project --dataset spans
 
 # Widen the time range
 sentry event analytics my-org/my-project --period 7d
+
+# Hourly time series of the last day
+sentry event analytics my-org/my-project --period 24h --time-series 1h
+
+# Only drops from spike protection
+sentry event analytics my-org/my-project --outcome rate_limited --reason spike_protection
 
 # Select specific JSON fields
 sentry event analytics my-org/my-project --json --fields outcome,reason,events
@@ -334,7 +354,8 @@ Download an event attachment
 | `<org/project/event-id attachment-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment-id&gt; - The event and the attachment's numeric ID |
 
 **Flags:**
-- `-o, --output <value> - Output path (default: attachment-<id>-<name> in the current directory)`
+- `-o, --output <value> - Output path, or - for stdout (default: the attachment's name in the current directory)`
+- `--force - Replace the output file if it already exists`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -360,6 +381,9 @@ sentry event attachment download my-org/my-project/abc123def456abc123def456abc12
 
 # Choose where the file goes
 sentry event attachment download abc123def456abc123def456abc12345 123456 --output ./screenshot.png
+
+# Write the attachment to stdout
+sentry event attachment download abc123def456abc123def456abc12345 123456 --output - > screenshot.png
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

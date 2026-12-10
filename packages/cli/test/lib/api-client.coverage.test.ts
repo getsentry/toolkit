@@ -6,9 +6,7 @@
  * pattern as api-client.seer.test.ts.
  */
 
-import { access, mkdtemp, readFile, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { buffer } from "node:stream/consumers";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as Sentry from "@sentry/node";
 import { number, object, string } from "valibot";
@@ -1158,16 +1156,6 @@ describe("events.ts", () => {
       eventId: "evt-abc",
       attachmentId: "42",
     };
-    let dir: string;
-
-    beforeEach(async () => {
-      dir = await mkdtemp(join(tmpdir(), "attachment-dl-"));
-    });
-
-    afterEach(async () => {
-      await rm(dir, { recursive: true, force: true });
-    });
-
     test("getEventAttachment reads metadata without download", async () => {
       globalThis.fetch = mockFetch(async (input, init) => {
         const url = new URL(new Request(input, init).url);
@@ -1183,7 +1171,7 @@ describe("events.ts", () => {
       expect(attachment).toMatchObject({ id: "42", name: "dump.dmp" });
     });
 
-    test("downloadEventAttachment streams the bytes to the file", async () => {
+    test("downloadEventAttachment streams the bytes", async () => {
       const bytes = new Uint8Array([0, 1, 2, 255, 254]);
       globalThis.fetch = mockFetch(async (input, init) => {
         const url = new URL(new Request(input, init).url);
@@ -1196,23 +1184,17 @@ describe("events.ts", () => {
           headers: { "Content-Type": "application/octet-stream" },
         });
       });
-      const dest = join(dir, "dump.dmp");
+      const body = await downloadEventAttachment(target);
 
-      await downloadEventAttachment(target, dest);
-
-      expect(new Uint8Array(await readFile(dest))).toEqual(bytes);
+      expect(new Uint8Array(await buffer(body))).toEqual(bytes);
     });
 
-    test("downloadEventAttachment writes no file on an API error", async () => {
+    test("downloadEventAttachment throws on an API error", async () => {
       globalThis.fetch = mockFetch(async () =>
         Response.json({ detail: "Not found" }, { status: 404 }),
       );
-      const dest = join(dir, "missing.bin");
 
-      await expect(downloadEventAttachment(target, dest)).rejects.toThrow(
-        ApiError,
-      );
-      await expect(access(dest)).rejects.toThrow();
+      await expect(downloadEventAttachment(target)).rejects.toThrow(ApiError);
     });
   });
 

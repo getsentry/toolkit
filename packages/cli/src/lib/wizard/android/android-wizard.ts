@@ -38,8 +38,13 @@ import {
   sdkReadsDataCollection,
   selectAppFile,
 } from "./gradle.js";
-import { addManifestSnippet, getMainActivity } from "./manifest.js";
 import {
+  addManifestSnippet,
+  getMainActivity,
+  isSentryConfigured,
+} from "./manifest.js";
+import {
+  type ManifestOptions,
   replayOnErrorSampleRate,
   replaySessionSampleRate,
 } from "./templates.js";
@@ -104,51 +109,18 @@ async function runAndroidWizardWithTelemetry(
 
   const { selectedProject, selfHosted, sentryUrl, authToken } = projectData;
 
-  const enableTracing = await askFlagQuestion("tracing", {
-    enabledHint: "recommended",
-  });
+  const appDir = path.dirname(appFile);
+  const manifestFile = path.join(appDir, "src", "main", "AndroidManifest.xml");
 
-  // Ask if user wants to enable Sentry Logs
-  const enableLogs = await askFlagQuestion("logs", {
-    enabledHint: "See https://docs.sentry.io/platforms/android/logs/",
-  });
-
-  if (enableLogs) {
+  // The manifest step leaves a manifest that already configures Sentry as
+  // it is, so asking what to write there would ignore the answers.
+  const sentryConfigured = isSentryConfigured(manifestFile);
+  if (sentryConfigured) {
     clack.log.info(
-      "Logs will be enabled with default settings. You can send logs using the Sentry.logger() APIs or use one of the integrations: https://docs.sentry.io/platforms/android/logs/#integrations.",
+      `${chalk.cyan("AndroidManifest.xml")} already configures the Sentry SDK, so the Tracing, Logs, Profiling and Session Replay options stay as they are.`,
     );
   }
-
-  // The manifest's profiling uses the `trace` lifecycle, which profiles only
-  // while a trace runs, so profiling does nothing without tracing.
-  let enableProfiling = false;
-  if (enableTracing) {
-    enableProfiling = await askFlagQuestion("profiling", {
-      enabledHint: "recommended",
-    });
-  } else {
-    clack.log.info(
-      "Profiling: no (it only runs during traces, so it needs Tracing)",
-    );
-  }
-  Sentry.setTag("enable-tracing", enableTracing);
-  Sentry.setTag("enable-profiling", enableProfiling);
-  Sentry.setTag("enable-logs", enableLogs);
-
-  // Session Replay doesn't need tracing, so it's asked either way.
-  const enableReplay = await askFlagQuestion("replay", {
-    enabledHint: "See https://docs.sentry.io/platforms/android/session-replay/",
-  });
-  Sentry.setTag("enable-session-replay", enableReplay);
-
-  if (enableReplay) {
-    clack.log.info(
-      `Session Replay will be enabled with default settings (session-sample-rate: ${replaySessionSampleRate}, on-error-sample-rate: ${replayOnErrorSampleRate}).`,
-    );
-    clack.log.message(
-      "By default, all text content and images will be masked for privacy. You can customize this later.",
-    );
-  }
+  const features = sentryConfigured ? NO_FEATURES : await askFeatures();
 
   // ======== STEP 1. Add Sentry Gradle Plugin to build.gradle(.kts) ============
   clack.log.step(
@@ -179,9 +151,6 @@ async function runAndroidWizardWithTelemetry(
   clack.log.step(
     `Configuring Sentry SDK via ${chalk.cyan("AndroidManifest.xml")}`,
   );
-  const appDir = path.dirname(appFile);
-  const manifestFile = path.join(appDir, "src", "main", "AndroidManifest.xml");
-
   const userInfoKey = (await sdkReadsDataCollection(
     appFile,
     projectDir,
@@ -193,10 +162,7 @@ async function runAndroidWizardWithTelemetry(
     addManifestSnippet(manifestFile, {
       dsn: selectedProject.keys[0].dsn.public,
       userInfoKey,
-      enableLogs,
-      enableTracing,
-      enableProfiling,
-      enableReplay,
+      ...features,
     }),
   );
   if (!manifestUpdated) {
@@ -306,6 +272,68 @@ ${issuesPageLink}`,
 Check out the SDK documentation for further configuration:
 https://docs.sentry.io/platforms/android/
   `);
+}
+
+/** The manifest options that the Tracing, Logs, Profiling and Session Replay questions set. */
+type Features = Omit<ManifestOptions, "dsn" | "userInfoKey">;
+
+/** Features of a manifest that already configures Sentry, which the wizard doesn't change. */
+const NO_FEATURES: Features = {
+  enableLogs: false,
+  enableTracing: false,
+  enableProfiling: false,
+  enableReplay: false,
+};
+
+/** Ask which features to set up, or take the answers from flags. */
+async function askFeatures(): Promise<Features> {
+  const enableTracing = await askFlagQuestion("tracing", {
+    enabledHint: "recommended",
+  });
+
+  // Ask if user wants to enable Sentry Logs
+  const enableLogs = await askFlagQuestion("logs", {
+    enabledHint: "See https://docs.sentry.io/platforms/android/logs/",
+  });
+
+  if (enableLogs) {
+    clack.log.info(
+      "Logs will be enabled with default settings. You can send logs using the Sentry.logger() APIs or use one of the integrations: https://docs.sentry.io/platforms/android/logs/#integrations.",
+    );
+  }
+
+  // The manifest's profiling uses the `trace` lifecycle, which profiles only
+  // while a trace runs, so profiling does nothing without tracing.
+  let enableProfiling = false;
+  if (enableTracing) {
+    enableProfiling = await askFlagQuestion("profiling", {
+      enabledHint: "recommended",
+    });
+  } else {
+    clack.log.info(
+      "Profiling: no (it only runs during traces, so it needs Tracing)",
+    );
+  }
+  Sentry.setTag("enable-tracing", enableTracing);
+  Sentry.setTag("enable-profiling", enableProfiling);
+  Sentry.setTag("enable-logs", enableLogs);
+
+  // Session Replay doesn't need tracing, so it's asked either way.
+  const enableReplay = await askFlagQuestion("replay", {
+    enabledHint: "See https://docs.sentry.io/platforms/android/session-replay/",
+  });
+  Sentry.setTag("enable-session-replay", enableReplay);
+
+  if (enableReplay) {
+    clack.log.info(
+      `Session Replay will be enabled with default settings (session-sample-rate: ${replaySessionSampleRate}, on-error-sample-rate: ${replayOnErrorSampleRate}).`,
+    );
+    clack.log.message(
+      "By default, all text content and images will be masked for privacy. You can customize this later.",
+    );
+  }
+
+  return { enableLogs, enableTracing, enableProfiling, enableReplay };
 }
 
 /**

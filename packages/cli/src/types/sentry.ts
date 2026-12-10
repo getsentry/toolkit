@@ -581,6 +581,33 @@ export type ExceptionEntry = {
   };
 };
 
+/** One thread in the threads entry */
+export type Thread = {
+  id?: string | number | null;
+  name?: string | null;
+  current?: boolean | null;
+  crashed?: boolean | null;
+  state?: string | null;
+  stacktrace?: Stacktrace | null;
+  rawStacktrace?: Stacktrace | null;
+  [key: string]: unknown;
+};
+
+/** Threads entry in event.entries */
+export type ThreadsEntry = {
+  type: "threads";
+  data: {
+    values?: Thread[];
+    [key: string]: unknown;
+  };
+};
+
+/** Event-level stack trace entry, as on a captured message */
+export type StacktraceEntry = {
+  type: "stacktrace";
+  data: Stacktrace;
+};
+
 // Breadcrumbs Entry
 
 /** A single breadcrumb */

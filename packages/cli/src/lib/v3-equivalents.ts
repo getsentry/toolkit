@@ -14,6 +14,7 @@
  */
 
 import { sentry } from "./app-identity.js";
+import { getEnv } from "./env.js";
 import { GLOBAL_FLAGS } from "./global-flags.js";
 import { type CliRoutes, findRoutes } from "./route-registry.js";
 import { shellQuote } from "./utils.js";
@@ -328,6 +329,20 @@ const SOURCEMAP_UPLOAD_RULES: readonly FlagRule[] = [
   { from: ["--bundle-sourcemap"], value: true },
 ];
 
+/** Why `sourcemap inject` drops v3's org, project and release flags. */
+const INJECT_NEEDS_NO_TARGET = () =>
+  "sourcemap inject reads no org, project or release; dropped. Pass them to sourcemap upload.";
+
+/** `sentry-cli sourcemaps inject` flags that v4 renamed or dropped. */
+const SOURCEMAP_INJECT_RULES: readonly FlagRule[] = [
+  { from: ["-x"], value: true, to: "--ext" },
+  { from: ["-i"], value: true, to: "--ignore" },
+  { from: ["-I"], value: true, to: "--ignore-file" },
+  { from: ["-o"], value: true, note: INJECT_NEEDS_NO_TARGET },
+  { from: ["-p"], value: true, note: INJECT_NEEDS_NO_TARGET },
+  { from: ["-r", "--release"], value: true, note: INJECT_NEEDS_NO_TARGET },
+];
+
 /** v3 `-o`, which v4 reads from `SENTRY_ORG` on every command. */
 const ORG_RULE: FlagRule = {
   from: ["-o"],
@@ -418,7 +433,8 @@ function translateReleaseFiles(
     ...(org ? ["-o", org] : []),
     ...projects.flatMap((p) => ["-p", p]),
   ];
-  const upload = translateSourcemapUpload(
+  const upload = translateSourcemapCommand(
+    "upload",
     [...args, "--release", version ?? "<version>", ...targetFlags],
     true,
   );
@@ -451,19 +467,29 @@ function takeDeployAction(args: string[]): {
   return { action: undefined, version: first };
 }
 
-/** `sentry-cli releases deploys <version> new|list`, either order. */
+/**
+ * `sentry-cli releases deploys <version> new|list`, either order, and
+ * `sentry-cli deploys new|list --release <version>`. As in v3, the release
+ * defaults to `SENTRY_RELEASE`.
+ */
 function translateDeploys(
   args: string[],
   org: string | undefined,
 ): Translation {
   const [environment] = takeFlag(args, ["-e", "--env"], true);
   const [name] = takeFlag(args, ["-n", "--name"], true);
+  const release = takeFlag(args, ["-r", "--release"], true).at(-1);
   const { notes, changed: renamed } = applyFlagRules(
     args,
     DEPLOY_RULES,
     () => [],
   );
-  const { action, version } = takeDeployAction(args);
+  const { action, version: positional } = takeDeployAction(args);
+  const version =
+    positional ?? release ?? (getEnv()["SENTRY_RELEASE"] || undefined);
+  if (positional === undefined && release !== undefined) {
+    notes.push("v4 takes the release as an argument, not as --release.");
+  }
   if (action !== "new") {
     return {
       commands: [
@@ -475,6 +501,7 @@ function translateDeploys(
         org !== undefined ||
         environment !== undefined ||
         name !== undefined ||
+        release !== undefined ||
         renamed,
     };
   }
@@ -571,10 +598,11 @@ function translateRelease(
 }
 
 /**
- * `sentry-cli sourcemaps upload <path>...`: v4 takes one directory per run,
- * so each path gets its own command.
+ * `sentry-cli sourcemaps upload|inject <path>...`: v4 takes one directory per
+ * run, so each path gets its own command.
  */
-function translateSourcemapUpload(
+function translateSourcemapCommand(
+  sub: "upload" | "inject",
   rest: readonly string[],
   changedBefore: boolean,
 ): Translation {
@@ -585,7 +613,9 @@ function translateSourcemapUpload(
   };
   const flagRules = applyFlagRules(
     args,
-    [...ORG_PROJECT_RULES, ...SOURCEMAP_UPLOAD_RULES],
+    sub === "upload"
+      ? [...ORG_PROJECT_RULES, ...SOURCEMAP_UPLOAD_RULES]
+      : SOURCEMAP_INJECT_RULES,
     positionals,
   );
   const paths: string[] = [];
@@ -595,10 +625,12 @@ function translateSourcemapUpload(
   }
   const notes = [...flagRules.notes];
   if (paths.length > 1) {
-    notes.push("v4 uploads one directory per run.");
+    notes.push(
+      `v4 ${sub === "upload" ? "uploads" : "injects"} one directory per run.`,
+    );
   }
   const commands = (paths.length > 0 ? paths : [undefined]).map((path) =>
-    words("sourcemap", "upload", path ?? placeholder("<directory>"), ...args),
+    words("sourcemap", sub, path ?? placeholder("<directory>"), ...args),
   );
   return {
     commands,
@@ -625,10 +657,13 @@ function translateCommand(
     return translateRelease(rest, fromPlural);
   }
   const sub = rest[firstPositional(rest)];
-  if ((route === "sourcemap" || route === "sourcemaps") && sub === "upload") {
+  if (
+    (route === "sourcemap" || route === "sourcemaps") &&
+    (sub === "upload" || sub === "inject")
+  ) {
     const args = [...rest];
     takePositional(args);
-    const upload = translateSourcemapUpload(args, false);
+    const upload = translateSourcemapCommand(sub, args, false);
     return route === "sourcemaps"
       ? {
           ...upload,
@@ -728,7 +763,9 @@ function isRouteName(word: string): boolean {
 
 /**
  * Top-level v3 commands that moved under a v4 group, and the words v4 runs in
- * their place. `difutil` maps only the subcommands `debug-files` has.
+ * their place. `difutil` maps only the subcommands `debug-files` has;
+ * `deploys` goes through the release translator, which moves `--release`
+ * and `-e` into the positionals.
  */
 const MOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   login: ["auth", "login"],
@@ -739,6 +776,7 @@ const MOVED_COMMANDS: Readonly<Record<string, readonly string[]>> = {
   "upload-dsym": ["debug-files", "upload"],
   "upload-proguard": ["debug-files", "proguard", "upload"],
   difutil: ["debug-files"],
+  deploys: ["release", "deploys"],
 };
 
 /**
@@ -861,6 +899,11 @@ export function findV4Equivalent(
   }
 
   const leading = readLeading(all);
+  // `-V` before the command prints the version, as in v3; the command after
+  // it never runs, so it has no v4 equivalent to run either
+  if (leading.misplaced.includes("-V")) {
+    return;
+  }
   const commandName = all[leading.commandIndex];
   if (commandName === undefined) {
     return;

@@ -12,19 +12,39 @@ import { Sentry } from "../telemetry.js";
 import { manifest, type ManifestOptions } from "./templates.js";
 import { childElements, parseXml, type XmlElement } from "../utils/xml.js";
 
+/** Matches a Sentry SDK option, such as `android:name="io.sentry.dsn"`. */
+const SENTRY_OPTION_RE = /android:name="io\.sentry[^"]*"/i;
+
 /**
- * Looks for the closing </application> tag in the manifest and adds the Sentry config after it.
+ * Whether the manifest already has a Sentry SDK option, which
+ * {@link addManifestSnippet} takes as Sentry being set up. `false` when the
+ * manifest doesn't exist.
+ */
+export function isSentryConfigured(manifestFile: string): boolean {
+  return (
+    existsSync(manifestFile) &&
+    SENTRY_OPTION_RE.test(readFileSync(manifestFile, "utf8"))
+  );
+}
+
+/** One indentation step more than `indent`, in its own style (tabs or spaces). */
+function indentDeeper(indent: string): string {
+  return indent.includes("\t") ? `${indent}\t` : `${indent}    `;
+}
+
+/**
+ * Adds the Sentry SDK's options as the last children of `<application>`,
+ * indented like its other children, before the closing `</application>` tag.
  *
  * For example:
  * ```xml
- * <manifest xmlns:android="http://schemas.android.com/apk/res/android"
- *   xmlns:tools="http://schemas.android.com/tools">
+ * <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+ *     <application>
+ *         <activity ... />
  *
- *   <application>
- *     ...
- *     // this is what we add and more
- *     <meta-data android:name="io.sentry.dsn" android:value="__dsn__" />
- *   </application> <!-- we are looking for this one
+ *         <!-- this is what we add and more -->
+ *         <meta-data android:name="io.sentry.dsn" android:value="__dsn__" />
+ *     </application> <!-- we are looking for this one -->
  * </manifest>
  * ```
  *
@@ -44,7 +64,7 @@ export function addManifestSnippet(
 
   const manifestContent = readFileSync(manifestFile, "utf8");
 
-  if (/android:name="io\.sentry[^"]*"/i.test(manifestContent)) {
+  if (SENTRY_OPTION_RE.test(manifestContent)) {
     // sentry is already configured
     clack.log.success(chalk.greenBright("Sentry SDK is already configured."));
     return true;
@@ -57,11 +77,25 @@ export function addManifestSnippet(
     return false;
   }
 
-  const insertionIndex = applicationMatch.index;
-  const newContent =
-    manifestContent.slice(0, insertionIndex) +
-    manifest(manifestOptions) +
-    manifestContent.slice(insertionIndex);
+  const closingTagIndex = applicationMatch.index;
+  const lineStart = manifestContent.lastIndexOf("\n", closingTagIndex - 1) + 1;
+  const beforeClosingTag = manifestContent.slice(lineStart, closingTagIndex);
+  // The closing tag on its own line keeps it; one after other content, such
+  // as `<activity />` on the same line, moves to a line of its own.
+  const onOwnLine = /^[ \t]*$/.test(beforeClosingTag);
+  const closingIndent = /^[ \t]*/.exec(beforeClosingTag)?.[0] ?? "";
+  const applicationBody = manifestContent.slice(0, closingTagIndex);
+  const openingTagEnd = applicationBody.search(/<application\b[^>]*>/i);
+  const childIndent =
+    /\n([ \t]*)<[^/]/.exec(applicationBody.slice(openingTagEnd))?.[1] ??
+    indentDeeper(closingIndent);
+
+  const snippet = manifest(manifestOptions, childIndent);
+  const newContent = onOwnLine
+    ? manifestContent.slice(0, lineStart) +
+      snippet +
+      manifestContent.slice(lineStart)
+    : `${manifestContent.slice(0, closingTagIndex)}${snippet}${closingIndent}${manifestContent.slice(closingTagIndex)}`;
   writeFileSync(manifestFile, newContent, "utf8");
   Sentry.setTag("manifest-user-info-key", manifestOptions.userInfoKey);
 

@@ -39,6 +39,7 @@ import {
   formatError,
   getExitCode,
   OutputError,
+  PluralSubcommandError,
 } from "./errors.js";
 import { error as errorColor, warning } from "./formatters/colors.js";
 import { stripAnsi } from "./formatters/plain-detect.js";
@@ -145,7 +146,9 @@ function formatV4Equivalent(
 ): { text: string; run?: V4Run; moved: boolean } | undefined {
   const equivalent = findV4Equivalent(args, {
     pluralAliases,
-    extraPositional: exc instanceof UnexpectedPositionalError,
+    extraPositional:
+      exc instanceof UnexpectedPositionalError ||
+      exc instanceof PluralSubcommandError,
   });
   if (!equivalent) {
     return;
@@ -436,6 +439,17 @@ function buildApplicationText(options: ArgumentHintOptions): ApplicationText {
       // rendered, while auth errors may trigger login and a single retry.
       if (escapesToOuterMiddleware(exc)) {
         throw exc;
+      }
+
+      // A subcommand after a plural list alias (`releases propose-version`)
+      // runs as the singular command, as a plural alias with a subcommand
+      // and more arguments does (CLI-5VS)
+      if (exc instanceof PluralSubcommandError) {
+        const v4 = formatV4Equivalent(options.pluralAliases, exc, ansiColor);
+        if (v4?.run) {
+          v3Rerun.pending = v4.run;
+          return v4.text;
+        }
       }
 
       // Case C: With defaultCommand: "view", unknown tokens like "metrics" are

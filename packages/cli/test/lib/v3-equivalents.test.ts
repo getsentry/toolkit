@@ -558,12 +558,145 @@ describe("findV4Equivalent", () => {
       expect(find(args)?.moved).toBe(true);
     });
 
+    test.each([
+      [["-V", "--verbose", "upload-dif", "./out"]],
+      [["--verbose", "-V", "upload-dif", "./out"]],
+      [["-V", "upload-dif", "./out"]],
+      [["-V", "releases", "new", "1.0.0"]],
+    ])("%j has no equivalent: -V prints the version", (args) => {
+      expect(find(args)).toBeUndefined();
+    });
+
     test("difutil without a debug-files subcommand has no equivalent", () => {
       expect(find(["difutil", "id", "a.dSYM"])).toBeUndefined();
     });
 
     test("a v4 route is not moved", () => {
       expect(find(["send-event", "-m", "hi"])?.moved).not.toBe(true);
+    });
+  });
+
+  describe("v3 deploys", () => {
+    test.each([
+      [
+        ["deploys", "new", "--release", "1.0.0", "-e", "production"],
+        "sentry release deploy 1.0.0 production",
+      ],
+      [
+        ["deploys", "new", "-r", "1.0.0", "-e", "dev", "--name", "run-1"],
+        "sentry release deploy 1.0.0 dev run-1",
+      ],
+      [
+        [
+          "--url",
+          "https://sentry.example.com",
+          "deploys",
+          "new",
+          "--release",
+          "1.0.0",
+          "--env",
+          "staging",
+        ],
+        "SENTRY_URL=https://sentry.example.com sentry release deploy 1.0.0 staging",
+      ],
+      [
+        ["deploys", "new", "-p", "web", "--release", "1.0.0", "-e", "prod"],
+        "sentry release deploy 1.0.0 prod",
+      ],
+      [
+        ["deploys", "list", "--release", "1.0.0"],
+        "sentry release deploys 1.0.0",
+      ],
+    ])("%j runs %s", (args, command) => {
+      expect(equivalent(args)?.commands).toEqual([command]);
+      const found = find(args);
+      expect(found?.moved).toBe(true);
+      expect(found?.run).toBeDefined();
+    });
+
+    test("releases deploys new takes --release as the version", () => {
+      expect(
+        equivalent(
+          [
+            "releases",
+            "deploys",
+            "new",
+            "-e",
+            "integration",
+            "--release",
+            "1.0.0",
+          ],
+          true,
+        )?.commands,
+      ).toEqual(["sentry release deploy 1.0.0 integration"]);
+    });
+
+    test("the release defaults to SENTRY_RELEASE, as in v3", () => {
+      vi.stubEnv("SENTRY_RELEASE", "2.0.0");
+      try {
+        expect(find(["deploys", "new", "-e", "prod"])?.run?.argvs).toEqual([
+          ["release", "deploy", "2.0.0", "prod"],
+        ]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+
+    test("without a release or SENTRY_RELEASE, it names the v4 command", () => {
+      vi.stubEnv("SENTRY_RELEASE", "");
+      try {
+        const found = find(["deploys", "new", "-e", "prod"]);
+        expect(found?.run).toBeUndefined();
+        expect(equivalent(["deploys", "new", "-e", "prod"])?.commands).toEqual([
+          "sentry release deploy <version> prod",
+        ]);
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    });
+  });
+
+  describe("sourcemaps inject", () => {
+    test.each([
+      [
+        ["sourcemaps", "inject", "./build", "--release", "1.0.0"],
+        ["sentry sourcemap inject ./build"],
+      ],
+      [
+        [
+          "sourcemaps",
+          "inject",
+          "-o",
+          "acme",
+          "-p",
+          "web",
+          "-r",
+          "1.0",
+          "./build",
+        ],
+        ["sentry sourcemap inject ./build"],
+      ],
+      [
+        ["sourcemaps", "inject", "./build", "-i", "node_modules"],
+        ["sentry sourcemap inject ./build --ignore node_modules"],
+      ],
+      [
+        ["sourcemaps", "inject", "./a", "./b"],
+        ["sentry sourcemap inject ./a", "sentry sourcemap inject ./b"],
+      ],
+    ])("%j runs %j", (args, commands) => {
+      expect(equivalent(args)?.commands).toEqual(commands);
+      expect(find(args)?.run).toBeDefined();
+    });
+
+    test("says where the dropped release goes", () => {
+      expect(
+        equivalent(["sourcemaps", "inject", "./build", "--release", "1.0.0"])
+          ?.notes,
+      ).toEqual([
+        "v4 renamed sourcemaps to sourcemap.",
+        "sourcemap inject reads no org, project or release; dropped. Pass them to sourcemap upload.",
+      ]);
     });
   });
 
@@ -732,6 +865,58 @@ describe("argument errors for v3 syntax", () => {
     expect(stderr).not.toContain("No flag registered");
     // The v4 command's exit code, not 252
     expect(exitCode).toBe(1);
+  });
+
+  test("`releases propose-version` runs `release propose-version` (CLI-5VS)", async () => {
+    const { ran, reruns, stderr } = await runAsCli([
+      "releases",
+      "propose-version",
+    ]);
+    expect(ran).toBe(true);
+    expect(reruns.map((r) => r.argv)).toEqual([["release", "propose-version"]]);
+    expect(stderr).toContain("sentry-cli v3 syntax");
+    expect(stderr).not.toContain("the plural alias only lists");
+  });
+
+  test("`releases new` without a version still names `release create`", async () => {
+    const { ran, reruns, stderr, exitCode } = await runAsCli([
+      "releases",
+      "new",
+    ]);
+    expect(ran).toBe(false);
+    expect(reruns).toEqual([]);
+    expect(exitCode).toBe(EXIT.VALIDATION);
+    expect(stderr).toContain("release create");
+  });
+
+  test("v3 `deploys new --release` runs `release deploy`", async () => {
+    const { ran, reruns, stderr } = await runAsCli([
+      "deploys",
+      "new",
+      "--release",
+      "1.0.0",
+      "-e",
+      "production",
+    ]);
+    expect(ran).toBe(true);
+    expect(reruns.map((r) => r.argv)).toEqual([
+      ["release", "deploy", "1.0.0", "production"],
+    ]);
+    expect(stderr).toContain("sentry-cli v3 syntax");
+  });
+
+  test("`sourcemaps inject --release` runs `sourcemap inject`", async () => {
+    const { ran, reruns } = await runAsCli([
+      "sourcemaps",
+      "inject",
+      "./build",
+      "--release",
+      "1.0.0",
+    ]);
+    expect(ran).toBe(true);
+    expect(reruns.map((r) => r.argv)).toEqual([
+      ["sourcemap", "inject", "./build"],
+    ]);
   });
 
   test("a moved v3 command runs its v4 command, with a warning", async () => {

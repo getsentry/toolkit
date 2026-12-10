@@ -118,6 +118,9 @@ describe("Android", () => {
       commitAll(projectDir);
       rerunExitCode = await withEnv({ cwd: projectDir })
         .defineInteraction()
+        .expectOutput(
+          "AndroidManifest.xml already configures the Sentry SDK, so the Tracing, Logs, Profiling and Session Replay options stay as they are.",
+        )
         .expectOutput("Sentry Gradle plugin is already added to the project.")
         .expectOutput("Sentry SDK is already configured.")
         .expectOutput(
@@ -127,17 +130,8 @@ describe("Android", () => {
           "sentry.properties already has auth token. Will not add one.",
         )
         .expectOutput("Successfully installed the Sentry Android SDK!")
-        // The wizard asks the Tracing, Logs and Profiling questions again
-        // even though the manifest already has its options, so flags answer
-        // them; it must ask nothing else.
-        .run([
-          ...getWizardCommand("android"),
-          "--tracing",
-          "--logs",
-          "--profiling",
-          "--replay",
-          "--no-mcp",
-        ]);
+        // No answers, so the input ends at once and any question fails the run.
+        .run([...getWizardCommand("android"), "--no-mcp"]);
     });
 
     test("exits with exit code 0", () => {

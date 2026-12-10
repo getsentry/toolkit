@@ -138,7 +138,7 @@ index a9afbc1..e4fbeee 100644
              target = current;
            }
            return;
-+        } else if (input === "--version") {
++        } else if (input === "--version" || (input === "-V" && rootLevel)) {
 +          versionRequested = true;
 +          if (!target) {
 +            target = current;
@@ -628,7 +628,7 @@ index f766396..15df2b3 100644
              target = current;
            }
            return;
-+        } else if (input === "--version") {
++        } else if (input === "--version" || (input === "-V" && rootLevel)) {
 +          versionRequested = true;
 +          if (!target) {
 +            target = current;

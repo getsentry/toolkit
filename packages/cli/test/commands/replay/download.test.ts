@@ -158,6 +158,16 @@ describe("replay download", () => {
     expect(events).toHaveLength(5);
   });
 
+  test("writes the rrweb JSON to stdout with --output -", async () => {
+    const harness = createContext();
+    const func = await loadCommand(downloadCommand);
+
+    await func.call(harness.context, { fresh: false, output: "-" }, REPLAY_ID);
+
+    const events: { type: number }[] = JSON.parse(harness.output());
+    expect(events.map((event) => event.type)).toEqual([4, 2, 5, 3, 3]);
+  });
+
   test("reports counts with --json", async () => {
     const harness = createContext();
     const func = await loadCommand(downloadCommand);
