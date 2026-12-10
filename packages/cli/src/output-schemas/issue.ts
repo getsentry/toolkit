@@ -10,6 +10,7 @@ import {
   array,
   boolean,
   description,
+  type InferOutput,
   looseObject,
   nullable,
   number,
@@ -127,6 +128,172 @@ export const IssueViewOutputSchema = pipe(
   description("Issue view output"),
 );
 
+const nullableString = (text: string) =>
+  pipe(nullable(string()), description(text));
+
+/** A git author on a commit or pull request in the activity feed. */
+const ActivityGitAuthorSchema = nullable(
+  object({ name: nullable(string()), email: nullable(string()) }),
+);
+
+/**
+ * One entry of `issue activity`. Raw activity data can carry share tokens,
+ * integration IDs, and Seer run IDs, so only the known fields are mapped.
+ */
+export const IssueActivityEntrySchema = object({
+  id: pipe(string(), description("Activity ID")),
+  type: pipe(
+    string(),
+    description("Activity type, such as note, set_resolved, or assigned"),
+  ),
+  author: pipe(
+    string(),
+    description(
+      "Who did it, with the channel such as (via Sentry CLI); system for Sentry itself",
+    ),
+  ),
+  dateCreated: nullableString("When it happened (ISO 8601)"),
+  commentId: nullableString("Comment ID, when it differs from the activity ID"),
+  text: nullableString(
+    "Comment text, or the reason, message, or summary of the activity",
+  ),
+  assignee: optional(
+    object({
+      id: string(),
+      type: nullable(string()),
+      name: nullable(string()),
+      email: nullable(string()),
+    }),
+  ),
+  version: optional(
+    pipe(
+      string(),
+      description("Release the issue was resolved or regressed in"),
+    ),
+  ),
+  ignore: optional(
+    pipe(
+      partial(
+        object({
+          duration: number(),
+          count: number(),
+          window: number(),
+          userCount: number(),
+          userWindow: number(),
+          until: string(),
+          untilEscalating: boolean(),
+        }),
+      ),
+      description("Archive condition"),
+    ),
+  ),
+  commit: optional(
+    pipe(
+      nullable(
+        object({
+          id: string(),
+          message: nullableString("First line of the commit message"),
+          repository: nullable(string()),
+          author: ActivityGitAuthorSchema,
+        }),
+      ),
+      description("Linked commit; null when it was deleted"),
+    ),
+  ),
+  pullRequest: optional(
+    pipe(
+      nullable(
+        object({
+          id: string(),
+          title: nullable(string()),
+          repository: nullable(string()),
+          author: ActivityGitAuthorSchema,
+        }),
+      ),
+      description("Linked pull request; null when it was deleted"),
+    ),
+  ),
+  pullRequestUrls: optional(
+    pipe(array(string()), description("Pull requests Seer opened")),
+  ),
+  unmerge: optional(
+    object({
+      fingerprintCount: number(),
+      source: nullable(object({ shortId: string() })),
+      destination: nullable(object({ shortId: string() })),
+    }),
+  ),
+  externalIssue: optional(
+    pipe(
+      object({
+        title: nullable(string()),
+        provider: nullable(string()),
+        location: nullable(string()),
+      }),
+      description("Issue created in an external tracker"),
+    ),
+  ),
+  age: optional(
+    pipe(
+      number(),
+      description("Hours without events before Sentry auto-resolved the issue"),
+    ),
+  ),
+  afterDays: optional(
+    pipe(
+      number(),
+      description("Days after which Sentry marked the issue ongoing"),
+    ),
+  ),
+});
+
+/** An entry of `issue activity`. */
+export type IssueActivityEntry = InferOutput<typeof IssueActivityEntrySchema>;
+
+/** JSON output of `issue activity`: the issue and its activity feed. */
+export const IssueActivityOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  issueId: pipe(string(), description("Numeric issue ID")),
+  shortId: pipe(string(), description("Issue short ID")),
+  permalink: nullableString("Issue URL"),
+  activity: pipe(
+    array(IssueActivityEntrySchema),
+    description(
+      "Entries, newest first. Each has id, type, author, dateCreated, commentId, and text, plus the fields its type sets: assignee, version, ignore, commit, pullRequest, pullRequestUrls, unmerge, externalIssue, age, or afterDays. Only comments (type note) with --comments",
+    ),
+  ),
+});
+
+/** Data `issue activity` emits. */
+export type IssueActivityOutput = InferOutput<typeof IssueActivityOutputSchema>;
+
+/** A legacy user report on an issue, as `issue user-reports` emits it. */
+export const IssueUserReportSchema = object({
+  id: pipe(string(), description("User report ID")),
+  eventId: nullableString("ID of the event the report is attached to"),
+  name: nullableString(
+    "Name the reporter entered, or the event user's; null when Sentry only has an email or username",
+  ),
+  email: nullableString("Email on the report, or the event user's"),
+  comments: pipe(string(), description("What the user said happened")),
+  dateCreated: nullableString("When the report was sent (ISO 8601)"),
+  user: pipe(
+    nullable(
+      object({
+        id: nullable(string()),
+        username: nullable(string()),
+        name: nullable(string()),
+        email: nullable(string()),
+        ipAddress: nullable(string()),
+      }),
+    ),
+    description("The user on the linked event; null when it has none"),
+  ),
+});
+
+/** A legacy user report on an issue. */
+export type IssueUserReport = InferOutput<typeof IssueUserReportSchema>;
+
 /** JSON output of `issue tags`: the tag's top values across retained events. */
 export const IssueTagsOutputSchema = object({
   ...vGetOrganizationIssueTagResponse.entries,
@@ -143,3 +310,32 @@ export const IssueTagsOutputSchema = object({
     ),
   ),
 });
+
+/** JSON output of `issue comment`: the issue and the note posted on it. */
+export const IssueCommentOutputSchema = object({
+  org: pipe(string(), description("Organization slug")),
+  issueId: pipe(string(), description("Numeric issue ID")),
+  shortId: pipe(string(), description("Issue short ID")),
+  permalink: pipe(nullable(string()), description("Issue URL")),
+  note: pipe(
+    object({
+      id: pipe(
+        string(),
+        description("Comment ID, as the issue notes endpoints take it"),
+      ),
+      text: pipe(nullable(string()), description("Note text")),
+      author: pipe(
+        nullable(string()),
+        description("Name, email, or username of the author"),
+      ),
+      dateCreated: pipe(
+        nullable(string()),
+        description("When the note was posted (ISO 8601)"),
+      ),
+    }),
+    description("The posted note, in the issue's activity feed"),
+  ),
+});
+
+/** Data `issue comment` emits. */
+export type IssueCommentOutput = InferOutput<typeof IssueCommentOutputSchema>;

@@ -730,8 +730,9 @@ export function validationError(
 }
 
 /**
- * `ValidationError` field for `--open` with a non-loopback `--host`: the
- * browser UI only connects to a loopback receiver (CLI-3XY).
+ * `ValidationError` field for `--open` or `--session` with a non-loopback
+ * `--host`: the browser UI only connects to a loopback receiver (CLI-3XY), and
+ * the Local daemon that hosts sessions only listens on loopback (CLI-5CY).
  */
 export const HOST_NOT_LOOPBACK_FIELD = "host.not_loopback";
 
@@ -798,6 +799,19 @@ export class ValidationError extends CliError {
     super(message, EXIT.VALIDATION);
     this.name = "ValidationError";
     this.field = field;
+  }
+}
+
+/**
+ * A subcommand passed through a plural alias that maps to a list command,
+ * such as `sentry releases propose-version`. The list can't run it, so the
+ * CLI runs the singular command instead when it can (see
+ * `runWithV4Equivalent`), and fails with this error otherwise.
+ */
+export class PluralSubcommandError extends ValidationError {
+  constructor(message: string) {
+    super(message);
+    this.name = "PluralSubcommandError";
   }
 }
 

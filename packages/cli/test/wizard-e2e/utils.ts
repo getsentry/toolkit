@@ -18,7 +18,14 @@ import {
   spawn,
   spawnSync,
 } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, inject } from "vitest";
@@ -166,9 +173,17 @@ export function createIsolatedTestEnv(testAppName: string): {
 
 /** Commit everything in `projectDir` to a new git repository. */
 function initGit(projectDir: string): void {
+  execFileSync("git", ["init", "--quiet"], { cwd: projectDir, stdio: "pipe" });
+  commitAll(projectDir);
+}
+
+/**
+ * Commit every change in `projectDir`, such as before a second wizard run,
+ * so the wizard sees a clean working tree.
+ */
+export function commitAll(projectDir: string): void {
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: projectDir, stdio: "pipe" });
-  git("init", "--quiet");
   git("add", "-A");
   git(
     "-c",
@@ -179,8 +194,9 @@ function initGit(projectDir: string): void {
     "commit.gpgsign=false",
     "commit",
     "--quiet",
+    "--allow-empty",
     "-m",
-    "init",
+    "commit",
   );
 }
 
@@ -201,11 +217,20 @@ class Interaction {
   readonly #cwd: string;
   readonly #env: NodeJS.ProcessEnv;
   readonly #debug: boolean;
+  #stdout = "";
 
   constructor(cwd: string, env: NodeJS.ProcessEnv, debug: boolean) {
     this.#cwd = cwd;
     this.#env = env;
     this.#debug = debug;
+  }
+
+  /**
+   * The output of the last {@link run}, such as to check that the wizard
+   * didn't print a warning.
+   */
+  get stdout(): string {
+    return this.#stdout;
   }
 
   /** Wait for the prompt `output`, then answer it with `respondWith`. */
@@ -245,10 +270,10 @@ class Interaction {
       env: this.#env,
       stdio: "pipe",
     });
-    let stdout = "";
+    this.#stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
+      this.#stdout += chunk.toString();
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
@@ -266,11 +291,16 @@ class Interaction {
       );
     });
 
+    // With no prompt to answer, the input ends at once, so a question the
+    // wizard asks anyway fails the run instead of waiting for an answer.
+    if (!this.#steps.some((step) => step.response)) {
+      child.stdin.end();
+    }
     try {
       let cursor = 0;
       for (const step of this.#steps) {
         // oxlint-disable-next-line no-await-in-loop -- answers the wizard's prompts in the order it asks them
-        cursor = await waitForOutput(() => stdout, cursor, step, exited);
+        cursor = await waitForOutput(() => this.#stdout, cursor, step, exited);
         for (const key of step.response ?? []) {
           child.stdin.write(key);
         }
@@ -283,14 +313,14 @@ class Interaction {
       );
       if (exitCode !== 0) {
         log.error(
-          `Wizard exited with ${exitCode}.\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+          `Wizard exited with ${exitCode}.\nstdout:\n${this.#stdout}\nstderr:\n${stderr}`,
         );
       }
       return exitCode;
     } catch (error) {
       child.kill("SIGKILL");
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\n\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+        `${error instanceof Error ? error.message : String(error)}\n\nstdout:\n${this.#stdout}\nstderr:\n${stderr}`,
       );
     }
   }
@@ -533,6 +563,69 @@ export async function checkIfExpoBundles(
     ["expo", "export", "--platform", platform],
     { cwd: projectDir },
   );
+  expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+}
+
+/**
+ * Check that `npx react-native bundle` bundles the JavaScript of the bare
+ * React Native app in `projectDir` for `platform`, with its source map, as a
+ * Release build's bundle step does, without a native build, and that the
+ * bundle has a Sentry debug ID. Writes to `build/<platform>/`, which the
+ * app's `.gitignore` ignores.
+ */
+export async function checkIfReactNativeBundles(
+  projectDir: string,
+  platform: "android" | "ios",
+): Promise<void> {
+  const outDir = join(projectDir, "build", platform);
+  mkdirSync(outDir, { recursive: true });
+  const runner = new ProcessRunner(
+    "npx",
+    [
+      "react-native",
+      "bundle",
+      "--platform",
+      platform,
+      "--dev",
+      "false",
+      "--entry-file",
+      "index.js",
+      "--bundle-output",
+      join(outDir, `index.${platform}.bundle`),
+      "--sourcemap-output",
+      join(outDir, `index.${platform}.bundle.map`),
+      "--assets-dest",
+      outDir,
+    ],
+    { cwd: projectDir },
+  );
+  expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+  // The Sentry Metro serializer that `withSentryConfig` adds writes it.
+  expect(
+    readFileSync(join(outDir, `index.${platform}.bundle`), "utf-8"),
+  ).toMatch(/^\/\/# debugId=[0-9a-f-]{36}$/m);
+}
+
+/**
+ * Check that `./gradlew assembleDebug` builds the Android app in
+ * `projectDir`. Release builds would upload ProGuard mappings to Sentry.
+ */
+export async function checkIfAndroidBuilds(projectDir: string): Promise<void> {
+  const runner = new ProcessRunner("./gradlew", ["assembleDebug"], {
+    cwd: projectDir,
+  });
+  expect(await runner.waitForStatusCode(0, { timeout: 600_000 })).toBe(true);
+}
+
+/**
+ * Check that `flutter build web` builds the Flutter app in `projectDir`. It
+ * runs `flutter pub get` first, so it also resolves the packages the wizard
+ * added.
+ */
+export async function checkIfFlutterBuilds(projectDir: string): Promise<void> {
+  const runner = new ProcessRunner("flutter", ["build", "web"], {
+    cwd: projectDir,
+  });
   expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
 }
 

@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { useTestConfigDir } from "../../helpers.js";
@@ -191,6 +191,39 @@ describe("Local daemon ownership", () => {
     );
     expect(await readFile(owner, "utf8")).toBe(String(process.pid));
     expect(await readFile(guard, "utf8")).toBe("42");
+  });
+
+  test("reclaims an old owner lock whose live PID never published discovery (CLI-5WG)", async () => {
+    const directory = getConfigDir();
+    await mkdir(directory, { recursive: true });
+    const owner = join(directory, "local-control-plane.owner");
+    // A live PID that is not a Local daemon, as after an unclean exit and PID reuse.
+    await writeFile(owner, String(process.ppid));
+    const old = new Date(Date.now() - 10 * 60_000);
+    await utimes(owner, old, old);
+    const release = await claimDaemonOwnership(directory);
+    expect(await readFile(owner, "utf8")).toBe(String(process.pid));
+    await release();
+  });
+
+  test("keeps an old owner lock whose PID owns discovery", async () => {
+    const directory = getConfigDir();
+    await mkdir(directory, { recursive: true });
+    const owner = join(directory, "local-control-plane.owner");
+    await writeFile(owner, String(process.ppid));
+    const old = new Date(Date.now() - 10 * 60_000);
+    await utimes(owner, old, old);
+    await writeLocalDaemonState(directory, {
+      host: "127.0.0.1",
+      port: 9,
+      pid: process.ppid,
+      token: "live",
+      version: 1,
+    });
+    await expect(claimDaemonOwnership(directory)).rejects.toThrow(
+      "already running",
+    );
+    expect(await readFile(owner, "utf8")).toBe(String(process.ppid));
   });
 
   test("propagates an unreadable owner without removing it", async () => {

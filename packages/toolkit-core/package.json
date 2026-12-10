@@ -15,6 +15,10 @@
       "types": "./src/dropped-events.ts",
       "default": "./src/dropped-events.ts"
     },
+    "./event-threads": {
+      "types": "./src/event-threads.ts",
+      "default": "./src/event-threads.ts"
+    },
     "./events-fields": {
       "types": "./src/events-fields.ts",
       "default": "./src/events-fields.ts"

@@ -157,7 +157,6 @@ describe("search_agent_conversations", () => {
             "toolNames": [
               "search_events",
             ],
-            "totalCost": "$0.626",
             "totalCostUsd": 0.626072,
             "totalTokens": 1200,
             "traceCount": 1,
@@ -184,7 +183,7 @@ describe("search_agent_conversations", () => {
     );
   });
 
-  it("uses the Agent Monitoring display rules for small and missing costs", async () => {
+  it("returns costs as USD numbers, including small and missing costs", async () => {
     mswServer.use(
       http.get(
         "https://sentry.io/api/0/organizations/test-org/agents/conversations/",
@@ -210,18 +209,15 @@ describe("search_agent_conversations", () => {
     );
 
     const structuredContent = getStructuredContent<{
-      conversations: Array<{ totalCost: string; totalCostUsd: number }>;
+      conversations: Array<Record<string, unknown>>;
     }>(result);
 
     expect(
-      structuredContent.conversations.map(({ totalCost, totalCostUsd }) => ({
-        totalCost,
-        totalCostUsd,
-      })),
-    ).toEqual([
-      { totalCost: "<$0.01", totalCostUsd: 0.00333 },
-      { totalCost: "—", totalCostUsd: 0 },
-    ]);
+      structuredContent.conversations.map(
+        (conversation) => conversation["totalCostUsd"],
+      ),
+    ).toEqual([0.00333, 0]);
+    expect(structuredContent.conversations[0]).not.toHaveProperty("totalCost");
   });
 
   it("keeps search results concise for large conversations", async () => {

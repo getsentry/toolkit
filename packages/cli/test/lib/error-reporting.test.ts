@@ -24,6 +24,7 @@ import { formatAuthHeader } from "../../src/lib/auth-header.js";
 import {
   buildLocalUiUrl,
   validateOpenHost,
+  validateSessionHost,
 } from "../../src/commands/local/ui.js";
 import {
   classifySilenced,
@@ -409,6 +410,12 @@ describe("classifySilenced", () => {
 
   test("silences --open with a non-loopback --host (CLI-3XY)", () => {
     const error = thrownBy(() => validateOpenHost(true, "0.0.0.0"));
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(classifySilenced(error)).toBe("user_input_error");
+  });
+
+  test("silences --session with a non-loopback --host (CLI-5CY)", () => {
+    const error = thrownBy(() => validateSessionHost("web", "0.0.0.0"));
     expect(error).toBeInstanceOf(ValidationError);
     expect(classifySilenced(error)).toBe("user_input_error");
   });

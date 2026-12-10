@@ -52,12 +52,6 @@ const SORT_OPTIONS = [
   "-conversation.totalTokens",
 ] as const;
 const TRACE_ID_SAMPLE_SIZE = 3;
-const usdFormatter = new Intl.NumberFormat("en-US", {
-  style: "currency",
-  currency: "USD",
-  notation: "compact",
-  maximumSignificantDigits: 3,
-});
 
 const aiConversationSearchResultSchema = z.object({
   conversationId: z.string(),
@@ -73,7 +67,6 @@ const aiConversationSearchResultSchema = z.object({
   toolCallCount: z.number(),
   toolErrorCount: z.number(),
   totalTokens: z.number(),
-  totalCost: z.string(),
   totalCostUsd: z.number(),
   traceCount: z.number(),
   sampleTraceIds: z.array(z.string()),
@@ -153,16 +146,6 @@ function previewText(value: string | null): string | null {
   return `${value.slice(0, PREVIEW_LENGTH - 3)}...`;
 }
 
-function formatLLMCost(cost: number): string {
-  if (cost === 0) {
-    return "—";
-  }
-  if (cost > 0 && cost < 0.01) {
-    return "<$0.01";
-  }
-  return usdFormatter.format(cost);
-}
-
 // The API sums float costs, so trim the float noise (0.6260719999999997).
 function roundUsd(cost: number): number {
   return Math.round(cost * 1e6) / 1e6;
@@ -224,7 +207,6 @@ function buildArtifact(
         aiCallCount: llmCalls,
         toolCallCount: toolCalls,
         totalTokens,
-        totalCost: formatLLMCost(totalCost),
         totalCostUsd: roundUsd(totalCost),
         startTimestamp,
         endTimestamp,

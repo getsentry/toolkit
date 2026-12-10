@@ -8,6 +8,7 @@
 
 import { DebugSession, ObjectFile } from "@sentry/symbolic";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { reportCliError } from "../../../src/lib/error-reporting.js";
 import {
   createIl2cppLineMapping,
   createSourceBundle,
@@ -23,6 +24,10 @@ import {
   WATCH_ARM64_DEBUG_ID,
   watchFatMachO,
 } from "../../fixtures/dif/macho.js";
+
+vi.mock("../../../src/lib/error-reporting.js", () => ({
+  reportCliError: vi.fn(),
+}));
 
 /** A minimal, valid Breakpad symbol file with a known debug id + code id. */
 const BREAKPAD_FIXTURE = [
@@ -221,6 +226,7 @@ describe("listSources", () => {
 describe("WASM handle cleanup", () => {
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.clearAllMocks();
   });
 
   // Each ObjectFile and DebugSession keeps the file's bytes alive in WASM
@@ -244,6 +250,21 @@ describe("WASM handle cleanup", () => {
     const free = vi.spyOn(ObjectFile.prototype, "free");
     run();
     expect(free).toHaveBeenCalledTimes(2);
+  });
+
+  test("reports the first handle that fails to free, and frees the rest", () => {
+    const failure = new Error("module trapped");
+    const free = vi
+      .spyOn(ObjectFile.prototype, "free")
+      .mockImplementation(() => {
+        throw failure;
+      });
+    parseDebugFile(fat());
+    expect(free).toHaveBeenCalledTimes(2);
+    expect(reportCliError).toHaveBeenCalledTimes(1);
+    expect(reportCliError).toHaveBeenCalledWith(failure, {
+      tags: { "dif.step": "free-handle" },
+    });
   });
 
   test("listSources frees each debug session", () => {
