@@ -109,6 +109,14 @@ export {
   rawApiRequest,
 } from "./api/infrastructure.js";
 export {
+  getIssueActivity,
+  type IssueActivity,
+  type IssueActivityData,
+  listIssueComments,
+  listIssueUserReports,
+  type UserReport,
+} from "./api/issue-activity.js";
+export {
   createIssueNote,
   type IssueNote,
   isDuplicateNoteError,

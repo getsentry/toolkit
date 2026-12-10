@@ -684,7 +684,7 @@ async function patchXcodeFiles(
 export async function patchAndroidFiles(config: CliSetupConfigContent) {
   await addSentryCliConfig(config, {
     ...propertiesCliSetupConfig,
-    name: "source maps and iOS debug files",
+    name: "source maps",
     filename: ANDROID_SENTRY_PROPERTIES,
     gitignore: false,
   });
