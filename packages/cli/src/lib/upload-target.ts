@@ -45,6 +45,7 @@ import {
   resolveOrgAndProject,
   resolveProjectBoundTarget,
 } from "./resolve-target.js";
+import { resolveEffectiveOrg } from "./region.js";
 import { setOrgProjectContext } from "./telemetry.js";
 
 const log = logger.withTag("upload-target");
@@ -215,8 +216,12 @@ async function resolveNamedProject(
   env: ReturnType<typeof resolveFromEnvVars>,
   usageHint: string,
 ): Promise<ResolvedTarget> {
-  const { org, project } = named;
+  const { project } = named;
+  let { org } = named;
   if (env?.org !== org || env.project !== project) {
+    // A DSN-style org (`o1081365`) maps to its slug before the API sees it,
+    // as resolveProjectBoundTarget's explicit branch does
+    org = await resolveEffectiveOrg(org);
     try {
       await fetchProjectId(org, project);
     } catch (error) {

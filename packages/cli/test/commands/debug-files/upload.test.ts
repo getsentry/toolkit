@@ -30,6 +30,7 @@ import {
   watchFatMachO,
 } from "../../fixtures/dif/macho.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
+import { setOrgRegions } from "../../../src/lib/db/regions.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { ApiError } from "../../../src/lib/errors.js";
 import { mintSntrysToken, useTestConfigDir } from "../../helpers.js";
@@ -450,6 +451,25 @@ describe("sentry debug-files upload", () => {
         project: "web",
       });
       expect(upload.mock.calls[0]?.[0]?.difs).toHaveLength(1);
+      expect(exitCode).toBe(0);
+    });
+
+    test("a DSN-style org in the target is looked up and uploaded to by its slug", async () => {
+      setOrgRegions([
+        { slug: "acme", regionUrl: DEFAULT_SENTRY_URL, orgId: "1081365" },
+      ]);
+      await writeBreakpad();
+      const getProject = vi
+        .spyOn(apiClient, "getProject")
+        .mockResolvedValue(acmeProject("web"));
+      const upload = spyUpload();
+
+      const { exitCode } = await runUpload(["o1081365/web", tempDir]);
+      expect(getProject).toHaveBeenCalledWith("acme", "web");
+      expect(upload.mock.calls[0]?.[0]).toMatchObject({
+        org: "acme",
+        project: "web",
+      });
       expect(exitCode).toBe(0);
     });
 
