@@ -275,6 +275,11 @@ class Interaction {
       );
     });
 
+    // With no prompt to answer, the input ends at once, so a question the
+    // wizard asks anyway fails the run instead of waiting for an answer.
+    if (!this.#steps.some((step) => step.response)) {
+      child.stdin.end();
+    }
     try {
       let cursor = 0;
       for (const step of this.#steps) {
