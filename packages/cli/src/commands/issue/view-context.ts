@@ -25,6 +25,7 @@ import {
   extractSolution,
 } from "../../types/seer.js";
 import type { SentryEvent, StackFrame } from "../../types/index.js";
+import { tryParseTimestamp } from "../../lib/time-range.js";
 
 const log = logger.withTag("issue.view");
 
@@ -229,13 +230,14 @@ async function findAgentConversations(
   if (!(traceId && TRACE_ID_RE.test(traceId))) {
     return [];
   }
-  const timestamp = Date.parse(event.dateCreated ?? "");
-  const window = Number.isNaN(timestamp)
-    ? { statsPeriod: "14d" }
-    : {
-        start: new Date(timestamp - CONVERSATION_WINDOW_MS).toISOString(),
-        end: new Date(timestamp + CONVERSATION_WINDOW_MS).toISOString(),
-      };
+  const timestamp = tryParseTimestamp(event.dateCreated ?? "");
+  const window =
+    timestamp === undefined
+      ? { statsPeriod: "14d" }
+      : {
+          start: new Date(timestamp - CONVERSATION_WINDOW_MS).toISOString(),
+          end: new Date(timestamp + CONVERSATION_WINDOW_MS).toISOString(),
+        };
   const { data } = await listSpans(orgSlug, "", {
     allProjects: true,
     query: `trace:${traceId} has:gen_ai.conversation.id`,
