@@ -118,7 +118,10 @@ export const DashboardViewOutputSchema = object({
             description("Kind of external event, or `releases` for a release"),
           ),
           title: pipe(string(), description("Short label")),
-          description: pipe(string(), description("The external event, in text")),
+          description: pipe(
+            string(),
+            description("The external event, in text"),
+          ),
         }),
       ),
       description(
