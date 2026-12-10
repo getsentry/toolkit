@@ -9,9 +9,11 @@ import type { SentryContext } from "../../context.js";
 import {
   type DashboardDroppedData,
   getDashboard,
+  listTimeseriesAnnotations,
   queryAllWidgets,
   queryDashboardDroppedData,
 } from "../../lib/api-client.js";
+import { annotationScopesForDatasets } from "../../lib/annotation-scope.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { textParser } from "../../lib/completion-target.js";
@@ -38,11 +40,13 @@ import {
   parsePeriod,
   TIME_RANGE_24H,
   type TimeRange,
+  timeRangeToApiParams,
   timeRangeToSeconds,
 } from "../../lib/time-range.js";
-import type {
-  DashboardWidget,
-  WidgetDataResult,
+import {
+  type DashboardWidget,
+  mapWidgetTypeToDataset,
+  type WidgetDataResult,
 } from "../../types/dashboard.js";
 import { type DashboardArguments, dashboardArguments } from "./arguments.js";
 import { withDashboardErrors } from "./resolve.js";
@@ -62,6 +66,7 @@ type ViewFlags = {
   readonly period?: TimeRange;
   readonly renderer: GraphicsRendererPreference;
   readonly "no-graphics-cap": boolean;
+  readonly annotations?: boolean;
   readonly json: boolean;
   readonly fields?: string[];
 };
@@ -98,6 +103,7 @@ function buildViewData(
     graphicsCap: boolean;
     url: string;
     droppedData: DashboardDroppedData[];
+    annotations?: DashboardAnnotation[];
   },
 ): DashboardViewData {
   return {
@@ -125,7 +131,41 @@ function buildViewData(
       },
     })),
     ...(opts.droppedData.length > 0 ? { droppedData: opts.droppedData } : {}),
+    ...(opts.annotations ? { annotations: opts.annotations } : {}),
   };
+}
+
+/** The overlay fields shown for a dashboard annotation. */
+type DashboardAnnotation = {
+  startTimestamp: string;
+  annotationType: string;
+  title: string;
+  description: string;
+};
+
+/**
+ * Annotations overlapping the dashboard's window, scoped to its widgets'
+ * datasets plus `global`. Returns undefined when --annotations is off.
+ */
+async function fetchDashboardAnnotations(
+  orgSlug: string,
+  widgets: DashboardWidget[],
+  timeParams: Record<string, string | undefined>,
+): Promise<DashboardAnnotation[]> {
+  const datasets = widgets
+    .map((w) => mapWidgetTypeToDataset(w.widgetType))
+    .filter((d): d is NonNullable<typeof d> => d !== null);
+  const page = await listTimeseriesAnnotations(orgSlug, {
+    scope: annotationScopesForDatasets(datasets),
+    limit: 100,
+    ...timeParams,
+  });
+  return page.data.map((row) => ({
+    startTimestamp: row.startTimestamp,
+    annotationType: row.annotationType,
+    title: row.title,
+    description: row.description,
+  }));
 }
 
 /**
@@ -239,6 +279,12 @@ export const viewCommand = buildCommand({
           "Use the terminal-native graphics width (may fall back to ASCII for very large dashboards)",
         default: false,
       },
+      annotations: {
+        kind: "boolean",
+        brief:
+          "List external events (deploys, outages, feature flags) overlapping the dashboard's period.",
+        optional: true,
+      },
     },
     aliases: {
       ...FRESH_ALIASES,
@@ -344,7 +390,7 @@ export const viewCommand = buildCommand({
     }
 
     // ── Single fetch mode ──
-    const [widgetData, droppedData] = await withProgress(
+    const [widgetData, droppedData, annotations] = await withProgress(
       { message: "Querying widget data...", json: flags.json },
       () =>
         Promise.all([
@@ -353,6 +399,13 @@ export const viewCommand = buildCommand({
             periodSeconds,
           }),
           queryDashboardDroppedData(orgSlug, dashboard, widgetTimeOpts),
+          flags.annotations
+            ? fetchDashboardAnnotations(
+                orgSlug,
+                widgets,
+                timeRangeToApiParams(timeRange),
+              )
+            : undefined,
         ]),
     );
 
@@ -363,6 +416,7 @@ export const viewCommand = buildCommand({
         graphicsCap: !flags["no-graphics-cap"],
         url,
         droppedData,
+        ...(annotations ? { annotations } : {}),
       }),
     );
     return { hint: `Dashboard: ${url}` };

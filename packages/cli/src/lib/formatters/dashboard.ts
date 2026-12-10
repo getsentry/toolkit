@@ -42,7 +42,7 @@ import { isPlainOutput } from "./plain-detect.js";
 import { formatDashboardSavedTransformations } from "./saved-transformations.js";
 import { renderDashboardAsSixel } from "./sixel-dashboard.js";
 import { downsample, downsampleFlags, sparkline } from "./sparkline.js";
-import { formatAxisTimestamp } from "./time-utils.js";
+import { formatAxisTimestamp, formatUtcTimestamp } from "./time-utils.js";
 
 // ---------------------------------------------------------------------------
 // Data type yielded by dashboard view command
@@ -2200,6 +2200,32 @@ export function formatDashboardDroppedData(
   ].join("\n");
 }
 
+/**
+ * Markdown for the external events overlapping the dashboard's window, oldest
+ * first, or "" when there are none to show.
+ */
+export function formatDashboardAnnotations(
+  annotations: DashboardViewData["annotations"],
+): string {
+  if (!annotations) {
+    return "";
+  }
+  if (annotations.length === 0) {
+    return "### Annotations\n\nNo external events in this window.";
+  }
+  const rows = annotations.map(
+    (a) =>
+      `| ${formatUtcTimestamp(Date.parse(a.startTimestamp))} | ${text(a.annotationType)} | ${text(a.title)} | ${text(a.description)} |`,
+  );
+  return [
+    "### Annotations",
+    "",
+    "| Time (UTC) | Type | Title | Description |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+  ].join("\n");
+}
+
 /** Format an ingestion delay as a short duration ("90s", "3m", "2h"). */
 function formatDelay(seconds: number): string {
   if (seconds < 120) {
@@ -2237,6 +2263,11 @@ export function formatDashboardWithData(data: DashboardViewData): string {
   const droppedData = formatDashboardDroppedData(data.droppedData);
   if (droppedData) {
     lines.push("", renderMarkdown(droppedData));
+  }
+
+  const annotations = formatDashboardAnnotations(data.annotations);
+  if (annotations) {
+    lines.push("", renderMarkdown(annotations));
   }
 
   const transformations = formatDashboardSavedTransformations(data.widgets);
