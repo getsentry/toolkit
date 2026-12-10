@@ -1092,6 +1092,7 @@ Don't copy a pattern from a neighboring file without this check. The wizards wer
 | Hex ID validation/normalization | `src/lib/hex-id.ts` (`validateHexId`, `tryNormalizeHexId`, `normalizeHexId`) |
 | Relative time display | `src/lib/formatters/time-utils.ts` (`formatRelativeTime`) |
 | Absolute date/time display | `src/lib/formatters/time-utils.ts` (`formatLocalDateTime` and `formatLocalTime` for epoch ms or ISO strings, `formatUtcTimestamp`, `formatAxisTimestamp` for chart axes). `sentry-cli/no-inline-date-format` rejects `new Date(x).toLocale*String()` elsewhere in `src/`. |
+| Parsing a user-typed timestamp (flags, `--until`, `--period` bounds) | `src/lib/time-range.ts` (`parseTimestamp` as a flag's `parse`, which returns ISO 8601; `tryParseTimestamp` for epoch ms). Both take Unix seconds or milliseconds, ISO 8601 and RFC 2822, as sentry-cli v3 did. `sentry-cli/no-ad-hoc-timestamp-parse` rejects `Date.parse()` and `new Date(flags.…)` in `src/commands/`. |
 | Upload `--wait[=seconds]`, `--no-wait` and `--ignore-file` flags | `src/lib/upload-flags.ts` (`WAIT_FLAG`, `NO_WAIT_FLAG`, `IGNORE_FILE_FLAG`; `resolveUploadWait` waits in CI by default). `sentry-cli/use-shared-upload-flags` rejects an inline `wait`, `no-wait` or `ignore-file` flag in `src/commands/`; spread the constant to override only `brief`. |
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
