@@ -17,8 +17,8 @@ import { TraceItemAttributeDetailsSchema } from "../types/sentry.js";
 
 const sdkAttribute = vListOrganizationTraceItemAttributesResponse.item.entries;
 
-/** The fields `attribute view` documents: the basic details everyone gets. */
-const attributeViewBasicFields = {
+/** The fields that identify an attribute key, shared by `list` and `view`. */
+const attributeKeyFields = {
   name: pipe(string(), description("Attribute display name")),
   key: pipe(string(), description("Exact key for --query and --fields")),
   type: pipe(
@@ -32,16 +32,33 @@ const attributeViewBasicFields = {
   aliases: optional(
     pipe(array(string()), description("Other names for the attribute")),
   ),
+};
+
+const attributeContextField = optional(
+  pipe(
+    sdkAttribute.context,
+    description("Description, examples, unit, and deprecation"),
+  ),
+);
+
+/**
+ * One `attribute list` row, flattened from the API's attribute definition
+ * so that `--fields` can select `key`, `type`, or `source` directly.
+ */
+export const AttributeListItemSchema = pipe(
+  object({ ...attributeKeyFields, context: attributeContextField }),
+  description("Attribute key"),
+);
+export type AttributeListItem = InferOutput<typeof AttributeListItemSchema>;
+
+/** The fields `attribute view` documents: the basic details everyone gets. */
+const attributeViewBasicFields = {
+  ...attributeKeyFields,
   datasets: pipe(
     array(string()),
     description("Datasets the attribute was found in"),
   ),
-  context: optional(
-    pipe(
-      sdkAttribute.context,
-      description("Description, examples, unit, and deprecation"),
-    ),
-  ),
+  context: attributeContextField,
   org: pipe(string(), description("Organization slug")),
   project: pipe(string(), description("Project slug")),
 };
