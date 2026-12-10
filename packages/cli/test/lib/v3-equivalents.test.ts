@@ -558,6 +558,15 @@ describe("findV4Equivalent", () => {
       expect(find(args)?.moved).toBe(true);
     });
 
+    test.each([
+      [["-V", "--verbose", "upload-dif", "./out"]],
+      [["--verbose", "-V", "upload-dif", "./out"]],
+      [["-V", "upload-dif", "./out"]],
+      [["-V", "releases", "new", "1.0.0"]],
+    ])("%j has no equivalent: -V prints the version", (args) => {
+      expect(find(args)).toBeUndefined();
+    });
+
     test("difutil without a debug-files subcommand has no equivalent", () => {
       expect(find(["difutil", "id", "a.dSYM"])).toBeUndefined();
     });

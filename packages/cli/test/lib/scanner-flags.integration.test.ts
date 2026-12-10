@@ -266,6 +266,10 @@ describe("--version at any route depth", () => {
     expect((await runApp(["--log-level", "info", "-V"])).stdout).toBe(
       versionLine,
     );
+    // A v3 command after it doesn't run
+    expect(
+      (await runApp(["-V", "--verbose", "upload-dif", "./out"])).stdout,
+    ).toBe(versionLine);
   });
 
   test("-V after a command is the command's own alias", async () => {
