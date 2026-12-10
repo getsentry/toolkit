@@ -66,29 +66,29 @@ toolkit/
 │       │   │   ├── debug-files/ # bundle-jvm, bundle-sources, check, find, print-sources, split, upload, uuid
 │       │   │   ├── docs/        # list, query
 │       │   │   ├── dsn/         # list
-│       │   │   ├── event/       # analytics, download, list, send, view
+│       │   │   ├── event/       # analytics, download, explore, list, send, view
 │       │   │   ├── feedback/    # list, resolve, spam, unresolve, view
 │       │   │   ├── integration/ # delete, list
 │       │   │   ├── issue/       # activity, archive, assign, comment, events, explain, link, list, merge, plan, priority, resolve, tags, unassign, unlink, unresolve, user-reports, view
 │       │   │   ├── local/       # close, create, list, reset, restart, retention, run, serve, start, status, stop, view
-│       │   │   ├── log/         # list, tail, view
+│       │   │   ├── log/         # explore, list, tail, view
+│       │   │   ├── metric/      # explore
 │       │   │   ├── monitor/     # list, run
 │       │   │   ├── org/         # list, view
 │       │   │   ├── platform/    # list
 │       │   │   ├── project/     # create, delete, list, view
 │       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
-│       │   │   ├── replay/      # download, list, view
+│       │   │   ├── replay/      # download, explore, list, view
 │       │   │   ├── repo/        # list
 │       │   │   ├── snapshots/   # diff, download, upload
 │       │   │   ├── sourcemap/   # gradle, inject, resolve, upload, xcode
-│       │   │   ├── span/        # list, view
+│       │   │   ├── span/        # explore, list, view
 │       │   │   ├── status/      # show
 │       │   │   ├── team/        # list
 │       │   │   ├── token/       # create, delete, list
 │       │   │   ├── trace/       # list, logs, view
 │       │   │   ├── trial/       # list, start
 │       │   │   ├── api.ts       # Make an authenticated API request
-│       │   │   ├── explore.ts   # Query aggregate event data (Explore)
 │       │   │   ├── help.ts      # Help command
 │       │   │   ├── info.ts      # Print configuration and verify authentication
 │       │   │   ├── init.ts      # Print instructions for a coding agent to set up Sentry

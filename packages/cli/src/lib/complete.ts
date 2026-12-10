@@ -1010,7 +1010,7 @@ function unionOf(
  * After the `(`, `fn(field)` for the fields that match.
  *
  * @param options.fields - The argument also takes a bare field
- *   (`explore --field title`): complete the fields before the functions
+ *   (`span explore --field title`): complete the fields before the functions
  */
 async function completeAggregates(
   partial: string,

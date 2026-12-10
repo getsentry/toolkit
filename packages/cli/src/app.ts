@@ -33,6 +33,7 @@ import { localRoute } from "./commands/local/index.js";
 import { logRoute } from "./commands/log/index.js";
 import { listCommand as logListCommand } from "./commands/log/list.js";
 import { mcpCommand } from "./commands/mcp.js";
+import { metricRoute } from "./commands/metric/index.js";
 import { monitorRoute } from "./commands/monitor/index.js";
 import { listCommand as monitorListCommand } from "./commands/monitor/list.js";
 import { orgRoute } from "./commands/org/index.js";
@@ -100,10 +101,10 @@ export const routes = buildSentryRoutes({
   issue: issueRoute,
   event: eventRoute,
   events: eventListCommand,
-  explore: exploreCommand,
   feedback: feedbackRoute,
   games: gamesRoute,
   log: logRoute,
+  metric: metricRoute,
   mcp: mcpCommand,
   monitor: monitorRoute,
   snapshots: snapshotsRoute,
@@ -128,6 +129,7 @@ export const routes = buildSentryRoutes({
   proguard: proguardRoute,
   "react-native": reactNativeRoute,
   "wasm-split": wasmSplitCommand,
+  explore: exploreCommand,
   "agent-conversations": conversationListCommand,
   attributes: attributeListCommand,
   dashboards: dashboardListCommand,

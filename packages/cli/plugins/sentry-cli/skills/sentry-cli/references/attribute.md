@@ -70,7 +70,7 @@ sentry attribute list my-org/my-project cart.total --type number
 sentry span list my-org/my-project --fields 'tags[cart.total,number]'
 
 # Group a metric by a discovered attribute
-sentry explore my-org/ --dataset metrics -m llm.token_usage -F gen_ai.request.model
+sentry metric explore my-org/ -m llm.token_usage -F gen_ai.request.model
 
 # Select fields as JSON
 sentry attribute list my-org/ --json --fields key,type,source

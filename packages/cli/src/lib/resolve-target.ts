@@ -2892,7 +2892,7 @@ export type ResolvedOrgOptionalTarget = {
 
 /**
  * Resolve an org/project target for commands that accept org-all mode
- * (e.g., `sentry explore`). Unlike {@link resolveProjectBoundTarget}, this
+ * (e.g., `sentry span explore`). Unlike {@link resolveProjectBoundTarget}, this
  * function allows `org-all` and `auto-detect` modes to resolve to an
  * org-only result without requiring a project.
  *
@@ -2990,7 +2990,7 @@ export async function resolveOrgOnlyTarget(
 
 /**
  * Resolve an org/project target from a raw CLI argument string for commands
- * that accept org-all mode (e.g., `sentry explore`).
+ * that accept org-all mode (e.g., `sentry span explore`).
  *
  * Convenience wrapper around {@link resolveOrgOptionalTarget} that also calls
  * `parseOrgProjectArg` on the raw string argument.

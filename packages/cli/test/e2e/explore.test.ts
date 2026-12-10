@@ -79,12 +79,11 @@ test("combines -b buckets with -t period and preserves metadata when projecting 
     const ctx = createE2EContext(getConfigDir(), server.url);
     await ctx.setAuthToken(TEST_TOKEN);
     const args = [
+      "span",
       "explore",
       `${TEST_ORG}/${TEST_PROJECT}`,
       "-b",
       "2m",
-      "--dataset",
-      "spans",
       "-F",
       "count()",
       "-F",

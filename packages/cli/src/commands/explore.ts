@@ -1,9 +1,10 @@
 /**
- * sentry explore
+ * sentry <noun> explore
  *
- * Query aggregate event data using the Sentry Explore/Events API.
- * Supports arbitrary fields, aggregates, and datasets for spike analysis
- * and ad-hoc event queries.
+ * Query aggregate data of one dataset using the Sentry Explore/Events API:
+ * `event explore` (errors), `span explore`, `log explore`, `metric explore`,
+ * and `replay explore`. Each is built by {@link buildExploreCommand}. The
+ * hidden `sentry explore` takes `--dataset` and runs the matching one.
  */
 
 import {
@@ -43,6 +44,7 @@ import {
 import {
   buildDatasetParser,
   datasetDisplayName,
+  type ExploreDataset,
   isEventsDataset,
 } from "../lib/datasets.js";
 import { toSearchQueryError, ValidationError } from "../lib/errors.js";
@@ -98,7 +100,6 @@ import {
   type TimeRange,
   timeRangeToApiParams,
 } from "../lib/time-range.js";
-import { topLevelBrief } from "../top-level-briefs.js";
 
 const log = logger.withTag("explore");
 
@@ -161,9 +162,10 @@ const SORT_COMPLETION: DatasetCompletion = {
 
 type ExploreFlags = {
   readonly field?: string[];
+  /** `metric explore` only. */
   readonly metric?: string;
-  readonly agg: string;
-  readonly dataset: string;
+  /** `metric explore` only. */
+  readonly agg?: string;
   readonly environment?: readonly string[];
   readonly query?: string;
   readonly sort?: string;
@@ -340,24 +342,18 @@ function jsonTransformExplore(
 const DEFAULT_LIMIT = 25;
 
 function defaultFieldsForDataset(dataset: string): readonly string[] {
-  if (dataset === "replays") {
-    return DEFAULT_REPLAY_EXPLORE_FIELDS;
-  }
-  if (LEGACY_TRANSACTION_DATASETS.has(dataset)) {
-    return DEFAULT_TRANSACTION_FIELDS;
-  }
-  return DEFAULT_FIELDS;
+  return dataset === "replays" ? DEFAULT_REPLAY_EXPLORE_FIELDS : DEFAULT_FIELDS;
 }
 
 /** Append --metric / --agg flags to hint parts */
 function appendMetricHints(
   parts: string[],
   metric: string | undefined,
-  agg: string,
+  agg: string | undefined,
 ): void {
   if (metric) {
     parts.push(`-m "${metric}"`);
-    if (agg !== "sum") {
+    if (agg !== undefined && agg !== "sum") {
       parts.push(`--agg ${agg}`);
     }
   }
@@ -385,9 +381,9 @@ function appendFieldHints(
 /** Append active non-default flags to a base command string */
 function appendFlagHints(
   base: string,
+  dataset: string,
   flags: Pick<
     ExploreFlags,
-    | "dataset"
     | "environment"
     | "sort"
     | "query"
@@ -399,16 +395,11 @@ function appendFlagHints(
   >,
 ): string {
   const parts: string[] = [];
-  const defaultSort =
-    flags.dataset === "replays" ? DEFAULT_REPLAY_SORT : undefined;
-  if (flags.dataset !== DEFAULT_DATASET) {
-    // Emit user-facing name, not API-level name (e.g. "metrics" not "tracemetrics")
-    parts.push(`--dataset ${datasetDisplayName(flags.dataset)}`);
-  }
+  const defaultSort = dataset === "replays" ? DEFAULT_REPLAY_SORT : undefined;
   appendMetricHints(parts, flags.metric, flags.agg);
   appendSortHint(parts, flags.sort, defaultSort);
   appendQueryHint(parts, flags.query);
-  appendFieldHints(parts, flags.field, flags.dataset, !!flags.metric);
+  appendFieldHints(parts, flags.field, dataset, !!flags.metric);
   if (flags.limit !== undefined && flags.limit !== DEFAULT_LIMIT) {
     parts.push(`--limit ${flags.limit}`);
   }
@@ -443,8 +434,8 @@ function validateMetricsFields(fieldList: string[]): void {
     `Invalid metrics aggregate${badAggs.length > 1 ? "s" : ""}: ${badAggs.join(", ")}\n\n` +
       "The metrics dataset requires the format: aggregation(value,metric_name,metric_type,unit)\n\n" +
       "Examples:\n" +
-      `  ${sentry`explore my-org/ -F "sum(value,llm.token_usage,distribution,none)" --dataset metrics`}\n` +
-      `  ${sentry`explore my-org/ -F gen_ai.request.model -F "avg(value,cache.hit_rate,distribution,none)" --dataset metrics`}\n\n` +
+      `  ${sentry`metric explore my-org/ -F "sum(value,llm.token_usage,distribution,none)"`}\n` +
+      `  ${sentry`metric explore my-org/ -F gen_ai.request.model -F "avg(value,cache.hit_rate,distribution,none)"`}\n\n` +
       "Parameters:\n" +
       '  - value: literal string "value"\n' +
       "  - metric_name: the metric name emitted by the SDK (e.g., llm.token_usage)\n" +
@@ -512,30 +503,22 @@ function resolveEventsQuery(
   projectId: number | undefined,
 ) {
   const userQuery = sanitizeQuery(query, { allowBoolean: true });
-  const legacyTransactions = LEGACY_TRANSACTION_DATASETS.has(dataset);
   const scope = [
     project && projectId === undefined ? `project:${project}` : undefined,
     buildEnvironmentQuery(environment),
-    legacyTransactions ? IS_TRANSACTION_FILTER : undefined,
   ]
     .filter(Boolean)
     .join(" ");
-  // AND binds more tightly than OR, so CLI scope must enclose every user branch.
-  const scopedQuery =
-    legacyTransactions && userQuery === IS_TRANSACTION_FILTER
-      ? undefined
-      : userQuery;
-  const apiDataset = legacyTransactions ? "spans" : dataset;
-  if (!isEventsDataset(apiDataset)) {
+  if (!isEventsDataset(dataset)) {
     throw new ValidationError(
-      `The ${datasetDisplayName(apiDataset)} dataset can't be queried through the Events API.`,
+      `The ${datasetDisplayName(dataset)} dataset can't be queried through the Events API.`,
       "dataset",
     );
   }
+  // AND binds more tightly than OR, so CLI scope must enclose every user branch.
   return {
-    dataset: apiDataset,
-    query:
-      scope && scopedQuery ? `${scope} (${scopedQuery})` : scope || scopedQuery,
+    dataset,
+    query: scope && userQuery ? `${scope} (${userQuery})` : scope || userQuery,
   };
 }
 
@@ -544,7 +527,7 @@ function resolveEventsQuery(
  * `--limit` rank and count the groups of a grouped time series, so they need
  * a non-aggregate `--field` to group by.
  */
-function validateTimeSeriesFlags(flags: ExploreFlags): void {
+function validateTimeSeriesFlags(flags: ExploreFlags, dataset: string): void {
   if (flags["time-series"] === undefined) {
     return;
   }
@@ -554,7 +537,7 @@ function validateTimeSeriesFlags(flags: ExploreFlags): void {
       "cursor",
     );
   }
-  if (flags.dataset === "replays" && !flags.metric) {
+  if (dataset === "replays") {
     throw new ValidationError(
       "Time series support errors, spans, logs, and metrics. The replays dataset is only available as a table.",
       "dataset",
@@ -704,188 +687,480 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
 // Command definition
 // ---------------------------------------------------------------------------
 
-export const exploreCommand = buildListCommand("explore", {
-  docs: {
-    brief: topLevelBrief("explore"),
-    fullDescription:
-      "Query the Sentry Explore API for aggregate event data.\n\n" +
-      "Supports arbitrary fields including columns (title, project),\n" +
-      "aggregates (count(), count_unique(user), p50(span.duration)),\n" +
-      "and equations. Results default to a table.\n\n" +
-      "Use --time-series to calculate aggregates in time buckets with an automatic interval, " +
-      "or pass a bucket duration such as --time-series 15m (-b 15m). " +
-      "Time series use one chart per series on graphics-capable terminals, with table fallback. " +
-      "This is a single historical query, not a live stream. " +
-      `A non-aggregate --field splits each aggregate into its top groups (${EXPLORE_TOP_EVENTS} by default, as on the Explore page, up to ${MAX_TOP_EVENTS} with --limit, ranked by --sort or the first aggregate), ` +
-      'plus an "Other" series for the rest. --cursor is table-only.\n\n' +
-      "Datasets:\n" +
-      "  errors   Error events (default)\n" +
-      "  spans    Span data\n" +
-      "  metrics  Custom metrics (tracemetrics format)\n" +
-      "  logs     Log entries\n" +
-      "  replays  Session replay search\n\n" +
-      "Events queries support AND, OR, and parentheses. Project, environment, " +
-      "and transaction scope apply to the entire query.\n\n" +
-      "A <org>/<project> target scopes the query to that project. " +
-      targetPatternExplanation(),
+// ---------------------------------------------------------------------------
+// Shared command body
+// ---------------------------------------------------------------------------
+
+/**
+ * Run an explore query on `dataset`, for every `<noun> explore` command.
+ * Callers run {@link validateTimeSeriesFlags} before resolving the target.
+ */
+async function* runExplore(
+  this: SentryContext,
+  flags: ExploreFlags,
+  { org, project }: Awaited<OrgOptionalTarget["resolved"]>,
+  dataset: ExploreDataset,
+) {
+  const userSuppliedFields = flags.field && flags.field.length > 0;
+  let fieldList =
+    flags["time-series"] !== undefined
+      ? ["count()"]
+      : [...defaultFieldsForDataset(dataset)];
+  if (userSuppliedFields) {
+    fieldList = flags.field;
+  }
+  // SDK callers supply the public string form without Stricli parsing.
+  const timeRange =
+    typeof flags.period === "string" ? parsePeriod(flags.period) : flags.period;
+  const environment = parseReplayEnvironmentFilter(flags.environment);
+  // Events queries scope by numeric ID; replays take the slug directly.
+  const projectId =
+    project && dataset !== "replays"
+      ? await resolveLogProjectId(org, project)
+      : undefined;
+
+  // --metric auto mode: resolve metric name → tracemetrics aggregate
+  if (flags.metric) {
+    // Use the user's --period for metadata discovery so older metrics are found
+    const metaParams = timeRangeToApiParams(timeRange);
+    const metrics = await withProgress(
+      {
+        message: `Discovering metric '${flags.metric}'...`,
+        json: flags.json,
+      },
+      () =>
+        queryMetricsMeta(org, {
+          ...metaParams,
+          project,
+          projectId,
+        }),
+    );
+
+    const aggField = resolveMetricField(
+      flags.metric,
+      flags.agg ?? DEFAULT_METRIC_AGG,
+      metrics,
+    );
+    // Prepend any user-supplied grouping fields, then the resolved aggregate
+    const groupByFields = userSuppliedFields
+      ? fieldList.filter((f) => !isAggregateFieldOrEquation(f))
+      : [];
+    fieldList = [...groupByFields, aggField];
+  } else if (dataset === "tracemetrics") {
+    if (!userSuppliedFields) {
+      throw new ValidationError(
+        "The metrics dataset requires --metric or explicit --field flags.\n\n" +
+          "Auto mode (recommended):\n" +
+          `  ${sentry`metric explore my-org/ -m llm.token_usage`}\n` +
+          `  ${sentry`metric explore my-org/ -m llm.token_usage --agg avg`}\n\n` +
+          "Manual mode (tracemetrics format):\n" +
+          `  ${sentry`metric explore my-org/ -F "sum(value,llm.token_usage,distribution,none)"`}`,
+        "field",
+      );
+    }
+    validateMetricsFields(fieldList);
+  }
+
+  if (flags["time-series"] !== undefined) {
+    const resolved = resolveEventsQuery(
+      dataset,
+      flags.query,
+      project,
+      environment,
+      projectId,
+    );
+    const timeParams = timeRangeToApiParams(timeRange);
+    const interval = resolveTimeSeriesInterval(
+      timeParams,
+      timeSeriesFlagInterval(flags["time-series"]),
+    );
+    const aggregates = fieldList.filter(isAggregateFieldOrEquation);
+    const groupBy = fieldList.filter(
+      (field) => !isAggregateFieldOrEquation(field),
+    );
+    if (aggregates.length === 0) {
+      throw new ValidationError(
+        `Time series need an aggregate field to plot, such as -F "count()", next to the grouping fields: ${groupBy.join(", ")}.`,
+        "field",
+      );
+    }
+    const response = await withProgress(
+      {
+        message: `Querying ${resolved.dataset} time series in ${project ? `${org}/${project}` : org}...`,
+        json: flags.json,
+      },
+      () =>
+        queryEventsTimeSeries(org, {
+          fields: aggregates,
+          dataset: resolved.dataset,
+          query: resolved.query,
+          projectId,
+          interval,
+          ...timeParams,
+          ...(groupBy.length > 0 && {
+            groupBy,
+            sort: flags.sort,
+            limit: flags.limit,
+          }),
+        }).catch((error: unknown): never => {
+          const fieldError = toExploreFieldError(error, {
+            dataset: datasetDisplayName(resolved.dataset),
+            fields: fieldList,
+            userFields: (flags.field ?? []).filter(
+              (field) => !flags.metric || !isAggregateFieldOrEquation(field),
+            ),
+            sort: flags.sort,
+            userSort: flags.sort,
+          });
+          throw toSearchQueryError(fieldError, flags.query);
+        }),
+    );
+    yield new CommandOutput({
+      ...response,
+      dataset: resolved.dataset,
+      org,
+      project,
+    });
+    return;
+  }
+
+  const config = resolveDatasetConfig({
+    dataset,
+    fieldList,
+    flags,
+    org,
+    project,
+    projectId,
+    environment,
+  });
+
+  const contextKey = buildPaginationContextKey(
+    "explore",
+    project ? `${org}/${project}` : org,
+    {
+      dataset,
+      env: environment?.join(","),
+      fields: fieldList.join(","),
+      q: flags.query,
+      sort: config.sort,
+      period: serializeTimeRange(timeRange),
+    },
+  );
+  const { cursor, direction } = resolveCursor(
+    flags.cursor,
+    PAGINATION_KEY,
+    contextKey,
+  );
+
+  const { data: response, nextCursor } = await withProgress(
+    {
+      message: `Querying ${dataset} in ${project ? `${org}/${project}` : org}...`,
+      json: flags.json,
+    },
+    () =>
+      config
+        .fetch({ cursor, limit: flags.limit ?? DEFAULT_LIMIT, timeRange })
+        .catch((error: unknown): never => {
+          // An unparseable user --query is a user input mistake, not a CLI bug.
+          throw toSearchQueryError(error, flags.query);
+        }),
+  );
+
+  advancePaginationState(PAGINATION_KEY, contextKey, direction, nextCursor);
+  const hasPrev = hasPreviousPage(PAGINATION_KEY, contextKey);
+  const hasMore = !!nextCursor;
+
+  const baseTarget = project ? `${org}/${project}` : `${org}/`;
+  const { route } = EXPLORE_NOUNS[dataset];
+  const hintFlags = { ...flags, period: timeRange };
+  const nav = paginationHint({
+    hasPrev,
+    hasMore,
+    prevHint: appendFlagHints(
+      sentry`${route} explore ${baseTarget} -c prev`,
+      dataset,
+      hintFlags,
+    ),
+    nextHint: appendFlagHints(
+      sentry`${route} explore ${baseTarget} -c next`,
+      dataset,
+      hintFlags,
+    ),
+  });
+
+  const hint = buildResultHint(response.data.length, nav);
+
+  yield new CommandOutput({
+    data: response.data,
+    meta: response.meta,
+    hasMore,
+    hasPrev,
+    nextCursor,
+    dataset,
+    org,
+    project,
+    requestedFields: fieldList,
+  });
+  return { hint };
+}
+
+// ---------------------------------------------------------------------------
+// Command definitions
+// ---------------------------------------------------------------------------
+
+/** Aggregation `metric explore --metric` uses without `--agg`. */
+const DEFAULT_METRIC_AGG = "sum";
+
+/** How the `<noun> explore` command of one dataset differs from the others. */
+type ExploreNoun = {
+  /** Route the command lives under, such as `span` for `sentry span explore`. */
+  readonly route: "event" | "span" | "log" | "metric" | "replay";
+  readonly brief: string;
+  /** First paragraph of the help. */
+  readonly intro: string;
+  readonly examples: readonly { description: string; run: string }[];
+};
+
+/** The `<noun> explore` command of each dataset. */
+const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
+  errors: {
+    route: "event",
+    brief: "Query aggregate error data",
+    intro: "Query aggregate data of error events.",
     examples: [
       {
         description: "Top errors in the last 24 hours, scoped to a project",
-        run: "explore my-org/cli",
+        run: "event explore my-org/cli",
       },
       {
         description: "All projects in an organization",
-        run: "explore my-org/",
+        run: "event explore my-org/",
       },
       {
         description: "Bare project slug (searches across organizations)",
-        run: "explore cli",
+        run: "event explore cli",
       },
       {
         description: "Auto-detect the project from DSN/config",
-        run: "explore",
+        run: "event explore",
       },
       {
         description: "Errors with user impact for a specific UTC window",
-        run: 'explore my-org/cli -F title -F "count()" -F "count_unique(user)" --period "2024-01-15T00:00:00Z..2024-01-16T00:00:00Z"',
+        run: 'event explore my-org/cli -F title -F "count()" -F "count_unique(user)" --period "2024-01-15T00:00:00Z..2024-01-16T00:00:00Z"',
       },
       {
         description: "Filter by error type (combined with the project filter)",
-        run: 'explore my-org/cli -F title -F "count()" -q "error.type:TypeError" --period 1h',
+        run: 'event explore my-org/cli -F title -F "count()" -q "error.type:TypeError" --period 1h',
       },
       {
-        description: "Combine span filters while keeping the project scope",
-        run: 'explore my-org/cli --dataset spans -F "count()" -q "span.op:http.client OR span.status:internal_error"',
+        description: "Hourly errors for the 9 releases with the most errors",
+        run: 'event explore my-org/cli -F release -F "count()" --time-series 1h --period 24h',
       },
       {
-        description: "Count a metric only for a matching release",
-        run: "explore my-org/ --dataset metrics -F 'count_if(`release:example`,value,request_duration,distribution,none)'",
+        description: "Error counts in 15-minute buckets over the last hour",
+        run: "event explore my-org/cli --time-series 15m --period 1h",
       },
+      {
+        description: "Pipe JSON to jq",
+        run: "event explore my-org/cli -F title -F \"count()\" --json | jq '.data[:5]'",
+      },
+    ],
+  },
+  spans: {
+    route: "span",
+    brief: "Query aggregate span data",
+    intro: "Query aggregate span data, as on the Explore page.",
+    examples: [
       {
         description: "Span operation latency",
-        run: 'explore my-org/cli -F span.op -F "p50(span.duration)" -F "p95(span.duration)" --dataset spans --period 1h',
+        run: 'span explore my-org/cli -F span.op -F "p50(span.duration)" -F "p95(span.duration)" --period 1h',
       },
       {
         description: "Top spans by count",
-        run: 'explore my-org/cli -F span.op -F "count()" --dataset spans --sort "-count()"',
+        run: 'span explore my-org/cli -F span.op -F "count()" --sort "-count()"',
+      },
+      {
+        description: "Combine span filters while keeping the project scope",
+        run: 'span explore my-org/cli -F "count()" -q "span.op:http.client OR span.status:internal_error"',
+      },
+      {
+        description: "Transactions by count",
+        run: 'span explore my-org/cli -F transaction -F "count()" -q is_transaction:true',
       },
       {
         description: "Most used agent tools, with their failure rates",
-        run: 'explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F "count()" -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d',
+        run: 'span explore my-org/my-agent -F gen_ai.tool.name -F "count()" -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d',
       },
       {
         description: "Agent tools ranked by failed calls, not failure rate",
-        run: 'explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F "count()" -F "failure_rate()" -F "equation|failure_rate() * count()" -q "gen_ai.operation.type:tool" --sort "-equation|failure_rate() * count()" --period 7d',
+        run: 'span explore my-org/my-agent -F gen_ai.tool.name -F "count()" -F "failure_rate()" -F "equation|failure_rate() * count()" -q "gen_ai.operation.type:tool" --sort "-equation|failure_rate() * count()" --period 7d',
       },
       {
         description: "Agent model calls, tokens, and cost in USD by model",
-        run: 'explore my-org/my-agent --dataset spans -F gen_ai.request.model -F "count()" -F "sum(gen_ai.usage.total_tokens)" -F "sum(gen_ai.cost.total_tokens)" -q "gen_ai.operation.type:ai_client" --sort "-sum(gen_ai.cost.total_tokens)" --period 7d',
+        run: 'span explore my-org/my-agent -F gen_ai.request.model -F "count()" -F "sum(gen_ai.usage.total_tokens)" -F "sum(gen_ai.cost.total_tokens)" -q "gen_ai.operation.type:ai_client" --sort "-sum(gen_ai.cost.total_tokens)" --period 7d',
       },
       {
         description:
           "Agent runs, conversations, p95 latency, and failure rate by agent",
-        run: 'explore my-org/my-agent --dataset spans -F gen_ai.agent.name -F "count()" -F "count_unique(gen_ai.conversation.id)" -F "p95(span.duration)" -F "failure_rate()" -q "gen_ai.operation.type:agent" --sort "-count()" --period 7d',
+        run: 'span explore my-org/my-agent -F gen_ai.agent.name -F "count()" -F "count_unique(gen_ai.conversation.id)" -F "p95(span.duration)" -F "failure_rate()" -q "gen_ai.operation.type:agent" --sort "-count()" --period 7d',
       },
       {
         description: "Daily calls to one agent tool",
-        run: 'explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d',
-      },
-      {
-        description: "Hourly errors for the 9 releases with the most errors",
-        run: 'explore my-org/cli -F release -F "count()" --time-series 1h --period 24h',
+        run: 'span explore my-org/my-agent -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d',
       },
       {
         description: "p95 latency over time for the 3 slowest span operations",
-        run: 'explore my-org/cli --dataset spans -F span.op -F "p95(span.duration)" --sort "-p95(span.duration)" -n 3 --time-series',
-      },
-      {
-        description: "Error counts in 15-minute buckets over the last hour",
-        run: "explore my-org/cli --time-series 15m --period 1h",
+        run: 'span explore my-org/cli -F span.op -F "p95(span.duration)" --sort "-p95(span.duration)" -n 3 --time-series',
       },
       {
         description:
           "Latency over time with automatic bucket duration, as JSON",
-        run: 'explore my-org/cli --dataset spans -F "p95(span.duration)" --time-series --period 24h --json',
-      },
-      {
-        description: "A metric over time using its discovered type and unit",
-        run: "explore my-org/cli --dataset metrics -m cache.hit_rate --agg avg -b -t 1h",
-      },
-      {
-        description:
-          "Sum a custom metric (e.g., LLM token usage) across an organization",
-        run: "explore my-org/ -m llm.token_usage --dataset metrics --period 7d",
-      },
-      {
-        description: "Break a metric down by a tag column",
-        run: "explore my-org/seer -F gen_ai.request.model -m llm.token_usage --dataset metrics --period 7d",
-      },
-      {
-        description: "Use a different metric aggregation (default is sum)",
-        run: "explore my-org/ -m cache.hit_rate --agg avg --dataset metrics",
-      },
-      {
-        description: "Use the raw tracemetrics format",
-        run: 'explore my-org/ -F "sum(value,llm.token_usage,distribution,none)" --dataset metrics --period 7d',
-      },
-      {
-        description: "Filter replays by activity level",
-        run: "explore my-org/cli --dataset replays -F activity -F duration -F count_errors --period 7d",
-      },
-      {
-        description: "Log severity counts in the last hour",
-        run: 'explore my-org/cli -F severity -F "count()" --dataset logs --period 1h',
-      },
-      {
-        description: "Pipe JSON to jq",
-        run: "explore my-org/cli -F title -F \"count()\" --json | jq '.data[:5]'",
+        run: 'span explore my-org/cli -F "p95(span.duration)" --time-series --period 24h --json',
       },
     ],
   },
-  output: {
-    human: formatExploreHuman,
-    jsonTransform: jsonTransformExplore,
+  logs: {
+    route: "log",
+    brief: "Query aggregate log data",
+    intro: "Query aggregate log data, as on the Explore page.",
+    examples: [
+      {
+        description: "Log severity counts in the last hour",
+        run: 'log explore my-org/cli -F severity -F "count()" --period 1h',
+      },
+      {
+        description: "Error logs in 15-minute buckets over the last 6 hours",
+        run: 'log explore my-org/cli -F "count()" -q severity:error --time-series 15m --period 6h',
+      },
+    ],
   },
-  parameters: {
-    positional: {
-      kind: "tuple" as const,
-      parameters: [
-        {
-          placeholder: "target",
-          brief: ORG_ALL_TARGET_BRIEF,
-          parse: orgOptionalTarget,
-          optional: true as const,
-        },
-      ],
+  tracemetrics: {
+    route: "metric",
+    brief: "Query aggregate metric data",
+    intro:
+      "Query aggregate metric data, as on the Explore page. Use --metric (-m) to query a metric by name: the CLI looks up its type and unit. " +
+      "Or pass aggregates in the raw tracemetrics format, aggregation(value,metric_name,metric_type,unit).",
+    examples: [
+      {
+        description:
+          "Sum a custom metric (e.g., LLM token usage) across an organization",
+        run: "metric explore my-org/ -m llm.token_usage --period 7d",
+      },
+      {
+        description: "Break a metric down by a tag column",
+        run: "metric explore my-org/seer -F gen_ai.request.model -m llm.token_usage --period 7d",
+      },
+      {
+        description: "Use a different metric aggregation (default is sum)",
+        run: "metric explore my-org/ -m cache.hit_rate --agg avg",
+      },
+      {
+        description: "A metric over time using its discovered type and unit",
+        run: "metric explore my-org/cli -m cache.hit_rate --agg avg -b -t 1h",
+      },
+      {
+        description: "Use the raw tracemetrics format",
+        run: 'metric explore my-org/ -F "sum(value,llm.token_usage,distribution,none)" --period 7d',
+      },
+      {
+        description: "Count a metric only for a matching release",
+        run: "metric explore my-org/ -F 'count_if(`release:example`,value,request_duration,distribution,none)'",
+      },
+    ],
+  },
+  replays: {
+    route: "replay",
+    brief: "Query replays by their fields",
+    intro:
+      "Query Session Replays in a table of the fields you pick, such as activity, duration, and error counts.",
+    examples: [
+      {
+        description: "Filter replays by activity level",
+        run: "replay explore my-org/cli -F activity -F duration -F count_errors --period 7d",
+      },
+    ],
+  },
+};
+
+const TIME_SERIES_HELP =
+  "Use --time-series to calculate aggregates in time buckets with an automatic interval, " +
+  "or pass a bucket duration such as --time-series 15m (-b 15m). " +
+  "Time series use one chart per series on graphics-capable terminals, with table fallback. " +
+  "This is a single historical query, not a live stream. " +
+  `A non-aggregate --field splits each aggregate into its top groups (${EXPLORE_TOP_EVENTS} by default, as on the Explore page, up to ${MAX_TOP_EVENTS} with --limit, ranked by --sort or the first aggregate), ` +
+  'plus an "Other" series for the rest. --cursor is table-only.\n\n';
+
+/** The help text of the `<noun> explore` command of `dataset`. */
+function exploreDescription(dataset: ExploreDataset): string {
+  const events = dataset !== "replays";
+  return (
+    `${EXPLORE_NOUNS[dataset].intro}\n\n` +
+    (events
+      ? "Supports arbitrary fields including columns, aggregates, and equations. Results default to a table.\n\n" +
+        TIME_SERIES_HELP +
+        "Queries support AND, OR, and parentheses. Project and environment scope apply to the entire query.\n\n"
+      : "") +
+    "A <org>/<project> target scopes the query to that project. " +
+    targetPatternExplanation()
+  );
+}
+
+const TARGET_POSITIONAL = {
+  kind: "tuple" as const,
+  parameters: [
+    {
+      placeholder: "target",
+      brief: ORG_ALL_TARGET_BRIEF,
+      parse: orgOptionalTarget,
+      optional: true as const,
     },
+  ],
+};
+
+const METRIC_FLAGS = {
+  metric: {
+    kind: "parsed",
+    parse: parseText,
+    brief: "Metric name. Auto-resolves type/unit via API.",
+    optional: true,
+  },
+  agg: {
+    kind: "parsed",
+    parse: choiceParser([...VALID_AGGS]),
+    brief: "Aggregation for --metric (sum, avg, count, p50, p95, etc.)",
+    default: DEFAULT_METRIC_AGG,
+  },
+} as const;
+
+/**
+ * The flags of the `<noun> explore` command of `dataset`, or of the hidden
+ * `sentry explore` (`undefined`), which takes them all plus `--dataset`.
+ */
+function exploreParameters(dataset: ExploreDataset | undefined) {
+  const completion = (base: DatasetCompletion): DatasetCompletion =>
+    dataset ? { datasets: base.datasets, default: dataset } : base;
+  const metrics = dataset === undefined || dataset === "tracemetrics";
+  const timeSeries = dataset !== "replays";
+  return {
+    positional: TARGET_POSITIONAL,
     flags: {
       field: {
         kind: "parsed",
-        parse: fieldOrAggregateParser(FIELD_COMPLETION),
+        parse: fieldOrAggregateParser(completion(FIELD_COMPLETION)),
         brief:
           'API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"',
         variadic: true,
         optional: true,
       },
-      metric: {
-        kind: "parsed",
-        parse: parseText,
-        brief:
-          "Metric name for --dataset metrics. Auto-resolves type/unit via API.",
-        optional: true,
-      },
-      agg: {
-        kind: "parsed",
-        parse: choiceParser([...VALID_AGGS]),
-        brief: "Aggregation for --metric (sum, avg, count, p50, p95, etc.)",
-        default: "sum",
-      },
-      dataset: {
-        kind: "parsed",
-        parse: choiceParser(DATASETS.names, DATASETS.parse),
-        brief: `Dataset to query (${DATASETS.names.join(", ")}; transaction(s) routes to spans)`,
-        default: DEFAULT_DATASET,
-      },
+      ...(metrics && METRIC_FLAGS),
+      ...(dataset === undefined && {
+        dataset: {
+          kind: "parsed",
+          parse: choiceParser(DATASETS.names, DATASETS.parse),
+          brief: `Dataset to query (${DATASETS.names.join(", ")}; transaction(s) routes to spans)`,
+          default: DEFAULT_DATASET,
+        },
+      }),
       query: {
         kind: "parsed",
         parse: parseText,
@@ -894,7 +1169,7 @@ export const exploreCommand = buildListCommand("explore", {
       },
       sort: {
         kind: "parsed",
-        parse: fieldOrAggregateParser(SORT_COMPLETION),
+        parse: fieldOrAggregateParser(completion(SORT_COMPLETION)),
         brief: 'Sort field (prefix with - for desc, e.g., "-count()")',
         optional: true,
       },
@@ -909,10 +1184,12 @@ export const exploreCommand = buildListCommand("explore", {
         kind: "parsed",
         parse: textParser(parseLimit),
         placeholder: "number",
-        brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT}), or of groups in a grouped time series (1-${MAX_TOP_EVENTS}, default: ${EXPLORE_TOP_EVENTS})`,
+        brief: timeSeries
+          ? `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT}), or of groups in a grouped time series (1-${MAX_TOP_EVENTS}, default: ${EXPLORE_TOP_EVENTS})`
+          : `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT})`,
         optional: true,
       },
-      "time-series": TIME_SERIES_FLAG,
+      ...(timeSeries && { "time-series": TIME_SERIES_FLAG }),
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -924,223 +1201,114 @@ export const exploreCommand = buildListCommand("explore", {
       ...PERIOD_ALIASES,
       e: "environment",
       F: "field",
-      m: "metric",
-      d: "dataset",
+      ...(metrics && { m: "metric" }),
+      ...(dataset === undefined && { d: "dataset" }),
       q: "query",
       s: "sort",
       n: "limit",
-      ...TIME_SERIES_ALIASES,
+      ...(timeSeries && TIME_SERIES_ALIASES),
     },
+  };
+}
+
+const EXPLORE_OUTPUT = {
+  human: formatExploreHuman,
+  jsonTransform: jsonTransformExplore,
+};
+
+/** Build the `<noun> explore` command that queries `dataset`. */
+export function buildExploreCommand(dataset: ExploreDataset) {
+  const noun = EXPLORE_NOUNS[dataset];
+  return buildListCommand(noun.route, {
+    docs: {
+      brief: noun.brief,
+      fullDescription: exploreDescription(dataset),
+      examples: noun.examples,
+    },
+    output: EXPLORE_OUTPUT,
+    parameters: exploreParameters(dataset),
+    async *func(
+      this: SentryContext,
+      flags: ExploreFlags,
+      target: OrgOptionalTarget,
+    ) {
+      validateTimeSeriesFlags(flags, dataset);
+      const resolved = await target.resolved;
+      return yield* runExplore.call(this, flags, resolved, dataset);
+    },
+  });
+}
+
+type ExploreAliasFlags = ExploreFlags & { readonly dataset: string };
+
+/**
+ * The `<noun> explore` dataset and flags for `sentry explore` flags, and the
+ * command to name in the warning. `--metric` picks metrics. The legacy
+ * `transaction(s)` dataset becomes spans filtered by `is_transaction:true`,
+ * with the transaction fields by default.
+ */
+function translateExploreFlags(flags: ExploreAliasFlags): {
+  dataset: ExploreDataset;
+  flags: ExploreFlags;
+  command: string;
+} {
+  const { dataset: requested, ...rest } = flags;
+  // SDK callers pass the dataset without Stricli parsing.
+  const parsed = flags.metric ? "tracemetrics" : DATASETS.parse(requested);
+  if (!LEGACY_TRANSACTION_DATASETS.has(parsed)) {
+    const dataset = parsed as ExploreDataset;
+    return {
+      dataset,
+      flags: rest,
+      command: sentry`${EXPLORE_NOUNS[dataset].route} explore`,
+    };
+  }
+  const userQuery = rest.query?.trim();
+  const query =
+    !userQuery || userQuery === IS_TRANSACTION_FILTER
+      ? IS_TRANSACTION_FILTER
+      : `${IS_TRANSACTION_FILTER} (${userQuery})`;
+  const defaultFields =
+    !rest.field?.length && rest["time-series"] === undefined;
+  return {
+    dataset: "spans",
+    flags: {
+      ...rest,
+      query,
+      ...(defaultFields && { field: [...DEFAULT_TRANSACTION_FIELDS] }),
+    },
+    command: sentry`span explore -q ${IS_TRANSACTION_FILTER}`,
+  };
+}
+
+/**
+ * `sentry explore`, from before each dataset got its own `<noun> explore`
+ * command. It runs the command for `--dataset` with a warning that names it.
+ */
+export const exploreCommand = buildListCommand("explore", {
+  docs: {
+    brief: "Query aggregate event data (moved to <noun> explore)",
+    fullDescription:
+      "Moved: each dataset has its own command, sentry event explore (errors), sentry span explore, " +
+      "sentry log explore, sentry metric explore, and sentry replay explore. " +
+      "This command runs the one for --dataset (metric explore with --metric) and warns.",
   },
+  output: EXPLORE_OUTPUT,
+  parameters: exploreParameters(undefined),
   async *func(
     this: SentryContext,
-    flags: ExploreFlags,
+    flags: ExploreAliasFlags,
     target: OrgOptionalTarget,
   ) {
-    validateTimeSeriesFlags(flags);
-    const { org, project } = await target.resolved;
-
-    let dataset = flags.dataset;
-    const userSuppliedFields = flags.field && flags.field.length > 0;
-    let fieldList =
-      flags["time-series"] !== undefined
-        ? ["count()"]
-        : [...defaultFieldsForDataset(dataset)];
-    if (userSuppliedFields) {
-      fieldList = flags.field;
-    }
-    // SDK callers supply the public string form without Stricli parsing.
-    const timeRange =
-      typeof flags.period === "string"
-        ? parsePeriod(flags.period)
-        : flags.period;
-    const environment = parseReplayEnvironmentFilter(flags.environment);
-    // Events queries scope by numeric ID; replays take the slug directly.
-    const projectId =
-      project && (flags.metric || dataset !== "replays")
-        ? await resolveLogProjectId(org, project)
-        : undefined;
-
-    // --metric auto mode: resolve metric name → tracemetrics aggregate
-    if (flags.metric) {
-      if (dataset !== "tracemetrics") {
-        log.warn("--metric implies --dataset metrics; switching dataset.");
-        dataset = "tracemetrics";
-      }
-
-      // Use the user's --period for metadata discovery so older metrics are found
-      const metaParams = timeRangeToApiParams(timeRange);
-      const metrics = await withProgress(
-        {
-          message: `Discovering metric '${flags.metric}'...`,
-          json: flags.json,
-        },
-        () =>
-          queryMetricsMeta(org, {
-            ...metaParams,
-            project,
-            projectId,
-          }),
-      );
-
-      const aggField = resolveMetricField(flags.metric, flags.agg, metrics);
-      // Prepend any user-supplied grouping fields, then the resolved aggregate
-      const groupByFields = userSuppliedFields
-        ? fieldList.filter((f) => !isAggregateFieldOrEquation(f))
-        : [];
-      fieldList = [...groupByFields, aggField];
-    } else if (dataset === "tracemetrics") {
-      if (!userSuppliedFields) {
-        throw new ValidationError(
-          "The metrics dataset requires --metric or explicit --field flags.\n\n" +
-            "Auto mode (recommended):\n" +
-            `  ${sentry`explore my-org/ -m llm.token_usage --dataset metrics`}\n` +
-            `  ${sentry`explore my-org/ -m llm.token_usage --agg avg --dataset metrics`}\n\n` +
-            "Manual mode (tracemetrics format):\n" +
-            `  ${sentry`explore my-org/ -F "sum(value,llm.token_usage,distribution,none)" --dataset metrics`}`,
-          "field",
-        );
-      }
-      validateMetricsFields(fieldList);
-    }
-
-    if (flags["time-series"] !== undefined) {
-      const resolved = resolveEventsQuery(
-        dataset,
-        flags.query,
-        project,
-        environment,
-        projectId,
-      );
-      const timeParams = timeRangeToApiParams(timeRange);
-      const interval = resolveTimeSeriesInterval(
-        timeParams,
-        timeSeriesFlagInterval(flags["time-series"]),
-      );
-      const aggregates = fieldList.filter(isAggregateFieldOrEquation);
-      const groupBy = fieldList.filter(
-        (field) => !isAggregateFieldOrEquation(field),
-      );
-      if (aggregates.length === 0) {
-        throw new ValidationError(
-          `Time series need an aggregate field to plot, such as -F "count()", next to the grouping fields: ${groupBy.join(", ")}.`,
-          "field",
-        );
-      }
-      const response = await withProgress(
-        {
-          message: `Querying ${resolved.dataset} time series in ${project ? `${org}/${project}` : org}...`,
-          json: flags.json,
-        },
-        () =>
-          queryEventsTimeSeries(org, {
-            fields: aggregates,
-            dataset: resolved.dataset,
-            query: resolved.query,
-            projectId,
-            interval,
-            ...timeParams,
-            ...(groupBy.length > 0 && {
-              groupBy,
-              sort: flags.sort,
-              limit: flags.limit,
-            }),
-          }).catch((error: unknown): never => {
-            const fieldError = toExploreFieldError(error, {
-              dataset: datasetDisplayName(resolved.dataset),
-              fields: fieldList,
-              userFields: (flags.field ?? []).filter(
-                (field) => !flags.metric || !isAggregateFieldOrEquation(field),
-              ),
-              sort: flags.sort,
-              userSort: flags.sort,
-            });
-            throw toSearchQueryError(fieldError, flags.query);
-          }),
-      );
-      yield new CommandOutput({
-        ...response,
-        dataset: resolved.dataset,
-        org,
-        project,
-      });
-      return;
-    }
-
-    const config = resolveDatasetConfig({
-      dataset,
-      fieldList,
-      flags,
-      org,
-      project,
-      projectId,
-      environment,
-    });
-
-    const contextKey = buildPaginationContextKey(
-      "explore",
-      project ? `${org}/${project}` : org,
-      {
-        dataset,
-        env: environment?.join(","),
-        fields: fieldList.join(","),
-        q: flags.query,
-        sort: config.sort,
-        period: serializeTimeRange(timeRange),
-      },
+    const translated = translateExploreFlags(flags);
+    log.warn(`${sentry`explore`} is now ${translated.command}. Running it.`);
+    validateTimeSeriesFlags(translated.flags, translated.dataset);
+    const resolved = await target.resolved;
+    return yield* runExplore.call(
+      this,
+      translated.flags,
+      resolved,
+      translated.dataset,
     );
-    const { cursor, direction } = resolveCursor(
-      flags.cursor,
-      PAGINATION_KEY,
-      contextKey,
-    );
-
-    const { data: response, nextCursor } = await withProgress(
-      {
-        message: `Querying ${dataset} in ${project ? `${org}/${project}` : org}...`,
-        json: flags.json,
-      },
-      () =>
-        config
-          .fetch({ cursor, limit: flags.limit ?? DEFAULT_LIMIT, timeRange })
-          .catch((error: unknown): never => {
-            // An unparseable user --query is a user input mistake, not a CLI bug.
-            throw toSearchQueryError(error, flags.query);
-          }),
-    );
-
-    advancePaginationState(PAGINATION_KEY, contextKey, direction, nextCursor);
-    const hasPrev = hasPreviousPage(PAGINATION_KEY, contextKey);
-    const hasMore = !!nextCursor;
-
-    const baseTarget = project ? `${org}/${project}` : `${org}/`;
-    const hintFlags = { ...flags, dataset, period: timeRange };
-    const nav = paginationHint({
-      hasPrev,
-      hasMore,
-      prevHint: appendFlagHints(
-        sentry`explore ${baseTarget} -c prev`,
-        hintFlags,
-      ),
-      nextHint: appendFlagHints(
-        sentry`explore ${baseTarget} -c next`,
-        hintFlags,
-      ),
-    });
-
-    const hint = buildResultHint(response.data.length, nav);
-
-    yield new CommandOutput({
-      data: response.data,
-      meta: response.meta,
-      hasMore,
-      hasPrev,
-      nextCursor,
-      dataset,
-      org,
-      project,
-      requestedFields: fieldList,
-    });
-    return { hint };
   },
 });
