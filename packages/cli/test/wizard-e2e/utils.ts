@@ -166,9 +166,17 @@ export function createIsolatedTestEnv(testAppName: string): {
 
 /** Commit everything in `projectDir` to a new git repository. */
 function initGit(projectDir: string): void {
+  execFileSync("git", ["init", "--quiet"], { cwd: projectDir, stdio: "pipe" });
+  commitAll(projectDir);
+}
+
+/**
+ * Commit every change in `projectDir`, such as before a second wizard run,
+ * so the wizard sees a clean working tree.
+ */
+export function commitAll(projectDir: string): void {
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: projectDir, stdio: "pipe" });
-  git("init", "--quiet");
   git("add", "-A");
   git(
     "-c",
@@ -179,8 +187,9 @@ function initGit(projectDir: string): void {
     "commit.gpgsign=false",
     "commit",
     "--quiet",
+    "--allow-empty",
     "-m",
-    "init",
+    "commit",
   );
 }
 
@@ -534,6 +543,17 @@ export async function checkIfExpoBundles(
     { cwd: projectDir },
   );
   expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+}
+
+/**
+ * Check that `./gradlew assembleDebug` builds the Android app in
+ * `projectDir`. Release builds would upload ProGuard mappings to Sentry.
+ */
+export async function checkIfAndroidBuilds(projectDir: string): Promise<void> {
+  const runner = new ProcessRunner("./gradlew", ["assembleDebug"], {
+    cwd: projectDir,
+  });
+  expect(await runner.waitForStatusCode(0, { timeout: 600_000 })).toBe(true);
 }
 
 /**

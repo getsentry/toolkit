@@ -490,6 +490,34 @@ describe("findV4Equivalent", () => {
       ).toEqual([["release", "set-commits", "1.0.0", "--auto"]]);
     });
 
+    test("keeps deploys new --started/--finished, which release deploy parses (CLI-252)", () => {
+      expect(
+        find([
+          "releases",
+          "deploys",
+          "1.0.0",
+          "new",
+          "-e",
+          "production",
+          "--started",
+          "1700000000",
+          "--finished",
+          "1700000060",
+        ])?.run?.argvs,
+      ).toEqual([
+        [
+          "release",
+          "deploy",
+          "1.0.0",
+          "production",
+          "--started",
+          "1700000000",
+          "--finished",
+          "1700000060",
+        ],
+      ]);
+    });
+
     test("reads a subcommand after a plural alias when a flag failed first", () => {
       expect(
         find(["projects", "--auth-token", "x", "view", "cli"])?.run?.argvs,
