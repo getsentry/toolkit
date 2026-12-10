@@ -164,7 +164,7 @@ android {`,
     let secondRunExitCode: number;
 
     beforeAll(async () => {
-      commitAll(projectDir, "set up Sentry");
+      commitAll(projectDir);
       secondRunExitCode = await withEnv({ cwd: projectDir })
         .defineInteraction()
         .expectOutput("update: no (--no-update-packages)")

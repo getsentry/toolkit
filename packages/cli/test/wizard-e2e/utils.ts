@@ -174,14 +174,14 @@ export function createIsolatedTestEnv(testAppName: string): {
 /** Commit everything in `projectDir` to a new git repository. */
 function initGit(projectDir: string): void {
   execFileSync("git", ["init", "--quiet"], { cwd: projectDir, stdio: "pipe" });
-  commitAll(projectDir, "init");
+  commitAll(projectDir);
 }
 
 /**
- * Commit every change in the git repository at `projectDir`, as a user
- * commits a wizard run's changes before running it again.
+ * Commit every change in `projectDir`, such as before a second wizard run,
+ * so the wizard sees a clean working tree.
  */
-export function commitAll(projectDir: string, message: string): void {
+export function commitAll(projectDir: string): void {
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: projectDir, stdio: "pipe" });
   git("add", "-A");
@@ -194,8 +194,9 @@ export function commitAll(projectDir: string, message: string): void {
     "commit.gpgsign=false",
     "commit",
     "--quiet",
+    "--allow-empty",
     "-m",
-    message,
+    "commit",
   );
 }
 
@@ -589,6 +590,17 @@ export async function checkIfReactNativeBundles(
   expect(
     readFileSync(join(outDir, `index.${platform}.bundle`), "utf-8"),
   ).toMatch(/^\/\/# debugId=[0-9a-f-]{36}$/m);
+}
+
+/**
+ * Check that `./gradlew assembleDebug` builds the Android app in
+ * `projectDir`. Release builds would upload ProGuard mappings to Sentry.
+ */
+export async function checkIfAndroidBuilds(projectDir: string): Promise<void> {
+  const runner = new ProcessRunner("./gradlew", ["assembleDebug"], {
+    cwd: projectDir,
+  });
+  expect(await runner.waitForStatusCode(0, { timeout: 600_000 })).toBe(true);
 }
 
 /** Check that `npm run lint` succeeds. */
