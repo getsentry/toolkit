@@ -15,6 +15,7 @@ allowedTools:
   - analyze_issue_with_seer
   - approve_snapshot
   - create_alert_rule
+  - create_dashboard
   - create_dsn
   - create_metric_monitor
   - create_monitor
