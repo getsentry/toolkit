@@ -13404,9 +13404,6 @@
               "totalTokens": {
                 "type": "number"
               },
-              "totalCost": {
-                "type": "string"
-              },
               "totalCostUsd": {
                 "type": "number"
               },
@@ -13470,7 +13467,6 @@
               "toolCallCount",
               "toolErrorCount",
               "totalTokens",
-              "totalCost",
               "totalCostUsd",
               "traceCount",
               "sampleTraceIds",
@@ -13689,9 +13685,6 @@
               "totalTokens": {
                 "type": "number"
               },
-              "totalCost": {
-                "type": "string"
-              },
               "totalCostUsd": {
                 "type": "number"
               },
@@ -13755,7 +13748,6 @@
               "toolCallCount",
               "toolErrorCount",
               "totalTokens",
-              "totalCost",
               "totalCostUsd",
               "traceCount",
               "sampleTraceIds",
