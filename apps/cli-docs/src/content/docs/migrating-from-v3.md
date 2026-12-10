@@ -343,7 +343,7 @@ biggest migration gotcha is flags that silently no longer exist.
 | — | `--json`, `--fields` (new — structured output) |
 
 Global flags work before or after the command. Use the long forms: v4 has no
-`-o` (`--org`) or `-V` (`--version`). `-p` means `--project` only on
+`-o` (`--org`). `-V` still prints the version before the command. `-p` means `--project` only on
 `release create` and `alert metrics create`/`edit`, and `--platform` on
 `project list` and `event send`. `-r` (`--release`) is left only on
 `event send` and `bash-hook`.
@@ -533,7 +533,7 @@ sentry release list --json | jq -r '.[].version'
 If a script parsed the old plain-text tables, switch it to `--json` — it's far
 more robust than screen-scraping.
 
-`sentry --version` prints only the version number, without the v3
+`sentry --version` (or `-V`) prints only the version number, without the v3
 `sentry-cli ` prefix.
 
 ## Authentication

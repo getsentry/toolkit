@@ -899,6 +899,11 @@ export function findV4Equivalent(
   }
 
   const leading = readLeading(all);
+  // `-V` before the command prints the version, as in v3; the command after
+  // it never runs, so it has no v4 equivalent to run either
+  if (leading.misplaced.includes("-V")) {
+    return;
+  }
   const commandName = all[leading.commandIndex];
   if (commandName === undefined) {
     return;
