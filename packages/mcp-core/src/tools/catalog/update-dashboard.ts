@@ -20,6 +20,8 @@ import {
   assignWidgetLayouts,
   buildNewWidget,
   buildWidgetChange,
+  DASHBOARD_API_DOC_PATHS,
+  formatDashboardDocInstruction,
   MAX_DASHBOARD_WIDGETS,
   ParamDashboardWidgetChange,
   ParamNewDashboardWidget,
@@ -35,10 +37,14 @@ export default defineTool({
   title: "Update Dashboard",
   skills: ["project-management"],
   requiredScopes: ["org:read"],
-  description: [
-    "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.",
-    "Read it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.",
-  ].join("\n"),
+  description: (context) =>
+    [
+      "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.",
+      "Read it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.",
+      formatDashboardDocInstruction(DASHBOARD_API_DOC_PATHS.update, context),
+    ]
+      .filter(Boolean)
+      .join("\n"),
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),

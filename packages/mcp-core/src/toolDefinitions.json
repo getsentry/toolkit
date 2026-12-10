@@ -18306,7 +18306,7 @@
   {
     "name": "update_dashboard",
     "title": "Update Dashboard",
-    "description": "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.\nRead it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.",
+    "description": "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.\nRead it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.\nUse the Sentry tool `get_doc` with path `/api/dashboards/edit-an-organizations-custom-dashboard/` for every widget and query field and its rules.",
     "inputSchema": {
       "type": "object",
       "properties": {

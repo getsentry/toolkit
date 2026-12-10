@@ -7,6 +7,7 @@ import {
   getStructuredContent,
 } from "../../test-utils/structured-content";
 import { executeToolHandler } from "../catalog-runtime/availability";
+import { resolveDescription } from "../types";
 import updateDashboard, {
   updateDashboardOutputSchema,
 } from "./update-dashboard";
@@ -44,6 +45,25 @@ function usePutHandler(respond?: () => Response) {
 }
 
 describe("update_dashboard", () => {
+  it("points at the edit API docs when get_doc is available", () => {
+    const description = resolveDescription(updateDashboard.description, {
+      experimentalMode: false,
+      availableToolNames: new Set(["update_dashboard", "get_doc"]),
+      directToolNames: new Set(["update_dashboard", "get_doc"]),
+    });
+    expect(description).toContain(
+      "Use the Sentry tool `get_doc` with path `/api/dashboards/edit-an-organizations-custom-dashboard/`",
+    );
+  });
+
+  it("omits the API docs pointer when get_doc is unavailable", () => {
+    const description = resolveDescription(updateDashboard.description, {
+      experimentalMode: false,
+      availableToolNames: new Set(["update_dashboard"]),
+    });
+    expect(description).not.toContain("get_doc");
+  });
+
   it("removes and adds widgets in one write, keeping the others as they are", async () => {
     const writes = usePutHandler();
     const result = await update({
