@@ -175,6 +175,7 @@ async function explainTagValuesNotFound({
     // The list only refines the 404, so a failed list (rate limit, server
     // error, unexpected body) must not replace it with a worse error.
     if (
+      !apiService.signal?.aborted &&
       !(listError instanceof ApiClientError) &&
       !(listError instanceof ConfigurationError)
     ) {
