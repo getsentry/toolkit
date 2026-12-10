@@ -23,6 +23,8 @@ import {
 } from "../support/metric-monitors";
 import {
   findExactIssueAlertRuleMatches,
+  findIssueAlertRuleById,
+  isNumericAlertRuleId,
   resolveIssueAlertRule,
   resolveMetricAlertRule,
 } from "./support/alerts";
@@ -31,7 +33,7 @@ import { assertProjectRefWithinConstraint } from "./support/project-constraints"
 const AlertRuleKind = z
   .enum(["all", "issue", "metric"])
   .describe(
-    "Alert family: `issue` for Alerts (workflows), `metric` for Metric Monitors. `all` matches by exact name only.",
+    "Alert family: `issue` for Alerts (workflows), `metric` for Metric Monitors. `all` tries a number as an Alert ID, then matches by exact name.",
   );
 
 const LIST_HINT = "To list alert rules, use find_alert_rules.";
@@ -86,7 +88,7 @@ export default defineTool({
       .trim()
       .min(1, `Required: one Alert ID or exact name. ${LIST_HINT}`)
       .describe(
-        "Alert ID or exact name. With `metric`, a number is a legacy alert-rule ID; use detector:<id> for a Metric Monitor ID. With `all`, digits are matched as a name.",
+        "Alert ID or exact name. With `metric`, a number is a legacy alert-rule ID; use detector:<id> for a Metric Monitor ID.",
       ),
   },
   outputSchema: getAlertRuleOutputSchema,
@@ -115,8 +117,20 @@ export default defineTool({
     const organizationSlug = params.organizationSlug;
     setTargetTagsAndAttributes({ organizationSlug, projectSlug });
 
+    // Alert IDs are workflow IDs, which Sentry's alert notifications link to.
+    const ruleById =
+      params.kind === "all" && isNumericAlertRuleId(params.ruleIdOrName)
+        ? await findIssueAlertRuleById(apiService, {
+            organizationSlug,
+            projectSlug,
+            ruleId: params.ruleIdOrName,
+          })
+        : undefined;
+
     let match: AlertRuleMatch;
-    if (params.kind === "issue") {
+    if (ruleById) {
+      match = { kind: "issue", rule: ruleById, projectSlug };
+    } else if (params.kind === "issue") {
       const rule = await resolveIssueAlertRule(apiService, {
         organizationSlug,
         projectSlug,
@@ -161,7 +175,7 @@ export default defineTool({
       const [found] = matches;
       if (!found) {
         throw new UserInputError(
-          `Alert rule "${params.ruleIdOrName}" was not found. ${LIST_HINT}`,
+          `Alert rule "${params.ruleIdOrName}" was not found${isNumericAlertRuleId(params.ruleIdOrName) ? " as an Alert ID or exact name. For a legacy metric alert ID use kind=metric; for a Metric Monitor ID use detector:<id>." : "."} ${LIST_HINT}`,
         );
       }
       if (matches.length > 1) {
