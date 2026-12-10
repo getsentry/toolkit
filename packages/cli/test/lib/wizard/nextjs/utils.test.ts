@@ -11,7 +11,6 @@ import {
   getExampleApiRouteDynamicStrategy,
   getWithSentryConfigImportPath,
   getNextConfigModifyStrategy,
-  isNextJs16OrLater,
   isNextJsVersionSupported,
 } from "../../../../src/lib/wizard/nextjs/utils.js";
 
@@ -151,29 +150,6 @@ describe("Next.js Utils", () => {
       "returns true when the version is unknown (%s)",
       (version) => {
         expect(isNextJsVersionSupported(version)).toBe(true);
-      },
-    );
-  });
-
-  describe("isNextJs16OrLater", () => {
-    it.each(["16.0.0", "16.4.1", "^16.0.0", "~16.2.0", "17.0.0-canary.1"])(
-      "returns true for %s",
-      (version) => {
-        expect(isNextJs16OrLater(version)).toBe(true);
-      },
-    );
-
-    it.each(["15.5.0", "^15.0.0", ">=15", "14.2.35"])(
-      "returns false for %s",
-      (version) => {
-        expect(isNextJs16OrLater(version)).toBe(false);
-      },
-    );
-
-    it.each([undefined, "latest", "canary", "not-a-version"])(
-      "returns false when the version is unknown (%s)",
-      (version) => {
-        expect(isNextJs16OrLater(version)).toBe(false);
       },
     );
   });

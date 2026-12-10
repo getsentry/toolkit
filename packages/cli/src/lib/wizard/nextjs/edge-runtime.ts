@@ -4,14 +4,17 @@
  * Next.js 15 and older always get the edge config. On Next.js 16,
  * where `proxy.ts` replaces middleware and always runs on Node.js, the wizard
  * only creates it for the two common ways a project still runs on Edge:
- * - a `middleware` file, which still runs on the Edge runtime
+ * - a `middleware` file, which runs on the Edge runtime by default
  * - deploying to Cloudflare through OpenNext, which runs the SDK's edge build
  */
 
 import path from "node:path";
 import { findFile } from "../../fs-utils.js";
-import type { PackageDotJson } from "../utils/package-json.js";
-import { isNextJs16OrLater } from "./utils.js";
+import {
+  hasPackageInstalled,
+  type PackageDotJson,
+} from "../utils/package-json.js";
+import { getMajorVersion } from "../utils/semver.js";
 
 /** Whether to create `sentry.edge.config`, and why. */
 export type EdgeConfigDecision = {
@@ -19,8 +22,7 @@ export type EdgeConfigDecision = {
   reason: "nextjs-below-16" | "middleware" | "opennext" | "no-edge-runtime";
 };
 
-const MIDDLEWARE_EXTENSIONS = [".ts", ".js", ".mjs", ".mts"];
-const OPENNEXT_PACKAGE = "@opennextjs/cloudflare";
+const MIDDLEWARE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx"];
 
 /**
  * Decides whether the wizard should create `sentry.edge.config`.
@@ -34,19 +36,19 @@ export async function getEdgeConfigDecision(
   packageJson: PackageDotJson,
   cwd = process.cwd(),
 ): Promise<EdgeConfigDecision> {
-  if (!isNextJs16OrLater(nextVersion)) {
+  if ((getMajorVersion(nextVersion) ?? 0) < 16) {
     return { create: true, reason: "nextjs-below-16" };
   }
   if (await hasMiddlewareFile(cwd)) {
     return { create: true, reason: "middleware" };
   }
-  if (usesOpenNextCloudflare(packageJson)) {
+  if (hasPackageInstalled("@opennextjs/cloudflare", packageJson)) {
     return { create: true, reason: "opennext" };
   }
   return { create: false, reason: "no-edge-runtime" };
 }
 
-/** `middleware.(ts|js|mjs|mts)` in the project root or `src/`. */
+/** `middleware.(ts|tsx|js|jsx)` in the project root or `src/`. */
 async function hasMiddlewareFile(cwd: string): Promise<boolean> {
   const found = await Promise.all(
     [cwd, path.join(cwd, "src")].map((dir) =>
@@ -54,11 +56,4 @@ async function hasMiddlewareFile(cwd: string): Promise<boolean> {
     ),
   );
   return found.some((file) => file !== undefined);
-}
-
-function usesOpenNextCloudflare(packageJson: PackageDotJson): boolean {
-  return Boolean(
-    packageJson.dependencies?.[OPENNEXT_PACKAGE] ||
-    packageJson.devDependencies?.[OPENNEXT_PACKAGE],
-  );
 }

@@ -95,25 +95,6 @@ export function isNextJsVersionSupported(version: string | undefined): boolean {
 }
 
 /**
- * Returns `true` when the given Next.js version range starts at 16 or later.
- * Unknown or unparseable versions return `false`, so callers keep the
- * behaviour for older Next.js versions.
- */
-export function isNextJs16OrLater(version: string | undefined): boolean {
-  if (!version) {
-    return false;
-  }
-
-  try {
-    const minVer = minVersion(version);
-    return !!minVer && major(minVer) >= 16;
-  } catch (error) {
-    debug(error);
-    return false;
-  }
-}
-
-/**
  * Picks how the generated example API route opts out of static rendering.
  * Next.js 14 caches GET route handlers by default, so the route needs
  * `export const dynamic = "force-dynamic"` or the build evaluates (and fails on)
