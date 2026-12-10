@@ -36,6 +36,7 @@ jobs:
         test:
           - android
           - expo
+          - flutter
           - help-message
           - nextjs-15
           - nextjs-16
@@ -59,6 +60,12 @@ jobs:
           distribution: temurin
           java-version: "17"
       - run: pnpm install --frozen-lockfile
+      # The Flutter version the Flutter test apps were created with.
+      - if: matrix.test == 'flutter'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: "3.50.2"
+          cache: true
       - name: Run ${{ matrix.test }}
         env:
           TEST_FILE: test/wizard-e2e/${{ matrix.test }}.test.ts

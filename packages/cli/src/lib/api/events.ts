@@ -4,10 +4,8 @@
  * Functions for retrieving, listing, and resolving Sentry events.
  */
 
-import { createWriteStream } from "node:fs";
-import { rm } from "node:fs/promises";
 import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
+import { buffer } from "node:stream/consumers";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import {
   type EventAttachmentDetailsResponse,
@@ -162,18 +160,16 @@ export async function getEventAttachment(
 }
 
 /**
- * Stream an event attachment's bytes to `destPath`, without buffering them.
+ * Open an event attachment's bytes as a stream, without buffering them.
  *
  * Sentry redirects an attachment kept in Objectstore to its region's
  * Objectstore proxy, which the transport follows like any trusted redirect.
- * A partial file is removed when the download fails.
  *
  * @throws {ApiError} On API errors, or when the response has no body
  */
 export async function downloadEventAttachment(
   target: EventAttachmentPath,
-  destPath: string,
-): Promise<void> {
+): Promise<Readable> {
   const result = await getProjectEventAttachment({
     ...getOrgSdkConfig(),
     path: attachmentPath(target),
@@ -195,12 +191,7 @@ export async function downloadEventAttachment(
       "The response had no body",
     );
   }
-  try {
-    await pipeline(Readable.fromWeb(body), createWriteStream(destPath));
-  } catch (error) {
-    await rm(destPath, { force: true });
-    throw error;
-  }
+  return Readable.fromWeb(body);
 }
 
 /**
@@ -212,19 +203,7 @@ export async function downloadEventAttachment(
 export async function getEventAttachmentBytes(
   target: EventAttachmentPath,
 ): Promise<Uint8Array> {
-  const result = await getProjectEventAttachment({
-    ...getOrgSdkConfig(),
-    path: attachmentPath(target),
-    // Any value asks for the bytes instead of the metadata
-    query: { download: "1" },
-    parseAs: "arrayBuffer",
-  });
-  // With parseAs "arrayBuffer", data is the body's bytes, not parsed JSON.
-  const bytes = unwrapResult<ArrayBuffer>(
-    result,
-    "Failed to download event attachment",
-  );
-  return new Uint8Array(bytes);
+  return new Uint8Array(await buffer(await downloadEventAttachment(target)));
 }
 
 /**
