@@ -97,11 +97,11 @@ function convertToCrlf(projectDir: string): void {
 
 /**
  * Run the wizard in a copy of `testAppName`, then check the files it wrote
- * and that the app still builds for web.
+ * and, when the app has `web/`, that it still builds for web.
  */
 function describeFlutterWizard(
   testAppName: string,
-  options: { applePlatforms: boolean; crlf?: boolean },
+  options: { web: boolean; crlf?: boolean },
 ): void {
   let wizardExitCode: number;
 
@@ -122,13 +122,11 @@ function describeFlutterWizard(
     expect(wizardExitCode).toBe(0);
   });
 
-  test(`app ${options.applePlatforms ? "has" : "has no"} ios/ and macos/`, () => {
-    for (const platform of ["ios", "macos"]) {
-      if (options.applePlatforms) {
-        checkFileExists(join(projectDir, platform));
-      } else {
-        checkFileDoesNotExist(join(projectDir, platform));
-      }
+  test(`app ${options.web ? "has" : "has no"} web/`, () => {
+    if (options.web) {
+      checkFileExists(join(projectDir, "web"));
+    } else {
+      checkFileDoesNotExist(join(projectDir, "web"));
     }
   });
 
@@ -154,10 +152,12 @@ function describeFlutterWizard(
     expect(sentry).toContain(
       "  dart_symbol_map_path: build/app/obfuscation.map.json\n",
     );
-    // Source maps exist only for Flutter web. Every test app has web/, for
-    // `flutter build web`.
-    checkFileExists(join(projectDir, "web"));
-    expect(sentry).toContain("  upload_source_maps: true\n");
+    // Source maps exist only for Flutter web.
+    if (options.web) {
+      expect(sentry).toContain("  upload_source_maps: true\n");
+    } else {
+      expect(sentry).not.toContain("upload_source_maps");
+    }
   });
 
   test("sentry.properties has the auth token and is gitignored", () => {
@@ -212,26 +212,23 @@ function describeFlutterWizard(
     });
   }
 
-  test("web project builds", async () => {
-    await checkIfFlutterBuilds(projectDir);
-  });
+  if (options.web) {
+    test("web project builds", async () => {
+      await checkIfFlutterBuilds(projectDir);
+    });
+  }
 }
 
 describe("Flutter", () => {
-  describe("with Apple platforms", () => {
-    describeFlutterWizard("flutter-test-app", { applePlatforms: true });
+  describe("with web", () => {
+    describeFlutterWizard("flutter-test-app", { web: true });
   });
 
-  describe("without Apple platforms", () => {
-    describeFlutterWizard("flutter-no-apple-test-app", {
-      applePlatforms: false,
-    });
+  describe("without web", () => {
+    describeFlutterWizard("flutter-no-web-test-app", { web: false });
   });
 
   describe("with CRLF line endings", () => {
-    describeFlutterWizard("flutter-test-app", {
-      applePlatforms: true,
-      crlf: true,
-    });
+    describeFlutterWizard("flutter-test-app", { web: true, crlf: true });
   });
 });
