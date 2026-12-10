@@ -1149,6 +1149,36 @@ const rules = {
           }
         : {},
   ),
+  "no-ad-hoc-timestamp-parse": rule(
+    "Parse user-typed timestamps with parseTimestamp() (flag parser) or " +
+      "tryParseTimestamp() from src/lib/time-range.ts instead of Date.parse() " +
+      "or new Date(flags.…). They take the same formats everywhere: Unix " +
+      "seconds or milliseconds, ISO 8601, and RFC 2822.",
+    (_context, file, report) =>
+      file.includes("/src/commands/")
+        ? {
+            CallExpression(node) {
+              if (
+                call(node, "parse") &&
+                node.callee.object.type === "Identifier" &&
+                node.callee.object.name === "Date"
+              )
+                report(node);
+            },
+            NewExpression(node) {
+              const [arg] = node.arguments;
+              if (
+                node.callee.type === "Identifier" &&
+                node.callee.name === "Date" &&
+                arg?.type === "MemberExpression" &&
+                arg.object.type === "Identifier" &&
+                arg.object.name === "flags"
+              )
+                report(node);
+            },
+          }
+        : {},
+  ),
   "use-shared-upload-flags": rule(
     "Define --wait, --no-wait, --ignore-file, --ext and --ignore with " +
       "WAIT_FLAG, NO_WAIT_FLAG, IGNORE_FILE_FLAG, EXT_FLAG and IGNORE_FLAG " +

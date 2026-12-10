@@ -11,7 +11,10 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
+import { run } from "@stricli/core";
+import { app } from "../../../src/app.js";
 import { finalizeCommand } from "../../../src/commands/release/finalize.js";
+import type { SentryContext } from "../../../src/context.js";
 
 vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
@@ -98,6 +101,31 @@ describe("release finalize", () => {
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
     const parsed = JSON.parse(output);
     expect(parsed.dateReleased).toBe("2025-06-15T12:00:00Z");
+  });
+
+  test("--released takes a v3 Unix timestamp and sends ISO 8601", async () => {
+    resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+    updateReleaseSpy.mockResolvedValue(finalizedRelease);
+
+    const { context } = createMockContext();
+    await run(
+      app,
+      ["release", "finalize", "my-org/1.0.0", "--released", "1700000000"],
+      {
+        ...context,
+        process: { ...process, exitCode: undefined, stderr: context.stderr },
+        env: process.env,
+        homeDir: "/tmp",
+        configDir: "/tmp",
+        stdin: process.stdin,
+      } as unknown as SentryContext,
+    );
+
+    expect(updateReleaseSpy).toHaveBeenCalledWith(
+      "my-org",
+      "1.0.0",
+      expect.objectContaining({ dateReleased: "2023-11-14T22:13:20.000Z" }),
+    );
   });
 
   test("throws when no version provided", async () => {
