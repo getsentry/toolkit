@@ -29,7 +29,7 @@ Query aggregate event data (Explore)
 - `-q, --query <value> - Search query (Sentry search syntax)`
 - `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
 - `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
-- `-n, --limit <value> - Number of table rows (1-1000, default: 25), or of groups in a grouped time series (1-10, default: 5)`
+- `-n, --limit <value> - Number of table rows (1-1000, default: 25), or of groups in a grouped time series (1-10, default: 9)`
 - `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
@@ -83,7 +83,7 @@ sentry explore my-org/my-agent --dataset spans -F gen_ai.agent.name -F "count()"
 # Daily calls to one agent tool
 sentry explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d
 
-# Hourly errors for the 5 releases with the most errors
+# Hourly errors for the 9 releases with the most errors
 sentry explore my-org/cli -F release -F "count()" --time-series 1h --period 24h
 
 # p95 latency over time for the 3 slowest span operations

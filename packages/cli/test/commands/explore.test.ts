@@ -986,7 +986,7 @@ describe("sentry explore", () => {
       );
     });
 
-    test("leaves the group count and ranking to the API defaults", async () => {
+    test("leaves the group count and ranking to the defaults", async () => {
       const result = await runExploreArgs([
         "test-org/",
         "--json",

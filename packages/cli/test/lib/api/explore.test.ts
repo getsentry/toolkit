@@ -519,7 +519,7 @@ describe("queryEventsTimeSeries", () => {
     expect(params.has("query")).toBe(false);
   });
 
-  test("requests the top 5 groups ranked by the first aggregate, with Other for one aggregate", async () => {
+  test("requests the Explore page's top 9 groups ranked by the first aggregate, with Other", async () => {
     mockResponse({ timeSeries: [] });
 
     await queryEventsTimeSeries("timeseries-org", {
@@ -532,11 +532,11 @@ describe("queryEventsTimeSeries", () => {
     expect(params.getAll("yAxis")).toEqual(["count()"]);
     expect(params.getAll("groupBy")).toEqual(["release", "count()"]);
     expect(params.get("sort")).toBe("-count()");
-    expect(params.get("topEvents")).toBe("5");
+    expect(params.get("topEvents")).toBe("9");
     expect(params.has("excludeOther")).toBe(false);
   });
 
-  test("ranks groups by an explicit sort and leaves out Other for several aggregates", async () => {
+  test("ranks groups by an explicit sort and keeps Other for several aggregates", async () => {
     mockResponse({ timeSeries: [] });
 
     await queryEventsTimeSeries("timeseries-org", {
@@ -557,7 +557,7 @@ describe("queryEventsTimeSeries", () => {
     ]);
     expect(params.get("sort")).toBe("-p95(span.duration)");
     expect(params.get("topEvents")).toBe("3");
-    expect(params.get("excludeOther")).toBe("1");
+    expect(params.has("excludeOther")).toBe(false);
   });
 
   test("uses an absolute range without also sending statsPeriod", async () => {

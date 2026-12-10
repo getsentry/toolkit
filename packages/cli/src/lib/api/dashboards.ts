@@ -569,7 +569,9 @@ async function queryWidgetTimeseries(
             aggregates,
             sort: query.orderby,
             limit: widget.limit ?? undefined,
-            excludeOther: (widget.queries?.length ?? 1) !== 1,
+            // The Sentry UI shows "Other" only for a single-axis, single-query widget.
+            excludeOther:
+              aggregates.length !== 1 || (widget.queries?.length ?? 1) !== 1,
           })),
       }),
     });

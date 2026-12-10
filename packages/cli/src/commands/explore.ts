@@ -14,7 +14,7 @@ import {
 import { resolveEventsSort } from "@sentry/toolkit-core/events-sort";
 import type { SentryContext } from "../context.js";
 import {
-  DEFAULT_TOP_EVENTS,
+  EXPLORE_TOP_EVENTS,
   isReplaySortValue,
   listReplays,
   MAX_TOP_EVENTS,
@@ -716,8 +716,8 @@ export const exploreCommand = buildListCommand("explore", {
       "or pass a bucket duration such as --time-series 15m (-b 15m). " +
       "Time series use one chart per series on graphics-capable terminals, with table fallback. " +
       "This is a single historical query, not a live stream. " +
-      `A non-aggregate --field splits each aggregate into its top groups (${DEFAULT_TOP_EVENTS} by default, up to ${MAX_TOP_EVENTS} with --limit, ranked by --sort or the first aggregate), ` +
-      'plus an "Other" series when there is one aggregate. --cursor is table-only.\n\n' +
+      `A non-aggregate --field splits each aggregate into its top groups (${EXPLORE_TOP_EVENTS} by default, as on the Explore page, up to ${MAX_TOP_EVENTS} with --limit, ranked by --sort or the first aggregate), ` +
+      'plus an "Other" series for the rest. --cursor is table-only.\n\n' +
       "Datasets:\n" +
       "  errors   Error events (default)\n" +
       "  spans    Span data\n" +
@@ -791,7 +791,7 @@ export const exploreCommand = buildListCommand("explore", {
         run: 'explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d',
       },
       {
-        description: "Hourly errors for the 5 releases with the most errors",
+        description: "Hourly errors for the 9 releases with the most errors",
         run: 'explore my-org/cli -F release -F "count()" --time-series 1h --period 24h',
       },
       {
@@ -909,7 +909,7 @@ export const exploreCommand = buildListCommand("explore", {
         kind: "parsed",
         parse: textParser(parseLimit),
         placeholder: "number",
-        brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT}), or of groups in a grouped time series (1-${MAX_TOP_EVENTS}, default: ${DEFAULT_TOP_EVENTS})`,
+        brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT}), or of groups in a grouped time series (1-${MAX_TOP_EVENTS}, default: ${EXPLORE_TOP_EVENTS})`,
         optional: true,
       },
       "time-series": TIME_SERIES_FLAG,

@@ -77,7 +77,7 @@ export type {
   MetricMeta,
 } from "./api/explore.js";
 export {
-  DEFAULT_TOP_EVENTS,
+  EXPLORE_TOP_EVENTS,
   MAX_TOP_EVENTS,
   queryEvents,
   queryEventsTimeSeries,
