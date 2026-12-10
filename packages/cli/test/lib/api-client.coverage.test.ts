@@ -28,6 +28,7 @@ import {
   getDetailedTrace,
   getEvent,
   getEventAttachment,
+  getEventAttachmentBytes,
   findIssueInOrgs,
   getIssueByShortId,
   getIssueInOrg,
@@ -1201,6 +1202,17 @@ describe("events.ts", () => {
       await downloadEventAttachment(target, dest);
 
       expect(new Uint8Array(await readFile(dest))).toEqual(bytes);
+    });
+
+    test("getEventAttachmentBytes reads the bytes into memory", async () => {
+      const bytes = new Uint8Array([0, 1, 2, 255, 254]);
+      globalThis.fetch = mockFetch(async (input, init) => {
+        const url = new URL(new Request(input, init).url);
+        expect(url.searchParams.get("download")).toBe("1");
+        return new Response(bytes, { status: 200 });
+      });
+
+      expect(await getEventAttachmentBytes(target)).toEqual(bytes);
     });
 
     test("downloadEventAttachment writes no file on an API error", async () => {

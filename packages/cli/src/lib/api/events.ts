@@ -204,6 +204,30 @@ export async function downloadEventAttachment(
 }
 
 /**
+ * Read an event attachment's bytes into memory, for `event attachment view`.
+ * Callers check the attachment's size first: this buffers the whole file.
+ *
+ * @throws {ApiError} On API errors
+ */
+export async function getEventAttachmentBytes(
+  target: EventAttachmentPath,
+): Promise<Uint8Array> {
+  const result = await getProjectEventAttachment({
+    ...getOrgSdkConfig(),
+    path: attachmentPath(target),
+    // Any value asks for the bytes instead of the metadata
+    query: { download: "1" },
+    parseAs: "arrayBuffer",
+  });
+  // With parseAs "arrayBuffer", data is the body's bytes, not parsed JSON.
+  const bytes = unwrapResult<ArrayBuffer>(
+    result,
+    "Failed to download event attachment",
+  );
+  return new Uint8Array(bytes);
+}
+
+/**
  * Result of resolving an event ID to an org and project.
  * Includes the full event so the caller can avoid a second API call.
  */

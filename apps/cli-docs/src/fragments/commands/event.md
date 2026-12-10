@@ -46,6 +46,13 @@ given with `--output`. The file name starts with the attachment ID because
 whoever sends an event chooses its attachment names: a download never replaces
 a file such as `Makefile` by name alone.
 
+`sentry event attachment view <event-id> <attachment-id>` shows one in the
+terminal instead. Text attachments, such as logs, are printed with terminal
+control characters removed. PNG and JPEG screenshots are drawn inline on
+terminals with kitty or sixel graphics, but not with `--json` or when stdout is
+not a terminal. Other files, and files over 10 MB, are shown as metadata with a
+hint to download them. With `--json`, the text is in `content`.
+
 ## Finding Event IDs
 
 Event IDs can be found:
