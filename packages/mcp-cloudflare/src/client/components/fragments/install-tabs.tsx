@@ -144,8 +144,11 @@ export default function InstallTabs({
     const el = navRef.current;
     if (!el) return;
     updateScrollState();
+    // Watch the tabs too: switching tabs changes their widths (mobile shows
+    // only the selected title) without resizing the strip.
     const ro = new ResizeObserver(updateScrollState);
     ro.observe(el);
+    for (const tab of el.children) ro.observe(tab);
     return () => ro.disconnect();
   }, [updateScrollState]);
 
@@ -180,12 +183,17 @@ export default function InstallTabs({
           type="button"
           tabIndex={-1}
           aria-label="Scroll tabs left"
-          className={`absolute top-0 left-0 h-14 w-20 bg-gradient-to-r from-background-2/95 from-15% to-transparent rounded-tl-xl z-10 cursor-pointer group/scrlL ${scrollLeft > 0 ? "" : "opacity-0 pointer-events-none"}`}
+          className={`absolute top-0 left-0 h-14 w-20 bg-gradient-to-r from-background-2/95 from-15% to-transparent rounded-tl-xl z-10 pointer-events-none group/scrlL ${scrollLeft > 0 ? "" : "opacity-0"}`}
           onClick={() => scrollTabsTo("start")}
         >
-          <ChevronLeft
-            className={`absolute top-1/2 -translate-y-1/2 left-1 size-5 group-hover/scrlL:scale-y-75 group-hover/scrlL:scale-x-125 group-hover/scrlL:-translate-x-0.5 duration-300 ease-[cubic-bezier(0.175,0.885,0.32,1.275)] ${scrollLeft > 0 ? "" : "translate-x-1/2"}`}
-          />
+          {/* Only the chevron takes clicks, so tabs under the fade stay clickable. */}
+          <span
+            className={`absolute inset-y-0 left-0 w-8 cursor-pointer ${scrollLeft > 0 ? "pointer-events-auto" : ""}`}
+          >
+            <ChevronLeft
+              className={`absolute top-1/2 -translate-y-1/2 left-1 size-5 group-hover/scrlL:scale-y-75 group-hover/scrlL:scale-x-125 group-hover/scrlL:-translate-x-0.5 duration-300 ease-[cubic-bezier(0.175,0.885,0.32,1.275)] ${scrollLeft > 0 ? "" : "translate-x-1/2"}`}
+            />
+          </span>
         </button>
         {/* [mask:radial-gradient(circle_at_var(--r)_var(--t),blue_var(--r),transparent_var(--r)),radial-gradient(circle_at_calc(100%-var(--r))_var(--t),green_var(--r),transparent_var(--r)),radial-gradient(circle_at_var(--2r)_var(--r),blue_var(--r),transparent_var(--r)),radial-gradient(circle_at_calc(100%-var(--2r))_var(--r),green_var(--r),transparent_var(--r)),linear-gradient(to_right,transparent,transparent_var(--r),red_var(--r),red_calc(100%-var(--r)),transparent_calc(100%-var(--r))),linear-gradient(to_bottom,transparent,transparent_var(--t),red_var(--t))] */}
         <div
@@ -266,10 +274,12 @@ export default function InstallTabs({
             type="button"
             tabIndex={-1}
             aria-label="Scroll tabs right"
-            className="absolute top-0 right-0 h-14 w-20 bg-gradient-to-l from-background-2 to-transparent rounded-tr-2xl z-10 cursor-pointer group/srclR"
+            className="absolute top-0 right-0 h-14 w-20 bg-gradient-to-l from-background-2 to-transparent rounded-tr-2xl z-10 pointer-events-none group/srclR"
             onClick={() => scrollTabsTo("end")}
           >
-            <ChevronRight className="absolute top-1/2 -translate-y-1/2 right-1 size-5 group-hover/srclR:scale-y-75 group-hover/srclR:scale-x-125 group-hover/srclR:translate-x-0.5 duration-300 ease-[cubic-bezier(0.175,0.885,0.32,1.275)]" />
+            <span className="absolute inset-y-0 right-0 w-8 cursor-pointer pointer-events-auto">
+              <ChevronRight className="absolute top-1/2 -translate-y-1/2 right-1 size-5 group-hover/srclR:scale-y-75 group-hover/srclR:scale-x-125 group-hover/srclR:translate-x-0.5 duration-300 ease-[cubic-bezier(0.175,0.885,0.32,1.275)]" />
+            </span>
           </button>
         )}
       </div>
