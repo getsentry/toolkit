@@ -103,6 +103,7 @@ import {
   type TimeRange,
   timeRangeToApiParams,
 } from "../lib/time-range.js";
+import { annotationScopesForDataset } from "../lib/annotation-scope.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
 const log = logger.withTag("explore");
@@ -126,22 +127,6 @@ const DEFAULT_PERIOD = "24h";
 
 /** Command key for pagination cursor storage */
 const PAGINATION_KEY = "explore";
-
-/**
- * Annotation scopes to overlay for an explore dataset: the dataset's own scope
- * plus `global`, which draws on every timeline. Omitting a dataset-specific
- * scope would also pull in annotations meant for other charts.
- */
-function annotationScopesForDataset(dataset: string): string[] {
-  const own: Record<string, string> = {
-    errors: "errors",
-    spans: "spans",
-    logs: "logs",
-    tracemetrics: "tracemetrics",
-  };
-  const scope = own[dataset];
-  return scope ? [scope, "global"] : ["global"];
-}
 
 /** Cap on overlaid annotations; a crowded window is still readable, not paged. */
 const ANNOTATION_OVERLAY_LIMIT = 100;

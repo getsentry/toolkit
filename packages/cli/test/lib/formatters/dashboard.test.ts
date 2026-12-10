@@ -29,6 +29,7 @@ import {
   type DashboardViewWidget,
   formatDashboardWithData,
 } from "../../../src/lib/formatters/dashboard.js";
+import { annotationScopesForDatasets } from "../../../src/lib/annotation-scope.js";
 import type {
   ErrorResult,
   ScalarResult,
@@ -2081,5 +2082,53 @@ describe("createDashboardViewRenderer", () => {
         expect(renderer.finalize!()).toBe("");
       });
     });
+  });
+});
+
+// ===========================================================================
+// Annotation overlay
+// ===========================================================================
+
+describe("dashboard annotation overlay", () => {
+  usePlainMode();
+
+  test("renders the section with UTC timestamps and releases", () => {
+    const data = makeDashboardData({
+      annotations: [
+        {
+          startTimestamp: "2026-11-26T15:46:59Z",
+          annotationType: "releases",
+          title: "backend@2109f9",
+          description: "Release '2109f9' created",
+        },
+      ],
+    });
+    const output = formatDashboardWithData(data);
+    expect(output).toContain("Annotations");
+    // Regression: ISO ms must not be divided to seconds (would print 1970).
+    expect(output).toContain("2026-11-26 15:46:59");
+    expect(output).toContain("releases");
+    expect(output).toContain("backend@2109f9");
+  });
+
+  test("shows the empty line when the window has no events", () => {
+    const data = makeDashboardData({ annotations: [] });
+    expect(formatDashboardWithData(data)).toContain(
+      "No external events in this window.",
+    );
+  });
+
+  test("omits the section when annotations are not requested", () => {
+    const data = makeDashboardData();
+    expect(formatDashboardWithData(data)).not.toContain("Annotations");
+  });
+
+  test("unions widget dataset scopes with global, deduplicated", () => {
+    expect(annotationScopesForDatasets(["errors", "spans", "errors"])).toEqual([
+      "global",
+      "errors",
+      "spans",
+    ]);
+    expect(annotationScopesForDatasets([])).toEqual(["global"]);
   });
 });
