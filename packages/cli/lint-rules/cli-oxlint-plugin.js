@@ -468,10 +468,16 @@ function isInvocationSafe(node) {
 
 /**
  * Sanctioned raw API transports for `sentry-cli/no-manual-api-request`, keyed by
- * a path under `packages/cli/src/`. `true` exempts the whole file; a list names
- * the top-level functions allowed to call the helpers. Each entry needs a reason.
+ * a path under `packages/cli/src/`. `true` exempts the whole file, for the
+ * transport itself and for hosts that aren't the Sentry API. A list names the
+ * top-level functions allowed to call the helpers. Each entry needs a reason.
+ *
+ * The function lists are frozen and only shrink
+ * (`test/lint-rules/manual-api-request-exceptions.test.ts`). A Sentry API route
+ * with no generated operation gets published in getsentry/sentry, then called
+ * through the `@sentry/api` operation that follows.
  */
-const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
+export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   // Defines apiRequest, apiRequestToRegion and apiRequestToRegionNoContent.
   ["lib/api/infrastructure.ts", true],
   // Re-exports the infrastructure helpers.
