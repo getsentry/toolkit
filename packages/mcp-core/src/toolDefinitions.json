@@ -9447,7 +9447,7 @@
                     "mcp.session.id",
                     "user.id",
                     "user.email",
-                    "user.username",
+                    "user.name",
                     "trace"
                   ]
                 },
