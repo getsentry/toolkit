@@ -333,7 +333,7 @@ describe("issue user-reports", () => {
     await func.call(context, { json: true, limit: 25 }, "CLI-G5");
 
     expect(urls[0]?.pathname).toBe(
-      "/api/0/organizations/test-org/issues/123456789/user-reports/",
+      "/api/0/organizations/test-org/issues/123456789/user-feedback/",
     );
     expect(urls[0]?.searchParams.get("per_page")).toBe("25");
     expect(json()).toEqual({

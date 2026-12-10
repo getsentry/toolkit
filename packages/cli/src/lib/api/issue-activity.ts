@@ -1,9 +1,9 @@
 /**
  * Issue activity, comment, and user report API functions.
  *
- * Sentry serves these from private group endpoints that `@sentry/api` has no
- * operations for, so these requests go out by hand (see
- * `MANUAL_API_REQUEST_EXCEPTIONS`).
+ * The generated operations don't validate responses, so each function
+ * validates with the schemas below, dropping the list items Sentry fails to
+ * serialize.
  */
 
 import {
@@ -25,12 +25,20 @@ import {
   unknown,
 } from "valibot";
 
-import { resolveOrgRegion } from "../region.js";
 import {
-  apiRequestToRegion,
+  listOrganizationIssueActivities,
+  listOrganizationIssueNotes,
+  listOrganizationIssueUserReports,
+} from "@sentry/api";
+
+import { omitUndefined } from "../omit-undefined.js";
+import {
+  getOrgSdkConfig,
   type PaginatedResponse,
   paginatedResponse,
-  parseLinkHeader,
+  unwrapPaginatedResult,
+  unwrapValidatedResult,
+  validateResponse,
 } from "./infrastructure.js";
 
 const IdSchema = union([string(), number()]);
@@ -172,10 +180,15 @@ export async function getIssueActivity(
   orgSlug: string,
   issueId: string,
 ): Promise<IssueActivity[]> {
-  const { data } = await apiRequestToRegion(
-    await resolveOrgRegion(orgSlug),
+  const result = await listOrganizationIssueActivities({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, issue_id: issueId },
+  });
+  const data = unwrapValidatedResult(
+    result,
+    "Failed to get issue activity",
+    looseObject({ activity: serializedList(IssueActivitySchema) }),
     `/organizations/${orgSlug}/issues/${issueId}/activities/`,
-    { schema: looseObject({ activity: serializedList(IssueActivitySchema) }) },
   );
   return data.activity;
 }
@@ -193,15 +206,21 @@ export async function listIssueComments(
   issueId: string,
   limit: number,
 ): Promise<IssueActivity[]> {
-  const { data } = await apiRequestToRegion(
-    await resolveOrgRegion(orgSlug),
+  const result = await listOrganizationIssueNotes({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, issue_id: issueId },
+    // `per_page` is accepted at runtime but absent from the generated query
+    // type, whose only key is `cursor`, so widen via cast.
+    query: { per_page: limit } as NonNullable<
+      Parameters<typeof listOrganizationIssueNotes>[0]["query"]
+    >,
+  });
+  return unwrapValidatedResult(
+    result,
+    "Failed to list issue comments",
+    serializedList(IssueActivitySchema),
     `/organizations/${orgSlug}/issues/${issueId}/notes/`,
-    {
-      params: { per_page: limit },
-      schema: serializedList(IssueActivitySchema),
-    },
   );
-  return data;
 }
 
 /**
@@ -217,14 +236,25 @@ export async function listIssueUserReports(
   issueId: string,
   options: { limit: number; cursor?: string | undefined },
 ): Promise<PaginatedResponse<UserReport[]>> {
-  const { data, headers } = await apiRequestToRegion(
-    await resolveOrgRegion(orgSlug),
-    `/organizations/${orgSlug}/issues/${issueId}/user-reports/`,
-    {
-      params: { per_page: options.limit, cursor: options.cursor },
-      schema: serializedList(UserReportSchema),
-    },
+  // `per_page` is accepted at runtime but absent from the generated query type
+  const query = omitUndefined({
+    per_page: options.limit,
+    cursor: options.cursor,
+  });
+  const result = await listOrganizationIssueUserReports({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, issue_id: issueId },
+    query,
+  });
+  const page = unwrapPaginatedResult<unknown>(
+    result,
+    "Failed to list issue user reports",
   );
-  const { nextCursor } = parseLinkHeader(headers.get("link") ?? null);
-  return paginatedResponse(data, nextCursor);
+  const reports = validateResponse(
+    serializedList(UserReportSchema),
+    page.data,
+    `/organizations/${orgSlug}/issues/${issueId}/user-feedback/`,
+    result.response?.status ?? 0,
+  );
+  return paginatedResponse(reports, page.nextCursor);
 }
