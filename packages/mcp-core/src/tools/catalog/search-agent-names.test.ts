@@ -279,6 +279,28 @@ describe("search_agent_names", () => {
     expect(request?.searchParams.has("statsPeriod")).toBe(false);
   });
 
+  it("counts tokens and cost only from LLM call spans", async () => {
+    // Agent spans carry rollups of their children's usage, so summing usage
+    // over every span would count each LLM call twice.
+    const requests = mockEvents([]);
+
+    await searchAgentNames.handler(
+      { organizationSlug: "test-org", period: "7d", limit: 25 },
+      getServerContext(),
+    );
+
+    const usageFields = (
+      requests[0]?.searchParams.getAll("field") ?? []
+    ).filter(
+      (field) =>
+        field.includes("gen_ai.usage.") || field.includes("gen_ai.cost."),
+    );
+    expect(usageFields).toEqual([
+      "sum_if(`gen_ai.operation.type:ai_client`,gen_ai.usage.total_tokens)",
+      "sum_if(`gen_ai.operation.type:ai_client`,gen_ai.cost.total_tokens)",
+    ]);
+  });
+
   it("rejects a partial absolute time range", async () => {
     await expect(
       searchAgentNames.handler(
