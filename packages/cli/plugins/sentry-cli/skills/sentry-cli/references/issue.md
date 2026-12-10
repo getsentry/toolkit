@@ -217,7 +217,7 @@ Show the activity feed and comments of an issue
 | `issueId` | string | Numeric issue ID |
 | `shortId` | string | Issue short ID |
 | `permalink` | string \| null | Issue URL |
-| `activity` | array | Entries, newest first; only comments (type note) with --comments |
+| `activity` | array | Entries, newest first. Each has id, type, author, dateCreated, commentId, and text, plus the fields its type sets: assignee, version, ignore, commit, pullRequest, pullRequestUrls, unmerge, externalIssue, age, or afterDays. Only comments (type note) with --comments |
 
 **Examples:**
 
@@ -234,7 +234,7 @@ sentry issue activity CLI-G5 --limit 100 --json
 
 ### `sentry issue user-reports <issue>`
 
-List the user reports on an issue
+List the feedback users left on an issue's events
 
 **Arguments:**
 

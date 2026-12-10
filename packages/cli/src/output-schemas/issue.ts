@@ -259,7 +259,7 @@ export const IssueActivityOutputSchema = object({
   activity: pipe(
     array(IssueActivityEntrySchema),
     description(
-      "Entries, newest first; only comments (type note) with --comments",
+      "Entries, newest first. Each has id, type, author, dateCreated, commentId, and text, plus the fields its type sets: assignee, version, ignore, commit, pullRequest, pullRequestUrls, unmerge, externalIssue, age, or afterDays. Only comments (type note) with --comments",
     ),
   ),
 });

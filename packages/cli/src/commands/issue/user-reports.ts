@@ -139,12 +139,15 @@ function formatUserReports(result: UserReportsResult): string {
 
 export const userReportsCommand = buildListCommand("issue", {
   docs: {
-    brief: "List the user reports on an issue",
+    brief: "List the feedback users left on an issue's events",
     fullDescription:
-      "List the legacy user reports and crash-report feedback on an issue: " +
-      "what users said happened, newest first.\n\n" +
-      "Feedback sent with the User Feedback widget is its own issue; use " +
-      "`sentry feedback list` for it.\n\n" +
+      "List the user reports on an issue, newest first: feedback that users " +
+      "left on one of its error events, with what they said, who they are, " +
+      "and the event. These are the reports on the issue's User Feedback tab.\n\n" +
+      "Reports come from the crash-report dialog, the user feedback API, and " +
+      "User Feedback widget submissions that name an error event. Sentry also " +
+      "shows them as feedback issues; `sentry feedback list` lists those, " +
+      "along with feedback that isn't tied to an error.\n\n" +
       ISSUE_FORMATS_HELP,
     examples: [
       {

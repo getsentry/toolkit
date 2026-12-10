@@ -465,7 +465,7 @@ Manage Sentry issues
 - `sentry issue events <issue>` — List events for a specific issue
 - `sentry issue tags <issue> <key>` — Show the top values of an issue tag
 - `sentry issue activity <issue>` — Show the activity feed and comments of an issue
-- `sentry issue user-reports <issue>` — List the user reports on an issue
+- `sentry issue user-reports <issue>` — List the feedback users left on an issue's events
 - `sentry issue explain <issue...>` — Analyze one or more issues using Seer AI
 - `sentry issue plan <issue>` — Generate a solution plan using Seer AI
 - `sentry issue view <issue...>` — View details of one or more issues
