@@ -366,7 +366,7 @@ describe("findV4Equivalent", () => {
       });
     });
 
-    test("debug-files upload -o/-p become SENTRY_ORG/SENTRY_PROJECT", () => {
+    test("debug-files upload -o/-p become the <org>/<project> first argument", () => {
       const found = find([
         "debug-files",
         "upload",
@@ -377,21 +377,78 @@ describe("findV4Equivalent", () => {
         "./b",
       ]);
       expect(found?.run).toEqual({
-        argvs: [["debug-files", "upload", "./b"]],
-        env: { SENTRY_ORG: "acme", SENTRY_PROJECT: "ios" },
+        argvs: [["debug-files", "upload", "acme/ios", "./b"]],
+        env: {},
         allowFailure: false,
       });
       expect(
         equivalent(["debug-files", "upload", "-o", "acme", "-p", "ios", "./b"]),
       ).toEqual({
-        commands: [
-          "SENTRY_ORG=acme SENTRY_PROJECT=ios sentry debug-files upload ./b",
-        ],
+        commands: ["sentry debug-files upload acme/ios ./b"],
         notes: [
-          "v4 reads the org from SENTRY_ORG, not -o.",
-          "v4 reads the project from SENTRY_PROJECT, not -p.",
+          "v4 takes the org and project as an <org>/<project> first argument, not as -o and -p.",
         ],
       });
+    });
+
+    test("debug-files upload -p alone becomes the <project> first argument", () => {
+      expect(
+        equivalent([
+          "debug-files",
+          "upload",
+          "--include-sources",
+          "-p",
+          "ios",
+          "./b",
+        ]),
+      ).toEqual({
+        commands: ["sentry debug-files upload ios --include-sources ./b"],
+        notes: [
+          "v4 takes the project as a <project> first argument, not as -p.",
+        ],
+      });
+    });
+
+    test("debug-files upload -o alone stays SENTRY_ORG", () => {
+      expect(find(["debug-files", "upload", "-o", "acme", "./b"])?.run).toEqual(
+        {
+          argvs: [["debug-files", "upload", "./b"]],
+          env: { SENTRY_ORG: "acme" },
+          allowFailure: false,
+        },
+      );
+    });
+
+    test.each([
+      [
+        [
+          "debug-files",
+          "proguard",
+          "upload",
+          "-o",
+          "acme",
+          "-p",
+          "app",
+          "mapping.txt",
+        ],
+        "sentry debug-files proguard upload acme/app mapping.txt",
+      ],
+      [
+        [
+          "dart-symbol-map",
+          "upload",
+          "-o",
+          "acme",
+          "-p",
+          "app",
+          "--debug-id",
+          "x",
+          "map.json",
+        ],
+        "sentry dart-symbol-map upload acme/app --debug-id x map.json",
+      ],
+    ])("%j runs %s", (args, command) => {
+      expect(equivalent(args)?.commands).toEqual([command]);
     });
   });
 
@@ -523,7 +580,15 @@ describe("findV4Equivalent", () => {
       [["difutil", "check", "a.dSYM"], "sentry debug-files check a.dSYM"],
       [
         ["--auth-token", "T", "upload-dif", "-o", "acme", "-p", "web", "./out"],
-        "SENTRY_AUTH_TOKEN=<token> SENTRY_ORG=acme SENTRY_PROJECT=web sentry debug-files upload ./out",
+        "SENTRY_AUTH_TOKEN=<token> sentry debug-files upload acme/web ./out",
+      ],
+      [
+        ["upload-dsym", "-o", "acme", "-p", "ios", "--wait-for", "60", "./out"],
+        "sentry debug-files upload acme/ios ./out --wait=60",
+      ],
+      [
+        ["upload-proguard", "-o", "acme", "-p", "app", "mapping.txt"],
+        "sentry debug-files proguard upload acme/app mapping.txt",
       ],
     ])("%j runs %s", (args, command) => {
       expect(equivalent(args)?.commands).toEqual([command]);

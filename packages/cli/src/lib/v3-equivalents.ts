@@ -347,9 +347,24 @@ const ORG_PROJECT_RULES: readonly FlagRule[] = [
 
 /** `sentry-cli debug-files upload` flags that v4 renamed or dropped. */
 const DEBUG_FILES_UPLOAD_RULES: readonly FlagRule[] = [
-  ...ORG_PROJECT_RULES,
   { from: ["--wait-for"], value: true, to: "--wait", inline: true },
   { from: ["--force-foreground"], value: false },
+];
+
+/**
+ * v4 uploads that take `[<org>/<project>]` before their paths, by route
+ * path (the hidden `proguard` and `dart-symbol-map` groups too), and the v3
+ * flags each renamed or dropped besides `-o`/`-p`.
+ */
+const TARGET_UPLOADS: readonly {
+  readonly path: readonly [string, ...string[]];
+  readonly rules: readonly FlagRule[];
+}[] = [
+  { path: ["debug-files", "upload"], rules: DEBUG_FILES_UPLOAD_RULES },
+  { path: ["debug-files", "proguard", "upload"], rules: [] },
+  { path: ["debug-files", "dart-symbol-map", "upload"], rules: [] },
+  { path: ["proguard", "upload"], rules: [] },
+  { path: ["dart-symbol-map", "upload"], rules: [] },
 ];
 
 /** `sentry-cli releases set-commits` flags that v4 renamed or dropped. */
@@ -609,6 +624,44 @@ function translateSourcemapUpload(
 }
 
 /**
+ * `sentry-cli debug-files upload` and the other {@link TARGET_UPLOADS}: v3's
+ * `-p` (with `-o`, if given) becomes the `[<org>/<project>]` first argument.
+ * `-o` alone stays `SENTRY_ORG`, since an upload's target names a project.
+ */
+function translateTargetUpload(
+  rest: readonly string[],
+  upload: (typeof TARGET_UPLOADS)[number],
+): Translation {
+  const args = [...rest];
+  const org = takeFlag(args, ["-o"], true).at(-1);
+  const project = takeFlag(args, ["-p"], true).at(-1);
+  const [route, ...sub] = upload.path;
+  for (const _ of sub) {
+    takePositional(args);
+  }
+  const target = project && (org ? `${org}/${project}` : project);
+  const env: Record<string, string> = {};
+  const notes: string[] = [];
+  if (target) {
+    notes.push(
+      org
+        ? "v4 takes the org and project as an <org>/<project> first argument, not as -o and -p."
+        : "v4 takes the project as a <project> first argument, not as -p.",
+    );
+  } else if (org !== undefined) {
+    env["SENTRY_ORG"] = org;
+    notes.push("v4 reads the org from SENTRY_ORG, not -o.");
+  }
+  const flagRules = applyFlagRules(args, upload.rules, () => []);
+  return {
+    commands: [words(route, ...sub, target, ...args)],
+    notes: [...notes, ...flagRules.notes],
+    changed: org !== undefined || project !== undefined || flagRules.changed,
+    env,
+  };
+}
+
+/**
  * Translate the words after the command name, by v4 route.
  *
  * @param fromPlural - A plural alias stood for the route, and its first
@@ -636,12 +689,15 @@ function translateCommand(
         }
       : upload;
   }
+  const upload = TARGET_UPLOADS.find(
+    ({ path: [first, ...sub] }) =>
+      first === route && isPositionalPrefix(rest, sub),
+  );
+  if (upload) {
+    return translateTargetUpload(rest, upload);
+  }
   const args = [...rest];
-  const rules =
-    route === "debug-files" && sub === "upload"
-      ? DEBUG_FILES_UPLOAD_RULES
-      : [ORG_RULE];
-  const { notes, changed, env } = applyFlagRules(args, rules, () => []);
+  const { notes, changed, env } = applyFlagRules(args, [ORG_RULE], () => []);
   return {
     commands: [
       words(route, listAlias && sub !== "list" ? "list" : undefined, ...args),
@@ -688,6 +744,15 @@ function isSubcommand(route: string, word: string): boolean {
     "getRoutingTargetForInput" in target &&
     target.getRoutingTargetForInput(word) !== undefined
   );
+}
+
+/** Whether the first positionals of `words` are `prefix`. */
+function isPositionalPrefix(
+  words: readonly string[],
+  prefix: readonly string[],
+): boolean {
+  const rest = [...words];
+  return prefix.every((word) => takePositional(rest) === word);
 }
 
 /** How many positionals `words` holds. */

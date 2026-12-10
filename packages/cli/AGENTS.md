@@ -459,6 +459,14 @@ files inside a tuple positional. Rule names may contain spaces, so they keep
 their own syntax instead of `ID_KINDS`. `func` takes an `AlertRuleArgument`
 and gets `{ ref, target }` from `await rule.resolved`.
 
+**Upload positionals:** a command that uploads files takes
+`[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
+`src/lib/upload-target.ts` (`debug-files upload`, `proguard upload`,
+`dart-symbol-map upload`). The first argument is the target only when it is
+not on disk and is slug-shaped. `func` takes an `UploadArguments`, reads the
+paths as `args.parsed.paths`, and awaits `args.resolved` only when it uploads,
+so a dry run makes no lookup.
+
 List commands take their target from `listTargetPositional()` in
 `src/lib/list-command.ts` (`LIST_TARGET_POSITIONAL`,
 `LIST_ORG_TARGET_POSITIONAL`, or `listTargetPositional({ orgScoped, names,

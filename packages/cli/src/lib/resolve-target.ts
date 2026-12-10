@@ -739,7 +739,7 @@ async function inferFromDirectoryName(cwd: string): Promise<ResolvedTargets> {
  *
  * @returns Resolved org+project, org-only, or null if no org source is set
  */
-function resolveFromEnvVars(): {
+export function resolveFromEnvVars(): {
   org: string;
   project?: string;
   detectedFrom: string;

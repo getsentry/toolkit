@@ -52,6 +52,13 @@
   `--symbol-maps` flag) is intentionally unsupported — it only applies to Apple
   Bitcode, which Apple has deprecated and the App Store no longer accepts. Use
   the legacy Rust `sentry-cli` if you still need it.
+- `upload`, `proguard upload`, and `dart-symbol-map upload` take the target as
+  an optional first argument: `<org>/<project>`, or `<project>` to search for
+  it (in `SENTRY_ORG`'s org when that is set). A first argument that is an
+  existing file or directory is always a path, and one that is neither a path
+  nor a project fails. Without a target, the org and project come from
+  `SENTRY_ORG`/`SENTRY_PROJECT`, `.sentryclirc`, defaults, or a DSN.
+  `--no-upload` reads the target without looking it up.
 - `upload` shows its progress while it runs. On a terminal, the chunk upload
   draws an in-place byte bar and `--wait` an in-place count of processed files,
   and a line on stderr records each finished step. Elsewhere, such as in CI,
