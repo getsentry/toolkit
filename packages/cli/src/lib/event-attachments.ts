@@ -5,7 +5,7 @@
  * absolute authenticated API URL. JSON output never carries file bytes.
  */
 
-import { inlineCode, text } from "@sentry/toolkit-core/markdown";
+import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
 import type { EventAttachmentDetailsResponse } from "@sentry/api";
 import { API_BASE_PATH } from "@sentry/api/client";
 import type { EventViewAttachment, SentryEvent } from "../types/index.js";
@@ -13,6 +13,7 @@ import { listEventAttachments } from "./api-client.js";
 import { sentry } from "./app-identity.js";
 import { renderMarkdown } from "./formatters/markdown.js";
 import { formatBytes } from "./formatters/numbers.js";
+import { sanitizeTerminalText } from "./formatters/strip-ansi.js";
 import { logger } from "./logger.js";
 import { resolveOrgRegion } from "./region.js";
 import { getApiBaseUrl } from "./sentry-client.js";
@@ -166,6 +167,29 @@ export async function withDownloadUrl(
       attachment.id,
     ),
   };
+}
+
+/**
+ * A sender-chosen value, such as an attachment name, as a literal table cell:
+ * no Markdown links or emphasis, and no terminal control sequences.
+ */
+export function untrustedTableCell(value: string): string {
+  return tableCell(sanitizeTerminalText(value));
+}
+
+/** The `mdKvTable` rows that `event attachment view` and `download` show. */
+export function attachmentDetailRows(
+  attachment: EventAttachmentDetailsResponse,
+): [string, string][] {
+  return [
+    ["Attachment ID", attachment.id],
+    ["Name", untrustedTableCell(attachment.name)],
+    [
+      "MIME Type",
+      attachment.mimetype ? untrustedTableCell(attachment.mimetype) : "—",
+    ],
+    ["Size", formatBytes(attachment.size)],
+  ];
 }
 
 function formatAttachment(attachment: EventAttachmentDetailsResponse): string {

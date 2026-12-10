@@ -15,7 +15,10 @@ import {
 import { sentry } from "../../../lib/app-identity.js";
 import { buildCommand } from "../../../lib/command.js";
 import { ORG_PROJECT_TARGET } from "../../../lib/completion-target.js";
-import { withDownloadUrl } from "../../../lib/event-attachments.js";
+import {
+  attachmentDetailRows,
+  withDownloadUrl,
+} from "../../../lib/event-attachments.js";
 import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
 import { formatBytes } from "../../../lib/formatters/numbers.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
@@ -61,14 +64,7 @@ export function attachmentText(bytes: Uint8Array): string | null {
 }
 
 function formatViewResult(data: ViewResult): string {
-  const table = renderMarkdown(
-    mdKvTable([
-      ["Attachment ID", data.id],
-      ["Name", data.name],
-      ["MIME Type", data.mimetype ?? "—"],
-      ["Size", formatBytes(data.size)],
-    ]),
-  );
+  const table = renderMarkdown(mdKvTable(attachmentDetailRows(data)));
   if (data.image) {
     return `${table}\n${data.image}\n`;
   }

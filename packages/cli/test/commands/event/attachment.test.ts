@@ -281,6 +281,25 @@ describe("event attachment view", () => {
     }
   });
 
+  test("shows a sender-chosen name and MIME type as literal text", async () => {
+    serve(
+      {
+        ...log,
+        name: "[click](https://evil.example)\u001b[2J.log",
+        mimetype: "text/*plain*\u001b]0;x\u0007",
+      },
+      "hello\n",
+    );
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, {}, TARGET, "42");
+
+    expect(output()).toContain("[click](https://evil.example).log");
+    expect(output()).toContain("text/*plain*");
+    expect(output()).not.toContain("\u001b");
+  });
+
   test("returns the raw text as content in JSON, without an image", async () => {
     serve(log, "hello\n");
     const { context, output } = createContext(true);

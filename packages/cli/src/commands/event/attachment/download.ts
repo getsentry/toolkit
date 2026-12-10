@@ -19,9 +19,12 @@ import {
   parseFilePath,
 } from "../../../lib/completion-target.js";
 import { ContextError, ValidationError } from "../../../lib/errors.js";
-import { withDownloadUrl } from "../../../lib/event-attachments.js";
+import {
+  attachmentDetailRows,
+  untrustedTableCell,
+  withDownloadUrl,
+} from "../../../lib/event-attachments.js";
 import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
-import { formatBytes } from "../../../lib/formatters/numbers.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import {
   type BoundArguments,
@@ -119,11 +122,8 @@ export function defaultOutputName(attachment: {
 function formatDownloadResult(data: DownloadResult): string {
   return renderMarkdown(
     mdKvTable([
-      ["Attachment ID", data.id],
-      ["Name", data.name],
-      ["MIME Type", data.mimetype ?? "—"],
-      ["Size", formatBytes(data.size)],
-      ["Saved to", data.output],
+      ...attachmentDetailRows(data),
+      ["Saved to", untrustedTableCell(data.output)],
     ]),
   );
 }
