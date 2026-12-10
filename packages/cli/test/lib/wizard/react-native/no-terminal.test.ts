@@ -9,6 +9,7 @@
 import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { stripVTControlCharacters } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { podInstall } from "../../../../src/lib/wizard/react-native/cocoapod.js";
 import { runReactNativeWizardWithTelemetry } from "../../../../src/lib/wizard/react-native/react-native-wizard.js";
@@ -204,6 +205,11 @@ describe("sentry wizard react-native without a terminal", () => {
         `pod install: ${answer ? "yes" : "no"} (${flag})`,
       );
       expect(vi.mocked(podInstall).mock.calls.length).toBe(answer ? 1 : 0);
+      expect(
+        stripVTControlCharacters(output()).includes(
+          "Run cd ios && pod install before building.",
+        ),
+      ).toBe(!answer);
       expect(setTag).toHaveBeenCalledWith("continue-with-pod-install", answer);
     },
   );

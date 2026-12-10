@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-sourcemap
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Manage sourcemaps
 requires:
   bins: ["sentry"]

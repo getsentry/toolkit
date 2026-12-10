@@ -7,6 +7,7 @@ import chalk from "chalk";
 import { minVersion, satisfies } from "semver";
 
 import { Sentry } from "../../telemetry.js";
+import { answerOrAsk } from "../../utils/answers.js";
 import {
   abortIfCancelled,
   getPackageDotJson,
@@ -176,26 +177,28 @@ https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md#upgradi
 async function handleAutoUpdateSdk(packageName: string): Promise<void> {
   Sentry.setTag("initial-sdk-version", ">=7.0.0 <7.47.0");
 
-  const shouldUpdate = await abortIfCancelled(
-    clack.select({
-      message:
-        "Do you want to automatically update your SDK to the latest version?",
-      options: [
-        {
-          label: "Yes!",
-          value: true,
-          hint: chalk.green("Recommended"),
-        },
-        {
-          label: "No, I'll do it later...",
-          value: false,
-          hint: chalk.yellow(
-            `Remember to update your SDK to at least ${MINIMUM_DEBUG_ID_SDK_VERSION}.`,
-          ),
-        },
-      ],
-      initialValue: true,
-    }),
+  const shouldUpdate = await answerOrAsk("update-packages", () =>
+    abortIfCancelled(
+      clack.select({
+        message:
+          "Do you want to automatically update your SDK to the latest version?",
+        options: [
+          {
+            label: "Yes!",
+            value: true,
+            hint: chalk.green("Recommended"),
+          },
+          {
+            label: "No, I'll do it later...",
+            value: false,
+            hint: chalk.yellow(
+              `Remember to update your SDK to at least ${MINIMUM_DEBUG_ID_SDK_VERSION}.`,
+            ),
+          },
+        ],
+        initialValue: true,
+      }),
+    ),
   );
 
   if (shouldUpdate) {

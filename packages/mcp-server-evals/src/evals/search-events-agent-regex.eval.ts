@@ -22,7 +22,7 @@ function regexPatternLength(pattern: string): number {
 
 function isLikelySentryRegex(pattern: string): boolean {
   return (
-    regexPatternLength(pattern) <= 64 &&
+    regexPatternLength(pattern) <= 256 &&
     !/\(\?(?:<?[=!]|>)/.test(pattern) &&
     !/(?<![\\[])[+*?]\+|\{\d+(?:,\d*)?\}\+/.test(pattern) &&
     !/\\[1-9ZhGKRHVNXeci]/.test(pattern) &&

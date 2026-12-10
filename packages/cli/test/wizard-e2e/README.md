@@ -25,6 +25,10 @@ pnpm run test:wizard-e2e test/wizard-e2e/nextjs-15.test.ts
 The tests run the npm bundle (`dist/bin.cjs`), or the CLI in
 `SENTRY_CLI_BINARY` when set. They need network access for the apps' package
 installs, and the package managers the tests pick (npm, pnpm and Yarn v1).
+The Android test also needs JDK 17 or later and an Android SDK in
+`ANDROID_HOME`.
+The Flutter test also needs `flutter` on the `PATH`, at the version
+`wizard-e2e.yml` installs.
 
 - `SENTRY_WIZARD_E2E_DEBUG=true` streams the wizard's output.
 - `SENTRY_WIZARD_E2E_KEEP_TEMP=true` keeps the temporary app directories.

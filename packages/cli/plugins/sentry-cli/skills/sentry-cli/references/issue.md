@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-issue
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Manage Sentry issues
 requires:
   bins: ["sentry"]
@@ -284,6 +284,7 @@ Analyze one or more issues using Seer AI
 
 **Flags:**
 - `--force - Force new analysis even if one exists`
+- `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **Examples:**
@@ -307,6 +308,9 @@ sentry issue explain FRONT-ABC BACK-2
 # Force a fresh analysis
 sentry issue explain 123456789 --force
 
+# Start a fresh analysis with extra guidance for Seer
+sentry issue explain 123456789 --force --instruction "Focus on the payment retry path"
+
 # Output root causes as JSON
 sentry issue explain 123456789 --json
 ```
@@ -323,6 +327,7 @@ Generate a solution plan using Seer AI
 
 **Flags:**
 - `--force - Force new plan even if one exists`
+- `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **Examples:**
@@ -339,6 +344,9 @@ sentry issue plan my-org/MYPROJECT-ABC
 
 # Force a fresh plan even if one already exists
 sentry issue plan 123456789 --force
+
+# Create a new plan with extra guidance for Seer
+sentry issue plan 123456789 --force --instruction "Keep the public API unchanged"
 ```
 
 ### `sentry issue view <issue...>`
@@ -440,6 +448,7 @@ Mark one or more issues as resolved
 
 **Flags:**
 - `-i, --in <value> - Resolve in a release, next release, or commit ('<version>' | '@next' | '@commit' | '@commit:<repo>@<sha>')`
+- `--reason <value> - Comment to post on the activity of each issue that changed`
 
 **Examples:**
 
@@ -467,6 +476,9 @@ sentry issue resolve CLI-G5 CLI-G6 CLI-G7 --in 0.26.1
 
 # Resolve an issue in an explicit organization
 sentry issue resolve my-org/CLI-G5
+
+# Resolve and say why in a comment on the issue
+sentry issue resolve CLI-G5 --reason "Fixed by the retry change in #123"
 ```
 
 ### `sentry issue unresolve <issue...>`
@@ -478,6 +490,9 @@ Reopen one or more resolved issues
 | Argument | Description |
 |----------|-------------|
 | `<issue...>` | One or more issue IDs, or quoted search text |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
 
 **Examples:**
 
@@ -493,6 +508,9 @@ sentry issue reopen CLI-G5
 
 # Reopen an issue in an explicit organization
 sentry issue unresolve my-org/CLI-G5
+
+# Reopen and say why in a comment on the issue
+sentry issue reopen CLI-G5 --reason "Still happening on 2.4.0"
 ```
 
 ### `sentry issue archive <issue...>`
@@ -507,6 +525,7 @@ Archive (ignore) one or more issues
 
 **Flags:**
 - `-u, --until <value> - Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc.`
+- `--reason <value> - Comment to post on the activity of each issue that changed`
 
 **Examples:**
 
@@ -546,6 +565,120 @@ sentry issue archive CLI-G5 --until 10events/2hours
 
 # `ignore` is an alias for `archive`
 sentry issue ignore CLI-G5 --until auto
+
+# Archive and say why in a comment on the issue
+sentry issue archive CLI-G5 --reason "Expected during the migration"
+```
+
+### `sentry issue assign <issue assignee...>`
+
+Assign one or more issues to a user or team
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue assignee...>` | One or more issue IDs, or quoted search text, then the assignee: @me, a username or email, user:&lt;id&gt;, team:&lt;id&gt;, or team:&lt;name&gt; |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**Examples:**
+
+```bash
+# Assign an issue to yourself
+sentry issue assign CLI-G5 @me
+
+# Assign several issues to a teammate by email
+sentry issue assign CLI-G5 CLI-G6 jane@example.com
+
+# Assign an issue to a team
+sentry issue assign CLI-G5 team:123
+
+# Assign and say why in a comment on the issue
+sentry issue assign CLI-G5 @me --reason "Taking this one during on-call"
+```
+
+### `sentry issue unassign <issue...>`
+
+Clear the assignee of one or more issues
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue...>` | One or more issue IDs, or quoted search text |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**Examples:**
+
+```bash
+# Unassign an issue
+sentry issue unassign CLI-G5
+
+# Unassign several issues
+sentry issue unassign CLI-G5 CLI-G6
+```
+
+### `sentry issue priority <issue priority...>`
+
+Set the priority of one or more issues
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue priority...>` | One or more issue IDs, or quoted search text, then the priority: high, medium, low |
+
+**Flags:**
+- `--reason <value> - Comment to post on the activity of each issue that changed`
+
+**Examples:**
+
+```bash
+# Raise an issue to high priority
+sentry issue priority CLI-G5 high
+
+# Lower several issues
+sentry issue priority CLI-G5 CLI-G6 low
+
+# Set the priority and say why in a comment on the issue
+sentry issue priority CLI-G5 high --reason "Blocks checkout"
+```
+
+### `sentry issue comment <issue text...>`
+
+Add a comment to an issue
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue text...>` | An issue ID, or quoted search text, then the comment, posted as is |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `shortId` | string | Issue short ID |
+| `permalink` | string \| null | Issue URL |
+| `note` | object | The posted note, in the issue's activity feed |
+
+**Examples:**
+
+```bash
+# Record a finding on an issue
+sentry issue comment CLI-G5 "Started after the 2.4.0 deploy"
+
+# Comment on the most recent issue, without quotes
+sentry issue comment @latest Looking into this
+
+# Get the posted note as JSON
+sentry issue comment CLI-G5 "Fixed in #123" --json
 ```
 
 ### `sentry issue merge <issue...>`

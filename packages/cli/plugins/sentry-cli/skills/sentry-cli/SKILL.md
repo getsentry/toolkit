@@ -1,6 +1,6 @@
 ---
 name: sentry-cli
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Guide for using the Sentry CLI to interact with Sentry from the command line. Use when the user asks about viewing issues, events, projects, organizations, making API calls, or authenticating with Sentry via CLI.
 requires:
   bins: ["sentry"]
@@ -472,6 +472,10 @@ Manage Sentry issues
 - `sentry issue resolve <issue...>` — Mark one or more issues as resolved
 - `sentry issue unresolve <issue...>` — Reopen one or more resolved issues
 - `sentry issue archive <issue...>` — Archive (ignore) one or more issues
+- `sentry issue assign <issue assignee...>` — Assign one or more issues to a user or team
+- `sentry issue unassign <issue...>` — Clear the assignee of one or more issues
+- `sentry issue priority <issue priority...>` — Set the priority of one or more issues
+- `sentry issue comment <issue text...>` — Add a comment to an issue
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
 - `sentry issue unlink <issue> <url>` — Unlink an external issue
@@ -486,6 +490,8 @@ View, list, and send Sentry events
 - `sentry event list <issue>` — List events for an issue
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
+- `sentry event attachment list <org/project/event-id...>` — List an event's attachments
+- `sentry event attachment download <org/project/event-id attachment-id...>` — Download an event attachment
 
 → Full flags and examples: `references/event.md`
 
@@ -519,6 +525,7 @@ Manage Sentry alert rules
 Explore span, log, and metric attributes
 
 - `sentry attribute list [<target>] [<filter>]` — List attribute keys for spans, logs, or metrics
+- `sentry attribute view <attribute...>` — View an attribute's details
 
 → Full flags and examples: `references/attribute.md`
 
