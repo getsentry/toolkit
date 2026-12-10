@@ -99,6 +99,18 @@ for (const [name, filename, valid, invalid] of [
     "import * as utilities from './utilities.js';",
   ],
   [
+    "no-ad-hoc-timestamp-parse",
+    commands,
+    "const started = parseTimestamp(raw);",
+    "const started = Date.parse(raw);",
+  ],
+  [
+    "no-ad-hoc-timestamp-parse",
+    commands,
+    "const now = new Date(Date.now() - 1000);",
+    "const started = new Date(flags.started);",
+  ],
+  [
     "no-skipped-tests",
     "/repo/packages/cli/test/example.test.ts",
     "it('works', () => {});",

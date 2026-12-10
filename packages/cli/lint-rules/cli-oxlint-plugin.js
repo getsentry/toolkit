@@ -468,10 +468,16 @@ function isInvocationSafe(node) {
 
 /**
  * Sanctioned raw API transports for `sentry-cli/no-manual-api-request`, keyed by
- * a path under `packages/cli/src/`. `true` exempts the whole file; a list names
- * the top-level functions allowed to call the helpers. Each entry needs a reason.
+ * a path under `packages/cli/src/`. `true` exempts the whole file, for the
+ * transport itself and for hosts that aren't the Sentry API. A list names the
+ * top-level functions allowed to call the helpers. Each entry needs a reason.
+ *
+ * The function lists are frozen and only shrink
+ * (`test/lib/lint-rules/manual-api-request-exceptions.test.ts`). A Sentry API route
+ * with no generated operation gets published in getsentry/sentry, then called
+ * through the `@sentry/api` operation that follows.
  */
-const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
+export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
   // Defines apiRequest, apiRequestToRegion and apiRequestToRegionNoContent.
   ["lib/api/infrastructure.ts", true],
   // Re-exports the infrastructure helpers.
@@ -1135,6 +1141,36 @@ const rules = {
                 LOCALE_DATE_METHODS.some((method) => call(node, method)) &&
                 node.callee.object.type === "NewExpression" &&
                 node.callee.object.callee.name === "Date"
+              )
+                report(node);
+            },
+          }
+        : {},
+  ),
+  "no-ad-hoc-timestamp-parse": rule(
+    "Parse user-typed timestamps with parseTimestamp() (flag parser) or " +
+      "tryParseTimestamp() from src/lib/time-range.ts instead of Date.parse() " +
+      "or new Date(flags.…). They take the same formats everywhere: Unix " +
+      "seconds or milliseconds, ISO 8601, and RFC 2822.",
+    (_context, file, report) =>
+      file.includes("/src/commands/")
+        ? {
+            CallExpression(node) {
+              if (
+                call(node, "parse") &&
+                node.callee.object.type === "Identifier" &&
+                node.callee.object.name === "Date"
+              )
+                report(node);
+            },
+            NewExpression(node) {
+              const [arg] = node.arguments;
+              if (
+                node.callee.type === "Identifier" &&
+                node.callee.name === "Date" &&
+                arg?.type === "MemberExpression" &&
+                arg.object.type === "Identifier" &&
+                arg.object.name === "flags"
               )
                 report(node);
             },

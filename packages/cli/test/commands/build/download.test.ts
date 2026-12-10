@@ -7,9 +7,10 @@
  * is exercised without a network.
  */
 
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { downloadCommand } from "../../../src/commands/build/download.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -66,9 +67,10 @@ describe("build download", () => {
     installSpy = vi.spyOn(preprod, "getBuildInstallDetails");
     downloadSpy = vi
       .spyOn(preprod, "downloadBuildArtifact")
-      .mockImplementation(async (_region, _url, dest) => {
-        await writeFile(dest, "FAKE-BINARY");
-      });
+      .mockImplementation(async () => ({
+        body: Readable.from([Buffer.from("FAKE-BINARY")]),
+        fileName: undefined,
+      }));
   });
 
   afterEach(async () => {
@@ -94,6 +96,41 @@ describe("build download", () => {
     expect(await readFile(dest, "utf8")).toBe("FAKE-BINARY");
     expect(output()).toContain("build-1");
     expect(output()).toContain("ipa");
+  });
+
+  test("names the file after the artifact when Sentry names it", async () => {
+    installSpy.mockResolvedValue({
+      isInstallable: true,
+      installUrl: "https://us.sentry.io/dl/?response_format=ipa",
+    });
+    downloadSpy.mockResolvedValue({
+      body: Readable.from([Buffer.from("FAKE-BINARY")]),
+      fileName: "com.example.app-Release@1.2.0+42.ipa",
+    });
+    const func = await loadCommand(downloadCommand);
+
+    await func.call(createContext().context, {}, "b1");
+
+    expect(
+      await readFile(
+        join(tmpDir, "com.example.app-Release@1.2.0+42.ipa"),
+        "utf8",
+      ),
+    ).toBe("FAKE-BINARY");
+  });
+
+  test("writes the bytes to stdout with --output -", async () => {
+    installSpy.mockResolvedValue({
+      isInstallable: true,
+      installUrl: "https://us.sentry.io/dl/?response_format=ipa",
+    });
+    const { context, output } = createContext();
+    const func = await loadCommand(downloadCommand);
+
+    await func.call(context, { output: "-" }, "b1");
+
+    expect(output()).toBe("FAKE-BINARY");
+    expect(await exists(join(tmpDir, "preprod_artifact_b1.ipa"))).toBe(false);
   });
 
   test("writes to a custom --output path", async () => {
