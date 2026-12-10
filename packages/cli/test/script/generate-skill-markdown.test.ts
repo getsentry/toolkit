@@ -11,7 +11,10 @@ import { listCommand } from "../../src/commands/agent-conversation/list.js";
 import { viewCommand } from "../../src/commands/agent-conversation/view.js";
 import { sendCommand } from "../../src/commands/event/send.js";
 import { listCommand as feedbackListCommand } from "../../src/commands/feedback/list.js";
+import { assignCommand } from "../../src/commands/issue/assign.js";
+import { commentCommand } from "../../src/commands/issue/comment.js";
 import { mergeCommand } from "../../src/commands/issue/merge.js";
+import { priorityCommand } from "../../src/commands/issue/priority.js";
 import { createCommand } from "../../src/commands/project/create.js";
 import { deleteCommand } from "../../src/commands/project/delete.js";
 import { listCommand as teamListCommand } from "../../src/commands/team/list.js";
@@ -43,6 +46,20 @@ describe("command metadata in generated references", () => {
     );
     expect(formatCommandExamples(view.examples)).toContain(
       "sentry agent-conversation view conv-123",
+    );
+  });
+
+  test("splits the issues from the value they take", () => {
+    const usage = (cmd: unknown, path: string) =>
+      buildCommandInfo(cmd as never, path).positional;
+    expect(usage(assignCommand, "sentry issue assign")).toBe(
+      "<issue...> <assignee>",
+    );
+    expect(usage(priorityCommand, "sentry issue priority")).toBe(
+      "<issue...> <priority>",
+    );
+    expect(usage(commentCommand, "sentry issue comment")).toBe(
+      "<issue> <text...>",
     );
   });
 

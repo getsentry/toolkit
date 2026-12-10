@@ -58,7 +58,8 @@ function formatPrioritized(issue: SentryIssue): string {
   return `${muted(`Priority set to ${issue.priority ?? "unknown"}`)}\n\n${formatIssueDetails(issue)}`;
 }
 
-const usageHint = () => sentry`issue priority <issue> [<issue>...] <priority>`;
+const USAGE = "<issue...> <priority>";
+const usageHint = () => sentry`issue priority ${USAGE}`;
 
 export const priorityCommand = buildCommand({
   docs: {
@@ -66,6 +67,7 @@ export const priorityCommand = buildCommand({
     fullDescription:
       "Set the priority of issues to high, medium, or low. The last argument is the priority.\n\n" +
       "Sentry stops changing the priority of an issue automatically once you set it.",
+    customUsage: [USAGE],
     examples: [
       {
         description: "Raise an issue to high priority",

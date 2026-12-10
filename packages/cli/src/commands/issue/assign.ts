@@ -98,8 +98,8 @@ function formatUnassigned(issue: SentryIssue): string {
   return `${muted("Unassigned")}\n\n${formatIssueDetails(issue)}`;
 }
 
-const assignUsageHint = () =>
-  sentry`issue assign <issue> [<issue>...] <assignee>`;
+const ASSIGN_USAGE = "<issue...> <assignee>";
+const assignUsageHint = () => sentry`issue assign ${ASSIGN_USAGE}`;
 const unassignUsageHint = () => sentry`issue unassign <issue> [<issue>...]`;
 
 export const assignCommand = buildCommand({
@@ -114,6 +114,7 @@ export const assignCommand = buildCommand({
       "  team:<id>          A team by ID\n" +
       "  team:<name>        A team by name\n\n" +
       "Use `sentry issue unassign` to clear the assignee.",
+    customUsage: [ASSIGN_USAGE],
     examples: [
       {
         description: "Assign an issue to yourself",
