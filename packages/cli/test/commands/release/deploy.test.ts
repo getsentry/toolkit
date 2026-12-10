@@ -11,7 +11,10 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
+import { run } from "@stricli/core";
+import { app } from "../../../src/app.js";
 import { deployCommand } from "../../../src/commands/release/deploy.js";
+import type { SentryContext } from "../../../src/context.js";
 
 vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
@@ -196,6 +199,29 @@ describe("release deploy", () => {
   });
 
   describe("--started and --finished (CLI-252)", () => {
+    /** Run `release deploy` through Stricli, so the flags are parsed. */
+    async function runDeploy(...flags: string[]) {
+      const { context, stderrWrite } = createMockContext();
+      const sentryContext = {
+        ...context,
+        // Stricli writes argument errors to process.stderr
+        process: { ...process, exitCode: undefined, stderr: context.stderr },
+        env: process.env,
+        homeDir: "/tmp",
+        configDir: "/tmp",
+        stdin: process.stdin,
+      } as unknown as SentryContext;
+      await run(
+        app,
+        ["release", "deploy", "my-org/1.0.0", "production", "--json", ...flags],
+        sentryContext,
+      );
+      return {
+        exitCode: sentryContext.process.exitCode,
+        stderr: stderrWrite.mock.calls.map((c) => String(c[0])).join(""),
+      };
+    }
+
     test.each([
       ["Unix seconds", "1700000000", "1700000060"],
       ["Unix milliseconds", "1700000000000", "1700000060000"],
@@ -209,14 +235,7 @@ describe("release deploy", () => {
       resolveOrgSpy.mockResolvedValue({ org: "my-org" });
       createRelaseDeploySpy.mockResolvedValue(sampleDeploy);
 
-      const { context } = createMockContext();
-      const func = await loadCommand(deployCommand);
-      await func.call(
-        context,
-        { started, finished, json: true },
-        "1.0.0",
-        "production",
-      );
+      await runDeploy("--started", started, "--finished", finished);
 
       expect(createRelaseDeploySpy).toHaveBeenCalledWith("my-org", "1.0.0", {
         environment: "production",
@@ -225,21 +244,13 @@ describe("release deploy", () => {
       });
     });
 
-    test.each([["started"], ["finished"]])(
-      "rejects an invalid --%s before calling the API",
+    test.each([["--started"], ["--finished"]])(
+      "rejects an invalid %s before calling the API",
       async (flag) => {
-        resolveOrgSpy.mockResolvedValue({ org: "my-org" });
+        const { exitCode, stderr } = await runDeploy(flag, "yesterday");
 
-        const { context } = createMockContext();
-        const func = await loadCommand(deployCommand);
-        await expect(
-          func.call(
-            context,
-            { [flag]: "yesterday", json: true },
-            "1.0.0",
-            "production",
-          ),
-        ).rejects.toThrow(`Invalid --${flag} value: 'yesterday'`);
+        expect(exitCode).not.toBe(0);
+        expect(stderr).toContain("Invalid timestamp 'yesterday'");
         expect(createRelaseDeploySpy).not.toHaveBeenCalled();
       },
     );

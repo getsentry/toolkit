@@ -195,6 +195,16 @@ describe("parseUntilSpec", () => {
     }
   });
 
+  test("future Unix timestamp → duration in minutes", () => {
+    const future = String(Math.floor(Date.now() / 1000) + 3600);
+    const spec = parseUntilSpec(future);
+    expect(spec.kind).toBe("duration");
+    if (spec.kind === "duration") {
+      expect(spec.minutes).toBeGreaterThanOrEqual(59);
+      expect(spec.minutes).toBeLessThanOrEqual(61);
+    }
+  });
+
   test("past ISO date → throws ValidationError", () => {
     expect(() => parseUntilSpec("2020-01-01")).toThrow(ValidationError);
   });
