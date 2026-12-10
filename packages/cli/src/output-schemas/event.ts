@@ -154,7 +154,7 @@ export const EventOutcomeRowSchema = pipe(
           }),
         ),
         description(
-          "With --interval: the slice's events per bucket over the whole range, oldest first; 0 when none",
+          "With --time-series: the slice's events per bucket over the whole range, oldest first; 0 when none",
         ),
       ),
     ),

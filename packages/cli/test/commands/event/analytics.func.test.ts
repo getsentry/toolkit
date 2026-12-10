@@ -163,7 +163,7 @@ describe("event analytics", () => {
     expect(rows[0].events).toBe(5);
   });
 
-  test("sends --interval, --outcome, and --reason, and adds a series to each row", async () => {
+  test("sends --time-series, --outcome, and --reason, and adds a series to each row", async () => {
     getDroppedEventsSpy.mockResolvedValue(
       response({
         meta: {
@@ -195,7 +195,7 @@ describe("event analytics", () => {
       {
         dataset: "errors",
         period: parsePeriod("2h"),
-        interval: "1h",
+        "time-series": "1h",
         outcome: "rate_limited",
         reason: "spike_protection",
         json: true,
@@ -219,21 +219,47 @@ describe("event analytics", () => {
     ]);
   });
 
-  test("rejects an interval that splits the period into too many buckets", async () => {
+  test("--time-series auto picks a bucket for the period", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(analyticsCommand);
-    await expect(
-      func.call(
-        context,
-        {
-          dataset: "errors",
-          period: parsePeriod("7d"),
-          interval: "5m",
-          json: true,
-        },
-        boundTarget("my-org", "my-proj"),
-      ),
-    ).rejects.toThrow("more than 1000 buckets");
-    expect(getDroppedEventsSpy).not.toHaveBeenCalled();
+    await func.call(
+      context,
+      {
+        dataset: "errors",
+        period: parsePeriod("7d"),
+        "time-series": "auto",
+        json: true,
+      },
+      boundTarget("my-org", "my-proj"),
+    );
+
+    expect(getDroppedEventsSpy).toHaveBeenCalledWith(
+      "my-org",
+      expect.objectContaining({ statsPeriod: "7d", interval: "30m" }),
+    );
   });
+
+  test.each([
+    ["5m", "7d", "too many time buckets"],
+    ["30s", "1h", "at least 60 seconds"],
+  ])(
+    "rejects --time-series %s over %s before querying",
+    async (interval, period, message) => {
+      const { context } = createMockContext();
+      const func = await loadCommand(analyticsCommand);
+      await expect(
+        func.call(
+          context,
+          {
+            dataset: "errors",
+            period: parsePeriod(period),
+            "time-series": interval,
+            json: true,
+          },
+          boundTarget("my-org", "my-proj"),
+        ),
+      ).rejects.toThrow(message);
+      expect(getDroppedEventsSpy).not.toHaveBeenCalled();
+    },
+  );
 });

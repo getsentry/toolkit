@@ -1,5 +1,5 @@
 /**
- * Invariants of the per-bucket series `event analytics --interval` gives each
+ * Invariants of the per-bucket series `event analytics --time-series` gives each
  * row. Examples of the summary and its rendering are in
  * event-outcomes.test.ts.
  */

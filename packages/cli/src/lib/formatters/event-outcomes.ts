@@ -219,7 +219,7 @@ const TREND_COLUMN: Column<EventOutcomeRow> = {
  * Render one block per outcome. Accepted volume is a single header line; each
  * drop outcome gets a header line plus a reason table. Rows arrive grouped by
  * outcome (contiguous), so split on outcome change rather than re-grouping.
- * Rows with a series (`--interval`) also get a sparkline of it.
+ * Rows with a series (`--time-series`) also get a sparkline of it.
  * Empty input yields an empty string — the command prints a hint instead.
  */
 export function formatEventOutcomes(rows: EventOutcomeRow[]): string {
