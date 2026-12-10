@@ -356,12 +356,19 @@ export const viewCommand = buildCommand({
       try {
         while (!controller.signal.aborted) {
           // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-          const [widgetData, droppedData] = await Promise.all([
+          const [widgetData, droppedData, annotations] = await Promise.all([
             queryAllWidgets(regionUrl, orgSlug, dashboard, {
               ...widgetTimeOpts,
               periodSeconds,
             }),
             queryDashboardDroppedData(orgSlug, dashboard, widgetTimeOpts),
+            flags.annotations
+              ? fetchDashboardAnnotations(
+                  orgSlug,
+                  widgets,
+                  timeRangeToApiParams(timeRange),
+                )
+              : undefined,
           ]);
 
           // Build output data before clearing so clear→render is instantaneous
@@ -371,6 +378,7 @@ export const viewCommand = buildCommand({
             graphicsCap: !flags["no-graphics-cap"],
             url,
             droppedData,
+            ...(annotations ? { annotations } : {}),
           });
 
           if (!isFirstRender) {

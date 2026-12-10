@@ -8,7 +8,7 @@
  * overlapping layouts where tall widgets span multiple rows.
  */
 
-import { inlineCode, text } from "@sentry/toolkit-core/markdown";
+import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
 import chalk from "chalk";
 import stringWidth from "string-width";
 import wrapAnsi from "wrap-ansi";
@@ -2215,7 +2215,7 @@ export function formatDashboardAnnotations(
   }
   const rows = annotations.map(
     (a) =>
-      `| ${formatUtcTimestamp(Date.parse(a.startTimestamp))} | ${text(a.annotationType)} | ${text(a.title)} | ${text(a.description)} |`,
+      `| ${formatUtcTimestamp(Date.parse(a.startTimestamp))} | ${tableCell(a.annotationType)} | ${tableCell(a.title)} | ${tableCell(a.description)} |`,
   );
   return [
     "### Annotations",

@@ -2118,6 +2118,23 @@ describe("dashboard annotation overlay", () => {
     );
   });
 
+  test("escapes pipes in title/description so the table keeps its columns", () => {
+    const data = makeDashboardData({
+      annotations: [
+        {
+          startTimestamp: "2026-11-26T15:46:59Z",
+          annotationType: "custom",
+          title: "deploy: a | b",
+          description: "rolled | back",
+        },
+      ],
+    });
+    const output = formatDashboardWithData(data);
+    // The pipe survives as content, not as a column break.
+    expect(output).toContain("deploy: a | b");
+    expect(output).toContain("rolled | back");
+  });
+
   test("omits the section when annotations are not requested", () => {
     const data = makeDashboardData();
     expect(formatDashboardWithData(data)).not.toContain("Annotations");
