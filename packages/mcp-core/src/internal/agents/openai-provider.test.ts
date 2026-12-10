@@ -49,7 +49,7 @@ describe("openai-provider", () => {
       const model = getOpenAIModel() as LanguageModelV3;
 
       expect(model).toBeDefined();
-      expect(model.modelId).toBe("gpt-5");
+      expect(model.modelId).toBe("gpt-5.6-luna");
     });
 
     it("uses configured base URL", () => {
@@ -58,7 +58,7 @@ describe("openai-provider", () => {
       const model = getOpenAIModel() as LanguageModelV3;
 
       expect(model).toBeDefined();
-      expect(model.modelId).toBe("gpt-5");
+      expect(model.modelId).toBe("gpt-5.6-luna");
     });
 
     it("uses responses API for generic custom base URL requests", async () => {
@@ -201,7 +201,7 @@ describe("openai-provider", () => {
     it("uses default model when not specified", () => {
       const model = getOpenAIModel() as LanguageModelV3;
 
-      expect(model.modelId).toBe("gpt-5");
+      expect(model.modelId).toBe("gpt-5.6-luna");
     });
 
     it("uses specified model when provided", () => {
