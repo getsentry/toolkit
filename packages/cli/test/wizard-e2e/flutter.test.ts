@@ -6,6 +6,7 @@ import {
   checkFileDoesNotExist,
   checkFileExists,
   checkIfFlutterBuilds,
+  commitAll,
   createIsolatedTestEnv,
   getWizardCommand,
   withEnv,
@@ -77,22 +78,7 @@ function convertToCrlf(projectDir: string): void {
   }
   // Commit them, so the wizard sees a clean working tree, as it would in a
   // Windows checkout.
-  execFileSync(
-    "git",
-    [
-      "-c",
-      "user.email=test@test.sentry.io",
-      "-c",
-      "user.name=Test",
-      "-c",
-      "commit.gpgsign=false",
-      "commit",
-      "--quiet",
-      "-am",
-      "crlf",
-    ],
-    { cwd: projectDir, stdio: "pipe" },
-  );
+  commitAll(projectDir);
 }
 
 /**
