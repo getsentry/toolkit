@@ -890,8 +890,8 @@ importers:
   packages/cli-sqlite-wasm:
     dependencies:
       node-sqlite3-wasm:
-        specifier: 0.8.59
-        version: 0.8.59
+        specifier: 0.8.61
+        version: 0.8.61
 
   packages/codemod-cli3to4:
     devDependencies:
@@ -7399,8 +7399,8 @@ packages:
     resolution: {integrity: sha512-zAPCKqMcnqs2nGy6nlkm7JduFseiBJy3EXHGLh+8pFR+TxGCBxxiEN21+UROU5CKwX/f4TlUcYjiM+vs/tsyxw==}
     engines: {node: '>=18'}
 
-  node-sqlite3-wasm@0.8.59:
-    resolution: {integrity: sha512-BsVATSCxLzgpdj6Ey6bZ72MzhkXTCPmb9aVCqyptiwRojo/hzCCoXILoU0SiU7av+iiSyLCTLsCrV96yNUf2/w==}
+  node-sqlite3-wasm@0.8.61:
+    resolution: {integrity: sha512-Yqp6mz/CqmoUU4dCQOda9KtxC0+ToDX2w7p9/bv0hwaIXNbcGiGnfrkzE22reefoBvB1gYAUpJImsf0L7NQ9wg==}
 
   normalize-path@3.0.0:
     resolution: {integrity: sha512-6eZs5Ls3WtCisHWp9S2GUy8dqkpGi4BVSz3GaqiE6ezub0512ESztXUwUB6C6IKbQkY2Pnb/mD4WYojCRwcwLA==}
@@ -14978,7 +14978,7 @@ snapshots:
 
   node-releases@2.0.64: {}
 
-  node-sqlite3-wasm@0.8.59: {}
+  node-sqlite3-wasm@0.8.61: {}
 
   normalize-path@3.0.0: {}
 

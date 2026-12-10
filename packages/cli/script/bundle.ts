@@ -70,8 +70,8 @@ const commonBuildOptions = {
     "node:*",
     // The DIF loader resolves this .wasm at runtime (dev only); never bundle it.
     "@sentry/symbolic/symbolic_bg.wasm",
-    // The WASM SQLite driver, an optional dependency that npm installs only
-    // on Node.js < 22.15 (see src/lib/db/sqlite.ts resolveDriver()).
+    // The WASM SQLite driver, an optional dependency that only Node.js < 22.15
+    // loads (see src/lib/db/sqlite.ts resolveDriver()).
     "@sentry/cli-sqlite-wasm",
   ],
   plugins,

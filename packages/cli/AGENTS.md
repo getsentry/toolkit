@@ -67,8 +67,9 @@ When adding a package, always use `pnpm add -D <package>` (the `-D` flag).
 
 The one exception is the optional dependency `@sentry/cli-sqlite-wasm`
 (`packages/cli-sqlite-wasm`), the WASM SQLite driver that only Node.js < 22.15
-and Bun load. Its `engines` range keeps npm from installing it elsewhere, and
-`check:deps` rejects any other optional dependency. Don't add more.
+and Bun load. It has no `engines` range, so it's installed on every Node.js
+version, because the Node.js that runs the CLI can be older than the one that
+installed it. `check:deps` rejects any other optional dependency. Don't add more.
 
 When the `@sentry/api` SDK provides types for an API response, import them directly from `@sentry/api` instead of creating redundant Valibot schemas in `src/types/sentry.ts`.
 

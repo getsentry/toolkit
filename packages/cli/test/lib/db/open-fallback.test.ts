@@ -207,9 +207,7 @@ describe("getDatabase without the WASM SQLite package", () => {
     expect(driverError.message).toContain(
       `${WASM_DRIVER_PACKAGE} isn't installed`,
     );
-    expect(driverError.message).toContain(
-      "likely installed with a newer Node.js than the one running it now",
-    );
+    expect(driverError.message).toContain("npm install --omit=optional");
     expect(driverError.format()).toContain("Node.js 22.15 or later");
     expect(driverError.format()).toContain("SENTRY_AUTH_TOKEN");
   });
@@ -238,14 +236,6 @@ describe("getDatabase without the WASM SQLite package", () => {
         "runs the Node.js in NODE_BINARY (/opt/node20/bin/node)",
       );
       expect(message).toContain("ios/.xcode.env.local");
-    });
-
-    test("npx points at its shared cache", () => {
-      expect(messageIn({ npm_command: "exec" })).toContain("~/.npm/_npx");
-    });
-
-    test("CI points at the install step's Node.js", () => {
-      expect(messageIn({ GITHUB_ACTIONS: "true" })).toContain("In CI");
     });
 
     /** A PATH with a fake `node` that reports `version`. */
@@ -279,8 +269,8 @@ describe("getDatabase without the WASM SQLite package", () => {
       },
     );
 
-    test("with no hints, it names the common causes", () => {
-      expect(messageIn({})).toContain("a build tool that runs its own Node.js");
+    test("with no hints, it ends with the cause", () => {
+      expect(messageIn({})).toMatch(/doesn't have it\.$/);
     });
   });
 

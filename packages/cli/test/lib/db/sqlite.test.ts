@@ -25,7 +25,6 @@ import { afterEach, describe, expect, test } from "vitest";
 import {
   __setDriverForTests,
   Database,
-  NODE_SQLITE_MIN_VERSION,
   WASM_DRIVER_PACKAGE,
 } from "../../../src/lib/db/sqlite.js";
 
@@ -56,13 +55,16 @@ afterEach(() => {
   __setDriverForTests(null);
 });
 
-test("npm installs the WASM driver package only where node:sqlite is missing", () => {
+// npm and pnpm skip an optional dependency whose `engines` excludes the
+// Node.js they install with, and the Node.js that later runs the CLI can be
+// older (#3054).
+test("the WASM driver package installs on every Node.js version", () => {
   const require = createRequire(import.meta.url);
   const manifest = require(
     join(dirname(require.resolve(WASM_DRIVER_PACKAGE)), "package.json"),
-  ) as { engines: { node: string } };
+  ) as { engines?: unknown };
 
-  expect(manifest.engines.node).toBe(`<${NODE_SQLITE_MIN_VERSION.join(".")}`);
+  expect(manifest.engines).toBeUndefined();
 });
 
 describe.each(DRIVERS)("sqlite adapter [%s driver]", (kind) => {

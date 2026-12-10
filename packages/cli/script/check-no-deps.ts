@@ -7,8 +7,8 @@
  * package at zero install-time dependencies.
  *
  * The one exception is the optional `@sentry/cli-sqlite-wasm`: the WASM
- * SQLite driver for Node.js < 22.15, which npm skips on newer Node.js (see
- * src/lib/db/sqlite.ts). It must be the only optional dependency, pinned to
+ * SQLite driver for Node.js < 22.15 (see src/lib/db/sqlite.ts). It must be
+ * the only optional dependency, pinned to
  * the version in packages/cli-sqlite-wasm, which is published before the CLI
  * release that depends on it. That version is the node-sqlite3-wasm version
  * the package pins.

@@ -1,7 +1,7 @@
 {
   "name": "@sentry/cli-sqlite-wasm",
-  "version": "0.8.59",
-  "description": "The SQLite driver that the Sentry CLI uses where node:sqlite is missing: node-sqlite3-wasm, behind an engines range so npm installs it only there",
+  "version": "0.8.61",
+  "description": "The SQLite driver that the Sentry CLI uses where node:sqlite is missing: node-sqlite3-wasm",
   "license": "MIT",
   "author": "Sentry",
   "homepage": "https://github.com/getsentry/toolkit/tree/main/packages/cli-sqlite-wasm#readme",
@@ -18,9 +18,6 @@
     "url": "git+https://github.com/getsentry/toolkit.git",
     "directory": "packages/cli-sqlite-wasm"
   },
-  "engines": {
-    "node": "<22.15"
-  },
   "main": "./index.js",
   "exports": {
     ".": "./index.js"
@@ -34,6 +31,6 @@
     "access": "public"
   },
   "dependencies": {
-    "node-sqlite3-wasm": "0.8.59"
+    "node-sqlite3-wasm": "0.8.61"
   }
 }

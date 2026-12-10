@@ -12,8 +12,9 @@
  *   (which always embeds a modern LTS Node.js) and by modern npm installs.
  * - **`node-sqlite3-wasm`** on Node.js 18–22.14 and Bun — a pure-WASM
  *   fallback for runtimes that lack `node:sqlite`. It comes from the
- *   `@sentry/cli-sqlite-wasm` package, an optional dependency whose `engines`
- *   range makes npm install it only on those Node.js versions. It is lazily
+ *   `@sentry/cli-sqlite-wasm` package, an optional dependency that package
+ *   managers install on every Node.js version, since the Node.js that runs
+ *   the CLI can be older than the one that installed it. It is lazily
  *   `require()`d only in the fallback branch, and every bundle leaves it
  *   external.
  *
@@ -35,7 +36,6 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, join } from "node:path";
-import { launchedThroughNpx } from "../app-identity.js";
 import { getEnv } from "../env.js";
 import { ConfigError } from "../errors.js";
 import { logger } from "../logger.js";
@@ -66,10 +66,8 @@ type DriverKind = "node" | "wasm";
 /**
  * Minimum Node.js version (major, minor) that ships a usable built-in
  * `node:sqlite` (`DatabaseSync`). Below this the WASM fallback is used.
- * The `engines` range of {@link WASM_DRIVER_PACKAGE} must be every version
- * below it (`test/lib/db/sqlite.test.ts` checks this).
  */
-export const NODE_SQLITE_MIN_VERSION = [22, 15] as const;
+const NODE_SQLITE_MIN_VERSION = [22, 15] as const;
 
 /** The optional dependency that provides the WASM driver. */
 export const WASM_DRIVER_PACKAGE = "@sentry/cli-sqlite-wasm";
@@ -238,13 +236,12 @@ export function __setDriverForTests(kind: DriverKind | null): void {
 
 /**
  * Where this Node.js likely came from, guessed from the environment, so the
- * error can say what to change. `ci.js` is required lazily: the error is rare
- * and this module is on the shell-completion fast path.
+ * error can say what to change.
  */
 function describeRuntimeSource(
   env: NodeJS.ProcessEnv,
   minVersion: string,
-): string {
+): string[] {
   const newer = findNodeWithSqliteOnPath(env);
   const hints: string[] = [];
   if (env["XCODE_VERSION_ACTUAL"]) {
@@ -262,21 +259,7 @@ function describeRuntimeSource(
       `Node.js ${newer.version} at ${newer.path}, also on your PATH, has node:sqlite: run the CLI with that one.`,
     );
   }
-  if (launchedThroughNpx()) {
-    hints.push(
-      "npx shares its cache (~/.npm/_npx) across Node.js versions, so a CLI it installed on a newer Node.js has no driver here. " +
-        "Remove ~/.npm/_npx so npx installs it again for this Node.js.",
-    );
-  }
-  const { isCi } = _require("../ci.js") as typeof import("../ci.js");
-  if (isCi(env)) {
-    hints.push(
-      "In CI, install dependencies with the Node.js that runs the CLI, and don't restore node_modules cached from another Node.js version.",
-    );
-  }
-  return hints.length > 0
-    ? hints.join(" ")
-    : "This happens with a global install or npx cache shared between Node.js versions, or a build tool that runs its own Node.js.";
+  return hints;
 }
 
 /**
@@ -320,10 +303,8 @@ function findNodeWithSqliteOnPath(
  * store that reads nothing and throws this on writes to persistent tables, so
  * only commands that must save something fail.
  *
- * npm and pnpm skip the package when they install on Node.js 22.15+, because
- * of its `engines` range. The CLI then has no driver wherever an older
- * Node.js runs that install, such as an Xcode build phase whose
- * `NODE_BINARY` still points at an older version.
+ * The package is an optional dependency, so an install that leaves those
+ * out has no driver on Node.js < 22.15.
  */
 export class MissingSqliteDriverError extends ConfigError {
   /**
@@ -337,9 +318,11 @@ export class MissingSqliteDriverError extends ConfigError {
     const minVersion = NODE_SQLITE_MIN_VERSION.join(".");
     super(
       `${problem}: ${runtime} (${process.execPath}) has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE} isn't installed.\n\n` +
-        `npm and pnpm skip ${WASM_DRIVER_PACKAGE} when they install on Node.js ${minVersion}+, so the CLI was likely installed with a newer Node.js than the one running it now. ` +
-        describeRuntimeSource(getEnv(), minVersion),
-      `Run the CLI with Node.js ${minVersion} or later, reinstall dependencies with this Node.js, or install the standalone binary (curl -fsSL https://cli.sentry.dev/install | bash). ` +
+        [
+          `${WASM_DRIVER_PACKAGE} is an optional dependency of the CLI, so an install that leaves out optional dependencies, such as \`npm install --omit=optional\`, doesn't have it.`,
+          ...describeRuntimeSource(getEnv(), minVersion),
+        ].join(" "),
+      `Run the CLI with Node.js ${minVersion} or later, reinstall dependencies with optional dependencies included, or install the standalone binary (curl -fsSL https://cli.sentry.dev/install | bash). ` +
         "Commands that only need an auth token work without the local database: set SENTRY_AUTH_TOKEN.",
     );
     this.name = "MissingSqliteDriverError";

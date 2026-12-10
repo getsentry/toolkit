@@ -40,7 +40,7 @@
     "node": ">=20.0"
   },
   "optionalDependencies": {
-    "@sentry/cli-sqlite-wasm": "0.8.59"
+    "@sentry/cli-sqlite-wasm": "0.8.61"
   },
   "devEngines": {
     "runtime": {

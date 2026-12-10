@@ -1,7 +1,7 @@
 /**
  * The CLI on a runtime with no SQLite driver: Node.js < 22.15 without the
- * optional `@sentry/cli-sqlite-wasm` package, as when npm installed the CLI
- * on Node.js 22.15+ and a build tool runs it with an older Node.js.
+ * optional `@sentry/cli-sqlite-wasm` package, as when the install left out
+ * optional dependencies.
  *
  * Commands that don't need the local database run with reads that miss and
  * cache writes dropped, with auth from `SENTRY_AUTH_TOKEN`. Commands that
@@ -35,7 +35,7 @@ const CLI_DIR = join(import.meta.dirname, "../..");
 const PRELOAD = join(CLI_DIR, "test/fixtures/no-sqlite-driver.mjs");
 
 const DRIVER_ERROR = "has no built-in SQLite (node:sqlite)";
-const MISMATCH_HINT = "likely installed with a newer Node.js";
+const OMITTED_HINT = "npm install --omit=optional";
 
 /**
  * Stands in for Sentry: lists one organization, whose region the CLI caches,
@@ -217,7 +217,7 @@ describe("without a SQLite driver", () => {
     expect(result.stderr).toContain(
       "Can't save to the Sentry CLI's local database",
     );
-    expect(result.stderr).toContain(MISMATCH_HINT);
+    expect(result.stderr).toContain(OMITTED_HINT);
     expect(requests).toEqual([]);
   });
 
