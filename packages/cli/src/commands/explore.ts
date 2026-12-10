@@ -1058,7 +1058,7 @@ export const exploreCommand = buildListCommand("explore", {
       const annotations = flags.annotations
         ? (
             await listTimeseriesAnnotations(org, {
-              project: projectId ? String(projectId) : project,
+              projectId,
               environment,
               scope: annotationScopesForDataset(resolved.dataset),
               limit: ANNOTATION_OVERLAY_LIMIT,

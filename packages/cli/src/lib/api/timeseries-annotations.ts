@@ -1,52 +1,29 @@
 /**
  * Timeseries annotation reads.
  *
- * `GET /organizations/{org}/timeseries-annotations/` is public_experimental
- * but not yet in the OpenAPI catalog this CLI generates `@sentry/api` from, so
- * the call goes through `apiRequestToRegion`. Revisit once the route lands in
- * `@sentry/api`.
- * Omitting `annotationType` asks for every kind the organization returns.
- * This module does not invent rows.
- *
- * A request that sends `pageSize` reads a limited slice of stored annotations
- * and a limited slice of releases. Each response cursor is that source's last
- * included row, and its fields follow `sort` and `pin`. A missing cursor means
- * that source is finished. List pagination has one cursor, so the two source
- * cursors are packed into it and unpacked on the next request. `sort` and
- * `pin` are sent again with those cursors.
- * A request that sends none of `pageSize`, `annotationCursor`, or
- * `releaseCursor` still answers with one `cursor` and a `Link` header; a
- * cursor from that response stays on that path.
+ * `GET /organizations/{org}/timeseries-annotations/` is public_experimental and
+ * in `@sentry/api`, so the call goes through the generated
+ * `listOrganizationTimeseriesAnnotations` operation. Omitting `annotationType`
+ * asks for every kind the organization returns, releases included. This module
+ * does not invent rows.
  */
 
-import { array, looseObject, optional, string, union } from "valibot";
+import { listOrganizationTimeseriesAnnotations } from "@sentry/api";
+import { array } from "valibot";
 
 import { TimeseriesAnnotationSchema } from "../../types/timeseries-annotation.js";
 import type { TimeseriesAnnotation } from "../../types/timeseries-annotation.js";
-import { resolveOrgRegion } from "../region.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 import {
+  getOrgSdkConfig,
   type PaginatedResponse,
-  apiRequestToRegion,
-  paginate,
-  parseLinkHeader,
+  paginatedResponse,
+  unwrapPaginatedResult,
+  validateResponse,
 } from "./infrastructure.js";
 
-/**
- * Prefix for the one list cursor that carries both source cursors.
- * The characters after it are percent-encoded and contain no raw `:`, so the
- * list paginator treats the string as an opaque server cursor.
- */
-const SOURCE_CURSOR_PREFIX = "ann1~";
-
-const TimeseriesAnnotationPageSchema = union([
-  looseObject({
-    data: array(TimeseriesAnnotationSchema),
-    annotationCursor: optional(string()),
-    releaseCursor: optional(string()),
-  }),
-  array(TimeseriesAnnotationSchema),
-]);
+const TimeseriesAnnotationListSchema = array(TimeseriesAnnotationSchema);
 
 /** `sort` values the list endpoint accepts. */
 export type TimeseriesAnnotationSort =
@@ -64,10 +41,10 @@ export type TimeseriesAnnotationListOptions = {
   /** Sends `pin=pinned` so pinned rows lead. Omitted leaves order alone. */
   pin?: boolean | undefined;
   /**
-   * Project slug or numeric id. Sent as `project`, which accepts either.
-   * Omitted to list every project the token can access.
+   * Numeric project id. Omitted to list every project the token can access,
+   * which still returns org-wide and globally scoped rows.
    */
-  project?: string | undefined;
+  projectId?: number | undefined;
   environment?: readonly string[] | undefined;
   scope?: readonly string[] | undefined;
   annotationType?: readonly string[] | undefined;
@@ -81,80 +58,6 @@ function repeated(values: readonly string[] | undefined): string[] | undefined {
   return values && values.length > 0 ? [...values] : undefined;
 }
 
-function packSourceCursors(
-  annotationCursor: string | undefined,
-  releaseCursor: string | undefined,
-): string | undefined {
-  if (!annotationCursor && !releaseCursor) {
-    return undefined;
-  }
-  return `${SOURCE_CURSOR_PREFIX}${encodeURIComponent(annotationCursor ?? "")}~${encodeURIComponent(releaseCursor ?? "")}`;
-}
-
-function unpackSourceCursors(cursor: string): {
-  annotationCursor?: string;
-  releaseCursor?: string;
-} {
-  const body = cursor.slice(SOURCE_CURSOR_PREFIX.length);
-  const splitAt = body.indexOf("~");
-  if (splitAt < 0) {
-    return {};
-  }
-  const annotationCursor = decodeURIComponent(body.slice(0, splitAt));
-  const releaseCursor = decodeURIComponent(body.slice(splitAt + 1));
-  return {
-    ...(annotationCursor ? { annotationCursor } : {}),
-    ...(releaseCursor ? { releaseCursor } : {}),
-  };
-}
-
-async function fetchTimeseriesAnnotationPage(
-  regionUrl: string,
-  orgSlug: string,
-  options: TimeseriesAnnotationListOptions,
-  perPage: number,
-  cursor: string | undefined,
-): Promise<PaginatedResponse<TimeseriesAnnotation[]>> {
-  const keyset =
-    cursor === undefined || cursor.startsWith(SOURCE_CURSOR_PREFIX);
-  const sources = cursor?.startsWith(SOURCE_CURSOR_PREFIX)
-    ? unpackSourceCursors(cursor)
-    : {};
-  const { data, headers } = await apiRequestToRegion(
-    regionUrl,
-    `/organizations/${orgSlug}/timeseries-annotations/`,
-    {
-      params: {
-        ...(keyset
-          ? { pageSize: perPage, ...sources }
-          : { per_page: perPage, cursor }),
-        project: options.project,
-        environment: repeated(options.environment),
-        scope: repeated(options.scope),
-        annotationType: repeated(options.annotationType),
-        severity: repeated(options.severity),
-        statsPeriod: options.statsPeriod,
-        start: options.start,
-        end: options.end,
-        sort: options.sort,
-        pin: options.pin ? "pinned" : undefined,
-      },
-      schema: TimeseriesAnnotationPageSchema,
-    },
-  );
-  if (Array.isArray(data)) {
-    const { nextCursor } = parseLinkHeader(headers.get("link") ?? null);
-    return nextCursor === undefined ? { data } : { data, nextCursor };
-  }
-  const nextCursor = packSourceCursors(
-    data.annotationCursor,
-    data.releaseCursor,
-  );
-  return nextCursor === undefined
-    ? { data: data.data }
-    : { data: data.data, nextCursor };
-}
-
 /**
  * List timeseries annotations overlapping the requested window.
  *
@@ -166,8 +69,34 @@ export async function listTimeseriesAnnotations(
   orgSlug: string,
   options: TimeseriesAnnotationListOptions = {},
 ): Promise<PaginatedResponse<TimeseriesAnnotation[]>> {
-  const regionUrl = await resolveOrgRegion(orgSlug);
-  return await paginate(options, (perPage, cursor) =>
-    fetchTimeseriesAnnotationPage(regionUrl, orgSlug, options, perPage, cursor),
+  const result = await listOrganizationTimeseriesAnnotations({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug },
+    query: omitUndefined({
+      per_page: options.limit,
+      cursor: options.cursor,
+      project:
+        options.projectId !== undefined ? [options.projectId] : undefined,
+      environment: repeated(options.environment),
+      scope: repeated(options.scope),
+      annotationType: repeated(options.annotationType),
+      severity: repeated(options.severity),
+      statsPeriod: options.statsPeriod,
+      start: options.start,
+      end: options.end,
+      sort: options.sort,
+      pin: options.pin ? ("pinned" as const) : undefined,
+    }),
+  });
+  const page = unwrapPaginatedResult<unknown>(
+    result,
+    "Failed to list timeseries annotations",
   );
+  const data = validateResponse(
+    TimeseriesAnnotationListSchema,
+    page.data,
+    `/organizations/${orgSlug}/timeseries-annotations/`,
+    page.response?.status ?? 0,
+  );
+  return paginatedResponse(data, page.nextCursor);
 }
