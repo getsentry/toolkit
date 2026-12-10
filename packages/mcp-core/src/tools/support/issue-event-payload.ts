@@ -240,9 +240,11 @@ function mapExceptions(event: Event): IssueEventPayload["exceptions"] {
                 : null,
           }
         : null,
-      // like the markdown view, only the raised exception's relevant frame gets context and variables
+      // like the markdown view, only the raised exception's relevant frame gets context and variables.
+      // Each exception in a chain repeats the same framework frames, so they collapse.
       stacktrace: mapStructuredStacktrace(exception.stacktrace, {
         detail: index === 0,
+        collapseLibraryFrames: true,
       }),
     }));
   return exceptions.length > 0 ? exceptions : null;

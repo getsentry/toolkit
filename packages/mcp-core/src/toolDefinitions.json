@@ -7314,6 +7314,10 @@
                         },
                         "framesOmitted": {
                           "type": ["number", "null"]
+                        },
+                        "libraryFramesOmitted": {
+                          "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                          "type": "number"
                         }
                       },
                       "required": ["frames", "framesOmitted"],
@@ -7455,6 +7459,10 @@
                 },
                 "framesOmitted": {
                   "type": ["number", "null"]
+                },
+                "libraryFramesOmitted": {
+                  "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                  "type": "number"
                 }
               },
               "required": ["frames", "framesOmitted"],
@@ -8537,6 +8545,10 @@
                               },
                               "framesOmitted": {
                                 "type": ["number", "null"]
+                              },
+                              "libraryFramesOmitted": {
+                                "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                                "type": "number"
                               }
                             },
                             "required": ["frames", "framesOmitted"],
@@ -8703,6 +8715,10 @@
                             },
                             "framesOmitted": {
                               "type": ["number", "null"]
+                            },
+                            "libraryFramesOmitted": {
+                              "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                              "type": "number"
                             }
                           },
                           "required": ["frames", "framesOmitted"],
@@ -8801,6 +8817,10 @@
                     },
                     "framesOmitted": {
                       "type": ["number", "null"]
+                    },
+                    "libraryFramesOmitted": {
+                      "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                      "type": "number"
                     }
                   },
                   "required": ["frames", "framesOmitted"],
