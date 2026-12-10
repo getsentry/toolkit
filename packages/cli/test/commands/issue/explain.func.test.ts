@@ -67,7 +67,7 @@ describe("Seer command flags", () => {
       [planCommand, "sentry issue plan"],
     ] as const) {
       const info = buildCommandInfo(cmd as never, path);
-      expect(info.aliases.f).toBe("force");
+      expect(info.aliases["f"]).toBe("force");
       expect(info.flags.map((flag) => flag.name)).not.toContain("fresh");
     }
   });
