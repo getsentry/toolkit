@@ -1,7 +1,17 @@
 /// <reference types="vitest" />
+import path from "node:path";
 import { defineConfig } from "vitest/config";
 
+const mocksSrc = path.resolve(import.meta.dirname, "../mcp-server-mocks/src");
+
 export default defineConfig({
+  resolve: {
+    alias: {
+      "@sentry/mcp-server-mocks/payloads": path.join(mocksSrc, "payloads.ts"),
+      "@sentry/mcp-server-mocks/utils": path.join(mocksSrc, "utils.ts"),
+      "@sentry/mcp-server-mocks": path.join(mocksSrc, "index.ts"),
+    },
+  },
   test: {
     include: ["**/*.{test,spec}.{js,mjs,cjs,ts,mts,cts,jsx,tsx}"],
     coverage: {
@@ -9,12 +19,19 @@ export default defineConfig({
       reporter: ["text", "json", "html"],
       include: ["**/*.ts"],
     },
-    globalSetup: ["src/test-utils/build-mocks.ts"],
+    // Load the aliased mocks TypeScript source natively in Node instead of
+    // transforming it through Vite's module runner in every test file.
+    execArgv: [
+      "--experimental-strip-types",
+      "--import",
+      path.resolve(
+        import.meta.dirname,
+        "../../scripts/strip-types-resolve.mjs",
+      ),
+    ],
     server: {
       deps: {
-        // Load the mocks package's build natively instead of transforming it
-        // through Vite for every test file.
-        external: [/mcp-server-mocks\/dist\//],
+        external: [/mcp-server-mocks\/src\//],
       },
     },
     setupFiles: [
