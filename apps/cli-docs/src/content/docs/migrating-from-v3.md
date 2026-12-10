@@ -251,8 +251,8 @@ plural form:
 
 The same goes for other v3 syntax that v4 rejects, such as `-o`/`-p`,
 `--auth-token`, `--url` before the command, `releases files … upload-sourcemaps`,
-`releases deploys … new`, `sourcemaps inject --release`, and flags v4
-dropped: the CLI warns and runs the v4 command built from your arguments.
+`releases deploys … new`, `sourcemaps inject --release`, `-V` for
+`--version`, and flags v4 dropped: the CLI warns and runs the v4 command built from your arguments.
 Where v4 takes one directory per run, as `sourcemap upload` and
 `sourcemap inject` do, it runs one command per directory and stops at the
 first that fails. When an argument v3 also required is missing, such as a
