@@ -17,7 +17,10 @@ vi.mock("../../../src/commands/issue/utils.js", async (importOriginal) => {
 import { commentCommand } from "../../../src/commands/issue/comment.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as issueUtils from "../../../src/commands/issue/utils.js";
-import { isDuplicateNoteError } from "../../../src/lib/api/issue-notes.js";
+import {
+  createIssueNote,
+  isDuplicateNoteError,
+} from "../../../src/lib/api/issue-notes.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
@@ -141,6 +144,19 @@ describe("isDuplicateNoteError", () => {
         new ApiError("failed", 400, "You have already posted that comment."),
       ),
     ).toBe(true);
+  });
+
+  test("matches the 400 the notes endpoint returns for a repeated note", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json(
+        { detail: "You have already posted that comment." },
+        { status: 400 },
+      ),
+    );
+    const error = await createIssueNote("test-org", "123456789", "Again").catch(
+      (caught: unknown) => caught,
+    );
+    expect(isDuplicateNoteError(error)).toBe(true);
   });
 
   test("ignores other errors", () => {
