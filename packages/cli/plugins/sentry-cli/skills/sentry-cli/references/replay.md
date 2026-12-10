@@ -119,9 +119,14 @@ View a Session Replay
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `activity` | array | Summarized replay activity |
+| `activity[].timestampMs` | number \| null | Milliseconds since UNIX epoch for the activity event |
+| `activity[].label` | string | Activity label |
+| `activity[].details` | array | Supplemental activity details |
 | `browser` | object \| null | Browser metadata |
 | `count_dead_clicks` | number \| null | Dead click count |
 | `count_errors` | number \| null | Associated error count |
@@ -156,7 +161,16 @@ View a Session Replay
 | `replay_type` | string \| null | Replay type |
 | `org` | string | Organization slug |
 | `relatedIssues` | array | Replay-related issues |
+| `relatedIssues[].eventId` | string | Replay-linked event ID |
+| `relatedIssues[].issueId` | string \| null | Resolved issue ID |
+| `relatedIssues[].shortId` | string \| null | Resolved issue short ID |
+| `relatedIssues[].title` | string \| null | Resolved issue title |
 | `relatedTraces` | array | Replay-related traces |
+| `relatedTraces[].traceId` | string | Replay-linked trace ID |
+| `relatedTraces[].errorCount` | number \| null | Trace error count |
+| `relatedTraces[].logCount` | number \| null | Trace log count |
+| `relatedTraces[].performanceIssueCount` | number \| null | Trace performance issue count |
+| `relatedTraces[].spanCount` | number \| null | Trace span count |
 
 **Examples:**
 

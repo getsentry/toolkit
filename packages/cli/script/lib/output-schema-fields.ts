@@ -139,8 +139,8 @@ function valibotTypeToString(input: ValibotSchemaNode): {
  * Extract field metadata from a valibot object schema.
  *
  * Returns an array of {@link SchemaFieldInfo} describing each top-level
- * field's name, type, description, and optionality. Returns an empty
- * array for non-object schemas.
+ * field's name, type, description, and optionality, and the item fields of
+ * arrays of objects. Returns an empty array for non-object schemas.
  *
  * @param schema - A valibot schema (typically `object({...})`)
  */
@@ -151,20 +151,7 @@ export function extractSchemaFields(schema: GenericSchema): SchemaFieldInfo[] {
     return [];
   }
 
-  const entries = node.entries;
-  if (!entries) {
-    return [];
-  }
-
-  return Object.entries(entries).map(([name, fieldSchema]) => {
-    const { type, optional } = valibotTypeToString(fieldSchema);
-    return {
-      name,
-      type,
-      description: findDescription(fieldSchema),
-      optional,
-    };
-  });
+  return fieldsOf([node]);
 }
 
 /** Wrapper types {@link objectsOf} looks through to the schema they hold. */
@@ -185,6 +172,43 @@ function objectsOf(schema: ValibotSchemaNode): ValibotSchemaNode[] {
     return (node.options as ValibotSchemaNode[]).flatMap(objectsOf);
   }
   return node.entries ? [node] : [];
+}
+
+/**
+ * The fields of `objects`, once per name in first-seen order, each with the
+ * item fields of an array of objects in {@link SchemaFieldInfo.items}.
+ */
+function fieldsOf(objects: ValibotSchemaNode[]): SchemaFieldInfo[] {
+  const fields = new Map<string, SchemaFieldInfo>();
+  for (const { entries = {} } of objects) {
+    for (const [name, fieldSchema] of Object.entries(entries)) {
+      if (fields.has(name)) {
+        continue;
+      }
+      const { type, optional } = valibotTypeToString(fieldSchema);
+      const item = arrayItemOf(fieldSchema);
+      const items = item ? fieldsOf(objectsOf(item)) : [];
+      fields.set(name, {
+        name,
+        type,
+        description: findDescription(fieldSchema),
+        optional,
+        ...(items.length > 0 && { items }),
+      });
+    }
+  }
+  return [...fields.values()];
+}
+
+/** The item schema of an array field, through pipes and wrappers. */
+function arrayItemOf(schema: ValibotSchemaNode): ValibotSchemaNode | undefined {
+  const node = unwrapPipe(schema);
+  if (node.type === "array") {
+    return node.item;
+  }
+  return node.wrapped && WRAPPER_TYPES.has(node.type)
+    ? arrayItemOf(node.wrapped)
+    : undefined;
 }
 
 /**

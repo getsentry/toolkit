@@ -6,6 +6,7 @@ import {
   formatCommandArguments,
   formatCommandExamples,
   formatDestructiveNotice,
+  formatJsonFields,
 } from "../../script/generate-skill-markdown.js";
 import { listCommand } from "../../src/commands/agent-conversation/list.js";
 import { viewCommand } from "../../src/commands/agent-conversation/view.js";
@@ -194,4 +195,48 @@ test("published skill matches the plugin and links to its references", async () 
   expect(await realpath(`${published}/references`)).toBe(
     await realpath(`${plugin}/references`),
   );
+});
+
+describe("formatJsonFields", () => {
+  test("renders the item fields of arrays as name[].field rows", () => {
+    const table = formatJsonFields([
+      { name: "id", type: "string", description: "Issue ID", optional: false },
+      {
+        name: "activity",
+        type: "array",
+        description: "Entries",
+        optional: false,
+        items: [
+          {
+            name: "type",
+            type: "string",
+            description: "Activity type",
+            optional: false,
+          },
+          {
+            name: "commits",
+            type: "array | null",
+            optional: false,
+            items: [{ name: "id", type: "string", optional: false }],
+          },
+        ],
+      },
+    ]);
+    expect(table).toContain("select one with `--fields name.field`");
+    expect(table.split("\n").filter((line) => line.startsWith("| `"))).toEqual([
+      "| `id` | string | Issue ID |",
+      "| `activity` | array | Entries |",
+      "| `activity[].type` | string | Activity type |",
+      "| `activity[].commits` | array \\| null |  |",
+      "| `activity[].commits[].id` | string |  |",
+    ]);
+  });
+
+  test("leaves out the item-row note when no field has items", () => {
+    const table = formatJsonFields([
+      { name: "id", type: "string", optional: false },
+    ]);
+    expect(table).not.toContain("name[].field");
+    expect(table).toContain("| `id` | string |  |");
+  });
 });

@@ -101,6 +101,8 @@ View a User Feedback item
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Numeric issue ID |
@@ -130,6 +132,15 @@ View a User Feedback item
 | `event` | unknown \| null | Latest feedback event |
 | `replayIds` | array | Related Session Replay IDs |
 | `attachments` | array | Attachments on the latest feedback event |
+| `attachments[].id` | string | ID of the attachment |
+| `attachments[].event_id` | string | ID of the event the attachment belongs to |
+| `attachments[].type` | string | Type of the attachment, such as event.attachment or event.minidump |
+| `attachments[].name` | string | File name of the attachment |
+| `attachments[].mimetype` | string \| null | MIME type of the attachment |
+| `attachments[].dateCreated` | string | When the attachment was stored (ISO 8601) |
+| `attachments[].size` | number | Size of the attachment in bytes |
+| `attachments[].headers` | object | Legacy field. Only contains Content-Type, which matches mimetype |
+| `attachments[].sha1` | string \| null | Legacy field, always null |
 
 **Examples:**
 

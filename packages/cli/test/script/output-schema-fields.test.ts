@@ -52,6 +52,79 @@ describe("extractSchemaFields", () => {
     expect(field?.type).toBe("object");
   });
 
+  test("lists the item fields of arrays of objects, through wrappers", () => {
+    const [field] = extractSchemaFields(
+      object({
+        activity: pipe(
+          optional(
+            nullable(
+              array(
+                object({
+                  type: pipe(string(), description("Activity type")),
+                  commits: array(object({ id: string() })),
+                  tags: array(string()),
+                }),
+              ),
+            ),
+          ),
+          description("Entries"),
+        ),
+      }),
+    );
+    expect(field).toEqual({
+      name: "activity",
+      type: "array | null",
+      description: "Entries",
+      optional: true,
+      items: [
+        {
+          name: "type",
+          type: "string",
+          description: "Activity type",
+          optional: false,
+        },
+        {
+          name: "commits",
+          type: "array",
+          description: undefined,
+          optional: false,
+          items: [
+            {
+              name: "id",
+              type: "string",
+              description: undefined,
+              optional: false,
+            },
+          ],
+        },
+        {
+          name: "tags",
+          type: "array",
+          description: undefined,
+          optional: false,
+        },
+      ],
+    });
+  });
+
+  test("merges the item fields of union members once per name", () => {
+    const [field] = extractSchemaFields(
+      object({
+        widgets: array(
+          union([
+            object({ id: string(), title: string() }),
+            object({ id: string(), query: string() }),
+          ]),
+        ),
+      }),
+    );
+    expect(field?.items?.map((item) => item.name)).toEqual([
+      "id",
+      "title",
+      "query",
+    ]);
+  });
+
   test("prefers a description the CLI adds over the API's", () => {
     const [field] = extractSchemaFields(
       object({ formatted: pipe(apiField, description("CLI description")) }),

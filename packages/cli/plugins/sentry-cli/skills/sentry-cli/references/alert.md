@@ -186,6 +186,8 @@ Edit an issue alert rule
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Alert rule ID |
@@ -197,6 +199,21 @@ Edit an issue alert rule
 | `dateUpdated` | string | When the workflow was last updated (ISO 8601) |
 | `triggers` | object \| null | Conditions on which the workflow triggers |
 | `actionFilters` | array \| null | Filters to run before actions fire, each with the actions to fire |
+| `actionFilters[].id` | string | ID of the condition group |
+| `actionFilters[].organizationId` | string | ID of the organization |
+| `actionFilters[].logicType` | string | How the conditions in the group combine |
+| `actionFilters[].conditions` | array | Conditions in the group |
+| `actionFilters[].conditions[].id` | string | ID of the condition |
+| `actionFilters[].conditions[].type` | string | Type of the condition, such as first_seen_event or level |
+| `actionFilters[].conditions[].comparison` | number \| string \| boolean \| object \| array | Value the condition compares against, which depends on its type |
+| `actionFilters[].conditions[].conditionResult` | boolean \| number \| unknown \| null | Result the condition produces when it matches: true for alert conditions, or the priority level for monitor conditions |
+| `actionFilters[].actions` | array | Actions to fire when the conditions pass |
+| `actionFilters[].actions[].id` | string | ID of the action |
+| `actionFilters[].actions[].type` | string | Type of the action |
+| `actionFilters[].actions[].integrationId` | string \| null | ID of the integration the action uses. Null for actions without one |
+| `actionFilters[].actions[].data` | object | Extra data for the action, which depends on its type |
+| `actionFilters[].actions[].config` | object | Configuration of the action, such as targetType and targetIdentifier |
+| `actionFilters[].actions[].status` | string | Status of the action |
 | `environment` | string \| null | Name of the environment the workflow is limited to. Null for all environments |
 | `config` | object | Configuration of the workflow, such as frequency in minutes |
 | `detectorIds` | array \| null | IDs of the monitors connected to the workflow |
@@ -388,6 +405,8 @@ Edit a metric alert rule
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `owner` | object \| null | Team or user that owns the monitor |
@@ -402,6 +421,11 @@ Edit a metric alert rule
 | `dateCreated` | string | When the monitor was created (ISO 8601) |
 | `dateUpdated` | string | When the monitor was last updated (ISO 8601) |
 | `dataSources` | array \| null | Data sources the monitor evaluates, such as a query subscription |
+| `dataSources[].id` | string | ID of the data source |
+| `dataSources[].organizationId` | string | ID of the organization |
+| `dataSources[].type` | string | Type of the data source |
+| `dataSources[].sourceId` | string | ID of the query subscription, cron monitor or uptime subscription |
+| `dataSources[].queryObj` | object \| unknown \| null | The query subscription, cron monitor or uptime subscription, which depends on type. Null when it no longer exists |
 | `conditionGroup` | object \| null | Conditions that decide the monitor's status |
 | `config` | object | Configuration of the monitor, which depends on its type |
 | `enabled` | boolean | Whether the monitor is enabled |

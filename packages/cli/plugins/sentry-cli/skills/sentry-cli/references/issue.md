@@ -111,6 +111,8 @@ List events for a specific issue
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Internal event ID |
@@ -124,6 +126,9 @@ List events for a specific issue
 | `culprit` | string \| null | Function or module that caused the event |
 | `user` | object \| null | User context of the event |
 | `tags` | array | Tags attached to the event |
+| `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
+| `tags[].key` | string | Tag key |
+| `tags[].value` | string | Tag value |
 | `platform` | string \| null | Platform of the event, such as python or javascript |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
@@ -171,11 +176,20 @@ Show the top values of an issue tag
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `uniqueValues` | number \| null | Number of distinct values seen for the tag key |
 | `totalValues` | number \| null | Total retained events, including missing tag values; not a lifetime count |
 | `topValues` | array \| null | Up to 9 values ordered by count, with nullable counts and first/last seen timestamps |
+| `topValues[].query` | string \| null | Search query that matches events with the tag value. Only set for the user tag |
+| `topValues[].key` | string | Tag key, with the `sentry:` prefix removed from built-in keys |
+| `topValues[].name` | string \| null | Display label of the tag value. For the user tag, the `id:`, `email:`, `username:` or `ip:` prefix is removed |
+| `topValues[].value` | string \| null | Tag value |
+| `topValues[].count` | number \| null | Number of events with the tag value. Null for an empty value |
+| `topValues[].lastSeen` | string \| null | When the tag value was last seen (ISO 8601). Null for an empty value |
+| `topValues[].firstSeen` | string \| null | When the tag value was first seen (ISO 8601). Null for an empty value |
 | `key` | string | Tag key, with the `sentry:` prefix removed from built-in keys |
 | `name` | string | Display label of the tag key |
 
