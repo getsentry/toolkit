@@ -4014,7 +4014,7 @@
   {
     "name": "get_agent_conversation_details",
     "title": "Get Agent Conversation Details",
-    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
+    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation), or of one trace's AI spans for agent runs without a conversation ID: user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4023,8 +4023,14 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "conversationId": {
+          "description": "The agent conversation ID from gen_ai.conversation.id. Pass this or `traceId`.",
           "type": "string",
-          "description": "The agent conversation ID from gen_ai.conversation.id."
+          "minLength": 1
+        },
+        "traceId": {
+          "description": "Trace ID to read instead of a conversation: the transcript of that trace's gen_ai spans, for runs with no gen_ai.conversation.id.",
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{32}$"
         },
         "project": {
           "description": "Numeric project ID to scope the lookup; omit to search all projects.",
@@ -4055,13 +4061,26 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "conversationId"]
+      "required": ["organizationSlug"]
     },
     "outputSchema": {
       "type": "object",
       "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["conversation", "trace"]
+        },
         "conversationId": {
           "type": "string"
+        },
+        "traceId": {
+          "type": "string"
+        },
+        "conversationIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "title": {
           "type": ["string", "null"]
@@ -4536,6 +4555,7 @@
         }
       },
       "required": [
+        "kind",
         "conversationId",
         "title",
         "organizationSlug",
@@ -4573,8 +4593,14 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "conversationId": {
+          "description": "The agent conversation ID from gen_ai.conversation.id. Pass this or `traceId`.",
           "type": "string",
-          "description": "The agent conversation ID from gen_ai.conversation.id."
+          "minLength": 1
+        },
+        "traceId": {
+          "description": "Trace ID to read instead of a conversation: the transcript of that trace's gen_ai spans, for runs with no gen_ai.conversation.id.",
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{32}$"
         },
         "project": {
           "description": "Numeric project ID to scope the lookup; omit to search all projects.",
@@ -4605,13 +4631,26 @@
           "type": "boolean"
         }
       },
-      "required": ["organizationSlug", "conversationId"]
+      "required": ["organizationSlug"]
     },
     "outputSchema": {
       "type": "object",
       "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["conversation", "trace"]
+        },
         "conversationId": {
           "type": "string"
+        },
+        "traceId": {
+          "type": "string"
+        },
+        "conversationIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         },
         "title": {
           "type": ["string", "null"]
@@ -5086,6 +5125,7 @@
         }
       },
       "required": [
+        "kind",
         "conversationId",
         "title",
         "organizationSlug",

@@ -2,7 +2,7 @@
 // transcript projection and keeps detail output chronological and debugger
 // oriented instead of mirroring every raw span attribute.
 import { z } from "zod";
-import type { AIConversationSpan, SentryApiService } from "../../api-client";
+import type { AITraceSpan, SentryApiService } from "../../api-client";
 import { UserInputError } from "../../errors";
 import { omitUndefined } from "../../internal/type-guards";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
@@ -12,6 +12,7 @@ import {
   ParamCursor,
   ParamOrganizationSlug,
   ParamRegionUrl,
+  ParamTraceId,
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
@@ -209,7 +210,10 @@ const transcriptPageSchema = z.object({
 });
 
 export const aiConversationDetailsOutputSchema = z.object({
+  kind: z.enum(["conversation", "trace"]),
   conversationId: z.string(),
+  traceId: z.string().optional(),
+  conversationIds: z.array(z.string()).optional(),
   title: z.string().nullable(),
   organizationSlug: z.string(),
   url: z.string().url(),
@@ -264,7 +268,7 @@ function timestampMs(value: number): number {
   return Math.round(value * 1000);
 }
 
-function durationMs(span: AIConversationSpan): number {
+function durationMs(span: AITraceSpan): number {
   return Math.round(
     (span["precise.finish_ts"] - span["precise.start_ts"]) * 1000,
   );
@@ -298,7 +302,7 @@ function preview(
   return `${value.slice(0, limit)}… (+${value.length - limit} chars)`;
 }
 
-function getOperationType(span: AIConversationSpan): string | undefined {
+function getOperationType(span: AITraceSpan): string | undefined {
   const explicit = span["gen_ai.operation.type"];
   if (explicit) {
     return explicit;
@@ -409,7 +413,7 @@ function collectMessages(value: unknown): { role?: string; content: string }[] {
     );
 }
 
-function extractUserContent(span: AIConversationSpan): string | null {
+function extractUserContent(span: AITraceSpan): string | null {
   const raw =
     span["gen_ai.input.messages"] ?? span["gen_ai.request.messages"] ?? null;
   if (!raw) {
@@ -423,7 +427,7 @@ function extractUserContent(span: AIConversationSpan): string | null {
   return userMessage?.content ?? messages.at(-1)?.content ?? null;
 }
 
-function extractAssistantContent(span: AIConversationSpan): string | null {
+function extractAssistantContent(span: AITraceSpan): string | null {
   const outputMessages = span["gen_ai.output.messages"];
   if (outputMessages) {
     if (outputMessages === "[Filtered]") {
@@ -443,9 +447,7 @@ function extractAssistantContent(span: AIConversationSpan): string | null {
 }
 
 /** The GenAI metadata a timeline event carries; its payloads live in its span summary. */
-function buildGenAIMetadata(
-  span: AIConversationSpan,
-): GenAIMetadata | undefined {
+function buildGenAIMetadata(span: AITraceSpan): GenAIMetadata | undefined {
   const attributes = omitUndefined({
     operationType: getOperationType(span),
     agentName: span["gen_ai.agent.name"],
@@ -458,7 +460,7 @@ function buildGenAIMetadata(
 }
 
 /** A tool span with a name gets a tool call event, which shows its arguments and input. */
-function hasToolCallEvent(span: AIConversationSpan): boolean {
+function hasToolCallEvent(span: AITraceSpan): boolean {
   return getOperationType(span) === "tool" && Boolean(span["gen_ai.tool.name"]);
 }
 
@@ -468,7 +470,7 @@ function hasToolCallEvent(span: AIConversationSpan): boolean {
  * every other raw payload here, as a preview unless the projection is full.
  */
 function buildGenAIAttributes(
-  span: AIConversationSpan,
+  span: AITraceSpan,
   projection: Projection,
 ): GenAIAttributes | undefined {
   const truncatedFields: string[] = [];
@@ -517,7 +519,7 @@ function buildGenAIAttributes(
 
 /** Builds the MCP-facing span summary with IDs for raw span follow-up. */
 function buildSpanSummary(
-  span: AIConversationSpan,
+  span: AITraceSpan,
   projection: Projection,
 ): SpanSummary {
   return omitUndefined({
@@ -540,7 +542,7 @@ function buildSpanSummary(
 
 /** Previews a timeline event's content and records the span when it was cut. */
 function previewContent(
-  span: AIConversationSpan,
+  span: AITraceSpan,
   value: string | undefined,
   projection: Projection,
 ): string | undefined {
@@ -565,8 +567,8 @@ const TOOL_CONTENT_ATTRIBUTES = [
 
 /** Marks a step whose span recorded none of its content, so it is not read as empty. */
 function contentNotRecorded(
-  span: AIConversationSpan,
-  attributes: readonly (keyof AIConversationSpan)[],
+  span: AITraceSpan,
+  attributes: readonly (keyof AITraceSpan)[],
 ): false | undefined {
   return attributes.some((attribute) => span[attribute]) ? undefined : false;
 }
@@ -574,7 +576,7 @@ function contentNotRecorded(
 // Sentry's failure_count(): a status other than ok, cancelled, or unknown.
 const NON_FAILURE_STATUSES = new Set(["ok", "cancelled", "unknown"]);
 
-function countFailedSpans(spans: AIConversationSpan[]): number {
+function countFailedSpans(spans: AITraceSpan[]): number {
   return spans.filter((span) => {
     const status = span["span.status"];
     return (
@@ -586,7 +588,7 @@ function countFailedSpans(spans: AIConversationSpan[]): number {
 }
 
 function buildToolCall(
-  span: AIConversationSpan,
+  span: AITraceSpan,
   projection: Projection,
 ): ToolCall | null {
   const name = span["gen_ai.tool.name"];
@@ -614,7 +616,7 @@ function buildToolCall(
 }
 
 function buildMessageEvents(
-  span: AIConversationSpan,
+  span: AITraceSpan,
   projection: Projection,
 ): ConversationMessage[] {
   const spanDurationMs = durationMs(span);
@@ -695,7 +697,7 @@ function buildMessageEvents(
 }
 
 function extractTimeline(
-  spans: AIConversationSpan[],
+  spans: AITraceSpan[],
   projection: Projection,
 ): TimelineEvent[] {
   const events: TimelineEvent[] = [];
@@ -726,14 +728,14 @@ function extractTimeline(
   });
 }
 
-function countAICalls(spans: AIConversationSpan[]): number {
+function countAICalls(spans: AITraceSpan[]): number {
   return spans.filter((span) => getOperationType(span) === "ai_client").length;
 }
 
 /** Replaces the previews of one span on a page with its full content. */
 function showSpanInFull(
   paged: { events: TimelineEvent[]; summaries: SpanSummary[] },
-  span: AIConversationSpan,
+  span: AITraceSpan,
 ): { events: TimelineEvent[]; summaries: SpanSummary[] } {
   const full: Projection = { limit: undefined, truncatedSpanIds: new Set() };
   const fullEvents = extractTimeline([span], full);
@@ -748,11 +750,56 @@ function showSpanInFull(
   };
 }
 
+/** What the transcript is read from: a conversation, or one trace's spans. */
+type TranscriptSource =
+  | { kind: "conversation"; conversationId: string }
+  | { kind: "trace"; traceId: string; conversationIds: string[] };
+
+/**
+ * Notes for a transcript read by trace: whether the trace has an agent run,
+ * which conversations its spans belong to, and whether spans were left out.
+ */
+function traceNotes(
+  spans: AITraceSpan[],
+  conversationIds: string[],
+  hasMore: boolean,
+): string[] {
+  const notes: string[] = [];
+  if (hasMore) {
+    notes.push(
+      `Only the first ${spans.length} AI spans of this trace were read, so the transcript and its totals stop there.`,
+    );
+  }
+  if (!spans.some((span) => getOperationType(span) === "agent")) {
+    notes.push(
+      "This trace has no agent span (`gen_ai.operation.type:agent`), only LLM and tool calls.",
+    );
+  }
+  if (conversationIds.length === 0) {
+    notes.push(
+      "No span in this trace has `gen_ai.conversation.id`, so agent conversation search does not list it.",
+    );
+  } else {
+    const inConversation = spans.filter(
+      (span) => span["gen_ai.conversation.id"],
+    ).length;
+    const shown = conversationIds.slice(0, 3).map((id) => `\`${id}\``);
+    const more =
+      conversationIds.length > shown.length
+        ? ` and ${conversationIds.length - shown.length} more`
+        : "";
+    notes.push(
+      `${inConversation} of ${spans.length} spans in this trace belong to ${conversationIds.length === 1 ? "conversation" : "conversations"} ${shown.join(", ")}${more}. Pass one as \`conversationId\` for that whole conversation, which can cover other traces.`,
+    );
+  }
+  return notes;
+}
+
 /** Builds the stable structured artifact returned as conversation details. */
 function buildConversationArtifact({
   apiService,
   organizationSlug,
-  conversationId,
+  source,
   title,
   spans,
   lookupWindow,
@@ -760,17 +807,19 @@ function buildConversationArtifact({
   issues,
   cursor,
   spanId,
+  notes,
 }: {
   apiService: SentryApiService;
   organizationSlug: string;
-  conversationId: string;
+  source: TranscriptSource;
   title: string | null;
-  spans: AIConversationSpan[];
+  spans: AITraceSpan[];
   lookupWindow: LookupWindow;
   errors: number;
   issues: ConversationIssues | undefined;
   cursor: string | undefined;
   spanId: string | undefined;
+  notes: string[];
 }): AIConversationDetailsOutput {
   const previews: Projection = {
     limit: { content: CONTENT_PREVIEW_LENGTH, payload: PAYLOAD_PREVIEW_LENGTH },
@@ -792,7 +841,10 @@ function buildConversationArtifact({
     summaries: spanSummaries,
     cursor,
     spanId,
-    conversationLabel: `conversation ${conversationId}`,
+    conversationLabel:
+      source.kind === "trace"
+        ? `trace ${source.traceId}`
+        : `conversation ${source.conversationId}`,
   });
   const focusedSpan = spanId
     ? spans.find((span) => span.span_id === spanId.toLowerCase())
@@ -821,11 +873,30 @@ function buildConversationArtifact({
       ? Math.max(...spans.map((span) => span["precise.finish_ts"]))
       : null;
 
+  if (cutSpanIds.length > 0) {
+    notes.push(
+      `Content ending in \`… (+N chars)\` is a preview. Pass a step's \`spanId\` for its full content, such as \`${cutSpanIds[0]}\`.`,
+    );
+  }
+
   return omitUndefined({
-    conversationId,
+    ...(source.kind === "trace"
+      ? {
+          kind: source.kind,
+          conversationId: source.traceId,
+          traceId: source.traceId,
+          conversationIds: source.conversationIds,
+        }
+      : { kind: source.kind, conversationId: source.conversationId }),
     title,
     organizationSlug,
-    url: apiService.getAIConversationUrl(organizationSlug, conversationId),
+    url:
+      source.kind === "trace"
+        ? apiService.getTraceUrl(organizationSlug, source.traceId)
+        : apiService.getAIConversationUrl(
+            organizationSlug,
+            source.conversationId,
+          ),
     lookupWindow,
     startTimestamp:
       startTimestamp === null ? null : timestampMs(startTimestamp),
@@ -848,12 +919,7 @@ function buildConversationArtifact({
     spanSummaries: page.summaries,
     timeline: page.events,
     page: paged.page,
-    notes:
-      cutSpanIds.length > 0
-        ? [
-            `Content ending in \`… (+N chars)\` is a preview. Pass a step's \`spanId\` for its full content, such as \`${cutSpanIds[0]}\`.`,
-          ]
-        : undefined,
+    notes: notes.length > 0 ? notes : undefined,
   });
 }
 
@@ -864,14 +930,21 @@ export default defineTool({
   requiredScopes: ["event:read", "project:read"],
 
   description:
-    "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
+    "Get the transcript of one Sentry agent conversation (formerly AI conversation), or of one trace's AI spans for agent runs without a conversation ID: user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
 
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     conversationId: z
       .string()
       .trim()
-      .describe("The agent conversation ID from gen_ai.conversation.id."),
+      .min(1)
+      .optional()
+      .describe(
+        "The agent conversation ID from gen_ai.conversation.id. Pass this or `traceId`.",
+      ),
+    traceId: ParamTraceId.optional().describe(
+      "Trace ID to read instead of a conversation: the transcript of that trace's gen_ai spans, for runs with no gen_ai.conversation.id.",
+    ),
     project: z
       .string()
       .trim()
@@ -908,11 +981,18 @@ export default defineTool({
   outputSchema: aiConversationDetailsOutputSchema,
 
   async handler(params, context: ServerContext) {
+    const { conversationId, traceId } = params;
     setTargetTagsAndAttributes({
       organizationSlug: params.organizationSlug,
-      aiConversationId: params.conversationId,
+      aiConversationId: conversationId ?? null,
+      traceId: traceId ?? null,
     });
 
+    if (conversationId && traceId) {
+      throw new UserInputError(
+        "Pass either `conversationId` or `traceId`, not both.",
+      );
+    }
     if ((params.start && !params.end) || (!params.start && params.end)) {
       throw new UserInputError("`start` and `end` must be provided together.");
     }
@@ -930,23 +1010,66 @@ export default defineTool({
       constrainedProjectId = String(constrainedProject.id);
     }
     const projectId = constrainedProjectId ?? params.project;
-
-    const conversation = await apiService.getAIConversation(
-      {
-        organizationSlug: params.organizationSlug,
-        conversationId: params.conversationId,
-        project: projectId ?? "-1",
-        start: params.start,
-        end: params.end,
-      },
-      undefined,
-    );
-
     const lookupWindow =
       params.start && params.end
         ? { start: params.start, end: params.end }
         : { statsPeriod: "30d" };
-    const errors = countFailedSpans(conversation.spans);
+
+    let source: TranscriptSource;
+    let title: string | null = null;
+    let spans: AITraceSpan[];
+    let notes: string[] = [];
+    if (traceId) {
+      const trace = await apiService.getAITraceSpans({
+        organizationSlug: params.organizationSlug,
+        traceId,
+        project: projectId,
+        start: params.start,
+        end: params.end,
+      });
+      spans = trace.spans;
+      if (spans.length === 0) {
+        const window = lookupWindow.statsPeriod
+          ? `in the last ${lookupWindow.statsPeriod}`
+          : `from ${params.start} to ${params.end}`;
+        throw new UserInputError(
+          `Trace ${traceId} has no AI spans (\`has:gen_ai.operation.type\`) ${window}. Check the trace ID and \`project\`, or pass \`start\` and \`end\` around when it ran.`,
+        );
+      }
+      const conversationIds = [
+        ...new Set(
+          spans.flatMap((span) => span["gen_ai.conversation.id"] ?? []),
+        ),
+      ].sort();
+      source = {
+        kind: "trace",
+        traceId: traceId.toLowerCase(),
+        conversationIds,
+      };
+      notes = traceNotes(spans, conversationIds, trace.hasMore);
+    } else if (conversationId) {
+      const conversation = await apiService.getAIConversation(
+        {
+          organizationSlug: params.organizationSlug,
+          conversationId,
+          project: projectId ?? "-1",
+          start: params.start,
+          end: params.end,
+        },
+        undefined,
+      );
+      spans = conversation.spans;
+      title = conversation.title;
+      source = { kind: "conversation", conversationId };
+    } else {
+      throw new UserInputError(
+        "Pass `conversationId`, or `traceId` to read one trace.",
+      );
+    }
+
+    const issueKey =
+      source.kind === "trace" ? source.traceId : source.conversationId;
+    const errors = countFailedSpans(spans);
     const issues =
       errors > 0
         ? (
@@ -955,29 +1078,28 @@ export default defineTool({
               organizationSlug: params.organizationSlug,
               conversations: [
                 {
-                  conversationId: params.conversationId,
-                  traceIds: [
-                    ...new Set(conversation.spans.map((span) => span.trace)),
-                  ],
+                  conversationId: issueKey,
+                  traceIds: [...new Set(spans.map((span) => span.trace))],
                 },
               ],
               projectId: constrainedProjectId,
               ...lookupWindow,
             })
-          ).get(params.conversationId)
+          ).get(issueKey)
         : undefined;
 
     const artifact = buildConversationArtifact({
       apiService,
       organizationSlug: params.organizationSlug,
-      conversationId: params.conversationId,
-      title: conversation.title,
-      spans: conversation.spans,
+      source,
+      title,
+      spans,
       lookupWindow,
       errors,
       issues,
       cursor: params.cursor,
       spanId: params.spanId,
+      notes,
     });
     return structuredResult(artifact);
   },
