@@ -527,6 +527,15 @@ this for trace targets). Commands that recover a malformed ID (`trace view`,
 `resolveTraceArguments` do this for trace IDs. A missing ID or a bad target
 still fails the parse.
 
+Its `args` list is the one place the positional's syntax is written: each
+entry is one argument word (`name`, plus `prefix`, `optional`, `variadic`),
+so `[{ name: "event-id", prefix: "org/project" }]` is
+`[<org>/<project>/]<event-id>`. `buildCommand` turns it into the usage line
+of `--help`, `sentry help --json`, the docs and the skill references, since
+Stricli can only print an array positional as `<placeholder>...`. Error
+hints that show the usage use `formatArgs(ARGS)` on the same list. There is
+no `docs.customUsage`; `CommandDocumentation` leaves it out.
+
 Which argument is the ID and which is its target is decided by
 `grammar/id-arguments.pegjs`, not by counting arguments in TypeScript. The
 grammar knows no kind of ID: the command's `ID_KINDS` entry tells it what an

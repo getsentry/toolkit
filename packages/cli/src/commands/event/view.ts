@@ -1465,7 +1465,10 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/event-id",
+      args: [
+        { name: "org/project", optional: true },
+        { name: "event-id", optional: true, variadic: true },
+      ],
       brief:
         "[<org>/<project>] [<event-id>...] - Target (optional) and event IDs, or a selector (default: @latest)",
       // Issue short IDs and selectors name an event too: their latest one

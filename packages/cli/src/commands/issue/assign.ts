@@ -140,10 +140,9 @@ export const assignCommand = buildCommand({
   },
   parameters: {
     positional: issuesWithValuePositional({
-      placeholder: "issue assignee",
       brief: `One or more issue IDs, or quoted search text, then the assignee: ${SELF_ASSIGNEE}, a username or email, user:<id>, team:<id>, or team:<name>`,
       usageHint: assignUsageHint,
-      value: { label: "Assignee", parse: parseAssignee },
+      value: { name: "assignee", label: "Assignee", parse: parseAssignee },
     }),
     flags: { reason: REASON_FLAG },
   },

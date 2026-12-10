@@ -11,7 +11,7 @@ requires:
 
 View Sentry logs
 
-### `sentry log list <org/project-or-trace-id...>`
+### `sentry log list [<target>]`
 
 List logs from a project
 
@@ -19,7 +19,7 @@ List logs from a project
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project-or-trace-id...>` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt;, &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; |
+| `[<target>]` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt;, &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; |
 
 **Flags:**
 - `-n, --limit <value> - Number of log entries (1-1000) - (default: "100")`
@@ -67,7 +67,7 @@ sentry log list --json | jq '.data[] | select(.severity == "error")'
 sentry log list my-org/abc123def456abc123def456abc12345
 ```
 
-### `sentry log tail <org/project-or-trace-id...>`
+### `sentry log tail [<target>]`
 
 Stream new logs from a project or trace
 
@@ -75,7 +75,7 @@ Stream new logs from a project or trace
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project-or-trace-id...>` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt;, &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; |
+| `[<target>]` | [&lt;org&gt;/[&lt;project&gt;/]]&lt;trace-id&gt;, &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; |
 
 **Flags:**
 - `-n, --limit <value> - Max log entries per poll (1-1000) - (default: "100")`
@@ -112,7 +112,7 @@ sentry log tail abc123def456abc123def456abc12345
 sentry log tail --json | jq 'select(.severity == "error")'
 ```
 
-### `sentry log view <org/project/log-id...>`
+### `sentry log view [<org>/<project>] <log-id...>`
 
 View details of one or more log entries
 
@@ -120,7 +120,7 @@ View details of one or more log entries
 
 | Argument | Description |
 |----------|-------------|
-| `<org/project/log-id...>` | [&lt;org&gt;/&lt;project&gt;] &lt;log-id&gt; [&lt;log-id&gt;...] - Target (optional) and one or more log IDs |
+| `[<org>/<project>] <log-id...>` | [&lt;org&gt;/&lt;project&gt;] &lt;log-id&gt; [&lt;log-id&gt;...] - Target (optional) and one or more log IDs |
 
 **Flags:**
 - `-w, --web - Open in browser`

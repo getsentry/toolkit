@@ -30,8 +30,10 @@ import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
 import { formatBytes } from "../../../lib/formatters/numbers.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../../lib/positional-parse.js";
 import { isAllDigits } from "../../../lib/utils.js";
 import type { EventViewAttachment } from "../../../types/index.js";
@@ -42,8 +44,11 @@ import {
   resolveAttachmentEvent,
 } from "./list.js";
 
-const usageHint = () =>
-  sentry`event attachment download [<org>/<project>/]<event-id> <attachment-id>`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "event-id", prefix: "org/project" },
+  { name: "attachment-id" },
+];
+const usageHint = () => sentry`event attachment download ${formatArgs(ARGS)}`;
 
 type DownloadInput = {
   readonly event: AttachmentEventInput;
@@ -142,7 +147,7 @@ export const downloadCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/event-id attachment-id",
+      args: ARGS,
       brief:
         "[<org>/<project>/]<event-id> <attachment-id> - The event and the attachment's numeric ID",
       kind: ORG_PROJECT_TARGET,

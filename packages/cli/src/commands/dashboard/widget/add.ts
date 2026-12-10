@@ -163,7 +163,11 @@ export const addCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/dashboard/title",
+      args: [
+        { name: "org/project", optional: true },
+        { name: "dashboard" },
+        { name: "title" },
+      ],
       brief: "[<org/project>] <dashboard> <title>",
       kind: DASHBOARD_TARGET,
       parse: (args): WidgetAddInput => {

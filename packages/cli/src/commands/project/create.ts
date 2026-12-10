@@ -52,6 +52,8 @@ import { renderPlatformGrid } from "../../lib/platform-grid.js";
 import {
   type BoundArguments,
   boundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   COMMON_PLATFORMS,
@@ -71,7 +73,10 @@ const log = logger.withTag("project.create");
 const WHITESPACE_RE = /\s/;
 
 /** Full usage hint shown in errors and help text. */
-const usageHint = () => sentry`project create [<org>/]<name>:<platform>...`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "name:platform", prefix: "org", variadic: true },
+];
+const usageHint = () => sentry`project create ${formatArgs(ARGS)}`;
 
 type CreateFlags = {
   readonly team?: string;
@@ -689,7 +694,6 @@ async function createOneProject(opts: {
 export const createCommand = buildCommand({
   docs: {
     brief: "Create one or more projects",
-    customUsage: ["[<org>/]<name>:<platform>..."],
     fullDescription:
       "Create Sentry projects in an organization.\n\n" +
       "Names support org/name syntax to specify the organization explicitly.\n" +
@@ -738,7 +742,7 @@ export const createCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "name:platform",
+      args: ARGS,
       kind: PROJECT_SPEC_TARGET,
       brief: "One or more project name and platform pairs",
       parse: parseProjectSpecs,

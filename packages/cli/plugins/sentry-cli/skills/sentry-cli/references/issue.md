@@ -568,7 +568,7 @@ sentry issue ignore CLI-G5 --until auto
 sentry issue archive CLI-G5 --reason "Expected during the migration"
 ```
 
-### `sentry issue assign <issue assignee...>`
+### `sentry issue assign <issue...> <assignee>`
 
 Assign one or more issues to a user or team
 
@@ -576,7 +576,7 @@ Assign one or more issues to a user or team
 
 | Argument | Description |
 |----------|-------------|
-| `<issue assignee...>` | One or more issue IDs, or quoted search text, then the assignee: @me, a username or email, user:&lt;id&gt;, team:&lt;id&gt;, or team:&lt;name&gt; |
+| `<issue...> <assignee>` | One or more issue IDs, or quoted search text, then the assignee: @me, a username or email, user:&lt;id&gt;, team:&lt;id&gt;, or team:&lt;name&gt; |
 
 **Flags:**
 - `--reason <value> - Comment to post on the activity of each issue that changed`
@@ -620,7 +620,7 @@ sentry issue unassign CLI-G5
 sentry issue unassign CLI-G5 CLI-G6
 ```
 
-### `sentry issue priority <issue priority...>`
+### `sentry issue priority <issue...> <priority>`
 
 Set the priority of one or more issues
 
@@ -628,7 +628,7 @@ Set the priority of one or more issues
 
 | Argument | Description |
 |----------|-------------|
-| `<issue priority...>` | One or more issue IDs, or quoted search text, then the priority: high, medium, low |
+| `<issue...> <priority>` | One or more issue IDs, or quoted search text, then the priority: high, medium, low |
 
 **Flags:**
 - `--reason <value> - Comment to post on the activity of each issue that changed`
@@ -646,7 +646,7 @@ sentry issue priority CLI-G5 CLI-G6 low
 sentry issue priority CLI-G5 high --reason "Blocks checkout"
 ```
 
-### `sentry issue comment <issue text...>`
+### `sentry issue comment <issue> <text...>`
 
 Add a comment to an issue
 
@@ -654,7 +654,7 @@ Add a comment to an issue
 
 | Argument | Description |
 |----------|-------------|
-| `<issue text...>` | An issue ID, or quoted search text, then the comment, posted as is |
+| `<issue> <text...>` | An issue ID, or quoted search text, then the comment, posted as is |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 

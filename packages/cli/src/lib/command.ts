@@ -84,6 +84,7 @@ import {
 } from "./logger.js";
 import {
   applyBoundPositionals,
+  argumentsUsage,
   checkDestructive,
   rawPositional,
 } from "./positional-parse.js";
@@ -119,11 +120,15 @@ type StricliBuilderArgs<CONTEXT extends CommandContext> =
 
 /**
  * Native Stricli documentation plus canonical examples for generated docs.
+ * There is no `customUsage`: the usage line of a `boundArguments`
+ * positional comes from its `args`, and Stricli renders the others itself.
  */
-export type CommandDocumentation =
-  StricliBuilderArgs<CommandContext>["docs"] & {
-    readonly examples?: readonly CommandExample[];
-  };
+export type CommandDocumentation = Omit<
+  StricliBuilderArgs<CommandContext>["docs"],
+  "customUsage"
+> & {
+  readonly examples?: readonly CommandExample[];
+};
 
 /**
  * Command function type for Sentry CLI commands.
@@ -622,6 +627,12 @@ export function buildCommand<
     prepareNativeDocs(builderArgs.docs),
     outputConfig,
   );
+  // Stricli renders an array positional as `<placeholder>...`, so it gets
+  // the usage line of a `boundArguments` positional from its `args`
+  const usage = argumentsUsage(existingParams["positional"]);
+  const nativeDocs = usage
+    ? { ...enrichedDocs, customUsage: [usage] }
+    : enrichedDocs;
 
   // Inject short aliases for global flags (e.g., -v → --verbose).
   // Derived from the shared GLOBAL_FLAGS definition so adding a new
@@ -1017,17 +1028,15 @@ export function buildCommand<
   // `CommandBuilderArguments` enforces via `NoInfer`.
   const cmd = stricliCommand({
     ...builderArgs,
-    docs: enrichedDocs,
+    docs: nativeDocs,
     parameters: mergedParams,
     func: wrappedFunc,
   } as unknown as StricliBuilderArgs<CONTEXT>);
 
-  // Stricli uses customUsage for native help but does not expose it on the
-  // built command. Preserve its primary line for introspection consumers.
-  const primaryUsage = enrichedDocs.customUsage?.[0];
-  if (primaryUsage) {
-    (cmd as unknown as Record<string, unknown>)["__primaryUsage"] =
-      typeof primaryUsage === "string" ? primaryUsage : primaryUsage.input;
+  // Stricli does not expose customUsage on the built command. Keep the
+  // usage line for introspection consumers.
+  if (usage) {
+    (cmd as unknown as Record<string, unknown>)["__primaryUsage"] = usage;
   }
   if (builderArgs.docs.examples?.length) {
     (cmd as unknown as Record<string, unknown>)["__examples"] =

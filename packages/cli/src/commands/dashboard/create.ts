@@ -184,7 +184,7 @@ export const createCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/title",
+      args: [{ name: "org/project", optional: true }, { name: "title" }],
       brief: "[<org/project>] <title>",
       kind: ORG_PROJECT_TARGET,
       parse: parseCreateInput,
