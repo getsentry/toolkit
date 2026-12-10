@@ -37,6 +37,7 @@ import { spamCommand as feedbackSpamCommand } from "../../src/commands/feedback/
 import { unresolveCommand as feedbackUnresolveCommand } from "../../src/commands/feedback/unresolve.js";
 import { viewCommand as feedbackViewCommand } from "../../src/commands/feedback/view.js";
 import { deleteCommand as integrationDeleteCommand } from "../../src/commands/integration/delete.js";
+import { activityCommand as issueActivityCommand } from "../../src/commands/issue/activity.js";
 import { archiveCommand } from "../../src/commands/issue/archive.js";
 import {
   assignCommand as issueAssignCommand,
@@ -53,6 +54,7 @@ import { tagsCommand as issueTagsCommand } from "../../src/commands/issue/tags.j
 import { unlinkCommand as issueUnlinkCommand } from "../../src/commands/issue/unlink.js";
 import { unresolveCommand as issueUnresolveCommand } from "../../src/commands/issue/unresolve.js";
 import { priorityCommand as issuePriorityCommand } from "../../src/commands/issue/priority.js";
+import { userReportsCommand as issueUserReportsCommand } from "../../src/commands/issue/user-reports.js";
 import { viewCommand as issueViewCommand } from "../../src/commands/issue/view.js";
 import { listCommand as logListCommand } from "../../src/commands/log/list.js";
 import { viewCommand as logViewCommand } from "../../src/commands/log/view.js";
@@ -568,6 +570,8 @@ const ISSUE_COMMANDS: readonly [IssueCommand, ...IssueCommand[]] = [
   ["issue events", issueEventsCommand],
   ["issue plan", issuePlanCommand],
   ["issue tags", issueTagsCommand],
+  ["issue activity", issueActivityCommand],
+  ["issue user-reports", issueUserReportsCommand],
   ["issue comment", issueCommentCommand, COMMENT_SHAPE],
   ["issue link", issueLinkCommand],
   ["issue unlink", issueUnlinkCommand],

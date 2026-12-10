@@ -55,7 +55,7 @@ export async function patchBundlePhase(
 
   const bundlePhaseIncludesSentry = doesBundlePhaseIncludeSentry(bundlePhase);
   if (bundlePhaseIncludesSentry) {
-    clack.log.warn(
+    clack.log.info(
       `Build phase ${chalk.cyan(
         "Bundle React Native code and images",
       )} already includes Sentry.`,
@@ -79,9 +79,16 @@ export async function patchBundlePhase(
   );
 }
 
+/**
+ * The "Bundle React Native code and images" phase: the one that runs React
+ * Native's `react-native-xcode.sh`, or the SDK's `sentry-xcode.sh` that an
+ * earlier wizard run put in its place.
+ */
 export function findBundlePhase(buildPhases: BuildPhaseMap) {
   return Object.values(buildPhases).find((buildPhase) =>
-    buildPhase.shellScript.match(/\/scripts\/react-native-xcode\.sh/i),
+    buildPhase.shellScript.match(
+      /\/scripts\/(?:react-native|sentry)-xcode\.sh/i,
+    ),
   );
 }
 
