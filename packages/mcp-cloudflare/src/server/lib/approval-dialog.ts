@@ -7,6 +7,7 @@ import {
   verifyAndParseState,
 } from "../oauth/state";
 import { z } from "zod";
+import type { ClientProvenance } from "./client-provenance";
 import { getUrlHost, sanitizeHrefUrl, sanitizeHtml } from "./html-utils";
 
 const COOKIE_NAME = "mcp-approved-clients";
@@ -362,6 +363,12 @@ export interface ApprovalDialogOptions {
    */
   client: ClientInfo | null;
   /**
+   * Where approval sends the authorization code, from `resolveClientProvenance`
+   * for the selected redirect URI. Decides how much of the client's
+   * self-declared name and links the page shows.
+   */
+  provenance: ClientProvenance;
+  /**
    * Server information to display in the approval dialog
    */
   server: {
@@ -464,8 +471,16 @@ export async function renderApprovalDialog(
   request: Request,
   options: ApprovalDialogOptions,
 ): Promise<Response> {
-  const { client, scope, redirectUri, state, cookieSecret, defaultSkills } =
-    options;
+  const {
+    client,
+    provenance,
+    scope,
+    redirectUri,
+    state,
+    cookieSecret,
+    defaultSkills,
+  } = options;
+  const unverified = provenance.kind === "unverified";
   const defaultSkillIds =
     defaultSkills === undefined
       ? new Set(APPROVABLE_SKILLS.map((skill) => skill.id))
@@ -498,20 +513,26 @@ export async function renderApprovalDialog(
     ? sanitizeHtml(client.clientName)
     : "Unknown MCP Client";
   // A monogram instead of the client's logoUri: the consent page should not
-  // load images from a host the client picked.
-  const clientInitial = sanitizeHtml(
-    (client?.clientName?.trim()[0] ?? "?").toUpperCase(),
-  );
+  // load images from a host the client picked. An unverified client gets no
+  // monogram, so a name such as "Sentry ..." cannot borrow an "S".
+  const clientInitial = unverified
+    ? "?"
+    : sanitizeHtml((client?.clientName?.trim()[0] ?? "?").toUpperCase());
 
-  const clientUri = client?.clientUri
-    ? sanitizeHtml(sanitizeHrefUrl(client.clientUri))
-    : "";
-  const policyUri = client?.policyUri
-    ? sanitizeHtml(sanitizeHrefUrl(client.policyUri))
-    : "";
-  const tosUri = client?.tosUri
-    ? sanitizeHtml(sanitizeHrefUrl(client.tosUri))
-    : "";
+  // An unverified client's links are its own claims, so the page does not
+  // present them as the app's identity.
+  const clientUri =
+    !unverified && client?.clientUri
+      ? sanitizeHtml(sanitizeHrefUrl(client.clientUri))
+      : "";
+  const policyUri =
+    !unverified && client?.policyUri
+      ? sanitizeHtml(sanitizeHrefUrl(client.policyUri))
+      : "";
+  const tosUri =
+    !unverified && client?.tosUri
+      ? sanitizeHtml(sanitizeHrefUrl(client.tosUri))
+      : "";
 
   const rawRedirectUri =
     typeof redirectUri === "string" && redirectUri.length > 0
@@ -548,6 +569,17 @@ export async function renderApprovalDialog(
     : "";
 
   const linkAttrs = 'target="_blank" rel="noopener noreferrer"';
+  const provenanceHtml = renderProvenance(provenance, client?.clientName);
+  const headingHtml =
+    provenance.kind === "unverified"
+      ? `${
+          provenance.redirectHost
+            ? `<strong>${sanitizeHtml(provenance.redirectHost)}</strong>`
+            : "An unverified app"
+        } wants to access your Sentry account`
+      : `${clientUri ? `<a href="${clientUri}" ${linkAttrs}>${clientName}</a>` : `<strong>${clientName}</strong>`} wants to access your Sentry account`;
+  const pageTitle = unverified ? "Unverified app" : clientName;
+
   const policyHtml =
     policyUri || tosUri
       ? `
@@ -571,7 +603,7 @@ export async function renderApprovalDialog(
   <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>${clientName} | Authorize Sentry MCP</title>
+    <title>${pageTitle} | Authorize Sentry MCP</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;600&display=swap">
@@ -659,6 +691,43 @@ export async function renderApprovalDialog(
 
       h1 a { font-weight: 600; text-decoration: none; }
       h1 a:hover { text-decoration: underline; }
+
+      .provenance-known {
+        margin: -0.75rem 0 1.5rem;
+        color: var(--text-muted);
+        font-size: 0.875rem;
+        text-align: center;
+      }
+
+      .provenance-label {
+        display: inline-block;
+        margin-right: 0.375rem;
+        padding: 0.0625rem 0.5rem;
+        border: 1px solid rgba(134, 239, 172, 0.4);
+        border-radius: var(--radius);
+        background: rgba(134, 239, 172, 0.1);
+        color: #86efac;
+        font-weight: 500;
+      }
+
+      .provenance-unverified {
+        display: grid;
+        gap: 0.5rem;
+        margin: -0.5rem 0 1.5rem;
+        padding: 0.875rem 1rem;
+        border: 1px solid rgba(252, 211, 77, 0.45);
+        border-radius: var(--radius);
+        background: rgba(252, 211, 77, 0.08);
+        color: var(--text-muted);
+        font-size: 0.875rem;
+      }
+
+      .provenance-unverified strong { color: var(--text); font-weight: 500; }
+
+      .provenance-title {
+        color: var(--warning);
+        font-weight: 600;
+      }
 
       .scope {
         margin: -0.75rem 0 1.5rem;
@@ -829,8 +898,8 @@ export async function renderApprovalDialog(
         <span class="avatar">${sentryLogo}</span>
       </div>
 
-      <h1>${clientUri ? `<a href="${clientUri}" ${linkAttrs}>${clientName}</a>` : `<strong>${clientName}</strong>`} wants to access your Sentry account</h1>
-      ${scopeHtml}
+      <h1>${headingHtml}</h1>
+      ${provenanceHtml}${scopeHtml}
       <form method="post" action="${new URL(request.url).pathname}" aria-label="Authorization form">
         <input type="hidden" name="state" value="${encodedState}">
 
@@ -855,6 +924,40 @@ export async function renderApprovalDialog(
       "Content-Type": "text/html; charset=utf-8",
     },
   });
+}
+
+/**
+ * Renders what the page can say about where approval sends access. A local
+ * client keeps the default page: the redirect notice already names its host.
+ */
+function renderProvenance(
+  provenance: ClientProvenance,
+  clientName: string | undefined,
+): string {
+  if (provenance.kind === "local") {
+    return "";
+  }
+
+  if (provenance.kind === "known") {
+    return `
+      <p class="provenance-known" role="note"><span class="provenance-label">Known app</span> Access goes to ${sanitizeHtml(provenance.name)} (${sanitizeHtml(provenance.redirectHost)})</p>`;
+  }
+
+  const trimmedName = clientName?.trim();
+  const nameClaim = trimmedName
+    ? `<p>It calls itself <strong>&ldquo;${sanitizeHtml(trimmedName)}&rdquo;</strong>, but ${
+        provenance.nameMentionsSentry
+          ? "Sentry didn't make it."
+          : "Sentry hasn't verified that name."
+      }</p>`
+    : "";
+
+  return `
+      <section class="provenance-unverified" role="note" aria-label="Unverified app">
+        <p class="provenance-title">Unverified app</p>
+        ${nameClaim}
+        <p>Approve only if you added this app yourself.</p>
+      </section>`;
 }
 
 /**

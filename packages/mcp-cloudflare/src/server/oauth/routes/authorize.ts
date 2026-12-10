@@ -13,6 +13,7 @@ import {
   renderApprovalDialog,
 } from "../../lib/approval-dialog";
 import { resolveClientFamilyFromName } from "../../lib/client-family";
+import { resolveClientProvenance } from "../../lib/client-provenance";
 import { redirectUriHasUserInfo } from "../../lib/html-utils";
 import { isRegisteredRedirectUri } from "../../lib/redirect-uri";
 import type { Env } from "../../types";
@@ -258,6 +259,13 @@ export default new Hono<{ Bindings: Env }>()
     // Preserve resource in state (library's AuthRequest doesn't include it)
     const oauthReqInfoWithResource: AuthRequestWithSkills = {
       ...oauthReqInfoWithoutResource,
+      // The grant is skill-based and the upstream token always asks for the
+      // fixed catalog, so a requested scope outside it would only be stored
+      // and echoed back. Drop it instead of rejecting the request: generic
+      // clients send scopes such as `openid` or `offline_access`.
+      scope: oauthReqInfoWithoutResource.scope.filter((value) =>
+        Object.hasOwn(SCOPES, value),
+      ),
       ...(resourceParam ? { resource: resourceParam } : {}),
     };
     const approvalScope = parseResourceMcpConstraints(resourceParam);
@@ -280,6 +288,11 @@ export default new Hono<{ Bindings: Env }>()
     // }
 
     const client = await c.env.OAUTH_PROVIDER.lookupClient(clientId);
+    const provenance = resolveClientProvenance({
+      redirectUri: oauthReqInfoWithResource.redirectUri,
+      clientName: client?.clientName,
+      serverOrigin: requestUrl.origin,
+    });
     const defaultSkills = await getRememberedSkillsForClient(
       c.req.raw.headers.get("Cookie"),
       clientId,
@@ -287,6 +300,7 @@ export default new Hono<{ Bindings: Env }>()
     );
     const response = await renderApprovalDialog(c.req.raw, {
       client,
+      provenance,
       server: {
         name: "Sentry MCP",
       },
@@ -314,6 +328,7 @@ export default new Hono<{ Bindings: Env }>()
     Sentry.metrics.count("app.oauth.consent_prompted", 1, {
       attributes: {
         "app.client.family": resolveClientFamilyFromName(client?.clientName),
+        "app.client.provenance": provenance.kind,
         ...registrationMethodTelemetry,
       },
     });

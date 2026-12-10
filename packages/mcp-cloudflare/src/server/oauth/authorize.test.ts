@@ -324,6 +324,71 @@ describe("oauth authorize routes", () => {
       expect(upstreamState.exp - upstreamState.iat).toBe(30 * 60 * 1000);
     });
 
+    it("names the redirect host instead of the client's claimed name for an unverified client", async () => {
+      mockOAuthProvider.parseAuthRequest.mockResolvedValueOnce({
+        clientId: "https://attacker.example/client.json",
+        redirectUri: "https://attacker.example/oauth/callback",
+        scope: ["org:read"],
+        state: "orig",
+      });
+      mockOAuthProvider.lookupClient.mockResolvedValueOnce({
+        clientId: "https://attacker.example/client.json",
+        clientName: "Sentry Verification Integration",
+        clientUri: "https://attacker.example",
+        redirectUris: ["https://attacker.example/oauth/callback"],
+        tokenEndpointAuthMethod: "none",
+      });
+
+      const response = await app.fetch(
+        new Request("http://localhost/oauth/authorize"),
+        testEnv,
+      );
+
+      expect(response.status).toBe(200);
+      const html = await response.text();
+      expect(html).toContain(
+        "<h1><strong>attacker.example</strong> wants to access your Sentry account</h1>",
+      );
+      expect(html).toContain("Unverified app");
+      expect(html).toContain("but Sentry didn't make it.");
+      expect(html).not.toContain('href="https://attacker.example"');
+      expect(html).toContain(
+        "<title>Unverified app | Authorize Sentry MCP</title>",
+      );
+    });
+
+    it("drops requested scopes outside the Sentry scope catalog from signed state", async () => {
+      mockOAuthProvider.parseAuthRequest.mockResolvedValueOnce({
+        clientId: "test-client",
+        redirectUri: "http://127.0.0.1:33418/callback",
+        scope: ["org:admin", "org:read", "offline_access", "event:write"],
+        state: "orig",
+      });
+      mockOAuthProvider.lookupClient.mockResolvedValueOnce({
+        clientId: "test-client",
+        clientName: "Test Client",
+        redirectUris: ["http://127.0.0.1/callback"],
+        tokenEndpointAuthMethod: "none",
+      });
+
+      const response = await app.fetch(
+        new Request("http://localhost/oauth/authorize"),
+        testEnv,
+      );
+
+      const html = await response.text();
+      const encodedState = html.match(/name="state" value="([^"]+)"/)?.[1];
+      expect(encodedState).toBeDefined();
+      const decoded = await verifyAndParseState(
+        encodedState!,
+        testEnv.COOKIE_SECRET!,
+      );
+      expect(
+        (decoded.req as { oauthReqInfo: { scope: string[] } }).oauthReqInfo
+          .scope,
+      ).toEqual(["org:read", "event:write"]);
+    });
+
     it("renders only the requested redirect URI when the client has multiple registered URIs", async () => {
       mockOAuthProvider.parseAuthRequest.mockResolvedValueOnce({
         clientId: "test-client",
