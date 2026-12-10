@@ -24,15 +24,14 @@ function parseTransport(value: string | null): Transport {
   return value === "cli" || value === "stdio" ? "cli" : "cloud";
 }
 
-// Renamed or replaced clients; keep their old ?ide= links working.
-const LEGACY_IDES: Record<string, string> = {
-  cursor: "grok-build",
-  gemini: "antigravity",
-};
+const IDES = new Set(["claude-code", "codex-cli", "grok-build", "other"]);
 
+// Cursor was renamed to Grok Build. Old ?ide= links for clients that no
+// longer have a tab land on the generic "Other" instructions.
 function parseIde(value: string | null): string {
   if (!value) return "claude-code";
-  return LEGACY_IDES[value] ?? value;
+  if (value === "cursor") return "grok-build";
+  return IDES.has(value) ? value : "other";
 }
 
 export default function Integration() {

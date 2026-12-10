@@ -1,19 +1,11 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Ellipsis } from "lucide-react";
 import * as React from "react";
 import { cn } from "@/client/lib/utils";
-import { AmpIcon } from "../ui/icons/amp";
-import { AntigravityIcon } from "../ui/icons/antigravity";
 import { ClaudeIcon } from "../ui/icons/claude";
 import { CodexIcon } from "../ui/icons/codex";
-import { FxIcon } from "../ui/icons/fx";
 import { GrokIcon } from "../ui/icons/grok";
-import { OpenCodeIcon } from "../ui/icons/opencode";
-import { PiIcon } from "../ui/icons/pi";
-import { VSCodeIcon } from "../ui/icons/vscode";
-import { WarpIcon } from "../ui/icons/warp";
-import { ZedIcon } from "../ui/icons/zed";
 import { Prose } from "../ui/prose";
 
 export type TabProps = {
@@ -131,26 +123,45 @@ export default function InstallTabs({
 
   const navRef = React.useRef<HTMLDivElement | null>(null);
   const [scrollLeft, setScrollLeft] = React.useState(0);
+  const [canScrollRight, setCanScrollRight] = React.useState(false);
 
-  const startAutoScrollRight = React.useCallback(() => {
+  const updateScrollState = React.useCallback(() => {
     const el = navRef.current;
     if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    if (max <= 0) return;
-    // if already at (or very near) the end, do nothing
-    if (el.scrollLeft >= max - 1) return;
-    el.scrollTo({ left: max, behavior: "smooth" });
+    setScrollLeft(el.scrollLeft);
+    // The right fade covers the last 5rem (pr-20); show it only while a tab
+    // sits under it.
+    const lastTab = el.lastElementChild;
+    const fadeWidth = 80;
+    setCanScrollRight(
+      !!lastTab &&
+        lastTab.getBoundingClientRect().right >
+          el.getBoundingClientRect().right - fadeWidth + 1,
+    );
   }, []);
 
-  const startAutoScrollLeft = React.useCallback(() => {
+  React.useLayoutEffect(() => {
     const el = navRef.current;
     if (!el) return;
-    const max = el.scrollWidth - el.clientWidth;
-    if (max <= 0) return;
-    // if already at (or very near) the start, do nothing
-    if (el.scrollLeft <= 1) return;
-    el.scrollTo({ left: 0, behavior: "smooth" });
-  }, []);
+    updateScrollState();
+    // Watch the tabs too: switching tabs changes their widths (mobile shows
+    // only the selected title) without resizing the strip.
+    const ro = new ResizeObserver(updateScrollState);
+    ro.observe(el);
+    for (const tab of el.children) ro.observe(tab);
+    return () => ro.disconnect();
+  }, [updateScrollState]);
+
+  // Scroll only on click. Scrolling on hover moved tabs out from under the
+  // pointer before people could click them.
+  const scrollTabsTo = (edge: "start" | "end") => {
+    const el = navRef.current;
+    if (!el) return;
+    el.scrollTo({
+      left: edge === "end" ? el.scrollWidth - el.clientWidth : 0,
+      behavior: "smooth",
+    });
+  };
 
   return (
     <div className={cn("relative bg-background-2 rounded-2xl", className)}>
@@ -168,22 +179,28 @@ export default function InstallTabs({
           </>
         )}
         {/* only show once tabs have been scrolled to the right */}
-        <div
-          className={`absolute top-0 left-0 h-14 w-20 bg-gradient-to-r from-background-2/95 from-15% to-transparent rounded-tl-xl z-10 group/scrlL ${scrollLeft > 0 ? "" : "opacity-0 pointer-events-none"}`}
-          onMouseEnter={startAutoScrollLeft}
+        <button
+          type="button"
+          tabIndex={-1}
+          aria-label="Scroll tabs left"
+          className={`absolute top-0 left-0 h-14 w-20 bg-gradient-to-r from-background-2/95 from-15% to-transparent rounded-tl-xl z-10 pointer-events-none group/scrlL ${scrollLeft > 0 ? "" : "opacity-0"}`}
+          onClick={() => scrollTabsTo("start")}
         >
-          <ChevronLeft
-            className={`absolute top-1/2 -translate-y-1/2 left-1 size-5 group-hover/scrlL:scale-y-75 group-hover/scrlL:scale-x-125 group-hover/scrlL:-translate-x-0.5 duration-300 ease-[cubic-bezier(0.175,0.885,0.32,1.275)] ${scrollLeft > 0 ? "" : "translate-x-1/2"}`}
-          />
-        </div>
+          {/* Only the chevron takes clicks, so tabs under the fade stay clickable. */}
+          <span
+            className={`absolute inset-y-0 left-0 w-8 cursor-pointer ${scrollLeft > 0 ? "pointer-events-auto" : ""}`}
+          >
+            <ChevronLeft
+              className={`absolute top-1/2 -translate-y-1/2 left-1 size-5 group-hover/scrlL:scale-y-75 group-hover/scrlL:scale-x-125 group-hover/scrlL:-translate-x-0.5 duration-300 ease-[cubic-bezier(0.175,0.885,0.32,1.275)] ${scrollLeft > 0 ? "" : "translate-x-1/2"}`}
+            />
+          </span>
+        </button>
         {/* [mask:radial-gradient(circle_at_var(--r)_var(--t),blue_var(--r),transparent_var(--r)),radial-gradient(circle_at_calc(100%-var(--r))_var(--t),green_var(--r),transparent_var(--r)),radial-gradient(circle_at_var(--2r)_var(--r),blue_var(--r),transparent_var(--r)),radial-gradient(circle_at_calc(100%-var(--2r))_var(--r),green_var(--r),transparent_var(--r)),linear-gradient(to_right,transparent,transparent_var(--r),red_var(--r),red_calc(100%-var(--r)),transparent_calc(100%-var(--r))),linear-gradient(to_bottom,transparent,transparent_var(--t),red_var(--t))] */}
         <div
           ref={navRef}
           // flex has a min-width-contents by default causing a blowout of container width in getting-started.tsx, or wherever used, so w-0 is used to fix that, and flex-1 makes it fill the space like w-full would
           className="flex min-w-0 w-0 flex-1 overflow-x-auto hide-scrollbar overflow-y-visible pt-8 pb-4 -mb-4 -mt-8 relative [--r:1rem] [--2r:2rem] [--t:3rem] [mask:radial-gradient(circle_at_calc(100%-var(--r))_var(--t),green_var(--r),transparent_var(--r)),radial-gradient(circle_at_var(--2r)_var(--r),blue_var(--r),transparent_var(--r)),radial-gradient(circle_at_calc(100%-var(--2r))_var(--r),green_var(--r),transparent_var(--r)),linear-gradient(to_right,red_calc(100%-var(--r)),transparent_calc(100%-var(--r))),linear-gradient(to_bottom,transparent,transparent_var(--t),red_var(--t))] pr-20"
-          onScroll={(e) =>
-            setScrollLeft((e.target as HTMLDivElement).scrollLeft)
-          }
+          onScroll={updateScrollState}
         >
           {items.map((el, i) => {
             const { id, title } = el.props;
@@ -252,12 +269,19 @@ export default function InstallTabs({
             );
           })}
         </div>
-        <div
-          className="absolute top-0 right-0 h-14 w-20 bg-gradient-to-l from-background-2 to-transparent rounded-tr-2xl z-10 group/srclR"
-          onMouseEnter={startAutoScrollRight}
-        >
-          <ChevronRight className="absolute top-1/2 -translate-y-1/2 right-1 size-5 group-hover/srclR:scale-y-75 group-hover/srclR:scale-x-125 group-hover/srclR:translate-x-0.5 duration-300 ease-[cubic-bezier(0.175,0.885,0.32,1.275)]" />
-        </div>
+        {canScrollRight && (
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label="Scroll tabs right"
+            className="absolute top-0 right-0 h-14 w-20 bg-gradient-to-l from-background-2 to-transparent rounded-tr-2xl z-10 pointer-events-none group/srclR"
+            onClick={() => scrollTabsTo("end")}
+          >
+            <span className="absolute inset-y-0 right-0 w-8 cursor-pointer pointer-events-auto">
+              <ChevronRight className="absolute top-1/2 -translate-y-1/2 right-1 size-5 group-hover/srclR:scale-y-75 group-hover/srclR:scale-x-125 group-hover/srclR:translate-x-0.5 duration-300 ease-[cubic-bezier(0.175,0.885,0.32,1.275)]" />
+            </span>
+          </button>
+        )}
       </div>
 
       <div
@@ -303,15 +327,8 @@ export default function InstallTabs({
 }
 
 const iconsByID: Record<string, React.ReactNode> = {
-  amp: <AmpIcon />,
-  antigravity: <AntigravityIcon />,
   "claude-code": <ClaudeIcon />,
   "codex-cli": <CodexIcon />,
-  fx: <FxIcon />,
   "grok-build": <GrokIcon />,
-  opencode: <OpenCodeIcon />,
-  pi: <PiIcon />,
-  vscode: <VSCodeIcon />,
-  warp: <WarpIcon />,
-  zed: <ZedIcon />,
+  other: <Ellipsis className="size-4" />,
 };
