@@ -38,6 +38,7 @@ export default defineConfig({
       "dotenv/config",
       "src/test-setup.ts",
       "src/test-utils/structured-output-guard.ts",
+      "src/test-utils/instant-retry.ts",
     ],
   },
 });
