@@ -605,6 +605,9 @@ function configureServer({
                 await formatErrorForUser(error, {
                   transport: context.transport,
                   session: contextWithToolAvailability,
+                  passedRegionUrl:
+                    typeof rawParams["regionUrl"] === "string" &&
+                    rawParams["regionUrl"].trim() !== "",
                 })
               ).toWellFormed(),
             },

@@ -216,6 +216,11 @@ export async function formatErrorForUser(
       ServerContext,
       "availableToolNames" | "onUpstreamUnauthorized" | "credentialRouter"
     >;
+    /**
+     * Whether the caller passed `regionUrl`. A token sent to a region its
+     * organization isn't in also gets a 401.
+     */
+    passedRegionUrl?: boolean;
   },
 ): Promise<string> {
   // Only failures that point at a Sentry MCP bug suggest feedback; input,
@@ -342,6 +347,15 @@ export async function formatErrorForUser(
       !session.onUpstreamUnauthorized &&
       !session.credentialRouter
     ) {
+      // Org auth tokens exist only in their organization's region, so the
+      // token may be valid and the region wrong.
+      if (options.passedRegionUrl) {
+        return [
+          "**Access Token Rejected**",
+          "Sentry rejected the access token this client sent (HTTP 401) on the host this call's `regionUrl` named. Sentry also returns 401 when a token is sent to a region its organization isn't in, so the token may still be valid.",
+          "Retry once without `regionUrl`, or with the `regionUrl` that `find_organizations` returns. If that also fails, replace the token in the client's configuration (for example the `Sentry-Bearer` header), then reconnect.",
+        ].join("\n\n");
+      }
       return [
         "**Access Token Rejected**",
         "Sentry rejected the access token this client sent (HTTP 401): it is expired, revoked, or invalid. This server cannot refresh a token the client supplies, so retrying will fail the same way.",
