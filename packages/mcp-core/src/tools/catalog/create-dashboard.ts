@@ -57,7 +57,9 @@ export default defineTool({
       .array(ParamProjectSlug)
       .min(1)
       .optional()
-      .describe("Projects the dashboard shows. Omit for the user's projects."),
+      .describe(
+        "Projects the dashboard shows. Omit for the user's projects. Scope projects here, not with project: filters in widget queries.",
+      ),
     environments: z.array(z.string().trim().min(1)).min(1).optional(),
     period: ParamPeriod.optional().describe(
       "Default time range, such as `24h` or `14d`.",

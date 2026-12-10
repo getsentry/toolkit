@@ -1,6 +1,7 @@
 import {
   isEquation,
   isTracemetricsAggregate,
+  parseFunction,
 } from "@sentry/toolkit-core/events-fields";
 import { z } from "zod";
 import {
@@ -38,6 +39,34 @@ const DEFAULT_SIZES: Record<string, { w: number; h: number }> = {
 };
 const FALLBACK_SIZE = { w: 3, h: 2 };
 
+/** Aggregations each metric type supports, from Sentry's metrics docs. */
+const METRIC_TYPE_FUNCTIONS: Record<string, ReadonlySet<string>> = {
+  counter: new Set(["sum", "per_second", "per_minute"]),
+  gauge: new Set(["avg", "min", "max", "per_second", "per_minute"]),
+  distribution: new Set([
+    "p50",
+    "p75",
+    "p90",
+    "p95",
+    "p99",
+    "avg",
+    "min",
+    "max",
+    "sum",
+    "count",
+    "per_second",
+    "per_minute",
+  ]),
+};
+
+/** The only series issue charts plot, like Sentry's issue timeseries endpoint. */
+const ISSUE_CHART_AGGREGATES = new Set([
+  "count(new_issues)",
+  "count(resolved_issues)",
+]);
+const ISSUE_CHART_DISPLAY_TYPES = new Set(["line", "area", "bar"]);
+const ISSUE_SORTS = new Set(["date", "new", "trends", "freq", "user"]);
+
 const TRACEMETRICS_FORMAT =
   "aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)";
 
@@ -54,7 +83,7 @@ const ParamWidgetDisplayType = z.enum([
 const ParamWidgetType = z
   .enum(["error-events", "spans", "logs", "tracemetrics", "issue"])
   .describe(
-    "Dataset: error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none.",
+    "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none.",
   );
 
 const ParamWidgetLayout = z
@@ -88,7 +117,7 @@ const widgetFields = {
   aggregates: z
     .array(z.string().trim().min(1))
     .describe(
-      `Aggregates to plot, such as count() or p95(span.duration). tracemetrics uses ${TRACEMETRICS_FORMAT}.`,
+      `Aggregates to plot, such as count() or p95(span.duration). A numeric custom attribute in spans or logs is tags[name,number]. tracemetrics uses ${TRACEMETRICS_FORMAT}.`,
     ),
   groupBy: z
     .array(z.string().trim().min(1))
@@ -191,6 +220,9 @@ function assertValidWidget(widget: EffectiveWidget): void {
           : "add at least one aggregate, such as count().",
       );
     }
+    if (widget.widgetType === "issue") {
+      assertValidIssueWidget(widget);
+    }
     if (widget.widgetType === "tracemetrics") {
       const invalid = widget.aggregates.find(
         (aggregate) =>
@@ -202,6 +234,17 @@ function assertValidWidget(widget: EffectiveWidget): void {
           `"${invalid}" is not a metric aggregate. tracemetrics aggregates use ${TRACEMETRICS_FORMAT}; search_metrics shows a metric's type and unit.`,
         );
       }
+      for (const aggregate of widget.aggregates) {
+        const metric = isEquation(aggregate)
+          ? null
+          : unsupportedMetricFunction(aggregate);
+        if (metric) {
+          throw widgetError(
+            title,
+            `"${aggregate}": ${metric.type} metrics support only ${[...metric.functions].join(", ")}.`,
+          );
+        }
+      }
     }
   }
   if (widget.layout && widget.layout.h < minHeight(widget.displayType)) {
@@ -210,6 +253,47 @@ function assertValidWidget(widget: EffectiveWidget): void {
       `layout.h must be at least ${minHeight(widget.displayType)} for ${widget.displayType} widgets.`,
     );
   }
+}
+
+/** Issue charts plot only issue counts, and issue widgets sort by name. */
+function assertValidIssueWidget(widget: EffectiveWidget): void {
+  if (ISSUE_CHART_DISPLAY_TYPES.has(widget.displayType)) {
+    const invalid = widget.aggregates.find(
+      (aggregate) => !ISSUE_CHART_AGGREGATES.has(aggregate),
+    );
+    if (invalid) {
+      throw widgetError(
+        widget.title,
+        `issue charts plot only count(new_issues) or count(resolved_issues), not "${invalid}".`,
+      );
+    }
+  }
+  if (widget.sort && !ISSUE_SORTS.has(widget.sort)) {
+    throw widgetError(
+      widget.title,
+      "issue widgets sort only by date, new, trends, freq, or user, with no `-`.",
+    );
+  }
+}
+
+/**
+ * The metric type and its supported functions when a trace metrics
+ * aggregate uses a function its type does not support. An unknown type
+ * passes, so Sentry decides.
+ */
+function unsupportedMetricFunction(
+  aggregate: string,
+): { type: string; functions: ReadonlySet<string> } | null {
+  const parsed = parseFunction(aggregate);
+  if (!parsed) {
+    return null;
+  }
+  const offset = parsed.filter === undefined ? 0 : 1;
+  const type = parsed.arguments[offset + 2]?.trim() ?? "";
+  const functions = METRIC_TYPE_FUNCTIONS[type];
+  return functions && !functions.has(parsed.name.replace(/_if$/, ""))
+    ? { type, functions }
+    : null;
 }
 
 /**
@@ -261,7 +345,11 @@ function buildQuery(
  */
 function defaultOrderby(widget: EffectiveWidget): string {
   const [first] = widget.aggregates;
-  return widget.groupBy.length > 0 && first !== undefined ? `-${first}` : "";
+  return widget.widgetType !== "issue" &&
+    widget.groupBy.length > 0 &&
+    first !== undefined
+    ? `-${first}`
+    : "";
 }
 
 /** Builds the create payload of a new widget, without its layout when none is given. */

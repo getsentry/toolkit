@@ -262,6 +262,30 @@ describe("create_dashboard", () => {
       'Widget "Broken": "p95(checkout.duration)" is not a metric aggregate.',
     ],
     [
+      "a percentile of a counter metric",
+      {
+        displayType: "line",
+        widgetType: "tracemetrics",
+        aggregates: ["p95(value,checkout.requests,counter,none)"],
+      },
+      'Widget "Broken": "p95(value,checkout.requests,counter,none)": counter metrics support only sum, per_second, per_minute.',
+    ],
+    [
+      "an issue chart of an event aggregate",
+      { displayType: "line", widgetType: "issue", aggregates: ["count()"] },
+      'Widget "Broken": issue charts plot only count(new_issues) or count(resolved_issues), not "count()".',
+    ],
+    [
+      "an issue table sorted by a field",
+      {
+        displayType: "table",
+        widgetType: "issue",
+        groupBy: ["issue", "title"],
+        sort: "-count()",
+      },
+      'Widget "Broken": issue widgets sort only by date, new, trends, freq, or user',
+    ],
+    [
       "a query widget without a dataset",
       { displayType: "line", aggregates: ["count()"] },
       'Widget "Broken": widgetType is required.',

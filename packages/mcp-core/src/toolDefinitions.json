@@ -666,7 +666,7 @@
                   "tracemetrics",
                   "issue"
                 ],
-                "description": "Dataset: error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
               },
               "aggregates": {
                 "type": "array",
@@ -674,7 +674,7 @@
                   "type": "string",
                   "minLength": 1
                 },
-                "description": "Aggregates to plot, such as count() or p95(span.duration). tracemetrics uses aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)."
+                "description": "Aggregates to plot, such as count() or p95(span.duration). A numeric custom attribute in spans or logs is tags[name,number]. tracemetrics uses aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)."
               },
               "groupBy": {
                 "type": "array",
@@ -730,7 +730,7 @@
           }
         },
         "projectSlugs": {
-          "description": "Projects the dashboard shows. Omit for the user's projects.",
+          "description": "Projects the dashboard shows. Omit for the user's projects. Scope projects here, not with project: filters in widget queries.",
           "minItems": 1,
           "type": "array",
           "items": {
