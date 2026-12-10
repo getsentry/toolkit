@@ -26,6 +26,7 @@ import {
   formatIssueUpdates,
   type IssueStatusUpdates,
   jsonTransformIssueUpdates,
+  REASON_FLAG,
   updateIssues,
 } from "./status-update.js";
 
@@ -283,6 +284,7 @@ export function parseUntilSpec(raw: string): UntilSpec {
 type ArchiveFlags = {
   readonly json: boolean;
   readonly fields?: string[];
+  readonly reason?: string;
   readonly until?: string;
 };
 
@@ -405,6 +407,10 @@ export const archiveCommand = buildCommand({
         description: "`ignore` is an alias for `archive`",
         run: "issue ignore CLI-G5 --until auto",
       },
+      {
+        description: "Archive and say why in a comment on the issue",
+        run: 'issue archive CLI-G5 --reason "Expected during the migration"',
+      },
     ],
   },
   output: {
@@ -429,6 +435,7 @@ export const archiveCommand = buildCommand({
           "Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc.",
         optional: true,
       },
+      reason: REASON_FLAG,
     },
     aliases: { u: "until" },
   },
@@ -460,6 +467,7 @@ export const archiveCommand = buildCommand({
         log.debug(`Archived ${updated.shortId}`);
         return updated;
       },
+      flags.reason,
     );
     yield new CommandOutput(result);
   },
