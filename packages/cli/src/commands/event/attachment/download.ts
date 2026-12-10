@@ -19,6 +19,7 @@ import {
 } from "../../../lib/completion-target.js";
 import {
   downloadToStdout,
+  OVERWRITE_ALIASES,
   OVERWRITE_FLAG,
   STDOUT_OUTPUT,
   safeFileName,
@@ -166,7 +167,7 @@ export const downloadCommand = buildCommand({
       },
       force: OVERWRITE_FLAG,
     },
-    aliases: { o: "output" },
+    aliases: { ...OVERWRITE_ALIASES, o: "output" },
   },
   async *func(
     this: SentryContext,

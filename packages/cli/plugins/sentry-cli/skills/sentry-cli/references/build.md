@@ -74,7 +74,7 @@ Download a build artifact
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the artifact's name in the current directory)`
-- `--force - Replace the output file if it already exists`
+- `-f, --force - Replace the output file if it already exists`
 
 **Examples:**
 

@@ -42,6 +42,10 @@ a terminal, with as little setup as the current project allows.
   and a cached result's footer names the flag that refreshes that command.
   `sentry issue explain` and `sentry issue plan` have no `--fresh`, because
   Seer state is never cached; their `-f` is `--force`, which starts a new run.
+  Download commands (`event attachment download`, `build download`,
+  `replay download`) have no `--fresh` either: their `-f` is `--force`, which
+  replaces an existing output file, and `replay download` always reads the
+  replay past the cache, since a replay still recording keeps gaining segments.
 - A command's hint (the line under its output, such as a pagination or
   cache-age notice) goes to stdout only when stdout is a terminal. When
   stdout is piped, the hint goes to stderr, so a script that captures
