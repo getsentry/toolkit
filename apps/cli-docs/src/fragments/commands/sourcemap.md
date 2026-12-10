@@ -15,6 +15,14 @@ unchanged, along with any debug IDs they already carry, including one they only
 register at runtime.
 Binary bundles with an existing debug ID in their sourcemap are left unchanged.
 
+## Target
+
+`sentry sourcemap upload my-org/my-project ./dist` uploads to that project.
+The target is optional: a lone argument is always the directory, so
+`sourcemap upload dist --allow-empty` never looks up a project named `dist`.
+Without a target, the org and project come from `SENTRY_ORG`/`SENTRY_PROJECT`,
+`.sentryclirc`, defaults, or a DSN.
+
 ## Resolving sourcemap linkage
 
 Use `sentry sourcemap resolve` to debug why `sentry sourcemap upload` may

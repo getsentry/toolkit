@@ -525,7 +525,7 @@ Explore span, log, and metric attributes
 
 Manage mobile build artifacts
 
-- `sentry build upload <path...>` — Upload builds to a project
+- `sentry build upload <org/project/path...>` — Upload builds to a project
 - `sentry build download <build-id>` — Download a build artifact
 
 → Full flags and examples: `references/build.md`
@@ -549,7 +549,7 @@ CLI-related commands
 
 Manage code mappings for stack trace linking
 
-- `sentry code-mappings upload <path>` — Upload code mappings for stack trace linking
+- `sentry code-mappings upload <org/project/path...>` — Upload code mappings for stack trace linking
 
 → Full flags and examples: `references/code-mappings.md`
 
@@ -735,7 +735,7 @@ Manage and compare snapshots
 
 - `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
 - `sentry snapshots download` — Download baseline snapshot images
-- `sentry snapshots upload <path>` — Upload snapshots to a project
+- `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshots.md`
 
@@ -744,7 +744,7 @@ Manage and compare snapshots
 Manage sourcemaps
 
 - `sentry sourcemap inject <directory>` — Inject debug IDs into JavaScript files and sourcemaps
-- `sentry sourcemap upload <directory>` — Upload sourcemaps to Sentry
+- `sentry sourcemap upload <org/project/directory...>` — Upload sourcemaps to Sentry
 - `sentry sourcemap resolve <directory>` — Resolve and report sourcemap linkage for JavaScript files
 - `sentry sourcemap react-native gradle` — Upload a React Native bundle + sourcemap (Gradle build step)
 - `sentry sourcemap react-native xcode <script-arg...>` — Upload React Native sourcemaps (Xcode build step)

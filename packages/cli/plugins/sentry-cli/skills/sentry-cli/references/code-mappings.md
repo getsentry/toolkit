@@ -11,7 +11,7 @@ requires:
 
 Manage code mappings for stack trace linking
 
-### `sentry code-mappings upload <path>`
+### `sentry code-mappings upload <org/project/path...>`
 
 Upload code mappings for stack trace linking
 
@@ -19,7 +19,7 @@ Upload code mappings for stack trace linking
 
 | Argument | Description |
 |----------|-------------|
-| `<path>` | Path to the code mappings JSON file |
+| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;code mappings JSON file&gt; |
 
 **Flags:**
 - `--repo <value> - Repository name (e.g., owner/repo). Auto-detected from git remote if omitted.`

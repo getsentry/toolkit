@@ -447,8 +447,62 @@ describe("findV4Equivalent", () => {
         ],
         "sentry dart-symbol-map upload acme/app --debug-id x map.json",
       ],
+      [
+        ["build", "upload", "-o", "acme", "-p", "app", "app.apk"],
+        "sentry build upload acme/app app.apk",
+      ],
+      [
+        ["snapshots", "upload", "-o", "acme", "-p", "app", "./shots"],
+        "sentry snapshots upload acme/app ./shots",
+      ],
+      [
+        ["code-mappings", "upload", "-o", "acme", "-p", "app", "map.json"],
+        "sentry code-mappings upload acme/app map.json",
+      ],
     ])("%j runs %s", (args, command) => {
       expect(equivalent(args)?.commands).toEqual([command]);
+    });
+
+    test("sourcemaps upload -o -p puts the target before each directory", () => {
+      expect(
+        equivalent([
+          "sourcemaps",
+          "upload",
+          "-o",
+          "acme",
+          "-p",
+          "web",
+          "./a",
+          "./b",
+        ]),
+      ).toEqual({
+        commands: [
+          "sentry sourcemap upload acme/web ./a",
+          "sentry sourcemap upload acme/web ./b",
+        ],
+        notes: [
+          "v4 renamed sourcemaps to sourcemap.",
+          "v4 takes the org and project as an <org>/<project> first argument, not as -o and -p.",
+          "v4 uploads one directory per run.",
+        ],
+      });
+    });
+
+    test("releases files upload-sourcemaps -p puts the target first", () => {
+      expect(
+        equivalent(
+          [
+            "releases",
+            "files",
+            "1.0.0",
+            "upload-sourcemaps",
+            "-p",
+            "web",
+            "./dist",
+          ],
+          true,
+        )?.commands,
+      ).toEqual(["sentry sourcemap upload web ./dist --release 1.0.0"]);
     });
   });
 

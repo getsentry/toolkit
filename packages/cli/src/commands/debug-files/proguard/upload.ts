@@ -29,6 +29,7 @@ import { sentry } from "../../../lib/app-identity.js";
 import {
   type UploadArguments,
   uploadArguments,
+  uploadTargetDescription,
   uploadTargetNote,
 } from "../../../lib/upload-target.js";
 
@@ -169,10 +170,7 @@ export const uploadCommand = buildCommand({
       "Upload one or more ProGuard/R8 mapping files to Sentry using " +
       "the chunk-upload protocol. Each mapping is identified by a " +
       "deterministic UUID derived from its content.\n\n" +
-      "Pass the target as the first argument, <org>/<project> or <project>. " +
-      "A first argument that is an existing file or directory is always a " +
-      "path. Without a target, org/project are auto-detected from env vars, " +
-      "config defaults, or a DSN.",
+      uploadTargetDescription(),
     examples: [
       {
         description: "Upload a ProGuard/R8 mapping file",

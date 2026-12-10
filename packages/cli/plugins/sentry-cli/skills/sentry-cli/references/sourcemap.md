@@ -44,7 +44,7 @@ sentry sourcemap inject ./build --ext .js,.mjs
 sentry sourcemap inject ./maybe-empty --allow-empty
 ```
 
-### `sentry sourcemap upload <directory>`
+### `sentry sourcemap upload <org/project/directory...>`
 
 Upload sourcemaps to Sentry
 
@@ -52,7 +52,7 @@ Upload sourcemaps to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<directory>` | Directory containing sourcemaps, or a glob like 'dist/**' |
+| `<org/project/directory...>` | [&lt;org&gt;/&lt;project&gt;] &lt;directory containing sourcemaps, or a glob like 'dist/**'&gt; |
 
 **Flags:**
 - `--release <value> - Release version to associate with the upload`
@@ -73,6 +73,9 @@ Upload sourcemaps to Sentry
 ```bash
 # Upload sourcemaps from dist/
 sentry sourcemap upload ./dist
+
+# Upload to a given org and project
+sentry sourcemap upload my-org/my-project ./dist
 
 # Upload only the files a glob matches
 sentry sourcemap upload '.next/static/**'

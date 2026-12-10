@@ -19,15 +19,16 @@ import type { SentryContext } from "../../../context.js";
 import { uploadDartSymbolMap } from "../../../lib/api/dart-symbols.js";
 import { buildCommand } from "../../../lib/command.js";
 import { parseText } from "../../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../../lib/errors.js";
+import { ValidationError } from "../../../lib/errors.js";
 import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { logger } from "../../../lib/logger.js";
 import { sentry } from "../../../lib/app-identity.js";
 import {
+  requireOnePath,
   type UploadArguments,
   uploadArguments,
-  uploadTargetNote,
+  uploadTargetDescription,
 } from "../../../lib/upload-target.js";
 
 const log = logger.withTag("dart-symbol-map.upload");
@@ -177,10 +178,7 @@ export const uploadCommand = buildCommand({
       "A debug ID (--debug-id) is required to associate the map with its " +
       "companion native debug file (dSYM/ELF). The sentry-dart-plugin " +
       "extracts this automatically.\n\n" +
-      "Pass the target as the first argument, <org>/<project> or <project>. " +
-      "A first argument that is an existing file is always the path. " +
-      "Without a target, org/project are auto-detected from env vars, " +
-      "config defaults, or a DSN.\n\n" +
+      `${uploadTargetDescription(true)}\n\n` +
       "Supported on Sentry SaaS and self-hosted >= 25.8.0.",
     examples: [
       {
@@ -204,6 +202,7 @@ export const uploadCommand = buildCommand({
     positional: uploadArguments({
       brief: "[<org>/<project>] <dart symbol map JSON file>",
       usageHint,
+      single: true,
     }),
     flags: {
       "debug-id": {
@@ -230,21 +229,11 @@ export const uploadCommand = buildCommand({
     },
     args: UploadArguments,
   ) {
-    const [mappingPath, ...extra] = args.parsed.paths;
-    if (mappingPath === undefined) {
-      throw new ContextError(
-        "Dart symbol map path",
-        usageHint(),
-        [],
-        uploadTargetNote(args.parsed),
-      );
-    }
-    if (extra.length > 0) {
-      throw new ValidationError(
-        `Expected one dart symbol map, got ${extra.length + 1}: ${args.parsed.paths.join(" ")}`,
-        "path",
-      );
-    }
+    const mappingPath = requireOnePath(
+      args.parsed,
+      "Dart symbol map path",
+      usageHint(),
+    );
 
     // 1. Validate debug ID format
     validateDebugId(flags["debug-id"]);

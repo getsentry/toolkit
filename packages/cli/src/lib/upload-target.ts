@@ -16,14 +16,19 @@
  * org. A first argument that is neither a path nor a project fails with one
  * error naming both readings, instead of uploading nothing.
  *
+ * Commands that take one path (`sourcemap upload <directory>`) pass
+ * `single`: a lone argument is then always the path, so a build output that
+ * doesn't exist yet (`--allow-empty`) is never read as a target.
+ *
  * Without a target, the commands resolve org and project as before:
  * environment, `.sentryclirc`, defaults, DSN, directory name.
  */
 
 import { existsSync } from "node:fs";
+import { UnexpectedPositionalError } from "@stricli/core";
 import type { SentryContext } from "../context.js";
 import { type ParsedOrgProject, parseOrgProjectInput } from "./arg-parsing.js";
-import { FILE_TARGET } from "./completion-target.js";
+import { DIRECTORY_TARGET, FILE_TARGET } from "./completion-target.js";
 import { ContextError, ResolutionError } from "./errors.js";
 import { logger } from "./logger.js";
 import { type BoundArguments, boundArguments } from "./positional-parse.js";
@@ -97,18 +102,43 @@ function parseTargetArgument(arg: string): UploadTargetForm | undefined {
 /**
  * Split upload arguments into the target, if the first argument is one, and
  * the paths. See the module docs for when the first argument is the target.
+ *
+ * @param single - The command takes one path: only the first of two
+ *   arguments can be the target
  */
 export function parseUploadArguments(
   raw: readonly string[],
+  single = false,
 ): UploadArgumentsInput {
   const [first, ...rest] = raw;
-  if (first === undefined || existsSync(first)) {
+  if (
+    first === undefined ||
+    (single && raw.length !== 2) ||
+    existsSync(first)
+  ) {
     return { paths: raw };
   }
   const parsed = parseTargetArgument(first);
   return parsed
     ? { paths: rest, target: { raw: first, parsed } }
     : { paths: raw };
+}
+
+/**
+ * The help paragraph about the target argument, for a command's
+ * `fullDescription`.
+ *
+ * @param single - The command takes one path
+ */
+export function uploadTargetDescription(single = false): string {
+  const which = single
+    ? "With one argument, it is always the path."
+    : "A first argument that is an existing file or directory is always a path.";
+  return (
+    `Pass the target as the first argument, <org>/<project> or <project>. ${which} ` +
+    "Without a target, org/project are auto-detected from env vars, config " +
+    "defaults, or a DSN."
+  );
 }
 
 /**
@@ -121,6 +151,34 @@ export function uploadTargetNote(
   return input.target
     ? `"${input.target.raw}" is not a file or directory, so it was read as <org>/<project>.`
     : undefined;
+}
+
+/**
+ * The one path of a command that takes `[<org>/<project>] <path>`.
+ *
+ * Extra arguments fail as Stricli's {@link UnexpectedPositionalError}, as
+ * the one-path tuple the commands had did, so v3's `sourcemaps upload ./a
+ * ./b` still reruns as one v4 command per directory.
+ *
+ * @param resource - What the path is, for errors, e.g. "Sourcemap directory"
+ * @throws {ContextError} When no path is given
+ * @throws {UnexpectedPositionalError} When more than one is
+ */
+export function requireOnePath(
+  input: UploadArgumentsInput,
+  resource: string,
+  usageHint: string,
+): string {
+  const [path, ...extra] = input.paths;
+  if (path === undefined) {
+    throw new ContextError(resource, usageHint, [], uploadTargetNote(input));
+  }
+  if (extra.length > 0) {
+    // Past two arguments, the first can't be the target, but may be meant as one
+    const expected = input.paths.length > 2 ? 2 : 1;
+    throw new UnexpectedPositionalError(expected, input.paths[expected] ?? "");
+  }
+  return path;
 }
 
 /** The error for a first argument that is neither a path nor a project. */
@@ -224,23 +282,31 @@ async function resolveTargetArgument(
 
 /**
  * Positional for `[<org>/<project>] <path>...`. `func` takes one
- * {@link UploadArguments}: it reads the paths as `args.parsed.paths`, and
- * awaits `args.resolved` for the org and project only when it uploads, so a
- * dry run needs no credentials and makes no lookup.
+ * {@link UploadArguments}: it reads the paths as `args.parsed.paths` (or
+ * {@link requireOnePath} with `single`), and awaits `args.resolved` for the
+ * org and project only when it uploads, so a dry run needs no credentials
+ * and makes no lookup.
  *
  * @param options.brief - Help text for the arguments
  * @param options.usageHint - Usage for errors, e.g.
  *   `sentry debug-files upload [<org>/<project>] <path>...`
+ * @param options.single - The command takes one path
+ * @param options.directory - The paths are directories: completes and names
+ *   them so
  */
 export function uploadArguments(options: {
   readonly brief: string;
   readonly usageHint: () => string;
+  readonly single?: boolean;
+  readonly directory?: boolean;
 }) {
   return boundArguments({
-    placeholder: "org/project/path",
+    placeholder: options.directory
+      ? "org/project/directory"
+      : "org/project/path",
     brief: options.brief,
-    kind: FILE_TARGET,
-    parse: parseUploadArguments,
+    kind: options.directory ? DIRECTORY_TARGET : FILE_TARGET,
+    parse: (raw) => parseUploadArguments(raw, options.single),
     resolve: async (input, context): Promise<ResolvedTarget> => {
       const usageHint = options.usageHint();
       if (input.target) {

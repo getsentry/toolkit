@@ -14,6 +14,8 @@ import { injectCommand } from "../../../src/commands/sourcemap/inject.js";
 import { uploadCommand } from "../../../src/commands/sourcemap/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as sourcemapsApi from "../../../src/lib/api/sourcemaps.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as apiClient from "../../../src/lib/api-client.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
 import { buildRouteMap } from "../../../src/lib/route-map.js";
@@ -282,6 +284,7 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
   });
 
   afterEach(async () => {
+    vi.restoreAllMocks();
     await rm(dir, { recursive: true, force: true });
     for (const [k, v] of Object.entries(savedEnv)) {
       if (v === undefined) {
@@ -361,6 +364,50 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     expect(ctx.stderr.write.mock.calls.join("")).toContain(
       `Directory '${missing}' does not exist`,
     );
+  });
+
+  test("a lone missing slug-shaped directory with --allow-empty stays the path", async () => {
+    // `dist` could be a <project>, but a lone argument is always the path, so
+    // a bundler plugin's missing output is skipped, not looked up
+    const getProject = vi.spyOn(apiClient, "getProject");
+    const ctx = makeContext();
+    const savedCwd = process.cwd();
+    process.chdir(dir);
+    try {
+      await func.call(ctx, { "allow-empty": true }, "dist");
+    } finally {
+      process.chdir(savedCwd);
+    }
+    expect(getProject).not.toHaveBeenCalled();
+    expect(ctx.stderr.write.mock.calls.join("")).toContain(
+      "Directory 'dist' does not exist",
+    );
+  });
+
+  test("an <org>/<project> first argument is the target", async () => {
+    await mkdir(join(dir, "_astro"));
+    await writeFile(join(dir, "_astro", "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "_astro", "app.js.map"),
+      JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+    );
+    const getProject = vi
+      .spyOn(apiClient, "getProject")
+      .mockResolvedValue({ id: "42", slug: "web", name: "web" });
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    const withTarget = func as unknown as (
+      this: unknown,
+      flags: UploadFuncArgs,
+      ...args: string[]
+    ) => Promise<unknown>;
+    await withTarget.call(makeContext(), {}, "acme/web", dir);
+    expect(getProject).toHaveBeenCalledWith("acme", "web");
+    expect(uploadSpy.mock.calls[0]?.[0]).toMatchObject({
+      org: "acme",
+      project: "web",
+    });
   });
 
   test("path that is a file with --allow-empty: still throws", async () => {
@@ -1677,18 +1724,26 @@ describe("sourcemap upload command — waiting for processing", () => {
     );
 
     test.each([
-      // A spaced value is not the limit: `600` becomes an extra positional.
+      // A spaced value is not the limit: `600` is read as a <project>
+      // target, and no project matches it.
       [["--wait", "600"]],
       [["--wait=ten"]],
     ])("%o fails without uploading", async (flags) => {
       const uploadSpy = vi
         .spyOn(sourcemapsApi, "uploadSourcemaps")
         .mockResolvedValue(undefined);
+      vi.spyOn(apiClient, "getProject").mockRejectedValue(
+        new ApiError("Failed to get project", 404),
+      );
+      vi.spyOn(apiClient, "findProjectsBySlug").mockResolvedValue({
+        projects: [],
+        orgs: [],
+      });
       try {
         await run(app, ["upload", ...flags, dir], makeRunContext({}) as never);
         expect(uploadSpy).not.toHaveBeenCalled();
       } finally {
-        uploadSpy.mockRestore();
+        vi.restoreAllMocks();
       }
     });
   });

@@ -79,6 +79,7 @@ import {
 import {
   type UploadArguments,
   uploadArguments,
+  uploadTargetDescription,
   uploadTargetNote,
 } from "../../lib/upload-target.js";
 import { isAllDigits } from "../../lib/utils.js";
@@ -575,10 +576,7 @@ export const uploadCommand = buildCommand({
       "upload them to Sentry using the chunk-upload protocol. Supports " +
       "Mach-O/dSYM, ELF, PE/PDB, Portable PDB, WebAssembly, Breakpad, source " +
       "bundles, and DXIL shader binaries. Directories are scanned recursively.\n\n" +
-      "Pass the target as the first argument, <org>/<project> or <project>. " +
-      "A first argument that is an existing file or directory is always a " +
-      "path. Without a target, org/project are auto-detected from env vars, " +
-      "config defaults, or a DSN.\n\n" +
+      `${uploadTargetDescription()}\n\n` +
       "Filters:\n" +
       "  --type     Only upload files of the given type (repeatable):\n" +
       "             dsym, elf, pe, pdb, portablepdb, wasm, breakpad,\n" +
