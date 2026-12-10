@@ -686,7 +686,7 @@
               },
               "query": {
                 "type": "string",
-                "description": "Sentry search filter, such as `level:error url:*checkout*`."
+                "description": "The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written, such as `level:error url:*checkout*`. Look up keys with search_attributes."
               },
               "sort": {
                 "type": "string",

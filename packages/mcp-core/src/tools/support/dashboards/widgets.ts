@@ -12,6 +12,7 @@ import {
 } from "../../../api-client";
 import { UserInputError } from "../../../errors";
 import { isPlainObject } from "../../../internal/type-guards";
+import { SEARCH_SYNTAX_POINTER } from "../search-events/search-syntax";
 
 // Widget rules mirror getsentry/sentry
 // src/sentry/api/serializers/rest_framework/dashboard.py and
@@ -96,7 +97,9 @@ const widgetFields = {
     ),
   query: z
     .string()
-    .describe("Sentry search filter, such as `level:error url:*checkout*`."),
+    .describe(
+      `${SEARCH_SYNTAX_POINTER}, such as \`level:error url:*checkout*\`. Look up keys with search_attributes.`,
+    ),
   sort: z
     .string()
     .describe(
