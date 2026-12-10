@@ -66,8 +66,10 @@ export {
   getStacktraceLink,
 } from "./api/event-context.js";
 export {
+  downloadEventAttachment,
   findEventAcrossOrgs,
   getEvent,
+  getEventAttachment,
   getIssueEvent,
   getLatestEvent,
   listEventAttachments,
@@ -113,6 +115,11 @@ export {
   rawApiRequest,
 } from "./api/infrastructure.js";
 export { listAppIssueLinks } from "./api/issue-app-links.js";
+export {
+  createIssueNote,
+  type IssueNote,
+  isDuplicateNoteError,
+} from "./api/issue-notes.js";
 export { getIssueTag } from "./api/issue-tags.js";
 export {
   buildIssueListCollapse,
@@ -137,6 +144,7 @@ export {
   type ResolveCommitSpec,
   type ResolveStatusDetails,
   tryGetIssueByShortId,
+  updateIssue,
   updateIssueStatus,
 } from "./api/issues.js";
 export {
@@ -253,6 +261,7 @@ export {
   fetchMultiSpanDetails,
   getDetailedTrace,
   getSpanDetails,
+  getTraceItemAttributeDetails,
   getTraceMeta,
   listSpans,
   listTraceItemAttributes,

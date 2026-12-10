@@ -30,6 +30,31 @@ export function statsIntervalToSeconds(interval: string): number | undefined {
   return parseSeconds(STATS_INTERVAL_PATTERN, interval);
 }
 
+/** Most buckets one Outcomes time series may have (`MAX_POINTS`). */
+export const OUTCOMES_MAX_BUCKETS = 1000;
+
+/**
+ * Parse a bucket size for Sentry's Outcomes queries, such as the
+ * `events-dropped` endpoint, into seconds. Returns `undefined` for a size
+ * Outcomes rejects: not a whole number of minutes, longer than one day, or
+ * not dividing one day evenly (`get_constrained_date_range` in
+ * src/sentry/snuba/sessions_v2.py).
+ */
+export function outcomesIntervalToSeconds(
+  interval: string,
+): number | undefined {
+  const seconds = statsIntervalToSeconds(interval);
+  if (
+    seconds === undefined ||
+    seconds <= 0 ||
+    seconds % 60 !== 0 ||
+    ONE_DAY_SECONDS % seconds !== 0
+  ) {
+    return undefined;
+  }
+  return seconds;
+}
+
 function parseSeconds(pattern: RegExp, value: string): number | undefined {
   const match = pattern.exec(value);
   const unitSeconds = match

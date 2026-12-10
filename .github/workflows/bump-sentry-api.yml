@@ -3,7 +3,8 @@ name: Bump @sentry/api
 # Keeps one pull request that pins @sentry/api, which getsentry/sentry releases
 # from static/packages/api, to its newest npm release, and moves it to each new
 # release. test.yml then checks the CLI, MCP and shared packages against it, so
-# this repository validates each release as an outside consumer.
+# this repository validates each release as an outside consumer. The PR has
+# auto-merge on, so it merges once those checks pass.
 #
 # getsentry/sentry dispatches this workflow once npm serves each api@ release;
 # the daily run is a fallback. The bump itself is getsentry/sentry's reusable
@@ -27,7 +28,7 @@ jobs:
     uses: getsentry/sentry/.github/workflows/bump-sentry-api-consumer.yml@master
     with:
       pin: catalog
-      mode: rolling-pr
+      mode: auto-merge
       node-version: "22.23.4"
       # The release bot opens the PR, because a PR opened with github.token
       # does not start test.yml.

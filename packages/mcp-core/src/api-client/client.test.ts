@@ -326,6 +326,89 @@ describe("array trace attributes", () => {
   });
 });
 
+describe("getTraceItemAttributeDetails", () => {
+  afterEach(() => mswServer.resetHandlers());
+
+  it("sends the attribute and window, and parses per-dataset stats", async () => {
+    let requestUrl: URL | undefined;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/trace-items/attributes/details/",
+        ({ request }) => {
+          requestUrl = new URL(request.url);
+          return HttpResponse.json({
+            name: "http.response.status_code",
+            attributeType: "number",
+            attributeSource: { source_type: "sentry" },
+            datasets: ["spans", "logs"],
+            context: {
+              isConvention: true,
+              brief: "HTTP response status code.",
+              examples: [200],
+              unit: "second",
+            },
+            stats: {
+              spans: {
+                lastSeen: "2026-11-30T10:00:00+00:00",
+                cardinality: 12,
+                modifiedCount: null,
+              },
+              logs: { lastSeen: null, cardinality: null },
+            },
+            lastSeen: "2026-11-30T10:00:00+00:00",
+            changelog: [{ version: "0.1.0", description: "Added." }],
+          });
+        },
+      ),
+    );
+    const api = new SentryApiService({
+      host: "sentry.io",
+      accessToken: "test-token",
+    });
+
+    const result = await api.getTraceItemAttributeDetails({
+      organizationSlug: "test-org",
+      attributeName: "http.response.status_code",
+      attributeType: "number",
+      attributeSource: {
+        source_type: "sentry",
+        is_transformed_alias: false,
+      },
+      projectId: "123",
+      statsPeriod: "14d",
+    });
+
+    expect(requestUrl?.searchParams.get("attributeName")).toBe(
+      "http.response.status_code",
+    );
+    expect(requestUrl?.searchParams.get("attributeType")).toBe("number");
+    expect(requestUrl?.searchParams.get("project")).toBe("123");
+    expect(requestUrl?.searchParams.get("statsPeriod")).toBe("14d");
+    expect(result).toEqual({
+      name: "http.response.status_code",
+      attributeType: "number",
+      attributeSource: { source_type: "sentry" },
+      datasets: ["spans", "logs"],
+      context: {
+        isConvention: true,
+        brief: "HTTP response status code.",
+        examples: [200],
+        unit: "second",
+      },
+      stats: {
+        spans: {
+          lastSeen: "2026-11-30T10:00:00+00:00",
+          cardinality: 12,
+          modifiedCount: null,
+        },
+        logs: { lastSeen: null, cardinality: null },
+      },
+      lastSeen: "2026-11-30T10:00:00+00:00",
+      changelog: [{ version: "0.1.0", description: "Added." }],
+    });
+  });
+});
+
 describe("getIssueUrl", () => {
   it("should work with sentry.io", () => {
     const apiService = new SentryApiService({ host: "sentry.io" });

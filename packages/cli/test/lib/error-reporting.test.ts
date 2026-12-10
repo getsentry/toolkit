@@ -45,6 +45,7 @@ import {
   MalformedAuthTokenError,
   OutputError,
   PORT_HELD_BY_DAEMON_FIELD,
+  HANDOFF_SIGN_IN_FIELD,
   PORT_IN_USE_FIELD,
   ResolutionError,
   SeerError,
@@ -438,6 +439,17 @@ describe("classifySilenced", () => {
     expect(
       classifySilenced(
         new ValidationError("Command not found: npm", COMMAND_NOT_FOUND_FIELD),
+      ),
+    ).toBe("user_validation");
+  });
+
+  test("silences a handoff sign-in that didn't finish (CLI-5BT)", () => {
+    expect(
+      classifySilenced(
+        new ValidationError(
+          "Sentry handoff sign-in failed.",
+          HANDOFF_SIGN_IN_FIELD,
+        ),
       ),
     ).toBe("user_validation");
   });

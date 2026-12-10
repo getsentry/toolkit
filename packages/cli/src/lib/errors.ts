@@ -736,6 +736,14 @@ export function validationError(
 export const HOST_NOT_LOOPBACK_FIELD = "host.not_loopback";
 
 /**
+ * `ValidationError` field for alert rule input that Sentry rejects or would
+ * reject, such as an environment that doesn't exist, a filter passed as a
+ * trigger, or a rule in the legacy format (CLI-1ZF). The message says what to
+ * pass instead. Error reporting silences it.
+ */
+export const ALERT_RULE_INPUT_FIELD = "alert.input";
+
+/**
  * `ValidationError` field for an argument with a line break that a `.cmd` or
  * `.bat` command cannot be given safely on Windows.
  */
@@ -746,6 +754,22 @@ export const COMMAND_LINE_BREAK_FIELD = "command.line_break";
  * not installed or not on PATH (spawn ENOENT, CLI-3NK).
  */
 export const COMMAND_NOT_FOUND_FIELD = "command.not_found";
+
+/**
+ * `ValidationError` field for an agent handoff whose sign-in did not finish,
+ * usually because the user didn't approve the device code before it expired
+ * or denied it (CLI-5BT). The login flow already printed the reason. Error
+ * reporting silences it.
+ */
+export const HANDOFF_SIGN_IN_FIELD = "handoff.sign_in";
+
+/**
+ * `ValidationError` field for an `issue resolve` that Sentry rejected because
+ * of the user's `--in` value or the issue type, such as no releases for
+ * `--in @next` or a commit Sentry doesn't know (CLI-48K). Error reporting
+ * silences it.
+ */
+export const ISSUE_RESOLVE_FIELD = "issue.resolve";
 
 /**
  * `ValidationError` field for a port that another process holds, such as

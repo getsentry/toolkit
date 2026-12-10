@@ -16,11 +16,15 @@ import {
   retrieveProjectTraceItem,
 } from "@sentry/api";
 import pLimit from "p-limit";
+import { vListOrganizationTraceItemAttributesResponse } from "@sentry/api/valibot";
+import { type InferOutput, safeParse } from "valibot";
 
 import {
   type SpanListItem,
   type SpansResponse,
   SpansResponseSchema,
+  type TraceItemAttributeDetails,
+  TraceItemAttributeDetailsSchema,
   type TraceItemDetail,
   TraceItemDetailSchema,
   type TraceMeta,
@@ -34,12 +38,14 @@ import {
 // Re-export so existing callers (api-client.ts, formatters/trace.ts) don't need to change.
 export type { TraceItemAttribute, TraceItemDetail } from "../../types/index.js";
 
+import { ApiError } from "../errors.js";
 import { logger } from "../logger.js";
 import { resolveOrgRegion } from "../region.js";
 import { getSdkClientConfig } from "../sentry-sdk-client.js";
 import { isAllDigits } from "../utils.js";
 
 import {
+  apiRequestToRegion,
   getOrgSdkConfig,
   paginate,
   type PaginatedResponse,
@@ -283,7 +289,9 @@ export type TraceItemAttributeDefinition =
 
 /** Metadata returned for an attribute when `context` is requested. */
 export type TraceItemAttributeContext = NonNullable<
-  TraceItemAttributeDefinition["context"]
+  InferOutput<
+    typeof vListOrganizationTraceItemAttributesResponse.item.entries.context
+  >
 >;
 
 /** Options for {@link listTraceItemAttributes} */
@@ -375,6 +383,74 @@ export async function listTraceItemAttributes(
     result,
     `Failed to list ${options.dataset} attributes`,
   );
+}
+
+/** Options for {@link getTraceItemAttributeDetails} */
+export type GetTraceItemAttributeDetailsOptions = {
+  /** Attribute display name (`name`, not `key`) */
+  attributeName: string;
+  /** Attribute value type */
+  attributeType: TraceItemAttributeValueType;
+  /** Only match attributes from this source (default: prefer `sentry`) */
+  attributeSource?:
+    | TraceItemAttributeDefinition["attributeSource"]["source_type"]
+    | undefined;
+  /** Datasets to search (default: all) */
+  datasets?: TraceItemAttributeDataset[] | undefined;
+  /** Project ID or slug to scope to */
+  project: string;
+  /** Relative window, e.g. "14d" */
+  statsPeriod?: string | undefined;
+  /** Absolute window start (ISO-8601) */
+  start?: string | undefined;
+  /** Absolute window end (ISO-8601) */
+  end?: string | undefined;
+};
+
+/**
+ * Fetch one attribute's details via the
+ * `GET /organizations/{org}/trace-items/attributes/details/` endpoint.
+ *
+ * @returns The details, or `undefined` on a 404: the endpoint is feature
+ * flagged, and it only scans the first keys per dataset, so a listed
+ * attribute can still be "not found" here
+ * @throws {ApiError} for other failures
+ */
+export async function getTraceItemAttributeDetails(
+  orgSlug: string,
+  options: GetTraceItemAttributeDetailsOptions,
+): Promise<TraceItemAttributeDetails | undefined> {
+  const regionUrl = await resolveOrgRegion(orgSlug);
+  let data: unknown;
+  try {
+    ({ data } = await apiRequestToRegion<unknown>(
+      regionUrl,
+      `/organizations/${encodeURIComponent(orgSlug)}/trace-items/attributes/details/`,
+      {
+        params: {
+          attributeName: options.attributeName,
+          attributeType: options.attributeType,
+          attributeSource: options.attributeSource,
+          dataset: options.datasets?.length ? options.datasets : undefined,
+          project: options.project,
+          statsPeriod: options.statsPeriod,
+          start: options.start,
+          end: options.end,
+        },
+      },
+    ));
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return;
+    }
+    throw error;
+  }
+  const parsed = safeParse(TraceItemAttributeDetailsSchema, data);
+  if (!parsed.success) {
+    log.debug("Unexpected attribute details response", parsed.issues);
+    return;
+  }
+  return parsed.output;
 }
 
 /**

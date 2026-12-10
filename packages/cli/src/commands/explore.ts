@@ -46,9 +46,11 @@ import {
 import { toSearchQueryError, ValidationError } from "../lib/errors.js";
 import { toExploreFieldError } from "../lib/explore-errors.js";
 import {
-  parseTimeSeriesInterval,
   resolveTimeSeriesInterval,
-} from "../lib/explore-timeseries.js";
+  TIME_SERIES_ALIASES,
+  TIME_SERIES_FLAG,
+  timeSeriesFlagInterval,
+} from "../lib/time-series.js";
 import {
   type ExploreTimeSeriesData,
   formatExploreTimeSeriesHuman,
@@ -889,19 +891,7 @@ export const exploreCommand = buildListCommand("explore", {
         brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT})`,
         optional: true,
       },
-      "time-series": {
-        kind: "parsed",
-        parse: textParser((value: string) =>
-          value === "" || value === "auto"
-            ? "auto"
-            : parseTimeSeriesInterval(value),
-        ),
-        placeholder: "auto|interval",
-        brief:
-          "Query time series (default: auto; optional bucket duration, e.g., 15m)",
-        optional: true,
-        inferEmpty: true,
-      },
+      "time-series": TIME_SERIES_FLAG,
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -918,7 +908,7 @@ export const exploreCommand = buildListCommand("explore", {
       q: "query",
       s: "sort",
       n: "limit",
-      b: "time-series",
+      ...TIME_SERIES_ALIASES,
     },
   },
   async *func(
@@ -1004,7 +994,7 @@ export const exploreCommand = buildListCommand("explore", {
       const timeParams = timeRangeToApiParams(timeRange);
       const interval = resolveTimeSeriesInterval(
         timeParams,
-        flags["time-series"] === "auto" ? undefined : flags["time-series"],
+        timeSeriesFlagInterval(flags["time-series"]),
       );
       const response = await withProgress(
         {

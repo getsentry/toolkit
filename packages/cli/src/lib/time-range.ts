@@ -8,6 +8,9 @@
  *
  * Date-only inputs are normalized using the local machine timezone.
  * Datetimes with explicit timezone offsets are passed through as-is.
+ *
+ * Also parses single points in time for flags such as `--started`
+ * (see {@link parseTimestamp}), which range bounds accept too.
  */
 
 import { STATS_PERIOD_UNIT_SECONDS } from "@sentry/toolkit-core/stats-period";
@@ -83,6 +86,79 @@ export function parseRelativeParts(
 }
 
 // ---------------------------------------------------------------------------
+// Timestamp parsing
+// ---------------------------------------------------------------------------
+
+/**
+ * Numbers at or above this are epoch milliseconds, not seconds: 1e11 seconds
+ * is the year 5138, while 1e11 milliseconds is 1973.
+ */
+const EPOCH_MILLIS_THRESHOLD = 1e11;
+
+/** The largest epoch milliseconds a `Date` can hold (ECMA-262 §21.4.1.1). */
+const MAX_DATE_MS = 8.64e15;
+
+/** A plain decimal number, such as `1700000000` or `1700000000.5`. */
+const DECIMAL_RE = /^-?\d+(\.\d+)?$/;
+
+/** The date at the start of an ISO 8601 value, such as `2024-01-15`. */
+const ISO_DATE_PREFIX_RE = /^\d{4}-\d{2}-\d{2}/;
+
+/** The start of an RFC 2822 date, such as `Mon, 15 Jan 2024 12:00`. */
+const RFC_2822_PREFIX_RE =
+  /^(?:[A-Za-z]{3},\s*)?\d{1,2}\s+[A-Za-z]{3}\s+\d{4}\s+\d{2}:\d{2}/;
+
+/** The formats {@link parseTimestamp} takes, for error messages. */
+const TIMESTAMP_FORMATS = `a Unix timestamp in seconds or milliseconds, an ISO 8601 date (e.g. ${EXAMPLE_START}T12:00:00Z), or an RFC 2822 date`;
+
+/**
+ * Read a user-typed point in time as epoch milliseconds.
+ *
+ * Takes the formats sentry-cli v3 took for its timestamp flags: a Unix
+ * timestamp in seconds (integer or decimal), ISO 8601, and RFC 2822. Numbers
+ * of {@link EPOCH_MILLIS_THRESHOLD} and up are epoch milliseconds, which v3
+ * misread as seconds far in the future.
+ *
+ * @returns Epoch milliseconds, or undefined when `raw` is none of these or
+ *   is outside the range a `Date` can represent
+ */
+export function tryParseTimestamp(raw: string): number | undefined {
+  const trimmed = raw.trim();
+  let ms: number;
+  if (DECIMAL_RE.test(trimmed)) {
+    const numeric = Number(trimmed);
+    ms = Math.abs(numeric) >= EPOCH_MILLIS_THRESHOLD ? numeric : numeric * 1000;
+  } else if (
+    ISO_DATE_PREFIX_RE.test(trimmed) ||
+    RFC_2822_PREFIX_RE.test(trimmed)
+  ) {
+    ms = Date.parse(trimmed);
+  } else {
+    // `Date.parse` alone also reads loose text such as "hello 2020".
+    return;
+  }
+  return Number.isNaN(ms) || Math.abs(ms) > MAX_DATE_MS ? undefined : ms;
+}
+
+/**
+ * Parse a timestamp flag, such as `--started` or `--released`, into the
+ * ISO 8601 string the API takes. Every flag that takes a point in time
+ * parses with this, so they all take the same formats
+ * (see {@link tryParseTimestamp}).
+ *
+ * @throws ValidationError when the value is not a timestamp
+ */
+export function parseTimestamp(raw: string): string {
+  const ms = tryParseTimestamp(raw);
+  if (ms === undefined) {
+    throw new ValidationError(
+      `Invalid timestamp '${raw}'. Use ${TIMESTAMP_FORMATS}.`,
+    );
+  }
+  return new Date(ms).toISOString();
+}
+
+// ---------------------------------------------------------------------------
 // Date parsing
 // ---------------------------------------------------------------------------
 
@@ -119,6 +195,8 @@ function validateDate(raw: string): Date {
  *   without "Z" as local), then converted to UTC.
  * - Datetime inputs with explicit timezone are parsed natively by `new Date()`.
  * - Datetime inputs without timezone are treated as local time by `new Date()`.
+ * - Unix timestamps and RFC 2822 dates are read as {@link parseTimestamp}
+ *   reads them, as exact points in time.
  *
  * @throws ValidationError on invalid date input
  */
@@ -129,6 +207,13 @@ export function parseDate(raw: string, position: DatePosition): string {
       `Empty date value. Expected ISO-8601 format (e.g., ${EXAMPLE_START})`,
       "period",
     );
+  }
+
+  if (!ISO_DATE_PREFIX_RE.test(trimmed)) {
+    const ms = tryParseTimestamp(trimmed);
+    if (ms !== undefined) {
+      return new Date(ms).toISOString();
+    }
   }
 
   // Normalize space-separated datetime to ISO "T" separator (common user input)

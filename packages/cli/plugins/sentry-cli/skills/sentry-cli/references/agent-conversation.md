@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-agent-conversation
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: List and view agent conversations
 requires:
   bins: ["sentry"]
