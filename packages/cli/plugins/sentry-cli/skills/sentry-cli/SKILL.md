@@ -605,9 +605,11 @@ Search and query current Sentry documentation
 
 ### Dsn
 
-Find Sentry DSNs
+Manage Sentry DSNs
 
 - `sentry dsn list [<org/project>]` — List DSNs
+- `sentry dsn create [<org/project>]` — Create a DSN
+- `sentry dsn edit <org/project/key-id...>` — Edit a DSN
 
 → Full flags and examples: `references/dsn.md`
 

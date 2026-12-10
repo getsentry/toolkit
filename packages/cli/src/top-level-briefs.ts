@@ -25,7 +25,7 @@ export const TOP_LEVEL_BRIEFS = {
   "debug-files": "Work with debug information files",
   dashboard: "Manage Sentry dashboards",
   docs: "Search and query current Sentry documentation",
-  dsn: "Find Sentry DSNs",
+  dsn: "Manage Sentry DSNs",
   org: "Work with Sentry organizations",
   platform: "List valid Sentry platform identifiers",
   project: "Work with Sentry projects",
