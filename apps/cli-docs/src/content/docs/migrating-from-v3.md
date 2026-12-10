@@ -5,9 +5,9 @@ description: Upgrade guide from the legacy sentry-cli (v3) to the new sentry CLI
 
 Version 4 is a ground-up rewrite of the Sentry CLI. The most visible change is
 the name: the tool is now called **`sentry`** (not `sentry-cli`), shipped from
-the **`sentry`** npm package (not `@sentry/cli`). Most of your commands keep
-working — many old names are kept as hidden aliases — but a handful moved, and
-the output/exit-code behavior was modernized.
+the **`sentry`** npm package (not `@sentry/cli`). Many commands keep
+their names, groups are singular now, a handful moved, and the
+output/exit-code behavior was modernized.
 
 This guide covers everything that changed, so you can update your scripts.
 
@@ -28,7 +28,7 @@ its v4 equivalent where there is one. See
 | Exit codes | mostly `1` | [semantic ranges](/exit-codes/) (auth=1x, input=2x, API=3x…) |
 | Auth | token-only | OAuth device flow (`sentry auth login`) **or** token |
 | Some commands | `login`, `update`, `upload-dif`, `deploys` | moved (see [table](#command-changes)) |
-| Flags | per-command `--auth-token`/`--url`/`--header`/… | `--org`/`--project`/`--log-level`/`-v` kept; others → env vars (see [Global flags](#global-flags-and-options)) |
+| Flags | per-command `--auth-token`/`--url`/`--header`/… | `--log-level`/`-v` kept; org and project go in the target argument (`<org>/<project>`) or `SENTRY_ORG`/`SENTRY_PROJECT`; others → env vars (see [Global flags](#global-flags-and-options)) |
 
 Your **environment variables** (`SENTRY_AUTH_TOKEN`, `SENTRY_ORG`,
 `SENTRY_PROJECT`, `SENTRY_DSN`, `SENTRY_URL`) and your **`.sentryclirc`** file
@@ -226,20 +226,16 @@ alias sentry-cli='sentry'
 
 ### Still work unchanged
 
-These are identical, or the old plural form still works as a shortcut:
+These are identical:
 
 | v3 | v4 |
 |----|----|
 | `sentry-cli info` | `sentry info` |
-| `sentry-cli bash-hook` | `sentry bash-hook` |
-| `sentry-cli sourcemaps …` | `sentry sourcemaps …` (or `sentry sourcemap …`) |
 | `sentry-cli debug-files …` | `sentry debug-files …` |
 
 ### Renamed groups (plural → singular)
 
-Command **groups** are singular now. The plural name still works as a shortcut
-for the bare **list** (`sentry releases` → lists releases), but any
-**subcommand** must use the singular form. For now, the CLI runs the singular
+Command **groups** are singular now. For now, the CLI runs the singular
 command for you and warns that a future release will stop accepting the
 plural form:
 
@@ -261,12 +257,13 @@ command to run.
 | `sentry-cli organizations …` | `sentry org …` |
 | `sentry-cli projects …` | `sentry project …` |
 | `sentry-cli releases …` | `sentry release …` |
-| `sentry-cli releases new …` | `sentry release create …` (`new` still works) |
+| `sentry-cli releases new …` | `sentry release create …` |
 | `sentry-cli releases propose-version` | `sentry release propose-version` |
 | `sentry-cli issues …` | `sentry issue …` |
 | `sentry-cli monitors …` | `sentry monitor …` |
 | `sentry-cli repos …` | `sentry repo …` |
 | `sentry-cli events …` | `sentry event …` |
+| `sentry-cli sourcemaps …` | `sentry sourcemap …` |
 
 ```bash
 # v3
@@ -300,11 +297,7 @@ These live under a different group now:
 | `sentry-cli react-native xcode` | `sentry sourcemap react-native xcode` |
 
 Most of these were already soft-deprecated in v3 (hidden from `--help` in favor
-of `debug-files` / `proguard`); v4 simply drops the legacy top-level spellings.
-`send-event` and the `proguard`, `dart-symbol-map`, and `react-native` groups
-are the exception: their v3 names still work for now, hidden from `--help`, so
-build scripts that call them keep running. They may be removed later, so switch
-to the new names.
+of `debug-files` / `proguard`). Switch scripts to the new names.
 
 `debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
@@ -333,17 +326,14 @@ biggest migration gotcha is flags that silently no longer exist.
 
 | v3 flag | v4 |
 |---------|----|
-| `--org <slug>` | `--org` (accepted; also `SENTRY_ORG`) |
-| `--project <slug>` | `--project` (accepted; also `SENTRY_PROJECT`, or `org/project` combo) |
 | `--log-level <level>` | `--log-level` |
 | — | `-v` / `--verbose` |
 | — | `--json`, `--fields` (new — structured output) |
 
-Global flags work before or after the command. Use the long forms: v4 has no
-`-o` (`--org`) or `-V` (`--version`). `-p` means `--project` only on
-`release create` and `alert metrics create`/`edit`, and `--platform` on
-`project list` and `event send`. `-r` (`--release`) is left only on
-`event send` and `bash-hook`.
+Global flags work before or after the command. v4 has no `-V` (`--version`).
+`-p` names the project only on `release create` and
+`alert metrics create`/`edit`, and the platform on `project list` and
+`event send`. `-r` (`--release`) is left only on `event send`.
 
 ### Replaced by environment variables
 
@@ -352,8 +342,11 @@ Global flags work before or after the command. Use the long forms: v4 has no
 | `--auth-token <tok>` | `SENTRY_AUTH_TOKEN` plus `SENTRY_FORCE_ENV_TOKEN=1` to override stored OAuth credentials (or `sentry auth login`) |
 | `--url <url>` (self-hosted) | `SENTRY_URL` / `SENTRY_HOST`, or pass the URL as a command argument |
 | `--header "K: V"` | `SENTRY_CUSTOM_HEADERS` |
+| `-o <org>` | The target argument (`<org>/`, `<org>/<project>`, `<org>/<version>`), or `SENTRY_ORG` |
+| `-p <project>` | The target argument (`<org>/<project>`), or `SENTRY_PROJECT` |
 
-Given `--auth-token`, `--url`, or `--header`, v4 sets these env vars and runs
+Given `--auth-token`, `--url`, `--header`, `-o`, or `-p`, v4 sets these env
+vars, or moves the org into a `release` command's `<org>/<version>`, and runs
 the command, with a warning. For `--auth-token`, it sets both
 `SENTRY_AUTH_TOKEN` and `SENTRY_FORCE_ENV_TOKEN=1` so the explicit flag
 overrides stored OAuth credentials as it did in v3.
@@ -544,7 +537,7 @@ sentry auth login
 
 # Check who you are / token validity
 sentry auth status
-sentry auth whoami        # or the top-level: sentry whoami
+sentry auth whoami
 
 # CI / non-interactive — unchanged from v3
 export SENTRY_AUTH_TOKEN=sntrys_…
@@ -571,14 +564,13 @@ value `1`.
 
 ## Sourcemaps
 
-The command maps `sourcemaps` → `sourcemap` (the plural is aliased, so existing
-invocations keep working):
+The group is `sourcemap` now, not `sourcemaps`:
 
 ```bash
 # v3
 sentry-cli sourcemaps upload ./dist
 
-# v4 (either form works)
+# v4
 sentry sourcemap upload ./dist
 ```
 
