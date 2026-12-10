@@ -25,7 +25,7 @@ allowBuilds:
   workerd: true
 
 overrides:
-  "@ai-sdk/provider-utils@4": ^4.0.33
+  "@ai-sdk/provider-utils@4": ^4.0.69
   "@babel/core@7": ^7.29.6
   "express-rate-limit@8>ip-address": 10.7.4
   "js-yaml@3.15.2>argparse": 2.0.1
@@ -58,7 +58,7 @@ catalog:
   "@ast-grep/cli": ^0.51.2
   "@ai-sdk/anthropic": ^3.0.137
   "@ai-sdk/mcp": ^1.0.16
-  "@ai-sdk/openai": ^3.0.23
+  "@ai-sdk/openai": ^3.0.148
   "@ai-sdk/react": ^3.0.232
   "@cloudflare/vite-plugin": 1.67.0
   "@cloudflare/vitest-plugin": 1.4.12
@@ -142,7 +142,6 @@ catalogs:
 
 minimumReleaseAgeExclude:
   - "@ai-sdk/gateway@3.0.153"
-  - "@ai-sdk/provider-utils@4.0.40"
   - "@ai-sdk/react@3.0.232"
   - ai@6.0.230
   - agents@0.20.1
