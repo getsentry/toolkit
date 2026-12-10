@@ -1,6 +1,6 @@
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { afterEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { useTestConfigDir } from "../../helpers.js";
 import {
   claimDaemonOwnership,
@@ -15,7 +15,31 @@ vi.mock("node:fs/promises", async (importOriginal) => {
   return { ...fs, readFile: vi.fn(fs.readFile), stat: vi.fn(fs.stat) };
 });
 const getConfigDir = useTestConfigDir("local-owner-race-");
-afterEach(() => vi.restoreAllMocks());
+// The daemon's retries and rechecks wait 125ms or 250ms at a time. They run on
+// the fake clock, advanced as soon as the file reads in between finish.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode("nextTimerAsync");
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
+
+/** `claimDaemonOwnership` makes 40 attempts, 125ms apart. */
+const CLAIM_ATTEMPT_MS = 125;
+const LAST_CLAIM_ATTEMPT_AT = 39 * CLAIM_ATTEMPT_MS;
+
+/**
+ * Set the clock so the last claim attempt sees the owner file aged
+ * `ageAtLastAttempt` ms.
+ */
+function startClockForLastAttemptAt(
+  mtimeMs: number,
+  ageAtLastAttempt: number,
+): void {
+  vi.setSystemTime(mtimeMs + ageAtLastAttempt - LAST_CLAIM_ATTEMPT_AT);
+}
 
 describe("Local daemon ownership", () => {
   test.each(["read", "stat"])(
@@ -79,11 +103,8 @@ describe("Local daemon ownership", () => {
     const owner = join(directory, "local-control-plane.owner");
     await writeFile(owner, "");
     const snapshot = await fs.stat(owner);
-    let inspection = 0;
-    // Hold the invalid file inside its grace period until the retry boundary.
-    vi.spyOn(Date, "now").mockImplementation(
-      () => snapshot.mtimeMs + (++inspection < 40 ? 5000 : 5001),
-    );
+    // The invalid file stays inside its 5s grace period until the last attempt.
+    startClockForLastAttemptAt(snapshot.mtimeMs, 5001);
     const release = await claimDaemonOwnership(directory);
     try {
       expect(await fs.readFile(owner, "utf8")).toBe(String(process.pid));
@@ -102,7 +123,8 @@ describe("Local daemon ownership", () => {
     const owner = join(directory, "local-control-plane.owner");
     await writeFile(owner, "");
     const snapshot = await fs.stat(owner);
-    vi.spyOn(Date, "now").mockReturnValue(snapshot.mtimeMs + 5000);
+    // Even the last attempt sees it exactly at the end of its grace period.
+    startClockForLastAttemptAt(snapshot.mtimeMs, 5000);
     await expect(claimDaemonOwnership(directory)).rejects.toThrow(/Timed out/);
     expect(await fs.readFile(owner, "utf8")).toBe("");
   });

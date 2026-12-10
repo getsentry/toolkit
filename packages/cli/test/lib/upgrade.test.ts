@@ -2477,7 +2477,14 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
     });
   });
 
+  /** Run the verification backoff on the fake clock. */
+  function useAutoAdvancingClock(): void {
+    vi.useFakeTimers();
+    vi.setTimerTickMode("nextTimerAsync");
+  }
+
   afterEach(async () => {
+    vi.useRealTimers();
     globalThis.fetch = originalFetch;
     const paths = getCurlInstallPaths();
     await Promise.all(
@@ -2498,9 +2505,10 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
     // Serve an empty gzip payload. The outer stream completes cleanly, so
     // neither fetchWithUpgradeError nor streamDecompressToFile throws —
     // but `destPath` ends up with zero bytes. The verification loop polls
-    // 5 times (~3.1s cumulative) before giving up with an actionable
-    // error; without it the caller would spawn the empty file and fail
-    // with "Executable not found in $PATH" (the CLI-1D3 symptom).
+    // 5 times (~3.1s cumulative, here on the fake clock) before giving up
+    // with an actionable error; without it the caller would spawn the empty
+    // file and fail with "Executable not found in $PATH" (the CLI-1D3 symptom).
+    useAutoAdvancingClock();
     const emptyGzip = gzipSync(new Uint8Array(0));
     mockFetch(async (url) => {
       const urlStr = extractInputUrl(url);
@@ -2523,6 +2531,7 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
   }, 10_000);
 
   test("releases the download lock when verification fails", async () => {
+    useAutoAdvancingClock();
     const emptyGzip = gzipSync(new Uint8Array(0));
     mockFetch(async (url) => {
       const urlStr = extractInputUrl(url);

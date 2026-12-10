@@ -12,10 +12,20 @@ import {
   integer,
   nat,
 } from "fast-check";
-import { describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { TimeoutError } from "../../src/lib/errors.js";
 import { poll } from "../../src/lib/polling.js";
 import { DEFAULT_NUM_RUNS } from "../model-based/helpers.js";
+
+// poll() waits between fetches and checks its deadline on the fake clock,
+// which jumps to the next wait as soon as a fetch settles.
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setTimerTickMode("nextTimerAsync");
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 describe("poll properties", () => {
   test("returns immediately when shouldStop is true on first fetch", async () => {
