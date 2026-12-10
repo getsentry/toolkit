@@ -9,6 +9,7 @@ import {
   type GetProjectStacktraceLinkData,
   type GetProjectStacktraceLinkResponse,
   getProjectStacktraceLink,
+  listProjectEventCommitters,
 } from "@sentry/api";
 import {
   array,
@@ -21,11 +22,10 @@ import {
 } from "valibot";
 
 import { omitUndefined } from "../omit-undefined.js";
-import { resolveOrgRegion } from "../region.js";
 import {
-  apiRequestToRegion,
   getOrgSdkConfig,
   unwrapResult,
+  unwrapValidatedResult,
 } from "./infrastructure.js";
 
 const EventCommittersSchema = looseObject({
@@ -66,11 +66,20 @@ export async function getEventCommitters(
   eventId: string,
   signal?: AbortSignal,
 ): Promise<EventCommitters> {
-  const regionUrl = await resolveOrgRegion(orgSlug);
-  const { data } = await apiRequestToRegion(
-    regionUrl,
-    `/projects/${orgSlug}/${encodeURIComponent(project)}/events/${encodeURIComponent(eventId)}/committers/`,
-    { schema: EventCommittersSchema, signal },
+  const result = await listProjectEventCommitters({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: project,
+      event_id: eventId,
+    },
+    ...(signal && { signal }),
+  });
+  const data = unwrapValidatedResult(
+    result,
+    "Failed to get suspect commits",
+    EventCommittersSchema,
+    `/projects/${orgSlug}/${project}/events/${eventId}/committers/`,
   );
   return data.committers;
 }
