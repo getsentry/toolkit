@@ -641,7 +641,8 @@ export const listCommand = buildListCommand("release", {
       "  sessions             # by total sessions\n" +
       "  users                # by total users\n" +
       "  crash_free_sessions  # by crash-free session rate (aliases: stable_sessions, cfs)\n" +
-      "  crash_free_users     # by crash-free user rate (aliases: stable_users, cfu)",
+      "  crash_free_users     # by crash-free user rate (aliases: stable_users, cfu)\n\n" +
+      "Alias: `sentry releases` → `sentry release list`",
     examples: [
       {
         description: "List releases (project auto-detected)",

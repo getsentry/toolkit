@@ -9,7 +9,8 @@ export const repoRoute = buildRouteMap({
   docs: {
     brief: topLevelBrief("repo"),
     fullDescription:
-      "List and manage repositories connected to your Sentry organizations.",
+      "List and manage repositories connected to your Sentry organizations.\n\n" +
+      "Alias: `sentry repos` → `sentry repo list`",
     hideRoute: {},
   },
 });

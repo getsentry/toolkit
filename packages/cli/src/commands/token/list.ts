@@ -58,7 +58,8 @@ export const listCommand = buildCommand({
     brief: "List org auth tokens",
     fullDescription:
       "List an organization's active org auth tokens. Sentry never returns a " +
-      "token's value after creation, so the list only shows its last characters.",
+      "token's value after creation, so the list only shows its last characters.\n\n" +
+      "Alias: `sentry tokens` → `sentry token list`",
     examples: [
       {
         description: "List tokens (auto-detect org)",

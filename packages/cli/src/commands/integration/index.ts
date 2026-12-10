@@ -11,7 +11,8 @@ export const integrationRoute = buildRouteMap({
   docs: {
     brief: topLevelBrief("integration"),
     fullDescription:
-      "List and remove integrations (GitHub, GitLab, Slack, Jira, ...) installed on your Sentry organizations.",
+      "List and remove integrations (GitHub, GitLab, Slack, Jira, ...) installed on your Sentry organizations.\n\n" +
+      "Alias: `sentry integrations` → `sentry integration list`",
     hideRoute: {},
   },
 });

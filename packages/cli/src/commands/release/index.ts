@@ -34,7 +34,9 @@ export const releaseRoute = buildRouteMap({
   },
   docs: {
     brief: topLevelBrief("release"),
-    fullDescription: "List, create, finalize, and deploy Sentry releases.",
+    fullDescription:
+      "List, create, finalize, and deploy Sentry releases.\n\n" +
+      "Alias: `sentry releases` → `sentry release list`",
     hideRoute: {},
   },
 });

@@ -12,6 +12,7 @@ export const monitorRoute = buildRouteMap({
   docs: {
     brief: topLevelBrief("monitor"),
     fullDescription:
-      "Run commands with cron monitor check-ins and list configured monitors.",
+      "Run commands with cron monitor check-ins and list configured monitors.\n\n" +
+      "Alias: `sentry monitors` → `sentry monitor list`",
   },
 });

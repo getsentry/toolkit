@@ -10,7 +10,8 @@ export const attributeRoute = buildRouteMap({
   docs: {
     brief: topLevelBrief("attribute"),
     fullDescription:
-      "List and view the attributes available on spans, logs, and trace metrics.",
+      "List and view the attributes available on spans, logs, and trace metrics.\n\n" +
+      "Alias: `sentry attributes` → `sentry attribute list`",
     hideRoute: {},
   },
 });

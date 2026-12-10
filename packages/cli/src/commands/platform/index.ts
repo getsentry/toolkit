@@ -10,7 +10,8 @@ export const platformRoute = buildRouteMap({
     brief: topLevelBrief("platform"),
     fullDescription:
       "List all valid Sentry platform identifiers — the full set behind " +
-      "`sentry project create <name>:<platform>`.",
+      "`sentry project create <name>:<platform>`.\n\n" +
+      "Alias: `sentry platforms` → `sentry platform list`",
     hideRoute: {},
   },
 });

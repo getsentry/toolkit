@@ -11,7 +11,9 @@ export const orgRoute = buildRouteMap({
   defaultCommand: "view",
   docs: {
     brief: topLevelBrief("org"),
-    fullDescription: "List and manage Sentry organizations you have access to.",
+    fullDescription:
+      "List and manage Sentry organizations you have access to.\n\n" +
+      "Alias: `sentry orgs` → `sentry org list`",
     hideRoute: {},
   },
 });

@@ -16,6 +16,7 @@ export const tokenRoute = buildRouteMap({
       "Create, list, and revoke org auth tokens: the org:ci tokens used to upload " +
       "source maps, debug files, and releases from CI.\n\n" +
       "Needs a CLI login from `sentry auth login`. If your login predates org " +
-      "auth token support, the first token command asks you to re-authorize.",
+      "auth token support, the first token command asks you to re-authorize.\n\n" +
+      "Alias: `sentry tokens` → `sentry token list`",
   },
 });

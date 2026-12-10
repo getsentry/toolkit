@@ -24,7 +24,8 @@ export const logRoute = buildRouteMap({
       "Commands:\n" +
       "  list     List logs from a project\n" +
       "  tail     Stream new logs from a project or trace\n" +
-      "  view     View details of a specific log entry",
+      "  view     View details of a specific log entry\n\n" +
+      "Alias: `sentry logs` → `sentry log list`",
     hideRoute: {},
   },
 });

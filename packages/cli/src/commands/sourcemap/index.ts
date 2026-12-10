@@ -14,7 +14,9 @@ export const sourcemapRoute = buildRouteMap({
   },
   docs: {
     brief: topLevelBrief("sourcemap"),
-    fullDescription: "Inject debug IDs and upload sourcemaps to Sentry.",
+    fullDescription:
+      "Inject debug IDs and upload sourcemaps to Sentry.\n\n" +
+      "Alias: `sentry sourcemaps` → `sentry sourcemap`",
     hideRoute: {},
   },
 });

@@ -609,7 +609,8 @@ export const listCommand = buildListCommand("span", {
     fullDescription:
       "List spans from a Sentry project, or within a specific trace.\n\n" +
       `${TARGET_PATTERN_NOTE}\n\n` +
-      "Pass a 32-character trace ID to list the spans in one trace.",
+      "Pass a 32-character trace ID to list the spans in one trace.\n\n" +
+      "Alias: `sentry spans` → `sentry span list`",
     examples: [
       {
         description: "List recent spans in the current project",

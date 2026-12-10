@@ -857,7 +857,8 @@ export const listCommand = buildListCommand("project", {
       "A glob after the slash (`<org>/web-*`) lists projects whose slug or name matches. " +
       "When `<org>/<name>` names no project, it matches project names instead: " +
       "exact or partial matches first, then close (fuzzy) matches. " +
-      "Name filters can't be combined with --cursor.",
+      "Name filters can't be combined with --cursor.\n\n" +
+      "Alias: `sentry projects` → `sentry project list`",
     examples: [
       {
         description: "List projects (organization auto-detected)",
