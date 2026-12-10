@@ -4,6 +4,7 @@ import { getDroppedEvents } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
 import { choiceParser, parseText } from "../../lib/completion-target.js";
 import { buildDatasetParser } from "../../lib/datasets.js";
+import { ValidationError } from "../../lib/errors.js";
 import {
   LIST_PERIOD_FLAG,
   PERIOD_ALIASES,
@@ -44,6 +45,8 @@ type AnalyticsFlags = {
   dataset: ReturnType<typeof parseDataset>;
   period: TimeRange;
   "time-series"?: string;
+  /** Alias of `--time-series` */
+  interval?: string;
   outcome?: (typeof DROP_OUTCOMES)[number];
   reason?: string;
   json?: boolean;
@@ -132,6 +135,9 @@ export const analyticsCommand = buildCommand({
       },
       period: LIST_PERIOD_FLAG,
       "time-series": TIME_SERIES_FLAG,
+      // Stricli aliases are single letters, so the long --interval spelling
+      // is its own flag with the same parser, merged into --time-series.
+      interval: { ...TIME_SERIES_FLAG, brief: "Alias of --time-series" },
       outcome: {
         kind: "enum",
         values: DROP_OUTCOMES,
@@ -146,22 +152,34 @@ export const analyticsCommand = buildCommand({
         optional: true,
       },
     },
-    aliases: { ...PERIOD_ALIASES, ...TIME_SERIES_ALIASES, d: "dataset" },
+    aliases: {
+      ...PERIOD_ALIASES,
+      ...TIME_SERIES_ALIASES,
+      d: "dataset",
+      i: "interval",
+    },
   },
   async *func(
     this: SentryContext,
     flags: AnalyticsFlags,
     target: ProjectBoundTarget,
   ) {
+    if (flags["time-series"] !== undefined && flags.interval !== undefined) {
+      throw new ValidationError(
+        "--interval is an alias of --time-series. Pass only one of them.",
+        "interval",
+      );
+    }
     const { org, project } = await target.resolved;
 
+    const timeSeries = flags["time-series"] ?? flags.interval;
     const range = timeRangeToApiParams(flags.period);
     const interval =
-      flags["time-series"] === undefined
+      timeSeries === undefined
         ? undefined
         : resolveTimeSeriesInterval(
             range,
-            timeSeriesFlagInterval(flags["time-series"]),
+            timeSeriesFlagInterval(timeSeries),
             OUTCOMES_TIME_SERIES_LIMITS,
           );
 

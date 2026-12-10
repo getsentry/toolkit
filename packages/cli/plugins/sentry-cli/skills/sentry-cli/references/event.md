@@ -254,6 +254,7 @@ Analytics for events Sentry accepted and dropped
 - `-d, --dataset <value> - Dropped-data type: errors, spans, logs, metrics - (default: "errors")`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "7d")`
 - `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
+- `-i, --interval <value> - Alias of --time-series`
 - `--outcome <value> - Count only drops with this outcome`
 - `--reason <value> - Count only drops with this reason, such as spike_protection`
 
