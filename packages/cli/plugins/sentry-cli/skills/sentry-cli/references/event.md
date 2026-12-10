@@ -345,7 +345,8 @@ Download an event attachment
 | `<org/project/event-id attachment-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment-id&gt; - The event and the attachment's numeric ID |
 
 **Flags:**
-- `-o, --output <value> - Output path (default: attachment-<id>-<name> in the current directory)`
+- `-o, --output <value> - Output path, or - for stdout (default: the attachment's name in the current directory)`
+- `--force - Replace the output file if it already exists`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -371,6 +372,9 @@ sentry event attachment download my-org/my-project/abc123def456abc123def456abc12
 
 # Choose where the file goes
 sentry event attachment download abc123def456abc123def456abc12345 123456 --output ./screenshot.png
+
+# Write the attachment to stdout
+sentry event attachment download abc123def456abc123def456abc12345 123456 --output - > screenshot.png
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.
