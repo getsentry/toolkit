@@ -536,6 +536,18 @@ export async function checkIfExpoBundles(
   expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
 }
 
+/**
+ * Check that `flutter build web` builds the Flutter app in `projectDir`. It
+ * runs `flutter pub get` first, so it also resolves the packages the wizard
+ * added.
+ */
+export async function checkIfFlutterBuilds(projectDir: string): Promise<void> {
+  const runner = new ProcessRunner("flutter", ["build", "web"], {
+    cwd: projectDir,
+  });
+  expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+}
+
 /** Check that `npm run lint` succeeds. */
 export async function checkIfLints(projectDir: string): Promise<void> {
   const runner = new ProcessRunner("npm", ["run", "lint"], {
