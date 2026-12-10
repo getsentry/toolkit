@@ -128,6 +128,16 @@ import {
   type TimeSeriesQuery,
 } from "../utils/time-series";
 import { getUserAgent } from "../version";
+import {
+  createDashboard,
+  deleteDashboard,
+  updateDashboard,
+} from "./dashboards/client";
+import type {
+  Dashboard,
+  DashboardListItem,
+  DashboardWrite,
+} from "./dashboards/types";
 import { fetchEveryPage } from "./pagination";
 import { isLegacySpeedscopeProfile } from "./types";
 import {
@@ -221,8 +231,6 @@ import type {
   ClientKeyList,
   CommitList,
   CommitterList,
-  Dashboard,
-  DashboardListItem,
   DeployList,
   Detector,
   Event,
@@ -1757,6 +1765,32 @@ export class SentryApiService {
       { organizationSlug, dashboardId },
       DashboardSchema,
     );
+  }
+
+  async createDashboard(
+    params: { organizationSlug: string; body: DashboardWrite },
+    opts?: RequestOptions,
+  ): Promise<Dashboard> {
+    return await createDashboard(this.target(opts?.host), params);
+  }
+
+  /** Replaces the widget list: existing widgets left out of `body.widgets` are deleted. */
+  async updateDashboard(
+    params: {
+      organizationSlug: string;
+      dashboardId: string;
+      body: DashboardWrite;
+    },
+    opts?: RequestOptions,
+  ): Promise<Dashboard> {
+    return await updateDashboard(this.target(opts?.host), params);
+  }
+
+  async deleteDashboard(
+    params: { organizationSlug: string; dashboardId: string },
+    opts?: RequestOptions,
+  ): Promise<void> {
+    await deleteDashboard(this.target(opts?.host), params);
   }
 
   /**
