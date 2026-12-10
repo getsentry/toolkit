@@ -586,6 +586,24 @@ describe("runAndroidWizard", () => {
       expect(readManifest()).toContain(ON_ERROR_SAMPLE_RATE);
     });
 
+    it("asks nothing when the manifest already configures Sentry, and leaves it as it is", async () => {
+      const configured = MAIN_ACTIVITY_MANIFEST.replace(
+        "  </application>",
+        '    <meta-data android:name="io.sentry.dsn" android:value="x" />\n  </application>',
+      );
+      writeApp(configured);
+      setWizardAnswers({});
+      const asked = answerQuestions({});
+
+      await runAndroidWizard(OPTIONS);
+
+      expect(asked).toEqual([]);
+      expect(readManifest()).toBe(configured);
+      expect(output()).toContain(
+        "AndroidManifest.xml already configures the Sentry SDK, so the Tracing, Logs, Profiling and Session Replay options stay as they are.",
+      );
+    });
+
     it("--no-replay writes no Session Replay keys", async () => {
       setWizardAnswers({ replay: false });
       const asked = answerQuestions({});
