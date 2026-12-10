@@ -18,7 +18,14 @@ import {
   spawn,
   spawnSync,
 } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, inject } from "vitest";
@@ -543,6 +550,46 @@ export async function checkIfExpoBundles(
     { cwd: projectDir },
   );
   expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+}
+
+/**
+ * Check that `npx react-native bundle` bundles the JavaScript of the bare
+ * React Native app in `projectDir` for `platform`, with its source map, as a
+ * Release build's bundle step does, without a native build, and that the
+ * bundle has a Sentry debug ID. Writes to `build/<platform>/`, which the
+ * app's `.gitignore` ignores.
+ */
+export async function checkIfReactNativeBundles(
+  projectDir: string,
+  platform: "android" | "ios",
+): Promise<void> {
+  const outDir = join(projectDir, "build", platform);
+  mkdirSync(outDir, { recursive: true });
+  const runner = new ProcessRunner(
+    "npx",
+    [
+      "react-native",
+      "bundle",
+      "--platform",
+      platform,
+      "--dev",
+      "false",
+      "--entry-file",
+      "index.js",
+      "--bundle-output",
+      join(outDir, `index.${platform}.bundle`),
+      "--sourcemap-output",
+      join(outDir, `index.${platform}.bundle.map`),
+      "--assets-dest",
+      outDir,
+    ],
+    { cwd: projectDir },
+  );
+  expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+  // The Sentry Metro serializer that `withSentryConfig` adds writes it.
+  expect(
+    readFileSync(join(outDir, `index.${platform}.bundle`), "utf-8"),
+  ).toMatch(/^\/\/# debugId=[0-9a-f-]{36}$/m);
 }
 
 /**
