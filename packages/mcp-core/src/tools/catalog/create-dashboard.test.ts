@@ -165,7 +165,7 @@ describe("create_dashboard", () => {
                     "count()",
                   ],
                   "name": "",
-                  "orderby": "",
+                  "orderby": "-count()",
                 },
               ],
               "title": "Errors by page",

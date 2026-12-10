@@ -690,7 +690,7 @@
               },
               "sort": {
                 "type": "string",
-                "description": "Field or aggregate to sort by, `-` first for descending."
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
               },
               "limit": {
                 "type": "integer",

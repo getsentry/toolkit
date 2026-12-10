@@ -99,7 +99,9 @@ const widgetFields = {
     .describe("Sentry search filter, such as `level:error url:*checkout*`."),
   sort: z
     .string()
-    .describe("Field or aggregate to sort by, `-` first for descending."),
+    .describe(
+      "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending.",
+    ),
   limit: z
     .number()
     .int()
@@ -245,8 +247,18 @@ function buildQuery(
     columns: widget.groupBy,
     fields: [...widget.groupBy, ...widget.aggregates],
     conditions: widget.query ?? "",
-    orderby: widget.sort ?? "",
+    orderby: widget.sort ?? defaultOrderby(widget),
   };
+}
+
+/**
+ * Grouped widgets sort by their first aggregate, descending, by default, like
+ * the CLI's `dashboard widget add`. Without an orderby, a grouped chart has no
+ * way to pick its top groups.
+ */
+function defaultOrderby(widget: EffectiveWidget): string {
+  const [first] = widget.aggregates;
+  return widget.groupBy.length > 0 && first !== undefined ? `-${first}` : "";
 }
 
 /** Builds the create payload of a new widget, without its layout when none is given. */
