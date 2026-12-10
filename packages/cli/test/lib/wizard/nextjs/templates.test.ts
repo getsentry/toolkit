@@ -14,6 +14,8 @@ import {
   getSentryDefaultUnderscoreErrorPage,
   getSentryExamplePagesDirApiRoute,
   getSentryExampleAppDirApiRoute,
+  getInstrumentationHookContent,
+  getInstrumentationHookCopyPasteSnippet,
 } from "../../../../src/lib/wizard/nextjs/templates.js";
 
 describe("Next.js code templates", () => {
@@ -913,6 +915,63 @@ describe("Next.js code templates", () => {
       expect(template).toContain(
         'Sentry.logger.info("Sentry example API called")',
       );
+    });
+  });
+
+  describe("getInstrumentationHookContent", () => {
+    it("loads the server and edge configs by default", () => {
+      expect(getInstrumentationHookContent("root")).toBe(
+        `import * as Sentry from "@sentry/nextjs";
+
+export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./sentry.server.config");
+  }
+
+  if (process.env.NEXT_RUNTIME === "edge") {
+    await import("./sentry.edge.config");
+  }
+}
+
+export const onRequestError = Sentry.captureRequestError;
+`,
+      );
+    });
+
+    it("imports from the parent directory when the file is in src", () => {
+      const content = getInstrumentationHookContent("src");
+      expect(content).toContain('await import("../sentry.server.config");');
+      expect(content).toContain('await import("../sentry.edge.config");');
+    });
+
+    it("leaves out the edge branch when includeEdge is false", () => {
+      expect(getInstrumentationHookContent("root", false)).toBe(
+        `import * as Sentry from "@sentry/nextjs";
+
+export async function register() {
+  if (process.env.NEXT_RUNTIME === "nodejs") {
+    await import("./sentry.server.config");
+  }
+}
+
+export const onRequestError = Sentry.captureRequestError;
+`,
+      );
+    });
+  });
+
+  describe("getInstrumentationHookCopyPasteSnippet", () => {
+    it("includes the edge branch by default", () => {
+      const snippet = getInstrumentationHookCopyPasteSnippet("root");
+      expect(snippet).toContain("process.env.NEXT_RUNTIME === 'edge'");
+      expect(snippet).toContain("await import('./sentry.edge.config');");
+    });
+
+    it("leaves out the edge branch when includeEdge is false", () => {
+      const snippet = getInstrumentationHookCopyPasteSnippet("src", false);
+      expect(snippet).toContain("await import('../sentry.server.config');");
+      expect(snippet).toContain("Sentry.captureRequestError");
+      expect(snippet).not.toContain("edge");
     });
   });
 
