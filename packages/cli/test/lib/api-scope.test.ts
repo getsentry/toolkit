@@ -148,6 +148,8 @@ describe("extractRequiredScopes", () => {
       "user_preference:write",
       "saved_query:read",
       "saved_query:write",
+      "dashboard:read",
+      "dashboard:write",
     ];
     expect(
       extractRequiredScopes(`Required scopes: ${allScopes.join(", ")}`),
