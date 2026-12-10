@@ -523,7 +523,7 @@ describe("findV4Equivalent", () => {
       [["difutil", "check", "a.dSYM"], "sentry debug-files check a.dSYM"],
       [
         ["--auth-token", "T", "upload-dif", "-o", "acme", "-p", "web", "./out"],
-        "SENTRY_AUTH_TOKEN=<token> sentry debug-files upload ./out --org acme --project web",
+        "SENTRY_AUTH_TOKEN=<token> SENTRY_ORG=acme SENTRY_PROJECT=web sentry debug-files upload ./out",
       ],
     ])("%j runs %s", (args, command) => {
       expect(equivalent(args)?.commands).toEqual([command]);
