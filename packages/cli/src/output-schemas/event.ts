@@ -12,6 +12,7 @@ import {
   array,
   boolean,
   description,
+  literal,
   type InferOutput,
   looseObject,
   nullable,
@@ -19,8 +20,8 @@ import {
   object,
   optional,
   partial,
-  picklist,
   pipe,
+  record,
   string,
   union,
   unknown,
@@ -41,10 +42,61 @@ const EventViewAttachmentSchema = looseObject({
   ...EventViewAttachmentFields.entries,
 });
 
-const ThreadIdSchema = nullable(union([number(), string()]));
+/** A stack frame, in the shape the MCP stack trace tools also return. */
+const EventViewFrameSchema = object({
+  filename: optional(string()),
+  absPath: pipe(
+    optional(string()),
+    description("Present only when it differs from filename"),
+  ),
+  module: optional(string()),
+  package: optional(string()),
+  function: optional(string()),
+  lineNo: optional(number()),
+  colNo: optional(number()),
+  inApp: pipe(
+    optional(literal(true)),
+    description("Present on application frames"),
+  ),
+  contextLine: pipe(
+    optional(string()),
+    description("The source line at lineNo"),
+  ),
+  preContext: pipe(
+    optional(array(string())),
+    description(
+      "Up to 3 source lines before lineNo, on the most relevant frame only",
+    ),
+  ),
+  postContext: pipe(
+    optional(array(string())),
+    description(
+      "Up to 3 source lines after lineNo, on the most relevant frame only",
+    ),
+  ),
+  vars: pipe(
+    optional(record(string(), unknown())),
+    description(
+      "Local variables, on the most relevant frame only; values over 200 characters of JSON are cut to a string",
+    ),
+  ),
+});
 
-const EventViewThreadSummarySchema = object({
-  id: pipe(ThreadIdSchema, description("Thread ID")),
+const EventViewStacktraceSchema = object({
+  frames: pipe(
+    array(EventViewFrameSchema),
+    description(
+      "Most recent call last; the most relevant frame is the last in-app frame",
+    ),
+  ),
+  framesOmitted: pipe(
+    nullable(number()),
+    description("Frames Sentry left out of the stack trace"),
+  ),
+});
+
+const EventViewThreadSchema = object({
+  id: pipe(nullable(union([number(), string()])), description("Thread ID")),
   name: pipe(nullable(string()), description("Thread name")),
   state: pipe(
     nullable(string()),
@@ -56,46 +108,9 @@ const EventViewThreadSummarySchema = object({
     description("Whether the thread was current when the event was captured"),
   ),
   frameCount: pipe(number(), description("Frames in the thread's stack trace")),
-});
-
-/** What `event view --thread` adds to each event. */
-const EventViewThreadSelectionSchema = object({
-  status: pipe(
-    picklist(["selected", "not_found", "ambiguous", "no_threads"]),
-    description(
-      "selected returns thread; otherwise thread is null and message says why",
-    ),
-  ),
-  message: pipe(
-    nullable(string()),
-    description("Why no thread was selected; null when one was"),
-  ),
-  thread: pipe(
-    nullable(
-      looseObject({
-        id: optional(ThreadIdSchema),
-        name: optional(nullable(string())),
-        crashed: optional(nullable(boolean())),
-        current: optional(nullable(boolean())),
-        state: optional(nullable(string())),
-        stacktrace: optional(unknown()),
-      }),
-    ),
-    description(
-      "The selected thread from the event's threads entry, with its stacktrace",
-    ),
-  ),
-  availableThreads: pipe(
-    nullable(array(EventViewThreadSummarySchema)),
-    description(
-      "Every thread on the event, when the selector matched none or several",
-    ),
-  ),
   stacktrace: pipe(
-    nullable(unknown()),
-    description(
-      "The event-level stack trace, when the event has no threads but has one",
-    ),
+    nullable(EventViewStacktraceSchema),
+    description("The thread's stack trace, or null when it has none"),
   ),
 });
 
@@ -119,10 +134,16 @@ export const EventViewOutputFields = object({
       "Event attachments; each includes metadata and an absolute authenticated download URL",
     ),
   ),
-  threadSelection: optional(
-    pipe(
-      EventViewThreadSelectionSchema,
-      description("With --thread: the selected thread, or why none was"),
+  threads: pipe(
+    array(EventViewThreadSchema),
+    description(
+      "Sentry's default thread (the crashed thread, else the first with a stack trace), the --thread match, or every thread with --thread @all; empty when the event has no threads",
+    ),
+  ),
+  stacktrace: pipe(
+    nullable(EventViewStacktraceSchema),
+    description(
+      "The event-level stack trace, when the event has no threads but has one, as on a captured message",
     ),
   ),
 });

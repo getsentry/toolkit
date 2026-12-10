@@ -1316,76 +1316,88 @@ describe("viewCommand.func", () => {
     expect(output.attachments).toEqual([]);
   });
 
-  test("--thread adds the selected thread to the JSON output", async () => {
-    getEventSpy.mockResolvedValue({
-      ...sampleEvent,
-      entries: [
-        {
-          type: "threads",
-          data: {
-            values: [
-              { id: 1, name: "main", crashed: true, stacktrace: null },
-              {
-                id: 2,
-                name: "worker",
-                crashed: false,
-                stacktrace: { frames: [{ function: "poll" }] },
-              },
-            ],
-          },
+  const threadedEvent = {
+    ...sampleEvent,
+    entries: [
+      {
+        type: "threads",
+        data: {
+          values: [
+            { id: 1, name: "main", crashed: true, stacktrace: null },
+            {
+              id: 2,
+              name: "worker",
+              crashed: false,
+              stacktrace: { frames: [{ function: "poll" }] },
+            },
+          ],
         },
-      ],
-    });
+      },
+    ],
+  };
+
+  async function viewJson(flags: { thread?: string }) {
     getSpanTreeLinesSpy.mockResolvedValue({
       lines: [],
       spans: null,
       traceId: null,
       success: false,
     });
-
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(viewCommand);
     await func.call(
       context,
-      { json: true, web: false, spans: 0, thread: "worker" },
+      { json: true, web: false, spans: 0, ...flags },
       "test-org/test-proj",
       VALID_EVENT_ID,
     );
+    return JSON.parse(stdoutWrite.mock.calls.map((call) => call[0]).join(""));
+  }
 
-    const output = JSON.parse(
-      stdoutWrite.mock.calls.map((call) => call[0]).join(""),
-    );
-    expect(output.threadSelection).toEqual({
-      status: "selected",
-      message: null,
-      thread: expect.objectContaining({ id: 2, name: "worker" }),
-      availableThreads: null,
-      stacktrace: null,
-    });
+  test("JSON output includes Sentry's default thread without --thread", async () => {
+    getEventSpy.mockResolvedValue(threadedEvent);
+    const output = await viewJson({});
+    expect(output.threads).toEqual([
+      expect.objectContaining({ id: 1, name: "main", crashed: true }),
+    ]);
+    expect(output.stacktrace).toBeNull();
   });
 
-  test("leaves threadSelection out without --thread", async () => {
+  test("--thread puts the matching thread in the structured shape", async () => {
+    getEventSpy.mockResolvedValue(threadedEvent);
+    const output = await viewJson({ thread: "worker" });
+    expect(output.threads).toEqual([
+      {
+        id: 2,
+        name: "worker",
+        state: null,
+        crashed: false,
+        current: false,
+        frameCount: 1,
+        stacktrace: { frames: [{ function: "poll" }], framesOmitted: null },
+      },
+    ]);
+  });
+
+  test("--thread @all includes every thread", async () => {
+    getEventSpy.mockResolvedValue(threadedEvent);
+    const output = await viewJson({ thread: "@all" });
+    expect(output.threads.map((thread: { id: number }) => thread.id)).toEqual([
+      1, 2,
+    ]);
+  });
+
+  test("--thread that matches no thread fails instead of printing", async () => {
+    getEventSpy.mockResolvedValue(threadedEvent);
+    await expect(viewJson({ thread: "render" })).rejects.toThrow(
+      'No thread found with name "render".',
+    );
+  });
+
+  test("an event without threads has an empty threads list", async () => {
     getEventSpy.mockResolvedValue(sampleEvent);
-    getSpanTreeLinesSpy.mockResolvedValue({
-      lines: [],
-      spans: null,
-      traceId: null,
-      success: false,
-    });
-
-    const { context, stdoutWrite } = createMockContext();
-    const func = await loadCommand(viewCommand);
-    await func.call(
-      context,
-      { json: true, web: false, spans: 0 },
-      "test-org/test-proj",
-      VALID_EVENT_ID,
-    );
-
-    const output = JSON.parse(
-      stdoutWrite.mock.calls.map((call) => call[0]).join(""),
-    );
-    expect(output).not.toHaveProperty("threadSelection");
+    const output = await viewJson({});
+    expect(output.threads).toEqual([]);
   });
 
   test("numeric issue ID resolves org via resolveOrg then fetches latest event", async () => {

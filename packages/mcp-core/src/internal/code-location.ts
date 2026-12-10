@@ -10,7 +10,4 @@ export type CodeLocation = {
   url: string;
 };
 
-/** Selects Sentry's most relevant application frame: the last in-app frame. */
-export function findMostRelevantInAppFrame(frames: Frame[]): Frame | undefined {
-  return frames.findLast((frame) => frame.inApp === true);
-}
+export { findMostRelevantInAppFrame } from "@sentry/toolkit-core/event-threads";
