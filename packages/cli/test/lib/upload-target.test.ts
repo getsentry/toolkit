@@ -116,6 +116,13 @@ describe("parseUploadArguments for one path", () => {
     });
   });
 
+  test("an empty first of two arguments is no target, as the SDK passes it", () => {
+    // `sdk.sourcemap.upload({ directory: "dist" })` runs `["", "dist"]`
+    expect(parseUploadArguments(["", "dist"], true)).toEqual({
+      paths: ["dist"],
+    });
+  });
+
   test("past two arguments, none is the target", () => {
     expect(parseUploadArguments(["acme/web", "a", "b"], true)).toEqual({
       paths: ["acme/web", "a", "b"],

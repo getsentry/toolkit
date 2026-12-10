@@ -31,7 +31,11 @@ import { type ParsedOrgProject, parseOrgProjectInput } from "./arg-parsing.js";
 import { DIRECTORY_TARGET, FILE_TARGET } from "./completion-target.js";
 import { ContextError, ResolutionError } from "./errors.js";
 import { logger } from "./logger.js";
-import { type BoundArguments, boundArguments } from "./positional-parse.js";
+import {
+  type BoundArguments,
+  boundArguments,
+  withSdkParams,
+} from "./positional-parse.js";
 import {
   classifyProjectSearchTarget,
   fetchProjectId,
@@ -111,6 +115,10 @@ export function parseUploadArguments(
   single = false,
 ): UploadArgumentsInput {
   const [first, ...rest] = raw;
+  // The SDK passes an omitted target as "" (see `uploadArguments`)
+  if (single && raw.length === 2 && first === "") {
+    return { paths: rest };
+  }
   if (
     first === undefined ||
     (single && raw.length !== 2) ||
@@ -290,23 +298,25 @@ async function resolveTargetArgument(
  * @param options.brief - Help text for the arguments
  * @param options.usageHint - Usage for errors, e.g.
  *   `sentry debug-files upload [<org>/<project>] <path>...`
- * @param options.single - The command takes one path
+ * @param options.single - The command takes one path: its SDK param name
+ *   and help. The SDK call keeps named params, `target` and this one, as the
+ *   one-path tuple the command had
  * @param options.directory - The paths are directories: completes and names
  *   them so
  */
 export function uploadArguments(options: {
   readonly brief: string;
   readonly usageHint: () => string;
-  readonly single?: boolean;
+  readonly single?: { readonly name: string; readonly brief: string };
   readonly directory?: boolean;
 }) {
-  return boundArguments({
+  const positional = boundArguments({
     placeholder: options.directory
       ? "org/project/directory"
       : "org/project/path",
     brief: options.brief,
     kind: options.directory ? DIRECTORY_TARGET : FILE_TARGET,
-    parse: (raw) => parseUploadArguments(raw, options.single),
+    parse: (raw) => parseUploadArguments(raw, options.single !== undefined),
     resolve: async (input, context): Promise<ResolvedTarget> => {
       const usageHint = options.usageHint();
       if (input.target) {
@@ -322,4 +332,13 @@ export function uploadArguments(options: {
       return resolved;
     },
   });
+  return options.single === undefined
+    ? positional
+    : withSdkParams(positional, [
+        {
+          name: "target",
+          brief: "<org>/<project> or <project> to upload to",
+        },
+        options.single,
+      ]);
 }

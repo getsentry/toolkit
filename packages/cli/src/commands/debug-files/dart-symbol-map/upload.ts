@@ -202,7 +202,10 @@ export const uploadCommand = buildCommand({
     positional: uploadArguments({
       brief: "[<org>/<project>] <dart symbol map JSON file>",
       usageHint,
-      single: true,
+      single: {
+        name: "path",
+        brief: "Path to the dart symbol map JSON file",
+      },
     }),
     flags: {
       "debug-id": {

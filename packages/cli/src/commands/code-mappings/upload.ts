@@ -209,7 +209,7 @@ export const uploadCommand = buildCommand({
     positional: uploadArguments({
       brief: "[<org>/<project>] <code mappings JSON file>",
       usageHint,
-      single: true,
+      single: { name: "path", brief: "Path to the code mappings JSON file" },
     }),
     flags: {
       repo: {

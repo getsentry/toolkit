@@ -371,7 +371,10 @@ export const uploadCommand = buildCommand({
     positional: uploadArguments({
       brief: "[<org>/<project>] <folder containing images to upload>",
       usageHint,
-      single: true,
+      single: {
+        name: "path",
+        brief: "Path to the folder containing images to upload",
+      },
       directory: true,
     }),
     flags: {

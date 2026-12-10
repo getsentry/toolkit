@@ -310,7 +310,10 @@ export const uploadCommand = buildCommand({
       brief:
         "[<org>/<project>] <directory containing sourcemaps, or a glob like 'dist/**'>",
       usageHint,
-      single: true,
+      single: {
+        name: "directory",
+        brief: "Directory containing sourcemaps, or a glob like 'dist/**'",
+      },
       directory: true,
     }),
     flags: {
