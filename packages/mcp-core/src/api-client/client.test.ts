@@ -2600,6 +2600,25 @@ describe("listIssues request", () => {
     expect(params.getAll("project")).toEqual(["123"]);
     expect(params.getAll("collapse")).toEqual(["unhandled"]);
   });
+
+  it("searches every accessible project when no project is given", async () => {
+    let params = new URLSearchParams();
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/issues/",
+        ({ request }) => {
+          params = new URL(request.url).searchParams;
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    await new SentryApiService({ accessToken: "test-token" }).listIssues({
+      organizationSlug: "test-org",
+    });
+
+    expect(params.getAll("project")).toEqual(["-1"]);
+  });
 });
 
 describe("host configuration", () => {

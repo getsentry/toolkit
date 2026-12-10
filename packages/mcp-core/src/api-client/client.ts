@@ -3549,7 +3549,9 @@ export class SentryApiService {
         // Always send `query`, even empty: Sentry applies `is:unresolved`
         // only when the parameter is missing.
         query: query ?? "",
-        project: projectId ? [projectId] : undefined,
+        // Without `project`, Sentry searches only the projects of the user's
+        // teams; `-1` searches every project the user can access.
+        project: [projectId ?? "-1"],
         collapse: ["unhandled" as const],
       }),
       throwOnError: true,
