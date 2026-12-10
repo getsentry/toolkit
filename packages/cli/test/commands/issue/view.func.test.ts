@@ -203,7 +203,7 @@ describe("issue view chart tip", () => {
       }),
     );
     expect(hint).toContain(
-      `explore test-org/cli -q issue:CLI-123 -F "count()" -F "count_unique(user)" --period 14d --time-series`,
+      `explore test-org/cli -q issue:CLI-123 -F "count()" -F "count_unique(user)" --period 14d --time-series 4h`,
     );
   });
 

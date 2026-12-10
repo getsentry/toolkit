@@ -778,6 +778,11 @@ export const exploreCommand = buildListCommand("explore", {
         run: 'explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d',
       },
       {
+        description:
+          "Events and users of one error issue over 14 days, as on its issue page (error issues only)",
+        run: 'explore my-org/cli -q "issue:CLI-1A" -F "count()" -F "count_unique(user)" --period 14d --time-series 4h',
+      },
+      {
         description: "Error counts in 15-minute buckets over the last hour",
         run: "explore my-org/cli --time-series 15m --period 1h",
       },

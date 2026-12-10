@@ -113,7 +113,7 @@ such as performance issues, are not in the errors dataset and chart as zeros.
 
 ```bash
 sentry explore my-org/my-project -q "issue:PROJECT-123" -F "count()" \
-  -F "count_unique(user)" --period 14d --time-series
+  -F "count_unique(user)" --period 14d --time-series 4h
 ```
 
 #### Explore Traces and Performance

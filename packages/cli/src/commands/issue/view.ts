@@ -62,7 +62,7 @@ function issueChartCommand({ org, issue }: SingleIssueViewData) {
   if ((issue.issueCategory ?? "error") !== "error") {
     return;
   }
-  return sentry`explore ${org}/${project} -q issue:${issue.shortId} -F "count()" -F "count_unique(user)" --period 14d --time-series`;
+  return sentry`explore ${org}/${project} -q issue:${issue.shortId} -F "count()" -F "count_unique(user)" --period 14d --time-series 4h`;
 }
 
 /** Maximum browser tabs opened without an explicit safety override. */
