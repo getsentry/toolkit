@@ -6,6 +6,8 @@ import findProjectMembers from "./find-project-members";
 import findProjects from "./find-projects";
 import findReleases from "./find-releases";
 import getReleaseDetails from "./get-release-details";
+import findSourceMaps from "./find-source-maps";
+import deleteSourceMaps from "./delete-source-maps";
 import findDashboards from "./find-dashboards";
 import getDashboardDetails from "./get-dashboard-details";
 import findMonitors from "./find-monitors";
@@ -140,6 +142,8 @@ const catalogTools = withFreshReadInputs({
   find_projects: findProjects,
   find_releases: findReleases,
   get_release_details: getReleaseDetails,
+  find_source_maps: findSourceMaps,
+  delete_source_maps: deleteSourceMaps,
   find_dashboards: findDashboards,
   get_dashboard_details: getDashboardDetails,
   find_monitors: findMonitors,

@@ -2,10 +2,10 @@
   {
     "id": "inspect",
     "name": "Inspect Issues & Events",
-    "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
+    "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, source maps, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 52,
+    "toolCount": 53,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -55,6 +55,11 @@
       {
         "name": "find_releases",
         "description": "List or search releases (deployed versions) in a Sentry organization or project. Returns each release's dates, new issue count, last commit, and last deploy. Returns at most 25 releases with no next page; narrow by project or version to see others.",
+        "requiredScopes": ["project:read"]
+      },
+      {
+        "name": "find_source_maps",
+        "description": "List a project's uploaded source maps (artifact bundles), newest upload first. Returns each bundle ID, its releases and dists, file count, and upload date.",
         "requiredScopes": ["project:read"]
       },
       {
@@ -583,10 +588,10 @@
   {
     "id": "project-management",
     "name": "Manage Projects & Teams",
-    "description": "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, and alert rules",
+    "description": "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and source maps",
     "defaultEnabled": false,
     "order": 5,
-    "toolCount": 25,
+    "toolCount": 26,
     "tools": [
       {
         "name": "add_team_to_project",
@@ -642,6 +647,11 @@
         "name": "delete_monitor_environment",
         "description": "Delete one environment from a Sentry cron monitor, irreversibly. The monitor and its other environments are kept; an absent environment counts as success.\nTo find the monitor and exact environment name, use find_monitors or get_monitor_details.",
         "requiredScopes": ["project:write"]
+      },
+      {
+        "name": "delete_source_maps",
+        "description": "Permanently delete uploaded source maps (artifact bundles) from a Sentry project, several at once. Find bundles with find_source_maps.\nA bundle that other projects also use stays for them.",
+        "requiredScopes": ["project:releases"]
       },
       {
         "name": "delete_uptime_monitor",

@@ -1902,6 +1902,73 @@
     "surface": "direct"
   },
   {
+    "name": "delete_source_maps",
+    "title": "Delete Source Maps",
+    "description": "Permanently delete uploaded source maps (artifact bundles) from a Sentry project, several at once. Find bundles with find_source_maps.\nA bundle that other projects also use stays for them.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "projectSlug": {
+          "type": "string",
+          "description": "The project slug. In `org/project` notation, the part after the slash."
+        },
+        "bundleIds": {
+          "minItems": 1,
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "description": "Bundle IDs from find_source_maps."
+        }
+      },
+      "required": ["organizationSlug", "projectSlug", "bundleIds"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "projectSlug": {
+          "type": "string"
+        },
+        "deletedBundleIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "notFoundBundleIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["projectSlug", "deletedBundleIds", "notFoundBundleIds"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["project:releases"],
+    "skills": ["project-management"],
+    "surface": "direct"
+  },
+  {
     "name": "delete_uptime_monitor",
     "title": "Delete Uptime Monitor",
     "description": "Permanently delete a Sentry uptime (HTTP URL check) monitor. To pause it, use update_uptime_monitor.\nScheduled jobs (cron): find_monitors. Metric thresholds: find_metric_monitors.",
@@ -3794,6 +3861,113 @@
         }
       },
       "required": ["releases", "hasMore"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["project:read"],
+    "skills": ["inspect"],
+    "surface": "direct"
+  },
+  {
+    "name": "find_source_maps",
+    "title": "Find Source Maps",
+    "description": "List a project's uploaded source maps (artifact bundles), newest upload first. Returns each bundle ID, its releases and dists, file count, and upload date.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "projectSlug": {
+          "type": "string",
+          "description": "The project slug. In `org/project` notation, the part after the slash."
+        },
+        "query": {
+          "description": "Exact release or dist name, or a bundle ID or debug ID. Not a substring match.",
+          "type": "string",
+          "minLength": 1
+        },
+        "cursor": {
+          "type": "string",
+          "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+        },
+        "limit": {
+          "default": 25,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug", "projectSlug"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "bundles": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "bundleId": {
+                "type": "string"
+              },
+              "releases": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "release": {
+                      "type": ["string", "null"]
+                    },
+                    "dist": {
+                      "type": ["string", "null"]
+                    }
+                  },
+                  "required": ["release", "dist"],
+                  "additionalProperties": false
+                }
+              },
+              "fileCount": {
+                "type": "number"
+              },
+              "dateUploaded": {
+                "type": ["string", "null"]
+              },
+              "dateModified": {
+                "type": ["string", "null"]
+              }
+            },
+            "required": [
+              "bundleId",
+              "releases",
+              "fileCount",
+              "dateUploaded",
+              "dateModified"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "nextCursor": {
+          "type": ["string", "null"]
+        }
+      },
+      "required": ["bundles", "nextCursor"],
       "additionalProperties": false
     },
     "requiredScopes": ["project:read"],

@@ -1071,6 +1071,33 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   },
   {
     method: "get",
+    path: "/api/0/projects/sentry-mcp-evals/cloudflare-mcp/files/artifact-bundles/",
+    fetch: () =>
+      HttpResponse.json([
+        {
+          bundleId: "7227e105-744e-4066-8c69-3e5e344723fc",
+          associations: [{ release: "frontend@1.2.3", dist: null }],
+          fileCount: 4,
+          dateModified: "2025-04-13T19:12:35Z",
+          date: "2025-04-13T19:12:35Z",
+        },
+      ]),
+  },
+  {
+    method: "delete",
+    path: "/api/0/projects/sentry-mcp-evals/cloudflare-mcp/files/artifact-bundles/",
+    fetch: ({ request }) => {
+      const bundleId = new URL(request.url).searchParams.get("bundleId");
+      return bundleId === "7227e105-744e-4066-8c69-3e5e344723fc"
+        ? new HttpResponse(null, { status: 204 })
+        : HttpResponse.json(
+            { error: `Supplied an invalid bundle_id ${bundleId}` },
+            { status: 404 },
+          );
+    },
+  },
+  {
+    method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/uptime/",
     fetch: () => HttpResponse.json([uptimeMonitorFixture]),
   },
