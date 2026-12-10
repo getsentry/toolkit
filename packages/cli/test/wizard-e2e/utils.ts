@@ -217,11 +217,20 @@ class Interaction {
   readonly #cwd: string;
   readonly #env: NodeJS.ProcessEnv;
   readonly #debug: boolean;
+  #stdout = "";
 
   constructor(cwd: string, env: NodeJS.ProcessEnv, debug: boolean) {
     this.#cwd = cwd;
     this.#env = env;
     this.#debug = debug;
+  }
+
+  /**
+   * The output of the last {@link run}, such as to check that the wizard
+   * didn't print a warning.
+   */
+  get stdout(): string {
+    return this.#stdout;
   }
 
   /** Wait for the prompt `output`, then answer it with `respondWith`. */
@@ -261,10 +270,10 @@ class Interaction {
       env: this.#env,
       stdio: "pipe",
     });
-    let stdout = "";
+    this.#stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
+      this.#stdout += chunk.toString();
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
@@ -286,7 +295,7 @@ class Interaction {
       let cursor = 0;
       for (const step of this.#steps) {
         // oxlint-disable-next-line no-await-in-loop -- answers the wizard's prompts in the order it asks them
-        cursor = await waitForOutput(() => stdout, cursor, step, exited);
+        cursor = await waitForOutput(() => this.#stdout, cursor, step, exited);
         for (const key of step.response ?? []) {
           child.stdin.write(key);
         }
@@ -299,14 +308,14 @@ class Interaction {
       );
       if (exitCode !== 0) {
         log.error(
-          `Wizard exited with ${exitCode}.\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+          `Wizard exited with ${exitCode}.\nstdout:\n${this.#stdout}\nstderr:\n${stderr}`,
         );
       }
       return exitCode;
     } catch (error) {
       child.kill("SIGKILL");
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\n\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+        `${error instanceof Error ? error.message : String(error)}\n\nstdout:\n${this.#stdout}\nstderr:\n${stderr}`,
       );
     }
   }
