@@ -1,12 +1,9 @@
-import { parseSearch } from "@sentry/search-syntax/parser";
-import { FilterType, TermOperator, Token } from "@sentry/search-syntax/tokens";
 import { OUTCOMES_MAX_BUCKETS } from "@sentry/toolkit-core/stats-period";
 import type { SentryContext } from "../../context.js";
 import { getDroppedEvents } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
-import { choiceParser } from "../../lib/completion-target.js";
+import { choiceParser, parseText } from "../../lib/completion-target.js";
 import { buildDatasetParser } from "../../lib/datasets.js";
-import { ValidationError } from "../../lib/errors.js";
 import {
   LIST_PERIOD_FLAG,
   PERIOD_ALIASES,
@@ -47,7 +44,8 @@ type AnalyticsFlags = {
   dataset: ReturnType<typeof parseDataset>;
   period: TimeRange;
   "time-series"?: string;
-  query?: DropFilter;
+  outcome?: (typeof DROP_OUTCOMES)[number];
+  reason?: string;
   json?: boolean;
   fields?: string[];
 };
@@ -64,72 +62,6 @@ const OUTCOMES_TIME_SERIES_LIMITS: TimeSeriesLimits = {
   maxBuckets: OUTCOMES_MAX_BUCKETS - 1,
 };
 
-type DropOutcome = (typeof DROP_OUTCOMES)[number];
-
-/** The drop filters `events-dropped` takes: one outcome and one reason. */
-type DropFilter = { outcome?: DropOutcome; reason?: string };
-
-const QUERY_SYNTAX = "outcome:<outcome> and/or reason:<reason>";
-
-function isDropOutcome(value: string): value is DropOutcome {
-  return (DROP_OUTCOMES as readonly string[]).includes(value);
-}
-
-/**
- * Parse `--query` with the shared search parser into the endpoint's
- * `outcome` and `reason` params. `events-dropped` takes one exact value for
- * each and no search query, so negation, OR, lists, wildcards, free text and
- * other keys are rejected rather than silently dropped.
- */
-export function parseDropQuery(query: string): DropFilter {
-  const tokens = parseSearch(query);
-  if (!tokens) {
-    throw new ValidationError(`Couldn't parse the query "${query}".`, "query");
-  }
-  const filter: DropFilter = {};
-  for (const token of tokens) {
-    if (token.type === Token.SPACES) {
-      continue;
-    }
-    const term = token.text.trim();
-    const unsupported = new ValidationError(
-      `Unsupported query term "${term}". Use ${QUERY_SYNTAX}, each at most once, with one exact value (no negation, OR, lists, or wildcards).`,
-      "query",
-    );
-    if (
-      token.type !== Token.FILTER ||
-      token.filter !== FilterType.TEXT ||
-      token.negated ||
-      token.operator !== TermOperator.DEFAULT ||
-      token.key.type !== Token.KEY_SIMPLE ||
-      token.value.type !== Token.VALUE_TEXT
-    ) {
-      throw unsupported;
-    }
-    const key = token.key.value;
-    const { value } = token.value;
-    if (
-      (key !== "outcome" && key !== "reason") ||
-      filter[key] !== undefined ||
-      !value ||
-      value.includes("*")
-    ) {
-      throw unsupported;
-    }
-    if (key === "reason") {
-      filter.reason = value;
-    } else if (isDropOutcome(value)) {
-      filter.outcome = value;
-    } else {
-      throw new ValidationError(
-        `Unknown outcome "${value}". Use one of: ${DROP_OUTCOMES.join(", ")}.`,
-        "query",
-      );
-    }
-  }
-  return filter;
-}
-
 export const analyticsCommand = buildCommand({
   docs: {
     brief: "Analytics for events Sentry accepted and dropped",
@@ -144,9 +76,8 @@ export const analyticsCommand = buildCommand({
       "filters) or unintentional (e.g. quota, abuse) — shown in the Tags column " +
       "and the JSON `tags` field.\n\n" +
       "With --time-series, each row also gets its volume per time bucket: a Trend " +
-      "sparkline, and the JSON `series` field. --query counts only drops that " +
-      "match outcome:<outcome> and/or reason:<reason>; the accepted volume is " +
-      "always complete.\n\n" +
+      "sparkline, and the JSON `series` field. --outcome and --reason count only " +
+      "matching drops; the accepted volume is always complete.\n\n" +
       "Target the project with <org>/<project>, or omit it to detect from your " +
       "config or a local DSN.",
     examples: [
@@ -168,7 +99,7 @@ export const analyticsCommand = buildCommand({
       },
       {
         description: "Only drops from spike protection",
-        run: 'event analytics my-org/my-project -q "outcome:rate_limited reason:spike_protection"',
+        run: "event analytics my-org/my-project --outcome rate_limited --reason spike_protection",
       },
       {
         description: "Select specific JSON fields",
@@ -201,19 +132,21 @@ export const analyticsCommand = buildCommand({
       },
       period: LIST_PERIOD_FLAG,
       "time-series": TIME_SERIES_FLAG,
-      query: {
+      outcome: {
+        kind: "enum",
+        values: DROP_OUTCOMES,
+        brief: "Count only drops with this outcome",
+        optional: true,
+      },
+      reason: {
         kind: "parsed",
-        parse: parseDropQuery,
-        brief: `Count only matching drops: ${QUERY_SYNTAX}, such as reason:spike_protection`,
+        parse: parseText,
+        placeholder: "reason",
+        brief: "Count only drops with this reason, such as spike_protection",
         optional: true,
       },
     },
-    aliases: {
-      ...PERIOD_ALIASES,
-      ...TIME_SERIES_ALIASES,
-      d: "dataset",
-      q: "query",
-    },
+    aliases: { ...PERIOD_ALIASES, ...TIME_SERIES_ALIASES, d: "dataset" },
   },
   async *func(
     this: SentryContext,
@@ -245,8 +178,8 @@ export const analyticsCommand = buildCommand({
           projectId: projectId === undefined ? undefined : String(projectId),
           ...range,
           interval,
-          outcome: flags.query?.outcome,
-          reason: flags.query?.reason,
+          outcome: flags.outcome,
+          reason: flags.reason,
         }),
     );
 
@@ -255,8 +188,7 @@ export const analyticsCommand = buildCommand({
     });
     yield new CommandOutput(rows);
     if (rows.every((row) => row.outcome === ACCEPTED_OUTCOME)) {
-      const matching =
-        flags.query?.outcome || flags.query?.reason ? " matching" : "";
+      const matching = flags.outcome || flags.reason ? " matching" : "";
       return { hint: `No${matching} dropped events for ${org}/${project}.` };
     }
     return undefined;
