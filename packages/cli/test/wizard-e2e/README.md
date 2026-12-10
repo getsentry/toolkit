@@ -27,6 +27,8 @@ The tests run the npm bundle (`dist/bin.cjs`), or the CLI in
 installs, and the package managers the tests pick (npm, pnpm and Yarn v1).
 The Android test also needs JDK 17 or later and an Android SDK in
 `ANDROID_HOME`.
+The Flutter test also needs `flutter` on the `PATH`, at the version
+`wizard-e2e.yml` installs.
 
 - `SENTRY_WIZARD_E2E_DEBUG=true` streams the wizard's output.
 - `SENTRY_WIZARD_E2E_KEEP_TEMP=true` keeps the temporary app directories.

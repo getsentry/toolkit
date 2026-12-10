@@ -58,6 +58,9 @@ describe("React Native", () => {
       .expectOutput("Patched Build phase Bundle React Native code and images")
       .expectOutput("Added Build phase Upload Debug Symbols to Sentry")
       .expectOutput(`Xcode project ${PBXPROJ} changes saved`)
+      .expectOutput(
+        "Added default org and project to android/sentry.properties for you to test uploading source maps locally.",
+      )
       .expectOutput("Added Sentry RN Gradle Plugin to app/build.gradle")
       .expectOutput(
         "The wizard put the auth token in .env.sentry-build-plugin, which is gitignored.",
@@ -162,10 +165,11 @@ android {`,
 
   describe("second run", () => {
     let secondRunExitCode: number;
+    let secondRunOutput: string;
 
     beforeAll(async () => {
       commitAll(projectDir);
-      secondRunExitCode = await withEnv({ cwd: projectDir })
+      const interaction = withEnv({ cwd: projectDir })
         .defineInteraction()
         .expectOutput("update: no (--no-update-packages)")
         .expectOutput("App.tsx already includes Sentry. We won't add it again.")
@@ -173,23 +177,30 @@ android {`,
           "App.tsx already includes Sentry.wrap. We won't add it again.",
         )
         .expectOutput("metro.config.js already has the Sentry Metro plugin.")
-        // No check for the bundle phase: `findBundlePhase()` looks for
-        // `react-native-xcode.sh`, which the first run replaced, so this run
-        // warns that it can't find the phase.
+        .expectOutput(
+          "Build phase Bundle React Native code and images already includes Sentry.",
+        )
         .expectOutput(
           "Build phase Upload Debug Symbols to Sentry already exists.",
         )
         .expectOutput("Android app/build.gradle file already includes Sentry.")
-        .expectOutput("Sentry is set up!")
-        .run([
-          ...getWizardCommand("react-native"),
-          ...ANSWER_FLAGS,
-          "--no-update-packages",
-        ]);
+        .expectOutput("Sentry is set up!");
+      secondRunExitCode = await interaction.run([
+        ...getWizardCommand("react-native"),
+        ...ANSWER_FLAGS,
+        "--no-update-packages",
+      ]);
+      secondRunOutput = interaction.stdout;
     });
 
     test("exits with exit code 0", () => {
       expect(secondRunExitCode).toBe(0);
+    });
+
+    test("finds the bundle phase the first run patched", () => {
+      expect(secondRunOutput).not.toContain(
+        "Could not find Bundle React Native code and images build phase.",
+      );
     });
 
     test("changes no files", () => {

@@ -41,10 +41,11 @@ does for `sentry issue view`.
 `sentry event attachment list <event-id>` lists the files attached to an event,
 such as screenshots and minidumps, and `sentry event view --json` includes the
 same metadata. `sentry event attachment download <event-id> <attachment-id>`
-writes one to `attachment-<id>-<name>` in the current directory, or to the path
-given with `--output`. The file name starts with the attachment ID because
-whoever sends an event chooses its attachment names: a download never replaces
-a file such as `Makefile` by name alone.
+writes one under the attachment's name in the current directory, to the path
+given with `--output`, or to stdout with `--output -`. Whoever sends an event
+chooses its attachment names, so the name is reduced to a plain file name (no
+directories, control characters or leading dots), and an existing file is
+replaced only with `--force`.
 
 ## Finding Event IDs
 

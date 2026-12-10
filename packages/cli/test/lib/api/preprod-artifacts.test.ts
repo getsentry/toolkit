@@ -9,9 +9,10 @@
  * same-origin-only auth attachment can be verified without a network.
  */
 
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { text } from "node:stream/consumers";
 import { zstdDecompressSync } from "node:zlib";
 import { parse, safeParse } from "valibot";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
@@ -149,31 +150,29 @@ describe("getBuildInstallDetails", () => {
 });
 
 describe("downloadBuildArtifact", () => {
-  let tmpDir: string;
-
-  beforeEach(async () => {
-    tmpDir = await mkdtemp(join(tmpdir(), "preprod-dl-"));
+  beforeEach(() => {
     customFetchMock.mockReset();
     getAuthTokenMock.mockReturnValue("secret-token");
   });
 
-  afterEach(async () => {
-    await rm(tmpDir, { recursive: true, force: true });
-  });
-
-  test("streams the body to disk and attaches auth for a same-origin URL", async () => {
+  test("streams the body and attaches auth for a same-origin URL", async () => {
     customFetchMock.mockResolvedValue(
-      new Response("FAKE-BINARY", { status: 200 }),
+      new Response("FAKE-BINARY", {
+        status: 200,
+        headers: {
+          "Content-Disposition":
+            'attachment; filename="com.example.app-Release@1.2.0+42.ipa"',
+        },
+      }),
     );
-    const dest = join(tmpDir, "out.ipa");
 
-    await downloadBuildArtifact(
+    const artifact = await downloadBuildArtifact(
       "https://us.sentry.io",
       "https://us.sentry.io/dl/?response_format=ipa",
-      dest,
     );
 
-    expect(await readFile(dest, "utf8")).toBe("FAKE-BINARY");
+    expect(artifact.fileName).toBe("com.example.app-Release@1.2.0+42.ipa");
+    expect(await text(artifact.body)).toBe("FAKE-BINARY");
     const init = customFetchMock.mock.calls.at(-1)?.[1] as {
       headers: Record<string, string>;
     };
@@ -188,7 +187,6 @@ describe("downloadBuildArtifact", () => {
           downloadBuildArtifact(
             "https://us.sentry.io",
             "https://us.sentry.io/dl/?response_format=ipa",
-            join(tmpDir, "out.ipa"),
           ),
         () => openSnapshotArchive("my-org", "snap-1"),
       ].map(async (download) => {
@@ -209,7 +207,6 @@ describe("downloadBuildArtifact", () => {
     await downloadBuildArtifact(
       "https://us.sentry.io",
       "https://cdn.example.com/blob?response_format=ipa",
-      join(tmpDir, "o2.ipa"),
     );
 
     const init = customFetchMock.mock.calls.at(-1)?.[1] as {
@@ -225,7 +222,6 @@ describe("downloadBuildArtifact", () => {
     await downloadBuildArtifact(
       "https://us.sentry.io",
       "https://us.sentry.io/dl/?response_format=ipa",
-      join(tmpDir, "o3.ipa"),
     );
 
     const init = customFetchMock.mock.calls.at(-1)?.[1] as {
@@ -243,7 +239,6 @@ describe("downloadBuildArtifact", () => {
       downloadBuildArtifact(
         "https://us.sentry.io",
         "https://us.sentry.io/dl/?response_format=ipa",
-        join(tmpDir, "o4.ipa"),
       ),
     ).rejects.toThrow(ApiError);
   });
