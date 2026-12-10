@@ -279,7 +279,10 @@ sentry release propose-version
 
 ### Moved commands
 
-These live under a different group now:
+These live under a different group now. `login`, `logout`, `update`,
+`uninstall`, `upload-dif`, `upload-dsym`, `upload-proguard` and
+`difutil check` still run as their v4 command, with a warning; update them
+anyway:
 
 | v3 | v4 |
 |----|----|
