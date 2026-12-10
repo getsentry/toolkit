@@ -460,11 +460,14 @@ export function buildWidgetChange(
   }
   const displayType = change.displayType ?? existing.displayType ?? "";
   const aggregates = change.aggregates ?? query?.aggregates ?? [];
-  // A sort on a field the widget no longer selects would break it.
+  const widgetType = change.widgetType ?? existing.widgetType;
+  // A sort on a field the widget no longer selects would break it. Issue
+  // sorts name a ranking, not a field, so they survive query edits.
   const previousSort = query?.orderby ?? "";
   const sortedField = previousSort.replace(/^-/, "");
   const keepsSort =
     (change.aggregates === undefined && change.groupBy === undefined) ||
+    (widgetType === "issue" && ISSUE_SORTS.has(previousSort)) ||
     [...(change.groupBy ?? query?.columns ?? []), ...aggregates].some(
       (field) => field === sortedField || fieldAlias(field) === sortedField,
     );
@@ -482,7 +485,7 @@ export function buildWidgetChange(
           title,
           description: change.description ?? existing.description,
           displayType,
-          widgetType: change.widgetType ?? existing.widgetType,
+          widgetType,
           aggregates,
           groupBy: change.groupBy ?? query?.columns ?? [],
           query: change.query ?? query?.conditions,

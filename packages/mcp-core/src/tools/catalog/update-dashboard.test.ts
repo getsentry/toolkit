@@ -222,6 +222,46 @@ describe("update_dashboard", () => {
     expect(widgets[1]?.queries?.[0]?.orderby).toBe("-count_unique(user)");
   });
 
+  it("keeps an issue widget's sort when a query edit changes its columns", async () => {
+    const writes = usePutHandler();
+    const [widget] = dashboardDetailsFixture.widgets;
+    const [query] = widget?.queries ?? [];
+    mswServer.use(
+      http.get(
+        endpoint,
+        () =>
+          HttpResponse.json({
+            ...dashboardDetailsFixture,
+            widgets: [
+              {
+                ...widget,
+                displayType: "table",
+                widgetType: "issue",
+                queries: [
+                  {
+                    ...query,
+                    aggregates: [],
+                    columns: ["issue", "title"],
+                    fields: ["issue", "title"],
+                    orderby: "freq",
+                  },
+                ],
+              },
+            ],
+          }),
+        { once: true },
+      ),
+    );
+    await update({
+      updateWidgets: [{ widgetId: "201", groupBy: ["issue", "assignee"] }],
+    });
+
+    const widgets = writes[0]?.["widgets"] as Array<{
+      queries?: Array<{ orderby?: string }>;
+    }>;
+    expect(widgets[0]?.queries?.[0]?.orderby).toBe("freq");
+  });
+
   it("raises a widget that a new display type needs taller", async () => {
     const writes = usePutHandler();
     mswServer.use(
