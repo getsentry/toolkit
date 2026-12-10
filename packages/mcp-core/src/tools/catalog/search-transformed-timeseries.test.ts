@@ -414,6 +414,50 @@ describe("explicit time-series searches", () => {
       true,
       false,
     ]);
+    expect(output.notes).toContainEqual(
+      expect.stringContaining(
+        "Axis 1 (p95(span.duration)): 2 of 4 buckets have low confidence",
+      ),
+    );
+  });
+
+  it("warns when every bucket has low confidence", async () => {
+    mswServer.use(
+      http.get(endpoint, () =>
+        HttpResponse.json({
+          timeSeries: [
+            {
+              yAxis: "p95(span.duration)",
+              meta: { interval: hour },
+              values: [0, 1, 2].map((offset) => ({
+                timestamp: timestamp + offset * hour,
+                value: 100,
+                incomplete: false,
+                confidence: "low",
+                sampleRate: 0.01,
+              })),
+            },
+          ],
+        }),
+      ),
+    );
+
+    const result = await searchTraces.handler(
+      z.object(searchTraces.inputSchema).parse({
+        organizationSlug: "test-org",
+        query: "transaction:checkout",
+        period: "24h",
+        timeSeries: { axes: [{ yAxis: "p95(span.duration)" }] },
+      }),
+      context,
+    );
+
+    const output = searchTracesOutputSchema.parse(result.structuredContent);
+    expect(output.notes).toContainEqual(
+      expect.stringContaining(
+        "Axis 1 (p95(span.duration)): all 3 buckets have low confidence",
+      ),
+    );
   });
 
   it("sends search_traces crossEventQueries with the series", async () => {

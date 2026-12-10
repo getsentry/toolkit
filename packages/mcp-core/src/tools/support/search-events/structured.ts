@@ -560,6 +560,16 @@ export function buildStructuredTimeSeriesResult(params: {
             ]
           : [],
       ),
+      ...series.flatMap(
+        ({ bucketCount, lowConfidenceBucketCount, yAxis }, index) =>
+          lowConfidenceBucketCount === 0
+            ? []
+            : [
+                lowConfidenceBucketCount === bucketCount
+                  ? `Axis ${index + 1} (${yAxis}): all ${bucketCount} buckets have low confidence. Sentry extrapolated them from too few sampled events, so trends and spikes in this series may not be real. Say so when you describe them.`
+                  : `Axis ${index + 1} (${yAxis}): ${lowConfidenceBucketCount} of ${bucketCount} buckets have low confidence (see \`lowConfidence\`). Sentry extrapolated them from too few sampled events, so a spike or dip in them may not be real. Say so when you describe them.`,
+              ],
+      ),
     ],
     resultType: "timeSeries",
     results: [],
