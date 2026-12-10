@@ -20,6 +20,7 @@ import { resolveScopedOrganizationSlug } from "./url-scope";
 export function extractIssueId(url: string): {
   issueId: string;
   organizationSlug: string;
+  environment?: string;
 } {
   if (!url || typeof url !== "string") {
     throw new UserInputError(
@@ -75,7 +76,13 @@ export function extractIssueId(url: string): {
     );
   }
 
-  return { issueId, organizationSlug };
+  const environment =
+    parsedUrl.searchParams.get("environment")?.trim() || undefined;
+  return {
+    issueId,
+    organizationSlug,
+    ...(environment ? { environment } : {}),
+  };
 }
 
 /**
@@ -133,6 +140,7 @@ export function parseIssueParams({
 }): {
   organizationSlug: string;
   issueId: string;
+  environment?: string;
 } {
   if (issueUrl) {
     const resolved = extractIssueId(issueUrl);
@@ -143,6 +151,7 @@ export function parseIssueParams({
         urlOrganizationSlug: resolved.organizationSlug,
       }),
       issueId: parseIssueId(resolved.issueId),
+      ...(resolved.environment ? { environment: resolved.environment } : {}),
     };
   }
 

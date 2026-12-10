@@ -7723,6 +7723,11 @@
           "format": "uri",
           "description": "The issue URL, e.g. https://my-org.sentry.io/issues/PROJECT-1Z43"
         },
+        "environment": {
+          "description": "Filter the latest event to one environment (e.g. `production`). Ignored when `eventId` is provided.",
+          "type": "string",
+          "minLength": 1
+        },
         "packageNames": {
           "description": "Exact, case-sensitive package names recorded on the event. Returns their versions. Requires eventId.",
           "minItems": 1,
@@ -11503,6 +11508,11 @@
         "organizationSlug": {
           "type": "string",
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "environment": {
+          "description": "Filter the latest event to one environment when fetching an issue (e.g. `production`).",
+          "type": "string",
+          "minLength": 1
         },
         "packageNames": {
           "description": "Exact, case-sensitive package names recorded on the event. Returns their versions. Only for an event URL or the `event` type.",

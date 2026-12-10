@@ -63,6 +63,7 @@ export interface ResolvedResourceParams {
   // Issue/Event params
   issueId?: string | undefined;
   eventId?: string;
+  environment?: string | undefined;
   // Trace/Span params
   traceId?: string;
   spanId?: string;
@@ -312,6 +313,7 @@ function resolveFromParsedUrl(
         type: "issue",
         organizationSlug,
         issueId: parsed.issueId,
+        ...(parsed.environment ? { environment: parsed.environment } : {}),
       };
 
     case "event":
@@ -587,6 +589,14 @@ export default defineTool({
       ),
 
     organizationSlug: ParamOrganizationSlug.optional(),
+    environment: z
+      .string()
+      .trim()
+      .min(1)
+      .optional()
+      .describe(
+        "Filter the latest event to one environment when fetching an issue (e.g. `production`).",
+      ),
     packageNames: ParamPackageNames.optional().describe(
       "Exact, case-sensitive package names recorded on the event. Returns their versions. Only for an event URL or the `event` type.",
     ),
@@ -657,6 +667,7 @@ export default defineTool({
           {
             organizationSlug: resolved.organizationSlug,
             issueId: resolved.issueId,
+            environment: params.environment ?? resolved.environment,
             regionUrl: context.constraints.regionUrl ?? null,
           },
           context,
