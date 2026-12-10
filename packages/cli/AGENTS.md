@@ -72,7 +72,7 @@ and Bun load. Its `engines` range keeps npm from installing it elsewhere, and
 
 When the `@sentry/api` SDK provides types for an API response, import them directly from `@sentry/api` instead of creating redundant Valibot schemas in `src/types/sentry.ts`.
 
-Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A route that has no generated operation, or a request to a non-API host, goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list with a one-line reason.
+Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A request to a host that isn't the Sentry API goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list as a whole file, with a one-line reason. The list's per-function entries are frozen and only shrink: when a Sentry API route has no generated operation, publish the endpoint in getsentry/sentry and use the `@sentry/api` operation from the next release.
 
 ## Rules: Use Node.js APIs
 
