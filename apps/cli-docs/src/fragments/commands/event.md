@@ -38,8 +38,13 @@ does for `sentry issue view`.
 
 ## Attachments
 
-`sentry event view --json` lists an event's attachment metadata. Download an
-attachment with `sentry api` and the attachment's `?download=1` URL.
+`sentry event attachment list <event-id>` lists the files attached to an event,
+such as screenshots and minidumps, and `sentry event view --json` includes the
+same metadata. `sentry event attachment download <event-id> <attachment-id>`
+writes one to `attachment-<id>-<name>` in the current directory, or to the path
+given with `--output`. The file name starts with the attachment ID because
+whoever sends an event chooses its attachment names: a download never replaces
+a file such as `Makefile` by name alone.
 
 ## Finding Event IDs
 

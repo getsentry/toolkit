@@ -23,6 +23,7 @@ import {
 } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import type { IssueSelector } from "../../lib/arg-parsing.js";
+import { parseText } from "../../lib/completion-target.js";
 import {
   clearCachedIssueOrg,
   getCachedIssueOrg,
@@ -1078,6 +1079,17 @@ type PollAutofixOptions = {
   stopOnWaitingForUser?: boolean;
 };
 
+/**
+ * `--instruction` for the Seer commands: extra guidance Seer appends to the
+ * prompt of the step the command starts.
+ */
+export const SEER_INSTRUCTION_FLAG = {
+  kind: "parsed",
+  parse: parseText,
+  brief: "Extra guidance for Seer, sent with the step this command starts",
+  optional: true,
+} as const;
+
 type EnsureRootCauseOptions = {
   /** Organization slug */
   org: string;
@@ -1087,12 +1099,16 @@ type EnsureRootCauseOptions = {
   json: boolean;
   /** Force new analysis even if one exists */
   force?: boolean;
+  /** Extra guidance for a new analysis; an existing one is kept as it is */
+  instruction?: string | undefined;
 };
 
 /**
  * Ensure root cause analysis exists for an issue.
  *
- * If no analysis exists (or force is true), triggers a new analysis.
+ * If no analysis exists (or force is true), triggers a new analysis, with
+ * the instruction when one is given. An instruction cannot change an
+ * existing analysis, so keeping one logs a warning.
  * If analysis is in progress, waits for it to complete.
  * If analysis failed (ERROR status), retries automatically.
  *
@@ -1103,7 +1119,7 @@ type EnsureRootCauseOptions = {
 export async function ensureRootCauseAnalysis(
   options: EnsureRootCauseOptions,
 ): Promise<AutofixState> {
-  const { org, issueId, json, force = false } = options;
+  const { org, issueId, json, force = false, instruction } = options;
 
   // 1. Check for existing analysis (skip if --force)
   let state = force ? null : await getAutofixState(org, issueId);
@@ -1122,7 +1138,11 @@ export async function ensureRootCauseAnalysis(
       const prefix = force ? "Forcing fresh" : "Starting";
       log.info(`${prefix} root cause analysis, it can take several minutes...`);
     }
-    await triggerRootCauseAnalysis(org, issueId);
+    await triggerRootCauseAnalysis(org, issueId, instruction);
+  } else if (instruction) {
+    log.warn(
+      "Kept the existing root cause analysis, so --instruction was not sent. Pass --force to start a new analysis with it.",
+    );
   }
 
   // 3. Poll until complete (if not already completed)

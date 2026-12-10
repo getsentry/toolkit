@@ -24,6 +24,7 @@ import {
 } from "../../lib/formatters/local-lists.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { buildRouteMap } from "../../lib/route-map.js";
+import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 import {
   ensureLocalDaemon,
   type LocalDaemonState,
@@ -535,17 +536,13 @@ const sessionCreateCommand = buildCommand({
       ...DAEMON_CONNECTION_FLAGS,
       "max-envelopes": MAX_ENVELOPES_FLAG,
     },
-    positional: {
-      kind: "array",
-      parameter: {
-        brief: "Optional session label",
-        parse: parseText,
-        placeholder: "name",
-      },
-    },
+    positional: textPositional({
+      placeholder: "name",
+      brief: "Optional session label",
+    }),
   },
   async *func(this: SentryContext, flags: SessionFlags, ...parts: string[]) {
-    const label = parts.join(" ").trim() || basename(this.cwd);
+    const label = joinTextWords(parts) || basename(this.cwd);
     yield new CommandOutput(
       await controlJson(
         "/sessions",
