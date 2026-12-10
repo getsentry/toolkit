@@ -1,12 +1,13 @@
 import type { SentryContext } from "../../context.js";
 import { validateLimit } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
-import { parseText, textParser } from "../../lib/completion-target.js";
+import { textParser } from "../../lib/completion-target.js";
 import { type DocsListResponse, listDocs } from "../../lib/docs-service.js";
 import { ValidationError } from "../../lib/errors.js";
 import { muted } from "../../lib/formatters/colors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { formatTable } from "../../lib/formatters/table.js";
+import { joinTextWords, textPositional } from "../../lib/text-positional.js";
 
 type ListFlags = {
   readonly fields?: string[];
@@ -64,17 +65,13 @@ export const listCommand = buildCommand({
       },
     },
     aliases: { n: "limit" },
-    positional: {
-      kind: "array",
-      parameter: {
-        brief: "Documentation keywords",
-        parse: parseText,
-        placeholder: "keywords",
-      },
-    },
+    positional: textPositional({
+      placeholder: "keywords",
+      brief: "Documentation keywords",
+    }),
   },
   async *func(this: SentryContext, flags: ListFlags, ...parts: string[]) {
-    const query = parts.join(" ").trim();
+    const query = joinTextWords(parts);
     if (!query) {
       throw new ValidationError(
         "Provide documentation keywords to search for.",

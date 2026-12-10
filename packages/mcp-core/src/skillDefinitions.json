@@ -5,7 +5,7 @@
     "description": "Read-only access to core Sentry data: issues, events, traces, replays, releases, cron monitors, uptime monitors, metric monitors, profiles, documentation, and project metadata",
     "defaultEnabled": true,
     "order": 1,
-    "toolCount": 51,
+    "toolCount": 52,
     "tools": [
       {
         "name": "find_alert_rules",
@@ -69,7 +69,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -199,7 +199,12 @@
       },
       {
         "name": "search_agent_conversations",
-        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_agent_names",
+        "description": "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -270,7 +275,7 @@
     "description": "Sentry's AI debugger that helps you analyze, root cause, and fix issues",
     "defaultEnabled": true,
     "order": 2,
-    "toolCount": 19,
+    "toolCount": 20,
     "tools": [
       {
         "name": "analyze_issue_with_seer",
@@ -294,7 +299,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -319,7 +324,12 @@
       },
       {
         "name": "search_agent_conversations",
-        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_agent_names",
+        "description": "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -421,7 +431,7 @@
     "description": "Resolve, assign, and update issues",
     "defaultEnabled": false,
     "order": 4,
-    "toolCount": 28,
+    "toolCount": 29,
     "tools": [
       {
         "name": "add_issue_note",
@@ -455,7 +465,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -500,7 +510,12 @@
       },
       {
         "name": "search_agent_conversations",
-        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+        "requiredScopes": ["event:read", "project:read"]
+      },
+      {
+        "name": "search_agent_names",
+        "description": "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {

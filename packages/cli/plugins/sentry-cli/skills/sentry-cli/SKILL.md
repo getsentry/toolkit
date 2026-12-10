@@ -1,6 +1,6 @@
 ---
 name: sentry-cli
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Guide for using the Sentry CLI to interact with Sentry from the command line. Use when the user asks about viewing issues, events, projects, organizations, making API calls, or authenticating with Sentry via CLI.
 requires:
   bins: ["sentry"]
@@ -464,12 +464,18 @@ Manage Sentry issues
 - `sentry issue list [<org/project>]` — List issues in a project
 - `sentry issue events <issue>` — List events for a specific issue
 - `sentry issue tags <issue> <key>` — Show the top values of an issue tag
+- `sentry issue activity <issue>` — Show the activity feed and comments of an issue
+- `sentry issue user-reports <issue>` — List the feedback users left on an issue's events
 - `sentry issue explain <issue...>` — Analyze one or more issues using Seer AI
 - `sentry issue plan <issue>` — Generate a solution plan using Seer AI
 - `sentry issue view <issue...>` — View details of one or more issues
 - `sentry issue resolve <issue...>` — Mark one or more issues as resolved
 - `sentry issue unresolve <issue...>` — Reopen one or more resolved issues
 - `sentry issue archive <issue...>` — Archive (ignore) one or more issues
+- `sentry issue assign <issue assignee...>` — Assign one or more issues to a user or team
+- `sentry issue unassign <issue...>` — Clear the assignee of one or more issues
+- `sentry issue priority <issue priority...>` — Set the priority of one or more issues
+- `sentry issue comment <issue text...>` — Add a comment to an issue
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
 - `sentry issue unlink <issue> <url>` — Unlink an external issue
@@ -484,6 +490,8 @@ View, list, and send Sentry events
 - `sentry event list <issue>` — List events for an issue
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
+- `sentry event attachment list <org/project/event-id...>` — List an event's attachments
+- `sentry event attachment download <org/project/event-id attachment-id...>` — Download an event attachment
 
 → Full flags and examples: `references/event.md`
 

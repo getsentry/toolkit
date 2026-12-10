@@ -96,6 +96,7 @@ import {
   formatLocalServerUrl,
   openLocalUiIfRequested,
   validateOpenHost,
+  validateSessionHost,
 } from "./ui.js";
 
 import {
@@ -825,6 +826,7 @@ export const runCommand = buildCommand({
     }
     validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     validateOpenHost(flags.open, flags.host);
+    validateSessionHost(flags.session, flags.host);
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
     const { args, commandSource, dsnOnlyApp } = await resolveArgs(

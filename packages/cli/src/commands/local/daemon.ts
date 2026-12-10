@@ -292,7 +292,10 @@ export async function claimDaemonOwnership(
         const owner = Number(ownerText);
         const snapshot = await stat(path);
         const validPid = Number.isInteger(owner) && owner > 0;
-        if (validPid && isProcessRunning(owner)) {
+        if (
+          validPid &&
+          (await isOwnerLockLive(directory, owner, snapshot.mtimeMs))
+        ) {
           throw new Error(
             "The Sentry Local control-plane daemon is already running.",
           );
@@ -305,7 +308,8 @@ export async function claimDaemonOwnership(
             current.ino === snapshot.ino &&
             current.dev === snapshot.dev &&
             current.mtimeMs === snapshot.mtimeMs &&
-            (!validPid || !isProcessRunning(owner))
+            (!validPid ||
+              !(await isOwnerLockLive(directory, owner, snapshot.mtimeMs)))
           ) {
             await rm(path, { force: true });
             // Claim while the guard is still held, even on the final recovery attempt.
@@ -369,6 +373,36 @@ async function readOwnerPid(path: string): Promise<number> {
       logger.debug("Could not read Local startup ownership", error);
       throw error;
     }
+  }
+}
+
+/**
+ * Whether the owner lock still belongs to a live daemon. A daemon publishes
+ * discovery within {@link LOCAL_DAEMON_START_TIMEOUT_MS} of taking the lock,
+ * so an older lock whose PID has no discovery was left by a daemon that exited
+ * uncleanly, and that PID now belongs to another process. Without this check,
+ * every command waits for that process to start a daemon and times out.
+ */
+async function isOwnerLockLive(
+  directory: string,
+  owner: number,
+  lockMtimeMs: number,
+): Promise<boolean> {
+  if (!isProcessRunning(owner)) return false;
+  if (Date.now() - lockMtimeMs < LOCAL_DAEMON_START_TIMEOUT_MS) return true;
+  return (await readLocalDaemonState(directory))?.pid === owner;
+}
+
+/** {@link isOwnerLockLive} for the current owner lock; absent means not live. */
+async function isOwnerLockFileLive(directory: string): Promise<boolean> {
+  const path = join(directory, "local-control-plane.owner");
+  const owner = await readOwnerPid(path);
+  try {
+    return await isOwnerLockLive(directory, owner, (await stat(path)).mtimeMs);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return false;
+    throw error;
   }
 }
 
@@ -527,11 +561,9 @@ async function waitForLocalDaemon(
     const error = startupError?.();
     if (error) {
       // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-      const owner = await readOwnerPid(
-        join(getConfigDir(), "local-control-plane.owner"),
-      );
+      const ownerLive = await isOwnerLockFileLive(getConfigDir());
       // A foreground owner can win after our spawn decision but still be binding.
-      if (!isProcessRunning(owner)) throw error;
+      if (!ownerLive) throw error;
     }
   }
   return undefined;
@@ -584,10 +616,7 @@ export async function ensureLocalDaemon({
       return runningAfterLock;
     }
     let startupError: Error | undefined;
-    const owner = await readOwnerPid(
-      join(directory, "local-control-plane.owner"),
-    );
-    if (!isProcessRunning(owner)) {
+    if (!(await isOwnerLockFileLive(directory))) {
       // A daemon child would only wait out the listener retries behind a
       // server that is not a Local daemon. A Local daemon there may be a
       // foreground owner still publishing discovery, so startup waits for it.

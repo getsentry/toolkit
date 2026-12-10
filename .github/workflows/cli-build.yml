@@ -342,6 +342,42 @@ jobs:
           ARTIFACTS_DIR: artifacts
         run: node scripts/cli-nightly-verify.mjs
 
+  # Bundles the gzip-compressed binaries for Maven Central. At release, the
+  # Craft maven target publishes it as io.sentry:sentry-cli.
+  build-maven:
+    name: Build Maven Bundle
+    needs: build-binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION_24 }}
+          # No cache in a job that builds a release artifact.
+          package-manager-cache: false
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Download compressed binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: sentry-*-gz
+          path: packages/cli/dist-bin
+          merge-multiple: true
+      - name: Build Maven bundle
+        working-directory: packages/cli
+        run: pnpm run ts script/build-maven.ts
+      # Named outside the `sentry-*` artifact globs, like the zstd artifact.
+      - name: Upload Maven bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: maven-sentry-cli
+          path: packages/cli/dist-maven/maven-sentry-cli.zip
+          if-no-files-found: error
+
   # Pushes the multi-arch CLI image, tagged with the commit. At release, the
   # Craft docker targets copy the release commit's image to Docker Hub.
   build-docker:

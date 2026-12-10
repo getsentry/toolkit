@@ -68,6 +68,7 @@ allowedTools:
   - render_issue_chart
   - render_sentry_chart
   - search_agent_conversations
+  - search_agent_names
   - search_attributes
   - search_docs
   - search_errors
@@ -81,6 +82,7 @@ allowedTools:
   - submit_feedback_to_sentry_team
   - unlink_issue
   - update_alert_rule
+  - update_attribute
   - update_dsn
   - update_issue
   - update_metric_monitor

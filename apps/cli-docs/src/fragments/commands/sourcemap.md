@@ -56,8 +56,7 @@ reads `600` as the directory.
 
 `sourcemap react-native gradle` and `sourcemap react-native xcode` upload the
 bundle and sourcemap from the Android and iOS build of a React Native app. The
-React Native SDK's build scripts call them, under their old name
-`sentry react-native`, which still works.
+React Native SDK's build scripts call them.
 
 ### Xcode build step (`sourcemap react-native xcode`)
 

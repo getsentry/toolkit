@@ -133,7 +133,7 @@ function setCommitsFromLocal(
 
 // ---------------------------------------------------------------------------
 // Repo integration cache — skip speculative --auto call when we know
-// the org has no repo integration configured. Stored in the metadata
+// the org has no repo integration configured. Stored in the cache_metadata
 // key-value table with a 1-hour TTL.
 // ---------------------------------------------------------------------------
 
@@ -147,7 +147,7 @@ function hasNoRepoIntegration(orgSlug: string): boolean {
     const db = getDatabase();
     const key = `repos_configured.${orgSlug}`;
     const checkedKey = `${key}.checked_at`;
-    const m = getMetadata(db, [key, checkedKey]);
+    const m = getMetadata(db, [key, checkedKey], "cache_metadata");
     const value = m.get(key);
     const checkedAt = m.get(checkedKey);
     if (value === "false" && checkedAt) {
@@ -166,10 +166,11 @@ function cacheNoRepoIntegration(orgSlug: string): void {
   try {
     const db = getDatabase();
     const key = `repos_configured.${orgSlug}`;
-    setMetadata(db, {
-      [key]: "false",
-      [`${key}.checked_at`]: String(Date.now()),
-    });
+    setMetadata(
+      db,
+      { [key]: "false", [`${key}.checked_at`]: String(Date.now()) },
+      "cache_metadata",
+    );
   } catch {
     // Non-fatal
   }
@@ -181,7 +182,7 @@ function clearRepoIntegrationCache(orgSlug: string): void {
   try {
     const db = getDatabase();
     const key = `repos_configured.${orgSlug}`;
-    clearMetadata(db, [key, `${key}.checked_at`]);
+    clearMetadata(db, [key, `${key}.checked_at`], "cache_metadata");
   } catch {
     // Non-fatal
   }

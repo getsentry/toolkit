@@ -2,7 +2,7 @@ import searchAttributes, {
   type SearchAttributesOutput,
 } from "@sentry/mcp-core/tools/search-attributes";
 import type { ServerContext } from "@sentry/mcp-core/types";
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, organizationFixture } from "@sentry/mcp-server-mocks";
 import { http, HttpResponse } from "msw";
 import { describeEval } from "vitest-evals/legacy";
 import { z } from "zod";
@@ -11,10 +11,8 @@ import { StructuredOutputScorer } from "./utils/structuredOutputScorer";
 import "../setup-env";
 
 // These run the whole search_attributes tool: the attributes fetch, the
-// cut-off check, the hint searches, the shortlist agent, and the structured
-// output. A call that fell back to listing attributes has no best match, so it
-// scores as no match.
-
+// cut-off check, the hint searches, the shortlist agent, the best match's
+// details call, and the structured output.
 const context: ServerContext = {
   accessToken: "mocked-access-token",
   sentryHost: "sentry.io",
@@ -24,10 +22,12 @@ const context: ServerContext = {
 async function searchDatasetAttributes(
   query: string | undefined,
   dataset: string,
+  projectSlug: string | null = FIXTURES.projectSlug,
 ): Promise<SearchAttributesOutput> {
   const result = await searchAttributes.handler(
     z.object(searchAttributes.inputSchema).parse({
       organizationSlug: FIXTURES.organizationSlug,
+      projectSlug,
       dataset,
       query,
     }),
@@ -35,6 +35,21 @@ async function searchDatasetAttributes(
   );
   return result.structuredContent;
 }
+
+/** The details calls need the org's attribute-management feature. */
+const attributeManagementOrganization = http.get(
+  `https://sentry.io/api/0/organizations/${FIXTURES.organizationSlug}/`,
+  () =>
+    HttpResponse.json({
+      ...organizationFixture,
+      features: ["attribute-management"],
+    }),
+);
+
+const DETAILS_UNAVAILABLE_NOTE =
+  "Some additional attribute details are unavailable.";
+const PROJECT_SLUG_NOTE =
+  "Pass `projectSlug` to also look up additional details for the best match.";
 
 /** The fields the expectations below check. */
 function summarize(output: SearchAttributesOutput) {
@@ -44,6 +59,13 @@ function summarize(output: SearchAttributesOutput) {
       resultType: output.resultType,
       best: output.best?.key ?? null,
       bestReplacementKey: output.best?.replacementKey ?? null,
+      bestChangelog: output.best?.changelog ?? null,
+      bestLastSeen: output.best?.lastSeen ?? null,
+      detailsNote:
+        output.notes.find(
+          (note) =>
+            note === DETAILS_UNAVAILABLE_NOTE || note === PROJECT_SLUG_NOTE,
+        ) ?? null,
       // The listed attributes, or the candidates other than best.
       allAttributeKeys: attributeKeys,
       matchedKeys: output.best
@@ -131,16 +153,57 @@ describeEval("search-attributes-spans", {
     },
     {
       // http.method is deprecated in favor of http.request.method, and both
-      // are listed. Asking about the old one returns the deprecated key.
+      // are listed. Asking about the old one returns the deprecated key, and
+      // its details add the changelog entry for the deprecation and when it
+      // was last seen.
       input: "Are we still sending the old, deprecated HTTP method attribute?",
       expected: {
         best: "http.method",
         bestReplacementKey: "http.request.method",
+        bestChangelog: (changelog: { description?: string }[] | null) =>
+          changelog?.[0]?.description ===
+          "Deprecated in favor of http.request.method.",
+        bestLastSeen: "2025-07-15T09:30:00+00:00",
+        detailsNote: null,
       },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "spans");
+    return summarize(output);
+  },
+  scorers: [StructuredOutputScorer({ match: "fuzzy" })],
+  timeout: 60000,
+});
+
+// The details call needs a project, so without one the best match only has
+// what the attributes list gives, and a note says how to get the rest.
+describeEval("search-attributes-spans-no-project", {
+  data: async () => [
+    {
+      // The replacement key comes from the list. The changelog and when the
+      // key was last seen would come from the details call.
+      input: "Are we still sending the old, deprecated HTTP method attribute?",
+      expected: {
+        best: "http.method",
+        bestReplacementKey: "http.request.method",
+        bestChangelog: [],
+        bestLastSeen: null,
+        detailsNote: PROJECT_SLUG_NOTE,
+      },
+    },
+    {
+      // No best match means nothing to look up, so there's no note.
+      input: "Which payment provider handled the charge?",
+      expected: { best: null, allAttributeKeys: [], detailsNote: null },
+    },
+  ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
+  task: async (input) => {
+    const output = await searchDatasetAttributes(input, "spans", null);
     return summarize(output);
   },
   scorers: [StructuredOutputScorer({ match: "fuzzy" })],
@@ -181,6 +244,8 @@ describeEval("search-attributes-logs", {
       expected: { best: "custom.service" },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "logs");
     return summarize(output);
@@ -222,6 +287,8 @@ describeEval("search-attributes-metrics", {
       expected: { best: "retry.count" },
     },
   ],
+  beforeEach: () => mswServer.use(attributeManagementOrganization),
+  afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "metrics");
     return summarize(output);
@@ -267,12 +334,17 @@ const largeOrgAttributes = http.get(ATTRIBUTES_URL, ({ request }) => {
 describeEval("search-attributes-spans-large-org", {
   data: async () => [
     {
-      // Only a hint search can find payment.processor.
+      // Only a hint search can find payment.processor. The details mock
+      // doesn't have it, so its details call gets a 404.
       input: "Which payment provider handled the charge?",
-      expected: { best: "payment.processor" },
+      expected: {
+        best: "payment.processor",
+        detailsNote: DETAILS_UNAVAILABLE_NOTE,
+      },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "spans");
@@ -290,7 +362,8 @@ describeEval("search-attributes-logs-large-org", {
       expected: { best: "job.queue_name" },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "logs");
@@ -308,7 +381,8 @@ describeEval("search-attributes-metrics-large-org", {
       expected: { best: "deployment.color" },
     },
   ],
-  beforeEach: () => mswServer.use(largeOrgAttributes),
+  beforeEach: () =>
+    mswServer.use(largeOrgAttributes, attributeManagementOrganization),
   afterEach: () => mswServer.resetHandlers(),
   task: async (input) => {
     const output = await searchDatasetAttributes(input, "metrics");
