@@ -35,6 +35,12 @@ export const OVERWRITE_FLAG = {
 } as const;
 
 /**
+ * `-f` → `--force` for download commands. They have no `--fresh`, so `-f`
+ * is free; see `design/sentry-cli.md`.
+ */
+export const OVERWRITE_ALIASES = { f: "force" } as const;
+
+/**
  * Reduce a name that may come from outside, such as an attachment's name or a
  * `Content-Disposition` header, to a file name that stays in its directory:
  * no directories, no control characters, no characters Windows rejects, and

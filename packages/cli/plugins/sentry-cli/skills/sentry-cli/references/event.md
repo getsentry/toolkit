@@ -355,7 +355,7 @@ Download an event attachment
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the attachment's name in the current directory)`
-- `--force - Replace the output file if it already exists`
+- `-f, --force - Replace the output file if it already exists`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 

@@ -20,6 +20,7 @@ import { buildCommand } from "../../lib/command.js";
 import { parseFilePath, parseText } from "../../lib/completion-target.js";
 import {
   downloadToStdout,
+  OVERWRITE_ALIASES,
   OVERWRITE_FLAG,
   STDOUT_OUTPUT,
   writeDownloadFile,
@@ -112,9 +113,7 @@ export const downloadCommand = buildCommand({
       },
       force: OVERWRITE_FLAG,
     },
-    aliases: {
-      o: "output",
-    },
+    aliases: { ...OVERWRITE_ALIASES, o: "output" },
   },
   async *func(
     this: SentryContext,
