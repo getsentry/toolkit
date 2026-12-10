@@ -118,6 +118,8 @@ type SingleEventViewData = Pick<EventViewFields, "trace"> &
     org?: string;
     /** The thread stack traces to show besides exceptions */
     stacks?: EventStacks;
+    /** Project the attachments were listed in, when known (not serialized) */
+    project?: string | undefined;
   };
 
 /**
@@ -228,7 +230,12 @@ function viewOutputHint(
   return joinHintParts([
     extra,
     replayHint(org, data.event),
-    attachmentDownloadHint(data.attachments ?? []),
+    data.project
+      ? attachmentDownloadHint(
+          { org, project: data.project, eventId: data.event.eventID },
+          data.attachments ?? [],
+        )
+      : undefined,
   ]);
 }
 
@@ -850,6 +857,7 @@ async function buildSingleEventViewData(
     spanTreeLines: spanTreeResult?.lines,
     attachments,
     org,
+    project: projectSlug,
   };
 }
 
@@ -1396,7 +1404,7 @@ export const viewCommand = buildCommand({
       "or exact name, such as one that did not crash, or every thread with --thread @all.\n" +
       "A --thread that matches no thread or several is an error that lists the threads.\n\n" +
       "Attachment metadata (id, name, size, mimetype, download URL) is included when available.\n" +
-      "Download the bytes with `sentry api` and the attachment's download URL.",
+      "Download one with 'sentry event attachment download'.",
     examples: [
       {
         description: "View an event",
@@ -1436,9 +1444,8 @@ export const viewCommand = buildCommand({
         run: "event view abc123def456abc123def456abc12345 -w",
       },
       {
-        description:
-          "Download an attachment listed by --json (with sentry api)",
-        run: "api 'https://sentry.io/api/0/projects/my-org/my-project/events/EVENT_ID/attachments/ATTACHMENT_ID/?download=1' > screenshot.png",
+        description: "Download an attachment the event lists",
+        run: "event attachment download my-org/my-project/abc123def456abc123def456abc12345 123456",
       },
       {
         description: "View an event in an explicit project",

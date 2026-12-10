@@ -19,7 +19,7 @@ import { logger } from "../logger.js";
 import { storedCredentialIdentity } from "./identity-hash.js";
 import type { Database } from "./sqlite.js";
 
-export const CURRENT_SCHEMA_VERSION = 22;
+export const CURRENT_SCHEMA_VERSION = 23;
 
 /** Environment variable to disable auto-repair */
 const NO_AUTO_REPAIR_ENV = "SENTRY_CLI_NO_AUTO_REPAIR";
@@ -195,8 +195,24 @@ export const TABLE_SCHEMAS: Record<string, TableSchema> = {
     },
     compositePrimaryKey: ["command_key", "context"],
   },
+  /**
+   * Settings and state the CLI can't get back: defaults, the release
+   * channel, install info, and the like. Values the CLI can fetch or work
+   * out again belong in `cache_metadata`.
+   */
   metadata: {
     persistent: true,
+    columns: {
+      key: { type: "TEXT", primaryKey: true },
+      value: { type: "TEXT", notNull: true },
+    },
+  },
+  /**
+   * Key-value cache for values the CLI can fetch or work out again, such as
+   * the latest version from the last update check. Repair may drop it, and
+   * the CLI runs without it when there's no SQLite driver.
+   */
+  cache_metadata: {
     columns: {
       key: { type: "TEXT", primaryKey: true },
       value: { type: "TEXT", notNull: true },
@@ -650,7 +666,7 @@ function repairWrongPrimaryKeys(db: Database, result: RepairResult): void {
 }
 
 /** Tables not marked persistent: caches the CLI can fetch or detect again. */
-const CACHE_TABLES = Object.entries(TABLE_SCHEMAS)
+export const CACHE_TABLES = Object.entries(TABLE_SCHEMAS)
   .filter(([, schema]) => !schema.persistent)
   .map(([name]) => name);
 
@@ -1205,6 +1221,20 @@ export function runMigrations(db: Database): void {
   // token refresh uses the same OAuth application that issued the credential.
   if (currentVersion < 22) {
     addColumnIfMissing(db, "accounts", "client_id", "TEXT");
+  }
+
+  // Migration 22 -> 23: Move cached values (update check, repo integration
+  // checks) out of the persistent metadata table into cache_metadata.
+  if (currentVersion < 23) {
+    db.transaction(() => {
+      db.exec(EXPECTED_TABLES["cache_metadata"] as string);
+      const cached =
+        "key LIKE 'version_check.%' OR key LIKE 'repos_configured.%'";
+      db.exec(
+        `INSERT OR REPLACE INTO cache_metadata (key, value) SELECT key, value FROM metadata WHERE ${cached}`,
+      );
+      db.exec(`DELETE FROM metadata WHERE ${cached}`);
+    })();
   }
 
   if (currentVersion < CURRENT_SCHEMA_VERSION) {

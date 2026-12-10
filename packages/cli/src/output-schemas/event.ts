@@ -37,7 +37,8 @@ export const EventViewAttachmentFields = object({
   ),
 });
 
-const EventViewAttachmentSchema = looseObject({
+/** An event attachment in `event view` and `event attachment list`. */
+export const EventViewAttachmentSchema = looseObject({
   ...vEventAttachmentDetailsResponse.entries,
   ...EventViewAttachmentFields.entries,
 });
@@ -111,6 +112,15 @@ const EventViewThreadSchema = object({
   stacktrace: pipe(
     nullable(EventViewStacktraceSchema),
     description("The thread's stack trace, or null when it has none"),
+  ),
+});
+
+/** What `event attachment download` downloaded, and where it wrote it. */
+export const EventAttachmentDownloadSchema = looseObject({
+  ...EventViewAttachmentSchema.entries,
+  output: pipe(
+    string(),
+    description("Local path the attachment was written to"),
   ),
 });
 
@@ -230,6 +240,20 @@ export const EventOutcomeRowSchema = pipe(
       _DroppedEventsBucket.tags,
       description(
         "Drop classification: intentional or unintentional; empty for accepted",
+      ),
+    ),
+    series: optional(
+      pipe(
+        array(
+          object({
+            start: _DroppedEventsBucket.start,
+            end: _DroppedEventsBucket.end,
+            count: pipe(number(), description("Events in the bucket")),
+          }),
+        ),
+        description(
+          "With --time-series: the slice's events per bucket over the whole range, oldest first; 0 when none",
+        ),
       ),
     ),
   }),

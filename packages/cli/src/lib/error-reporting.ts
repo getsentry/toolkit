@@ -46,14 +46,17 @@ import {
 } from "@stricli/core";
 import { redactCredentialText } from "./credential-redaction.js";
 import {
+  ALERT_RULE_INPUT_FIELD,
   ApiError,
   AuthError,
   CliError,
   COMMAND_NOT_FOUND_FIELD,
   ContextError,
   DeviceFlowError,
+  HANDOFF_SIGN_IN_FIELD,
   HOST_NOT_LOOPBACK_FIELD,
   HostScopeError,
+  ISSUE_RESOLVE_FIELD,
   isNetworkError,
   MalformedAuthTokenError,
   OutputError,
@@ -172,6 +175,13 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   ) {
     return "user_validation";
   }
+  // A ValidationError with field ISSUE_RESOLVE_FIELD means Sentry rejected
+  // `issue resolve --in` for the user's project: it has no releases for
+  // `@next`, the commit isn't in the repository, or the issue type can't be
+  // resolved by hand (CLI-48K). The user sees which value to change.
+  if (error instanceof ValidationError && error.field === ISSUE_RESOLVE_FIELD) {
+    return "user_validation";
+  }
   // A ValidationError with field "input" means the --input file path the user
   // supplied does not exist on disk. Pure user-input noise, not a CLI bug —
   // the user sees a clear "File not found" message (CLI-1JY).
@@ -194,6 +204,16 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   ) {
     return "user_input_error";
   }
+  // A ValidationError with field ALERT_RULE_INPUT_FIELD means the alert rule
+  // the user described can't be saved as given: its environment doesn't
+  // exist, a filter was passed as a trigger, or it's in the legacy rule
+  // format (CLI-1ZF). The user sees what to pass instead.
+  if (
+    error instanceof ValidationError &&
+    error.field === ALERT_RULE_INPUT_FIELD
+  ) {
+    return "user_input_error";
+  }
   // A ValidationError with field COMMAND_NOT_FOUND_FIELD means the command
   // the user asked `sentry local run` or `sentry monitor run` to start is not
   // installed or not on PATH (spawn ENOENT, CLI-3NK). Their environment has
@@ -201,6 +221,16 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   if (
     error instanceof ValidationError &&
     error.field === COMMAND_NOT_FOUND_FIELD
+  ) {
+    return "user_validation";
+  }
+  // A handoff sign-in that didn't finish means the user didn't approve the
+  // device code before it expired, denied it, or signed in as someone else
+  // (CLI-5BT). The login flow printed the reason, and `auth login` doesn't
+  // report the same outcome either.
+  if (
+    error instanceof ValidationError &&
+    error.field === HANDOFF_SIGN_IN_FIELD
   ) {
     return "user_validation";
   }

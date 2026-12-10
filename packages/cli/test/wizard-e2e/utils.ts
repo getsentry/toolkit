@@ -18,7 +18,14 @@ import {
   spawn,
   spawnSync,
 } from "node:child_process";
-import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { expect, inject } from "vitest";
@@ -166,9 +173,17 @@ export function createIsolatedTestEnv(testAppName: string): {
 
 /** Commit everything in `projectDir` to a new git repository. */
 function initGit(projectDir: string): void {
+  execFileSync("git", ["init", "--quiet"], { cwd: projectDir, stdio: "pipe" });
+  commitAll(projectDir);
+}
+
+/**
+ * Commit every change in `projectDir`, such as before a second wizard run,
+ * so the wizard sees a clean working tree.
+ */
+export function commitAll(projectDir: string): void {
   const git = (...args: string[]) =>
     execFileSync("git", args, { cwd: projectDir, stdio: "pipe" });
-  git("init", "--quiet");
   git("add", "-A");
   git(
     "-c",
@@ -179,8 +194,9 @@ function initGit(projectDir: string): void {
     "commit.gpgsign=false",
     "commit",
     "--quiet",
+    "--allow-empty",
     "-m",
-    "init",
+    "commit",
   );
 }
 
@@ -518,6 +534,73 @@ export async function checkIfBuilds(projectDir: string): Promise<void> {
     cwd: projectDir,
   });
   expect(await runner.waitForStatusCode(0, { timeout: 120_000 })).toBe(true);
+}
+
+/**
+ * Check that `npx expo export` bundles the JavaScript of the Expo app in
+ * `projectDir` for `platform`, without a native build.
+ */
+export async function checkIfExpoBundles(
+  projectDir: string,
+  platform: "android" | "ios" | "web",
+): Promise<void> {
+  const runner = new ProcessRunner(
+    "npx",
+    ["expo", "export", "--platform", platform],
+    { cwd: projectDir },
+  );
+  expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+}
+
+/**
+ * Check that `npx react-native bundle` bundles the JavaScript of the bare
+ * React Native app in `projectDir` for `platform`, with its source map, as a
+ * Release build's bundle step does, without a native build, and that the
+ * bundle has a Sentry debug ID. Writes to `build/<platform>/`, which the
+ * app's `.gitignore` ignores.
+ */
+export async function checkIfReactNativeBundles(
+  projectDir: string,
+  platform: "android" | "ios",
+): Promise<void> {
+  const outDir = join(projectDir, "build", platform);
+  mkdirSync(outDir, { recursive: true });
+  const runner = new ProcessRunner(
+    "npx",
+    [
+      "react-native",
+      "bundle",
+      "--platform",
+      platform,
+      "--dev",
+      "false",
+      "--entry-file",
+      "index.js",
+      "--bundle-output",
+      join(outDir, `index.${platform}.bundle`),
+      "--sourcemap-output",
+      join(outDir, `index.${platform}.bundle.map`),
+      "--assets-dest",
+      outDir,
+    ],
+    { cwd: projectDir },
+  );
+  expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+  // The Sentry Metro serializer that `withSentryConfig` adds writes it.
+  expect(
+    readFileSync(join(outDir, `index.${platform}.bundle`), "utf-8"),
+  ).toMatch(/^\/\/# debugId=[0-9a-f-]{36}$/m);
+}
+
+/**
+ * Check that `./gradlew assembleDebug` builds the Android app in
+ * `projectDir`. Release builds would upload ProGuard mappings to Sentry.
+ */
+export async function checkIfAndroidBuilds(projectDir: string): Promise<void> {
+  const runner = new ProcessRunner("./gradlew", ["assembleDebug"], {
+    cwd: projectDir,
+  });
+  expect(await runner.waitForStatusCode(0, { timeout: 600_000 })).toBe(true);
 }
 
 /** Check that `npm run lint` succeeds. */

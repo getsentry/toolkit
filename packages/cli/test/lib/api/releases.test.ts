@@ -55,6 +55,7 @@ const {
   updateRelease,
 } = await import("../../../src/lib/api/releases.js");
 
+import type { ReleaseSortValue } from "../../../src/lib/api/releases.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { CONFIG_DIR_ENV_VAR } from "../../../src/lib/db/index.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
@@ -407,6 +408,72 @@ describe("updateRelease", () => {
     }).catch((e: unknown) => e);
 
     expect((error as ApiError).status).toBe(404);
+    expect(calls).toBe(1);
+  });
+
+  describe("while another set-commits holds the release's commit lock", () => {
+    const LOCKED = {
+      detail: "Release commits are currently being processed",
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test("retries the 409 and sets the commits once the lock frees", async () => {
+      let calls = 0;
+      globalThis.fetch = mockFetch(async () => {
+        calls += 1;
+        return calls === 1
+          ? Response.json(LOCKED, { status: 409 })
+          : Response.json(SAMPLE_RELEASE);
+      });
+
+      const pending = setCommitsLocal("test-org", "1.0.0", [{ id: "abc123" }]);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      await expect(pending).resolves.toMatchObject({ version: "1.0.0" });
+      expect(calls).toBe(2);
+    });
+
+    test("gives up after the retry budget and surfaces the 409", async () => {
+      let calls = 0;
+      globalThis.fetch = mockFetch(async () => {
+        calls += 1;
+        return Response.json(LOCKED, { status: 409 });
+      });
+
+      const pending = setCommitsLocal("test-org", "1.0.0", [
+        { id: "abc123" },
+      ]).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(409);
+      expect((error as ApiError).detail).toContain(LOCKED.detail);
+      expect(calls).toBe(3);
+    });
+  });
+
+  test("does not retry a 400 when setting commits", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      calls += 1;
+      return Response.json(
+        { commits: ["Invalid commit data"] },
+        { status: 400 },
+      );
+    });
+
+    const error = await setCommitsLocal("test-org", "1.0.0", [
+      { id: "abc123" },
+    ]).catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(400);
     expect(calls).toBe(1);
   });
 
@@ -1590,7 +1657,14 @@ describe("listReleasesPaginated", () => {
     expect(result.data).toHaveLength(0);
   });
 
-  test.each(["sessions", "users", "crash_free_sessions", "crash_free_users"])(
+  const sessionSorts: ReleaseSortValue[] = [
+    "sessions",
+    "users",
+    "crash_free_sessions",
+    "crash_free_users",
+  ];
+
+  test.each(sessionSorts)(
     "requests flattened results when sorting by %s",
     async (sort) => {
       let flatten: string | null = null;

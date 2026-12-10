@@ -40,6 +40,8 @@ describe("sentry wizard --help", () => {
            [--example-page/--no-example-page]                Answer yes to "Do you want to create an example page to test your Sentry setup?" instead of asking; --no-example-page answers no
            [--example-component/--no-example-component]      Answer yes to "Do you want to create an example component to test your Sentry setup?" instead of asking; --no-example-component answers no (angular, nuxt only)
            [--pod-install/--no-pod-install]                  Answer yes to "Do you want to run pod install now?" instead of asking; --no-pod-install answers no (react-native only)
+           [--update-packages/--no-update-packages]          Answer yes to "Do you want to update Sentry packages that are already installed to the latest version?" instead of asking; --no-update-packages answers no
+           [--run-formatters/--no-run-formatters]            Answer yes to "Do you want to run your project's formatters (Prettier, Biome) on the changed files?" instead of asking; --no-run-formatters answers no
            [--mcp/--no-mcp]                                  Answer yes to "Do you want to add a project-scoped MCP server configuration for the Sentry MCP?" instead of asking; --no-mcp answers no
         -h  --help                                           Print help information and exit
             --                                               All subsequent inputs should be interpreted as arguments

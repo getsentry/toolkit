@@ -1259,7 +1259,7 @@ describe("viewCommand.func", () => {
     ]);
   });
 
-  test("shell-quotes the attachment download command", async () => {
+  test("hints the attachment download command", async () => {
     getEventSpy.mockResolvedValue(sampleEvent);
     getSpanTreeLinesSpy.mockResolvedValue({
       lines: [],
@@ -1283,9 +1283,11 @@ describe("viewCommand.func", () => {
     const output = stdoutWrite.mock.calls
       .map((call) => String(call[0]))
       .join("");
-    expect(output).toContain("sentry api");
-    expect(output).toContain(`'${attachmentDownloadUrl}'`);
-    expect(output).toContain("> '$(touch /tmp/pwned).png'");
+    expect(output).toContain(
+      `sentry event attachment download test-org/test-proj/${VALID_EVENT_ID} attachment-1`,
+    );
+    // The hint names the attachment by ID, never by its sender-chosen name
+    expect(output).not.toContain("> '$(touch");
   });
 
   test("keeps event output when attachment listing fails", async () => {
