@@ -12,7 +12,6 @@ import type { Breadcrumb, Event, SeverityLevel, User } from "@sentry/core";
 import { uuid4 } from "@sentry/core";
 import { ValidationError } from "../errors.js";
 import { omitUndefined } from "../omit-undefined.js";
-import { parseTimestampFlag } from "../time-range.js";
 
 /** CLI flags accepted by `sentry event send`. */
 export type SendEventFlags = {
@@ -27,6 +26,7 @@ export type SendEventFlags = {
   extra?: string[];
   user?: string[];
   fingerprint?: string[];
+  /** ISO 8601, as `parseTimestamp` returns it. */
   timestamp?: string;
   logfile?: string;
   "with-categories"?: boolean;
@@ -174,8 +174,8 @@ export async function buildEventFromFlags(
     event_id: uuid4(),
     level: (flags.level ?? "error") as SeverityLevel,
     platform: flags.platform ?? "other",
-    timestamp: flags.timestamp?.trim()
-      ? parseTimestampFlag(flags.timestamp, "timestamp")
+    timestamp: flags.timestamp
+      ? Date.parse(flags.timestamp) / 1000
       : Date.now() / 1000,
     release: flags.release,
     dist: flags.dist,
