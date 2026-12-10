@@ -253,6 +253,10 @@ Analytics for events Sentry accepted and dropped
 **Flags:**
 - `-d, --dataset <value> - Dropped-data type: errors, spans, logs, metrics - (default: "errors")`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "7d")`
+- `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
+- `-i, --interval <value> - Alias of --time-series`
+- `--outcome <value> - Count only drops with this outcome`
+- `--reason <value> - Count only drops with this reason, such as spike_protection`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -265,6 +269,7 @@ Analytics for events Sentry accepted and dropped
 | `events` | number | Events in this slice |
 | `share` | number | Fraction of total volume (0-1), not a percentage string |
 | `tags` | array | Drop classification: intentional or unintentional; empty for accepted |
+| `series` | array | With --time-series: the slice's events per bucket over the whole range, oldest first; 0 when none |
 
 **Examples:**
 
@@ -277,6 +282,12 @@ sentry event analytics my-org/my-project --dataset spans
 
 # Widen the time range
 sentry event analytics my-org/my-project --period 7d
+
+# Hourly time series of the last day
+sentry event analytics my-org/my-project --period 24h --time-series 1h
+
+# Only drops from spike protection
+sentry event analytics my-org/my-project --outcome rate_limited --reason spike_protection
 
 # Select specific JSON fields
 sentry event analytics my-org/my-project --json --fields outcome,reason,events
