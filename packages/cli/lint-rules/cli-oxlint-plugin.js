@@ -473,7 +473,7 @@ function isInvocationSafe(node) {
  * top-level functions allowed to call the helpers. Each entry needs a reason.
  *
  * The function lists are frozen and only shrink
- * (`test/lint-rules/manual-api-request-exceptions.test.ts`). A Sentry API route
+ * (`test/lib/lint-rules/manual-api-request-exceptions.test.ts`). A Sentry API route
  * with no generated operation gets published in getsentry/sentry, then called
  * through the `@sentry/api` operation that follows.
  */

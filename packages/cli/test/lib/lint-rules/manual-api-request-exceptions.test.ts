@@ -9,7 +9,7 @@
  */
 
 import { describe, expect, test } from "vitest";
-import { MANUAL_API_REQUEST_EXCEPTIONS } from "../../lint-rules/cli-oxlint-plugin.js";
+import { MANUAL_API_REQUEST_EXCEPTIONS } from "../../../lint-rules/cli-oxlint-plugin.js";
 
 const FROZEN: ReadonlyMap<string, readonly string[]> = new Map([
   ["lib/api/users.ts", ["getCurrentUser"]],
