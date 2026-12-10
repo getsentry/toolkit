@@ -32,6 +32,9 @@ import type {
   SentryOrganization,
   SentryProject,
   StackFrame,
+  Stacktrace,
+  StacktraceEntry,
+  ThreadsEntry,
   TraceSpan,
   Writer,
 } from "../../types/index.js";
@@ -163,13 +166,15 @@ type EntryTypeMap = {
   exception: ExceptionEntry;
   breadcrumbs: BreadcrumbsEntry;
   request: RequestEntry;
+  threads: ThreadsEntry;
+  stacktrace: StacktraceEntry;
 };
 
 /**
  * Extract a typed entry from event entries by type
  * @returns The entry if found, null otherwise
  */
-function extractEntry<T extends keyof EntryTypeMap>(
+export function extractEntry<T extends keyof EntryTypeMap>(
   event: SentryEvent,
   type: T,
 ): EntryTypeMap[T] | null {
@@ -1113,13 +1118,31 @@ function formatExceptionValueMarkdown(
   }
   lines.push("");
 
-  const frames = exception.stacktrace?.frames ?? [];
+  const stacktrace = exception.stacktrace
+    ? formatStacktraceMarkdown(exception.stacktrace, eventPlatform)
+    : "";
+  if (stacktrace) {
+    lines.push(stacktrace);
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Format a stack trace as markdown: frames innermost first, then registers.
+ */
+export function formatStacktraceMarkdown(
+  stacktrace: Stacktrace,
+  eventPlatform?: string,
+): string {
+  const lines: string[] = [];
+  const frames = stacktrace.frames ?? [];
   const reversedFrames = [...frames].reverse();
   for (const frame of reversedFrames) {
     lines.push(formatStackFrameMarkdown(frame, eventPlatform));
   }
 
-  const registers = exception.stacktrace?.registers;
+  const registers = stacktrace.registers;
   if (registers) {
     const registersSection = formatRegistersMarkdown(registers);
     if (registersSection) {
