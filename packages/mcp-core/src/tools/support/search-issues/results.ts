@@ -71,6 +71,10 @@ export const searchIssuesOutputSchema = z.object({
   presentationHint: z.string(),
   notes: z.array(z.string()),
   issues: z.array(issueSummarySchema),
+  nextCursor: z
+    .string()
+    .nullable()
+    .describe("Cursor for the next page; null on the last page."),
   suggestedActions: z.array(suggestedToolActionSchema),
 });
 
@@ -87,6 +91,7 @@ export interface BuildIssueResultsParams {
   period: string;
   projectSlugOrId?: string | undefined;
   notes: string[];
+  nextCursor: string | null;
   regionUrl?: string | undefined;
   host?: string | undefined;
   protocol?: SentryProtocol | undefined;
@@ -189,6 +194,7 @@ export function buildIssueResults(
     presentationHint: PRESENTATION_HINT,
     notes: issues.length === 0 ? [...params.notes, EMPTY_NOTE] : params.notes,
     issues,
+    nextCursor: params.nextCursor,
     suggestedActions: buildIssueActions(issues, params),
   });
 }

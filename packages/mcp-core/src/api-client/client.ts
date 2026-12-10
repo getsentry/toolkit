@@ -15,6 +15,7 @@ import {
   listOrganizationIssues,
   listProjectEventAttachments,
   listProjectMembers,
+  parseSentryLinkHeader,
 } from "@sentry/api";
 import { operations } from "@sentry/api/operations";
 import {
@@ -354,6 +355,21 @@ function formatWorkflowNameQuery(query: string): string {
  * }
  * ```
  */
+
+type ListIssuesParams = {
+  organizationSlug: string;
+  projectId?: string | undefined;
+  query?: string | null;
+  sortBy?: "user" | "freq" | "date" | "new" | "recommended";
+  limit?: number;
+  /**
+   * Controls the search time window - which issues are included in results.
+   * Note: this is NOT the sparkline/stats period (that would be groupStatsPeriod).
+   * The Sentry API accepts any Nh/Nd/Nw format and defaults to 90d when omitted,
+   * but large windows risk timeouts on busy orgs.
+   */
+  statsPeriod?: string;
+};
 
 type RequestOptions = {
   host?: string | undefined;
@@ -3513,6 +3529,18 @@ export class SentryApiService {
    * ```
    */
   async listIssues(
+    params: ListIssuesParams,
+    opts?: RequestOptions,
+  ): Promise<IssueList> {
+    const { issues } = await this.listIssuesPage(params, opts);
+    return issues;
+  }
+
+  /**
+   * Lists one page of issues, like `listIssues`, plus the cursor for the next
+   * page from Sentry's `Link` header. `nextCursor` is null on the last page.
+   */
+  async listIssuesPage(
     {
       organizationSlug,
       projectId,
@@ -3520,23 +3548,11 @@ export class SentryApiService {
       sortBy,
       limit = 10,
       statsPeriod = DEFAULT_SEARCH_ISSUES_PERIOD,
-    }: {
-      organizationSlug: string;
-      projectId?: string | undefined;
-      query?: string | null;
-      sortBy?: "user" | "freq" | "date" | "new" | "recommended";
-      limit?: number;
-      /**
-       * Controls the search time window - which issues are included in results.
-       * Note: this is NOT the sparkline/stats period (that would be groupStatsPeriod).
-       * The Sentry API accepts any Nh/Nd/Nw format and defaults to 90d when omitted,
-       * but large windows risk timeouts on busy orgs.
-       */
-      statsPeriod?: string;
-    },
+      cursor,
+    }: ListIssuesParams & { cursor?: string | undefined },
     opts?: RequestOptions,
-  ): Promise<IssueList> {
-    const { data } = await listOrganizationIssues({
+  ): Promise<{ issues: IssueList; nextCursor: string | null }> {
+    const { data, response } = await listOrganizationIssues({
       client: this.sdkClient(
         apiPath`/organizations/${organizationSlug}/issues/`,
         opts?.host,
@@ -3551,10 +3567,15 @@ export class SentryApiService {
         query: query ?? "",
         project: projectId ? [projectId] : undefined,
         collapse: ["unhandled" as const],
+        cursor,
       }),
       throwOnError: true,
     });
-    return IssueListSchema.parse(data);
+    const { nextCursor } = parseSentryLinkHeader(response.headers.get("link"));
+    return {
+      issues: IssueListSchema.parse(data),
+      nextCursor: nextCursor ?? null,
+    };
   }
 
   async getIssue(

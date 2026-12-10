@@ -15879,7 +15879,7 @@
         },
         "limit": {
           "default": 10,
-          "description": "Maximum issues to return.",
+          "description": "Maximum issues to return per page.",
           "type": "number",
           "minimum": 1,
           "maximum": 100
@@ -15889,6 +15889,10 @@
           "description": "Only issues with activity in this window.",
           "type": "string",
           "enum": ["1h", "24h", "7d", "14d", "30d", "90d"]
+        },
+        "cursor": {
+          "type": "string",
+          "description": "`nextCursor` from the previous page. Keep the other inputs the same."
         },
         "fresh": {
           "description": "Bypass cached reads.",
@@ -16029,6 +16033,10 @@
             "additionalProperties": false
           }
         },
+        "nextCursor": {
+          "description": "Cursor for the next page; null on the last page.",
+          "type": ["string", "null"]
+        },
         "suggestedActions": {
           "type": "array",
           "items": {
@@ -16064,6 +16072,7 @@
         "presentationHint",
         "notes",
         "issues",
+        "nextCursor",
         "suggestedActions"
       ],
       "additionalProperties": false

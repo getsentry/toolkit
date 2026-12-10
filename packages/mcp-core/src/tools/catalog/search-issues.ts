@@ -10,7 +10,11 @@ import { ApiValidationError } from "../../api-client";
 import { UserInputError } from "../../errors";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
-import { ParamOrganizationSlug, ParamRegionUrl } from "../../schema";
+import {
+  ParamCursor,
+  ParamOrganizationSlug,
+  ParamRegionUrl,
+} from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
 import { isNumericId, validateSlugOrId } from "../../utils/slug-validation";
@@ -73,11 +77,12 @@ export default defineTool({
       .min(1)
       .max(100)
       .default(10)
-      .describe("Maximum issues to return."),
+      .describe("Maximum issues to return per page."),
     period: z
       .enum(SEARCH_ISSUES_PERIOD_VALUES)
       .default("30d")
       .describe("Only issues with activity in this window."),
+    cursor: ParamCursor.optional(),
   },
   outputSchema: searchIssuesOutputSchema,
   annotations: {
@@ -116,15 +121,16 @@ export default defineTool({
     const rewritten = rewriteIssueQuery(params.query);
     const query = rewritten.query;
 
-    let issues: Awaited<ReturnType<typeof apiService.listIssues>>;
+    let page: Awaited<ReturnType<typeof apiService.listIssuesPage>>;
     try {
-      issues = await apiService.listIssues({
+      page = await apiService.listIssuesPage({
         organizationSlug: params.organizationSlug,
         projectId,
         query,
         sortBy: sort,
         limit: params.limit,
         statsPeriod: period,
+        cursor: params.cursor,
       });
     } catch (error) {
       if (!(error instanceof ApiValidationError)) {
@@ -145,6 +151,7 @@ export default defineTool({
         cause: error,
       });
     }
+    const { issues, nextCursor } = page;
     getActiveSpan()?.setAttribute(
       "gen_ai.tool.call.result.count",
       issues.length,
@@ -171,7 +178,13 @@ export default defineTool({
           ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
           : []),
         ...(literalTextNote ? [literalTextNote] : []),
+        ...(nextCursor
+          ? [
+              `More issues match. Pass cursor: "${nextCursor}" with the same inputs for the next page.`,
+            ]
+          : []),
       ],
+      nextCursor,
       regionUrl: params.regionUrl ?? undefined,
       host: context.sentryHost,
       protocol: context.sentryProtocol,

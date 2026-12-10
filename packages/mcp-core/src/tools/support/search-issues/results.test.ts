@@ -18,6 +18,7 @@ const baseParams: Omit<BuildIssueResultsParams, "issues"> = {
   sort: "date",
   period: "30d",
   notes: [],
+  nextCursor: null,
 };
 
 function build(params: Partial<BuildIssueResultsParams>) {
@@ -87,6 +88,7 @@ describe("buildIssueResults", () => {
             "usersImpacted": 1,
           },
         ],
+        "nextCursor": null,
         "notes": [],
         "presentationHint": "Cards work well for these issues, with status, assignee, and issue ID links visible. Please tell the user this dashboard link is available if they want to open the results in Sentry.",
         "query": "show me user feedback",
