@@ -416,6 +416,29 @@ export type TraceItemAttribute = {
   context?: TraceItemAttributeContext;
 };
 
+type TraceItemAttributeChangelogEntry = {
+  description?: string;
+  version: string;
+  prs?: number[];
+};
+
+type TraceItemAttributeDatasetStats = {
+  cardinality: number | null;
+  lastSeen: string | null;
+  modifiedCount?: number | null;
+};
+
+export type TraceItemAttributeDetails = {
+  attributeSource: TraceItemAttributeSource;
+  attributeType: TraceItemAttributeType;
+  changelog?: TraceItemAttributeChangelogEntry[];
+  context?: TraceItemAttributeContext;
+  datasets: TraceItemType[];
+  lastSeen?: string | null | undefined;
+  name: string;
+  stats: Partial<Record<TraceItemType, TraceItemAttributeDatasetStats>>;
+};
+
 export type TraceItemAttributeValidationResult = {
   valid: boolean;
   type?: TraceItemAttributeType;
@@ -456,13 +479,13 @@ export type EventsValidationResult = {
   orderby: EventsAttributeValidationResult[];
 };
 
-const TraceItemAttributeTypeSchema = z.enum([
+export const TraceItemAttributeTypeSchema = z.enum([
   "string",
   "number",
   "boolean",
   "array",
 ]);
-const TraceItemAttributeSourceSchema = z.object({
+export const TraceItemAttributeSourceSchema = z.object({
   source_type: z.enum(["sentry", "user"]),
   is_transformed_alias: z.boolean().optional(),
 });
@@ -540,11 +563,14 @@ const EventsValidationResponseSchema = z
 
 const TraceItemAttributeContextSchema = z.object({
   isConvention: z.boolean().optional(),
+  isCustom: z.boolean().optional(),
   brief: z.string().optional(),
   isDeprecated: z.boolean().optional(),
   examples: z.array(z.union([z.string(), z.boolean(), z.number()])).optional(),
   replacementAttribute: z.string().optional(),
   details: z.array(z.string()).optional(),
+  isInOtel: z.boolean().optional(),
+  unit: z.string().optional(),
 });
 
 const TraceItemAttributeSchema = z
@@ -575,6 +601,55 @@ const TraceItemAttributeSchema = z
   );
 
 const TraceItemAttributeListSchema = z.array(TraceItemAttributeSchema);
+
+const TraceItemTypeSchema = z.enum(["spans", "logs", "tracemetrics"]);
+
+const TraceItemAttributeDatasetStatsSchema = z
+  .object({
+    cardinality: z.number().nullable(),
+    lastSeen: z.string().nullable(),
+    modifiedCount: z.number().nullable().optional(),
+  })
+  .transform(({ modifiedCount, ...stats }): TraceItemAttributeDatasetStats => ({
+    ...stats,
+    ...(modifiedCount !== undefined && { modifiedCount }),
+  }));
+
+const TraceItemAttributeChangelogEntrySchema = z
+  .object({
+    version: z.string(),
+    prs: z.array(z.number()).optional(),
+    description: z.string().optional(),
+  })
+  .transform(
+    ({ version, prs, description }): TraceItemAttributeChangelogEntry => ({
+      version,
+      ...(prs && { prs }),
+      ...(description !== undefined && { description }),
+    }),
+  );
+
+const TraceItemAttributeDetailsSchema = z
+  .object({
+    name: z.string(),
+    attributeType: TraceItemAttributeTypeSchema,
+    attributeSource: TraceItemAttributeSourceSchema,
+    datasets: z.array(TraceItemTypeSchema),
+    context: TraceItemAttributeContextSchema.optional(),
+    stats: z.partialRecord(
+      TraceItemTypeSchema,
+      TraceItemAttributeDatasetStatsSchema,
+    ),
+    lastSeen: z.string().nullable().optional(),
+    changelog: z.array(TraceItemAttributeChangelogEntrySchema).optional(),
+  })
+  .transform(
+    ({ context, changelog, ...details }): TraceItemAttributeDetails => ({
+      ...details,
+      ...(context && { context }),
+      ...(changelog && { changelog }),
+    }),
+  );
 
 /**
  * Sentry API client service for interacting with Sentry's REST API.
@@ -929,6 +1004,7 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      sort?: string | undefined;
     },
   ): string {
     return getAIConversationsUrlUtil(
@@ -3066,6 +3142,64 @@ export class SentryApiService {
     return attributes.filter((attribute) => allowedTypes.has(attribute.type));
   }
 
+  /**
+   * Get one attribute's details across the trace item datasets it was found
+   * in: its context, per-dataset stats, and Sentry convention changelog.
+   *
+   * Throws `ApiNotFoundError` when the attribute isn't found, when there are
+   * no projects, or when the org lacks `organizations:attribute-management`.
+   *
+   * @param params Query parameters
+   * @param params.organizationSlug Organization identifier
+   * @param parmas.attributeName Name of the attribute to query for
+   * @param params.attributeType The data type of the attribute
+   * @param params.attributeSource Source of the attribute's defintion
+   * @param params.projectId Numeric project ID to filter attributes
+   * @param params.statsPeriod Time range for attribute statistics (e.g., "24h", "7d")
+   * @param params.start Start time for time range
+   * @param params.end End time for time range
+   * @param opts Request options
+   * @returns Attribute details with additional context data
+   */
+  async getTraceItemAttributeDetails(
+    {
+      organizationSlug,
+      attributeName,
+      attributeType,
+      attributeSource,
+      projectId,
+      statsPeriod,
+      start,
+      end,
+    }: {
+      organizationSlug: string;
+      attributeName: string;
+      attributeType: TraceItemAttributeType;
+      attributeSource: TraceItemAttributeSource;
+      projectId?: string | undefined;
+      statsPeriod?: string | undefined;
+      start?: string | undefined;
+      end?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<TraceItemAttributeDetails> {
+    const queryParams = new URLSearchParams();
+    queryParams.set("attributeName", attributeName);
+    queryParams.set("attributeType", attributeType);
+    queryParams.set("attributeSource", attributeSource.source_type);
+    if (projectId) {
+      queryParams.set("project", projectId);
+    }
+    applyTimeParams(queryParams, statsPeriod, start, end);
+
+    const url =
+      apiPath`/organizations/${organizationSlug}/trace-items/attributes/details/` +
+      `?${queryParams.toString()}`;
+
+    const body = await this.requestJSON(url, undefined, opts);
+    return TraceItemAttributeDetailsSchema.parse(body);
+  }
+
   async validateEvents(
     {
       organizationSlug,
@@ -4879,6 +5013,7 @@ export class SentryApiService {
       statsPeriod,
       start,
       end,
+      sort,
       limit,
       cursor,
     }: {
@@ -4889,6 +5024,8 @@ export class SentryApiService {
       statsPeriod?: string | undefined;
       start?: string | undefined;
       end?: string | undefined;
+      /** A field from AI_CONVERSATIONS_SORT_FIELDS, `-` prefixed for descending. */
+      sort?: string | undefined;
       limit?: number;
       cursor?: string | undefined;
     },
@@ -4916,6 +5053,9 @@ export class SentryApiService {
       }
     }
     applyTimeParams(queryParams, statsPeriod, start, end);
+    if (sort) {
+      queryParams.set("sort", sort);
+    }
     if (limit !== undefined) {
       queryParams.set("per_page", String(limit));
     }

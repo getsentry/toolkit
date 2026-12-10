@@ -286,7 +286,7 @@ const sdk = createSentrySDK({
 
 ## Requirements
 
-- **Node.js >= 20**. On Node.js 22.15+ the built-in `node:sqlite` module is used; on Node.js 20–22.14 the CLI falls back to a WASM SQLite driver from the optional `@sentry/cli-sqlite-wasm` dependency, which npm and pnpm install only on those versions, so no native module or extra install step is required. An install made on Node.js 22.15+ (such as a shared global install or `npx` cache) doesn't have the driver, so install again on the older Node.js.
+- **Node.js >= 20**. On Node.js 22.15+ the built-in `node:sqlite` module is used; on Node.js 20–22.14 the CLI falls back to a WASM SQLite driver from the optional `@sentry/cli-sqlite-wasm` dependency, which npm and pnpm install only on those versions, so no native module or extra install step is required. An install made on Node.js 22.15+ (such as a shared global install, an `npx` cache, or a project whose build tool runs an older Node.js) doesn't have the driver. Without it, commands that only need an auth token from `SENTRY_AUTH_TOKEN` still run, without caching; commands that save state, such as `sentry auth login`, fail with exit code 20. Install again on the older Node.js to get the driver.
 
 :::caution
 The WASM SQLite fallback (Node.js 20–22.14) does not support [WAL mode](https://www.sqlite.org/wal.html), so concurrent access from multiple processes is slower and its local cache reads/writes are less efficient. For the best performance and reliability we **strongly recommend** the [standalone binary](../getting-started/) (which bundles a modern runtime) or running on **Node.js 22.15+** so the native `node:sqlite` driver is used.

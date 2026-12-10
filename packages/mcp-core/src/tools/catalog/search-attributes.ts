@@ -29,7 +29,11 @@ export default defineTool({
     "Find span, log, or metric attribute keys in Sentry by meaning or partial name, with their types, descriptions, examples, and deprecation status. Alternatively, list the spans, logs, or metric attributes available. Use it to get information about attributes or find the exact key before searching traces, logs, or metrics. For attribute values, use search_traces, search_logs, or search_metrics; for issue tag values, use get_issue_tag_values.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
-    projectSlug: ParamProjectSlug.nullable().default(null),
+    projectSlug: ParamProjectSlug.nullable()
+      .default(null)
+      .describe(
+        "The project slug. Omit to search all accessible projects. Set it to also look up additional details for the best match.",
+      ),
     query: z
       .string()
       .trim()

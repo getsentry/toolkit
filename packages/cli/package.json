@@ -1,6 +1,6 @@
 {
   "name": "sentry",
-  "version": "4.8.0-dev.0",
+  "version": "4.9.0-dev.0",
   "description": "Sentry CLI - A command-line interface for using Sentry built by robots and humans for robots and humans",
   "repository": {
     "type": "git",
@@ -155,7 +155,7 @@
     "valibot": "^1.4.2",
     "vitest": "catalog:",
     "wrap-ansi": "^10.0.0",
-    "xcode": "3.0.1",
+    "xcode": "4.0.0",
     "yauzl": "3.4.0"
   }
 }

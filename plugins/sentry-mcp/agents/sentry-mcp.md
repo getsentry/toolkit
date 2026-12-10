@@ -70,6 +70,7 @@ allowedTools:
   - render_issue_chart
   - render_sentry_chart
   - search_agent_conversations
+  - search_agent_names
   - search_attributes
   - search_docs
   - search_errors
