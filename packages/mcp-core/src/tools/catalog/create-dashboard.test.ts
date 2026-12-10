@@ -372,6 +372,31 @@ describe("create_dashboard", () => {
     );
   });
 
+  it("leaves the edit access hint off a rejected create", async () => {
+    useCreateHandler(() =>
+      HttpResponse.json(
+        { detail: "You do not have permission to perform this action." },
+        { status: 403 },
+      ),
+    );
+    const error = await create({
+      widgets: [
+        {
+          title: "Errors",
+          displayType: "big_number",
+          widgetType: "error-events",
+          aggregates: ["count()"],
+        },
+      ],
+    }).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toContain(
+      "You do not have permission to perform this action.",
+    );
+    expect((error as Error).message).not.toContain("limits who can edit it");
+  });
+
   it("creates the dashboard in the constrained project", async () => {
     const writes = useCreateHandler();
     await create(

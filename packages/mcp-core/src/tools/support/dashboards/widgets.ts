@@ -470,12 +470,15 @@ export function assertEditableDashboard(dashboard: Dashboard): void {
  * Run a dashboard write and make its errors point at widgets by title.
  *
  * Sentry reports widget errors by their position in the request, which the
- * caller never sees, and returns a bare 403 when the dashboard limits who can
- * edit it. Keeps the original error types, so they stay expected 4xx errors.
+ * caller never sees, and returns a bare 403 when an existing dashboard limits
+ * who can edit it. A new dashboard has no edit access settings yet, so
+ * `creating` leaves that hint out. Keeps the original error types, so they
+ * stay expected 4xx errors.
  */
 export async function withDashboardWriteErrors<T>(
   write: () => Promise<T>,
   widgetTitles: string[] = [],
+  { creating = false }: { creating?: boolean } = {},
 ): Promise<T> {
   try {
     return await write();
@@ -497,6 +500,7 @@ export async function withDashboardWriteErrors<T>(
         error.message += `\n${lines.join("\n")}`;
       }
     } else if (
+      !creating &&
       error instanceof ApiPermissionError &&
       !error.isInsufficientScopeError()
     ) {

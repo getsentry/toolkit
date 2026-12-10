@@ -129,6 +129,7 @@ export default defineTool({
           },
         }),
       params.widgets.map((widget) => widget.title),
+      { creating: true },
     );
 
     return structuredResult({
