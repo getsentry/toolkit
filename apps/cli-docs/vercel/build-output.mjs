@@ -9,6 +9,12 @@ import { HANDOFF_CODE } from "./install-handoff.mjs";
 
 const HANDOFF_FUNCTION = "install-handoff";
 
+// Page paths: no file extension, and not the install scripts above.
+const PAGE = "^/(?!install(?:\\.ps1)?(?:/|$))(?!.*\\.[^/]*$)";
+const WANTS_MARKDOWN = [
+  { type: "header", key: "accept", value: { re: ".*text/markdown.*" } },
+];
+
 const routes = [
   // Browsers that open /install or /install.ps1 get the highlighted source
   // page; curl, wget, and irm still get the raw script.
@@ -30,6 +36,11 @@ const routes = [
     src: `^/(install|install\\.ps1)/(${HANDOFF_CODE.source.slice(1, -1)})$`,
     dest: `/${HANDOFF_FUNCTION}?script=$1&code=$2`,
   },
+  // `Accept: text/markdown` gets the page's prebuilt .md file, which is
+  // served as text/markdown. Pages without one 404.
+  { src: `${PAGE}.*$`, headers: { Vary: "Accept" }, continue: true },
+  { src: "^/$", has: WANTS_MARKDOWN, dest: "/index.md", check: true },
+  { src: `${PAGE}(.*[^/])/?$`, has: WANTS_MARKDOWN, dest: "/$1.md", check: true },
 ];
 
 export function buildOutput(distDir, outputDir) {
