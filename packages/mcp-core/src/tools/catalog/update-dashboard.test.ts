@@ -275,6 +275,45 @@ describe("update_dashboard", () => {
     expect(written?.["fieldAliases"]).toEqual(["Errors", "", ""]);
   });
 
+  it("clears saved aliases when an edit drops every aliased field", async () => {
+    const writes = usePutHandler();
+    const [widget] = dashboardDetailsFixture.widgets;
+    const [query] = widget?.queries ?? [];
+    mswServer.use(
+      http.get(
+        endpoint,
+        () =>
+          HttpResponse.json({
+            ...dashboardDetailsFixture,
+            widgets: [
+              {
+                ...widget,
+                displayType: "table",
+                queries: [
+                  {
+                    ...query,
+                    aggregates: ["count()"],
+                    columns: [],
+                    fields: ["count()"],
+                    fieldAliases: ["Errors"],
+                  },
+                ],
+              },
+            ],
+          }),
+        { once: true },
+      ),
+    );
+    await update({
+      updateWidgets: [{ widgetId: "201", aggregates: ["count_unique(user)"] }],
+    });
+
+    const widgets = writes[0]?.["widgets"] as Array<{
+      queries?: Array<Record<string, unknown>>;
+    }>;
+    expect(widgets[0]?.queries?.[0]?.["fieldAliases"]).toEqual([""]);
+  });
+
   it("edits a text widget that still reports a widget type", async () => {
     const writes = usePutHandler();
     const [widget] = dashboardDetailsFixture.widgets;

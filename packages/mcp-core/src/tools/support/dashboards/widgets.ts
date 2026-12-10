@@ -562,11 +562,17 @@ function buildQueryChange(
       existing.fieldAliases?.[index] ?? "",
     ]),
   );
-  const fieldAliases = fields.map((field) => aliases.get(field) ?? "");
+  // Sent whenever the query had aliases, so dropping every aliased field
+  // clears them instead of leaving them on the new fields.
+  const hadAliases = (existing.fieldAliases ?? []).some(
+    (alias) => alias !== "",
+  );
   return {
     ...query,
     fields,
-    ...(fieldAliases.some((alias) => alias !== "") ? { fieldAliases } : {}),
+    ...(hadAliases
+      ? { fieldAliases: fields.map((field) => aliases.get(field) ?? "") }
+      : {}),
   };
 }
 
