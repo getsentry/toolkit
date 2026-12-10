@@ -366,7 +366,7 @@ sentry dashboard revisions my-org/ 12345 -c next
 sentry dashboard revisions my-org/ 12345 --json
 ```
 
-### `sentry dashboard restore <org/dashboard...>`
+### `sentry dashboard restore [<org/project>] <dashboard> <revision>`
 
 Restore a dashboard revision
 
@@ -374,10 +374,7 @@ Restore a dashboard revision
 
 | Argument | Description |
 |----------|-------------|
-| `<org/dashboard...>` | [&lt;org/project&gt;] &lt;dashboard-id-or-title&gt; |
-
-**Flags:**
-- `-r, --revision <value> - Revision ID to restore`
+| `[<org/project>] <dashboard> <revision>` | [&lt;org/project&gt;] &lt;dashboard-id-or-title&gt;, then the revision ID |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -391,16 +388,16 @@ Restore a dashboard revision
 
 ```bash
 # Restore by dashboard title and revision number
-sentry dashboard restore 'Frontend Performance' --revision 3
+sentry dashboard restore 'Frontend Performance' 3
 
 # Restore by dashboard ID
-sentry dashboard restore 12345 --revision 42
+sentry dashboard restore 12345 42
 
 # Pass the organization explicitly
-sentry dashboard restore my-org/ 12345 --revision 42
+sentry dashboard restore my-org/ 12345 42
 
 # Output the restored dashboard as JSON
-sentry dashboard restore 12345 --revision 42 --json
+sentry dashboard restore 12345 42 --json
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

@@ -14,7 +14,6 @@ const getConfigDir = useTestConfigDir("test-alert-metrics-create-", {
 
 type CreateFlags = {
   readonly name: string;
-  readonly query: string;
   readonly aggregate: string;
   readonly dataset: string;
   readonly "time-window": number;
@@ -65,6 +64,7 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await expect(
@@ -72,7 +72,6 @@ describe("alert metrics create", () => {
         context,
         {
           name: "Metric Rule",
-          query: "event.type:error",
           aggregate: "count()",
           dataset: "unknown",
           "time-window": 5,
@@ -81,6 +80,7 @@ describe("alert metrics create", () => {
           json: true,
         },
         "test-org",
+        "event.type:error",
       ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
@@ -104,6 +104,7 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await expect(
@@ -111,7 +112,6 @@ describe("alert metrics create", () => {
         context,
         {
           name: overrides.name,
-          query: overrides.query,
           aggregate: overrides.aggregate,
           dataset: "errors",
           "time-window": 5,
@@ -120,6 +120,7 @@ describe("alert metrics create", () => {
           json: true,
         },
         "test-org",
+        overrides.query,
       ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
@@ -130,6 +131,7 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await expect(
@@ -137,7 +139,6 @@ describe("alert metrics create", () => {
         context,
         {
           name: "Metric Rule",
-          query: "event.type:error",
           aggregate: "count()",
           dataset: "errors",
           "time-window": 5,
@@ -146,6 +147,7 @@ describe("alert metrics create", () => {
           json: true,
         },
         "test-org",
+        "event.type:error",
       ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
@@ -156,13 +158,13 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await func.call(
       context,
       {
         name: "Metric Rule",
-        query: "event.type:error",
         aggregate: "count()",
         dataset: "errors",
         "time-window": 5,
@@ -172,6 +174,7 @@ describe("alert metrics create", () => {
         json: true,
       },
       "test-org",
+      "event.type:error",
     );
 
     expect(createSpy).not.toHaveBeenCalled();
@@ -198,13 +201,13 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await func.call(
       context,
       {
         name: "Metric Rule",
-        query: "event.type:error",
         aggregate: "count()",
         dataset: "errors",
         "time-window": 5,
@@ -214,6 +217,7 @@ describe("alert metrics create", () => {
         json: true,
       },
       "shared",
+      "event.type:error",
     );
 
     const output = JSON.parse(
@@ -228,13 +232,13 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await func.call(
       context,
       {
         name: "Metric Rule",
-        query: "event.type:error",
         aggregate: "count()",
         dataset: "errors",
         "time-window": 5,
@@ -244,6 +248,7 @@ describe("alert metrics create", () => {
         json: true,
       },
       "my-org/frontend",
+      "event.type:error",
     );
 
     expect(findProjectsBySlugSpy).not.toHaveBeenCalled();
@@ -256,13 +261,13 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await func.call(
       context,
       {
         name: "Metric Rule",
-        query: "event.type:error",
         aggregate: "count()",
         dataset: "errors",
         "time-window": 5,
@@ -274,6 +279,7 @@ describe("alert metrics create", () => {
         json: true,
       },
       "test-org",
+      "event.type:error",
     );
 
     const parsed = JSON.parse(
@@ -309,13 +315,13 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await func.call(
       context,
       {
         name: "Metric Rule",
-        query: "event.type:error",
         aggregate: "count()",
         dataset: "errors",
         "time-window": 5,
@@ -325,6 +331,7 @@ describe("alert metrics create", () => {
         json: true,
       },
       "test-org",
+      "event.type:error",
     );
 
     expect(createSpy).toHaveBeenCalledWith("test-org", {
@@ -349,13 +356,13 @@ describe("alert metrics create", () => {
       this: unknown,
       flags: CreateFlags,
       arg: string,
+      query: string,
     ) => Promise<void>;
 
     await func.call(
       context,
       {
         name: "Metric Rule",
-        query: "environment:prod",
         aggregate: "p95(span.duration)",
         dataset: "transactions",
         "time-window": 5,
@@ -365,6 +372,7 @@ describe("alert metrics create", () => {
         json: true,
       },
       "test-org",
+      "environment:prod",
     );
 
     expect(createSpy).toHaveBeenCalledWith("test-org", {

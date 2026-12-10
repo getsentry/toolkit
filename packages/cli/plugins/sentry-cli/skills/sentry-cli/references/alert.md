@@ -282,7 +282,7 @@ sentry alert metrics view my-org/'P95 latency alert'
 sentry alert metrics view my-org/12345 --json
 ```
 
-### `sentry alert metrics create <target>`
+### `sentry alert metrics create <target> <query>`
 
 Create a metric alert rule
 
@@ -291,10 +291,10 @@ Create a metric alert rule
 | Argument | Description |
 |----------|-------------|
 | `<target>` | Target project or organization |
+| `<query>` | Metric query filter string |
 
 **Flags:**
 - `--name <value> - Rule name`
-- `--query <value> - Metric query filter string`
 - `--aggregate <value> - Aggregate expression (for example count(), p95(span.duration))`
 - `--dataset <value> - Dataset: errors, events, spans, logs, metrics, sessions (error-events is errors; transaction(s) routes to spans)`
 - `--time-window <value> - Evaluation window in minutes`
@@ -320,10 +320,10 @@ Create a metric alert rule
 
 ```bash
 # Alert when P95 span duration goes above 500ms
-sentry alert metrics create my-org/ --name 'P95 latency' --project my-project --query 'environment:prod' --aggregate 'p95(span.duration)' --dataset spans --time-window 5 --trigger '{"alertThreshold":500}'
+sentry alert metrics create my-org/ 'environment:prod' --name 'P95 latency' --project my-project --aggregate 'p95(span.duration)' --dataset spans --time-window 5 --trigger '{"alertThreshold":500}'
 
 # Preview an alert on any matching log line that notifies through an existing alert
-sentry alert metrics create my-org/ --name 'AI chat failures' --project my-project --query 'action:ai.chat result:error' --aggregate 'count()' --dataset logs --time-window 5 --trigger '{"alertThreshold":0,"resolveThreshold":0}' --workflow 12345 --dry-run
+sentry alert metrics create my-org/ 'action:ai.chat result:error' --name 'AI chat failures' --project my-project --aggregate 'count()' --dataset logs --time-window 5 --trigger '{"alertThreshold":0,"resolveThreshold":0}' --workflow 12345 --dry-run
 ```
 
 ### `sentry alert metrics delete <org/rule-id-or-name>`

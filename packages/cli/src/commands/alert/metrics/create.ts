@@ -51,7 +51,6 @@ import { MetricAlertCreateOutputSchema } from "../../../generated/output-schemas
 
 type CreateFlags = {
   readonly name: string;
-  readonly query: string;
   readonly aggregate: string;
   readonly dataset: string;
   readonly "time-window": number;
@@ -90,7 +89,7 @@ export const createCommand = buildCommand({
     fullDescription:
       "Create a metric alert rule (a metric monitor in the detectors API).\n\n" +
       "Required fields:\n" +
-      "  --name, --query, --aggregate, --dataset, --time-window, --trigger (>=1), --project\n\n" +
+      "  <query>, --name, --aggregate, --dataset, --time-window, --trigger (>=1), --project\n\n" +
       "Optional fields:\n" +
       "  --environment, --owner, --workflow\n\n" +
       "Triggers:\n" +
@@ -102,12 +101,12 @@ export const createCommand = buildCommand({
     examples: [
       {
         description: "Alert when P95 span duration goes above 500ms",
-        run: "alert metrics create my-org/ --name 'P95 latency' --project my-project --query 'environment:prod' --aggregate 'p95(span.duration)' --dataset spans --time-window 5 --trigger '{\"alertThreshold\":500}'",
+        run: "alert metrics create my-org/ 'environment:prod' --name 'P95 latency' --project my-project --aggregate 'p95(span.duration)' --dataset spans --time-window 5 --trigger '{\"alertThreshold\":500}'",
       },
       {
         description:
           "Preview an alert on any matching log line that notifies through an existing alert",
-        run: "alert metrics create my-org/ --name 'AI chat failures' --project my-project --query 'action:ai.chat result:error' --aggregate 'count()' --dataset logs --time-window 5 --trigger '{\"alertThreshold\":0,\"resolveThreshold\":0}' --workflow 12345 --dry-run",
+        run: "alert metrics create my-org/ 'action:ai.chat result:error' --name 'AI chat failures' --project my-project --aggregate 'count()' --dataset logs --time-window 5 --trigger '{\"alertThreshold\":0,\"resolveThreshold\":0}' --workflow 12345 --dry-run",
       },
     ],
   },
@@ -126,6 +125,11 @@ export const createCommand = buildCommand({
             resolveMetricCreateOrg(parsed, cwd),
           ),
         },
+        {
+          placeholder: "query",
+          brief: "Metric query filter string",
+          parse: parseText,
+        },
       ],
     },
     flags: {
@@ -133,11 +137,6 @@ export const createCommand = buildCommand({
         kind: "parsed",
         parse: parseText,
         brief: "Rule name",
-      },
-      query: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Metric query filter string",
       },
       aggregate: {
         kind: "parsed",
@@ -195,11 +194,12 @@ export const createCommand = buildCommand({
     this: SentryContext,
     flags: CreateFlags,
     target: OrgProjectTarget<string>,
+    rawQuery: string,
   ) {
     if (!flags.name.trim()) {
       throw new ValidationError("Rule name cannot be empty.", "name");
     }
-    if (!flags.query.trim()) {
+    if (!rawQuery.trim()) {
       throw new ValidationError("query cannot be empty.", "query");
     }
     if (!flags.aggregate.trim()) {
@@ -210,7 +210,7 @@ export const createCommand = buildCommand({
       dataset,
       query,
       notice: datasetNotice,
-    } = resolveMetricDataset(flags.dataset, flags.query);
+    } = resolveMetricDataset(flags.dataset, rawQuery);
     validateMetricDataset(dataset);
     validateMetricTimeWindow(flags["time-window"]);
     if (datasetNotice) {

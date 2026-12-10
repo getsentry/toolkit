@@ -765,7 +765,12 @@ const DASHBOARD_VIEW: DashboardCommand = {
 
 const DASHBOARD_COMMANDS: readonly DashboardCommand[] = [
   DASHBOARD_VIEW,
-  { name: "dashboard restore", command: dashboardRestoreCommand },
+  // The last argument is the revision ID
+  {
+    name: "dashboard restore",
+    command: dashboardRestoreCommand,
+    trailing: ["3"],
+  },
   { name: "dashboard revisions", command: dashboardRevisionsCommand },
   { name: "dashboard widget edit", command: widgetEditCommand },
   { name: "dashboard widget delete", command: widgetDeleteCommand },
@@ -806,9 +811,12 @@ function parseDashboard(
 ): Record<string, unknown> {
   const [bound] = bind(entry.command, [...args, ...(entry.trailing ?? [])]);
   expect(bound).toBeInstanceOf(BoundPositional);
-  const { title: _title, ...input } = (
-    bound as BoundPositional<Record<string, unknown>, unknown>
-  ).parsed;
+  // Drop the trailing value (widget title, revision ID) a command reads
+  const {
+    title: _title,
+    revision: _revision,
+    ...input
+  } = (bound as BoundPositional<Record<string, unknown>, unknown>).parsed;
   return {
     ...input,
     // Warnings name the command's own usage
