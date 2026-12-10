@@ -164,6 +164,61 @@ describe("issue view replay integration", () => {
   });
 });
 
+describe("issue view chart tip", () => {
+  const CLI_PROJECT = { id: "1", name: "CLI", slug: "cli", platform: null };
+
+  let resolveIssueSpy: ReturnType<typeof vi.spyOn>;
+  let getLatestEventSpy: ReturnType<typeof vi.spyOn>;
+  let listReplayIdsForIssueSpy: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    resolveIssueSpy = vi.spyOn(issueUtils, "resolveIssue");
+    getLatestEventSpy = vi
+      .spyOn(apiClient, "getLatestEvent")
+      .mockResolvedValue(sampleEvent({ tags: [] }));
+    listReplayIdsForIssueSpy = vi
+      .spyOn(apiClient, "listReplayIdsForIssue")
+      .mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    resolveIssueSpy.mockRestore();
+    getLatestEventSpy.mockRestore();
+    listReplayIdsForIssueSpy.mockRestore();
+  });
+
+  async function viewHint(issue: SentryIssue): Promise<string> {
+    resolveIssueSpy.mockResolvedValue({ org: "test-org", issue });
+    const { context } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(context, { ...VIEW_FLAGS, json: false }, "CLI-123");
+    return context.stderr.write.mock.calls.map((call) => call[0]).join("");
+  }
+
+  test("points an error issue to its explore chart", async () => {
+    const hint = await viewHint(
+      sampleIssue({
+        issueCategory: "error",
+        project: CLI_PROJECT,
+      }),
+    );
+    expect(hint).toContain(
+      `explore test-org/cli -q issue:CLI-123 -F "count()" -F "count_unique(user)" --period 14d --time-series`,
+    );
+  });
+
+  test("leaves the chart out for issues outside the errors dataset", async () => {
+    const hint = await viewHint(
+      sampleIssue({
+        issueCategory: "performance",
+        project: CLI_PROJECT,
+      }),
+    );
+    expect(hint).toContain("issue explain CLI-123");
+    expect(hint).not.toContain("explore");
+  });
+});
+
 describe("issue view multiple IDs", () => {
   let resolveIssueSpy: ReturnType<typeof vi.spyOn>;
   let getLatestEventSpy: ReturnType<typeof vi.spyOn>;

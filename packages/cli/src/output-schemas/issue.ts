@@ -22,7 +22,6 @@ import {
   string,
   unknown,
 } from "valibot";
-import { EventsTimeseriesResponseSchema } from "../types/dashboard.js";
 import type { SentryEvent } from "../types/index.js";
 import { opaque } from "./output.js";
 
@@ -310,32 +309,6 @@ export const IssueTagsOutputSchema = object({
       "Up to 9 values ordered by count, with nullable counts and first/last seen timestamps",
     ),
   ),
-});
-
-/** Fields `issue stats` adds to the events-timeseries response. */
-export const IssueStatsOutputFields = object({
-  dataset: pipe(string(), description("Dataset queried (errors)")),
-  query: pipe(string(), description("Search query sent (issue.id:<id>)")),
-  issueId: pipe(string(), description("Numeric issue ID")),
-  shortId: pipe(string(), description("Issue short ID")),
-  title: pipe(string(), description("Issue title")),
-  url: pipe(string(), description("Issue URL in Sentry")),
-});
-
-/**
- * JSON output of `issue stats`: the events-timeseries response for the
- * issue's `count()` and `count_unique(user)` series, as `explore
- * --time-series` returns it, plus the issue it charts.
- */
-export const IssueStatsOutputSchema = object({
-  ...EventsTimeseriesResponseSchema.entries,
-  timeSeries: pipe(
-    EventsTimeseriesResponseSchema.entries.timeSeries,
-    description(
-      "One series per aggregate, count() for events and count_unique(user) for users, with every bucket",
-    ),
-  ),
-  ...IssueStatsOutputFields.entries,
 });
 
 /** JSON output of `issue comment`: the issue and the note posted on it. */

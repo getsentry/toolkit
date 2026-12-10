@@ -107,6 +107,15 @@ sentry issue view PROJECT-123 --json --fields event.id,event.title,event.dateCre
 sentry issue view PROJECT-123 --json | jq '.event.entries[] | select(.type == "request") | .data | {url, method}'
 ```
 
+To chart an error issue's events and users over time, filter the errors dataset
+in `explore` by the issue. This works only for error issues: other issue types,
+such as performance issues, are not in the errors dataset and chart as zeros.
+
+```bash
+sentry explore my-org/my-project -q "issue:PROJECT-123" -F "count()" \
+  -F "count_unique(user)" --period 14d --time-series
+```
+
 #### Explore Traces and Performance
 
 ```bash
@@ -464,7 +473,6 @@ Manage Sentry issues
 - `sentry issue list [<org/project>]` — List issues in a project
 - `sentry issue events <issue>` — List events for a specific issue
 - `sentry issue tags <issue> <key>` — Show the top values of an issue tag
-- `sentry issue stats <issue>` — Show an issue's events and users over time
 - `sentry issue activity <issue>` — Show the activity feed and comments of an issue
 - `sentry issue user-reports <issue>` — List the feedback users left on an issue's events
 - `sentry issue explain <issue...>` — Analyze one or more issues using Seer AI

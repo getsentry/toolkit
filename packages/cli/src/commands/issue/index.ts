@@ -12,7 +12,6 @@ import { mergeCommand } from "./merge.js";
 import { planCommand } from "./plan.js";
 import { priorityCommand } from "./priority.js";
 import { resolveCommand } from "./resolve.js";
-import { statsCommand } from "./stats.js";
 import { tagsCommand } from "./tags.js";
 import { unlinkCommand } from "./unlink.js";
 import { unresolveCommand } from "./unresolve.js";
@@ -24,7 +23,6 @@ export const issueRoute = buildRouteMap({
     list: listCommand,
     events: eventsCommand,
     tags: tagsCommand,
-    stats: statsCommand,
     activity: activityCommand,
     "user-reports": userReportsCommand,
     explain: explainCommand,
@@ -52,7 +50,6 @@ export const issueRoute = buildRouteMap({
       "  list       List issues in a project\n" +
       "  events     List events for a specific issue\n" +
       "  tags       Show the top values of an issue tag\n" +
-      "  stats      Show an issue's events and users over time\n" +
       "  activity   Show the activity feed and comments of an issue\n" +
       "  user-reports  List the feedback users left on an issue's events\n" +
       "  view       View details of one or more issues\n" +

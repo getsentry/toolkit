@@ -195,45 +195,6 @@ sentry issue tags FRONT-ABC browser.name --json
 sentry issue tags FRONT-ABC release --json --fields key,totalValues,topValues
 ```
 
-### `sentry issue stats <issue>`
-
-Show an issue's events and users over time
-
-**Arguments:**
-
-| Argument | Description |
-|----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
-
-**Flags:**
-- `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "14d")`
-
-**JSON Fields** (use `--json --fields` to select specific fields):
-
-| Field | Type | Description |
-|-------|------|-------------|
-| `meta` | object | Metadata about the query |
-| `timeSeries` | array | One series per aggregate, count() for events and count_unique(user) for users, with every bucket |
-| `dataset` | string | Dataset queried (errors) |
-| `query` | string | Search query sent (issue.id:<id>) |
-| `issueId` | string | Numeric issue ID |
-| `shortId` | string | Issue short ID |
-| `title` | string | Issue title |
-| `url` | string | Issue URL in Sentry |
-
-**Examples:**
-
-```bash
-# Chart an issue's events and users over the last 14 days
-sentry issue stats FRONT-ABC
-
-# Chart the most recent issue over the last day
-sentry issue stats @latest --period 24h
-
-# Get every bucket as JSON
-sentry issue stats my-org/FRONT-ABC --period 7d --json
-```
-
 ### `sentry issue activity <issue>`
 
 Show the activity feed and comments of an issue

@@ -133,24 +133,15 @@ function formatBuckets(series: TimeSeries, buckets: Bucket[]): string {
   return formatTable(rows, columns);
 }
 
-/** Render an Explore query's buckets under the dataset and scope it queried. */
+/**
+ * Render temporal buckets in UTC, with a table fallback for terminals or series
+ * without graphics support. JSON and the original bucket values stay untouched.
+ */
 export function formatExploreTimeSeriesHuman(
   data: ExploreTimeSeriesData,
 ): string {
   const scope = data.project ? `${data.org}/${data.project}` : data.org;
-  return formatTimeSeriesHuman(data, `Querying ${data.dataset} in ${scope}`);
-}
-
-/**
- * Render temporal buckets in UTC under `heading`, with a table fallback for
- * terminals or series without graphics support. JSON and the original bucket
- * values stay untouched.
- */
-export function formatTimeSeriesHuman(
-  data: EventsTimeSeriesResponse,
-  heading: string,
-): string {
-  const details = [text(heading)];
+  const details = [`Querying ${text(data.dataset)} in ${text(scope)}`];
   if (data.meta) {
     details.push(
       `Range (UTC): ${formatUtcTimestamp(data.meta.start)} to ${formatUtcTimestamp(data.meta.end)}`,

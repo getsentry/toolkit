@@ -55,36 +55,6 @@ export function outcomesIntervalToSeconds(
   return seconds;
 }
 
-/**
- * The issue page's bucket sizes by range (`issuesFidelityLadder` in Sentry's
- * `static/app/components/charts/utils.tsx`): the first whose minimum the
- * range reaches.
- */
-const ISSUE_CHART_INTERVALS: readonly [minSeconds: number, interval: string][] =
-  [
-    [60 * ONE_DAY_SECONDS, "1d"],
-    [30 * ONE_DAY_SECONDS, "12h"],
-    [14 * ONE_DAY_SECONDS, "4h"],
-    [7 * ONE_DAY_SECONDS, "2h"],
-    [2 * ONE_DAY_SECONDS, "1h"],
-    [ONE_DAY_SECONDS, "20m"],
-    [6 * 3600, "5m"],
-    [3 * 3600, "2m"],
-    [0, "1m"],
-  ];
-
-/**
- * Bucket size for a chart of one issue over `rangeSeconds`, as the issue
- * page picks it: 4h for 14 days, so about 85 buckets.
- */
-export function issueChartInterval(rangeSeconds: number): string {
-  return (
-    ISSUE_CHART_INTERVALS.find(
-      ([minSeconds]) => rangeSeconds >= minSeconds,
-    )?.[1] ?? "1m"
-  );
-}
-
 function parseSeconds(pattern: RegExp, value: string): number | undefined {
   const match = pattern.exec(value);
   const unitSeconds = match
