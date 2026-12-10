@@ -353,6 +353,27 @@ command. `test/lib/route-registry.test.ts` fails when a module in
 `src/lib/` reaches `app.ts`; the only exception is `sdk-invoke.ts`, the
 library-mode runner that executes the whole application.
 
+### Command Shape
+
+`test/lib/command-shape.test.ts` walks the route tree and enforces both rules;
+its exception lists hold commands that predate them and only shrink.
+
+- **One verb subcommand per action.** `issue assign`, `issue priority`,
+  `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
+  named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
+  test; the alert-rule and widget `edit` commands are the exceptions.
+- **No required flags.** A value the command cannot run without is a
+  positional: `issue assign <issue>... <assignee>`, `issue priority
+  <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
+  For issues followed by one value, use `issuesWithValuePositional` from
+  `src/commands/issue/positional.ts`.
+- **Magic identifiers start with `@`**: `@latest`, `@most_frequent`,
+  `@me`. The prefix keeps them apart from IDs and names, so `me` is still a
+  username. Reject an unknown `@` form instead of sending it on.
+- **Free text is unquoted words.** Take it with `textPositional` and join it
+  with `joinTextWords` from `src/lib/text-positional.ts` (`cli feedback`,
+  `docs query`, `issue comment <issue> <text...>`), so quoting is optional.
+
 ### Positional Arguments
 
 Required identifiers (trace IDs, span IDs) should be **positional args**, not

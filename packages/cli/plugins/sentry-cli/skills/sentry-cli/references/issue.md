@@ -493,7 +493,7 @@ sentry issue ignore CLI-G5 --until auto
 sentry issue archive CLI-G5 --reason "Expected during the migration"
 ```
 
-### `sentry issue assign <issue...>`
+### `sentry issue assign <issue assignee...>`
 
 Assign one or more issues to a user or team
 
@@ -501,26 +501,25 @@ Assign one or more issues to a user or team
 
 | Argument | Description |
 |----------|-------------|
-| `<issue...>` | One or more issue IDs, or quoted search text |
+| `<issue assignee...>` | One or more issue IDs, or quoted search text, then the assignee: @me, a username or email, user:&lt;id&gt;, team:&lt;id&gt;, or team:&lt;name&gt; |
 
 **Flags:**
-- `-t, --to <value> - Assignee: me, a username or email, user:<id>, team:<id>, or team:<name>`
 - `--reason <value> - Comment to post on the activity of each issue that changed`
 
 **Examples:**
 
 ```bash
 # Assign an issue to yourself
-sentry issue assign CLI-G5 --to me
+sentry issue assign CLI-G5 @me
 
 # Assign several issues to a teammate by email
-sentry issue assign CLI-G5 CLI-G6 --to jane@example.com
+sentry issue assign CLI-G5 CLI-G6 jane@example.com
 
 # Assign an issue to a team
-sentry issue assign CLI-G5 --to team:123
+sentry issue assign CLI-G5 team:123
 
 # Assign and say why in a comment on the issue
-sentry issue assign CLI-G5 --to me --reason "Taking this one during on-call"
+sentry issue assign CLI-G5 @me --reason "Taking this one during on-call"
 ```
 
 ### `sentry issue unassign <issue...>`
@@ -546,7 +545,7 @@ sentry issue unassign CLI-G5
 sentry issue unassign CLI-G5 CLI-G6
 ```
 
-### `sentry issue priority <issue...>`
+### `sentry issue priority <issue priority...>`
 
 Set the priority of one or more issues
 
@@ -554,26 +553,25 @@ Set the priority of one or more issues
 
 | Argument | Description |
 |----------|-------------|
-| `<issue...>` | One or more issue IDs, or quoted search text |
+| `<issue priority...>` | One or more issue IDs, or quoted search text, then the priority: high, medium, low |
 
 **Flags:**
-- `-t, --to <value> - The new priority`
 - `--reason <value> - Comment to post on the activity of each issue that changed`
 
 **Examples:**
 
 ```bash
 # Raise an issue to high priority
-sentry issue priority CLI-G5 --to high
+sentry issue priority CLI-G5 high
 
 # Lower several issues
-sentry issue priority CLI-G5 CLI-G6 --to low
+sentry issue priority CLI-G5 CLI-G6 low
 
 # Set the priority and say why in a comment on the issue
-sentry issue priority CLI-G5 --to high --reason "Blocks checkout"
+sentry issue priority CLI-G5 high --reason "Blocks checkout"
 ```
 
-### `sentry issue comment <issue> <text>`
+### `sentry issue comment <issue text...>`
 
 Add a comment to an issue
 
@@ -581,8 +579,7 @@ Add a comment to an issue
 
 | Argument | Description |
 |----------|-------------|
-| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
-| `<text>` | The comment, posted as is |
+| `<issue text...>` | An issue ID, or quoted search text, then the comment, posted as is |
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -600,8 +597,8 @@ Add a comment to an issue
 # Record a finding on an issue
 sentry issue comment CLI-G5 "Started after the 2.4.0 deploy"
 
-# Comment on the most recent issue
-sentry issue comment @latest "Looking into this"
+# Comment on the most recent issue, without quotes
+sentry issue comment @latest Looking into this
 
 # Get the posted note as JSON
 sentry issue comment CLI-G5 "Fixed in #123" --json

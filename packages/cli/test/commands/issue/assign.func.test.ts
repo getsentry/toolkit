@@ -40,7 +40,7 @@ import { unresolveCommand } from "../../../src/commands/issue/unresolve.js";
 import * as issueUtils from "../../../src/commands/issue/utils.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../../src/lib/api-client.js";
-import { ApiError, ValidationError } from "../../../src/lib/errors.js";
+import { ApiError } from "../../../src/lib/errors.js";
 import type { SentryIssue, Writer } from "../../../src/types/index.js";
 import { loadCommand } from "../../helpers.js";
 
@@ -91,7 +91,7 @@ describe("issue assign", () => {
     );
     const { context, output } = createMockContext();
     const func = await loadCommand(assignCommand);
-    await func.call(context, { json: true, to: "jane@example.com" }, "CLI-G5");
+    await func.call(context, { json: true }, "CLI-G5", "jane@example.com");
 
     expect(updateSpy).toHaveBeenCalledWith(
       "123456789",
@@ -104,12 +104,12 @@ describe("issue assign", () => {
     });
   });
 
-  test("turns `me` into the logged-in user's ID", async () => {
+  test("turns `@me` into the logged-in user's ID", async () => {
     vi.spyOn(apiClient, "getCurrentUser").mockResolvedValue({ id: "42" });
     updateSpy.mockResolvedValue(makeIssue());
     const { context } = createMockContext();
     const func = await loadCommand(assignCommand);
-    await func.call(context, { json: true, to: "me" }, "CLI-G5");
+    await func.call(context, { json: true }, "CLI-G5", "@me");
 
     expect(updateSpy).toHaveBeenCalledWith(
       "123456789",
@@ -118,12 +118,27 @@ describe("issue assign", () => {
     );
   });
 
-  test("rejects a blank assignee before changing anything", async () => {
+  test.each([
+    [" ", "Pass an assignee"],
+    ["@nobody", "Unknown assignee '@nobody'"],
+  ])(
+    "rejects the assignee %j before changing anything",
+    async (assignee, message) => {
+      const { context } = createMockContext();
+      const func = await loadCommand(assignCommand);
+      await expect(
+        func.call(context, { json: true }, "CLI-G5", assignee),
+      ).rejects.toThrow(message);
+      expect(updateSpy).not.toHaveBeenCalled();
+    },
+  );
+
+  test("asks for the assignee when only an issue is given", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(assignCommand);
-    await expect(
-      func.call(context, { json: true, to: " " }, "CLI-G5"),
-    ).rejects.toBeInstanceOf(ValidationError);
+    await expect(func.call(context, { json: true }, "CLI-G5")).rejects.toThrow(
+      "Assignee",
+    );
     expect(updateSpy).not.toHaveBeenCalled();
   });
 
@@ -131,7 +146,7 @@ describe("issue assign", () => {
     updateSpy.mockResolvedValue(makeIssue());
     const { context, output } = createMockContext();
     const func = await loadCommand(assignCommand);
-    await func.call(context, { json: true, to: "team:9" }, "CLI-G5", "CLI-G6");
+    await func.call(context, { json: true }, "CLI-G5", "CLI-G6", "team:9");
 
     expect(updateSpy).toHaveBeenCalledTimes(2);
     expect(JSON.parse(output())).toHaveLength(2);
@@ -159,7 +174,7 @@ describe("issue priority", () => {
     updateSpy.mockResolvedValue(makeIssue({ priority: "high" }));
     const { context, output } = createMockContext();
     const func = await loadCommand(priorityCommand);
-    await func.call(context, { json: false, to: "high" }, "CLI-G5");
+    await func.call(context, { json: false }, "CLI-G5", "HIGH");
 
     expect(updateSpy).toHaveBeenCalledWith(
       "123456789",
@@ -167,6 +182,15 @@ describe("issue priority", () => {
       { orgSlug: "test-org" },
     );
     expect(output()).toContain("Priority set to high");
+  });
+
+  test("rejects an unknown priority before changing anything", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(priorityCommand);
+    await expect(
+      func.call(context, { json: true }, "CLI-G5", "urgent"),
+    ).rejects.toThrow("Unknown priority 'urgent'");
+    expect(updateSpy).not.toHaveBeenCalled();
   });
 });
 
@@ -178,8 +202,9 @@ describe("--reason", () => {
     const func = await loadCommand(priorityCommand);
     await func.call(
       context,
-      { json: true, to: "low", reason: "Only on a beta build" },
+      { json: true, reason: "Only on a beta build" },
       "CLI-G5",
+      "low",
     );
 
     expect(noteSpy).toHaveBeenCalledWith(
@@ -243,7 +268,7 @@ describe("--reason", () => {
     const { context } = createMockContext();
     const func = await loadCommand(assignCommand);
     await expect(
-      func.call(context, { json: true, to: "nobody", reason: "x" }, "CLI-G5"),
+      func.call(context, { json: true, reason: "x" }, "CLI-G5", "nobody"),
     ).rejects.toBeInstanceOf(ApiError);
     expect(noteSpy).not.toHaveBeenCalled();
   });

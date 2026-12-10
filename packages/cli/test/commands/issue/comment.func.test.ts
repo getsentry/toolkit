@@ -21,7 +21,7 @@ import { isDuplicateNoteError } from "../../../src/lib/api/issue-notes.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
-import { ApiError, ValidationError } from "../../../src/lib/errors.js";
+import { ApiError } from "../../../src/lib/errors.js";
 import type { SentryIssue, Writer } from "../../../src/types/index.js";
 import { loadCommand, mockFetch, useTestConfigDir } from "../../helpers.js";
 
@@ -85,7 +85,15 @@ describe("issue comment", () => {
 
     const { context, output } = createMockContext();
     const func = await loadCommand(commentCommand);
-    await func.call(context, { json: true }, "CLI-G5", "Started after 2.4.0");
+    // Unquoted words, as the shell passes `issue comment CLI-G5 Started after 2.4.0`
+    await func.call(
+      context,
+      { json: true },
+      "CLI-G5",
+      "Started",
+      "after",
+      "2.4.0",
+    );
 
     const [request] = requests;
     expect(request?.method).toBe("POST");
@@ -112,7 +120,16 @@ describe("issue comment", () => {
     const func = await loadCommand(commentCommand);
     await expect(
       func.call(context, { json: true }, "CLI-G5", "   "),
-    ).rejects.toBeInstanceOf(ValidationError);
+    ).rejects.toThrow("The comment is empty.");
+    expect(issueUtils.resolveIssue).not.toHaveBeenCalled();
+  });
+
+  test("asks for the comment when only an issue is given", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(commentCommand);
+    await expect(func.call(context, { json: true }, "CLI-G5")).rejects.toThrow(
+      "Comment text",
+    );
     expect(issueUtils.resolveIssue).not.toHaveBeenCalled();
   });
 });

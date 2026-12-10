@@ -492,15 +492,36 @@ describe.each(ID_COMMANDS)("$name", (entry) => {
   );
 });
 
+/**
+ * How a command takes its issues when other arguments follow them: the
+ * arguments every input gets after the issues, and where its parse puts
+ * the issues.
+ */
+type IssueShape = {
+  readonly trailing: readonly string[];
+  readonly issuesOf: (parsed: unknown) => unknown;
+};
+
+/** `issue comment <issue> <text...>` */
+const COMMENT_SHAPE: IssueShape = {
+  trailing: ["Started", "after", "the", "deploy"],
+  issuesOf: (parsed) => (parsed as { issue: unknown }).issue,
+};
+
+/** `<issue>... <value>`, such as `issue assign CLI-1 @me` */
+const ISSUES_WITH_VALUE_SHAPE = (value: string): IssueShape => ({
+  trailing: [value],
+  issuesOf: (parsed) => (parsed as { issues: unknown }).issues,
+});
+
+type IssueCommand = readonly [string, unknown, IssueShape?];
+
 /** Commands that take one issue, through `issuePositional` or alike. */
-const ISSUE_COMMANDS: readonly [
-  readonly [string, unknown],
-  ...(readonly [string, unknown])[],
-] = [
+const ISSUE_COMMANDS: readonly [IssueCommand, ...IssueCommand[]] = [
   ["issue events", issueEventsCommand],
   ["issue plan", issuePlanCommand],
   ["issue tags", issueTagsCommand],
-  ["issue comment", issueCommentCommand],
+  ["issue comment", issueCommentCommand, COMMENT_SHAPE],
   ["issue link", issueLinkCommand],
   ["issue unlink", issueUnlinkCommand],
   ["event list", eventListCommand],
@@ -523,11 +544,29 @@ const ISSUE_INPUTS = [
   "login timeout",
 ];
 
-/** The issue argument a command parsed, from its first positional. */
-function parseIssue(command: unknown, input: string) {
-  const [bound] = bind(command, [input]);
+/** What a command parsed from its first positional, and its issues. */
+function bindIssues(
+  command: unknown,
+  inputs: readonly string[],
+  // `test.each` widens a table's optional column to `unknown`
+  shapeColumn?: unknown,
+) {
+  const shape = shapeColumn as IssueShape | undefined;
+  const [bound] = bind(command, [...inputs, ...(shape?.trailing ?? [])]);
   expect(bound).toBeInstanceOf(BoundPositional);
-  return bound as BoundPositional<unknown, unknown>;
+  const positional = bound as BoundPositional<unknown, unknown>;
+  return {
+    // A getter: reading `resolved` starts the resolver
+    get resolved() {
+      return positional.resolved;
+    },
+    parsed: shape ? shape.issuesOf(positional.parsed) : positional.parsed,
+  };
+}
+
+/** The issue argument a command parsed, from its first positional. */
+function parseIssue(command: unknown, input: string, shape?: unknown) {
+  return bindIssues(command, [input], shape);
 }
 
 describe("issue arguments", () => {
@@ -535,13 +574,18 @@ describe("issue arguments", () => {
 
   test.each(
     ISSUE_INPUTS.flatMap((input) =>
-      others.map(([name, command]) => [input, name, command] as const),
+      others.map(
+        ([name, command, shape]) => [input, name, command, shape] as const,
+      ),
     ),
-  )("%s reads the same in %s as in issue events", (input, _name, command) => {
-    expect(parseIssue(command, input).parsed).toEqual(
-      parseIssue(reference, input).parsed,
-    );
-  });
+  )(
+    "%s reads the same in %s as in issue events",
+    (input, _name, command, shape) => {
+      expect(parseIssue(command, input, shape).parsed).toEqual(
+        parseIssue(reference, input).parsed,
+      );
+    },
+  );
 
   test("text with spaces is a search", () => {
     expect(parseIssue(reference, "login timeout").parsed).toMatchObject({
@@ -551,10 +595,11 @@ describe("issue arguments", () => {
 
   test.each(ISSUE_COMMANDS)(
     "%s applies a pasted issue URL's server on resolve, not parse",
-    async (_name, command) => {
+    async (_name, command, shape) => {
       const bound = parseIssue(
         command,
         `${SERVER}/organizations/acme/issues/123456/`,
+        shape,
       );
       expect(bound.parsed).toMatchObject({ baseUrl: SERVER });
       expect(applyUrl).not.toHaveBeenCalled();
@@ -569,49 +614,49 @@ describe("issue arguments", () => {
  * Commands that take several issues, through `issuesPositional`: each in
  * any form the single-issue commands take.
  */
-const MULTI_ISSUE_COMMANDS: readonly (readonly [string, unknown])[] = [
+const MULTI_ISSUE_COMMANDS: readonly IssueCommand[] = [
   ["issue view", issueViewCommand],
   ["issue explain", issueExplainCommand],
   ["issue merge", issueMergeCommand],
   ["issue resolve", issueResolveCommand],
   ["issue unresolve", issueUnresolveCommand],
   ["issue archive", archiveCommand],
-  ["issue assign", issueAssignCommand],
+  ["issue assign", issueAssignCommand, ISSUES_WITH_VALUE_SHAPE("@me")],
   ["issue unassign", issueUnassignCommand],
-  ["issue priority", issuePriorityCommand],
+  ["issue priority", issuePriorityCommand, ISSUES_WITH_VALUE_SHAPE("high")],
 ];
 
-/** The issues a multi-issue command parsed. */
-function parseIssues(command: unknown, args: readonly string[]) {
-  const [bound] = bind(command, args);
-  expect(bound).toBeInstanceOf(BoundPositional);
-  return (bound as BoundPositional<readonly { text: string }[], unknown>)
-    .parsed;
-}
+describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command, shape) => {
+  /** The issues the command parsed. */
+  const parseIssues = (args: readonly string[]) =>
+    bindIssues(command, args, shape).parsed as readonly { text: string }[];
 
-describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
   const [[, reference]] = ISSUE_COMMANDS;
 
   test("reads each issue as issue events does", () => {
-    expect(parseIssues(command, ISSUE_INPUTS)).toEqual(
+    expect(parseIssues(ISSUE_INPUTS)).toEqual(
       ISSUE_INPUTS.map((input) => parseIssue(reference, input).parsed),
     );
   });
 
   test("splits IDs pasted into one argument", () => {
-    expect(
-      parseIssues(command, ["CLI-1\nCLI-2 CLI-3"]).map(({ text }) => text),
-    ).toEqual(["CLI-1", "CLI-2", "CLI-3"]);
+    expect(parseIssues(["CLI-1\nCLI-2 CLI-3"]).map(({ text }) => text)).toEqual(
+      ["CLI-1", "CLI-2", "CLI-3"],
+    );
   });
 
   test("takes search text next to IDs", () => {
     expect(
-      parseIssues(command, ["login timeout", "CLI-1"]).map(({ text }) => text),
+      parseIssues(["login timeout", "CLI-1"]).map(({ text }) => text),
     ).toEqual(["login timeout", "CLI-1"]);
   });
 
   test("a malformed issue fails to parse, before the command runs", () => {
-    const error = parseError(command, ["CLI-1", "my-org/"]);
+    const error = parseError(command, [
+      "CLI-1",
+      "my-org/",
+      ...((shape as IssueShape | undefined)?.trailing ?? []),
+    ]);
     expect(error).toBeInstanceOf(ArgumentParseError);
   });
 
@@ -632,7 +677,7 @@ describe.each(MULTI_ISSUE_COMMANDS)("%s", (name, command) => {
 const ISSUE_HELP_COMMANDS = [
   ...ISSUE_COMMANDS.filter(([name]) => !name.startsWith("feedback ")),
   ...MULTI_ISSUE_COMMANDS,
-];
+].map(([name, command]) => [name, command] as const);
 
 describe.each(ISSUE_HELP_COMMANDS)("%s --help", (name, command) => {
   const { fullDescription, positionals } = buildCommandInfo(

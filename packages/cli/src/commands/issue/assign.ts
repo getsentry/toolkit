@@ -9,14 +9,18 @@ import type { SentryContext } from "../../context.js";
 import { getCurrentUser, updateIssue } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
-import { parseOwner } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
 import { formatIssueDetails, muted } from "../../lib/formatters/index.js";
 import { filterFieldsIfSet } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
 import type { SentryIssue } from "../../types/index.js";
-import { type IssuesArguments, issuesPositional } from "./positional.js";
+import {
+  type IssuesArguments,
+  type IssuesWithValueArguments,
+  issuesPositional,
+  issuesWithValuePositional,
+} from "./positional.js";
 import {
   formatIssueUpdates,
   type IssueStatusUpdates,
@@ -27,38 +31,47 @@ import {
 
 const log = logger.withTag("issue.assign");
 
-/** The `--to` value that names the logged-in user. */
-const SELF_ASSIGNEE = "me";
+/**
+ * The assignee that names the logged-in user. Like the issue selectors
+ * (`@latest`), it starts with `@`, so it never clashes with a username.
+ */
+const SELF_ASSIGNEE = "@me";
 
 type AssignFlags = {
-  readonly json: boolean;
-  readonly fields?: string[];
-  readonly to: string;
-  readonly reason?: string;
-};
-
-type UnassignFlags = {
   readonly json: boolean;
   readonly fields?: string[];
   readonly reason?: string;
 };
 
 /**
- * The `assignedTo` value for a `--to` argument. `me` becomes the logged-in
- * user's ID; every other form goes to Sentry as typed, which resolves user
- * IDs, usernames, emails, and `team:<id>` or `team:<name>`.
+ * Check an assignee argument without side effects. `@me` is the only
+ * `@` form; every other form goes to Sentry as typed.
  *
- * @param to - The `--to` value
- * @throws {ValidationError} When the value is blank
+ * @throws {ValidationError} When the assignee is blank or an unknown `@` form
  */
-async function resolveAssignee(to: string): Promise<string> {
-  const assignee = to.trim();
+function parseAssignee(raw: string): string {
+  const assignee = raw.trim();
   if (!assignee) {
     throw new ValidationError(
-      "Pass an assignee to --to, or use 'issue unassign' to clear it.",
-      "to",
+      "Pass an assignee, or use 'issue unassign' to clear it.",
+      "assignee",
     );
   }
+  if (assignee.startsWith("@") && assignee.toLowerCase() !== SELF_ASSIGNEE) {
+    throw new ValidationError(
+      `Unknown assignee '${assignee}'. Use ${SELF_ASSIGNEE} for yourself, or a username, email, user:<id>, team:<id>, or team:<name>.`,
+      "assignee",
+    );
+  }
+  return assignee;
+}
+
+/**
+ * The `assignedTo` value for an assignee. `@me` becomes the logged-in
+ * user's ID; Sentry resolves every other form: user IDs, usernames,
+ * emails, and `team:<id>` or `team:<name>`.
+ */
+async function resolveAssignee(assignee: string): Promise<string> {
   if (assignee.toLowerCase() !== SELF_ASSIGNEE) {
     return assignee;
   }
@@ -86,37 +99,37 @@ function formatUnassigned(issue: SentryIssue): string {
 }
 
 const assignUsageHint = () =>
-  sentry`issue assign <issue> [<issue>...] --to <assignee>`;
+  sentry`issue assign <issue> [<issue>...] <assignee>`;
 const unassignUsageHint = () => sentry`issue unassign <issue> [<issue>...]`;
 
 export const assignCommand = buildCommand({
   docs: {
     brief: "Assign one or more issues to a user or team",
     fullDescription:
-      "Assign issues to a user or team.\n\n" +
-      "Assignee (--to):\n" +
+      "Assign issues to a user or team. The last argument is the assignee.\n\n" +
+      "Assignee:\n" +
       `  ${SELF_ASSIGNEE}                 You (the logged-in user)\n` +
       "  <username> | <email> A member of the organization\n" +
       "  user:<id>          A user by ID\n" +
-      "  team:<id>          A team by ID (tab completes cached teams)\n" +
+      "  team:<id>          A team by ID\n" +
       "  team:<name>        A team by name\n\n" +
       "Use `sentry issue unassign` to clear the assignee.",
     examples: [
       {
         description: "Assign an issue to yourself",
-        run: "issue assign CLI-G5 --to me",
+        run: "issue assign CLI-G5 @me",
       },
       {
         description: "Assign several issues to a teammate by email",
-        run: "issue assign CLI-G5 CLI-G6 --to jane@example.com",
+        run: "issue assign CLI-G5 CLI-G6 jane@example.com",
       },
       {
         description: "Assign an issue to a team",
-        run: "issue assign CLI-G5 --to team:123",
+        run: "issue assign CLI-G5 team:123",
       },
       {
         description: "Assign and say why in a comment on the issue",
-        run: 'issue assign CLI-G5 --to me --reason "Taking this one during on-call"',
+        run: 'issue assign CLI-G5 @me --reason "Taking this one during on-call"',
       },
     ],
   },
@@ -126,30 +139,23 @@ export const assignCommand = buildCommand({
     jsonTransform,
   },
   parameters: {
-    positional: issuesPositional({
-      brief: "One or more issue IDs, or quoted search text",
+    positional: issuesWithValuePositional({
+      placeholder: "issue assignee",
+      brief: `One or more issue IDs, or quoted search text, then the assignee: ${SELF_ASSIGNEE}, a username or email, user:<id>, team:<id>, or team:<name>`,
       usageHint: assignUsageHint,
-      distinct: true,
+      value: { label: "Assignee", parse: parseAssignee },
     }),
-    flags: {
-      to: {
-        kind: "parsed",
-        parse: parseOwner,
-        brief: `Assignee: ${SELF_ASSIGNEE}, a username or email, user:<id>, team:<id>, or team:<name>`,
-      },
-      reason: REASON_FLAG,
-    },
-    aliases: { t: "to" },
+    flags: { reason: REASON_FLAG },
   },
   async *func(
     this: SentryContext,
     flags: AssignFlags,
-    issues: IssuesArguments,
+    args: IssuesWithValueArguments<string>,
   ) {
-    const issueArgs = await issues.resolved;
-    const assignedTo = await resolveAssignee(flags.to);
+    const { issues, value } = await args.resolved;
+    const assignedTo = await resolveAssignee(value);
     const result = await updateIssues(
-      issueArgs,
+      issues,
       this.cwd,
       "assign",
       async ({ org, issue }) => {
@@ -195,7 +201,7 @@ export const unassignCommand = buildCommand({
   },
   async *func(
     this: SentryContext,
-    flags: UnassignFlags,
+    flags: AssignFlags,
     issues: IssuesArguments,
   ) {
     const result = await updateIssues(
