@@ -40,13 +40,13 @@ const routes = [
   // `Accept: text/markdown` gets the page's prebuilt .md file, which is
   // served as text/markdown. Pages without one 404. Moved pages redirect
   // instead of serving Astro's HTML redirect page.
-  { src: `${PAGE}.*$`, headers: { Vary: "Accept" }, continue: true },
   ...Object.entries(redirects).map(([from, to]) => ({
     src: `^${from}/?$`,
     has: WANTS_MARKDOWN,
     status: 308,
-    headers: { Location: to },
+    headers: { Location: to, Vary: "Accept" },
   })),
+  { src: `${PAGE}.*$`, headers: { Vary: "Accept" }, continue: true },
   { src: "^/$", has: WANTS_MARKDOWN, dest: "/index.md", check: true },
   { src: `${PAGE}(.*[^/])/?$`, has: WANTS_MARKDOWN, dest: "/$1.md", check: true },
 ];
