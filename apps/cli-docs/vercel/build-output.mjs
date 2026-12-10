@@ -5,12 +5,18 @@
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { redirects } from "../redirects.mjs";
 import { HANDOFF_CODE } from "./install-handoff.mjs";
 
 const HANDOFF_FUNCTION = "install-handoff";
 
 // Page paths: no file extension, and not the install scripts above.
 const PAGE = "^/(?!install(?:\\.ps1)?(?:/|$))(?!.*\\.[^/]*$)";
+// Moved pages. Vercel applies the .md rewrite below before their redirects,
+// so the rewrite has to skip them.
+const MOVED = Object.keys(redirects)
+  .map((from) => from.slice(1))
+  .join("|");
 const WANTS_MARKDOWN = [
   { type: "header", key: "accept", value: { re: ".*text/markdown.*" } },
 ];
@@ -37,10 +43,22 @@ const routes = [
     dest: `/${HANDOFF_FUNCTION}?script=$1&code=$2`,
   },
   // `Accept: text/markdown` gets the page's prebuilt .md file, which is
-  // served as text/markdown. Pages without one 404.
+  // served as text/markdown. Pages without one 404. Moved pages redirect
+  // instead of serving Astro's HTML redirect page.
+  ...Object.entries(redirects).map(([from, to]) => ({
+    src: `^${from}/?$`,
+    has: WANTS_MARKDOWN,
+    status: 308,
+    headers: { Location: to, Vary: "Accept" },
+  })),
   { src: `${PAGE}.*$`, headers: { Vary: "Accept" }, continue: true },
   { src: "^/$", has: WANTS_MARKDOWN, dest: "/index.md", check: true },
-  { src: `${PAGE}(.*[^/])/?$`, has: WANTS_MARKDOWN, dest: "/$1.md", check: true },
+  {
+    src: `${PAGE}(?!(?:${MOVED})/?$)(.*[^/])/?$`,
+    has: WANTS_MARKDOWN,
+    dest: "/$1.md",
+    check: true,
+  },
 ];
 
 export function buildOutput(distDir, outputDir) {

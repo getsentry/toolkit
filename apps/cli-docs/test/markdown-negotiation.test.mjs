@@ -22,7 +22,8 @@ function packagedRoutes() {
 }
 
 // Applies the routes the way Vercel does before the filesystem lookup:
-// returns the rewritten path and the headers that the matched routes add.
+// returns the rewritten path, the headers that the matched routes add, and the
+// status of a redirect.
 function route(routes, path, accept) {
   const headers = {};
   for (const r of routes) {
@@ -39,6 +40,7 @@ function route(routes, path, accept) {
     if (r.dest) {
       return { path: r.dest.replace(/\$(\d)/g, (_, i) => match[i]), headers };
     }
+    if (r.status) return { path, headers, status: r.status };
     if (!r.continue) break;
   }
   return { path, headers };
@@ -56,6 +58,26 @@ test("Accept: text/markdown rewrites pages to their .md files", () => {
     for (const accept of ["text/markdown", "text/markdown, text/html;q=0.9"]) {
       assert.deepEqual(route(routes, path, accept), { path: md, headers: { Vary: "Accept" } }, path);
     }
+  }
+});
+
+test("Accept: text/markdown follows moved pages with a redirect", () => {
+  const routes = packagedRoutes();
+  for (const path of ["/commands/proguard", "/commands/proguard/"]) {
+    assert.deepEqual(route(routes, path, "text/markdown"), {
+      path,
+      headers: {
+        Vary: "Accept",
+        Location: "/commands/debug-files/#sentry-debug-files-proguard-upload-path",
+      },
+      status: 308,
+    });
+    assert.deepEqual(route(routes, path, BROWSER_ACCEPT), { path, headers: { Vary: "Accept" } });
+    // Vercel applies the .md rewrite ahead of the redirect, so it must not match.
+    assert.equal(
+      routes.some((r) => r.dest?.endsWith(".md") && new RegExp(r.src).test(path)),
+      false,
+    );
   }
 });
 
