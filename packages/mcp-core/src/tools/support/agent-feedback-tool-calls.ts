@@ -30,7 +30,6 @@ const SCOPE_KEYS = [
   "mcp.session.id",
   "user.id",
   "user.email",
-  "user.name",
   "trace",
 ] as const;
 
@@ -199,7 +198,6 @@ function getToolCallScope(event: Event): ToolCallScope | null {
   const userScopes = [
     ["user.id", user?.id],
     ["user.email", user?.email],
-    ["user.name", user?.username],
   ] as const;
   for (const [key, value] of userScopes) {
     if (value) {

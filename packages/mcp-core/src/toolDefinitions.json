@@ -9443,13 +9443,7 @@
               "properties": {
                 "key": {
                   "type": "string",
-                  "enum": [
-                    "mcp.session.id",
-                    "user.id",
-                    "user.email",
-                    "user.name",
-                    "trace"
-                  ]
+                  "enum": ["mcp.session.id", "user.id", "user.email", "trace"]
                 },
                 "value": {
                   "type": "string"
