@@ -555,12 +555,10 @@ function topLevelName(node) {
  */
 export const DEPENDENT_FLAG_EXCEPTIONS = new Map([
   // A check-in's monitor_config needs a schedule (Relay's MonitorConfig and
-  // Sentry's ConfigValidator), and `monitor run` authenticates by DSN, so it
-  // cannot read an existing monitor's schedule to send with the other fields.
-  ["commands/monitor/run.ts", ["--schedule"]],
+  // Sentry's ConfigValidator). `monitor run` reads the monitor's current one
+  // when logged in, but check-ins authenticate by DSN, so without a login the
+  // other monitor settings still need --schedule.
   ["lib/envelope/checkin-builder.ts", ["--schedule"]],
-  // `--dataset metrics` has no default metric to query.
-  ["commands/explore.ts", ["--metric"]],
 ]);
 
 /**

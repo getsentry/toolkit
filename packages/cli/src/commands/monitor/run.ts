@@ -24,11 +24,15 @@ import {
   uuid4,
 } from "@sentry/core";
 import type { SentryContext } from "../../context.js";
+import { getMonitor } from "../../lib/api-client.js";
 import { buildCommand, numberParser } from "../../lib/command.js";
+import { isAuthenticated } from "../../lib/db/auth.js";
 import {
   buildCheckIn,
   buildMonitorConfig,
   type CheckInConfigFlags,
+  hasMonitorSettings,
+  type MonitorSchedule,
 } from "../../lib/envelope/checkin-builder.js";
 import {
   resolveIngestDsn,
@@ -42,8 +46,14 @@ import {
   parseText,
   textParser,
 } from "../../lib/completion-target.js";
-import { CliError, ConfigError, ValidationError } from "../../lib/errors.js";
+import {
+  ApiError,
+  CliError,
+  ConfigError,
+  ValidationError,
+} from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
+import { resolveDsnTarget } from "../../lib/resolve-target.js";
 import { spawnFailureError } from "../../lib/spawn-failure.js";
 import { spawnUserCommand } from "../../lib/windows-spawn.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -89,6 +99,58 @@ async function resolveCheckInDsn(
     "No DSN found. Provide one via --dsn <dsn>, set the SENTRY_DSN environment variable, or run from a project where a DSN can be detected.",
     usageHint(),
   );
+}
+
+/** A schedule as Sentry's monitor API returns it, in check-in form. */
+function checkInSchedule(
+  schedule: string | (string | number)[] | undefined,
+): MonitorSchedule | undefined {
+  if (typeof schedule === "string") {
+    return { type: "crontab", value: schedule };
+  }
+  const [value, unit] = schedule ?? [];
+  if (typeof value === "number" && typeof unit === "string") {
+    return {
+      type: "interval",
+      value,
+      unit: unit as Extract<MonitorSchedule, { type: "interval" }>["unit"],
+    };
+  }
+  return;
+}
+
+/**
+ * The monitor's current schedule, so settings passed without `--schedule`
+ * update the monitor instead of failing. Check-ins authenticate by DSN, so
+ * this needs a login; without one, or when `--schedule` is given, it returns
+ * `undefined` and nothing changes.
+ *
+ * @throws {ValidationError} When the DSN's project has no such monitor yet
+ */
+async function currentSchedule(
+  flags: RunFlags,
+  dsn: string,
+  monitorSlug: string,
+): Promise<MonitorSchedule | undefined> {
+  if (flags.schedule || !hasMonitorSettings(flags) || !isAuthenticated()) {
+    return;
+  }
+  const target = await resolveDsnTarget(dsn);
+  if (!target) {
+    return;
+  }
+  try {
+    const monitor = await getMonitor(target.org, target.project, monitorSlug);
+    return checkInSchedule(monitor.config?.schedule);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      throw new ValidationError(
+        `Monitor '${monitorSlug}' does not exist in ${target.org}/${target.project} yet. Pass --schedule to create it.`,
+        "schedule",
+      );
+    }
+    throw error;
+  }
 }
 
 /** Maximum time (ms) to wait for a check-in envelope to be sent. */
@@ -177,7 +239,10 @@ sentry monitor run nightly-job npm run task        # -- optional here
 ## Creating/updating the monitor
 
 Pass \`--schedule\` (crontab format) to upsert the monitor on the first
-check-in. Dependent flags require \`--schedule\`:
+check-in, along with the other monitor settings. When you are logged in
+(\`sentry auth login\`), the settings also work without \`--schedule\`: the
+CLI reads the monitor's current schedule from Sentry and keeps it. Without a
+login, they need \`--schedule\`.
 
 \`\`\`
 sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC -- ./backup.sh
@@ -200,6 +265,11 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
       {
         description: "Create or update the monitor on the first check-in",
         run: 'monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC -- ./backup.sh',
+      },
+      {
+        description:
+          "Change a monitor's settings and keep its schedule (needs a login)",
+        run: "monitor run nightly-job --max-runtime 60 -- ./backup.sh",
       },
     ],
   },
@@ -236,36 +306,31 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
       "check-in-margin": {
         kind: "parsed",
         parse: textParser(parsePositiveInt),
-        brief:
-          "Minutes after the expected check-in before it is missed (requires --schedule)",
+        brief: "Minutes after the expected check-in before it is missed",
         optional: true,
       },
       "max-runtime": {
         kind: "parsed",
         parse: textParser(parsePositiveInt),
-        brief:
-          "Minutes a check-in may run before timing out (requires --schedule)",
+        brief: "Minutes a check-in may run before timing out",
         optional: true,
       },
       timezone: {
         kind: "parsed",
         parse: choiceParser(Intl.supportedValuesOf("timeZone")),
-        brief:
-          "Timezone of the schedule, tz database string (requires --schedule)",
+        brief: "Timezone of the schedule, tz database string",
         optional: true,
       },
       "failure-issue-threshold": {
         kind: "parsed",
         parse: textParser(parsePositiveInt),
-        brief:
-          "Consecutive failures before an issue is created (requires --schedule)",
+        brief: "Consecutive failures before an issue is created",
         optional: true,
       },
       "recovery-threshold": {
         kind: "parsed",
         parse: textParser(parsePositiveInt),
-        brief:
-          "Consecutive successes before an issue is resolved (requires --schedule)",
+        brief: "Consecutive successes before an issue is resolved",
         optional: true,
       },
     },
@@ -298,9 +363,6 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
       );
     }
 
-    // Validate config flags (throws if a dependent flag lacks --schedule).
-    const monitorConfig = buildMonitorConfig(flags);
-
     const dsn = await resolveCheckInDsn(flags, cwd);
     let dsnComponents: ReturnType<typeof makeDsn>;
     try {
@@ -312,6 +374,11 @@ The wrapped command receives the \`SENTRY_MONITOR_SLUG\` environment variable.`,
     if (!dsnComponents) {
       throw new ValidationError(`Invalid DSN: ${dsn}`, "dsn");
     }
+
+    const monitorConfig = buildMonitorConfig(
+      flags,
+      await currentSchedule(flags, dsn, monitorSlug),
+    );
 
     const checkInId = uuid4();
     const { environment } = flags;

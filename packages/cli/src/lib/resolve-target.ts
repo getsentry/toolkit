@@ -59,6 +59,7 @@ import {
 import { getOrgByNumericId } from "./db/regions.js";
 import type { DetectedDsn, DsnDetectionResult } from "./dsn/index.js";
 import {
+  createDetectedDsn,
   detectAllDsns,
   detectDsn,
   findProjectRoot,
@@ -344,6 +345,20 @@ export async function resolveFromDsn(
 ): Promise<ResolvedTarget | null> {
   const dsn = await detectDsn(cwd);
   return dsn?.projectId ? await resolveDsnToTarget(dsn) : null;
+}
+
+/**
+ * Resolve the organization and project of a DSN string, such as one from
+ * `--dsn` or `SENTRY_DSN`, the same way {@link resolveFromDsn} resolves a
+ * detected one.
+ *
+ * @returns The target, or null when the DSN is invalid or not resolved
+ */
+export async function resolveDsnTarget(
+  raw: string,
+): Promise<ResolvedTarget | null> {
+  const dsn = createDetectedDsn(raw, "config", "DSN");
+  return dsn ? await resolveDsnToTarget(dsn) : null;
 }
 
 /**

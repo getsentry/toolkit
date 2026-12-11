@@ -12,9 +12,7 @@ import { describe, expect, test } from "vitest";
 import { DEPENDENT_FLAG_EXCEPTIONS } from "../../../lint-rules/cli-oxlint-plugin.js";
 
 const FROZEN: ReadonlyMap<string, readonly string[]> = new Map([
-  ["commands/monitor/run.ts", ["--schedule"]],
   ["lib/envelope/checkin-builder.ts", ["--schedule"]],
-  ["commands/explore.ts", ["--metric"]],
 ]);
 
 /** `file#--flag` for every entry. */

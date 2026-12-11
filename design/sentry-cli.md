@@ -80,11 +80,10 @@ a terminal, with as little setup as the current project allows.
   React Native commands keep the required flags of the sentry-cli v3
   commands they mirror.
 
-- `sentry monitor run --check-in-margin`, `--max-runtime`, `--timezone`,
-  `--failure-issue-threshold`, and `--recovery-threshold` still require
-  `--schedule`: a check-in can update a monitor only with its schedule, and
-  the command cannot read the current one. `sentry explore --dataset metrics`
-  still requires `--metric` or `--field`.
+- Without a login, `sentry monitor run --check-in-margin`, `--max-runtime`,
+  `--timezone`, `--failure-issue-threshold`, and `--recovery-threshold` still
+  require `--schedule`: a check-in can update a monitor only with its
+  schedule, and a DSN cannot read the current one.
 
 - Most `sentry wizard` questions have no flag yet, such as the package
   manager, the Next.js tunnel route, CI setup, and MCP setup.

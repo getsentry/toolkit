@@ -10,8 +10,13 @@ import type { SentryContext } from "../../../src/context.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { runCommand } from "../../../src/commands/monitor/run.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
+import * as apiClient from "../../../src/lib/api-client.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
+import * as auth from "../../../src/lib/db/auth.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn
 import * as transport from "../../../src/lib/envelope/transport.js";
 import {
+  ApiError,
   COMMAND_NOT_FOUND_FIELD,
   ValidationError,
 } from "../../../src/lib/errors.js";
@@ -22,7 +27,7 @@ import {
   loadCommand,
   type TestCommandFunction,
 } from "../../helpers.js";
-import type { Writer } from "../../../src/types/index.js";
+import type { SentryMonitor, Writer } from "../../../src/types/index.js";
 
 useTestConfigDir("monitor-run-");
 
@@ -52,7 +57,7 @@ describe("monitor runCommand.func()", () => {
   });
 
   afterEach(() => {
-    sendSpy.mockRestore();
+    vi.restoreAllMocks();
   });
 
   test("sends in_progress then ok check-ins for a successful command", async () => {
@@ -165,7 +170,9 @@ describe("monitor runCommand.func()", () => {
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
-  test("dependent flag without --schedule throws ValidationError", async () => {
+  test("a setting without --schedule and without a login throws ValidationError", async () => {
+    vi.spyOn(auth, "isAuthenticated").mockReturnValue(false);
+    const getMonitorSpy = vi.spyOn(apiClient, "getMonitor");
     const { ctx } = makeContext();
     await expect(
       func.call(
@@ -178,6 +185,48 @@ describe("monitor runCommand.func()", () => {
       ),
     ).rejects.toBeInstanceOf(ValidationError);
     // No check-ins sent because validation fails before any send.
+    expect(sendSpy).not.toHaveBeenCalled();
+    expect(getMonitorSpy).not.toHaveBeenCalled();
+  });
+
+  test("a setting without --schedule keeps the current schedule when logged in", async () => {
+    vi.spyOn(auth, "isAuthenticated").mockReturnValue(true);
+    const getMonitorSpy = vi.spyOn(apiClient, "getMonitor").mockResolvedValue({
+      config: { schedule_type: "interval", schedule: [1, "hour"] },
+    } as SentryMonitor);
+    const { ctx } = makeContext();
+    await func.call(
+      ctx,
+      { dsn: SAAS_DSN, environment: "production", "max-runtime": 30 },
+      "my-job",
+      NODE,
+      "-e",
+      "process.exit(0)",
+    );
+
+    expect(getMonitorSpy).toHaveBeenCalledWith("1", "999", "my-job");
+    const openBody = sendSpy.mock.calls[0]?.[1] as string;
+    expect(openBody).toContain(
+      '"monitor_config":{"schedule":{"type":"interval","value":1,"unit":"hour"},"max_runtime":30}',
+    );
+  });
+
+  test("a setting without --schedule for a new monitor asks for --schedule", async () => {
+    vi.spyOn(auth, "isAuthenticated").mockReturnValue(true);
+    vi.spyOn(apiClient, "getMonitor").mockRejectedValue(
+      new ApiError("Failed to get monitor", 404),
+    );
+    const { ctx } = makeContext();
+    await expect(
+      func.call(
+        ctx,
+        { dsn: SAAS_DSN, environment: "production", "max-runtime": 30 },
+        "new-job",
+        NODE,
+        "-e",
+        "process.exit(0)",
+      ),
+    ).rejects.toThrow("Pass --schedule to create it");
     expect(sendSpy).not.toHaveBeenCalled();
   });
 

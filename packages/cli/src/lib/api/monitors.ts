@@ -7,7 +7,7 @@
  * envelope transport (`src/lib/envelope/`), not this module.
  */
 
-import { listOrganizationMonitors } from "@sentry/api";
+import { getProjectMonitor, listOrganizationMonitors } from "@sentry/api";
 
 import type { SentryMonitor } from "../../types/index.js";
 
@@ -18,6 +18,7 @@ import {
   MAX_PAGINATION_PAGES,
   type PaginatedResponse,
   unwrapPaginatedResult,
+  unwrapResult,
 } from "./infrastructure.js";
 
 /**
@@ -83,4 +84,29 @@ export async function listMonitorsPaginated(
     result,
     "Failed to list monitors",
   );
+}
+
+/**
+ * Get one project's cron monitor by slug. Monitor slugs are unique within a
+ * project, which is also what a check-in's DSN names.
+ *
+ * @param orgSlug - Organization slug or numeric ID
+ * @param projectSlug - Project slug or numeric ID
+ * @param monitorSlug - Monitor slug
+ * @throws {ApiError} With status 404 when the project has no such monitor
+ */
+export async function getMonitor(
+  orgSlug: string,
+  projectSlug: string,
+  monitorSlug: string,
+): Promise<SentryMonitor> {
+  const result = await getProjectMonitor({
+    ...getOrgSdkConfig(),
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+      monitor_id_or_slug: monitorSlug,
+    },
+  });
+  return unwrapResult<SentryMonitor>(result, "Failed to get monitor");
 }
