@@ -212,6 +212,7 @@
         "sentry-cli/no-inline-date-format": "error",
         "sentry-cli/no-ad-hoc-timestamp-parse": "error",
         "sentry-cli/use-shared-upload-flags": "error",
+        "sentry-cli/no-dependent-flags": "error",
         "no-restricted-imports": [
           "error",
           {

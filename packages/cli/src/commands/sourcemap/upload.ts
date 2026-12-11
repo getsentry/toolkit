@@ -22,6 +22,7 @@ import { buildCommand } from "../../lib/command.js";
 import { parseRelease, parseText } from "../../lib/completion-target.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { releaseForDist } from "../../lib/release-version.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
@@ -250,6 +251,9 @@ export const uploadCommand = buildCommand({
       "(typical cause: bundler not emitting .map files). Pass " +
       "--allow-empty to suppress this check for directories that may " +
       "legitimately be empty or missing.\n\n" +
+      "Sentry keeps a distribution only under a release, so --dist without " +
+      "--release uses the release `sentry release propose-version` " +
+      "detects.\n\n" +
       "In CI, the command waits up to five minutes for Sentry to finish " +
       "processing the upload and exits with an error if processing fails. " +
       "Elsewhere it exits once Sentry accepts the upload. Pass --wait or " +
@@ -454,6 +458,12 @@ export const uploadCommand = buildCommand({
     }
 
     const { org, project } = await args.resolved;
+    const release = releaseForDist(
+      flags.release,
+      Boolean(flags.dist),
+      this.env,
+      this.cwd,
+    );
 
     const results: InjectResult[] = flags["no-rewrite"]
       ? await readExistingDebugIds(pairs)
@@ -511,7 +521,7 @@ export const uploadCommand = buildCommand({
     await uploadSourcemaps({
       org,
       project,
-      release: flags.release,
+      release,
       dist: flags.dist,
       files: artifactFiles,
       wait,
@@ -528,7 +538,7 @@ export const uploadCommand = buildCommand({
     yield new CommandOutput({
       org,
       project,
-      release: flags.release,
+      release,
       dist: flags.dist,
       filesUploaded,
     });

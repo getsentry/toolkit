@@ -367,6 +367,15 @@ its exception lists hold commands that predate them and only shrink.
   <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
   For issues followed by one value, use `issuesWithValuePositional` from
   `src/commands/issue/positional.ts`.
+- **No flag makes another flag required.** Infer the missing value
+  (`--dist` without `--release` uploads under the release
+  `release propose-version` detects), let the flag imply the other one
+  (`--strip-names` strips names without `--strip`), or fold it into the
+  other flag's value. Two flags that cannot be combined are a conflict
+  ("cannot be used with"), not a dependency. The
+  `sentry-cli/no-dependent-flags` lint rule rejects a flag `brief` or a
+  `ValidationError` that says a flag requires, or only works with, another
+  flag. Its `DEPENDENT_FLAG_EXCEPTIONS` list is frozen and only shrinks.
 - **Magic identifiers start with `@`**: `@latest`, `@most_frequent`,
   `@me`. The prefix keeps them apart from IDs and names, so `me` is still a
   username. Reject an unknown `@` form instead of sending it on.

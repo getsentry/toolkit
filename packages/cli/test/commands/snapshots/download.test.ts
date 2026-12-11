@@ -145,7 +145,7 @@ describe("snapshots download", () => {
     );
   });
 
-  test("rejects --branch without --app-id", async () => {
+  test("rejects --branch with --snapshot-id", async () => {
     const func = await loadCommand(downloadCommand);
     await expect(
       func.call(createContext().context, {
@@ -153,5 +153,12 @@ describe("snapshots download", () => {
         branch: "main",
       }),
     ).rejects.toThrow(ValidationError);
+  });
+
+  test("asks for a snapshot, not --app-id, when only --branch is given", async () => {
+    const func = await loadCommand(downloadCommand);
+    await expect(
+      func.call(createContext().context, { branch: "main" }),
+    ).rejects.toThrow(ContextError);
   });
 });

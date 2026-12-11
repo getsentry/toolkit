@@ -544,6 +544,39 @@ function topLevelName(node) {
   return undefined;
 }
 
+/**
+ * Flags a file may make required for `sentry-cli/no-dependent-flags`, keyed
+ * by a path under `packages/cli/src/`. Each entry needs a reason.
+ *
+ * The list is frozen and only shrinks
+ * (`test/lib/lint-rules/dependent-flag-exceptions.test.ts`). Fix a new case
+ * instead: infer the missing value, let the flag imply the other one, or fold
+ * it into the other flag's value.
+ */
+export const DEPENDENT_FLAG_EXCEPTIONS = new Map([
+  // A check-in's monitor_config needs a schedule (Relay's MonitorConfig and
+  // Sentry's ConfigValidator), and `monitor run` authenticates by DSN, so it
+  // cannot read an existing monitor's schedule to send with the other fields.
+  ["commands/monitor/run.ts", ["--schedule"]],
+  ["lib/envelope/checkin-builder.ts", ["--schedule"]],
+  // `--dataset metrics` has no default metric to query.
+  ["commands/explore.ts", ["--metric"]],
+]);
+
+/**
+ * Matches text that makes a flag depend on another, such as "requires
+ * --release" or "only with --app-id", and captures the other flag.
+ */
+const DEPENDENT_FLAG_RE =
+  /\b(?:requires|needs|ignored without|(?:can )?only (?:be used |works |applies |valid )?(?:with|alongside))\s+(?:the\s+)?`?(--[a-z][\w-]*)/gi;
+
+/** Flags that `text` says another flag needs and `allowed` does not list. */
+function dependentFlags(text, allowed) {
+  return [...text.matchAll(DEPENDENT_FLAG_RE)]
+    .map((match) => match[1])
+    .filter((flag) => !allowed?.includes(flag));
+}
+
 const LOCALE_DATE_METHODS = [
   "toLocaleString",
   "toLocaleDateString",
@@ -1177,6 +1210,38 @@ const rules = {
             },
           }
         : {},
+  ),
+  "no-dependent-flags": rule(
+    "A flag must never make another flag required. Infer the missing value, " +
+      "let this flag imply the other one, or fold it into the other flag's " +
+      "value. Sanctioned exceptions live in DEPENDENT_FLAG_EXCEPTIONS.",
+    (_context, file, report) => {
+      const index = file.indexOf("/packages/cli/src/");
+      if (index === -1) return {};
+      const allowed = DEPENDENT_FLAG_EXCEPTIONS.get(
+        file.slice(index + "/packages/cli/src/".length),
+      );
+      const check = (node, text) => {
+        if (dependentFlags(text, allowed).length > 0) report(node);
+      };
+      const checkError = (node) => {
+        const { callee } = node;
+        if (
+          callee.type === "Identifier" &&
+          (callee.name === "ValidationError" ||
+            callee.name === "validationError")
+        )
+          check(node, staticText(node.arguments[0]));
+      };
+      return {
+        Property(node) {
+          if (!node.computed && propertyKey(node) === "brief")
+            check(node, staticText(node.value));
+        },
+        NewExpression: checkError,
+        CallExpression: checkError,
+      };
+    },
   ),
   "use-shared-upload-flags": rule(
     "Define --wait, --no-wait, --ignore-file, --ext and --ignore with " +

@@ -24,6 +24,7 @@ import { ContextError, ValidationError } from "../../../lib/errors.js";
 import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { logger } from "../../../lib/logger.js";
+import { releaseForDist } from "../../../lib/release-version.js";
 import { resolveOrgAndProject } from "../../../lib/resolve-target.js";
 import {
   NO_WAIT_FLAG,
@@ -135,7 +136,9 @@ export const gradleCommand = buildCommand({
       "into both files and they are uploaded under the `~/<filename>` " +
       "convention.\n\n" +
       "Without `--release`, files are matched by debug ID. With `--release`, " +
-      "they are also uploaded for each `--dist`.\n\n" +
+      "they are also uploaded for each `--dist`. `--dist` without " +
+      "`--release` uses the release `sentry release propose-version` " +
+      "detects.\n\n" +
       "In CI, the command waits up to five minutes for Sentry to finish " +
       "processing the upload and exits with an error if processing fails. " +
       "Elsewhere it exits once Sentry accepts the upload. Pass `--wait` or " +
@@ -180,7 +183,7 @@ export const gradleCommand = buildCommand({
         kind: "parsed",
         parse: parseText,
         variadic: true,
-        brief: "Distribution(s) to publish (repeatable; requires --release)",
+        brief: "Distribution(s) to publish (repeatable)",
         optional: true,
       },
       wait: WAIT_FLAG,
@@ -193,6 +196,13 @@ export const gradleCommand = buildCommand({
     await assertFile(bundlePath, "bundle");
     await assertFile(sourcemapPath, "sourcemap");
     await assertNotRamBundle(bundlePath);
+    const dists = flags.dist ?? [];
+    const release = releaseForDist(
+      flags.release,
+      dists.length > 0,
+      this.env,
+      this.cwd,
+    );
 
     const resolved = await resolveOrgAndProject({
       cwd: this.cwd,
@@ -210,18 +220,17 @@ export const gradleCommand = buildCommand({
     await stripProjectRoot(files, this.cwd);
 
     const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
-    const dists = flags.dist ?? [];
     let uploads = 0;
-    if (flags.release && dists.length > 0) {
+    if (release && dists.length > 0) {
       for (const dist of dists) {
         log.info(
-          `Uploading sourcemaps for release ${flags.release} distribution ${dist}`,
+          `Uploading sourcemaps for release ${release} distribution ${dist}`,
         );
         // oxlint-disable-next-line no-await-in-loop -- each upload already sends its chunks in parallel; one dist at a time keeps that cap
         await uploadSourcemaps({
           org,
           project,
-          release: flags.release,
+          release,
           dist,
           files,
           wait,
@@ -233,7 +242,7 @@ export const gradleCommand = buildCommand({
       await uploadSourcemaps({
         org,
         project,
-        release: flags.release,
+        release,
         files,
         wait,
         maxWaitMs,
@@ -245,7 +254,7 @@ export const gradleCommand = buildCommand({
       bundle: bundlePath,
       sourcemap: sourcemapPath,
       debugId,
-      release: flags.release,
+      release,
       dist: dists.length > 0 ? dists : undefined,
       uploads,
     });

@@ -29,7 +29,7 @@ let tmpDir: string;
 let bundle: string;
 let sourcemap: string;
 
-function createContext() {
+function createContext(env: NodeJS.ProcessEnv = {}) {
   const writes: string[] = [];
   return {
     context: {
@@ -43,7 +43,7 @@ function createContext() {
       },
       stderr: { write: () => true },
       cwd: tmpDir,
-      env: {} as NodeJS.ProcessEnv,
+      env,
       process: { ...process, exitCode: undefined } as typeof process,
     },
     output: () => writes.join(""),
@@ -148,6 +148,21 @@ describe("react-native gradle", () => {
     for (const call of uploadSpy.mock.calls) {
       expect(call[0].release).toBe("1.0.0");
     }
+  });
+
+  test("--dist without --release uses the proposed release", async () => {
+    const func = await loadCommand(gradleCommand);
+    await func.call(createContext({ SENTRY_RELEASE: "app@2.0.0" }).context, {
+      bundle,
+      sourcemap,
+      dist: ["1000"],
+    });
+
+    expect(uploadSpy).toHaveBeenCalledTimes(1);
+    expect(at(uploadSpy.mock.calls, 0)[0]).toMatchObject({
+      release: "app@2.0.0",
+      dist: "1000",
+    });
   });
 
   test("threads --wait[=seconds] into the upload", async () => {

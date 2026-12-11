@@ -626,6 +626,27 @@ describe("sourcemap upload command — --allow-empty behavior", () => {
     }
   });
 
+  test("--dist without --release uses the proposed release", async () => {
+    await writeFile(join(dir, "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "app.js.map"),
+      JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+    );
+
+    const uploadSpy = vi
+      .spyOn(sourcemapsApi, "uploadSourcemaps")
+      .mockResolvedValue(undefined);
+    try {
+      const ctx = makeContext({ SENTRY_RELEASE: "2.0.0" });
+      await func.call(ctx, { dist: "12345" }, dir);
+      const callArgs = uploadSpy.mock.calls[0]?.[0];
+      expect(callArgs?.release).toBe("2.0.0");
+      expect(callArgs?.dist).toBe("12345");
+    } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
   test("--no-rewrite: uploads without injecting debug IDs", async () => {
     await mkdir(join(dir, "_astro"));
     const jsPath = join(dir, "_astro", "app.js");
