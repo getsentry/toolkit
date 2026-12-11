@@ -138,6 +138,21 @@ describe("getEdgeConfigDecision", () => {
       });
     });
 
+    it.each([
+      "app/vendor/[id]/route.ts",
+      "app/build/page.tsx",
+      "src/app/dist/route.ts",
+      "pages/out/index.tsx",
+      "pages/api/coverage/report.ts",
+    ])("finds an edge route in %s", async (file) => {
+      writeProjectFile(file, "export const runtime = 'edge';");
+
+      expect(await getEdgeConfigDecision("16.0.0", projectDir)).toEqual({
+        create: true,
+        reason: "edge-route",
+      });
+    });
+
     it("reports middleware first, without searching routes", async () => {
       writeProjectFile("middleware.ts", "export function middleware() {}");
       writeProjectFile(

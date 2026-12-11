@@ -109,6 +109,9 @@ async function hasEdgeRoute(cwd: string): Promise<boolean> {
     searches.map(async ({ dir, include }) => {
       try {
         const { matches } = await collectGrep({
+          // DEFAULT_SKIP_DIRS is too eager. Next.js allows
+          // names like 'build' and 'vendor' in app/ or pages/
+          alwaysSkipDirs: [".git", ".hg", ".svn", "node_modules"],
           cwd,
           path: dir,
           pattern: EDGE_RUNTIME_REGEX,
