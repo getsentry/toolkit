@@ -16,5 +16,5 @@ export const SCOPES = {
  */
 export const EXPERIMENTAL_SCOPES = {
   "inbox:read": "Read your personal Inbox",
-  "inbox:write": "Mark and remove items in your personal Inbox",
+  "inbox:write": "Manage items in your personal Inbox",
 };
