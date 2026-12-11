@@ -11,6 +11,7 @@ import {
 } from "@sentry/node";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { setAuthToken } from "../../src/lib/db/auth.js";
+import { withEnv } from "../../src/lib/env.js";
 import { RateLimitError, TimeoutError } from "../../src/lib/errors.js";
 import {
   __injectTimeoutOverrideForTests,
@@ -839,5 +840,30 @@ describe("resolveTimeoutMs", () => {
         "https://us.sentry.io/api/0/autofixation-report/",
       ),
     ).toBe(30_000);
+  });
+});
+
+describe("User-Agent", () => {
+  test("uses each invocation's SENTRY_PIPELINE with one shared fetch", async () => {
+    const userAgents: (string | null)[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      userAgents.push(new Request(input, init).headers.get("user-agent"));
+      return jsonResponse({ ok: true });
+    });
+    const url = `${REGION_URL}/api/0/organizations/`;
+
+    const { SENTRY_PIPELINE: _, ...env } = process.env;
+
+    await withEnv(
+      { ...env, SENTRY_PIPELINE: "github-action-release/3.9.2" },
+      () => getAuthenticatedFetch()(url),
+    );
+    await withEnv(env, () => getAuthenticatedFetch()(url));
+
+    expect(userAgents[0]).toMatch(
+      /^sentry-cli\/\S+ .* github-action-release\/3\.9\.2$/,
+    );
+    expect(userAgents[1]).toMatch(/^sentry-cli\//);
+    expect(userAgents[1]).not.toContain("github-action-release");
   });
 });
