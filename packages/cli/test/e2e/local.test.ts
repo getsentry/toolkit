@@ -1291,6 +1291,19 @@ setInterval(() => {}, 1000);
     expect(serve.stderr).toContain("--session");
   }, 30_000);
 
+  test("rejects a non-loopback daemon --host as a bad argument", async () => {
+    for (const args of [
+      ["daemon", "start", "--host", "0.0.0.0"],
+      ["daemon", "start", "--foreground", "--host", "0.0.0.0"],
+      ["session", "create", "app", "--host", "0.0.0.0"],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one CLI process at a time
+      const result = await cli(...args);
+      expect(result.exitCode, result.stderr).toBe(252);
+      expect(result.stderr).toContain("listens only on loopback");
+    }
+  }, 30_000);
+
   test("stop names the sessions still capturing, and their run stops waiting for the daemon", async () => {
     const { spawn } = await import("node:child_process");
     const { getCliCommand } = await import("../fixture.js");
@@ -1782,6 +1795,8 @@ setInterval(() => {}, 1000);
       String(await availablePort()),
     );
     expect(rejected.exitCode).not.toBe(0);
+    expect(rejected.stderr).toContain("local daemon stop");
+    expect(rejected.stderr).not.toContain("Unexpected error");
     expect(
       await readFile(join(getConfigDir(), "local-control-plane.json"), "utf8"),
     ).toBe(before);
