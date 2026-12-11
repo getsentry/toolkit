@@ -1291,6 +1291,20 @@ setInterval(() => {}, 1000);
     expect(serve.stderr).toContain("--session");
   }, 30_000);
 
+  test("rejects a non-loopback daemon --host as a bad argument", async () => {
+    for (const args of [
+      ["daemon", "start", "--host", "0.0.0.0"],
+      ["daemon", "start", "--foreground", "--host", "0.0.0.0"],
+      ["session", "create", "app", "--host", "0.0.0.0"],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one CLI process at a time
+      const result = await cli(...args);
+      // Stricli exits -4: 252 on POSIX, 4294967292 on Windows.
+      expect(result.exitCode % 256, result.stderr).toBe(252);
+      expect(result.stderr).toContain("listens only on loopback");
+    }
+  }, 30_000);
+
   test("ignores a self-hosted .sentryclirc URL, which only local run passes on", async () => {
     const project = join(getConfigDir(), "project");
     await mkdir(project, { recursive: true });
@@ -1810,6 +1824,8 @@ setInterval(() => {}, 1000);
       String(await availablePort()),
     );
     expect(rejected.exitCode).not.toBe(0);
+    expect(rejected.stderr).toContain("local daemon stop");
+    expect(rejected.stderr).not.toContain("Unexpected error");
     expect(
       await readFile(join(getConfigDir(), "local-control-plane.json"), "utf8"),
     ).toBe(before);
