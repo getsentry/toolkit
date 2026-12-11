@@ -219,10 +219,7 @@ The wizard will import ${chalk.cyan(
   await traceStep("configure-sdk", async () => {
     const tunnelRoute = await askShouldSetTunnelRoute();
 
-    const edgeConfigDecision = await getEdgeConfigDecision(
-      nextVersion,
-      packageJson,
-    );
+    const edgeConfigDecision = await getEdgeConfigDecision(nextVersion);
     Sentry.setTag("edge-config-decision", edgeConfigDecision.reason);
 
     return await createOrMergeNextJsFiles(
@@ -604,7 +601,7 @@ async function createOrMergeNextJsFiles(
 
   if (!createEdgeConfig) {
     clack.log.info(
-      `No Edge middleware, Edge routes, or OpenNext found, so the wizard skipped ${chalk.cyan(
+      `No Edge middleware or Edge routes found, so the wizard skipped ${chalk.cyan(
         "sentry.edge.config",
       )}. If you add Edge middleware later, see https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/#initialize-sentry-sdks`,
     );
