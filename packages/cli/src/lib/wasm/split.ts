@@ -42,9 +42,8 @@ export type SplitWasmOptions = {
   /** Drop the `.debug_*` custom sections from the deployable module. */
   strip?: boolean;
   /**
-   * Also drop the `name` section. Takes effect only alongside {@link strip},
-   * mirroring the Rust control flow, where the strip predicate is reached only
-   * inside the `--strip` branch.
+   * Drop the `name` section from the deployable module, with or without
+   * {@link strip}. The Rust tool ignores it without `--strip`.
    */
   stripNames?: boolean;
   /**
@@ -113,15 +112,10 @@ export function splitWasm(
   // Before stripping, so the companion keeps every section.
   const companion = options.companion ? encodeModule(sections) : undefined;
 
-  if (options.strip) {
-    const stripNames = options.stripNames ?? false;
-    const kept = sections.filter(
-      (section) => !isStrippable(section, stripNames),
-    );
-    if (kept.length !== sections.length) {
-      sections = kept;
-      moduleChanged = true;
-    }
+  const kept = sections.filter((section) => !isStrippable(section, options));
+  if (kept.length !== sections.length) {
+    sections = kept;
+    moduleChanged = true;
   }
 
   if (options.externalDebugInfo) {
@@ -140,7 +134,10 @@ export function splitWasm(
   };
 }
 
-/** Whether `--strip` should drop this section. */
-function isStrippable(section: WasmSection, stripNames: boolean): boolean {
-  return isNameSection(section) ? stripNames : isDebugSection(section);
+/** Whether `--strip` or `--strip-names` drops this section. */
+function isStrippable(
+  section: WasmSection,
+  { strip = false, stripNames = false }: SplitWasmOptions,
+): boolean {
+  return isNameSection(section) ? stripNames : strip && isDebugSection(section);
 }

@@ -25,11 +25,11 @@ Wrap a command with cron monitor check-ins
 - `--dsn <value> - DSN to send check-ins to (overrides SENTRY_DSN env var)`
 - `-e, --environment <value> - Environment of the monitor - (default: "production")`
 - `-s, --schedule <value> - Upsert the monitor with this crontab schedule (e.g. '0 * * * *')`
-- `--check-in-margin <value> - Minutes after the expected check-in before it is missed (requires --schedule)`
-- `--max-runtime <value> - Minutes a check-in may run before timing out (requires --schedule)`
-- `--timezone <value> - Timezone of the schedule, tz database string (requires --schedule)`
-- `--failure-issue-threshold <value> - Consecutive failures before an issue is created (requires --schedule)`
-- `--recovery-threshold <value> - Consecutive successes before an issue is resolved (requires --schedule)`
+- `--check-in-margin <value> - Minutes after the expected check-in before it is missed`
+- `--max-runtime <value> - Minutes a check-in may run before timing out`
+- `--timezone <value> - Timezone of the schedule, tz database string`
+- `--failure-issue-threshold <value> - Consecutive failures before an issue is created`
+- `--recovery-threshold <value> - Consecutive successes before an issue is resolved`
 
 **Examples:**
 
@@ -42,6 +42,9 @@ sentry monitor run nightly-job npm run task
 
 # Create or update the monitor on the first check-in
 sentry monitor run nightly-job -s "0 0 * * *" --max-runtime 30 --timezone UTC -- ./backup.sh
+
+# Change a monitor's settings and keep its schedule (needs a login)
+sentry monitor run nightly-job --max-runtime 60 -- ./backup.sh
 ```
 
 ### `sentry monitor list [<org/project>]`

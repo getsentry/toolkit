@@ -75,8 +75,9 @@ function formatDownloadResult(data: SnapshotDownloadResult): string {
 }
 
 /**
- * Validate the mutually exclusive `--snapshot-id` / `--app-id` flags (and
- * `--branch`'s dependency on `--app-id`) before any I/O.
+ * Validate the mutually exclusive `--snapshot-id` / `--app-id` flags before
+ * any I/O. `--branch` picks among an app's baselines, so it conflicts with
+ * `--snapshot-id`, which names one snapshot.
  *
  * @throws {ValidationError} On conflicting/misused flags.
  * @throws {ContextError} When neither ID flag is provided.
@@ -91,14 +92,14 @@ function validateSnapshotFlags(flags: DownloadFlags): void {
       "app-id",
     );
   }
-  if (flags.branch && !appId) {
-    throw new ValidationError(
-      "--branch can only be used with --app-id",
-      "branch",
-    );
-  }
   if (!(appId || snapshotId)) {
     throw new ContextError("Snapshot", usageHint(), []);
+  }
+  if (flags.branch && snapshotId) {
+    throw new ValidationError(
+      "--branch cannot be used with --snapshot-id, which names one snapshot",
+      "branch",
+    );
   }
 }
 
@@ -198,7 +199,8 @@ export const downloadCommand = buildCommand({
       branch: {
         kind: "parsed",
         parse: parseVcsRef,
-        brief: "Git branch filter (only with --app-id)",
+        brief:
+          "Git branch to take the latest baseline from; mutually exclusive with --snapshot-id",
         optional: true,
       },
       output: {

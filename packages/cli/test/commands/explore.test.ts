@@ -993,12 +993,6 @@ describe("sentry explore", () => {
         error: 'Invalid interval "20s"',
       },
       {
-        name: "metrics without an aggregate",
-        args: ["--time-series", "auto", "--dataset", "metrics"],
-        error:
-          "The metrics dataset requires --metric or explicit --field flags",
-      },
-      {
         name: "metric grouping fields",
         args: [
           "--time-series",
@@ -1683,20 +1677,47 @@ describe("sentry explore", () => {
       );
     });
 
-    test("requires --metric or --field for metrics dataset", async () => {
+    test("lists the metrics by name without --metric or --field", async () => {
       resolveTargetSpy.mockResolvedValue({ org: "test-org" });
-      const { context } = createContext();
+      const { context, getStdout } = createContext();
 
-      const promise = func.call(
+      await func.call(
         context,
-        { ...DEFAULT_FLAGS, dataset: "tracemetrics" },
+        { ...DEFAULT_FLAGS, dataset: "tracemetrics", json: true },
         "test-org/",
       );
 
-      await expect(promise).rejects.toThrow(ValidationError);
-      await expect(promise).rejects.toThrow(
-        /requires --metric or explicit --field/,
-      );
+      expect(queryMetricsMetaSpy).toHaveBeenCalledWith("test-org", {
+        statsPeriod: "24h",
+        project: undefined,
+      });
+      expect(queryEventsSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(getStdout()).data).toEqual([
+        {
+          "metric.name": "cache.hit_rate",
+          "metric.type": "distribution",
+          "metric.unit": "none",
+        },
+        {
+          "metric.name": "llm.token_usage",
+          "metric.type": "distribution",
+          "metric.unit": "none",
+        },
+      ]);
+    });
+
+    test("lists the metrics instead of a time series without --metric", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--time-series",
+        "auto",
+        "--dataset",
+        "metrics",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(result.getStdout()).toContain("llm.token_usage");
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
     });
 
     test("allows non-aggregate fields without tracemetrics format", async () => {

@@ -8,7 +8,7 @@
  * Usage:
  *   eval "$(sentry bash-hook)"
  *
- * The generated script calls back into `sentry bash-hook --send-event`
+ * The generated script calls back into `sentry bash-hook --traceback <path>`
  * (internal, hidden) when an error occurs, which parses the traceback
  * and sends a BashError event via DSN authentication.
  */
@@ -74,7 +74,7 @@ _sentry_err_trap() {
   echo "@exit_code:\${_exit_code}" >> "$_SENTRY_TRACEBACK_FILE"
 
   : >> "$_SENTRY_LOG_FILE"
-  export SENTRY_LAST_EVENT=$(___SENTRY_CLI___ bash-hook --send-event --traceback "$_SENTRY_TRACEBACK_FILE"___SENTRY_TAGS______SENTRY_RELEASE___ --log "$_SENTRY_LOG_FILE")
+  export SENTRY_LAST_EVENT=$(___SENTRY_CLI___ bash-hook --traceback "$_SENTRY_TRACEBACK_FILE"___SENTRY_TAGS______SENTRY_RELEASE___ --log "$_SENTRY_LOG_FILE")
   rm -f "$_SENTRY_TRACEBACK_FILE" "$_SENTRY_LOG_FILE"
 }
 
@@ -142,19 +142,13 @@ type BashHookFlags = {
 };
 
 /**
- * Handle the --send-event internal mode: parse traceback, build event, send via DSN.
+ * Handle the internal `--traceback` mode: parse the traceback (and the log, if
+ * given), build the event, and send it via DSN.
  */
-async function handleSendEvent(flags: BashHookFlags): Promise<SendEventResult> {
-  if (!flags.traceback) {
-    throw new ValidationError(
-      "--send-event requires --traceback <path>",
-      "traceback",
-    );
-  }
-  if (!flags.log) {
-    throw new ValidationError("--send-event requires --log <path>", "log");
-  }
-
+async function handleSendEvent(
+  flags: BashHookFlags,
+  tracebackPath: string,
+): Promise<SendEventResult> {
   // Parse tags from KEY:VALUE pairs
   const tags: Record<string, string> = {};
   if (flags.tag) {
@@ -165,7 +159,7 @@ async function handleSendEvent(flags: BashHookFlags): Promise<SendEventResult> {
   }
 
   const event = await buildBashErrorEvent({
-    tracebackPath: flags.traceback,
+    tracebackPath,
     logPath: flags.log,
     tags,
     release: flags.release,
@@ -306,7 +300,7 @@ export const bashHookCommand = buildCommand({
       // Hidden internal flags — used by the generated script's callback
       "send-event": {
         kind: "boolean",
-        brief: "Internal: send a bash error event from traceback/log files",
+        brief: "No-op (kept for scripts that older versions generated)",
         default: false,
         optional: true,
         hidden: true as const,
@@ -314,14 +308,14 @@ export const bashHookCommand = buildCommand({
       traceback: {
         kind: "parsed",
         parse: parseFilePath,
-        brief: "Internal: path to the traceback file",
+        brief: "Internal: send a bash error event from this traceback file",
         optional: true,
         hidden: true as const,
       },
       log: {
         kind: "parsed",
         parse: parseFilePath,
-        brief: "Internal: path to the log file",
+        brief: "Internal: log file whose lines become the event's breadcrumbs",
         optional: true,
         hidden: true as const,
       },
@@ -332,8 +326,8 @@ export const bashHookCommand = buildCommand({
     },
   },
   async *func(this: SentryContext, flags: BashHookFlags) {
-    if (flags["send-event"]) {
-      yield new CommandOutput(await handleSendEvent(flags));
+    if (flags.traceback) {
+      yield new CommandOutput(await handleSendEvent(flags, flags.traceback));
       return;
     }
 

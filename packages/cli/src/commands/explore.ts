@@ -787,6 +787,10 @@ export const exploreCommand = buildListCommand("explore", {
         run: 'explore my-org/cli --dataset spans -F "p95(span.duration)" --time-series --period 24h --json',
       },
       {
+        description: "List the metrics to pick from",
+        run: "explore my-org/ --dataset metrics --period 7d",
+      },
+      {
         description: "A metric over time using its discovered type and unit",
         run: "explore my-org/cli --dataset metrics -m cache.hit_rate --agg avg -b -t 1h",
       },
@@ -968,18 +972,37 @@ export const exploreCommand = buildListCommand("explore", {
         ? fieldList.filter((f) => !isAggregateFieldOrEquation(f))
         : [];
       fieldList = [...groupByFields, aggField];
+    } else if (dataset === "tracemetrics" && !userSuppliedFields) {
+      // Like the metric picker in Sentry's Explore, list the metrics to pick
+      // from, by name. The UI then charts the first one; a CLI asks instead.
+      const metrics = await withProgress(
+        { message: "Listing metrics...", json: flags.json },
+        () =>
+          queryMetricsMeta(org, {
+            ...timeRangeToApiParams(timeRange),
+            project,
+            projectId,
+          }),
+      );
+      yield new CommandOutput({
+        data: metrics
+          .map((m) => ({
+            "metric.name": m.name,
+            "metric.type": m.type,
+            "metric.unit": m.unit,
+          }))
+          .sort((a, b) => a["metric.name"].localeCompare(b["metric.name"])),
+        hasMore: false,
+        hasPrev: false,
+        dataset,
+        org,
+        project,
+        requestedFields: ["metric.name", "metric.type", "metric.unit"],
+      });
+      return {
+        hint: `Query a metric with ${sentry`explore ${project ? `${org}/${project}` : `${org}/`} -m <metric-name>`}`,
+      };
     } else if (dataset === "tracemetrics") {
-      if (!userSuppliedFields) {
-        throw new ValidationError(
-          "The metrics dataset requires --metric or explicit --field flags.\n\n" +
-            "Auto mode (recommended):\n" +
-            `  ${sentry`explore my-org/ -m llm.token_usage --dataset metrics`}\n` +
-            `  ${sentry`explore my-org/ -m llm.token_usage --agg avg --dataset metrics`}\n\n` +
-            "Manual mode (tracemetrics format):\n" +
-            `  ${sentry`explore my-org/ -F "sum(value,llm.token_usage,distribution,none)" --dataset metrics`}`,
-          "field",
-        );
-      }
       validateMetricsFields(fieldList);
     }
 

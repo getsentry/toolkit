@@ -49,7 +49,7 @@ Download baseline snapshot images
 **Flags:**
 - `--app-id <value> - App identifier (e.g. my-app) to resolve the latest baseline; mutually exclusive with --snapshot-id`
 - `--snapshot-id <value> - Direct snapshot artifact ID; mutually exclusive with --app-id`
-- `--branch <value> - Git branch filter (only with --app-id)`
+- `--branch <value> - Git branch to take the latest baseline from; mutually exclusive with --snapshot-id`
 - `-o, --output <value> - Directory for extracted images (default: ./snapshots-base/)`
 
 **Examples:**

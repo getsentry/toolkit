@@ -138,7 +138,7 @@ export const wasmSplitCommand = buildCommand({
       },
       "strip-names": {
         kind: "boolean",
-        brief: "Strip the file of symbol names (only with --strip)",
+        brief: "Strip the file of symbol names",
         default: false,
         optional: true,
       },
