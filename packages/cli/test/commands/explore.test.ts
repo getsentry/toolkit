@@ -22,6 +22,8 @@ import { exploreCommand as logExploreCommand } from "../../src/commands/log/expl
 import { exploreCommand as metricExploreCommand } from "../../src/commands/metric/explore.js";
 import { exploreCommand as replayExploreCommand } from "../../src/commands/replay/explore.js";
 import { exploreCommand as spanExploreCommand } from "../../src/commands/span/explore.js";
+// Registers the route map that sibling subcommand names are read from.
+import "../../src/app.js";
 import { buildContext } from "../../src/context.js";
 import { createSentrySDK } from "../../src/index.js";
 
@@ -2265,6 +2267,21 @@ describe("sentry <noun> explore", () => {
       );
     },
   );
+
+  test("a bare project slug named like a sibling command is a project", async () => {
+    resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "view" });
+
+    const result = await runNounArgs("span", spanExploreCommand, [
+      "view",
+      "-F",
+      "count()",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.getStderr()).not.toContain("subcommand");
+    expect(queryEventsSpy).toHaveBeenCalledOnce();
+  });
 
   test("metric explore resolves --metric on the metrics dataset", async () => {
     const result = await runNounArgs("metric", metricExploreCommand, [
