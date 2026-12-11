@@ -175,9 +175,12 @@ describe("update_dashboard", () => {
     });
 
     expect(writes[0]).toMatchObject({ title: "Checkout" });
+    // Sentry checks the limit against the display type in the request, so a
+    // query edit names both, and a saved limit stays.
     expect(writes[0]?.["widgets"]).toEqual([
       {
         id: "201",
+        displayType: "line",
         // 10 series across 2 aggregates.
         limit: 5,
         queries: [
@@ -195,6 +198,8 @@ describe("update_dashboard", () => {
       },
       {
         id: "202",
+        displayType: "table",
+        limit: 5,
         queries: [
           {
             id: "302",
@@ -407,6 +412,27 @@ describe("update_dashboard", () => {
         displayType: "line",
         layout: { x: 0, y: 0, w: 2, h: 2, minH: 2 },
       },
+    ]);
+  });
+
+  it("caps a saved table limit when the widget becomes a chart", async () => {
+    const writes = usePutHandler();
+    mswServer.use(
+      http.get(
+        endpoint,
+        () =>
+          HttpResponse.json({
+            ...dashboardDetailsFixture,
+            widgets: [{ ...dashboardDetailsFixture.widgets[1], limit: 20 }],
+          }),
+        { once: true },
+      ),
+    );
+    await update({ updateWidgets: [{ widgetId: "202", displayType: "bar" }] });
+
+    expect(writes[0]?.["widgets"]).toMatchObject([
+      // Sentry allows tables 20 rows, and other charts 10 series.
+      { id: "202", displayType: "bar", limit: 10 },
     ]);
   });
 

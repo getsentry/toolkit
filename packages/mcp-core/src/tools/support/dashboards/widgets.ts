@@ -33,6 +33,12 @@ export const MAX_DASHBOARD_WIDGETS = 30;
 /** Sentry's limit for grouped chart widgets: series across all aggregates. */
 const MAX_GROUPED_CHART_SERIES = 10;
 
+/** `get_max_widget_limit` in Sentry: the most groups or rows a widget shows. */
+function maxLimit(displayType: string): number {
+  const max: Record<string, number> = { categorical_bar: 25, table: 20 };
+  return max[displayType] ?? 10;
+}
+
 const SHORT_DISPLAY_TYPES = new Set(["big_number", "text"]);
 const UNGROUPED_LIMIT_DISPLAY_TYPES = new Set(["table", "big_number"]);
 
@@ -507,21 +513,25 @@ export function buildWidgetChange(
           h: Math.max(currentLayout.h, minHeight(displayType)),
         }
       : undefined);
+  // Sentry checks a written widget's limit against the display type and
+  // queries in the request alone, not the saved widget, so a write that
+  // changes them names the display type and limit too.
   const regroups = changesQuery || change.displayType !== undefined;
+  const savedLimit = existing.limit ?? undefined;
   const limit =
     change.limit ??
-    (regroups && (existing.limit === null || existing.limit === undefined)
-      ? defaultLimit(widget)
-      : undefined);
+    (!regroups || displayType === "text"
+      ? undefined
+      : savedLimit === undefined
+        ? defaultLimit(widget)
+        : Math.min(savedLimit, maxLimit(displayType)));
   return {
     id: String(existing.id),
     ...(change.title === undefined ? {} : { title: change.title }),
     ...(change.description === undefined
       ? {}
       : { description: change.description }),
-    ...(change.displayType === undefined
-      ? {}
-      : { displayType: change.displayType }),
+    ...(regroups && displayType !== "" ? { displayType } : {}),
     ...(change.widgetType === undefined
       ? {}
       : { widgetType: change.widgetType }),
