@@ -1,5 +1,5 @@
 import {
-  ChevronDown,
+  EllipsisVertical,
   Radio,
   Settings,
   Trash2,
@@ -202,7 +202,7 @@ export function ReceiverControls({
           variant="outline"
           aria-label="Capture actions"
           title={connection.label}
-          className="h-8 gap-2 px-2.5"
+          className="h-8 gap-1.5 px-2"
         >
           {showStatusRole ? (
             <output
@@ -210,11 +210,7 @@ export function ReceiverControls({
               className={`size-2 rounded-full ${dotClass}`}
             />
           ) : null}
-          <span>Capture actions</span>
-          <ChevronDown
-            className="size-3.5 text-muted-foreground"
-            aria-hidden="true"
-          />
+          <EllipsisVertical className="size-4" aria-hidden="true" />
         </Button>
       </PopoverTrigger>
       <PopoverContent

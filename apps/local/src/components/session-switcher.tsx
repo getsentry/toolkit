@@ -106,7 +106,7 @@ export function SessionSwitcher({
             role="combobox"
             aria-label="Session"
             aria-expanded={open}
-            className="h-9 min-w-0 flex-1 justify-between gap-2 px-2.5 sm:max-w-72"
+            className="h-8 w-full min-w-0 justify-between gap-2 px-2.5"
           >
             <Layers3
               className="size-4 shrink-0 text-muted-foreground"

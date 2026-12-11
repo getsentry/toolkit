@@ -129,7 +129,7 @@ export function ResizableWorkspace({
         <>
           <aside
             aria-label={listLabel}
-            className="flex h-44 min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-border bg-muted/30"
+            className="flex h-[45%] min-h-44 w-full shrink-0 flex-col overflow-hidden border-b border-border bg-muted/30"
           >
             {list}
           </aside>

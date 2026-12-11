@@ -150,7 +150,8 @@ test("expires at the frozen save deadline despite newer events and preserves cap
       onReload={onReload}
     />,
   );
-  expect(vi.getTimerCount()).toBe(1);
+  // The expiry timer stays; the second one keeps "Last received … ago" fresh.
+  expect(vi.getTimerCount()).toBe(2);
   await act(() => vi.advanceTimersByTime(1000));
   expect(screen.getByText("Saved capture expired")).not.toBeNull();
   expect(screen.getByRole("heading", { name: "Web app" })).not.toBeNull();
@@ -161,7 +162,8 @@ test("expires at the frozen save deadline despite newer events and preserves cap
   expect(reload.hasAttribute("disabled")).toBe(true);
   fireEvent.click(reload);
   expect(onReload).not.toHaveBeenCalled();
-  expect(vi.getTimerCount()).toBe(0);
+  // Only the "ago" clock is left once the capture expires.
+  expect(vi.getTimerCount()).toBe(1);
 });
 
 test("never infers or carries forward expiry for an older receiver omitting metadata", async () => {
@@ -208,14 +210,17 @@ test("caps expiry timer delays and cleans up the single pending timer on unmount
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("keeps the single reload action with connectivity metadata so capture identity has full width", () => {
+test("keeps the name, details and single reload action in one slim row", () => {
   render(<CaptureHeader {...props} latestEventTime={1793010600000} />);
-  const metadataRow = screen.getByText(
-    "Connected to local receiver",
-  ).parentElement;
+  const header = screen.getByRole("banner", { name: "Capture context" });
+  const row = header.firstElementChild;
   const reload = screen.getByRole("button", { name: "Reload capture" });
-  expect(metadataRow?.contains(reload)).toBe(true);
-  expect(metadataRow?.textContent).toContain("Last received");
+  expect(row?.contains(reload)).toBe(true);
+  expect(row?.textContent).toContain("Last received");
+  // A live capture says so in its badge; the connection text is for screen readers.
+  expect(screen.getByText("Connected to local receiver").className).toContain(
+    "sr-only",
+  );
   expect(
     screen.getAllByRole("button", { name: "Reload capture" }),
   ).toHaveLength(1);
