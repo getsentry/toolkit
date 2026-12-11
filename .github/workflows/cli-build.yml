@@ -530,6 +530,38 @@ jobs:
           RUNTIME_PACKAGE: sentry
         run: node scripts/validate-npm-runtime.mjs
 
+  # Signs the npm tarballs here, where they were built, so their npm
+  # provenance points at this repository and run instead of getsentry/publish.
+  # Craft attaches each <tarball>.sigstore when it publishes. Release branches
+  # only: other builds never reach npm.
+  npm-provenance:
+    name: Attest npm Packages
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/cli/')
+    needs: build-npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - name: Download the published npm packages
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: "{npm-package,npm-package-sentry-cli,mcp-server-npm-package}"
+          merge-multiple: true
+          path: npm
+      # The same major version as release.yml's getsentry/craft@v3.
+      - uses: getsentry/craft/attest-npm@v3
+        with:
+          tarballs: npm/*.tgz
+      - name: Upload provenance bundles
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-provenance
+          path: npm/*.tgz.sigstore
+          if-no-files-found: error
+
   build-docs:
     name: Build Docs
     needs: build-binary

@@ -175,7 +175,9 @@ and merges the tarballs into the artifact named after the commit, where Craft
 reads them. `test.yml` runs the tests on the same commits. The CLI sets its own
 artifact provider: it ships platform binaries, a Homebrew formula, the docs
 site, and `@sentry/mcp-server` along with its npm package, all built by
-`cli-build.yml`.
+`cli-build.yml`. On release branches, its `npm-provenance` job signs the npm
+tarballs with `getsentry/craft/attest-npm`, so their npm provenance points at
+this repository's build rather than getsentry/publish.
 
 To publish another package from `packages/`, add its directory name to the
 `packages/{...}` workspace key in `.craft.yml` and to `release.yml`'s
