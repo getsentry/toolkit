@@ -26,6 +26,7 @@ const examples = [
 /** The help text `buildCommand` renders for the examples above. */
 function helpText(): string {
   const command = buildCommand({
+    exposure: "exposed",
     auth: false,
     docs: { brief: "Test command", examples },
     parameters: {},

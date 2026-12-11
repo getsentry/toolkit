@@ -193,6 +193,7 @@ async function executeTraceSingleFetch(
 export const listCommand = buildListCommand(
   "log",
   {
+    exposure: "exposed",
     docs: {
       brief: "List logs from a project",
       fullDescription:

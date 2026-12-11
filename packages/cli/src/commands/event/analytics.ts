@@ -66,6 +66,7 @@ const OUTCOMES_TIME_SERIES_LIMITS: TimeSeriesLimits = {
 };
 
 export const analyticsCommand = buildCommand({
+  exposure: "exposed",
   docs: {
     brief: "Analytics for events Sentry accepted and dropped",
     fullDescription:

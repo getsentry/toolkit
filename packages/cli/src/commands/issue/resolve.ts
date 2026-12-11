@@ -215,6 +215,7 @@ function jsonTransform(
 const usageHint = () => sentry`issue resolve <issue> [<issue>...]`;
 
 export const resolveCommand = buildCommand({
+  exposure: "exposed",
   docs: {
     brief: "Mark one or more issues as resolved",
     fullDescription:

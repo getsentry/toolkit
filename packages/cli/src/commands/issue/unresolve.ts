@@ -40,6 +40,7 @@ function formatUnresolved(issue: SentryIssue): string {
 const usageHint = () => sentry`issue unresolve <issue> [<issue>...]`;
 
 export const unresolveCommand = buildCommand({
+  exposure: "exposed",
   docs: {
     brief: "Reopen one or more resolved issues",
     fullDescription:

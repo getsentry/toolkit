@@ -344,6 +344,7 @@ function specToApiOptions(spec: UntilSpec): {
 const usageHint = () => sentry`issue archive <issue> [<issue>...]`;
 
 export const archiveCommand = buildCommand({
+  exposure: "exposed",
   docs: {
     brief: "Archive (ignore) one or more issues",
     fullDescription:

@@ -262,6 +262,8 @@ function writeFollowBanner(
 
 export const tailCommand = buildCommand({
   streams: true,
+  // Every run streams until stopped, and MCP rejects streaming runs
+  exposure: "hidden",
   docs: {
     brief: "Stream new logs from a project or trace",
     fullDescription:

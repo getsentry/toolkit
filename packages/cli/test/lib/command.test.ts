@@ -104,6 +104,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
   const promptStates: boolean[] = [];
 
   const applyCommand = buildCommand<ApplyFlags, [], TestContext>({
+    exposure: "exposed",
     auth: false,
     docs: { brief: "Apply" },
     parameters: {
@@ -116,6 +117,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
     },
   });
   const dataCommand = buildCommand<DataFlags, [], TestContext>({
+    exposure: "exposed",
     auth: false,
     docs: { brief: "Data" },
     parameters: {
@@ -171,6 +173,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
 describe("buildCommand", () => {
   test("builds a valid command object", () => {
     const command = buildCommand({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test command" },
       parameters: {
@@ -187,6 +190,7 @@ describe("buildCommand", () => {
 
   test("handles commands with empty parameters", () => {
     const command = buildCommand({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Simple command" },
       parameters: {},
@@ -199,6 +203,7 @@ describe("buildCommand", () => {
 
   test("retains the primary custom usage line for introspection", () => {
     const command = buildCommand<Record<string, never>, string[]>({
+      exposure: "exposed",
       auth: false,
       docs: {
         brief: "Create things",
@@ -248,6 +253,7 @@ describe("buildCommand telemetry integration", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -291,6 +297,7 @@ describe("buildCommand telemetry integration", () => {
     let receivedFlags: Record<string, unknown> | null = null;
 
     const command = buildCommand<{ limit: number }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -327,6 +334,7 @@ describe("buildCommand telemetry integration", () => {
 
   test("skips false boolean flags in telemetry", async () => {
     const command = buildCommand<{ json: boolean }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -359,6 +367,7 @@ describe("buildCommand telemetry integration", () => {
     let calledArgs: unknown = null;
 
     const command = buildCommand<Record<string, never>, [string], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -397,6 +406,7 @@ describe("buildCommand telemetry integration", () => {
     let capturedStdout = false;
 
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -423,6 +433,7 @@ describe("buildCommand telemetry integration", () => {
     let executed = false;
 
     const command = buildCommand<{ delay: number }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -553,6 +564,7 @@ describe("buildCommand", () => {
 
   test("builds a valid command object", () => {
     const command = buildCommand({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test command" },
       parameters: {
@@ -571,6 +583,7 @@ describe("buildCommand", () => {
     let calledFlags: Record<string, unknown> | null = null;
 
     const command = buildCommand<{ json: boolean }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -603,6 +616,7 @@ describe("buildCommand", () => {
 
   test("--verbose sets logger to debug level", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -625,6 +639,7 @@ describe("buildCommand", () => {
 
   test("--log-level sets logger to specified level", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -647,6 +662,7 @@ describe("buildCommand", () => {
 
   test("--log-level=value (equals form) works", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -669,6 +685,7 @@ describe("buildCommand", () => {
 
   test("--log-level accepts uppercase names", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -693,6 +710,7 @@ describe("buildCommand", () => {
     let receivedFlags: Record<string, unknown> | null = null;
 
     const command = buildCommand<{ limit: number }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -740,6 +758,7 @@ describe("buildCommand", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -791,6 +810,7 @@ describe("buildCommand", () => {
 
   test("command's own --verbose sets debug log level as side-effect", async () => {
     const command = buildCommand<{ verbose: boolean }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -870,6 +890,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -914,6 +935,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -954,6 +976,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -993,6 +1016,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -1025,6 +1049,7 @@ describe("buildCommand output config", () => {
 
     // Command WITHOUT output config — --json should be rejected by Stricli
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1059,6 +1084,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -1103,6 +1129,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -1145,6 +1172,7 @@ describe("buildCommand output config", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: () => "unused" },
@@ -1201,6 +1229,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       { name: string; role: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1231,6 +1260,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       { name: string; role: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1262,6 +1292,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       { id: number; name: string; role: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1299,6 +1330,7 @@ describe("buildCommand return-based output", () => {
         TestContext,
         { value: number }
       >({
+        exposure: "exposed",
         auth: false,
         docs: { brief: "Test" },
         output: {
@@ -1346,6 +1378,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       { value: number }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1387,6 +1420,7 @@ describe("buildCommand return-based output", () => {
         TestContext,
         { value: number }
       >({
+        exposure: "exposed",
         auth: false,
         docs: { brief: "Test" },
         output: { human: (d: { value: number }) => `Value: ${d.value}` },
@@ -1436,6 +1470,7 @@ describe("buildCommand return-based output", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1470,6 +1505,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       { value: number }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       // Deliberately no output config
@@ -1501,6 +1537,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       { name: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1533,6 +1570,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       Array<{ id: number }>
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1568,6 +1606,7 @@ describe("buildCommand return-based output", () => {
         TestContext,
         { org: string }
       >({
+        exposure: "exposed",
         auth: false,
         docs: { brief: "Test" },
         output: {
@@ -1608,6 +1647,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       { version: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: { human: (d: { version: string }) => d.version },
@@ -1636,6 +1676,7 @@ describe("buildCommand return-based output", () => {
       TestContext,
       { row: string }
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1672,6 +1713,7 @@ describe("buildCommand return-based output", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1721,6 +1763,7 @@ describe("buildCommand return-based output", () => {
       [],
       TestContext
     >({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       output: {
@@ -1880,6 +1923,7 @@ describe("buildCommand --org/--project compat flags", () => {
 
   test("--org sets SENTRY_ORG env var", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1902,6 +1946,7 @@ describe("buildCommand --org/--project compat flags", () => {
 
   test("--project sets SENTRY_PROJECT env var", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1926,6 +1971,7 @@ describe("buildCommand --org/--project compat flags", () => {
     process.env["SENTRY_ORG"] = "original-org";
 
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -1950,6 +1996,7 @@ describe("buildCommand --org/--project compat flags", () => {
     let receivedFlags: Record<string, unknown> | null = null;
 
     const command = buildCommand<{ limit: number }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -1995,6 +2042,7 @@ describe("buildCommand --org/--project compat flags", () => {
 
     // Simulates release create which has its own --project flag
     const command = buildCommand<{ project?: string }, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {
@@ -2031,6 +2079,7 @@ describe("buildCommand --org/--project compat flags", () => {
 
   test("--org=value equals form works", async () => {
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -2055,6 +2104,7 @@ describe("buildCommand --org/--project compat flags", () => {
     process.env["SENTRY_PROJECT"] = "original-proj";
 
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
@@ -2088,6 +2138,7 @@ describe("buildCommand --org/--project compat flags", () => {
     } = { resolved: null };
 
     const command = buildCommand<Record<string, never>, [], TestContext>({
+      exposure: "exposed",
       auth: false,
       docs: { brief: "Test" },
       parameters: {},
