@@ -99,3 +99,13 @@ the project root and adds that file to `.gitignore` (`@sentry/react-native`
 6.3.0 and later). `ios/sentry.properties` and `android/sentry.properties` hold
 only the org, project and, on self-hosted Sentry, URL, so commit them. In CI,
 set `SENTRY_AUTH_TOKEN`.
+
+When you answer yes to Tracing in an app that uses React Navigation
+(`@react-navigation/native`) and not Expo Router, the React Native wizard adds
+`Sentry.reactNavigationIntegration()` to `Sentry.init` and replaces
+`NavigationContainer` in your App file with `Sentry.NavigationContainer`
+(`@sentry/react-native` 8.13.0 and later), which records navigation
+transactions. When it can't make that change, for example because the
+container is in another file or the app uses `createStaticNavigation`, it
+prints what to change instead. Expo Router needs no change: with Tracing on,
+the SDK adds its integration by default.

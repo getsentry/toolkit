@@ -629,6 +629,21 @@ export async function checkIfFlutterBuilds(projectDir: string): Promise<void> {
   expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
 }
 
+/**
+ * Check that `npx tsc --noEmit` type-checks the app in `projectDir`, with
+ * `args` added, such as `--types` when its tsconfig names type packages the
+ * app doesn't install.
+ */
+export async function checkIfTypeChecks(
+  projectDir: string,
+  args: readonly string[] = [],
+): Promise<void> {
+  const runner = new ProcessRunner("npx", ["tsc", "--noEmit", ...args], {
+    cwd: projectDir,
+  });
+  expect(await runner.waitForStatusCode(0, { timeout: 120_000 })).toBe(true);
+}
+
 /** Check that `npm run lint` succeeds. */
 export async function checkIfLints(projectDir: string): Promise<void> {
   const runner = new ProcessRunner("npm", ["run", "lint"], {
