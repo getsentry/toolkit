@@ -1240,7 +1240,9 @@ const EXPLORE_OUTPUT = {
 /** Build the `<noun> explore` command that queries `dataset`. */
 export function buildExploreCommand(dataset: ExploreDataset) {
   const noun = EXPLORE_NOUNS[dataset];
-  return buildListCommand(noun.route, {
+  // Named for the command itself, not its group: a bare project slug such as
+  // `view` must not be taken for a sibling subcommand (`sentry span view`).
+  return buildListCommand(`${noun.route} explore`, {
     docs: {
       brief: noun.brief,
       fullDescription: exploreDescription(dataset),
