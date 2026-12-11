@@ -85,6 +85,7 @@ View a dashboard
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01"`
 - `--renderer <value> - Graphics renderer (falls back to auto when unavailable) - (default: "auto")`
 - `--no-graphics-cap - Use the terminal-native graphics width (may fall back to ASCII for very large dashboards)`
+- `--no-annotations - Skip the annotations (releases, outages, feature flags) drawn on time-series widgets`
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
@@ -99,6 +100,8 @@ View a dashboard
 | `environment` | array | Environment filter |
 | `widgets` | array | Widgets with their query results |
 | `droppedData` | array | Datasets of the time-series widgets where Sentry dropped at least 5% of events unintentionally (quota, rate limits, abuse) over the dashboard's projects, environments, and period; omitted when none |
+| `annotations` | array | External events (deploys, outages, feature flags, releases) overlapping the dashboard's period, scoped to its environment filter and widgets' datasets, oldest first; omitted with --no-annotations or when the organization has no annotations feature |
+| `annotationsTruncated` | boolean | True when more annotations overlap the period than were fetched; the oldest are left out |
 
 **Examples:**
 

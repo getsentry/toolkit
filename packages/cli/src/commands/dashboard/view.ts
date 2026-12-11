@@ -12,6 +12,11 @@ import {
   queryAllWidgets,
   queryDashboardDroppedData,
 } from "../../lib/api-client.js";
+import {
+  type AnnotationOverlay,
+  annotationScopesForDatasets,
+  fetchAnnotationOverlay,
+} from "../../lib/annotations.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { textParser } from "../../lib/completion-target.js";
@@ -38,11 +43,13 @@ import {
   parsePeriod,
   TIME_RANGE_24H,
   type TimeRange,
+  timeRangeToApiParams,
   timeRangeToSeconds,
 } from "../../lib/time-range.js";
-import type {
-  DashboardWidget,
-  WidgetDataResult,
+import {
+  type DashboardWidget,
+  mapWidgetTypeToDataset,
+  type WidgetDataResult,
 } from "../../types/dashboard.js";
 import { type DashboardArguments, dashboardArguments } from "./arguments.js";
 import { withDashboardErrors } from "./resolve.js";
@@ -62,6 +69,7 @@ type ViewFlags = {
   readonly period?: TimeRange;
   readonly renderer: GraphicsRendererPreference;
   readonly "no-graphics-cap": boolean;
+  readonly "no-annotations": boolean;
   readonly json: boolean;
   readonly fields?: string[];
 };
@@ -98,6 +106,7 @@ function buildViewData(
     graphicsCap: boolean;
     url: string;
     droppedData: DashboardDroppedData[];
+    overlay: AnnotationOverlay | undefined;
   },
 ): DashboardViewData {
   return {
@@ -125,7 +134,33 @@ function buildViewData(
       },
     })),
     ...(opts.droppedData.length > 0 ? { droppedData: opts.droppedData } : {}),
+    ...opts.overlay,
   };
+}
+
+/**
+ * Annotations overlapping the dashboard's window, scoped to its environment
+ * filter and its widgets' datasets plus `global`, or undefined with
+ * --no-annotations.
+ */
+function fetchDashboardAnnotations(
+  flags: ViewFlags,
+  orgSlug: string,
+  dashboard: { environment?: string[] | undefined },
+  widgets: DashboardWidget[],
+  timeRange: TimeRange,
+): Promise<AnnotationOverlay | undefined> | undefined {
+  if (flags["no-annotations"]) {
+    return;
+  }
+  const datasets = widgets
+    .map((w) => mapWidgetTypeToDataset(w.widgetType))
+    .filter((d): d is NonNullable<typeof d> => d !== null);
+  return fetchAnnotationOverlay(orgSlug, {
+    environment: dashboard.environment,
+    scope: annotationScopesForDatasets(datasets),
+    ...timeRangeToApiParams(timeRange),
+  });
 }
 
 /**
@@ -239,6 +274,12 @@ export const viewCommand = buildCommand({
           "Use the terminal-native graphics width (may fall back to ASCII for very large dashboards)",
         default: false,
       },
+      "no-annotations": {
+        kind: "boolean",
+        brief:
+          "Skip the annotations (releases, outages, feature flags) drawn on time-series widgets",
+        default: false,
+      },
     },
     aliases: {
       ...FRESH_ALIASES,
@@ -310,12 +351,19 @@ export const viewCommand = buildCommand({
       try {
         while (!controller.signal.aborted) {
           // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
-          const [widgetData, droppedData] = await Promise.all([
+          const [widgetData, droppedData, overlay] = await Promise.all([
             queryAllWidgets(regionUrl, orgSlug, dashboard, {
               ...widgetTimeOpts,
               periodSeconds,
             }),
             queryDashboardDroppedData(orgSlug, dashboard, widgetTimeOpts),
+            fetchDashboardAnnotations(
+              flags,
+              orgSlug,
+              dashboard,
+              widgets,
+              timeRange,
+            ),
           ]);
 
           // Build output data before clearing so clear→render is instantaneous
@@ -325,6 +373,7 @@ export const viewCommand = buildCommand({
             graphicsCap: !flags["no-graphics-cap"],
             url,
             droppedData,
+            overlay,
           });
 
           if (!isFirstRender) {
@@ -344,7 +393,7 @@ export const viewCommand = buildCommand({
     }
 
     // ── Single fetch mode ──
-    const [widgetData, droppedData] = await withProgress(
+    const [widgetData, droppedData, overlay] = await withProgress(
       { message: "Querying widget data...", json: flags.json },
       () =>
         Promise.all([
@@ -353,6 +402,13 @@ export const viewCommand = buildCommand({
             periodSeconds,
           }),
           queryDashboardDroppedData(orgSlug, dashboard, widgetTimeOpts),
+          fetchDashboardAnnotations(
+            flags,
+            orgSlug,
+            dashboard,
+            widgets,
+            timeRange,
+          ),
         ]),
     );
 
@@ -363,6 +419,7 @@ export const viewCommand = buildCommand({
         graphicsCap: !flags["no-graphics-cap"],
         url,
         droppedData,
+        overlay,
       }),
     );
     return { hint: `Dashboard: ${url}` };

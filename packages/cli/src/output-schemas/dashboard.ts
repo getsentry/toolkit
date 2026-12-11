@@ -105,6 +105,38 @@ export const DashboardViewOutputSchema = object({
       ),
     ),
   ),
+  annotations: optional(
+    pipe(
+      array(
+        object({
+          startTimestamp: pipe(
+            string(),
+            description("When the external event happened (ISO 8601)"),
+          ),
+          annotationType: pipe(
+            string(),
+            description("Kind of external event, or `releases` for a release"),
+          ),
+          title: pipe(string(), description("Short label")),
+          description: pipe(
+            string(),
+            description("The external event, in text"),
+          ),
+        }),
+      ),
+      description(
+        "External events (deploys, outages, feature flags, releases) overlapping the dashboard's period, scoped to its environment filter and widgets' datasets, oldest first; omitted with --no-annotations or when the organization has no annotations feature",
+      ),
+    ),
+  ),
+  annotationsTruncated: optional(
+    pipe(
+      boolean(),
+      description(
+        "True when more annotations overlap the period than were fetched; the oldest are left out",
+      ),
+    ),
+  ),
 });
 
 /**

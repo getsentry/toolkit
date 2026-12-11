@@ -28,6 +28,25 @@ position. Explicitly saved empty transformation lists appear as `none`.
 Servers that omit transformation settings show an unavailable notice for each
 query. Widgets whose queries report no saved transformations show no extra output.
 
+## Annotations
+
+`dashboard view` fetches the annotations that overlap the dashboard's period:
+releases, outages, feature flag changes, and other events that could change the
+shape of the data. They are scoped to the dashboard's environment filter, the
+datasets the widgets chart, and the global scope that applies to every chart.
+Pass `--no-annotations` to skip them.
+
+With terminal graphics, each time-series widget marks an annotation as a dashed
+vertical line at the bucket it starts in, numbered at the top. Categorical bars
+and heatmaps are not marked. A key under the dashboard lists each number's
+time, type, and title; character-cell dashboards show the same key. The CLI
+fetches the newest 100 and says when older ones are left out.
+
+JSON output adds `annotations` (`startTimestamp`, `annotationType`, `title`,
+`description`, oldest first) and `annotationsTruncated`. Organizations without
+the annotations feature, and Sentry versions without the endpoint, get the
+dashboard with no annotations and neither field.
+
 ## Query Shorthand
 
 The `--query` flag supports shorthand for aggregate functions:
