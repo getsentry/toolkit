@@ -454,6 +454,22 @@ describe("sentry debug-files upload", () => {
       expect(exitCode).toBe(0);
     });
 
+    test("a first argument read as the target is said on stderr, not stdout", async () => {
+      process.env["SENTRY_ORG"] = "acme";
+      await writeBreakpad();
+      vi.spyOn(apiClient, "getProject").mockResolvedValue(acmeProject("app"));
+      spyUpload();
+
+      const stderr = captureProcessStderr();
+      const { output, exitCode } = await runUpload(["app", tempDir, "--json"]);
+      expect(stderr()).toContain(
+        `Reading "app" as <project>; pass ./app for a path`,
+      );
+      expect(output).not.toContain("Reading");
+      expect(JSON.parse(output).filesUploaded).toBe(1);
+      expect(exitCode).toBe(0);
+    });
+
     test("a DSN-style org in the target is looked up and uploaded to by its slug", async () => {
       setOrgRegions([
         { slug: "acme", regionUrl: DEFAULT_SENTRY_URL, orgId: "1081365" },

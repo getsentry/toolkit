@@ -14,7 +14,9 @@
  * cache. Otherwise `<org>/<project>` costs one project lookup, and a bare
  * `<project>` the cross-org project search, unless `SENTRY_ORG` names its
  * org. A first argument that is neither a path nor a project fails with one
- * error naming both readings, instead of uploading nothing.
+ * error naming both readings, instead of uploading nothing. One that names a
+ * project logs a line to stderr saying so, since a missing build output
+ * named like a project would otherwise send the other paths there silently.
  *
  * Commands that take one path (`sourcemap upload <directory>`) pass
  * `single`: a lone argument is then always the path, so a build output that
@@ -190,6 +192,15 @@ export function requireOnePath(
   return path;
 }
 
+/**
+ * Say on stderr that the first argument was read as the target, and how to
+ * pass it as a path instead.
+ */
+function logTargetReading({ raw, parsed }: UploadTargetArgument): void {
+  const form = parsed.type === "explicit" ? "<org>/<project>" : "<project>";
+  log.info(`Reading "${raw}" as ${form}; pass ./${raw} for a path`);
+}
+
 /** The error for a first argument that is neither a path nor a project. */
 function notPathOrProjectError(
   raw: string,
@@ -325,7 +336,16 @@ export function uploadArguments(options: {
     resolve: async (input, context): Promise<ResolvedTarget> => {
       const usageHint = options.usageHint();
       if (input.target) {
-        return await resolveTargetArgument(input.target, context, usageHint);
+        const resolved = await resolveTargetArgument(
+          input.target,
+          context,
+          usageHint,
+        );
+        // With one path, a second argument already makes the first the target
+        if (options.single === undefined) {
+          logTargetReading(input.target);
+        }
+        return resolved;
       }
       const resolved = await resolveOrgAndProject({
         cwd: context.cwd,
