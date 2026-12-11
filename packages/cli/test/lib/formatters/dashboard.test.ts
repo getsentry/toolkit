@@ -29,7 +29,7 @@ import {
   type DashboardViewWidget,
   formatDashboardWithData,
 } from "../../../src/lib/formatters/dashboard.js";
-import { annotationScopesForDatasets } from "../../../src/lib/annotation-scope.js";
+import { annotationScopesForDatasets } from "../../../src/lib/annotations.js";
 import type {
   ErrorResult,
   ScalarResult,
@@ -2092,7 +2092,34 @@ describe("createDashboardViewRenderer", () => {
 describe("dashboard annotation overlay", () => {
   usePlainMode();
 
-  test("renders the section with UTC timestamps and releases", () => {
+  test("lists a numbered key with UTC timestamps and releases", () => {
+    const data = makeDashboardData({
+      annotations: [
+        {
+          startTimestamp: "2026-11-26T15:46:59Z",
+          annotationType: "releases",
+          title: "backend@2109f9",
+          description: "Release '2109f9' created",
+        },
+        {
+          startTimestamp: "2026-11-26T16:00:00Z",
+          annotationType: "custom",
+          title: "deploy: a | b",
+          description: "rolled | back",
+        },
+      ],
+    });
+    const output = formatDashboardWithData(data);
+    expect(output).toContain("Annotations");
+    // Regression: ISO ms must not be divided to seconds (would print 1970).
+    expect(output).toContain("1. 2026-11-26 15:46:59 UTC");
+    expect(output).toContain("backend@2109f9");
+    // A list, not a table, so a pipe in a title stays content.
+    expect(output).toContain("2. 2026-11-26 16:00:00 UTC");
+    expect(output).toContain("deploy: a | b");
+  });
+
+  test("says when older annotations were left out", () => {
     const data = makeDashboardData({
       annotations: [
         {
@@ -2102,42 +2129,20 @@ describe("dashboard annotation overlay", () => {
           description: "Release '2109f9' created",
         },
       ],
+      annotationsTruncated: true,
     });
-    const output = formatDashboardWithData(data);
-    expect(output).toContain("Annotations");
-    // Regression: ISO ms must not be divided to seconds (would print 1970).
-    expect(output).toContain("2026-11-26 15:46:59");
-    expect(output).toContain("releases");
-    expect(output).toContain("backend@2109f9");
-  });
-
-  test("shows the empty line when the window has no events", () => {
-    const data = makeDashboardData({ annotations: [] });
     expect(formatDashboardWithData(data)).toContain(
-      "No external events in this window.",
+      "Only the newest 1 annotations in this window are shown.",
     );
   });
 
-  test("escapes pipes in title/description so the table keeps its columns", () => {
-    const data = makeDashboardData({
-      annotations: [
-        {
-          startTimestamp: "2026-11-26T15:46:59Z",
-          annotationType: "custom",
-          title: "deploy: a | b",
-          description: "rolled | back",
-        },
-      ],
-    });
-    const output = formatDashboardWithData(data);
-    // The pipe survives as content, not as a column break.
-    expect(output).toContain("deploy: a | b");
-    expect(output).toContain("rolled | back");
-  });
-
-  test("omits the section when annotations are not requested", () => {
-    const data = makeDashboardData();
-    expect(formatDashboardWithData(data)).not.toContain("Annotations");
+  test("omits the key when the window has none, or annotations are off", () => {
+    expect(
+      formatDashboardWithData(makeDashboardData({ annotations: [] })),
+    ).not.toContain("Annotations");
+    expect(formatDashboardWithData(makeDashboardData())).not.toContain(
+      "Annotations",
+    );
   });
 
   test("unions widget dataset scopes with global, deduplicated", () => {

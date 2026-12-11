@@ -8,7 +8,7 @@
  * overlapping layouts where tall widgets span multiple rows.
  */
 
-import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
+import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import chalk from "chalk";
 import stringWidth from "string-width";
 import wrapAnsi from "wrap-ansi";
@@ -33,6 +33,10 @@ import {
   terminalPixelWidth,
   tmuxKittyPlacement,
 } from "../sixel.js";
+import {
+  annotationsTruncatedNote,
+  formatAnnotationKey,
+} from "./annotation-markers.js";
 import { SERIES_PALETTE } from "./chart-core.js";
 import { COLORS, muted, terminalLink } from "./colors.js";
 import { renderMarkdown } from "./markdown.js";
@@ -42,7 +46,7 @@ import { isPlainOutput } from "./plain-detect.js";
 import { formatDashboardSavedTransformations } from "./saved-transformations.js";
 import { renderDashboardAsSixel } from "./sixel-dashboard.js";
 import { downsample, downsampleFlags, sparkline } from "./sparkline.js";
-import { formatAxisTimestamp, formatUtcTimestamp } from "./time-utils.js";
+import { formatAxisTimestamp } from "./time-utils.js";
 
 // ---------------------------------------------------------------------------
 // Data type yielded by dashboard view command
@@ -2201,29 +2205,18 @@ export function formatDashboardDroppedData(
 }
 
 /**
- * Markdown for the external events overlapping the dashboard's window, oldest
- * first, or "" when there are none to show.
+ * Markdown key for the annotations drawn on the dashboard's time-series
+ * widgets, numbered as the chart markers are, or "" when there are none.
+ * Character-cell dashboards draw no markers, so the key lists them instead.
  */
-export function formatDashboardAnnotations(
-  annotations: DashboardViewData["annotations"],
-): string {
-  if (!annotations) {
-    return "";
-  }
+export function formatDashboardAnnotations(data: DashboardViewData): string {
+  const annotations = data.annotations ?? [];
   if (annotations.length === 0) {
-    return "### Annotations\n\nNo external events in this window.";
+    return data.annotationsTruncated
+      ? annotationsTruncatedNote(annotations.length)
+      : "";
   }
-  const rows = annotations.map(
-    (a) =>
-      `| ${formatUtcTimestamp(Date.parse(a.startTimestamp))} | ${tableCell(a.annotationType)} | ${tableCell(a.title)} | ${tableCell(a.description)} |`,
-  );
-  return [
-    "### Annotations",
-    "",
-    "| Time (UTC) | Type | Title | Description |",
-    "| --- | --- | --- | --- |",
-    ...rows,
-  ].join("\n");
+  return formatAnnotationKey(annotations, data.annotationsTruncated === true);
 }
 
 /** Format an ingestion delay as a short duration ("90s", "3m", "2h"). */
@@ -2265,7 +2258,7 @@ export function formatDashboardWithData(data: DashboardViewData): string {
     lines.push("", renderMarkdown(droppedData));
   }
 
-  const annotations = formatDashboardAnnotations(data.annotations);
+  const annotations = formatDashboardAnnotations(data);
   if (annotations) {
     lines.push("", renderMarkdown(annotations));
   }

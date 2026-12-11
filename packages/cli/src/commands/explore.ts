@@ -16,9 +16,6 @@ import type { SentryContext } from "../context.js";
 import {
   isReplaySortValue,
   listReplays,
-  listTimeseriesAnnotations,
-  type TimeseriesAnnotation,
-  type TimeseriesAnnotationListOptions,
   REPLAY_SORT_FIELDS,
   queryEvents,
   queryEventsTimeSeries,
@@ -46,11 +43,7 @@ import {
   datasetDisplayName,
   isEventsDataset,
 } from "../lib/datasets.js";
-import {
-  ApiError,
-  toSearchQueryError,
-  ValidationError,
-} from "../lib/errors.js";
+import { toSearchQueryError, ValidationError } from "../lib/errors.js";
 import { toExploreFieldError } from "../lib/explore-errors.js";
 import {
   resolveTimeSeriesInterval,
@@ -103,7 +96,10 @@ import {
   type TimeRange,
   timeRangeToApiParams,
 } from "../lib/time-range.js";
-import { annotationScopesForDataset } from "../lib/annotation-scope.js";
+import {
+  annotationScopesForDataset,
+  fetchAnnotationOverlay,
+} from "../lib/annotations.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
 const log = logger.withTag("explore");
@@ -127,41 +123,6 @@ const DEFAULT_PERIOD = "24h";
 
 /** Command key for pagination cursor storage */
 const PAGINATION_KEY = "explore";
-
-/** Cap on overlaid annotations; a crowded window is still readable, not paged. */
-const ANNOTATION_OVERLAY_LIMIT = 100;
-
-/** Annotations for one chart, oldest first, and whether older ones were cut. */
-type AnnotationOverlay = {
-  annotations: TimeseriesAnnotation[];
-  annotationsTruncated: boolean;
-};
-
-/**
- * Fetch the newest annotations in the chart window. Resolves to undefined when
- * the endpoint 404s, as it does for an organization without the annotations
- * feature or an older self-hosted install, so the chart still renders.
- */
-async function fetchAnnotationOverlay(
-  org: string,
-  options: Omit<TimeseriesAnnotationListOptions, "limit">,
-): Promise<AnnotationOverlay | undefined> {
-  try {
-    const page = await listTimeseriesAnnotations(org, {
-      ...options,
-      limit: ANNOTATION_OVERLAY_LIMIT,
-    });
-    return {
-      annotations: page.data.toReversed(),
-      annotationsTruncated: page.nextCursor !== undefined,
-    };
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 404) {
-      return;
-    }
-    throw error;
-  }
-}
 
 const DATASETS = buildDatasetParser(
   ["errors", "spans", "tracemetrics", "logs", "replays"],
