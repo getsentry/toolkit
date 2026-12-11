@@ -1291,6 +1291,34 @@ setInterval(() => {}, 1000);
     expect(serve.stderr).toContain("--session");
   }, 30_000);
 
+  test("ignores a self-hosted .sentryclirc URL, which only local run passes on", async () => {
+    const project = join(getConfigDir(), "project");
+    await mkdir(project, { recursive: true });
+    await writeFile(
+      join(project, ".sentryclirc"),
+      "[defaults]\nurl=https://sentry.example.com\n",
+    );
+    const env = {
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+      SENTRY_AUTH_TOKEN: "",
+      SENTRY_TOKEN: "",
+    };
+    const status = await runCli(["local", "daemon", "status", "--json"], {
+      cwd: project,
+      env,
+    });
+    expect(status.exitCode, status.stderr).toBe(0);
+    expect(JSON.parse(status.stdout)).toEqual({ daemon: null });
+    // `local run` hands its environment, with that URL, to the app.
+    const run = await runCli(["local", "run", "--port", "0", "--", "true"], {
+      cwd: project,
+      env,
+    });
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stderr).toContain("sentry.example.com");
+  }, 30_000);
+
   test("stop names the sessions still capturing, and their run stops waiting for the daemon", async () => {
     const { spawn } = await import("node:child_process");
     const { getCliCommand } = await import("../fixture.js");
