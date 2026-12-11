@@ -88,6 +88,7 @@ async function runAngularWizardWithTelemetry(
 
     installedAngularVersion = await abortIfCancelled(
       clack.text({
+        id: "angular-version",
         message: `Please enter your installed Angular major version (e.g. ${chalk.cyan(
           "18",
         )} for Angular 18)`,

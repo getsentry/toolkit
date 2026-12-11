@@ -7,8 +7,8 @@
  * once and runs every requested step in two phases:
  *
  * 1. Steps the route tree depends on: the API schema, the grammar parsers,
- *    the output-schema field data that commands import, the banner, and
- *    the `sentry init` guide.
+ *    the output-schema field data that commands import, the banner, the
+ *    `sentry init` guide, and the wizard questions.
  *    They are independent of each other and run concurrently; the grammar
  *    compiles in a child process. Nothing in this phase may load the route
  *    tree. A step that lists its `files` is skipped when their content
@@ -37,7 +37,7 @@
 
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { readdirSync } from "node:fs";
+import { globSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { commandApiAnalysis } from "./lib/command-api-analysis.js";
 import { writeRouteTreeStubs } from "./lib/route-tree-stubs.js";
@@ -153,6 +153,18 @@ function initGuideFiles(): StepFiles {
   };
 }
 
+/** The wizard sources, whose prompts are the questions. */
+function wizardQuestionFiles(): StepFiles {
+  return {
+    inputs: [
+      ...globSync("src/lib/wizard/**/*.ts").sort(),
+      "script/generate-wizard-questions.ts",
+      "script/lib/wizard-questions.ts",
+    ],
+    outputs: ["src/generated/wizard-questions.ts"],
+  };
+}
+
 /**
  * Phase 1: steps whose outputs the route tree imports. `output-schemas`
  * has no `files`: it loads `src/output-schemas/` and everything that
@@ -182,6 +194,11 @@ const PRE_TREE_STEPS: readonly Step[] = [
     name: "init-guide",
     load: () => import("./generate-init-guide.js"),
     files: initGuideFiles,
+  },
+  {
+    name: "wizard-questions",
+    load: () => import("./generate-wizard-questions.js"),
+    files: wizardQuestionFiles,
   },
 ];
 

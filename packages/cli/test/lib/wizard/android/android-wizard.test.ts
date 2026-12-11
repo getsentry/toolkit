@@ -23,7 +23,7 @@ import {
   answerFlagQuestion,
   setWizardAnswers,
 } from "../../../../src/lib/wizard/utils/answers.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import {
   DUMMY_AUTH_TOKEN,
   type WizardProjectData,
@@ -479,7 +479,7 @@ describe("runAndroidWizard", () => {
       answers: Partial<Record<(typeof FLAGS)[number], boolean>>,
     ): string[] {
       const asked: string[] = [];
-      vi.spyOn(clack, "select").mockImplementation(({ message }) => {
+      vi.spyOn(terminal, "select").mockImplementation(({ message }) => {
         const flag = FLAGS.find(
           (candidate) => message === answerFlagQuestion(candidate),
         );

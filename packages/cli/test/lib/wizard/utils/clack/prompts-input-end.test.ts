@@ -34,14 +34,24 @@ describe("clack prompts when stdin ends", () => {
     // Clack's own prompt never settles once its input has ended.
     mocks.confirm.mockReturnValue(new Promise(() => undefined));
 
-    const answer = clack.confirm({ message: "Continue?" });
+    const answer = clack.confirm({
+      id: "continue-without-git",
+      message: "Continue?",
+    });
     process.stdin.emit("end");
 
     const error = await answer.catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(WizardExitError);
     expect((error as WizardExitError).exitCode).toBe(1);
     expect(mocks.cancel).toHaveBeenCalledWith(
-      expect.stringContaining("its input ended"),
+      expect.stringContaining(
+        'The wizard needs an answer to this question ("continue-without-git"), but its input ended.',
+      ),
+    );
+    expect(mocks.cancel).toHaveBeenCalledWith(
+      expect.stringContaining(
+        "pass --continue-without-git or --no-continue-without-git",
+      ),
     );
     expect(mocks.setTag).toHaveBeenCalledWith("wizard.outcome", "no-input");
     expect(process.stdin.listenerCount("end")).toBe(endListeners);
@@ -50,7 +60,9 @@ describe("clack prompts when stdin ends", () => {
   it("returns the answer, and stops listening for the end of stdin", async () => {
     mocks.confirm.mockResolvedValue(true);
 
-    await expect(clack.confirm({ message: "Continue?" })).resolves.toBe(true);
+    await expect(
+      clack.confirm({ id: "continue-without-git", message: "Continue?" }),
+    ).resolves.toBe(true);
 
     expect(mocks.cancel).not.toHaveBeenCalled();
     expect(process.stdin.listenerCount("end")).toBe(endListeners);
@@ -71,7 +83,9 @@ describe("clack prompts when stdin ends", () => {
       process.nextTick(() => process.stdin.emit("end"));
     });
 
-    await expect(clack.confirm({ message: "Continue?" })).resolves.toBe(true);
+    await expect(
+      clack.confirm({ id: "continue-without-git", message: "Continue?" }),
+    ).resolves.toBe(true);
     await new Promise((resolve) => setImmediate(resolve));
 
     expect(mocks.cancel).not.toHaveBeenCalled();

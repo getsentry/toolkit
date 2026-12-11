@@ -15,21 +15,52 @@
  * when code reads an export the mock doesn't define, and a spread reads only
  * the ones it defines.
  *
- * The question prompts stop the wizard with exit code 1 when stdin ends
- * before they are answered; see {@link withRequiredInput}.
+ * Each question prompt takes an `id`, which its type requires. A question
+ * that a `sentry wizard` flag or its `--answers` file answered is not asked:
+ * the prompt logs the answer and returns it (`answers.ts`). The question
+ * prompts stop the wizard with exit code 1 when stdin ends before they are
+ * answered; see {@link withRequiredInput}. `script/generate.ts
+ * wizard-questions` lists every question from these ids.
  */
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- spread into `clack` so tests can mock only the prompts they use
 import * as clackPrompts from "@clack/prompts";
+import type {
+  ConfirmOptions,
+  MultiSelectOptions,
+  SelectOptions,
+  TextOptions,
+} from "@clack/prompts";
 import { sentry } from "../../../app-identity.js";
 import { WizardExitError } from "../../../errors.js";
 import { Sentry } from "../../telemetry.js";
+import {
+  givenAnswer,
+  howToAnswer,
+  type QuestionPrompt,
+  type WizardQuestionId,
+} from "../answers.js";
 
 /** Shows the terminal cursor, which a prompt hides while it waits. */
 const SHOW_CURSOR = "\u001B[?25h";
 
-/** The clack prompts that ask a question. */
-type QuestionPrompt = "confirm" | "multiselect" | "select" | "text";
+/** The id that names a question, which flags and `--answers` answer. */
+type QuestionId = {
+  /** Kebab-case, unique to the question: the flag and `--answers` key */
+  id: WizardQuestionId;
+};
+
+/** The question prompts, each taking the id of its question. */
+type QuestionPrompts = {
+  confirm: (opts: ConfirmOptions & QuestionId) => Promise<boolean | symbol>;
+  multiselect: <Value>(
+    opts: MultiSelectOptions<Value> & QuestionId,
+  ) => Promise<Value[] | symbol>;
+  select: <Value>(
+    opts: SelectOptions<Value> & QuestionId,
+  ) => Promise<Value | symbol>;
+  text: (opts: TextOptions & QuestionId) => Promise<string | symbol>;
+};
 
 /** Print `value` to stdout on its own lines, outside clack's gutter. */
 function rawOutput(value: string): void {
@@ -49,12 +80,12 @@ function rawOutput(value: string): void {
  */
 function withRequiredInput<K extends QuestionPrompt>(
   name: K,
-): (typeof clackPrompts)[K] {
-  const wrapped = (...args: unknown[]): Promise<unknown> => {
+): QuestionPrompts[K] {
+  const wrapped = ({ id, ...opts }: QuestionId): Promise<unknown> => {
     const { stdin } = process;
     // A prompt mocked in a test may return a plain value.
-    const prompt = clackPrompts[name] as (...promptArgs: unknown[]) => unknown;
-    const answer = Promise.resolve(prompt(...args));
+    const prompt = clackPrompts[name] as (promptOpts: unknown) => unknown;
+    const answer = Promise.resolve(prompt(opts));
     let answered = false;
     const markAnswered = () => {
       answered = true;
@@ -71,7 +102,7 @@ function withRequiredInput<K extends QuestionPrompt>(
           process.stdout.write(SHOW_CURSOR);
         }
         clackPrompts.cancel(
-          `The wizard needs an answer to this question, but its input ended. Run ${sentry`wizard`} in an interactive terminal, or pass the answer as a flag where ${sentry`wizard --help`} lists one.`,
+          `The wizard needs an answer to this question (${JSON.stringify(id)}), but its input ended. Run ${sentry`wizard`} in an interactive terminal, or ${howToAnswer(id)}.`,
         );
         Sentry.setTag("wizard.outcome", "no-input");
         reject(new WizardExitError(1));
@@ -94,15 +125,49 @@ function withRequiredInput<K extends QuestionPrompt>(
       }
     });
   };
-  return wrapped as (typeof clackPrompts)[K];
+  return wrapped as QuestionPrompts[K];
+}
+
+/**
+ * The question prompts as the terminal asks them, before any flag or
+ * `--answers` file answers them. A test that stands in for the person at
+ * the terminal stubs these; a stub of `clack.select` would skip the answers.
+ */
+export const terminal: QuestionPrompts = {
+  confirm: withRequiredInput("confirm"),
+  multiselect: withRequiredInput("multiselect"),
+  select: withRequiredInput("select"),
+  text: withRequiredInput("text"),
+};
+
+/**
+ * Clack's `name` prompt that returns the given answer to its question,
+ * logged so the run's output still shows it, instead of asking.
+ */
+function answeredOrAsked<K extends QuestionPrompt>(
+  name: K,
+): QuestionPrompts[K] {
+  const ask = async (
+    opts: Parameters<QuestionPrompts[K]>[0],
+  ): Promise<unknown> => {
+    const given = givenAnswer(name, opts);
+    if (!given) {
+      return await (terminal[name] as (o: typeof opts) => Promise<unknown>)(
+        opts,
+      );
+    }
+    clackPrompts.log.info(given.line);
+    return given.value;
+  };
+  return ask as QuestionPrompts[K];
 }
 
 /** The clack prompts and log helpers the wizards call. */
 export const clack = {
   ...clackPrompts,
-  confirm: withRequiredInput("confirm"),
-  multiselect: withRequiredInput("multiselect"),
-  select: withRequiredInput("select"),
-  text: withRequiredInput("text"),
+  confirm: answeredOrAsked("confirm"),
+  multiselect: answeredOrAsked("multiselect"),
+  select: answeredOrAsked("select"),
+  text: answeredOrAsked("text"),
   rawOutput,
 };

@@ -193,6 +193,7 @@ async function askForIntegration(): Promise<WizardIntegration> {
   clack.intro(`Sentry Wizard ${CLI_VERSION}`);
   const integration = await abortIfCancelled(
     clack.select<WizardIntegration>({
+      id: "integration",
       message: "What do you want to set up?",
       options: WIZARD_INTEGRATIONS.filter(({ id }) => hasWizardRunner(id)).map(
         ({ id, label }) => ({ value: id, label }),

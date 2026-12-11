@@ -3,7 +3,10 @@ import { describe, expect, it, vi } from "vitest";
 import { WizardExitError } from "../../../../src/lib/errors.js";
 import { runNuxtWizard } from "../../../../src/lib/wizard/nuxt/nuxt-wizard.js";
 import { getOrAskForProjectData } from "../../../../src/lib/wizard/utils/clack/index.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import {
+  clack,
+  terminal,
+} from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 vi.mock("../../../../src/lib/wizard/telemetry.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -32,7 +35,7 @@ describe("runNuxtWizard", () => {
   it("treats a nuxt: latest specifier as an unsupported version instead of crashing", async () => {
     const warn = vi.spyOn(clack.log, "warn").mockImplementation(() => {});
     // "No, I'll upgrade first"
-    vi.spyOn(clack, "select").mockResolvedValue(false);
+    vi.spyOn(terminal, "select").mockResolvedValue(false);
     vi.spyOn(clack, "outro").mockImplementation(() => {});
 
     await expect(

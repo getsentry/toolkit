@@ -150,6 +150,7 @@ Thank you for using Sentry :)`,
 async function askForUsedBundlerTool(): Promise<SupportedTools> {
   const selectedTool = await abortIfCancelled(
     clack.select<SupportedTools>({
+      id: "build-tool",
       message: "Which framework, bundler or build tool are you using?",
       options: [
         {

@@ -96,6 +96,7 @@ export async function askShouldReduceDataCollection(): Promise<boolean> {
   return await traceStep("data-collection", async () => {
     const reduceDataCollection: boolean = await abortIfCancelled(
       clack.select({
+        id: "reduce-pii",
         message:
           "Sentry collects request data, user info, and other context by default. Do you want to reduce this to avoid sending personally identifiable information (PII)?\n" +
           `More info: ${chalk.cyan(DATA_COLLECTION_DOCS_URL)}`,

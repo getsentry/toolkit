@@ -119,6 +119,7 @@ It may not seem like it but sometimes our magical powers are limited ;)`)}`,
 
   await abortIfCancelled(
     clack.select({
+      id: "sveltekit-vite-snippet-copied",
       message: "Did you copy the snippet above?",
       options: [
         { label: "Yes!", value: true, hint: "Great, that's already it!" },

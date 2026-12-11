@@ -1,24 +1,35 @@
 /**
- * Answers to wizard questions given as `sentry wizard` flags.
+ * Answers to wizard questions given as `sentry wizard` flags or in its
+ * `--answers` file.
  *
- * Each yes/no question the wizards share has one flag here, named after what
- * it turns on: `--replay` answers yes and `--no-replay` answers no, in every
- * wizard that asks about Session Replay. A question whose flag is unset is
- * asked as before, so a run with flags for some questions still prompts for
- * the rest.
+ * Every wizard prompt names its question with an `id` (`clack/prompts.ts`),
+ * and `script/generate.ts wizard-questions` lists every question from those
+ * ids in `src/generated/wizard-questions.ts`. From that list:
  *
- * `sentry wizard` builds its flags from {@link WIZARD_ANSWER_FLAGS} and
- * stores the parsed values with {@link setWizardAnswers} before a flow
- * starts, so a flow that hands over to another wizard, such as sourcemaps
- * redirecting to SvelteKit, keeps them. Flows ask these questions with `askFlagQuestion`
- * (`clack/index.ts`), which reads the answers through {@link answerOrAsk},
- * so a flow doesn't pass them along.
+ * - Each yes/no question gets a flag named after its id: `--replay` answers
+ *   yes and `--no-replay` answers no, in every wizard that asks it.
+ * - `--answers <file>` (`-` reads stdin) answers any question: a JSON object
+ *   keyed by question id, whose values are `true`/`false`, one option's
+ *   value, a list of them, or text, depending on the question.
+ *
+ * A flag wins over the file. A question nothing answered is asked as
+ * before, so a run that answers some questions still prompts for the rest.
+ * `sentry wizard` stores the answers with {@link setWizardAnswers} before a
+ * flow starts, so a flow that hands over to another wizard, such as
+ * sourcemaps redirecting to SvelteKit, keeps them, and the prompts read them
+ * through {@link givenAnswer}, so a flow doesn't pass them along.
  */
 
+import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
-import { clack } from "./clack/prompts.js";
+import { sentry } from "../../app-identity.js";
+import { ValidationError } from "../../errors.js";
+import { WIZARD_QUESTIONS } from "../../../generated/wizard-questions.js";
 
-/** A yes/no wizard question and the flag that answers it. */
+/** The clack prompts that ask a question. */
+export type QuestionPrompt = "confirm" | "multiselect" | "select" | "text";
+
+/** A yes/no question several prompts ask, worded once. */
 type WizardAnswerFlagSpec = {
   /** What the question turns on; the prompt shows it in bold */
   readonly label: string;
@@ -29,9 +40,12 @@ type WizardAnswerFlagSpec = {
 };
 
 /**
- * The yes/no questions flags answer, in the order `--help` lists them. Each
- * question's wording lives only here: the prompt, the flag's help text and
- * the log line of an answered question are all built from it.
+ * The yes/no questions that several prompts or wizards ask, in the order
+ * `--help` lists them, before every other question's flag. Each one's
+ * wording lives only here: `askFlagQuestion` asks it in these words, and
+ * its flag's help text and the log line of an answer are built from it.
+ * A prompt that asks one in its own words, such as the update question that
+ * names the package, still answers to its id.
  */
 export const WIZARD_ANSWER_FLAGS = {
   tracing: {
@@ -99,25 +113,77 @@ export const WIZARD_ANSWER_FLAGS = {
   },
 } as const satisfies Record<string, WizardAnswerFlagSpec>;
 
-/** The name of a flag that answers a wizard question. */
+/** The id of a question `WIZARD_ANSWER_FLAGS` words. */
 export type WizardAnswerFlag = keyof typeof WIZARD_ANSWER_FLAGS;
 
-/** The wizard questions answered by flags; unset means ask. */
-export type WizardAnswers = Partial<Record<WizardAnswerFlag, boolean>>;
+/** The id of a question a wizard asks: its flag and `--answers` key. */
+export type WizardQuestionId = keyof typeof WIZARD_QUESTIONS;
 
-/** Every flag that answers a wizard question. */
-export const WIZARD_ANSWER_FLAG_NAMES = Object.keys(
-  WIZARD_ANSWER_FLAGS,
-) as WizardAnswerFlag[];
+/** One question, as the generated list describes it. */
+type WizardQuestion = {
+  readonly answer: "boolean" | "choice" | "choices" | "text";
+  readonly question: string;
+  readonly values?: readonly (string | number | boolean)[];
+  readonly only?: string;
+};
 
-let answers: WizardAnswers = {};
+/** The id of a yes/no question, which has a `--<id>`/`--no-<id>` flag. */
+export type WizardYesNoId = {
+  [
+    K in WizardQuestionId
+  ]: (typeof WIZARD_QUESTIONS)[K]["answer"] extends "boolean" ? K : never;
+}[WizardQuestionId];
+
+/** Every yes/no question, in the order `--help` lists their flags. */
+export const WIZARD_YES_NO_IDS = Object.entries(WIZARD_QUESTIONS).flatMap(
+  ([id, { answer }]) => (answer === "boolean" ? [id as WizardYesNoId] : []),
+);
+
+/** The answers given for this run, by question id; unset means ask. */
+export type WizardAnswers = Partial<Record<WizardQuestionId, unknown>>;
+
+/** A given answer and where it came from, for the log line. */
+type GivenAnswer = { value: unknown; source: "flag" | "file" };
+
+let answers = new Map<string, GivenAnswer>();
+
+function questionOf(id: string): WizardQuestion | undefined {
+  return Object.hasOwn(WIZARD_QUESTIONS, id)
+    ? (WIZARD_QUESTIONS as Record<string, WizardQuestion>)[id]
+    : undefined;
+}
+
+function sharedSpec(id: string): WizardAnswerFlagSpec | undefined {
+  return Object.hasOwn(WIZARD_ANSWER_FLAGS, id)
+    ? (WIZARD_ANSWER_FLAGS as Record<string, WizardAnswerFlagSpec>)[id]
+    : undefined;
+}
+
+/**
+ * The questions a given answer other than yes or no has answered in this
+ * run, by id and wording. A flow asks such a question again only when it
+ * rejected the answer, such as a build artifacts path that doesn't exist,
+ * and the same answer would be rejected forever.
+ */
+const answeredOnce = new Set<string>();
 
 /**
  * Store the answers of this run, replacing those of an earlier one. Called
  * once by `sentry wizard` before the flow starts.
+ *
+ * @param fromFlags - Answers the `--<id>` flags gave, which win
+ * @param fromFile - Answers the `--answers` file gave
  */
-export function setWizardAnswers(value: WizardAnswers): void {
-  answers = { ...value };
+export function setWizardAnswers(
+  fromFlags: WizardAnswers,
+  fromFile: WizardAnswers = {},
+): void {
+  const given = (value: WizardAnswers, source: GivenAnswer["source"]) =>
+    Object.entries(value).flatMap(([id, answer]) =>
+      answer === undefined ? [] : [[id, { value: answer, source }] as const],
+    );
+  answers = new Map([...given(fromFile, "file"), ...given(fromFlags, "flag")]);
+  answeredOnce.clear();
 }
 
 /** The question `flag` answers, as the prompt shows it. */
@@ -126,30 +192,228 @@ export function answerFlagQuestion(flag: WizardAnswerFlag): string {
   return question.replace(label, chalk.bold(label));
 }
 
-/** The help text of `flag`. */
-export function answerFlagBrief(flag: WizardAnswerFlag): string {
-  const spec: WizardAnswerFlagSpec = WIZARD_ANSWER_FLAGS[flag];
-  const only = spec.only ? ` (${spec.only} only)` : "";
-  return `Answer yes to "${spec.question}" instead of asking; --no-${flag} answers no${only}`;
+/** The help text of the flag of yes/no question `id`. */
+export function answerFlagBrief(id: WizardYesNoId): string {
+  const { question, only } = questionOf(id) as WizardQuestion;
+  const integrations = only ? ` (${only} only)` : "";
+  return `Answer yes to "${question}" instead of asking; --no-${id} answers no${integrations}`;
+}
+
+/** How a run without a terminal answers question `id`. */
+export function howToAnswer(id: string): string {
+  return questionOf(id)?.answer === "boolean"
+    ? `pass --${id} or --no-${id}`
+    : `answer "${id}" in an --answers file`;
+}
+
+/** Whether `value` can be written in JSON as it is: an option value or answer. */
+function isPrimitive(value: unknown): value is string | number | boolean {
+  return ["string", "number", "boolean"].includes(typeof value);
+}
+
+/** An option of a select or multiselect prompt. */
+type PromptOption = { value: unknown; label?: string };
+
+/** What `givenAnswer` reads of a prompt's options. */
+type AskedQuestion = {
+  id: string;
+  message: string;
+  /** A select's or multiselect's options */
+  options?: readonly PromptOption[];
+  /** A text prompt's check of a typed answer */
+  validate?: (text: string) => string | Error | undefined;
+};
+
+/**
+ * The option `answer` picks: the one whose value it is, or, for an option
+ * whose value is not a string, number or boolean (such as a project or a
+ * package manager), the one whose label it is, in any case.
+ */
+function pickOption(
+  options: readonly PromptOption[],
+  answer: unknown,
+): PromptOption | undefined {
+  return (
+    options.find((option) => option.value === answer) ??
+    options.find(
+      (option) =>
+        !isPrimitive(option.value) &&
+        option.label !== undefined &&
+        typeof answer === "string" &&
+        stripVTControlCharacters(option.label).toLowerCase() ===
+          answer.toLowerCase(),
+    )
+  );
+}
+
+/** How option `option` is shown in an answer's log line. */
+function shownOption(option: PromptOption): string {
+  return option.label ?? String(option.value);
+}
+
+/** The values a person can give for `options`, for an error message. */
+function allowed(options: readonly PromptOption[]): string {
+  return options
+    .map((option) =>
+      JSON.stringify(
+        isPrimitive(option.value)
+          ? option.value
+          : stripVTControlCharacters(option.label ?? ""),
+      ),
+    )
+    .join(", ");
+}
+
+function badAnswer(id: string, problem: string): ValidationError {
+  return new ValidationError(`The answer to "${id}" ${problem}.`, "answers");
 }
 
 /**
- * The answer `flag` gives, logged so the run's output still shows it, or
- * else what `ask` returns.
+ * The given answer to the question prompt `prompt` asks with `opts`, as the
+ * prompt returns it, and the line that logs it, or `undefined` when nothing
+ * answered it.
  *
- * @param ask - Asks the question the flag answers
+ * @throws {ValidationError} When the answer doesn't fit the question, such
+ *   as a value none of the options has, or text `validate` rejects, or when
+ *   the flow asks again a question it already answered with something other
+ *   than yes or no, because it didn't accept that answer
  */
-export async function answerOrAsk(
-  flag: WizardAnswerFlag,
-  ask: () => Promise<boolean>,
-): Promise<boolean> {
-  const answer = answers[flag];
-  if (answer === undefined) {
-    return await ask();
+export function givenAnswer(
+  prompt: QuestionPrompt,
+  opts: AskedQuestion,
+): { value: unknown; line: string } | undefined {
+  const given = answers.get(opts.id);
+  if (!given) {
+    return;
   }
-  const { label } = WIZARD_ANSWER_FLAGS[flag];
-  clack.log.info(
-    `${label}: ${answer ? "yes" : "no"} (--${answer ? "" : "no-"}${flag})`,
-  );
-  return answer;
+  const { value } = given;
+  let shown: string;
+  let returned: unknown = value;
+  if (prompt === "confirm") {
+    if (typeof value !== "boolean") {
+      throw badAnswer(opts.id, "must be true or false");
+    }
+    shown = value ? "yes" : "no";
+  } else if (prompt === "text") {
+    if (typeof value !== "string") {
+      throw badAnswer(opts.id, "must be text");
+    }
+    const invalid = opts.validate?.(value);
+    if (invalid) {
+      throw badAnswer(
+        opts.id,
+        `was not accepted: ${invalid instanceof Error ? invalid.message : invalid}`,
+      );
+    }
+    shown = value;
+  } else {
+    const options = opts.options ?? [];
+    const picks = prompt === "multiselect" ? value : [value];
+    if (!Array.isArray(picks)) {
+      throw badAnswer(opts.id, "must be a list of options");
+    }
+    const picked = picks.map((pick: unknown) => {
+      const option = pickOption(options, pick);
+      if (!option) {
+        throw badAnswer(
+          opts.id,
+          `must be ${prompt === "multiselect" ? "a list of" : "one of"}: ${allowed(options)}`,
+        );
+      }
+      return option;
+    });
+    returned =
+      prompt === "multiselect"
+        ? picked.map((option) => option.value)
+        : picked[0]?.value;
+    shown =
+      typeof returned === "boolean"
+        ? returned
+          ? "yes"
+          : "no"
+        : picked.map(shownOption).join(", ") || "none";
+  }
+  const source =
+    given.source === "file"
+      ? "--answers"
+      : `--${value === false ? "no-" : ""}${opts.id}`;
+  const label = sharedSpec(opts.id)?.label;
+  if (typeof returned !== "boolean") {
+    const asked = `${opts.id}\0${opts.message}`;
+    if (answeredOnce.has(asked)) {
+      throw badAnswer(
+        opts.id,
+        `(${shown}) didn't work, and the wizard asked again. Change the answer, or leave it out and answer in an interactive terminal`,
+      );
+    }
+    answeredOnce.add(asked);
+  }
+  const line = label
+    ? `${label}: ${shown} (${source})`
+    : `${opts.message} ${chalk.cyan(shown)} (${source})`;
+  return { value: returned, line };
+}
+
+/**
+ * Check the answers of an `--answers` file against the questions the
+ * wizards ask, before a flow starts and changes anything. An option's value
+ * is checked here when the prompt's options are literals; the prompt checks
+ * the rest when it is asked.
+ *
+ * @param text - The file's content: a JSON object keyed by question id
+ * @throws {ValidationError} For text that isn't a JSON object, an id no
+ *   wizard asks, or an answer of the wrong type for its question
+ */
+export function parseWizardAnswers(text: string): WizardAnswers {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch (error) {
+    throw new ValidationError(
+      `The --answers file is not valid JSON: ${(error as Error).message}`,
+      "answers",
+    );
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new ValidationError(
+      "The --answers file must hold a JSON object keyed by question id.",
+      "answers",
+    );
+  }
+  for (const [id, value] of Object.entries(parsed)) {
+    const question = questionOf(id);
+    if (!question) {
+      throw new ValidationError(
+        `The --answers file answers "${id}", which no wizard asks. The wizard docs list the question ids, and ${sentry`wizard --help`} the yes/no ones.`,
+        "answers",
+      );
+    }
+    const { answer, values } = question;
+    const fits = (pick: unknown) =>
+      values === undefined
+        ? isPrimitive(pick)
+        : isPrimitive(pick) && values.includes(pick);
+    const ok =
+      answer === "boolean"
+        ? typeof value === "boolean"
+        : answer === "text"
+          ? typeof value === "string"
+          : answer === "choices"
+            ? Array.isArray(value) && value.every(fits)
+            : fits(value);
+    if (!ok) {
+      const expected =
+        answer === "boolean"
+          ? "true or false"
+          : answer === "text"
+            ? "text"
+            : values
+              ? `${answer === "choices" ? "a list of" : "one of"}: ${values.map((v) => JSON.stringify(v)).join(", ")}`
+              : answer === "choices"
+                ? "a list of options"
+                : "an option";
+      throw badAnswer(id, `must be ${expected}`);
+    }
+  }
+  return parsed;
 }
