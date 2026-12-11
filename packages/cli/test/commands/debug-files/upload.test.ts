@@ -1421,4 +1421,27 @@ describe("sentry debug-files upload", () => {
     expect(map?.debugId).toBe(WASM_DEBUG_ID);
     expect(map?.content.toString("utf8")).toBe(WASM_SOURCE_MAP);
   });
+
+  test("uploads the source map with its module to an <org>/<project> target", async () => {
+    // Matching SENTRY_ORG/SENTRY_PROJECT so the target needs no lookup.
+    process.env["SENTRY_ORG"] = "acme";
+    process.env["SENTRY_PROJECT"] = "web";
+    await writeWasm();
+    await writeWasmSourceMap();
+    const spy = vi
+      .spyOn(debugFilesApi, "uploadDebugFiles")
+      .mockResolvedValue([]);
+
+    const { exitCode } = await runUpload(["acme/web", tempDir]);
+    expect(exitCode).toBe(0);
+    expect(spy.mock.calls[0]?.[0]).toMatchObject({
+      org: "acme",
+      project: "web",
+    });
+    const difs = spy.mock.calls[0]?.[0]?.difs ?? [];
+    expect(difs.map((d) => [d.name, d.debugId])).toEqual([
+      ["app.wasm", WASM_DEBUG_ID],
+      ["app.wasm.map", WASM_DEBUG_ID],
+    ]);
+  });
 });

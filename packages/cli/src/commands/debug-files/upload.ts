@@ -285,7 +285,8 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
  * Append the source map next to a WebAssembly module as a separate DIF
  * carrying the module's debug id.
  *
- * Emscripten (`-gsource-map`) and dart2wasm write the map as `<module>.map`.
+ * Emscripten (`-gsource-map`) and dart2wasm write the map as
+ * `<module>.wasm.map`.
  * Sentry detects the format from the JSON content and pairs the map with the
  * module by debug id, so the map must carry the module's build id; the scanner
  * only prepares modules that have one. A module scanned from inside a `.zip`
@@ -630,7 +631,7 @@ export const uploadCommand = buildCommand({
       "A WebAssembly module's source map (<name>.wasm.map, next to the " +
       "module) is uploaded automatically with the module's debug id, so " +
       "Sentry can symbolicate it without DWARF. The module needs a build id; " +
-      "add one with sentry wasm-split.\n\n" +
+      "add one with sentry debug-files wasm split.\n\n" +
       "With --il2cpp-mapping, Unity IL2CPP C++->C# line mappings are computed " +
       "from each file's referenced generated C++ sources and uploaded as " +
       "separate il2cpp debug files; combine with --include-sources to also " +
