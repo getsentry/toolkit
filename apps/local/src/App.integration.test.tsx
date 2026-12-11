@@ -1756,7 +1756,7 @@ describe("local receiver to viewer integration", () => {
       ),
     );
     const clearButton = captureAction("Clear view");
-    fireEvent.focus(clearButton);
+    clearButton.focus();
     expect(document.activeElement).toBe(clearButton);
     fireEvent.blur(clearButton);
     expect(

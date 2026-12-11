@@ -20,6 +20,8 @@ export type CaptureHeaderProps = {
   session?: ViewerSession | undefined;
   latestEventTime?: number | undefined;
   sessionPicker?: ReactNode;
+  /** Capture actions, shown from the md breakpoint; narrow screens use their menu. */
+  actions?: ReactNode;
   onReload: () => void;
   isReloading: boolean;
   isAwaitingSession?: boolean;
@@ -80,6 +82,7 @@ export function CaptureHeader({
   session,
   latestEventTime,
   sessionPicker,
+  actions,
   onReload,
   isReloading,
   isAwaitingSession = false,
@@ -199,25 +202,34 @@ export function CaptureHeader({
               </time>
             </span>
           ) : null}
-          {canReload ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="ml-auto h-8 shrink-0 px-2 text-xs"
-              disabled={isReloading || expired}
-              aria-busy={isReloading}
-              onClick={onReload}
-            >
-              {isReloading ? (
-                <LoaderCircle
-                  className="size-3.5 animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              ) : (
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-              )}
-              {connection === "failed" ? "Reconnect" : "Reload capture"}
-            </Button>
+          {canReload || actions ? (
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              {canReload ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  className="h-8 shrink-0 px-2 text-xs"
+                  disabled={isReloading || expired}
+                  aria-busy={isReloading}
+                  onClick={onReload}
+                >
+                  {isReloading ? (
+                    <LoaderCircle
+                      className="size-3.5 animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                  )}
+                  {connection === "failed" ? "Reconnect" : "Reload capture"}
+                </Button>
+              ) : null}
+              {actions ? (
+                <div className="hidden items-center border-l border-border pl-1 md:flex">
+                  {actions}
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
         {expired ? (
