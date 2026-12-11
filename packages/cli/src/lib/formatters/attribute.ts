@@ -5,7 +5,10 @@
  */
 
 import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
-import type { AttributeViewOutput } from "../../output-schemas/attribute.js";
+import type {
+  AttributeListItem,
+  AttributeViewOutput,
+} from "../../output-schemas/attribute.js";
 import type {
   TraceItemAttributeContext,
   TraceItemAttributeDefinition,
@@ -16,31 +19,6 @@ import type { ListResult } from "../org-list.js";
 import { mdKvTable, mdRow, mdTableHeader, renderMarkdown } from "./markdown.js";
 import { type Column, formatTable } from "./table.js";
 import { formatRelativeTime } from "./time-utils.js";
-
-/**
- * One attribute key, flattened from the API's attribute definition so that
- * `--fields` can select `key`, `type`, or `source` directly.
- */
-export type AttributeListItem = {
-  /**
-   * Exact key to use in `--query` and `--fields`. Custom non-string
-   * attributes use Sentry's typed form, e.g. "tags[cart.total,number]".
-   */
-  key: string;
-  /** Display name without the `tags[...]` wrapper, e.g. "cart.total" */
-  name: string;
-  /** Value type: "string", "number", "boolean", or "array" */
-  type: TraceItemAttributeDefinition["attributeType"];
-  /** "sentry" for SDK/convention attributes, "user" for custom attributes */
-  source: TraceItemAttributeDefinition["attributeSource"]["source_type"];
-  /** Other names that resolve to this attribute, when the API reports any */
-  aliases?: string[];
-  /**
-   * Description, examples, and deprecation info. Requested on every listing
-   * (may be `{}` when the API has no metadata for the key).
-   */
-  context?: TraceItemAttributeContext;
-};
 
 /** Flatten an API attribute definition into an {@link AttributeListItem}. */
 export function toAttributeListItem(
