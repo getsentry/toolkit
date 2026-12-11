@@ -86,4 +86,92 @@ describe("getEdgeConfigDecision", () => {
       },
     );
   });
+
+  describe("edge routes on Next.js 16 and later", () => {
+    it.each([
+      ["app/api/hello/route.ts", "export const runtime = 'edge';"],
+      ["src/app/page.tsx", 'export const runtime = "edge";'],
+      ["app/blog/layout.tsx", "export const runtime = `edge`;"],
+      ["app/opengraph-image.tsx", "export const runtime = 'edge';"],
+      ["pages/api/hello.ts", "export const config = { runtime: 'edge' };"],
+      [
+        "pages/api/legacy.ts",
+        "export const config = { runtime: 'experimental-edge' };",
+      ],
+      [
+        "src/pages/index.tsx",
+        'export const config = {\n  runtime: "experimental-edge",\n};',
+      ],
+    ])(
+      "creates the edge config when %s sets the Edge runtime",
+      async (file, contents) => {
+        writeProjectFile(file, contents);
+
+        expect(await getEdgeConfigDecision("16.0.0", {}, projectDir)).toEqual({
+          create: true,
+          reason: "edge-route",
+        });
+      },
+    );
+
+    it.each([
+      [
+        "a route on the Node.js runtime",
+        "app/api/hello/route.ts",
+        "export const runtime = 'nodejs';",
+      ],
+      [
+        "a Pages Router route on the Node.js runtime",
+        "pages/api/hello.ts",
+        "export const config = { runtime: 'nodejs' };",
+      ],
+      [
+        "an App Router file that can't set the runtime",
+        "app/components/chart.tsx",
+        "export const runtime = 'edge';",
+      ],
+      [
+        "a file outside app and pages",
+        "scripts/edge.ts",
+        "export const runtime = 'edge';",
+      ],
+      [
+        "node_modules",
+        "app/node_modules/lib/page.js",
+        "export const runtime = 'edge';",
+      ],
+    ])("ignores %s", async (_name, file, contents) => {
+      writeProjectFile(file, contents);
+
+      expect(await getEdgeConfigDecision("16.0.0", {}, projectDir)).toEqual({
+        create: false,
+        reason: "no-edge-runtime",
+      });
+    });
+
+    it("reports middleware first, without searching routes", async () => {
+      writeProjectFile("middleware.ts", "export function middleware() {}");
+      writeProjectFile(
+        "app/api/hello/route.ts",
+        "export const runtime = 'edge';",
+      );
+
+      expect(await getEdgeConfigDecision("16.0.0", {}, projectDir)).toEqual({
+        create: true,
+        reason: "middleware",
+      });
+    });
+
+    it("does not search routes on Next.js 15", async () => {
+      writeProjectFile(
+        "app/api/hello/route.ts",
+        "export const runtime = 'edge';",
+      );
+
+      expect(await getEdgeConfigDecision("15.5.0", {}, projectDir)).toEqual({
+        create: true,
+        reason: "nextjs-below-16",
+      });
+    });
+  });
 });
