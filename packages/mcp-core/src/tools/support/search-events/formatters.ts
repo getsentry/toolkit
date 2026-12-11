@@ -591,16 +591,7 @@ function getProfileProject(event: FlexibleEventData): string | null {
   return getStringValue(event, "project") || null;
 }
 
-function getProfileTimestampValue(value: unknown): string | null {
-  if (typeof value === "string") {
-    const trimmedValue = value.trim();
-    return trimmedValue.length > 0 ? trimmedValue : null;
-  }
-
-  return null;
-}
-
-/** Flamegraph URL for a transaction profile or continuous profile row. */
+/** Flamegraph URL for a transaction profile row. */
 export function getProfileDetailUrl(
   apiService: SentryApiService,
   organizationSlug: string,
@@ -612,22 +603,9 @@ export function getProfileDetailUrl(
   }
 
   const profileId = getStringValue(event, "profile.id");
-  if (profileId) {
-    return apiService.getProfileUrl(organizationSlug, project, profileId);
-  }
-
-  const profilerId = getStringValue(event, "profiler.id");
-  const start = getProfileTimestampValue(event["precise.start_ts"]);
-  const end = getProfileTimestampValue(event["precise.finish_ts"]);
-  if (profilerId && start && end) {
-    return apiService.getContinuousProfileUrl(organizationSlug, project, {
-      profilerId,
-      start,
-      end,
-    });
-  }
-
-  return null;
+  return profileId
+    ? apiService.getProfileUrl(organizationSlug, project, profileId)
+    : null;
 }
 
 export function formatProfileResults(params: FormatEventResultsParams): string {
@@ -676,8 +654,6 @@ export function formatProfileResults(params: FormatEventResultsParams): string {
   } else {
     const priorityFields = [
       "profile.id",
-      "profiler.id",
-      "thread.id",
       "transaction",
       "timestamp",
       "transaction.duration",
@@ -685,15 +661,12 @@ export function formatProfileResults(params: FormatEventResultsParams): string {
       "environment",
       "project",
       "trace",
-      "precise.start_ts",
-      "precise.finish_ts",
     ];
 
     for (const event of eventData) {
       const title =
         getStringValue(event, "transaction") ||
         getStringValue(event, "profile.id") ||
-        getStringValue(event, "profiler.id") ||
         "Profile";
       const detailUrl = getProfileDetailUrl(
         apiService,

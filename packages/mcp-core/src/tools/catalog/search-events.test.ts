@@ -1157,8 +1157,6 @@ describe("search_events", () => {
                 "transaction.duration": 120000000,
                 release: "backend@1.2.3",
                 trace: "a4d1aae7216b47ff8117cf4e09ce9d0a",
-                "precise.start_ts": "2025-01-15T10:00:00Z",
-                "precise.finish_ts": "2025-01-15T10:00:00.120Z",
               },
             ],
           });
@@ -1178,8 +1176,6 @@ describe("search_events", () => {
           "transaction.duration",
           "release",
           "trace",
-          "precise.start_ts",
-          "precise.finish_ts",
         ],
         dataset: "profiles",
         regionUrl: null,
@@ -1201,130 +1197,6 @@ describe("search_events", () => {
     expect(result).toContain("https://test-org.sentry.io/explore/profiling/");
     expect(result).toContain(
       "https://test-org.sentry.io/explore/profiling/profile/backend/cfe78a5c892d4a64a962d837673398d2/flamegraph/",
-    );
-    expect(result).toContain("**transaction.duration**: 120ms");
-  });
-
-  it("should build continuous profile links when precise timestamps are exact strings", async () => {
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/organizations/test-org/events/",
-        ({ request }) => {
-          const url = new URL(request.url);
-          expect(url.searchParams.get("dataset")).toBe("profiles");
-          return HttpResponse.json({
-            data: [
-              {
-                project: "backend",
-                "profiler.id": "7d0d8b4ef0c74b07a3d48886e9b198e5",
-                timestamp: "2025-01-15T10:00:00Z",
-                transaction: "/api/users",
-                "transaction.duration": 120000000,
-                trace: "a4d1aae7216b47ff8117cf4e09ce9d0a",
-                "precise.start_ts": "1736935200000000000",
-                "precise.finish_ts": "1736935200120000000",
-              },
-            ],
-          });
-        },
-      ),
-    );
-
-    const result = await searchEvents.handler(
-      {
-        organizationSlug: "test-org",
-        sort: "-timestamp",
-        fields: [
-          "project",
-          "profiler.id",
-          "timestamp",
-          "transaction",
-          "transaction.duration",
-          "trace",
-          "precise.start_ts",
-          "precise.finish_ts",
-        ],
-        dataset: "profiles",
-        regionUrl: null,
-        projectSlug: null,
-        query: "transaction:/api/users",
-        limit: 10,
-      },
-      {
-        constraints: {
-          organizationSlug: null,
-          regionUrl: null,
-          projectSlug: null,
-        },
-        accessToken: "test-token",
-        userId: "1",
-      },
-    );
-
-    expect(result).toContain(
-      "https://test-org.sentry.io/explore/profiling/profile/backend/flamegraph/?profilerId=7d0d8b4ef0c74b07a3d48886e9b198e5&start=1736935200000000000&end=1736935200120000000",
-    );
-    expect(result).toContain("**transaction.duration**: 120ms");
-  });
-
-  it("should omit continuous profile links when precise timestamps are unsafe numbers", async () => {
-    mswServer.use(
-      http.get(
-        "https://sentry.io/api/0/organizations/test-org/events/",
-        ({ request }) => {
-          const url = new URL(request.url);
-          expect(url.searchParams.get("dataset")).toBe("profiles");
-          return HttpResponse.json({
-            data: [
-              {
-                project: "backend",
-                "profiler.id": "7d0d8b4ef0c74b07a3d48886e9b198e5",
-                timestamp: "2025-01-15T10:00:00Z",
-                transaction: "/api/users",
-                "transaction.duration": 120000000,
-                trace: "a4d1aae7216b47ff8117cf4e09ce9d0a",
-                "precise.start_ts": 1736935200000000000,
-                "precise.finish_ts": 1736935200120000000,
-              },
-            ],
-          });
-        },
-      ),
-    );
-
-    const result = await searchEvents.handler(
-      {
-        organizationSlug: "test-org",
-        sort: "-timestamp",
-        fields: [
-          "project",
-          "profiler.id",
-          "timestamp",
-          "transaction",
-          "transaction.duration",
-          "trace",
-          "precise.start_ts",
-          "precise.finish_ts",
-        ],
-        dataset: "profiles",
-        regionUrl: null,
-        projectSlug: null,
-        query: "transaction:/api/users",
-        limit: 10,
-      },
-      {
-        constraints: {
-          organizationSlug: null,
-          regionUrl: null,
-          projectSlug: null,
-        },
-        accessToken: "test-token",
-        userId: "1",
-      },
-    );
-
-    expect(result).not.toContain(
-      "**Profile URL**: https://test-org.sentry.io/explore/profiling/profile/backend/flamegraph/?profilerId=7d0d8b4ef0c74b07a3d48886e9b198e5",
     );
     expect(result).toContain("**transaction.duration**: 120ms");
   });
