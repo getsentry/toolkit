@@ -117,17 +117,22 @@ describe("getCompletions: context detection", () => {
     // `--time-series` may be given without a value (`inferEmpty`), so the
     // next flag is a flag, not its value.
     expect(
-      (await getCompletions(["explore", "--time-series", "--period"], "")).map(
-        (c) => c.value,
-      ),
+      (
+        await getCompletions(
+          ["span", "explore", "--time-series", "--period"],
+          "",
+        )
+      ).map((c) => c.value),
     ).toContain("24h");
     expect(
-      (await getCompletions(["explore", "--time-series", "-t"], "")).map(
-        (c) => c.value,
-      ),
+      (
+        await getCompletions(["span", "explore", "--time-series", "-t"], "")
+      ).map((c) => c.value),
     ).toContain("24h");
     // Without a following flag, the next word is still its value.
-    expect(await getCompletions(["explore", "--time-series"], "")).toEqual([]);
+    expect(
+      await getCompletions(["span", "explore", "--time-series"], ""),
+    ).toEqual([]);
   });
 
   test("completes --period values", async () => {
@@ -174,9 +179,9 @@ describe("getCompletions: context detection", () => {
     expect(result.some((c) => c.value === "test-org/")).toBe(true);
   });
 
-  test("returns org/project completions for the top-level explore command", async () => {
+  test("returns org/project completions for an explore command", async () => {
     await seedOrgs([{ slug: "my-org", name: "My Organization" }]);
-    const result = await getCompletions(["explore"], "");
+    const result = await getCompletions(["span", "explore"], "");
     expect(result.some((c) => c.value === "my-org/")).toBe(true);
   });
 
@@ -1228,7 +1233,7 @@ describe("getCompletions: fixed values from the modules that validate them", () 
       "github_enterprise",
       "gitlab",
     ]);
-    expect(await values(["explore", "--agg"], "p9")).toEqual([
+    expect(await values(["metric", "explore", "--agg"], "p9")).toEqual([
       "p90",
       "p95",
       "p99",
@@ -1285,42 +1290,31 @@ describe("getCompletions: fields and aggregates of the --dataset given", () => {
     ]);
   }
 
-  test("explore --field completes the default dataset's tag keys and aggregates", async () => {
+  test("event explore --field completes error tag keys and aggregates", async () => {
     await seedFields();
 
-    expect(await getCompletions(["explore", "acme/", "-F"], "brow")).toEqual([
-      { value: "browser.name", description: "Browser.Name" },
-    ]);
-    expect(await values(["explore", "acme/", "--field"], "count_")).toEqual([
-      "count_unique()",
-      "count_if()",
-      "count_at_least()",
-    ]);
+    expect(
+      await getCompletions(["event", "explore", "acme/", "-F"], "brow"),
+    ).toEqual([{ value: "browser.name", description: "Browser.Name" }]);
+    expect(
+      await values(["event", "explore", "acme/", "--field"], "count_"),
+    ).toEqual(["count_unique()", "count_if()", "count_at_least()"]);
   });
 
-  test("the fields follow --dataset, by name, alias, or with =", async () => {
+  test("each explore command completes its own dataset's fields", async () => {
     await seedFields();
 
-    expect(
-      await values(["explore", "acme/", "--dataset", "spans", "-F"], "span"),
-    ).toEqual(["span.duration"]);
-    expect(
-      await values(["explore", "acme/", "-d", "log", "--field"], ""),
-    ).toContain("severity");
-    expect(
-      await values(
-        ["explore", "acme/", "--dataset=transactions", "-F"],
-        "http",
-      ),
-    ).toEqual(["http.method"]);
-    expect(await values(["explore", "acme/", "-d", "nope", "-F"], "")).toEqual(
-      [],
+    expect(await values(["span", "explore", "acme/", "-F"], "span")).toEqual([
+      "span.duration",
+    ]);
+    expect(await values(["log", "explore", "acme/", "--field"], "")).toContain(
+      "severity",
     );
   });
 
   test("a function typed in full completes calls with each field", async () => {
     await seedFields();
-    const field = ["explore", "acme/", "-d", "spans", "-F"];
+    const field = ["span", "explore", "acme/", "-F"];
 
     expect(await values(field, "p95")).toEqual([
       "p95()",
@@ -1349,12 +1343,12 @@ describe("getCompletions: fields and aggregates of the --dataset given", () => {
   });
 
   test("replays complete the fields the CLI renders, and sort by their own", async () => {
-    const field = await values(["explore", "-d", "replays", "-F"], "count_e");
+    const field = await values(["replay", "explore", "-F"], "count_e");
     expect(field).toContain("count_errors");
     expect(field.every((value) => !value.endsWith(")"))).toBe(true);
-    expect(await values(["explore", "-d", "replays", "-s"], "started")).toEqual(
-      ["started_at"],
-    );
+    expect(await values(["replay", "explore", "-s"], "started")).toEqual([
+      "started_at",
+    ]);
   });
 
   test("inside fn(, fields match one segment at a time", async () => {
@@ -1363,7 +1357,7 @@ describe("getCompletions: fields and aggregates of the --dataset given", () => {
       { value: "span.op", label: "string" },
       { value: "span.duration", label: "number" },
     ]);
-    const field = ["explore", "acme/", "-d", "spans", "-F"];
+    const field = ["span", "explore", "acme/", "-F"];
 
     // The typed segment never matches past the candidate's: `d` is not `op`
     expect(await values(field, "avg(span.d")).toEqual(["avg(span.duration)"]);

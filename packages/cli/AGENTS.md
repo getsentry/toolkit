@@ -175,11 +175,12 @@ Top-level layout:
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
   `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
   `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
-  `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
+  `local`, `log`, `metric`, `monitor`, `org`, `platform`, `project`, `release`,
   `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
   `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
-  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
-  the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
+  `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus the hidden
+  `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). `explore.ts` builds
+  the `<noun> explore` commands and holds the hidden `sentry explore`. A
   command for one platform, language, or build tool goes in the group for
   the artifact it handles, not at the top level: `debug-files proguard`,
   `debug-files dart-symbol-map`, `debug-files wasm split`, and
@@ -1210,7 +1211,7 @@ Different Sentry API endpoints use different project filtering mechanisms. Never
 | Replay index (`listReplays`) | `projectSlugs` parameter | Direct parameter |
 | Issue index (`listIssuesPaginated`) | `project` parameter or query string | Varies by mode |
 
-When adding a new dataset to `explore`, verify which filtering mechanism the underlying API expects and handle it in `resolveDatasetConfig`. The `explore` command centralizes dataset-specific behavior (sort, query, fetch, field validation) in `resolveDatasetConfig` — add new datasets there rather than scattering `if (dataset === ...)` checks through the `func` body.
+Each dataset has a thin `<noun> explore` command (`span explore`, `log explore`, ...) built by `buildExploreCommand` in `src/commands/explore.ts`, which also holds the hidden `sentry explore` that maps `--dataset` to them. When adding a new dataset, give it an `EXPLORE_NOUNS` entry and a wrapper in its noun's group, verify which filtering mechanism the underlying API expects, and handle it in `resolveDatasetConfig`, which centralizes dataset-specific behavior (sort, query, fetch, field validation) — add new datasets there rather than scattering `if (dataset === ...)` checks through `runExplore`.
 
 ## Rules: `help` as an argument
 

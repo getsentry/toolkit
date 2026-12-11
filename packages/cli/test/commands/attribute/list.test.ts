@@ -178,10 +178,10 @@ describe("buildUsageTip", () => {
     expect(tip).toContain("--fields 'http.method'");
   });
 
-  test("metrics: points at explore", () => {
+  test("metrics: points at metric explore", () => {
     expectTipWithCommand(
       buildUsageTip("tracemetrics", "my-org", undefined, items),
-      "sentry explore my-org/ --dataset metrics -m <metric> -F 'tags[cart.total,number]'",
+      "sentry metric explore my-org/ -m <metric> -F 'tags[cart.total,number]'",
     );
   });
 

@@ -190,6 +190,39 @@ describe("formatExploreTimeSeriesHuman", () => {
     expect(output).not.toContain("Reported ingestion delay");
   });
 
+  test("names each group and lists the groups by rank, with Other last", () => {
+    const data = makeData();
+    const base = at(data.timeSeries, 0);
+    const group = (
+      value: string | null,
+      order: number | undefined,
+      isOther = false,
+    ) => ({
+      ...base,
+      meta: {
+        ...base.meta,
+        ...(order === undefined ? {} : { order }),
+        ...(isOther ? { isOther } : {}),
+      },
+      ...(isOther ? {} : { groupBy: [{ key: "release", value }] }),
+    });
+    // Sentry returns the groups in no particular order.
+    data.timeSeries = [
+      group(null, 1),
+      group(null, undefined, true),
+      group("1.2.3", 0),
+    ];
+
+    const output = formatExploreTimeSeriesHuman(data);
+
+    const first = output.indexOf("release: 1.2.3 (count())");
+    const second = output.indexOf("release: (no value) (count())");
+    const other = output.indexOf("Other (count())");
+    expect(first).toBeGreaterThan(-1);
+    expect(second).toBeGreaterThan(first);
+    expect(other).toBeGreaterThan(second);
+  });
+
   test("does not mistake absent series or buckets for zero-valued results", () => {
     const data = makeData();
     at(data.timeSeries, 0).values = [];
