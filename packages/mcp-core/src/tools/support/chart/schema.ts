@@ -59,11 +59,19 @@ export const chartOutputSchema = z.object({
           .describe(
             "One value per entry of `times`; null where the bucket has no data.",
           ),
+        lowConfidence: bucketIndexesSchema.describe(
+          "Indexes into `times` of buckets whose value Sentry extrapolated from too few sampled events to be reliable.",
+        ),
       }),
     )
     .describe("One series per measure or top group, most events first."),
   peak: z
-    .object({ series: z.string(), time: z.string(), value: z.number() })
+    .object({
+      series: z.string(),
+      time: z.string(),
+      value: z.number(),
+      lowConfidence: z.boolean(),
+    })
     .nullable()
     .describe(
       "Highest bucket that is no longer receiving data; null for grouped charts.",
