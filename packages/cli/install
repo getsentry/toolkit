@@ -219,8 +219,8 @@ require_curl() {
 # Usage: retrying_curl <curl args...>. Retries transient network failures
 # (timeouts, refused connections, HTTP 408, 429, and 5xx) with curl's
 # exponential backoff. The binary needs glibc 2.28 (require_glibc stops before
-# any download on older Linux) or macOS 11, whose curl (7.61, 7.64) has
-# --retry-connrefused (7.52) but not --retry-all-errors (7.71).
+# any download on older Linux), whose curl (7.61) has --retry-connrefused
+# (7.52) but not --retry-all-errors (7.71).
 retrying_curl() {
   curl --retry 3 --retry-connrefused --retry-max-time 60 "$@"
 }
@@ -358,6 +358,9 @@ detect_platform() {
       require_glibc
     fi
   fi
+  if [ "$os" = "darwin" ]; then
+    require_macos
+  fi
 
   if [ "$os" = "windows" ]; then
     suffix=".exe"
@@ -382,6 +385,20 @@ require_glibc() {
     die "${needs} To install the last v3 release (sentry-cli) instead, run: curl -sL ${V3_INSTALLER_URL} | SENTRY_CLI_VERSION=${V3_VERSION} sh" "detect-glibc"
   fi
   install_v3 "$needs"
+}
+
+# The macOS builds embed Node.js 24, which needs macOS 13.5 or later. On an
+# older Mac the binary crashes at launch with a segmentation fault, so stop
+# before the download. Node.js 22 still runs on macOS 11, so the npm package
+# works there. v3 is no fallback: it has no `sentry` command.
+require_macos() {
+  local macos_version
+  macos_version=$(sw_vers -productVersion 2>/dev/null) || return 0
+  matches "$macos_version" '^[0-9]+\.[0-9]+' || return 0
+  local major="${macos_version%%.*}" minor="${macos_version#*.}"
+  minor="${minor%%[!0-9]*}"
+  [ $((major * 1000 + minor)) -lt 13005 ] || return 0
+  die "Sentry CLI v4 needs macOS 13.5 or later, and this Mac runs macOS ${macos_version}. Install Node.js 22 and run: npm install -g sentry" "detect-macos"
 }
 
 # Usage: install_v3 <reason>. Replaces this script with the v3 install steps
