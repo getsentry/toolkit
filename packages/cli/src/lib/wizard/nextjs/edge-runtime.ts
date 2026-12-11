@@ -5,7 +5,6 @@
  * where `proxy.ts` replaces middleware and always runs on Node.js, the wizard
  * only creates it when the project still runs code on Edge:
  * - a `middleware` file, which runs on the Edge runtime by default
- * - deploying to Cloudflare through OpenNext, which runs the SDK's edge build
  * - a route that sets the Edge runtime (deprecated by Next.js)
  */
 
@@ -14,21 +13,12 @@ import path from "node:path";
 import { findFile } from "../../fs-utils.js";
 import { collectGrep } from "../../scan/index.js";
 import { debug } from "../utils/debug.js";
-import {
-  hasPackageInstalled,
-  type PackageDotJson,
-} from "../utils/package-json.js";
 import { getMajorVersion } from "../utils/semver.js";
 
 /** Whether to create `sentry.edge.config`, and why. */
 export type EdgeConfigDecision = {
   create: boolean;
-  reason:
-    | "nextjs-below-16"
-    | "middleware"
-    | "opennext"
-    | "edge-route"
-    | "no-edge-runtime";
+  reason: "nextjs-below-16" | "middleware" | "edge-route" | "no-edge-runtime";
 };
 
 const MIDDLEWARE_EXTENSIONS = [".ts", ".tsx", ".js", ".jsx"];
@@ -77,12 +67,10 @@ const EDGE_RUNTIME_REGEX =
  * Decides whether the wizard should create `sentry.edge.config`.
  *
  * @param nextVersion - Declared `next` version range from package.json
- * @param packageJson - The project's package.json
  * @param cwd - Project root
  */
 export async function getEdgeConfigDecision(
   nextVersion: string | undefined,
-  packageJson: PackageDotJson,
   cwd = process.cwd(),
 ): Promise<EdgeConfigDecision> {
   if ((getMajorVersion(nextVersion) ?? 0) < 16) {
@@ -90,9 +78,6 @@ export async function getEdgeConfigDecision(
   }
   if (await hasMiddlewareFile(cwd)) {
     return { create: true, reason: "middleware" };
-  }
-  if (hasPackageInstalled("@opennextjs/cloudflare", packageJson)) {
-    return { create: true, reason: "opennext" };
   }
   if (await hasEdgeRoute(cwd)) {
     return { create: true, reason: "edge-route" };

@@ -31,7 +31,7 @@ describe("getEdgeConfigDecision", () => {
       "latest",
       "canary",
     ])("always creates the edge config for next@%s", async (version) => {
-      expect(await getEdgeConfigDecision(version, {}, projectDir)).toEqual({
+      expect(await getEdgeConfigDecision(version, projectDir)).toEqual({
         create: true,
         reason: "nextjs-below-16",
       });
@@ -44,7 +44,7 @@ describe("getEdgeConfigDecision", () => {
       async (version) => {
         writeProjectFile("app/page.tsx", "export default function Page() {}");
 
-        expect(await getEdgeConfigDecision(version, {}, projectDir)).toEqual({
+        expect(await getEdgeConfigDecision(version, projectDir)).toEqual({
           create: false,
           reason: "no-edge-runtime",
         });
@@ -60,7 +60,7 @@ describe("getEdgeConfigDecision", () => {
     ])("creates the edge config when %s exists", async (file) => {
       writeProjectFile(file, "export function middleware() {}");
 
-      expect(await getEdgeConfigDecision("^16.0.0", {}, projectDir)).toEqual({
+      expect(await getEdgeConfigDecision("^16.0.0", projectDir)).toEqual({
         create: true,
         reason: "middleware",
       });
@@ -69,22 +69,11 @@ describe("getEdgeConfigDecision", () => {
     it("does not count proxy files, which always run on Node.js", async () => {
       writeProjectFile("proxy.ts", "export function proxy() {}");
 
-      expect(await getEdgeConfigDecision("16.0.0", {}, projectDir)).toEqual({
+      expect(await getEdgeConfigDecision("16.0.0", projectDir)).toEqual({
         create: false,
         reason: "no-edge-runtime",
       });
     });
-
-    it.each(["dependencies", "devDependencies"] as const)(
-      "creates the edge config when @opennextjs/cloudflare is in %s",
-      async (field) => {
-        const packageJson = { [field]: { "@opennextjs/cloudflare": "^1.0.0" } };
-
-        expect(
-          await getEdgeConfigDecision("16.0.0", packageJson, projectDir),
-        ).toEqual({ create: true, reason: "opennext" });
-      },
-    );
   });
 
   describe("edge routes on Next.js 16 and later", () => {
@@ -107,7 +96,7 @@ describe("getEdgeConfigDecision", () => {
       async (file, contents) => {
         writeProjectFile(file, contents);
 
-        expect(await getEdgeConfigDecision("16.0.0", {}, projectDir)).toEqual({
+        expect(await getEdgeConfigDecision("16.0.0", projectDir)).toEqual({
           create: true,
           reason: "edge-route",
         });
@@ -143,7 +132,7 @@ describe("getEdgeConfigDecision", () => {
     ])("ignores %s", async (_name, file, contents) => {
       writeProjectFile(file, contents);
 
-      expect(await getEdgeConfigDecision("16.0.0", {}, projectDir)).toEqual({
+      expect(await getEdgeConfigDecision("16.0.0", projectDir)).toEqual({
         create: false,
         reason: "no-edge-runtime",
       });
@@ -156,7 +145,7 @@ describe("getEdgeConfigDecision", () => {
         "export const runtime = 'edge';",
       );
 
-      expect(await getEdgeConfigDecision("16.0.0", {}, projectDir)).toEqual({
+      expect(await getEdgeConfigDecision("16.0.0", projectDir)).toEqual({
         create: true,
         reason: "middleware",
       });
@@ -168,7 +157,7 @@ describe("getEdgeConfigDecision", () => {
         "export const runtime = 'edge';",
       );
 
-      expect(await getEdgeConfigDecision("15.5.0", {}, projectDir)).toEqual({
+      expect(await getEdgeConfigDecision("15.5.0", projectDir)).toEqual({
         create: true,
         reason: "nextjs-below-16",
       });
