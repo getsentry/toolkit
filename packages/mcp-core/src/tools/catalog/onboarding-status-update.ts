@@ -81,7 +81,7 @@ const connectUpdateSchema = updateBaseSchema.extend({
 
 const updateWithoutExtraSchema = updateBaseSchema.extend({
   stage: AgenticOnboardingStageSchema.exclude([
-    "connect_mcp",
+    "connect_agent",
     "create_project",
     "receive_verification_error",
   ]).describe("A stage that takes no extra metadata."),
