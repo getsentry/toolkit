@@ -1,6 +1,9 @@
 import { transactionProfileV1Fixture } from "@sentry/mcp-server-mocks";
 import { describe, expect, it } from "vitest";
-import { TransactionProfileSchema } from "../../../api-client/schema";
+import {
+  ProfileChunkResponseSchema,
+  TransactionProfileSchema,
+} from "../../../api-client/schema";
 import type {
   ProfileChunk,
   TransactionProfile,
@@ -180,6 +183,46 @@ describe("buildContinuousProfileDetails", () => {
     expect(frames).toContainEqual(
       expect.objectContaining({ function: "native_call", location: "libc.so" }),
     );
+  });
+
+  it("summarizes Android speedscope chunks without sample analysis", () => {
+    const [chunk] = ProfileChunkResponseSchema.parse({
+      chunk: {
+        chunkID: "chunk-android",
+        metadata: { environment: "production" },
+        platform: "android",
+        profiles: [],
+      },
+    }).chunks;
+    if (!chunk) throw new Error("expected a chunk");
+
+    expect(
+      buildContinuousProfileDetails(
+        chunk,
+        {
+          profileUrl,
+          project: "android-app",
+          profilerId: "profiler-xyz789",
+          start: "2024-01-01T00:00:00Z",
+          end: "2024-01-01T01:00:00Z",
+        },
+        { focusOnUserCode: false },
+      ),
+    ).toEqual({
+      profile: {
+        profileType: "continuous",
+        profileUrl,
+        project: "android-app",
+        profilerId: "profiler-xyz789",
+        chunkId: "chunk-android",
+        start: "2024-01-01T00:00:00Z",
+        end: "2024-01-01T01:00:00Z",
+        platform: "android",
+        release: null,
+        environment: "production",
+      },
+      samples: null,
+    });
   });
 });
 

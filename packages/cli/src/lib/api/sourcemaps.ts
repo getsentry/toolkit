@@ -19,18 +19,16 @@
 import { readFile, unlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ApiError, ValidationError } from "../errors.js";
+import { ApiError } from "../errors.js";
 import { resolveOrgRegion } from "../region.js";
-import { type ZipCompression, ZipWriter } from "../sourcemap/zip.js";
+import { ZipWriter } from "../sourcemap/zip.js";
 import {
   assembleArtifactBundle,
   type ChunkInfo,
   type ChunkServerOptions,
   getChunkUploadOptions,
   hashChunks,
-  pickUploadEncoding,
   pollAssembly,
-  type UploadEncoding,
   uploadMissingChunks,
 } from "./chunk-upload.js";
 
@@ -110,30 +108,6 @@ export type UploadOptions = {
 /** Default cap on server-side processing wait (5 minutes), matching the legacy CLI. */
 export const DEFAULT_UPLOAD_MAX_WAIT_MS = 300_000;
 
-/**
- * Translate `--wait`/`--wait-for` flags into {@link UploadOptions} wait config.
- *
- * `--wait` blocks until fully processed; `--wait-for <secs>` does the same but
- * caps the poll. Either flag enables waiting.
- */
-export function resolveUploadWait(flags: {
-  wait?: boolean;
-  "wait-for"?: number;
-}): { wait: boolean; maxWaitMs: number } {
-  const waitFor = flags["wait-for"];
-  if (waitFor !== undefined && (!Number.isFinite(waitFor) || waitFor <= 0)) {
-    throw new ValidationError(
-      "--wait-for must be a positive number of seconds.",
-      "wait-for",
-    );
-  }
-  return {
-    wait: flags.wait === true || waitFor !== undefined,
-    maxWaitMs:
-      waitFor !== undefined ? waitFor * 1000 : DEFAULT_UPLOAD_MAX_WAIT_MS,
-  };
-}
-
 // ── Helpers ─────────────────────────────────────────────────────────
 
 /**
@@ -145,22 +119,52 @@ function urlToBundlePath(url: string): string {
   return url.startsWith("~/") ? `_/_/${url.slice(2)}` : `_/${url}`;
 }
 
+/** First bytes of a Hermes bytecode file (`sentry-cli`'s `is_hermes_bytecode`). */
+const HERMES_MAGIC = Buffer.from([
+  0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f,
+]);
+
+/** Whether `bytes` is a Hermes bytecode bundle, by its magic number. */
+export function isHermesBytecode(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= HERMES_MAGIC.length &&
+    HERMES_MAGIC.equals(bytes.subarray(0, HERMES_MAGIC.length))
+  );
+}
+
+/**
+ * Read the bytes to store for `file`.
+ *
+ * Hermes bytecode is stored as an empty entry. Symbolicator reads a minified
+ * source as UTF-8 text, so bytecode counts as a missing source and the frame
+ * is never mapped. With an empty entry it applies the source map, which is
+ * all a Hermes frame (`1:<bytecode offset>`) needs.
+ */
+async function readEntry(file: ArtifactFile): Promise<Buffer> {
+  // Prefer in-memory content (inline sourcemaps); otherwise read from disk.
+  const bytes = file.content ?? (await readFile(file.path));
+  if (file.type === "minified_source" && isHermesBytecode(bytes)) {
+    return Buffer.alloc(0);
+  }
+  return bytes;
+}
+
 // ── API Functions ───────────────────────────────────────────────────
 
 /**
  * Build an artifact bundle ZIP at the given path.
  *
- * Streams entries to disk via {@link ZipWriter} — only one file's
- * compressed data is held in memory at a time.
+ * Streams DEFLATE entries to disk via {@link ZipWriter.addEntries},
+ * which compresses several files at once and bounds how many are held
+ * in memory.
+ *
+ * Entries are always DEFLATE'd. Sentry stores the assembled ZIP as
+ * uploaded, so compression inside the ZIP is the only compression the
+ * bundle keeps at rest; a wire codec is decoded before storage.
  *
  * @param outputPath - Where to write the ZIP file
  * @param files - Source files and sourcemaps to include
  * @param options.org / project / release - Bundle metadata
- * @param options.compression - ZIP entry compression. Use `"stored"`
- *   when the wire layer will compress the chunks (zstd or gzip);
- *   compressing twice wastes CPU and barely helps wire size.
- *   Defaults to `"deflate"` so callers without a wire codec still
- *   ship reasonably-sized payloads.
  */
 export async function buildArtifactBundle(
   outputPath: string,
@@ -170,7 +174,6 @@ export async function buildArtifactBundle(
     project: string;
     release?: string | undefined;
     dist?: string | undefined;
-    compression?: ZipCompression | undefined;
   },
 ): Promise<void> {
   // Build manifest.json
@@ -209,18 +212,15 @@ export async function buildArtifactBundle(
   });
 
   // Stream ZIP entries to disk
-  const zip = await ZipWriter.create(outputPath, {
-    compression: options.compression,
-  });
+  const zip = await ZipWriter.create(outputPath);
   try {
     await zip.addEntry("manifest.json", Buffer.from(manifest, "utf-8"));
-
-    for (const file of files) {
-      const bundlePath = urlToBundlePath(file.url);
-      // Prefer in-memory content (inline sourcemaps); otherwise read from disk.
-      const content = file.content ?? (await readFile(file.path));
-      await zip.addEntry(bundlePath, content);
-    }
+    await zip.addEntries(
+      files.map((file) => ({
+        name: urlToBundlePath(file.url),
+        read: () => readEntry(file),
+      })),
+    );
 
     await zip.finalize();
   } catch (error) {
@@ -245,15 +245,6 @@ export async function uploadSourcemaps(options: UploadOptions): Promise<void> {
   // Step 1: Get chunk upload configuration
   const serverOptions = await getChunkUploadOptions(org);
 
-  // Pick the wire codec up-front so the ZIP can skip its own
-  // compression pass when the wire layer will handle it. Re-compressing
-  // an already-DEFLATE'd ZIP with zstd/gzip burns CPU for ~0% wire
-  // savings; STORED + zstd saves both CPU and a few percent wire bytes.
-  // Without a wire codec (kill-switch / unsupported codecs) we keep
-  // DEFLATE so the ZIP itself stays small.
-  const encoding = pickUploadEncoding(serverOptions.compression);
-  const zipCompression: ZipCompression = encoding ? "stored" : "deflate";
-
   // Step 2: Build artifact bundle ZIP to a temp file, then upload
   const tmpZipPath = join(tmpdir(), `sentry-artifact-bundle-${Date.now()}.zip`);
   try {
@@ -262,7 +253,6 @@ export async function uploadSourcemaps(options: UploadOptions): Promise<void> {
       project,
       release,
       dist,
-      compression: zipCompression,
     });
     await uploadArtifactBundle({
       tmpZipPath,
@@ -271,7 +261,6 @@ export async function uploadSourcemaps(options: UploadOptions): Promise<void> {
       release,
       dist,
       serverOptions,
-      encoding,
       wait: wait ?? false,
       maxWaitMs: maxWaitMs ?? DEFAULT_UPLOAD_MAX_WAIT_MS,
     });
@@ -298,7 +287,6 @@ async function uploadArtifactBundle(opts: {
   release: string | undefined;
   dist: string | undefined;
   serverOptions: ChunkServerOptions;
-  encoding: UploadEncoding | undefined;
   wait: boolean;
   maxWaitMs: number;
 }): Promise<void> {
@@ -309,7 +297,6 @@ async function uploadArtifactBundle(opts: {
     release,
     dist,
     serverOptions,
-    encoding,
     wait,
     maxWaitMs,
   } = opts;
@@ -360,7 +347,9 @@ async function uploadArtifactBundle(opts: {
     missingChecksums: new Set(firstAssemble.missingChunks ?? []),
     tmpZipPath,
     serverOptions,
-    encoding,
+    // No wire codec: the ZIP entries are already DEFLATE'd, so zstd or
+    // gzip on top costs CPU for almost no wire savings.
+    encoding: undefined,
     regionUrl,
   });
 

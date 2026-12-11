@@ -8,12 +8,7 @@
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
-import {
-  choiceListParser,
-  parseDirectoryPath,
-  parseFilePath,
-  parseText,
-} from "../../lib/completion-target.js";
+import { parseDirectoryPath } from "../../lib/completion-target.js";
 import {
   colorTag,
   mdKvTable,
@@ -21,10 +16,15 @@ import {
 } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import {
+  EXT_FLAG,
+  IGNORE_FILE_FLAG,
+  IGNORE_FLAG,
+  splitListFlag,
+} from "../../lib/upload-flags.js";
+import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
   buildIgnoreMatcher,
-  DEFAULT_EXTENSIONS,
   diagnoseEmptyDiscovery,
   discoverFilePairs,
   injectDirectory,
@@ -109,25 +109,9 @@ export const injectCommand = buildCommand({
       ],
     },
     flags: {
-      ext: {
-        kind: "parsed",
-        parse: choiceListParser([...DEFAULT_EXTENSIONS]),
-        brief:
-          "Comma-separated file extensions to process (default: .js,.cjs,.mjs)",
-        optional: true,
-      },
-      ignore: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Comma-separated glob patterns to exclude (gitignore-style)",
-        optional: true,
-      },
-      "ignore-file": {
-        kind: "parsed",
-        parse: parseFilePath,
-        brief: "Path to a file with gitignore-style patterns to exclude",
-        optional: true,
-      },
+      ext: EXT_FLAG,
+      ignore: IGNORE_FLAG,
+      "ignore-file": IGNORE_FILE_FLAG,
       "dry-run": {
         kind: "boolean",
         brief: "Show what would be modified without writing",
@@ -147,9 +131,9 @@ export const injectCommand = buildCommand({
   async *func(
     this: SentryContext,
     flags: {
-      ext?: string;
-      ignore?: string;
-      "ignore-file"?: string;
+      ext?: readonly string[];
+      ignore?: readonly string[];
+      "ignore-file"?: string[];
       "dry-run"?: boolean;
       "allow-empty"?: boolean;
     },
@@ -161,14 +145,12 @@ export const injectCommand = buildCommand({
     // missing-.map bundler misconfiguration; --allow-empty opts out.
     await assertDirectoryReadable(dir);
 
-    const extensions = flags.ext?.split(",").map((e) => e.trim());
+    const extensions = splitListFlag(flags.ext);
     const extSet = extensions
       ? new Set(extensions.map((e) => (e.startsWith(".") ? e : `.${e}`)))
       : undefined;
 
-    const ignorePatterns = flags.ignore
-      ? flags.ignore.split(",").map((p) => p.trim())
-      : undefined;
+    const ignorePatterns = splitListFlag(flags.ignore);
     const ignoreMatcher = await buildIgnoreMatcher(
       ignorePatterns,
       flags["ignore-file"],

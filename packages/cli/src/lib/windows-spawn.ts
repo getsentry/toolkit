@@ -211,7 +211,8 @@ export function resolveSpawnTarget(
 
 /**
  * Spawn the command a user asked `sentry local run` or `sentry monitor run`
- * to run, resolved with {@link resolveSpawnTarget}.
+ * to run, or a tool `sentry wizard` runs (the package manager, the clipboard
+ * command), resolved with {@link resolveSpawnTarget}.
  *
  * @param options - Passed to `spawn()`, plus `resolveCwd`: the directory a
  *   relative command path is resolved against. It is separate from `cwd`, so

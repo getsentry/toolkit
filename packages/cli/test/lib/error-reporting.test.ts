@@ -24,6 +24,7 @@ import { formatAuthHeader } from "../../src/lib/auth-header.js";
 import {
   buildLocalUiUrl,
   validateOpenHost,
+  validateSessionHost,
 } from "../../src/commands/local/ui.js";
 import {
   classifySilenced,
@@ -45,6 +46,7 @@ import {
   MalformedAuthTokenError,
   OutputError,
   PORT_HELD_BY_DAEMON_FIELD,
+  HANDOFF_SIGN_IN_FIELD,
   PORT_IN_USE_FIELD,
   ResolutionError,
   SeerError,
@@ -412,22 +414,17 @@ describe("classifySilenced", () => {
     expect(classifySilenced(error)).toBe("user_input_error");
   });
 
-  test.each([
-    // The CLI built these UI URLs itself, so a failure is a CLI bug.
-    [
-      "a non-loopback receiver",
-      () => buildLocalUiUrl("http://10.1.2.3:8969/stream"),
-    ],
-    [
-      "a discovery URL on another receiver",
-      () =>
-        buildLocalUiUrl(
-          "http://localhost:8969/stream",
-          "http://localhost:9999/_local/v1/ui/sessions?cap=x",
-        ),
-    ],
-  ])("does NOT silence a Local UI URL with %s", (_label, build) => {
-    const error = thrownBy(build);
+  test("silences --session with a non-loopback --host (CLI-5CY)", () => {
+    const error = thrownBy(() => validateSessionHost("web", "0.0.0.0"));
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(classifySilenced(error)).toBe("user_input_error");
+  });
+
+  test("does NOT silence a Local UI URL with a non-loopback receiver", () => {
+    // The CLI built this UI URL itself, so a failure is a CLI bug.
+    const error = thrownBy(() =>
+      buildLocalUiUrl("http://10.1.2.3:8969/stream"),
+    );
     expect(error).toBeInstanceOf(ValidationError);
     expect(classifySilenced(error)).toBeNull();
   });
@@ -449,6 +446,17 @@ describe("classifySilenced", () => {
     expect(
       classifySilenced(
         new ValidationError("Command not found: npm", COMMAND_NOT_FOUND_FIELD),
+      ),
+    ).toBe("user_validation");
+  });
+
+  test("silences a handoff sign-in that didn't finish (CLI-5BT)", () => {
+    expect(
+      classifySilenced(
+        new ValidationError(
+          "Sentry handoff sign-in failed.",
+          HANDOFF_SIGN_IN_FIELD,
+        ),
       ),
     ).toBe("user_validation");
   });
@@ -545,6 +553,20 @@ describe("classifySilenced", () => {
   test("does NOT silence a 2xx ApiError when SENTRY_URL points at SaaS", () => {
     withSentryUrl("https://sentry.io", () => {
       expect(classifySilenced(unexpectedResponse())).toBeNull();
+    });
+  });
+
+  test("silences a 501 ApiError on self-hosted (CLI-5W8)", () => {
+    withSentryUrl("http://localhost:8000", () => {
+      expect(
+        classifySilenced(new ApiError("Unsupported method ('PUT')", 501)),
+      ).toBe("unexpected_response_self_hosted");
+    });
+  });
+
+  test("does NOT silence a 501 ApiError when SENTRY_URL points at SaaS", () => {
+    withSentryUrl("https://sentry.io", () => {
+      expect(classifySilenced(new ApiError("Not Implemented", 501))).toBeNull();
     });
   });
 

@@ -150,6 +150,18 @@ export const TOOL_NAMES = ["tool1", "tool2"] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 ```
 
+### Lookup Tables with Outside Keys
+
+Look up a key that comes from Sentry data or tool input, such as a tag key or
+span op, in a plain-object table with `lookupKnownKey` from
+`packages/mcp-core/src/internal/type-guards.ts`, or use a `Map`. A plain
+`table[key]` also reads `Object.prototype`, so a tag named `constructor`
+returns a function, which breaks `structuredClone` and JSON output.
+
+```typescript
+const label = lookupKnownKey(NAVIGATION_SPAN_LABELS, span.op);
+```
+
 ## References
 
 - Error handling: [error-handling.md](error-handling.md)

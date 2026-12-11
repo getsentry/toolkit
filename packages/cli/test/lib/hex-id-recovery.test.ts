@@ -11,7 +11,7 @@
  * CLI-16G / CLI-M0 / CLI-197, and the over-nested path from CLI-16G.
  */
 
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { ResolutionError, ValidationError } from "../../src/lib/errors.js";
 import {
   ADAPTERS,
@@ -58,6 +58,14 @@ describe("preNormalize", () => {
       cleaned: "@latest",
       sentinel: "@latest",
     });
+  });
+
+  test("strips a key= or key: label (CLI-1F5)", () => {
+    expect(preNormalize(`id=${VALID_32}`)).toEqual({ cleaned: VALID_32 });
+    expect(preNormalize(`event_id: ${VALID_32}`)).toEqual({
+      cleaned: VALID_32,
+    });
+    expect(preNormalize("trace-id=abc12345")).toEqual({ cleaned: "abc12345" });
   });
 
   test("strips span- URL fragment prefix", () => {
@@ -495,6 +503,21 @@ describe("recoverHexId decision tree", () => {
     expect(adapterCalled).toBe(false);
   });
 
+  test("id=<event ID> is stripped to the ID without a lookup (CLI-1F5)", async () => {
+    let adapterCalled = false;
+    stubAdapter("event", async () => {
+      adapterCalled = true;
+      return [];
+    });
+    const r = await recoverHexId(`id=${VALID_32}`, "event", CLEAN_CTX);
+    expect(r).toMatchObject({
+      kind: "stripped",
+      id: VALID_32,
+      stripped: "id=",
+    });
+    expect(adapterCalled).toBe(false);
+  });
+
   test("URL-prefixed UUID-dashed valid event ID: stripped field describes transformation", async () => {
     // When preNormalize removes BOTH the URL prefix AND UUID dashes,
     // `cleaned` is no longer a literal substring of the lowercased raw
@@ -584,6 +607,30 @@ describe("handleRecoveryResult", () => {
       opts,
     );
     expect(id).toBe(VALID_32);
+  });
+
+  test("stripped warns to pass the ID alone", () => {
+    const stderr = vi
+      .spyOn(process.stderr, "write")
+      .mockImplementation(() => true);
+    try {
+      handleRecoveryResult(
+        {
+          kind: "stripped",
+          id: VALID_32,
+          original: `id=${VALID_32}`,
+          stripped: "id=",
+        },
+        fallback,
+        opts,
+      );
+      const text = stderr.mock.calls.map((call) => String(call[0])).join("");
+      expect(text).toContain(
+        `Stripped 'id=' from the event ID. Pass the ID alone next time: ${VALID_32}`,
+      );
+    } finally {
+      stderr.mockRestore();
+    }
   });
 
   test("fuzzy returns the ID", () => {

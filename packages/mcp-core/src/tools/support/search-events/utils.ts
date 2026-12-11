@@ -4,7 +4,11 @@ import {
   type ParseResultToken,
   parseSearch,
 } from "@sentry/search-syntax/parser";
-import { TermOperator, Token } from "@sentry/search-syntax/tokens";
+import {
+  BooleanOperator,
+  TermOperator,
+  Token,
+} from "@sentry/search-syntax/tokens";
 import { getActiveSpan } from "@sentry/core";
 import { z } from "zod";
 import type {
@@ -18,6 +22,7 @@ import type {
   TraceItemType,
 } from "../../../api-client";
 import { UserInputError } from "../../../errors";
+import { withProviderFallback } from "../../../internal/agents/provider-fallback";
 import {
   agentTool,
   recordAgentToolResultCount,
@@ -226,12 +231,145 @@ export function looksLikeSentrySearchSyntax(
 }
 
 /**
- * Note for an untranslated query that ran as literal text and matched nothing.
+ * Time range that a query's absolute `timestamp` bounds ask for, such as
+ * `timestamp:>=2026-01-01T00:00:00Z`.
+ *
+ * A query that runs as written still gets the default `statsPeriod`, which
+ * would cut off a range that starts earlier. Only top-level, non-negated
+ * bounds count; a missing end means until now.
+ */
+export function timeRangeFromTimestampFilters(
+  query?: string,
+): { start: string; end: string } | null {
+  const trimmedQuery = query?.trim().replace(LINE_BREAK_PATTERN, " ");
+  const tokens = trimmedQuery ? parseSearch(trimmedQuery) : null;
+  // A top-level OR means a bound constrains only one branch, so it cannot
+  // narrow the time range of the whole query.
+  if (
+    !tokens ||
+    tokens.some(
+      (token) =>
+        token.type === Token.LOGIC_BOOLEAN &&
+        token.value === BooleanOperator.OR,
+    )
+  ) {
+    return null;
+  }
+  let start: number | undefined;
+  let end: number | undefined;
+  for (const token of tokens) {
+    if (
+      token.type !== Token.FILTER ||
+      token.negated ||
+      token.key.text !== "timestamp" ||
+      token.value.type !== Token.VALUE_ISO_8601_DATE
+    ) {
+      continue;
+    }
+    const time = Date.parse(token.value.text);
+    if (Number.isNaN(time)) {
+      continue;
+    }
+    if (
+      token.operator === TermOperator.GREATER_THAN ||
+      token.operator === TermOperator.GREATER_THAN_EQUAL
+    ) {
+      start = Math.max(start ?? time, time);
+    } else if (
+      token.operator === TermOperator.LESS_THAN ||
+      token.operator === TermOperator.LESS_THAN_EQUAL
+    ) {
+      end = Math.min(end ?? time, time);
+    }
+  }
+  if (start === undefined) {
+    return null;
+  }
+  return {
+    start: new Date(start).toISOString(),
+    end: new Date(end ?? Date.now()).toISOString(),
+  };
+}
+
+/** A request the search agent suggests. It is shown to the caller, never run. */
+export type SearchSuggestion = {
+  query: string;
+  fields?: readonly string[] | undefined;
+  sort?: string | undefined;
+};
+
+const sameList = (left?: readonly string[], right?: readonly string[]) =>
+  (left ?? []).join("\n") === (right ?? []).join("\n");
+
+/**
+ * Hint that names the agent's suggested request, or null when it would not
+ * help: it changes nothing that ran, drops the whole query, or trades a
+ * structured filter for full-text matching.
+ */
+export function formatSearchSuggestion(params: {
+  ran: SearchSuggestion;
+  suggestion: SearchSuggestion | null;
+  dataset: SearchSyntaxDataset;
+}): string | null {
+  const { ran, suggestion, dataset } = params;
+  if (!suggestion) {
+    return null;
+  }
+  const query = suggestion.query.trim();
+  if (
+    (!query && ran.query.trim() !== "") ||
+    isSemanticFilterDowngrade(ran.query, query, dataset)
+  ) {
+    return null;
+  }
+  const parts = [
+    ...(query !== ran.query.trim() ? [`query \`${query}\``] : []),
+    ...(suggestion.fields?.length && !sameList(suggestion.fields, ran.fields)
+      ? [
+          `fields ${suggestion.fields.map((field) => `\`${field}\``).join(", ")}`,
+        ]
+      : []),
+    ...(suggestion.sort?.trim() && suggestion.sort.trim() !== ran.sort?.trim()
+      ? [`sort \`${suggestion.sort.trim()}\``]
+      : []),
+  ];
+  if (parts.length === 0) {
+    return null;
+  }
+  return `Suggested request, not run: ${parts.join(", ")}. Check that it matches what you meant before you retry with it.`;
+}
+
+/**
+ * Ask a search agent for a suggestion. A suggestion is optional, so a provider
+ * outage or an agent that can't answer gives null instead of failing the
+ * search.
+ */
+export async function suggestWithAgent<T>(
+  operation: string,
+  run: () => Promise<T>,
+): Promise<T | null> {
+  try {
+    return await withProviderFallback<T | null>({
+      operation,
+      fallback: () => null,
+      run,
+    });
+  } catch (error) {
+    if (error instanceof UserInputError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
+/**
+ * Note for a query of plain words that ran as literal text and matched
+ * nothing, when the agent gave no suggestion.
  *
  * Only multi-word queries without Sentry filters or quotes get the note, so
  * single terms, quoted phrases, and structured searches stay unchanged.
  */
-export function formatUntranslatedQueryNote(
+export function formatLiteralTextQueryNote(
   query: string | undefined,
   syntaxExample: string,
   dataset?: SearchSyntaxDataset,
@@ -244,7 +382,7 @@ export function formatUntranslatedQueryNote(
   ) {
     return null;
   }
-  return `\`query\` was not translated from natural language because no embedded agent or Seer translation was available, so Sentry searched for it as literal text and found nothing. Retry with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
+  return `\`query\` ran as written, so Sentry searched for its words as literal text and found nothing. Retry with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
 }
 
 export function readRegexFilterValue(

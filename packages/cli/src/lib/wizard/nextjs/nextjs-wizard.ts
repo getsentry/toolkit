@@ -81,6 +81,8 @@ import {
   MIN_SDK_VERSION_WITH_CONFIG_SUBPATH,
   getExampleApiRouteDynamicStrategy,
   getWithSentryConfigImportPath,
+  getNextConfigModifyStrategy,
+  type NextConfigFileType,
 } from "./utils.js";
 import { SENTRY_NEXTJS_ROOT_IMPORT_PATH } from "./templates.js";
 import { warnIfNodeVersionUnsupportedBySdkV11 } from "../utils/node-version.js";
@@ -266,7 +268,7 @@ The wizard will import ${chalk.cyan(
 
       await promises.writeFile(
         path.join(process.cwd(), ...pagesLocation, underscoreErrorFileName),
-        getSentryDefaultUnderscoreErrorPage(),
+        getSentryDefaultUnderscoreErrorPage(typeScriptDetected),
         { encoding: "utf8", flag: "w" },
       );
 
@@ -402,45 +404,9 @@ The wizard will import ${chalk.cyan(
     }
   });
 
-  await traceStep("add-generate-metadata-function", async () => {
-    const isNext14 = getNextJsVersionBucket(nextVersion) === "14.x";
-    const appDirLocation = getMaybeAppDirLocation();
-
-    // We only need this specific change for app router on next@14
-    if (!appDirLocation || !isNext14) {
-      return;
-    }
-
-    const appDirPath = path.join(process.cwd(), ...appDirLocation);
-    const hasRootLayout = hasRootLayoutFile(appDirPath);
-
-    if (!hasRootLayout) {
-      const newRootLayoutFilename = `layout.${
-        typeScriptDetected ? "tsx" : "jsx"
-      }`;
-
-      await promises.writeFile(
-        path.join(appDirPath, newRootLayoutFilename),
-        getRootLayoutWithGenerateMetadata(typeScriptDetected),
-        { encoding: "utf8", flag: "w" },
-      );
-
-      clack.log.success(
-        `Created ${chalk.cyan(
-          path.join(...appDirLocation, newRootLayoutFilename),
-        )}.`,
-      );
-    } else {
-      clack.log.info(
-        `It seems like you already have a root layout component. Please add or modify your generateMetadata function.`,
-      );
-
-      await showCopyPasteInstructions({
-        filename: `layout.${typeScriptDetected ? "tsx" : "jsx"}`,
-        codeSnippet: getGenerateMetadataSnippet(typeScriptDetected),
-      });
-    }
-  });
+  await traceStep("add-generate-metadata-function", () =>
+    addGenerateMetadataFunction(nextVersion, typeScriptDetected),
+  );
 
   const shouldCreateExamplePage = await askShouldCreateExamplePage();
   if (shouldCreateExamplePage) {
@@ -539,16 +505,12 @@ async function createOrMergeNextJsFiles(
   const selectedFeatures = await featureSelectionPrompt([
     {
       id: "performance",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Tracing",
-      )} to track the performance of your application?`,
+      flag: "tracing",
       enabledHint: "recommended",
     },
     {
       id: "replay",
-      prompt: `Do you want to enable ${chalk.bold(
-        "Session Replay",
-      )} to get a video-like reproduction of errors during a user session?`,
+      flag: "replay",
       enabledHint: "recommended, but increases bundle size",
     },
   ] as const);
@@ -558,6 +520,7 @@ async function createOrMergeNextJsFiles(
   const configVariants = ["server", "edge"] as const;
 
   for (const configVariant of configVariants) {
+    // oxlint-disable-next-line no-await-in-loop -- each config step can prompt the user, so the steps run in turn
     await traceStep(`create-sentry-${configVariant}-config`, async () => {
       const jsConfig = `sentry.${configVariant}.config.js`;
       const tsConfig = `sentry.${configVariant}.config.ts`;
@@ -827,7 +790,7 @@ async function createOrMergeNextJsFiles(
       tunnelRoute: sdkConfigOptions.tunnelRoute,
     });
 
-    const nextConfigPossibleFilesMap = {
+    const nextConfigPossibleFilesMap: Record<NextConfigFileType, string> = {
       js: "next.config.js",
       mjs: "next.config.mjs",
       cjs: "next.config.cjs",
@@ -836,28 +799,32 @@ async function createOrMergeNextJsFiles(
       cts: "next.config.cts",
     };
 
-    const foundNextConfigFile = Object.entries(nextConfigPossibleFilesMap).find(
-      ([, fileName]) => existsSync(path.join(process.cwd(), fileName)),
-    );
+    // `type: "module"` makes Node load `.js` files as ESM. It also tells us
+    // whether the user prefers ESM when we create a new config.
+    let isTypeModule = false;
+    try {
+      const packageJsonText = await promises.readFile(
+        path.join(process.cwd(), "package.json"),
+        "utf8",
+      );
+      const packageJson = JSON.parse(packageJsonText);
+      if (packageJson.type === "module") {
+        isTypeModule = true;
+      }
+    } catch (error) {
+      debug(error);
+      // noop
+    }
+
+    const foundNextConfigFile = (
+      Object.entries(nextConfigPossibleFilesMap) as [
+        NextConfigFileType,
+        string,
+      ][]
+    ).find(([, fileName]) => existsSync(path.join(process.cwd(), fileName)));
 
     if (!foundNextConfigFile) {
       Sentry.setTag("next-config-strategy", "create");
-
-      // Try to figure out whether the user prefers ESM
-      let isTypeModule = false;
-      try {
-        const packageJsonText = await promises.readFile(
-          path.join(process.cwd(), "package.json"),
-          "utf8",
-        );
-        const packageJson = JSON.parse(packageJsonText);
-        if (packageJson.type === "module") {
-          isTypeModule = true;
-        }
-      } catch (error) {
-        debug(error);
-        // noop
-      }
 
       // We are creating `next.config.(m)js` files by default as they are supported by the most Next.js versions
       const configFilename = isTypeModule
@@ -889,7 +856,12 @@ async function createOrMergeNextJsFiles(
     const [foundNextConfigFileType, foundNextConfigFileFilename] =
       foundNextConfigFile;
 
-    if (foundNextConfigFileType === "js" || foundNextConfigFileType === "cjs") {
+    const modifyStrategy = getNextConfigModifyStrategy(
+      foundNextConfigFileType,
+      isTypeModule,
+    );
+
+    if (modifyStrategy === "append-cjs") {
       Sentry.setTag("next-config-strategy", "modify");
 
       const nextConfigCjsContent = readFileSync(
@@ -935,12 +907,7 @@ async function createOrMergeNextJsFiles(
       Sentry.setTag("next-config-mod-result", "success");
     }
 
-    if (
-      foundNextConfigFileType === "mjs" ||
-      foundNextConfigFileType === "mts" ||
-      foundNextConfigFileType === "cts" ||
-      foundNextConfigFileType === "ts"
-    ) {
+    if (modifyStrategy === "wrap-esm") {
       const nextConfigMjsContent = readFileSync(
         path.join(process.cwd(), foundNextConfigFileFilename),
         "utf8",
@@ -1086,6 +1053,47 @@ async function createOrMergeNextJsFiles(
       }
     }
   });
+}
+
+export async function addGenerateMetadataFunction(
+  nextVersion: string | undefined,
+  typeScriptDetected: boolean,
+): Promise<void> {
+  const isNext14 = getNextJsVersionBucket(nextVersion) === "14.x";
+  const appDirLocation = getMaybeAppDirLocation();
+
+  // We only need this specific change for app router on next@14
+  if (!appDirLocation || !isNext14) {
+    return;
+  }
+
+  const appDirPath = path.join(process.cwd(), ...appDirLocation);
+  const hasRootLayout = hasRootLayoutFile(appDirPath);
+
+  if (!hasRootLayout) {
+    const newRootLayoutFilename = `layout.${typeScriptDetected ? "tsx" : "jsx"}`;
+
+    await promises.writeFile(
+      path.join(appDirPath, newRootLayoutFilename),
+      getRootLayoutWithGenerateMetadata(typeScriptDetected),
+      { encoding: "utf8", flag: "w" },
+    );
+
+    clack.log.success(
+      `Created ${chalk.cyan(
+        path.join(...appDirLocation, newRootLayoutFilename),
+      )}.`,
+    );
+  } else {
+    clack.log.info(
+      `It seems like you already have a root layout component. Please add or modify your generateMetadata function.`,
+    );
+
+    await showCopyPasteInstructions({
+      filename: `layout.${typeScriptDetected ? "tsx" : "jsx"}`,
+      codeSnippet: getGenerateMetadataSnippet(typeScriptDetected),
+    });
+  }
 }
 
 function hasDirectoryPathFromRoot(dirnameOrDirs: string | string[]): boolean {

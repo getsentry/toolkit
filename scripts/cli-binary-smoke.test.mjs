@@ -52,4 +52,17 @@ describe("smokeTest", () => {
     );
     assert.match(smokeTest(binary)[0], /auth status exited 0/);
   });
+
+  test("runs the binary with a runtime", () => {
+    const script = join(directory, "script");
+    writeFileSync(script, "not executable on its own");
+    const runtime = fakeBinary(
+      "runtime",
+      `  "${script}") shift; case "$1" in\n${WORKING}\n  esac ;;`,
+    );
+    assert.deepEqual(
+      smokeTest(script, { expectedVersion: "4.0.0", runtime }),
+      [],
+    );
+  });
 });

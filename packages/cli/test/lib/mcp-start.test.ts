@@ -62,11 +62,16 @@ vi.mock("../../src/lib/db/auth.js", async (importOriginal) => {
 const scopeChecks = vi.hoisted(() => ({
   calls: [] as { organizationSlug?: string; accessToken: string }[],
   result: undefined as Error | undefined,
+  /** The project slug Sentry returns; undefined keeps the configured one. */
+  projectSlug: undefined as string | undefined,
 }));
 
 vi.mock("../../src/lib/mcp/scope-check.js", () => ({
   assertMcpScopeExists: vi.fn(
-    async (config: { organizationSlug?: string }, accessToken: string) => {
+    async (
+      config: { organizationSlug?: string; projectSlug?: string },
+      accessToken: string,
+    ) => {
       scopeChecks.calls.push({
         ...(config.organizationSlug !== undefined && {
           organizationSlug: config.organizationSlug,
@@ -76,6 +81,7 @@ vi.mock("../../src/lib/mcp/scope-check.js", () => ({
       if (scopeChecks.result) {
         throw scopeChecks.result;
       }
+      return scopeChecks.projectSlug ?? config.projectSlug;
     },
   ),
 }));
@@ -107,6 +113,7 @@ beforeEach(async () => {
   served.calls = [];
   scopeChecks.calls = [];
   scopeChecks.result = undefined;
+  scopeChecks.projectSlug = undefined;
   workingDir = process.cwd();
   await resetHostScopingState();
 });
@@ -217,6 +224,16 @@ describe("serveMcp scope", () => {
     expect(scopeChecks.calls).toEqual([
       { organizationSlug: "acme", accessToken: "cli-session-token" },
     ]);
+  });
+
+  test("serves the project's slug when the target names it by ID", async () => {
+    setAuthToken("cli-session-token", undefined, undefined, {
+      host: "https://sentry.io",
+    });
+    scopeChecks.projectSlug = "web";
+
+    const { config } = await start(["acme/4509062593708032"]);
+    expect(config.projectSlug).toBe("web");
   });
 
   test("does not serve a scope Sentry reports as not found", async () => {

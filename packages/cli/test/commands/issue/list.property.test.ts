@@ -28,6 +28,7 @@ import {
 } from "../../../src/commands/issue/list.js";
 import type { IssueTableRow } from "../../../src/lib/formatters/human.js";
 import type { SentryIssue } from "../../../src/types/index.js";
+import { isAllDigits } from "../../../src/lib/utils.js";
 import { DEFAULT_NUM_RUNS } from "../../model-based/helpers.js";
 
 const {
@@ -49,6 +50,9 @@ const slugArb = array(
   constantFrom(..."abcdefghijklmnopqrstuvwxyz0123456789-".split("")),
   { minLength: 1, maxLength: 12 },
 ).map((chars) => chars.join(""));
+
+/** Sentry project slugs are never all digits; an all-digit value is an ID. */
+const projectSlugArb = slugArb.filter((s) => !isAllDigits(s));
 
 /** Generates an IssueTableRow for testing trimWithProjectGuarantee */
 const issueWithOptionsArb = tuple(slugArb, slugArb).map(
@@ -459,7 +463,7 @@ describe("property: buildProjectAliasMap", () => {
   test("every result gets an alias entry", () => {
     fcAssert(
       property(
-        uniqueArray(tuple(slugArb, slugArb), {
+        uniqueArray(tuple(slugArb, projectSlugArb), {
           minLength: 1,
           maxLength: 10,
           selector: ([org, proj]) => `${org}/${proj}`,

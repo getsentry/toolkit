@@ -1,0 +1,12 @@
+import createSentrySDK, { type ProguardUploadParams, ReactNativeXcodeParams as Xcode } from "sentry";
+const sdk = createSentrySDK({ token: "t" });
+const params: ProguardUploadParams = { paths: ["mapping.txt"] };
+await sdk.proguard.upload(params);
+await sdk.proguard.uuid({ path: "mapping.txt" });
+await sdk["dart-symbol-map"].upload({ path: "map.json" });
+await sdk["wasm-split"]({ path: "app.wasm" });
+const xcode: Xcode = {};
+await sdk["react-native"].xcode(xcode);
+await createSentrySDK()["react-native"].gradle({});
+await sdk["debug-files"].proguard.upload(params);
+await sdk.run("proguard", "upload", "mapping.txt");

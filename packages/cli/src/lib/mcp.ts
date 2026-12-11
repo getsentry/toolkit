@@ -467,8 +467,10 @@ export async function serveMcp(
   // Every call carries the scope, so report one that does not exist now,
   // naming it, instead of as a generic 404 on each call.
   const { assertMcpScopeExists } = await import("./mcp/scope-check.js");
-  await assertMcpScopeExists(config, accessToken);
-  await serveMcpStdio(config, {
+  // The check resolves a project named by ID to the slug tools compare with.
+  const projectSlug = await assertMcpScopeExists(config, accessToken);
+  const scopedConfig = { ...config, projectSlug };
+  await serveMcpStdio(scopedConfig, {
     accessToken,
     // Force a refresh past the usual threshold: the upstream already rejected
     // the current token, so mirror `--follow`'s refresh-on-401 behavior. The

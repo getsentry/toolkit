@@ -399,6 +399,52 @@ describe("ensureScopesForAction", () => {
     expect(login).not.toHaveBeenCalled();
   });
 
+  test.each([
+    ["without a TTY", { inputIsTty: () => false }],
+    [
+      "when prompts are disabled (--yes/--json)",
+      { promptsAllowed: () => false },
+    ],
+  ])(
+    "relays the device code to a coding agent %s",
+    async (_case, overrides) => {
+      const login = vi.fn().mockResolvedValue({ method: "oauth" });
+
+      await expect(
+        ensureScopesForAction(
+          ["org:integrations"],
+          "Removing an integration",
+          login,
+          runtime({
+            getAuthScopes: vi.fn().mockResolvedValue(withoutIntegrations),
+            agentDetected: () => true,
+            getReauthorizationAccountId: () => "work-account",
+            ...overrides,
+          }),
+        ),
+      ).resolves.toBe("elevated");
+      expect(login).toHaveBeenCalledWith({
+        accountId: "work-account",
+        relayDeviceCode: true,
+      });
+    },
+  );
+
+  test("lets an agent in an interactive terminal approve in the browser", async () => {
+    const login = vi.fn().mockResolvedValue({ method: "oauth" });
+
+    await ensureScopesForAction(
+      ["org:integrations"],
+      "x",
+      login,
+      runtime({
+        getAuthScopes: vi.fn().mockResolvedValue(withoutIntegrations),
+        agentDetected: () => true,
+      }),
+    );
+    expect(login).toHaveBeenCalledWith();
+  });
+
   test("leaves env and auth tokens to the API", async () => {
     const login = vi.fn();
     const testRuntime = runtime({

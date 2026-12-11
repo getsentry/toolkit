@@ -454,8 +454,30 @@ describe("get_alert_rule", () => {
     });
   });
 
-  it("treats digit-only values as exact names with kind all", async () => {
+  it("resolves a numeric Alert ID with kind all, as linked from alert notifications", async () => {
     mswServer.use(
+      http.get(`${organizationApi}/workflows/`, () => {
+        throw new Error("An Alert ID should not run a name search");
+      }),
+      http.get(`${organizationApi}/detectors/`, () => {
+        throw new Error("An Alert ID should not run a name search");
+      }),
+    );
+
+    expect(
+      getStructuredContent(
+        await getRule({ kind: "all", projectSlug: project.slug }),
+      ),
+    ).toMatchObject({
+      alertRule: { id: issueAlertRule.id, name: issueAlertRule.name },
+    });
+  });
+
+  it("falls back to exact names after a numeric ID miss with kind all", async () => {
+    mswServer.use(
+      http.get(`${organizationApi}/workflows/123/project-scope/`, () =>
+        HttpResponse.json({ detail: "Not found" }, { status: 404 }),
+      ),
       http.get(`${organizationApi}/workflows/`, () => HttpResponse.json([])),
       http.get(`${organizationApi}/detectors/`, () =>
         HttpResponse.json([{ ...detector, name: "123" }]),
@@ -487,6 +509,21 @@ describe("get_alert_rule", () => {
       );
     },
   );
+
+  it("names the other ID forms when a numeric ID matches nothing", async () => {
+    mswServer.use(
+      http.get(`${organizationApi}/workflows/404/project-scope/`, () =>
+        HttpResponse.json({ detail: "Not found" }, { status: 404 }),
+      ),
+      http.get(`${organizationApi}/workflows/`, () => HttpResponse.json([])),
+      http.get(`${organizationApi}/detectors/`, () => HttpResponse.json([])),
+    );
+    await expect(
+      getRule({ kind: "all", projectSlug: project.slug, ruleIdOrName: "404" }),
+    ).rejects.toThrow(
+      'Alert rule "404" was not found as an Alert ID or exact name. For a legacy metric alert ID use kind=metric; for a Metric Monitor ID use detector:<id>. To list alert rules, use find_alert_rules.',
+    );
+  });
 
   it("points to find_alert_rules when no rule matches", async () => {
     mswServer.use(

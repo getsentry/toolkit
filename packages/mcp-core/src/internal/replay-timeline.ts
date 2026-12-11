@@ -10,6 +10,8 @@
  * deduplication rules this mirrors.
  */
 
+import { lookupKnownKey } from "./type-guards";
+
 export const REPLAY_TIMELINE_CATEGORIES = [
   "navigation",
   "click",
@@ -331,7 +333,7 @@ function parseSpan(
   }
 
   const description = truncate(asString(payload["description"]));
-  const navigationLabel = NAVIGATION_SPAN_LABELS[op];
+  const navigationLabel = lookupKnownKey(NAVIGATION_SPAN_LABELS, op);
   if (navigationLabel) {
     return {
       timestampMs,

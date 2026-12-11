@@ -46,14 +46,17 @@ import {
 } from "@stricli/core";
 import { redactCredentialText } from "./credential-redaction.js";
 import {
+  ALERT_RULE_INPUT_FIELD,
   ApiError,
   AuthError,
   CliError,
   COMMAND_NOT_FOUND_FIELD,
   ContextError,
   DeviceFlowError,
+  HANDOFF_SIGN_IN_FIELD,
   HOST_NOT_LOOPBACK_FIELD,
   HostScopeError,
+  ISSUE_RESOLVE_FIELD,
   isNetworkError,
   MalformedAuthTokenError,
   OutputError,
@@ -172,6 +175,13 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   ) {
     return "user_validation";
   }
+  // A ValidationError with field ISSUE_RESOLVE_FIELD means Sentry rejected
+  // `issue resolve --in` for the user's project: it has no releases for
+  // `@next`, the commit isn't in the repository, or the issue type can't be
+  // resolved by hand (CLI-48K). The user sees which value to change.
+  if (error instanceof ValidationError && error.field === ISSUE_RESOLVE_FIELD) {
+    return "user_validation";
+  }
   // A ValidationError with field "input" means the --input file path the user
   // supplied does not exist on disk. Pure user-input noise, not a CLI bug —
   // the user sees a clear "File not found" message (CLI-1JY).
@@ -186,11 +196,21 @@ export function classifySilenced(error: unknown): SilenceReason | null {
     return "user_input_error";
   }
   // A ValidationError with field "host.not_loopback" means the user passed
-  // `--open` with a `--host` the browser UI cannot reach, such as 0.0.0.0.
-  // The user sees which hosts work (CLI-3XY).
+  // `--open` or `--session` with a non-loopback `--host`, such as 0.0.0.0.
+  // The user sees which hosts work (CLI-3XY, CLI-5CY).
   if (
     error instanceof ValidationError &&
     error.field === HOST_NOT_LOOPBACK_FIELD
+  ) {
+    return "user_input_error";
+  }
+  // A ValidationError with field ALERT_RULE_INPUT_FIELD means the alert rule
+  // the user described can't be saved as given: its environment doesn't
+  // exist, a filter was passed as a trigger, or it's in the legacy rule
+  // format (CLI-1ZF). The user sees what to pass instead.
+  if (
+    error instanceof ValidationError &&
+    error.field === ALERT_RULE_INPUT_FIELD
   ) {
     return "user_input_error";
   }
@@ -201,6 +221,16 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   if (
     error instanceof ValidationError &&
     error.field === COMMAND_NOT_FOUND_FIELD
+  ) {
+    return "user_validation";
+  }
+  // A handoff sign-in that didn't finish means the user didn't approve the
+  // device code before it expired, denied it, or signed in as someone else
+  // (CLI-5BT). The login flow printed the reason, and `auth login` doesn't
+  // report the same outcome either.
+  if (
+    error instanceof ValidationError &&
+    error.field === HANDOFF_SIGN_IN_FIELD
   ) {
     return "user_validation";
   }
@@ -231,11 +261,13 @@ export function classifySilenced(error: unknown): SilenceReason | null {
   // that is a mock server, proxy, or non-Sentry endpoint: the user's setup,
   // not a CLI bug. Nearly all of CLI-3DE is CI runs against such a URL. On
   // SaaS it stays captured, since there it means the CLI's view of the API is
-  // wrong. The metric keeps the self-hosted volume, split by `api_status`.
+  // wrong. A 501 is the same case: Sentry answers no CLI route with 501, but a
+  // stub server (such as Python's `http.server`) or proxy does for a method it
+  // lacks (CLI-5W8, CLI-38E, CLI-38F). The metric keeps the self-hosted
+  // volume, split by `api_status`.
   if (
     error instanceof ApiError &&
-    error.status >= 200 &&
-    error.status < 300 &&
+    ((error.status >= 200 && error.status < 300) || error.status === 501) &&
     !isSaaS()
   ) {
     return "unexpected_response_self_hosted";

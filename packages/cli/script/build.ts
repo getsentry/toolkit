@@ -25,6 +25,7 @@
  *     sentry-linux-arm64
  *     sentry-linux-x64
  *     sentry-linux-x64-musl
+ *     sentry-linux-arm64-musl
  *     sentry-windows-arm64.exe
  *     sentry-windows-x64.exe
  *   dist-build/           (chunks and sourcemaps, embedded and uploaded)
@@ -36,7 +37,7 @@ import { createRequire } from "node:module";
 import { basename } from "node:path";
 import { buildCarExtract } from "./build-car-extract.js";
 import { promisify } from "node:util";
-import { gzip } from "node:zlib";
+import { constants as zlibConstants, gzip, zstdCompress } from "node:zlib";
 import { type BuildOptions, build as esbuild } from "esbuild";
 import { fossilize } from "fossilize";
 import {
@@ -50,20 +51,42 @@ import {
   REQUIRE_ALIAS_FILTER,
   requireAliasPlugin,
 } from "./lib/require-alias-plugin.js";
+import { brotliMax } from "./lib/brotli.js";
 import { buildSplitBundle } from "./lib/split-bundle.js";
+import { umdRequirePlugin } from "./lib/umd-require-plugin.js";
 import { zodEnglishLocalesPlugin } from "./lib/zod-locales-plugin.js";
 import { zodV3StubPlugin } from "./lib/zod-v3-stub-plugin.js";
 import { textImportPlugin } from "./text-import-plugin.js";
 import { logger } from "../src/lib/logger.js";
 
 const gzipAsync = promisify(gzip);
+const zstdCompressAsync = promisify(zstdCompress);
+
+/**
+ * zstd settings for release downloads: level 19 with a 128 MiB window. The
+ * window spans (nearly) the whole binary, and 2^27 is the largest window
+ * that the `zstd` CLI and `node:zlib` decode without extra flags.
+ */
+const ZSTD_PARAMS = {
+  [zlibConstants.ZSTD_c_compressionLevel]: 19,
+  [zlibConstants.ZSTD_c_windowLog]: 27,
+};
 
 const pkg = JSON.parse(await readFile("package.json", "utf-8"));
 const VERSION: string = pkg.version;
 
-/** Pin to Node 22 LTS for SEA binaries */
-/** Node version for SEA binaries. "lts" resolves to the latest LTS via fossilize. */
-const NODE_VERSION = "lts";
+/**
+ * Node version for SEA binaries. fossilize resolves "24" to the newest 24.x
+ * release that nodejs.org or the Node.js unofficial builds have for every
+ * platform in the build, so a linux-arm64-musl build can embed an older
+ * release than the others. CI builds each target on its own.
+ *
+ * Not "lts": Node 25 and later build Linux glibc binaries with clang and link
+ * libatomic.so.1 dynamically, which slim Debian and Ubuntu images don't have
+ * (https://github.com/nodejs/node/issues/60790). Move to a newer major once
+ * its official Linux builds no longer need libatomic.
+ */
+const NODE_VERSION = "24";
 
 /**
  * Optional OAuth client ID override baked into the binary. When unset, the
@@ -82,9 +105,9 @@ type BuildTarget = {
 };
 
 /**
- * Each target needs an official Node.js build at NODE_VERSION. There is none
- * for musl on arm64, 32-bit x86, or armv7, so those platforms use the npm
- * package instead.
+ * Each target needs a Node.js build from nodejs.org or, for targets such as
+ * linux-arm64-musl, the Node.js unofficial builds. Platforms with no target,
+ * such as 32-bit x86 or armv7, use the npm package instead.
  */
 const ALL_TARGETS: BuildTarget[] = [
   { os: "darwin", arch: "arm64" },
@@ -92,6 +115,7 @@ const ALL_TARGETS: BuildTarget[] = [
   { os: "linux", arch: "arm64" },
   { os: "linux", arch: "x64" },
   { os: "linux", arch: "x64", libc: "musl" },
+  { os: "linux", arch: "arm64", libc: "musl" },
   { os: "win32", arch: "arm64" },
   { os: "win32", arch: "x64" },
 ];
@@ -176,10 +200,9 @@ const BUNDLE_OPTIONS = {
     "@sentry/symbolic/symbolic_bg.wasm",
     // WASM SQLite fallback for Node.js < 22.15. The SEA binary always
     // embeds a modern LTS Node.js (>= 22.15) and uses the native
-    // node:sqlite driver, so this fallback branch is dead code here.
-    // Externalizing it keeps the driver (and its ~1MB .wasm) out of the
-    // binary entirely — see src/lib/db/sqlite.ts resolveDriver().
-    "node-sqlite3-wasm",
+    // node:sqlite driver, so this fallback branch is dead code here —
+    // see src/lib/db/sqlite.ts resolveDriver().
+    "@sentry/cli-sqlite-wasm",
   ],
   minify: true,
   sourcemap: true,
@@ -195,6 +218,9 @@ const BUNDLE_OPTIONS = {
     // Tree-shakes the SDK's runtime module hooks, which can't instrument a
     // bundle and would hook the host app in library mode.
     __SENTRY_CHANNEL_INJECTION__: "false",
+    // The SEA main script runs `__complete` from `complete.cjs`, so
+    // `src/bin.ts` drops its own completion branch.
+    SENTRY_CLI_SEPARATE_COMPLETION: "true",
   },
   plugins: [
     textImportPlugin,
@@ -202,6 +228,8 @@ const BUNDLE_OPTIONS = {
     zodV3StubPlugin,
     // `_require()` → `require()`, so esbuild bundles the lazy requires
     requireAliasPlugin,
+    // `function (require, …)` UMD factories (simple-plist) → bundled requires
+    umdRequirePlugin,
   ],
 } satisfies BuildOptions;
 
@@ -239,7 +267,6 @@ async function bundleJs(): Promise<Bundle | undefined> {
     const cli = await buildSplitBundle({
       entryPoints: { cli: "./src/bin.ts" },
       outdir: BUILD_DIR,
-      format: "cjs",
       lazyRequireImporters: REQUIRE_ALIAS_FILTER,
       options: BUNDLE_OPTIONS,
     });
@@ -327,9 +354,10 @@ async function compileAllTargets(
   // node:sea.getAsset() under the same keys.
   const assets = [...bundle.files];
 
-  // Embed the DIF parser WASM (from @sentry/symbolic) as a SEA asset. The
-  // runtime loads it via node:sea.getRawAsset(DIF_WASM_ASSET_KEY) — the asset
-  // key MUST equal this path string (see src/lib/dif/index.ts).
+  // Embed the DIF parser WASM (from @sentry/symbolic) as a Brotli-compressed
+  // SEA asset, the same file the npm package ships. The runtime loads it via
+  // node:sea.getRawAsset(DIF_WASM_ASSET_KEY) and decompresses it in memory —
+  // the asset key MUST equal this path string (see src/lib/dif/index.ts).
   //
   // Resolve via Node module resolution rather than a hardcoded
   // node_modules path: in the pnpm workspace @sentry/symbolic may live in the
@@ -350,8 +378,8 @@ async function compileAllTargets(
       `Missing @sentry/symbolic WASM at ${DIF_WASM_SRC}. Run: pnpm install`,
     );
   }
-  const DIF_WASM = `${BUILD_DIR}/symbolic_bg.wasm`;
-  copyFileSync(DIF_WASM_SRC, DIF_WASM);
+  const DIF_WASM = `${BUILD_DIR}/symbolic_bg.wasm.br`;
+  await writeFile(DIF_WASM, brotliMax(await readFile(DIF_WASM_SRC)));
   assets.push(DIF_WASM);
 
   // Embed the Spleen dashboard glyph subset. The asset key matches the path
@@ -419,6 +447,7 @@ async function compileAllTargets(
   let failures = 0;
   for (const target of targets) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- each target compresses a full binary; one at a time keeps memory bounded
       await postProcessTarget(target);
       successes += 1;
     } catch (error) {
@@ -456,17 +485,31 @@ async function postProcessTarget(target: BuildTarget): Promise<void> {
 
   logger.log(`  -> ${outfile}`);
 
-  // On main and release branches (RELEASE_BUILD=1), create gzip-compressed
-  // copies for release downloads / GHCR nightly (~70% smaller with hole-punch).
+  // On main and release branches (RELEASE_BUILD=1), create compressed copies
+  // for downloads. `.gz` serves GHCR nightlies, the CDN, Homebrew, and hosts
+  // without zstd; `.zst` is ~28% smaller and preferred by `install` and
+  // `cli upgrade`.
   if (process.env["RELEASE_BUILD"]) {
     const binary = await readFile(outfile);
-    const compressed = await gzipAsync(Buffer.from(binary), { level: 6 });
-    await writeFile(`${outfile}.gz`, compressed);
-    const ratio = (
-      (1 - compressed.byteLength / binary.byteLength) *
-      100
-    ).toFixed(0);
-    logger.log(`  -> ${outfile}.gz (${ratio}% smaller)`);
+    const [gz, zst] = await Promise.all([
+      gzipAsync(binary, { level: 6 }),
+      zstdCompressAsync(binary, { params: ZSTD_PARAMS }),
+    ]);
+    await Promise.all(
+      (
+        [
+          [".gz", gz],
+          [".zst", zst],
+        ] as const
+      ).map(async ([ext, compressed]) => {
+        await writeFile(`${outfile}${ext}`, compressed);
+        const ratio = (
+          (1 - compressed.byteLength / binary.byteLength) *
+          100
+        ).toFixed(0);
+        logger.log(`  -> ${outfile}${ext} (${ratio}% smaller)`);
+      }),
+    );
   }
 }
 

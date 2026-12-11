@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,43 +8,9 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   buildArtifactBundle,
   ChunkServerOptionsSchema,
-  DEFAULT_UPLOAD_MAX_WAIT_MS,
   encodeChunk,
   pickUploadEncoding,
-  resolveUploadWait,
 } from "../../../src/lib/api/sourcemaps.js";
-
-describe("resolveUploadWait", () => {
-  test("no flags → do not wait, default cap", () => {
-    expect(resolveUploadWait({})).toEqual({
-      wait: false,
-      maxWaitMs: DEFAULT_UPLOAD_MAX_WAIT_MS,
-    });
-  });
-
-  test("--wait → wait with default cap", () => {
-    expect(resolveUploadWait({ wait: true })).toEqual({
-      wait: true,
-      maxWaitMs: DEFAULT_UPLOAD_MAX_WAIT_MS,
-    });
-  });
-
-  test("--wait-for <secs> → wait with a custom cap (enables waiting)", () => {
-    expect(resolveUploadWait({ "wait-for": 45 })).toEqual({
-      wait: true,
-      maxWaitMs: 45_000,
-    });
-  });
-
-  test.each([Number.NaN, 0, -5])(
-    "rejects a non-positive --wait-for (%s)",
-    (value) => {
-      expect(() => resolveUploadWait({ "wait-for": value })).toThrow(
-        /positive number of seconds/,
-      );
-    },
-  );
-});
 
 describe("pickUploadEncoding", () => {
   test("prefers zstd when both zstd and gzip are advertised", () => {
@@ -145,26 +112,15 @@ describe("buildArtifactBundle", () => {
     ];
   }
 
-  test("default compression is DEFLATE", async () => {
+  test("entries are DEFLATE'd", async () => {
     const files = await makePair();
     const out = join(tmpDir, "bundle-default.zip");
     await buildArtifactBundle(out, files, { org: "o", project: "p" });
 
     const bytes = await readFile(out);
     expect(bytes.readUInt16LE(LOCAL_HEADER_METHOD_OFFSET)).toBe(8);
-  });
-
-  test("compression: 'stored' writes entries uncompressed", async () => {
-    const files = await makePair();
-    const out = join(tmpDir, "bundle-stored.zip");
-    await buildArtifactBundle(out, files, {
-      org: "o",
-      project: "p",
-      compression: "stored",
-    });
-
-    const bytes = await readFile(out);
-    expect(bytes.readUInt16LE(LOCAL_HEADER_METHOD_OFFSET)).toBe(0);
+    // Redundant input must actually shrink.
+    expect(bytes.length).toBeLessThan("console.log('hello');\n".length * 500);
   });
 
   test("uses in-memory content and never reads disk for inline maps", async () => {
@@ -185,31 +141,84 @@ describe("buildArtifactBundle", () => {
           url: "~/app.js.map",
         },
       ],
-      { org: "o", project: "p", compression: "stored" },
+      { org: "o", project: "p" },
     );
 
-    // Build succeeded (no ENOENT) and the STORED archive contains the bytes.
-    const bytes = await readFile(out);
-    expect(bytes.includes(mapBytes)).toBe(true);
+    // Build succeeded (no ENOENT) and the entry holds the in-memory bytes.
+    const proc = spawnSync("unzip", ["-p", out, "_/_/app.js.map"], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    expect(proc.status).toBe(0);
+    expect(Buffer.from(proc.stdout).equals(mapBytes)).toBe(true);
   });
 
-  test("STORED archive is larger than DEFLATE for the same redundant input", async () => {
-    const files = await makePair();
-    const deflateOut = join(tmpDir, "bundle-deflate.zip");
-    const storedOut = join(tmpDir, "bundle-stored-size.zip");
-    await buildArtifactBundle(deflateOut, files, { org: "o", project: "p" });
-    await buildArtifactBundle(storedOut, files, {
-      org: "o",
-      project: "p",
-      compression: "stored",
-    });
+  test("stores Hermes bytecode as an empty entry and keeps its debug ID", async () => {
+    const debugId = "00000000-0000-0000-0000-000000000003";
+    const bundlePath = join(tmpDir, "index.android.bundle");
+    const mapPath = join(tmpDir, "index.android.bundle.map");
+    const bytecode = Buffer.concat([
+      Buffer.from([0xc6, 0x1f, 0xbc, 0x03, 0xc1, 0x03, 0x19, 0x1f]),
+      Buffer.alloc(256, 0x7f),
+    ]);
+    const mapBytes = Buffer.from(JSON.stringify({ version: 3, sources: [] }));
+    await writeFile(bundlePath, bytecode);
+    await writeFile(mapPath, mapBytes);
 
-    const deflateSize = (await readFile(deflateOut)).length;
-    const storedSize = (await readFile(storedOut)).length;
-    // Sanity: redundant input should DEFLATE meaningfully smaller than
-    // STORED. If this ever fails, either the ZIP layout changed or the
-    // payload stopped being compressible.
-    expect(storedSize).toBeGreaterThan(deflateSize * 2);
+    const out = join(tmpDir, "bundle-hermes.zip");
+    await buildArtifactBundle(
+      out,
+      [
+        {
+          path: bundlePath,
+          debugId,
+          type: "minified_source" as const,
+          url: "~/index.android.bundle",
+          sourcemapFilename: "index.android.bundle.map",
+        },
+        {
+          path: mapPath,
+          debugId,
+          type: "source_map" as const,
+          url: "~/index.android.bundle.map",
+        },
+      ],
+      { org: "o", project: "p" },
+    );
+
+    const unzip = (entry: string) => {
+      const proc = spawnSync("unzip", ["-p", out, entry], {
+        stdio: ["pipe", "pipe", "pipe"],
+      });
+      expect(proc.status).toBe(0);
+      return Buffer.from(proc.stdout);
+    };
+    expect(unzip("_/_/index.android.bundle").length).toBe(0);
+    expect(unzip("_/_/index.android.bundle.map").equals(mapBytes)).toBe(true);
+    const manifest = JSON.parse(unzip("manifest.json").toString("utf-8"));
+    expect(manifest.files["_/_/index.android.bundle"]).toEqual({
+      url: "~/index.android.bundle",
+      type: "minified_source",
+      headers: { "debug-id": debugId, Sourcemap: "index.android.bundle.map" },
+    });
+    // The file on disk is left as it was.
+    expect((await readFile(bundlePath)).equals(bytecode)).toBe(true);
+  });
+
+  test("keeps the content of a binary file without the Hermes magic", async () => {
+    const jsPath = join(tmpDir, "app.js");
+    const bytes = Buffer.concat([Buffer.from("var a;"), Buffer.alloc(8)]);
+    await writeFile(jsPath, bytes);
+    const out = join(tmpDir, "bundle-binary.zip");
+    await buildArtifactBundle(
+      out,
+      [{ path: jsPath, type: "minified_source" as const, url: "~/app.js" }],
+      { org: "o", project: "p" },
+    );
+    const proc = spawnSync("unzip", ["-p", out, "_/_/app.js"], {
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    expect(proc.status).toBe(0);
+    expect(Buffer.from(proc.stdout).equals(bytes)).toBe(true);
   });
 });
 

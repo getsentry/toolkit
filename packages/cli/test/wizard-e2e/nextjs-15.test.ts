@@ -49,9 +49,7 @@ describe("NextJS-15", () => {
       .respondWith(KEYS.ENTER)
       .whenAsked("Are you using a CI/CD tool")
       .respondWith(KEYS.DOWN, KEYS.ENTER) // Select No
-      .whenAsked(
-        "Optionally add a project-scoped MCP server configuration for the Sentry MCP?",
-      )
+      .whenAsked("Do you want to add a project-scoped")
       .respondWith(KEYS.ENTER) // Accept MCP config
       .whenAsked("Which editor(s) do you want to configure?")
       .respondWith(KEYS.SPACE, KEYS.ENTER) // Select Cursor
@@ -181,9 +179,7 @@ describe("NextJS-15 Spotlight", () => {
       .respondWith(KEYS.ENTER)
       .whenAsked("Do you want to create an example page")
       .respondWith(KEYS.DOWN, KEYS.ENTER) // Skip example page
-      .whenAsked(
-        "Optionally add a project-scoped MCP server configuration for the Sentry MCP?",
-      )
+      .whenAsked("Do you want to add a project-scoped")
       .respondWith(KEYS.DOWN, KEYS.ENTER) // Decline MCP config
       .expectOutput("Successfully installed the Sentry Next.js SDK!")
       .run(["wizard", "nextjs"]);

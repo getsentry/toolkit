@@ -6,7 +6,6 @@
  * binary.ts and are shared with the setup --install flow.
  */
 
-import { spawn } from "node:child_process";
 import {
   chmodSync,
   closeSync,
@@ -19,7 +18,9 @@ import {
 import { writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join, sep } from "node:path";
+import { Duplex } from "node:stream";
 import { setTimeout } from "node:timers/promises";
+import { createZstdDecompress } from "node:zlib";
 import { prerelease as semverPrerelease, valid as semverValid } from "semver";
 import { sentry } from "./app-identity.js";
 import {
@@ -35,6 +36,7 @@ import {
   getGitHubHeaders,
   getGitHubLatestReleaseUrl,
   getGitHubReleaseByTagUrl,
+  getNpmPackageName,
   getPlatformBinaryName,
   type InstallationMethod,
   isHomebrewInstall,
@@ -70,6 +72,7 @@ import { logger } from "./logger.js";
 import { clearPatchCache } from "./patch-cache.js";
 import { makeByteProgress, type SetMessage } from "./progress.js";
 import { rethrow } from "./rethrow.js";
+import { spawnUserCommand } from "./windows-spawn.js";
 
 /** Scoped logger for upgrade operations */
 const log = logger.withTag("upgrade");
@@ -97,8 +100,10 @@ export type OfflineMode = false | "explicit" | "network-fallback";
 /** The git tag used for the rolling nightly GitHub release (stable fallback only). */
 export const NIGHTLY_TAG = "nightly";
 
-/** npm registry base URL */
-const NPM_REGISTRY_URL = "https://registry.npmjs.org/sentry";
+/** npm registry URL of the package the CLI runs from. */
+function getNpmRegistryUrl(): string {
+  return `https://registry.npmjs.org/${getNpmPackageName()}`;
+}
 
 /**
  * Sentry's release registry, which Craft updates on every stable release.
@@ -294,11 +299,11 @@ export function startCleanupOldBinary(): void {
 // Detection
 
 /**
- * Run a shell command and capture stdout.
+ * Run a command and capture stdout.
  *
- * On Windows, package managers (npm, pnpm, yarn) are `.cmd` batch files.
- * `spawn()` without `shell: true` cannot execute `.cmd` files (ENOENT),
- * so we route through cmd.exe on Windows.
+ * On Windows, package managers (npm, pnpm, yarn) are `.cmd` batch files;
+ * {@link spawnUserCommand} runs those through `cmd.exe` with each argument
+ * quoted.
  *
  * @param command - Command to execute
  * @param args - Command arguments
@@ -309,19 +314,20 @@ function runCommand(
   args: string[],
 ): Promise<{ stdout: string; exitCode: number }> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(command, args, {
+    const proc = spawnUserCommand(command, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
       stdio: ["ignore", "pipe", "pipe"],
-      shell: process.platform === "win32",
     });
 
     let stdout = "";
 
-    proc.stdout.on("data", (data: Buffer) => {
+    proc.stdout?.on("data", (data: Buffer) => {
       stdout += data.toString();
     });
 
     // Drain stderr to prevent blocking (content is intentionally discarded)
-    proc.stderr.resume();
+    proc.stderr?.resume();
 
     proc.on("close", (code) => {
       resolve({ stdout: stdout.trim(), exitCode: code ?? 1 });
@@ -412,6 +418,7 @@ async function detectLegacyInstallationMethod(): Promise<InstallationMethod> {
   const packageManagers: PackageManager[] = ["npm", "pnpm", "bun", "yarn"];
 
   for (const pm of packageManagers) {
+    // oxlint-disable-next-line no-await-in-loop -- checks package managers in popularity order and stops at the first match
     if (await isInstalledWith(pm)) {
       return pm;
     }
@@ -493,6 +500,7 @@ export async function fetchLatestFromGitHubWithSource(
   const visitedPages = new Set([firstPage]);
   const versions: string[] = [];
   for (;;) {
+    // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     const data = await parseUpgradeJson(
       response,
       signal,
@@ -517,6 +525,7 @@ export async function fetchLatestFromGitHubWithSource(
       );
     }
     visitedPages.add(nextPage);
+    // oxlint-disable-next-line no-await-in-loop -- each release page comes from the Link header of the page before
     response = await fetchWithUpgradeError(
       nextPage,
       { headers: getGitHubHeaders(), ...(signal && { signal }) },
@@ -613,7 +622,7 @@ export async function fetchLatestStableWithSource(
  */
 export async function fetchLatestFromNpm(): Promise<string> {
   const response = await fetchWithUpgradeError(
-    `${NPM_REGISTRY_URL}/latest`,
+    `${getNpmRegistryUrl()}/latest`,
     { headers: { Accept: "application/json" } },
     "npm registry",
   );
@@ -850,7 +859,7 @@ export async function versionExists(
   validateStableVersion(version, "Requested package version");
 
   const response = await fetchWithUpgradeError(
-    `${NPM_REGISTRY_URL}/${version}`,
+    `${getNpmRegistryUrl()}/${version}`,
     { method: "HEAD" },
     "npm registry",
   );
@@ -899,6 +908,29 @@ function writeChunkSync(fd: number, chunk: Uint8Array): void {
   }
 }
 
+/** Creates a fresh web-stream decompressor for one download. */
+type Decompressor = () => ReadableWritablePair<
+  Uint8Array<ArrayBuffer>,
+  Uint8Array<ArrayBuffer>
+>;
+
+const gunzip: Decompressor = () => new DecompressionStream("gzip");
+
+/**
+ * zstd decompressor, or `undefined` on runtimes without zstd in `node:zlib`
+ * (Node < 22.15), where downloads use gzip instead.
+ */
+const unzstd: Decompressor | undefined =
+  typeof createZstdDecompress === "function"
+    ? () => {
+        const { readable, writable } = Duplex.toWeb(createZstdDecompress());
+        return {
+          readable: readable as ReadableStream<Uint8Array<ArrayBuffer>>,
+          writable,
+        };
+      }
+    : undefined;
+
 /**
  * Drain a decompressed body into `fd`, awaiting the underlying stream
  * pipeline. Returns the terminal stream error (if any) and any error
@@ -909,6 +941,7 @@ async function drainBodyToFd(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
   fd: number,
   onBytes: (n: number) => void,
+  decompress: Decompressor,
 ): Promise<{
   streamError: Error | undefined;
   writeError: Error | undefined;
@@ -916,9 +949,7 @@ async function drainBodyToFd(
   let writeError: Error | undefined;
   let streamError: Error | undefined;
   try {
-    for await (const chunk of body.pipeThrough(
-      new DecompressionStream("gzip"),
-    )) {
+    for await (const chunk of body.pipeThrough(decompress())) {
       if (writeError) {
         break;
       }
@@ -953,11 +984,13 @@ async function drainBodyToFd(
  *
  * @param body - Readable stream from a fetch response
  * @param destPath - File path to write the decompressed output
+ * @param decompress - Decompressor for the body's format (gzip by default)
  */
 async function streamDecompressToFile(
   body: ReadableStream<Uint8Array<ArrayBuffer>>,
   destPath: string,
   setMessage?: SetMessage,
+  decompress: Decompressor = gunzip,
 ): Promise<void> {
   // Indeterminate byte counter: the decompressed size isn't known ahead of
   // time (Content-Length covers only the compressed stream), so we show a live
@@ -968,8 +1001,11 @@ async function streamDecompressToFile(
 
   // Drain the body to the fd. Awaited so we know before closeSync whether
   // the drain terminated with an error.
-  const { streamError, writeError } = await drainBodyToFd(body, fd, (n) =>
-    progress.onProgress(n),
+  const { streamError, writeError } = await drainBodyToFd(
+    body,
+    fd,
+    (n) => progress.onProgress(n),
+    decompress,
   );
   progress.done();
 
@@ -1054,13 +1090,14 @@ async function downloadNightlyToPath(
 /**
  * Download a stable binary from GitHub Releases and write it to `destPath`.
  *
- * Tries the gzip-compressed URL first (`{url}.gz`, ~37 MB vs ~99 MB),
- * falling back to the raw binary URL on any failure. The compressed
- * download is streamed through DecompressionStream for minimal memory usage.
+ * Tries the compressed URLs first, zstd (`{url}.zst`) when the runtime
+ * supports it and then gzip (`{url}.gz`), falling back to the raw binary
+ * URL when both fail. Compressed downloads are streamed through a
+ * decompressor for minimal memory usage.
  *
  * @param version - Stable version string (without 'v' prefix)
- * @param destPath - File path to write the binary (decompressed if gzip)
- * @throws {UpgradeError} When both download attempts fail
+ * @param destPath - File path to write the binary (decompressed if compressed)
+ * @throws {UpgradeError} When every download attempt fails
  */
 async function downloadStableToPath(
   version: string,
@@ -1071,20 +1108,41 @@ async function downloadStableToPath(
   const url = getBinaryDownloadUrl(version, source);
   const headers = getGitHubHeaders();
 
-  // Try gzip-compressed download first (~60% smaller)
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-  try {
-    const gzResponse = await fetchWithUpgradeError(
-      `${url}.gz`,
-      { headers },
-      "GitHub",
-    );
-    if (gzResponse.ok && gzResponse.body) {
-      await streamDecompressToFile(gzResponse.body, destPath, setMessage);
-      return;
+  /** Downloads `{url}{ext}` into `destPath`; false when it is unavailable. */
+  const tryCompressed = async (
+    ext: string,
+    decompress: Decompressor,
+  ): Promise<boolean> => {
+    try {
+      const response = await fetchWithUpgradeError(
+        `${url}${ext}`,
+        { headers },
+        "GitHub",
+      );
+      if (response.ok && response.body) {
+        await streamDecompressToFile(
+          response.body,
+          destPath,
+          setMessage,
+          decompress,
+        );
+        return true;
+      }
+      log.debug(`${ext} download returned HTTP ${response.status}`);
+    } catch (error) {
+      log.debug(`${ext} download failed, trying the next format`, error);
     }
-  } catch {
-    // Fall through to raw download
+    return false;
+  };
+
+  // Try compressed downloads first: zstd is ~28% smaller than gzip, and
+  // gzip is ~60% smaller than the raw binary. Releases published before an
+  // asset existed return 404 for it and fall through to the next one.
+  if (unzstd && (await tryCompressed(".zst", unzstd))) {
+    return;
+  }
+  if (await tryCompressed(".gz", gunzip)) {
+    return;
   }
 
   // Fall back to raw (uncompressed) binary
@@ -1169,6 +1227,7 @@ async function waitForBinaryVisible(path: string): Promise<number> {
     log.debug(
       `Downloaded binary not yet visible at ${path}, retrying in ${delay}ms (attempt ${attempt}/${VERIFY_MAX_ATTEMPTS})`,
     );
+    // oxlint-disable-next-line no-await-in-loop -- retries one attempt at a time, with a backoff between attempts
     await setTimeout(delay);
   }
   throw new UpgradeError(
@@ -1350,10 +1409,15 @@ async function downloadFullBinary(
  */
 function executeUpgradeHomebrew(): Promise<void> {
   return new Promise((resolve, reject) => {
-    const proc = spawn("brew", ["upgrade", "getsentry/tools/sentry"], {
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    });
+    const proc = spawnUserCommand(
+      "brew",
+      ["upgrade", "getsentry/tools/sentry"],
+      {
+        env: process.env,
+        resolveCwd: process.cwd(),
+        stdio: "inherit",
+      },
+    );
 
     proc.on("close", (code) => {
       if (code === 0) {
@@ -1377,7 +1441,8 @@ function executeUpgradeHomebrew(): Promise<void> {
 }
 
 /**
- * Execute upgrade via package manager global install.
+ * Execute upgrade via package manager global install of the package the CLI
+ * runs from (`sentry` or `@sentry/cli`).
  *
  * @param pm - Package manager to use
  * @param version - Target version to install
@@ -1388,16 +1453,16 @@ function executeUpgradePackageManager(
   version: string,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
+    const spec = `${getNpmPackageName()}@${version}`;
     const args =
-      pm === "yarn"
-        ? ["global", "add", `sentry@${version}`]
-        : ["install", "-g", `sentry@${version}`];
+      pm === "yarn" ? ["global", "add", spec] : ["install", "-g", spec];
 
-    // npm/pnpm/yarn are .cmd batch files on Windows; spawn() without
-    // shell: true cannot execute .cmd files (ENOENT).
-    const proc = spawn(pm, args, {
+    // npm/pnpm/yarn are .cmd batch files on Windows; spawnUserCommand runs
+    // them through cmd.exe with each argument quoted.
+    const proc = spawnUserCommand(pm, args, {
+      env: process.env,
+      resolveCwd: process.cwd(),
       stdio: "inherit",
-      shell: process.platform === "win32",
     });
 
     proc.on("close", (code) => {

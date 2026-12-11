@@ -12,7 +12,10 @@ on:
       - "packages/cli/install"
       - "packages/cli/install.ps1"
       - "packages/cli/src/commands/cli/setup.ts"
+      - "packages/cli/src/commands/cli/upgrade.ts"
+      - "packages/cli/src/lib/upgrade.ts"
       - "packages/cli/src/lib/windows-path.ts"
+      - "packages/cli/src/lib/windows-spawn.ts"
       - "packages/cli/test/lib/windows-path.test.ts"
   pull_request:
     paths:
@@ -21,7 +24,10 @@ on:
       - "packages/cli/install"
       - "packages/cli/install.ps1"
       - "packages/cli/src/commands/cli/setup.ts"
+      - "packages/cli/src/commands/cli/upgrade.ts"
+      - "packages/cli/src/lib/upgrade.ts"
       - "packages/cli/src/lib/windows-path.ts"
+      - "packages/cli/src/lib/windows-spawn.ts"
       - "packages/cli/test/lib/windows-path.test.ts"
 
 jobs:
@@ -52,30 +58,46 @@ jobs:
 
   # glibc distros with the musl package installed have the musl loader, which
   # the installer once took as proof of musl. Alpine must get the musl build,
-  # and only once its C++ runtime libraries are installed.
+  # and only once its C++ runtime libraries are installed. Distros with glibc
+  # older than 2.28 (CentOS 7, Amazon Linux 2) must stop with a pointer to v3
+  # before they download a binary they cannot run. The runner can't
+  # run JavaScript actions, such as checkout, in an Alpine container on arm64,
+  # so the check runs in the image with `docker run`, not as a container job.
   linux-libc:
-    name: bash detects ${{ matrix.libc }} on ${{ matrix.image }}
-    runs-on: ubuntu-latest
+    name: sh detects ${{ matrix.libc }} on ${{ matrix.image }} (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
-    container: ${{ matrix.image }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - image: debian:stable-slim
             libc: glibc
+            os: ubuntu-latest
           - image: archlinux:latest
             libc: glibc
+            os: ubuntu-latest
+          - image: centos:7
+            libc: old-glibc
+            os: ubuntu-latest
+          - image: amazonlinux:2
+            libc: old-glibc
+            os: ubuntu-latest
           - image: alpine:latest
             libc: musl
+            os: ubuntu-latest
+          - image: alpine:latest
+            libc: musl
+            os: ubuntu-24.04-arm
     env:
+      IMAGE: ${{ matrix.image }}
       EXPECTED_LIBC: ${{ matrix.libc }}
       SENTRY_CLI_NO_TELEMETRY: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - run: sh scripts/check-installer-libc.sh
+      - run: docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work --env EXPECTED_LIBC --env SENTRY_CLI_NO_TELEMETRY "$IMAGE" sh scripts/check-installer-libc.sh
 
   windows-powershell:
     name: ${{ matrix.shell }} installs latest
@@ -129,3 +151,25 @@ jobs:
       - name: Run the registry-backed tests
         working-directory: packages/cli
         run: pnpm exec vitest run test/lib/windows-path.test.ts
+
+  windows-npm-upgrade:
+    name: cli upgrade through npm on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      SENTRY_CLI_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.23.4"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter sentry run bundle
+      - run: npm install -g sentry@latest # zizmor: ignore[adhoc-packages]
+      - name: Upgrade with this branch's CLI
+        run: node packages/cli/dist/bin.cjs cli upgrade --method npm
+      - run: sentry --version

@@ -50,6 +50,8 @@ export {
   listDashboardRevisionsPaginated,
   listDashboardsPaginated,
   queryAllWidgets,
+  type DashboardDroppedData,
+  queryDashboardDroppedData,
   restoreDashboardRevision,
   updateDashboard,
 } from "./api/dashboards.js";
@@ -59,8 +61,10 @@ export {
 } from "./api/dropped-events.js";
 export { isNotFoundApiError } from "./api/error-guards.js";
 export {
+  downloadEventAttachment,
   findEventAcrossOrgs,
   getEvent,
+  getEventAttachment,
   getLatestEvent,
   listEventAttachments,
   listIssueEvents,
@@ -104,6 +108,19 @@ export {
   prepareRawApiRequest,
   rawApiRequest,
 } from "./api/infrastructure.js";
+export {
+  getIssueActivity,
+  type IssueActivity,
+  type IssueActivityData,
+  listIssueComments,
+  listIssueUserReports,
+  type UserReport,
+} from "./api/issue-activity.js";
+export {
+  createIssueNote,
+  type IssueNote,
+  isDuplicateNoteError,
+} from "./api/issue-notes.js";
 export { getIssueTag } from "./api/issue-tags.js";
 export {
   buildIssueListCollapse,
@@ -128,6 +145,7 @@ export {
   type ResolveCommitSpec,
   type ResolveStatusDetails,
   tryGetIssueByShortId,
+  updateIssue,
   updateIssueStatus,
 } from "./api/issues.js";
 export {
@@ -244,6 +262,7 @@ export {
   fetchMultiSpanDetails,
   getDetailedTrace,
   getSpanDetails,
+  getTraceItemAttributeDetails,
   getTraceMeta,
   listSpans,
   listTraceItemAttributes,

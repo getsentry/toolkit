@@ -245,6 +245,7 @@ async function runSweep(args: SweepArgs): Promise<SweepResult[]> {
     if (!args.json) {
       logger.log(`\n${fx.label}  (${fx.rootDir})`);
     }
+    // oxlint-disable-next-line no-await-in-loop -- benchmarks run one fixture at a time so runs do not skew each other's timings
     await withBenchDb(async () => {
       await sweepFixture(fx, ops, args, results);
     });
@@ -263,6 +264,7 @@ async function sweepFixture(
   for (const op of ops) {
     for (const concurrency of args.values) {
       const setup = op.setup;
+      // oxlint-disable-next-line no-await-in-loop -- benchmarks run one sample at a time so runs do not skew each other's timings
       const samples = await measure(() => op.run(fx.rootDir, concurrency), {
         runs: args.runs,
         warmup: args.warmup,

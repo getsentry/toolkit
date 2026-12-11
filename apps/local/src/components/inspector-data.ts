@@ -25,3 +25,21 @@ export function attributeFields(value: unknown): DetailField[] {
     };
   });
 }
+
+/**
+ * Splits attributes the developer set from the ones the SDK adds on its own.
+ * `sentry.*` is reserved for SDKs; callers can name other SDK-filled keys.
+ */
+export function splitSdkAttributes(
+  fields: DetailField[],
+  extraSdkKeys: readonly string[] = [],
+): { user: DetailField[]; sdk: DetailField[] } {
+  const user: DetailField[] = [];
+  const sdk: DetailField[] = [];
+  for (const field of fields) {
+    const isSdk =
+      field.label.startsWith("sentry.") || extraSdkKeys.includes(field.label);
+    (isSdk ? sdk : user).push(field);
+  }
+  return { user, sdk };
+}

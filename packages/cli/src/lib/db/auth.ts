@@ -667,6 +667,7 @@ export function resetAccountSelection(): void {
  */
 export type SetAuthTokenOptions = {
   host?: string;
+  clientId?: string | undefined;
   newAccount?: boolean | undefined;
   accountId?: string | undefined;
 };
@@ -732,6 +733,7 @@ export function setAuthToken(
       host,
       token: normalizedToken,
       refresh_token: newRefreshToken ?? null,
+      client_id: options?.clientId ?? null,
       expires_at: expiresAt,
       issued_at: issuedAt,
     };
@@ -743,11 +745,12 @@ export function setAuthToken(
       return insertActiveAccountRow(values, now);
     }
     db.query(
-      "UPDATE accounts SET host = ?, token = ?, refresh_token = ?, expires_at = ?, issued_at = ?, updated_at = ? WHERE account_id = ?",
+      "UPDATE accounts SET host = ?, token = ?, refresh_token = ?, client_id = ?, expires_at = ?, issued_at = ?, updated_at = ? WHERE account_id = ?",
     ).run(
       values.host,
       values.token,
       values.refresh_token,
+      values.client_id,
       values.expires_at,
       values.issued_at,
       now,
@@ -962,7 +965,7 @@ async function invalidateAccountCredentials(accountId: string): Promise<void> {
     const db = getDatabase();
     deleteAccountOrgRegions(row);
     db.query(
-      "UPDATE accounts SET token = NULL, refresh_token = NULL, expires_at = NULL, issued_at = NULL, updated_at = ? WHERE account_id = ?",
+      "UPDATE accounts SET token = NULL, refresh_token = NULL, client_id = NULL, expires_at = NULL, issued_at = NULL, updated_at = ? WHERE account_id = ?",
     ).run(Date.now(), accountId);
     clearUnscopedIdentityCaches();
   });
@@ -1481,6 +1484,7 @@ type StoredCredentialSnapshot = {
   accountId: string;
   token: string;
   refreshToken: string;
+  clientId: string | null;
   expiresAt: number | null;
   issuedAt: number | null;
   updatedAt: number;
@@ -1540,6 +1544,7 @@ function rowMatchesCredential(
     row?.account_id === credential.accountId &&
     row.token === credential.token &&
     row.refresh_token === credential.refreshToken &&
+    row.client_id === credential.clientId &&
     row.expires_at === credential.expiresAt &&
     row.issued_at === credential.issuedAt &&
     row.updated_at === credential.updatedAt &&
@@ -1617,6 +1622,7 @@ async function performTokenRefresh(
   try {
     tokenResponse = await refreshAccessToken(credential.refreshToken, {
       credentialHost: credential.host,
+      clientId: credential.clientId ?? undefined,
     });
   } catch (error) {
     // Only clear auth on explicit rejection, not network errors
@@ -1780,6 +1786,7 @@ export async function refreshToken(
     accountId: row.account_id,
     token: row.token,
     refreshToken: row.refresh_token,
+    clientId: row.client_id,
     expiresAt: row.expires_at,
     issuedAt: row.issued_at,
     updatedAt: row.updated_at,

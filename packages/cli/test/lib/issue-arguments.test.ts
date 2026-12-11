@@ -10,6 +10,7 @@
 import { describe, expect, test } from "vitest";
 import { ContextError, ValidationError } from "../../src/lib/errors.js";
 import {
+  issueArgumentInHint,
   parseIssueArgument,
   parseIssueArguments,
 } from "../../src/lib/issue-arguments.js";
@@ -167,14 +168,38 @@ describe("parseIssueArguments", () => {
     expect(texts(["IOS-1,IOS-2"])).toEqual(["IOS-1,IOS-2"]);
   });
 
-  test("takes no search text: each word is an issue", () => {
+  test("reads a line with a plain word as search text", () => {
     expect(
-      parseIssueArguments(["login timeout"], { usageHint }).map(
+      parseIssueArguments(
+        ["Network request failed", "CLI-1", "login  timeout\nCLI-2 CLI-3"],
+        { usageHint },
+      ).map(({ parsed }) => parsed),
+    ).toEqual([
+      { type: "search", query: "Network request failed" },
+      { type: "project-search", projectSlug: "cli", suffix: "1" },
+      { type: "search", query: "login  timeout" },
+      { type: "project-search", projectSlug: "cli", suffix: "2" },
+      { type: "project-search", projectSlug: "cli", suffix: "3" },
+    ]);
+  });
+
+  test("splits a line of IDs that has no plain word", () => {
+    expect(texts(["CLI-1 123 acme/@latest #CLI-2"])).toEqual([
+      "CLI-1",
+      "123",
+      "acme/@latest",
+      "#CLI-2",
+    ]);
+  });
+
+  test("takes separate suffixes as issues", () => {
+    expect(
+      parseIssueArguments(["G", "H"], { usageHint }).map(
         ({ parsed }) => parsed,
       ),
     ).toEqual([
-      { type: "suffix-only", suffix: "LOGIN" },
-      { type: "suffix-only", suffix: "TIMEOUT" },
+      { type: "suffix-only", suffix: "G" },
+      { type: "suffix-only", suffix: "H" },
     ]);
   });
 
@@ -202,5 +227,14 @@ describe("parseIssueArguments", () => {
 
   test("may take none, when optional", () => {
     expect(parseIssueArguments([], { usageHint, optional: true })).toEqual([]);
+  });
+});
+
+describe("issueArgumentInHint", () => {
+  test("quotes search text, and leaves an identifier as typed", () => {
+    expect(issueArgumentInHint(parseIssueArgument("it's broken"))).toBe(
+      `'it'"'"'s broken'`,
+    );
+    expect(issueArgumentInHint(parseIssueArgument("CLI-G"))).toBe("CLI-G");
   });
 });

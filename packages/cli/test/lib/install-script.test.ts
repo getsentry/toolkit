@@ -18,8 +18,8 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { gzipSync } from "node:zlib";
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { gzipSync, zstdCompressSync } from "node:zlib";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   applyScenario,
   INSTALL_SCENARIOS,
@@ -28,6 +28,8 @@ import {
   type ServedAsset,
   toolkitDownload,
 } from "./install-scenarios.js";
+import { CI_ENV_VARS } from "../../src/lib/ci.js";
+import { SENTRY_CLI_SHIM_ARG } from "../../src/lib/sentry-cli-compat.js";
 import { at } from "../helpers.js";
 
 const installScript = join(import.meta.dirname, "..", "..", "install");
@@ -64,6 +66,21 @@ printf '%s\\n' "$@" >> "$SENTRY_TEST_DIR/post-args"
 printf '%s\\n' "$0" >> "$SENTRY_TEST_DIR/post-binary"
 exit "\${SENTRY_TEST_POST_EXIT:-0}"
 `;
+
+const OPT_OUT_CASES = ["SENTRY_CLI_NO_TELEMETRY", "DO_NOT_TRACK"].flatMap(
+  (name) => [
+    ...["1", "true", "TRUE", "yes", "on"].map((value) => ({
+      name,
+      value,
+      reports: false,
+    })),
+    ...["0", "false", "FALSE", "no", "off", ""].map((value) => ({
+      name,
+      value,
+      reports: true,
+    })),
+  ],
+);
 
 const hostAsset = `sentry-${process.platform === "darwin" ? "darwin" : "linux"}-${process.arch === "arm64" ? "arm64" : "x64"}`;
 const served: ServedAsset = {
@@ -141,6 +158,9 @@ case "$url" in
   https://o1.ingest.us.sentry.io/api/*/envelope/)
     printf '%s\\n' "$data" > "$SENTRY_TEST_DIR/error-report"
     ;;
+  https://github.com/*/releases/download/*.zst)
+    emit < "$SENTRY_TEST_ZST_FILE"
+    ;;
   https://github.com/*/releases/download/*.gz)
     if [[ "\${SENTRY_TEST_GZ_MISSING:-}" == "1" ]]; then exit 22; fi
     if (( $(nth gz) <= \${SENTRY_TEST_GZ_CORRUPT:-0} )); then
@@ -151,6 +171,10 @@ case "$url" in
     ;;
   https://github.com/*/releases/download/*)
     emit < "$SENTRY_TEST_RAW_FILE"
+    ;;
+  https://sentry.io/get-cli/)
+    # Records how the v3 installer was run.
+    printf '%s\\n' 'printf "%s %s\\n" "$SENTRY_CLI_VERSION" "\${INSTALL_DIR:-}" > "$SENTRY_TEST_DIR/v3-install"' | emit
     ;;
   *)
     exit 91
@@ -219,6 +243,74 @@ esac
     expect(recorded("curl-urls").at(-1)).toBe(
       toolkitDownload(LATEST_VERSION, `${hostAsset}.gz`),
     );
+  });
+
+  describe("zstd downloads", () => {
+    // Stands in for the zstd CLI, so the test runs on hosts without it.
+    // SENTRY_TEST_ZSTD_FAIL=1 makes every call fail, like a corrupt archive.
+    function installFakeZstd(): void {
+      writeFileSync(
+        join(binDir, "zstd"),
+        `#!${process.execPath}
+const { readFileSync } = require("node:fs");
+const { zstdDecompressSync } = require("node:zlib");
+if (process.env.SENTRY_TEST_ZSTD_FAIL === "1") process.exit(1);
+const out = zstdDecompressSync(readFileSync(process.argv.at(-1)));
+if (!process.argv.includes("-tq")) process.stdout.write(out);
+`,
+      );
+      chmodSync(join(binDir, "zstd"), 0o755);
+    }
+
+    function serveZst(): void {
+      const zst = zstdCompressSync(downloadedExecutable);
+      const zstFile = join(testDir, "served-asset.zst");
+      writeFileSync(zstFile, zst);
+      env["SENTRY_TEST_ZST_FILE"] = zstFile;
+      writeFileSync(
+        env["SENTRY_TEST_REGISTRY_BODY"] as string,
+        registryTemplate({ ...served, zst }, {}),
+      );
+    }
+
+    test("prefers the zstd asset when zstd is installed", () => {
+      installFakeZstd();
+      serveZst();
+      const result = spawnSync("bash", [installScript, "--no-modify-path"], {
+        env,
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(recorded("curl-urls").slice(1)).toEqual([
+        toolkitDownload(LATEST_VERSION, `${hostAsset}.zst`),
+      ]);
+      expect(readFileSync(join(installDir, "sentry"), "utf8")).toBe(
+        downloadedExecutable,
+      );
+      expect(installerTempFiles()).toEqual([]);
+    });
+
+    test("falls back to the gzip asset when the zstd archive is unusable", () => {
+      installFakeZstd();
+      serveZst();
+      env["SENTRY_TEST_ZSTD_FAIL"] = "1";
+      const result = spawnSync("bash", [installScript, "--no-modify-path"], {
+        env,
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(recorded("curl-urls").slice(1)).toEqual([
+        toolkitDownload(LATEST_VERSION, `${hostAsset}.zst`),
+        toolkitDownload(LATEST_VERSION, `${hostAsset}.zst`),
+        toolkitDownload(LATEST_VERSION, `${hostAsset}.gz`),
+      ]);
+      expect(existsSync(join(installDir, "sentry"))).toBe(true);
+      expect(installerTempFiles()).toEqual([]);
+    });
   });
 
   function recorded(name: string): string[] {
@@ -463,7 +555,7 @@ process.exitCode = result.status ?? 1;
       expect(recorded("setup-binary")).toEqual([
         join(installDir, "sentry.download"),
       ]);
-      expect(readdirSync(installDir)).toEqual(["sentry"]);
+      expect(readdirSync(installDir)).toEqual(["sentry", "sentry-cli"]);
     },
   );
 
@@ -505,7 +597,11 @@ process.exitCode = result.status ?? 1;
     },
   );
 
-  /** Make `uname` report this platform, and `ldd` report musl when asked. */
+  /**
+   * Make `uname` report this platform. On musl, `ldd` reports musl when asked
+   * for its version, and the libraries in SENTRY_TEST_MISSING_LIBS as missing
+   * when asked about a binary, as the musl loader does; `apk` does nothing.
+   */
   function fakePlatform(system: string, machine: string, libc?: "musl") {
     writeFileSync(
       join(binDir, "uname"),
@@ -513,12 +609,26 @@ process.exitCode = result.status ?? 1;
       { mode: 0o700 },
     );
     if (libc === "musl") {
-      // Like the real musl ldd: version on stderr, non-zero exit.
       writeFileSync(
         join(binDir, "ldd"),
-        "#!/bin/sh\nprintf 'musl libc (x86_64)\\n' >&2\nexit 1\n",
+        `#!/bin/sh
+if [ "$1" = --version ]; then
+  # Like the real musl ldd: version on stderr, non-zero exit.
+  printf 'musl libc (x86_64)\\n' >&2
+  exit 1
+fi
+[ -n "\${SENTRY_TEST_MISSING_LIBS:-}" ] || exit 0
+for lib in $SENTRY_TEST_MISSING_LIBS; do
+  printf 'Error loading shared library %s: No such file or directory (needed by %s)\\n' "$lib" "$1" >&2
+done
+printf 'Error relocating %s: _Znwm: symbol not found\\n' "$1" >&2
+exit 127
+`,
         { mode: 0o700 },
       );
+      writeFileSync(join(binDir, "apk"), "#!/bin/sh\nexit 0\n", {
+        mode: 0o700,
+      });
     }
   }
 
@@ -532,54 +642,220 @@ process.exitCode = result.status ?? 1;
     );
   }
 
-  test("directs musl arm64 users to the npm package before downloading", () => {
-    fakePlatform("Linux", "aarch64", "musl");
+  const MUSL_MACHINES = [
+    ["x86_64", "sentry-linux-x64-musl"],
+    ["aarch64", "sentry-linux-arm64-musl"],
+  ] as const;
 
-    const result = install();
-
-    expect(result.status).not.toBe(0);
-    expect(result.stderr).toContain("linux-arm64-musl");
-    expect(result.stderr).toContain("npm install -g sentry");
-    expect(recorded("curl-urls")).toEqual([]);
-  });
-
-  // The installer looks for these where Alpine installs them. A glibc host
-  // keeps them elsewhere, such as /usr/lib/x86_64-linux-gnu.
-  const hasMuslLibraries = [
-    "libstdc++.so.6",
-    "libgcc_s.so.1",
-    "libatomic.so.1",
-  ].every((lib) =>
-    ["/lib", "/usr/lib", "/usr/local/lib"].some((dir) =>
-      existsSync(join(dir, lib)),
-    ),
-  );
-
-  test.skipIf(hasMuslLibraries)(
-    "names the libraries the musl binary needs before downloading it",
-    () => {
-      fakePlatform("Linux", "x86_64", "musl");
+  // Which libraries a musl build links depends on the release and the
+  // architecture, so the installer names only the ones ldd reports missing.
+  test.each(MUSL_MACHINES)(
+    "names the apk packages for the libraries the musl binary is missing on %s",
+    (machine, asset) => {
+      fakePlatform("Linux", machine, "musl");
+      serve(asset);
+      env["SENTRY_TEST_MISSING_LIBS"] = "libstdc++.so.6 libgcc_s.so.1";
 
       const result = install();
 
       expect(result.status).not.toBe(0);
-      expect(result.stderr).toContain("apk add libstdc++ libatomic");
+      expect(result.stderr).toContain(
+        "sentry needs libstdc++.so.6 libgcc_s.so.1, which this system does not have. Run: apk add libstdc++ libgcc, then run the installer again.",
+      );
       expect(result.stderr).toContain("npm install -g sentry");
-      expect(recorded("curl-urls")).toEqual([]);
+      expect(recorded("setup-args")).toEqual([]);
+      expect(installerTempFiles()).toEqual([]);
     },
   );
 
-  test.runIf(hasMuslLibraries)("installs the musl build on musl x64", () => {
-    fakePlatform("Linux", "x86_64", "musl");
-    serve("sentry-linux-x64-musl");
+  test.each(MUSL_MACHINES)(
+    "installs the musl build on musl %s",
+    (machine, asset) => {
+      fakePlatform("Linux", machine, "musl");
+      serve(asset);
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(recorded("curl-urls").at(-1)).toBe(
+        toolkitDownload(LATEST_VERSION, `${asset}.gz`),
+      );
+    },
+  );
+
+  // glibc < 2.28 can't run the v4 binary, so install v3 before any v4
+  // download, unless v4 was asked for. --retry-connrefused also needs curl
+  // 7.52 or later.
+  describe("on glibc older than 2.28", () => {
+    beforeEach(() => {
+      fakePlatform("Linux", "x86_64");
+      writeFileSync(join(binDir, "getconf"), "#!/bin/sh\necho 'glibc 2.17'\n", {
+        mode: 0o700,
+      });
+    });
+
+    test("installs v3 with get-cli into the install directory", () => {
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(result.stderr).toContain(
+        "Sentry CLI v4 needs glibc 2.28 or later, and this system has glibc 2.17. Installing the last v3 release",
+      );
+      expect(recorded("curl-urls")).toEqual(["https://sentry.io/get-cli/"]);
+      expect(recorded("v3-install")).toEqual([`3 ${installDir}`]);
+      expect(recorded("setup-args")).toEqual([]);
+    });
+
+    test("does not write the sentry-cli that runs sentry", () => {
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(existsSync(join(installDir, "sentry-cli"))).toBe(false);
+    });
+
+    test("points a v4 version to v3 instead of installing it", () => {
+      env["SENTRY_VERSION"] = LATEST_VERSION;
+
+      const result = install();
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain(
+        "curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3 sh",
+      );
+      expect(recorded("curl-urls")).toEqual([]);
+    });
+  });
+
+  // The macOS builds embed Node.js 24, which crashes at launch before macOS
+  // 13.5, so the installer stops before any download.
+  describe("on macOS", () => {
+    function fakeMacOS(version: string) {
+      fakePlatform("Darwin", "x86_64");
+      writeFileSync(join(binDir, "sw_vers"), `#!/bin/sh\necho '${version}'\n`, {
+        mode: 0o700,
+      });
+    }
+
+    test.each(["12.7.6", "13.4.1"])(
+      "points macOS %s to the npm package",
+      (version) => {
+        fakeMacOS(version);
+
+        const result = install();
+
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(
+          `Sentry CLI v4 needs macOS 13.5 or later, and this Mac runs macOS ${version}. Install Node.js 22 and run: npm install -g sentry`,
+        );
+        expect(recorded("curl-urls")).toEqual([]);
+        expect(recorded("setup-args")).toEqual([]);
+      },
+    );
+
+    test("installs on macOS 13.5", () => {
+      fakeMacOS("13.5");
+      serve("sentry-darwin-x64");
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(recorded("curl-urls").at(-1)).toBe(
+        toolkitDownload(LATEST_VERSION, "sentry-darwin-x64.gz"),
+      );
+    });
+  });
+
+  test("reports the registry status and curl exit code", () => {
+    applyScenario(
+      { ...at(INSTALL_SCENARIOS, 0), registry: { status: 503 } },
+      served,
+      testDir,
+      env,
+    );
+    delete env["SENTRY_CLI_NO_TELEMETRY"];
 
     const result = install();
 
-    expect(result.status, result.output).toBe(0);
-    expect(recorded("curl-urls").at(-1)).toBe(
-      toolkitDownload(LATEST_VERSION, "sentry-linux-x64-musl.gz"),
-    );
+    expect(result.status).not.toBe(0);
+    const [, , event] = recorded("error-report");
+    const report = JSON.parse(event ?? "{}");
+    expect(report.tags.step).toBe("resolve-version");
+    expect(report.tags["registry.status"]).toBe("503");
+    expect(report.tags["registry.curl_exit"]).toBe("0");
   });
+
+  test.each(OPT_OUT_CASES)(
+    "$name=$value sends the error report: $reports",
+    ({ name, value, reports }) => {
+      applyScenario(
+        { ...at(INSTALL_SCENARIOS, 0), registry: { status: 503 } },
+        served,
+        testDir,
+        env,
+      );
+      delete env["SENTRY_CLI_NO_TELEMETRY"];
+      env[name] = value;
+
+      const result = install();
+
+      expect(result.status).not.toBe(0);
+      expect(existsSync(join(testDir, "error-report"))).toBe(reports);
+    },
+  );
+
+  const shIsBash =
+    spawnSync("sh", ["-c", 'echo "${BASH_VERSION:-}"'], {
+      encoding: "utf8",
+    }).stdout.trim() !== "";
+
+  const runWithSh = () =>
+    spawnSync("/bin/sh", [installScript, "--no-modify-path"], {
+      env,
+      encoding: "utf8",
+      timeout: 10_000,
+    });
+
+  test.skipIf(shIsBash)("installs when run with sh", () => {
+    const result = runWithSh();
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(existsSync(join(installDir, "sentry"))).toBe(true);
+    expect(recorded("setup-args")).toEqual([
+      "cli",
+      "setup",
+      "--install",
+      "--method",
+      "curl",
+      "--channel",
+      "stable",
+      "--no-modify-path",
+    ]);
+  });
+
+  // The ERR trap exists only in bash, so sh reports from the EXIT trap.
+  test.skipIf(shIsBash)(
+    "reports an unexpected failure when run with sh",
+    async () => {
+      writeFileSync(join(binDir, "chmod"), "#!/bin/sh\nexit 1\n", {
+        mode: 0o755,
+      });
+      delete env["SENTRY_CLI_NO_TELEMETRY"];
+      const result = runWithSh();
+
+      expect(result.status).not.toBe(0);
+      expect(result.stderr).toContain("Unexpected failure (exit 1)");
+      // dash runs the last command of the report subshell in place of the
+      // subshell, so the report can still be in flight when sh exits.
+      await vi.waitFor(() =>
+        expect(existsSync(join(testDir, "error-report"))).toBe(true),
+      );
+      const [, , event] = recorded("error-report");
+      const report = JSON.parse(event ?? "{}");
+      expect(report.tags.step).toBe("exit");
+      expect(report.contexts.runtime.name).toBe("sh");
+      expect(installerTempFiles()).toEqual([]);
+    },
+  );
 
   test("installs the arm64 build on Windows ARM64", () => {
     fakePlatform("MINGW64_NT-10.0-26100", "aarch64");
@@ -679,7 +955,7 @@ exec ${realCurl} "\${args[@]}"
     expect(recorded("setup-binary")).toEqual([
       join(installDir, "sentry.download"),
     ]);
-    expect(readdirSync(installDir)).toEqual(["sentry"]);
+    expect(readdirSync(installDir)).toEqual(["sentry", "sentry-cli"]);
   });
 
   test("does not need the temp directory", () => {
@@ -687,7 +963,88 @@ exec ${realCurl} "\${args[@]}"
     const result = install();
 
     expect(result.status, result.output).toBe(0);
-    expect(readdirSync(installDir)).toEqual(["sentry"]);
+    expect(readdirSync(installDir)).toEqual(["sentry", "sentry-cli"]);
+  });
+
+  describe("sentry-cli", () => {
+    const shim = () => join(installDir, "sentry-cli");
+
+    /** Run the installed `sentry-cli`, and the arguments it ran `sentry` with. */
+    function runShim(args: string[]) {
+      rmSync(join(testDir, "post-args"), { force: true });
+      rmSync(join(testDir, "post-binary"), { force: true });
+      const run = spawnSync(shim(), args, { encoding: "utf8", env });
+      return {
+        status: run.status,
+        args: recorded("post-args"),
+        binary: recorded("post-binary"),
+      };
+    }
+
+    test("runs the sentry next to it as sentry-cli", () => {
+      const result = install();
+      expect(result.status, result.output).toBe(0);
+
+      expect(
+        runShim(["debug-files", "upload", "--include-sources", "my dSYMs"]),
+      ).toEqual({
+        status: 0,
+        args: [
+          SENTRY_CLI_SHIM_ARG,
+          "debug-files",
+          "upload",
+          "--include-sources",
+          "my dSYMs",
+        ],
+        binary: [join(installDir, "sentry")],
+      });
+    });
+
+    test("exits with the exit code of sentry", () => {
+      install();
+      env["SENTRY_TEST_POST_EXIT"] = "3";
+
+      expect(runShim(["--version"]).status).toBe(3);
+    });
+
+    test("replaces its own sentry-cli on a later install", () => {
+      install();
+      writeFileSync(
+        shim(),
+        readFileSync(shim(), "utf8").replace(
+          SENTRY_CLI_SHIM_ARG,
+          "an-older-argument",
+        ),
+      );
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(runShim([]).args).toEqual([SENTRY_CLI_SHIM_ARG]);
+    });
+
+    test("keeps a sentry-cli in the install directory that it did not write", () => {
+      mkdirSync(installDir);
+      writeFileSync(shim(), "#!/bin/sh\necho sentry-cli 3.8.2\n");
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(readFileSync(shim(), "utf8")).toBe(
+        "#!/bin/sh\necho sentry-cli 3.8.2\n",
+      );
+    });
+
+    test("does not shadow a sentry-cli elsewhere on PATH", () => {
+      writeFileSync(join(binDir, "sentry-cli"), "#!/bin/sh\n", {
+        mode: 0o755,
+      });
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(readdirSync(installDir)).toEqual(["sentry"]);
+    });
   });
 
   test("downloads into a home bin directory listed in PATH with a trailing slash", () => {
@@ -796,6 +1153,34 @@ exec /usr/bin/gunzip "$@"
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(recorded("setup-tty")).toEqual(expected);
     expect(recorded("post-args")).toEqual([]);
+  });
+
+  // CI jobs often run in a PTY, where setup must not start a device login.
+  test.each(CI_ENV_VARS)(
+    "keeps the terminal from setup when %s is set",
+    (name) => {
+      env[name] = "true";
+      const result = runInTerminal();
+      expect(result.status, result.stdout + result.stderr).toBe(0);
+      expect(recorded("setup-tty")).toEqual([
+        "0:false",
+        "1:true",
+        "2:true",
+        "controlling:true",
+      ]);
+    },
+  );
+
+  test("connects setup to the terminal when CI is false", () => {
+    env["CI"] = "false";
+    const result = runInTerminal();
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(recorded("setup-tty")).toEqual([
+      "0:true",
+      "1:true",
+      "2:true",
+      "controlling:true",
+    ]);
   });
 
   test("runs init after setup, which keeps the terminal, when SENTRY_INIT is set", () => {

@@ -34,10 +34,13 @@ jobs:
       matrix:
         # One job per file in packages/cli/test/wizard-e2e/.
         test:
+          - android
+          - expo
+          - flutter
           - help-message
-          - nextjs-14
           - nextjs-15
           - nextjs-16
+          - react-native
     env:
       SENTRY_CLIENT_ID: test-client-id
       SENTRY_CLI_NO_TELEMETRY: "1"
@@ -50,7 +53,19 @@ jobs:
         with:
           node-version: "22.23.4"
           cache: pnpm
+      # The Android app builds with the runner's Android SDK (ANDROID_HOME).
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: matrix.test == 'android'
+        with:
+          distribution: temurin
+          java-version: "17"
       - run: pnpm install --frozen-lockfile
+      # The Flutter version the Flutter test apps were created with.
+      - if: matrix.test == 'flutter'
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        with:
+          flutter-version: "3.50.2"
+          cache: true
       - name: Run ${{ matrix.test }}
         env:
           TEST_FILE: test/wizard-e2e/${{ matrix.test }}.test.ts

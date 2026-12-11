@@ -70,15 +70,14 @@ describe("sentry init", () => {
     expect(stdout.trimEnd()).toBe(GUIDE_SOURCE.trimEnd());
   });
 
-  test("renders the guide in a terminal", async () => {
+  test("prints a short notice instead of the guide in a terminal", async () => {
     vi.stubEnv("SENTRY_PLAIN_OUTPUT", "0");
 
     const { stdout } = await runInit();
 
-    expect(stdout).toContain("Set up Sentry");
-    expect(stdout).toContain("sentry auth login");
-    expect(stdout).not.toContain("# Set up Sentry");
-    expect(stdout).not.toContain("```");
+    expect(stdout).toContain("AI_AGENT=1");
+    expect(stdout).toContain("wizard");
+    expect(stdout).not.toContain("sentry auth login");
   });
 
   test("prints the Markdown source to an agent behind a terminal", async () => {

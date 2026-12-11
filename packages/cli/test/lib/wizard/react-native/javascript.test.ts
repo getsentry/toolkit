@@ -83,7 +83,7 @@ Sentry.init({
   // Enable Logs
   enableLogs: false,
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -136,12 +136,16 @@ Sentry.init({
   // Enable Logs
   enableLogs: false,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration()],
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -198,7 +202,7 @@ Sentry.init({
   enableLogs: false,
   integrations: [Sentry.feedbackIntegration()],
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -254,7 +258,7 @@ Sentry.init({
   // Enable Logs
   enableLogs: true,
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -310,7 +314,7 @@ Sentry.init({
   // Enable Logs
   enableLogs: false,
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -366,12 +370,16 @@ Sentry.init({
   // Enable Logs
   enableLogs: false,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -428,12 +436,16 @@ Sentry.init({
   // Enable Logs
   enableLogs: true,
 
-  // Configure Session Replay
+  // Define how likely Replay events are sampled.
+  // This sets the sample rate to be 10%. You may want this to be 100% while
+  // in development and sample at a lower rate in production
   replaysSessionSampleRate: 0.1,
+
+  // Define how likely Replay events are sampled when an error occurs.
   replaysOnErrorSampleRate: 1,
   integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -491,7 +503,7 @@ Sentry.init({
   // Enable Logs
   enableLogs: true,
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -523,6 +535,65 @@ export default App;`;
     it("does not add sdk import and sentry init in the empty file", () => {
       const input = "";
       expect(addSentryInitWithSdkImport(input, { dsn: "dsn" })).toBe(input);
+    });
+  });
+
+  describe("tracing", () => {
+    const app = `import React from 'react';\n`;
+
+    it("adds tracesSampleRate with a note to lower it in production", () => {
+      const output = addSentryInitWithSdkImport(app, {
+        dsn: "dsn",
+        enableTracing: true,
+      });
+
+      expect(output).toContain(`  sendDefaultPii: true,
+
+  // Define how likely traces are sampled. Adjust this value in production, or use tracesSampler for greater control.
+  tracesSampleRate: 1.0,
+
+  // Enable Logs`);
+    });
+
+    it("leaves tracesSampleRate out when tracing is off", () => {
+      const output = addSentryInitWithSdkImport(app, { dsn: "dsn" });
+
+      expect(output).not.toContain("tracesSampleRate");
+      expect(output).toContain(`  sendDefaultPii: true,
+
+  // Enable Logs`);
+    });
+  });
+
+  describe("profiling", () => {
+    const app = `import React from 'react';\n`;
+
+    it("adds profilesSampleRate after tracesSampleRate with a note to adjust it in production", () => {
+      const output = addSentryInitWithSdkImport(app, {
+        dsn: "dsn",
+        enableTracing: true,
+        enableProfiling: true,
+      });
+
+      expect(output).toContain(`  tracesSampleRate: 1.0,
+
+  // Profiles a share of sampled traces. Adjust this value in production.
+  profilesSampleRate: 1.0,
+
+  // Enable Logs`);
+      expect(output).not.toContain("_experiments");
+    });
+
+    it("leaves profilesSampleRate out when profiling is off", () => {
+      const output = addSentryInitWithSdkImport(app, {
+        dsn: "dsn",
+        enableTracing: true,
+      });
+
+      expect(output).not.toContain("profilesSampleRate");
+      expect(output).toContain(`  tracesSampleRate: 1.0,
+
+  // Enable Logs`);
     });
   });
 
@@ -800,7 +871,7 @@ Sentry.init({
   // For more information, visit: https://docs.sentry.io/platforms/react-native/data-management/data-collected/
   sendDefaultPii: true,
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 
@@ -853,7 +924,7 @@ Sentry.init({
   // For more information, visit: https://docs.sentry.io/platforms/react-native/data-management/data-collected/
   sendDefaultPii: true,
 
-  // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+  // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
 });
 

@@ -49,6 +49,7 @@ async function collectBundle(
       );
     }
     if (dirent.isDirectory()) {
+      // oxlint-disable-next-line no-await-in-loop -- walks the bundle depth-first so entries keep their order
       entries.push(...(await collectBundle(sourcePath, relPath)));
     } else if (dirent.isFile()) {
       entries.push({ relPath, sourcePath });
@@ -174,6 +175,7 @@ export async function collectDsymEntries(
 ): Promise<DsymEntry[]> {
   const entries: DsymEntry[] = [];
   const seenBundles = new Set<string>();
+  // oxlint-disable no-await-in-loop -- inputs are staged in argument order, and bundle names must be unique across them
   for (const input of paths) {
     // resolve strips trailing separators before lstat and extension detection.
     // lstat("link.dSYM/") would otherwise follow a directory symlink on POSIX.
@@ -219,5 +221,6 @@ export async function collectDsymEntries(
       entries.push(...files);
     }
   }
+  // oxlint-enable no-await-in-loop
   return entries;
 }

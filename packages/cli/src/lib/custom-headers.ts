@@ -168,7 +168,7 @@ export function parseCustomHeaders(raw: string): readonly [string, string][] {
     const colonIndex = trimmed.indexOf(":");
     if (colonIndex === -1) {
       throw new ConfigError(
-        `Invalid header in SENTRY_CUSTOM_HEADERS: '${trimmed}'. Expected 'Name: Value' format.`,
+        "Invalid header in SENTRY_CUSTOM_HEADERS: missing ':' separator. Expected 'Name: Value' format.",
       );
     }
 
@@ -177,7 +177,7 @@ export function parseCustomHeaders(raw: string): readonly [string, string][] {
 
     if (!name) {
       throw new ConfigError(
-        `Invalid header in SENTRY_CUSTOM_HEADERS: empty header name in '${trimmed}'.`,
+        "Invalid header in SENTRY_CUSTOM_HEADERS: empty header name.",
       );
     }
 

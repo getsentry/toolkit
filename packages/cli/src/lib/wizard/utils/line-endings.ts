@@ -8,7 +8,7 @@
 
 import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { getUncommittedOrUntrackedFilePaths } from "./git.js";
+import { getUncommittedOrUntrackedFilePaths } from "../../git.js";
 
 const TEXT_EXTENSIONS = new Set([
   ".dart",

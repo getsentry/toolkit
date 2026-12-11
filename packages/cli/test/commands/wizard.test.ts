@@ -1,9 +1,11 @@
 /**
  * Tests for `sentry wizard`: its command line (`[<org>/<project>]
- * [<integration>]`, `--force`, and the Apple Snapshots target flags), what it
- * passes to a wizard flow, and how a stopped wizard sets the exit code.
+ * [<integration>]`, `--force`, the Apple Snapshots target flags, and the
+ * flags that answer questions), what it passes to a wizard flow, and how a
+ * stopped wizard sets the exit code.
  */
 
+import { buildApplication, run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const { runNextjsWizard, runAppleSnapshotsWizard, isTelemetryEnabled } =
@@ -48,7 +50,17 @@ import {
 import type { SentryContext } from "../../src/context.js";
 import { buildCommand } from "../../src/lib/command.js";
 import { ValidationError, WizardExitError } from "../../src/lib/errors.js";
-import { hasWizardRunner, INTEGRATION_IDS } from "../../src/lib/wizard/run.js";
+import {
+  hasWizardRunner,
+  INTEGRATION_IDS,
+  runWizard,
+} from "../../src/lib/wizard/run.js";
+import {
+  answerOrAsk,
+  WIZARD_ANSWER_FLAG_NAMES,
+  type WizardAnswerFlag,
+} from "../../src/lib/wizard/utils/answers.js";
+import type { WizardOptions } from "../../src/lib/wizard/utils/types.js";
 import type { Writer } from "../../src/types/index.js";
 import { loadCommand, useTestConfigDir } from "../helpers.js";
 
@@ -104,7 +116,7 @@ describe("sentry wizard flags", () => {
     },
   }).parameters;
 
-  test("the wizard's flags are --force (-f) and the Apple Snapshots targets, none hidden", () => {
+  test("the wizard's flags are --force (-f), the Apple Snapshots targets, and the answer flags, none hidden", () => {
     const { flags = {}, aliases = {} } = wizardCommand.parameters as {
       flags?: Record<string, { hidden?: boolean }>;
       aliases?: Record<string, string>;
@@ -116,7 +128,12 @@ describe("sentry wizard flags", () => {
       ([alias]) => !(alias in (injected.aliases ?? {})),
     );
 
-    expect(ownFlags).toEqual(["force", "app-target", "hosted-test-target"]);
+    expect(ownFlags).toEqual([
+      "force",
+      "app-target",
+      "hosted-test-target",
+      ...WIZARD_ANSWER_FLAG_NAMES,
+    ]);
     for (const name of ownFlags) {
       expect(flags[name]?.hidden).toBeUndefined();
     }
@@ -167,7 +184,7 @@ describe("parseWizardArguments", () => {
   test("a bare slug alone is read as an integration, so it must be one", () => {
     expect(() => parseWizardArguments(["my-project"])).toThrow(
       new ValidationError(
-        "Unknown integration 'my-project'. Pick one of: reactNative, flutter, ios, appleSnapshots, angular, android, nextjs, nuxt, remix, reactRouter, sveltekit, cloudflare, sourcemaps.\n" +
+        "Unknown integration 'my-project'. Pick one of: react-native, flutter, ios, apple-snapshots, angular, android, nextjs, nuxt, remix, react-router, sveltekit, cloudflare, sourcemaps.\n" +
           "  To name an org or project instead, write it as <org>/<project>, <org>/ or /<project>.\n" +
           "  Usage: sentry wizard [<org>/<project>] [<integration>]",
         "integration",
@@ -194,9 +211,38 @@ describe("parseWizardArguments", () => {
     );
   });
 
-  test("integration ids are matched exactly", () => {
-    expect(() => parseWizardArguments(["NextJS"])).toThrow(
-      "Unknown integration 'NextJS'.",
+  test.each([
+    "react-native",
+    "reactNative",
+    "ReactNative",
+    "react_native",
+    "REACT-NATIVE",
+    "reactnative",
+  ])("%s is the react-native integration", (spelling) => {
+    expect(parseWizardArguments([spelling])).toEqual({
+      target: { type: "auto-detect" },
+      integration: "react-native",
+    });
+    expect(parseWizardArguments(["my-org/my-project", spelling])).toEqual({
+      target: { type: "explicit", org: "my-org", project: "my-project" },
+      integration: "react-native",
+    });
+  });
+
+  test("any spelling of an integration is never a target", () => {
+    expect(() => parseWizardArguments(["NextJS", "remix"])).toThrow(
+      "'NextJS' is an integration, and the wizard sets up one at a time.",
+    );
+  });
+
+  test("integrations match only case and -, _ or . differences", () => {
+    for (const spelling of ["NextJS", "next.js", "Next.js", "next-js"]) {
+      expect(parseWizardArguments([spelling])).toMatchObject({
+        integration: "nextjs",
+      });
+    }
+    expect(() => parseWizardArguments(["next js"])).toThrow(
+      "Unknown integration 'next js'.",
     );
     expect(() => parseWizardArguments(["nextjs,remix"])).toThrow(
       "Unknown integration 'nextjs,remix'.",
@@ -237,7 +283,7 @@ describe("sentry wizard", () => {
 
     await runWizardCommand(
       { "app-target": "App", "hosted-test-target": "AppTests" },
-      "appleSnapshots",
+      "apple-snapshots",
     );
 
     expect(runAppleSnapshotsWizard).toHaveBeenCalledWith(
@@ -255,6 +301,93 @@ describe("sentry wizard", () => {
       forceInstall: true,
       ignoreGitChanges: true,
     });
+  });
+
+  /**
+   * Run `sentry wizard` from its command line and return the answer each
+   * flag gave `flow` (the Next.js flow by default): `true`/`false`, or
+   * `"asked"` when unset.
+   */
+  async function answersSeenByFlow(
+    argv: string[],
+    flow = runNextjsWizard,
+  ): Promise<Record<WizardAnswerFlag, boolean | "asked">> {
+    const seen: Partial<Record<WizardAnswerFlag, boolean | "asked">> = {};
+    flow.mockImplementation(async () => {
+      for (const flag of WIZARD_ANSWER_FLAG_NAMES) {
+        const ask = vi.fn(async () => true);
+        // oxlint-disable-next-line no-await-in-loop -- the flow asks one flag at a time, like the real wizard
+        const answer = await answerOrAsk(flag, ask);
+        seen[flag] = ask.mock.calls.length > 0 ? "asked" : answer;
+      }
+    });
+    const context = {
+      process,
+      env: process.env,
+      stdout: { write: vi.fn<Writer["write"]>(() => true) },
+      stderr: { write: vi.fn<Writer["write"]>(() => true) },
+      stdin: process.stdin,
+      cwd: "/tmp",
+      homeDir: "/tmp",
+      configDir: "/tmp",
+    } as unknown as SentryContext;
+    const app = buildApplication(wizardCommand, {
+      name: "sentry wizard",
+      scanner: { caseStyle: "allow-kebab-for-camel" },
+    });
+    await run(app, argv, context);
+    return seen as Record<WizardAnswerFlag, boolean | "asked">;
+  }
+
+  test("--<flag> answers yes, --no-<flag> answers no, and an unset flag asks", async () => {
+    const seen = await answersSeenByFlow([
+      "nextjs",
+      "--replay",
+      "--no-logs",
+      "--no-example-page",
+    ]);
+
+    expect(seen).toEqual({
+      tracing: "asked",
+      replay: true,
+      logs: false,
+      profiling: "asked",
+      feedback: "asked",
+      "instrumentation-api": "asked",
+      "example-page": false,
+      "example-component": "asked",
+      "pod-install": "asked",
+      "update-packages": "asked",
+      "run-formatters": "asked",
+      mcp: "asked",
+    });
+  });
+
+  test("a flow that hands over to another wizard keeps the answers", async () => {
+    // As `sentry wizard sourcemaps` does when it redirects to SvelteKit.
+    runNextjsWizard.mockImplementation((options) =>
+      runWizard({
+        integration: "sveltekit",
+        wizardOptions: options as WizardOptions,
+      }),
+    );
+
+    const seen = await answersSeenByFlow(
+      ["nextjs", "--no-replay"],
+      runSvelteKitWizard,
+    );
+
+    expect(seen.replay).toBe(false);
+  });
+
+  test("a later run doesn't keep an earlier run's answers", async () => {
+    await answersSeenByFlow(["nextjs", "--tracing"]);
+
+    const seen = await answersSeenByFlow(["nextjs"]);
+
+    expect(Object.values(seen).every((answer) => answer === "asked")).toBe(
+      true,
+    );
   });
 
   test.each([
@@ -286,7 +419,7 @@ describe("sentry wizard", () => {
 
   test.each([
     ["remix", runRemixWizard],
-    ["reactRouter", runReactRouterWizard],
+    ["react-router", runReactRouterWizard],
     ["sveltekit", runSvelteKitWizard],
   ])("runs the %s wizard", async (integration, runner) => {
     await runWizardCommand({}, "acme/my-project", integration);

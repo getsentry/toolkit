@@ -1,6 +1,7 @@
 /**
- * Recursive file search by extension or exact name, used by the Apple
- * wizards to find Xcode schemes and scheme-management plists.
+ * File search by extension or exact name for the wizards: Xcode projects
+ * and schemes, scheme-management plists, Gradle build files, and Flutter's
+ * `main.dart`.
  */
 
 import { type Dirent, existsSync, readdirSync } from "node:fs";
@@ -8,13 +9,30 @@ import path from "node:path";
 
 import { debug } from "./debug.js";
 
+type FindFilesOptions = {
+  /**
+   * Search subdirectories and match files only (default). With `false`,
+   * match the entries of `directory` itself, directories included, such as
+   * `.xcodeproj` bundles.
+   */
+  recursive?: boolean;
+};
+
+/** Paths, joined with `directory`, whose name ends with one of `extensions`. */
 export function findFilesWithExtension(
   directory: string,
-  extension: string,
+  extensions: string | readonly string[],
+  options?: FindFilesOptions,
 ): string[] {
-  return findFiles(directory, (filePath) => filePath.endsWith(extension));
+  const suffixes = typeof extensions === "string" ? [extensions] : extensions;
+  return findFiles(
+    directory,
+    (filePath) => suffixes.some((suffix) => filePath.endsWith(suffix)),
+    options?.recursive ?? true,
+  );
 }
 
+/** Paths, joined with `directory`, of files under it named `fileName`. */
 export function findFilesWithName(
   directory: string,
   fileName: string,
@@ -22,12 +40,14 @@ export function findFilesWithName(
   return findFiles(
     directory,
     (filePath) => path.basename(filePath) === fileName,
+    true,
   );
 }
 
 function findFiles(
   directory: string,
   predicate: (filePath: string) => boolean,
+  recursive: boolean,
 ): string[] {
   if (!existsSync(directory)) {
     return [];
@@ -43,10 +63,12 @@ function findFiles(
 
   return entries.flatMap((entry) => {
     const entryPath = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      return findFiles(entryPath, predicate);
+    if (!recursive) {
+      return predicate(entryPath) ? [entryPath] : [];
     }
-
+    if (entry.isDirectory()) {
+      return findFiles(entryPath, predicate, recursive);
+    }
     return predicate(entryPath) ? [entryPath] : [];
   });
 }

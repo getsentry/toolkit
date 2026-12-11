@@ -88,6 +88,7 @@ async function waitForBundle(): Promise<void> {
     if (existsSync(BUNDLE_INDEX_PATH) && !existsSync(LOCK_DIR)) {
       return;
     }
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(250);
   }
   throw new Error("Bundle not built — cannot run library/bundle tests");

@@ -173,6 +173,7 @@ export async function detectBuildFormatFromFile(
     const size = (await src.stat()).size;
     let position = 0;
     while (position < size) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const read = await src.read(buf, 0, buf.length, position);
       if (read.bytesRead === 0) {
         break;
@@ -367,8 +368,10 @@ async function collectArchiveEntries(root: string): Promise<ArchiveEntry[]> {
       // not descended into (matching Rust's WalkDir with follow_links = false).
       let payload: { sourcePath: string } | { linkTarget: Uint8Array };
       if (dirent.isSymbolicLink()) {
+        // oxlint-disable-next-line no-await-in-loop -- walks the tree depth-first so archive entries keep a stable order
         payload = { linkTarget: strToU8(await readlink(full)) };
       } else if (dirent.isDirectory()) {
+        // oxlint-disable-next-line no-await-in-loop -- walks the tree depth-first so archive entries keep a stable order
         await walk(full, relPath);
         continue;
       } else if (dirent.isFile()) {
@@ -380,6 +383,7 @@ async function collectArchiveEntries(root: string): Promise<ArchiveEntry[]> {
 
       // Encode the full Unix mode (type + permission bits) into the upper 16
       // bits of the ZIP external attributes so symlinks and exec bits survive.
+      // oxlint-disable-next-line no-await-in-loop -- walks the tree depth-first so archive entries keep a stable order
       const { mode } = await lstat(full);
       const attrs = ((mode & 0xff_ff) << 16) >>> 0;
       entries.push({ relPath, attrs, ...payload });
@@ -429,8 +433,10 @@ export async function normalizeBuildDirectory(
       const name = `${dirName}/${entry.relPath}`;
       const options = { os: ZIP_OS_UNIX, attrs: entry.attrs };
       if ("sourcePath" in entry) {
+        // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
         await zip.addFile(name, entry.sourcePath, options);
       } else {
+        // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
         await zip.addData(name, entry.linkTarget, options);
       }
     }
@@ -463,6 +469,7 @@ async function addParsedAssetCatalogs(
   const files = new Map<string, string>();
   try {
     for (const catalog of catalogs) {
+      // oxlint-disable-next-line no-await-in-loop -- each extraction runs the asset-catalog helper; the finally block cleans up only the extractions that finished
       const extraction = await extractAssetCatalogImages(
         catalog.relPath,
         catalog.sourcePath,
@@ -498,12 +505,11 @@ async function addParsedAssetCatalogs(
     for (const [name, sourcePath] of [...files].sort(([a], [b]) =>
       a < b ? -1 : a > b ? 1 : 0,
     )) {
+      // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
       await zip.addFile(name, sourcePath);
     }
   } finally {
-    for (const extraction of extractions) {
-      await extraction.cleanup();
-    }
+    await Promise.all(extractions.map((extraction) => extraction.cleanup()));
   }
 }
 
@@ -713,7 +719,9 @@ async function stageIpaPayload(
       const staged: StagedIpaEntry[] = [];
       for (const { name, entry } of await readIpaPayloadEntries(ipaPath, zip)) {
         const stagePath = join(stageDir, `e${staged.length}`);
+        // oxlint-disable-next-line no-await-in-loop -- copies IPA entries in archive order from one open zip
         await pipeline(
+          // oxlint-disable-next-line no-await-in-loop -- copies IPA entries in archive order from one open zip
           await zip.openReadStreamPromise(entry),
           createWriteStream(stagePath),
         );
@@ -818,8 +826,10 @@ export async function normalizeIpa(
     try {
       for (const item of items) {
         if (item.stagePath !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
           await zip.addFile(item.name, item.stagePath, item.options);
         } else if (item.data !== undefined) {
+          // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
           await zip.addData(item.name, item.data);
         }
       }

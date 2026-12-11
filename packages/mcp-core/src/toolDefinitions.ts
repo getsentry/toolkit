@@ -1,6 +1,7 @@
 import toolDefinitionsData from "./toolDefinitions.json" with { type: "json" };
 import type { Scope } from "./permissions";
 import type { Skill } from "./skills";
+import type { Distribution } from "./types";
 
 // Tool definition for UI/external consumption
 export type ToolDefinitionSurface = "direct" | "catalog";
@@ -20,6 +21,8 @@ export interface ToolDefinition {
   skills: Skill[];
   // Whether this tool is exposed directly or through the catalog.
   surface: ToolDefinitionSurface;
+  // Programs that serve the tool; omitted when every distribution does.
+  distributions?: Distribution[];
   // Set on names kept for backward compatibility; lists the replacements.
   deprecated?: { replacedBy: string[] };
 }

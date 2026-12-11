@@ -110,6 +110,74 @@ describe("create_uptime_monitor", () => {
     `);
   });
 
+  it.each([
+    { requestedStatus: undefined, expectNote: true },
+    { requestedStatus: "active" as const, expectNote: true },
+    { requestedStatus: "disabled" as const, expectNote: false },
+  ])(
+    "explains a monitor Sentry created disabled (requested status: $requestedStatus)",
+    async ({ requestedStatus, expectNote }) => {
+      mswServer.use(
+        http.post(
+          "https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/uptime/",
+          () =>
+            HttpResponse.json(
+              {
+                id: "4509100000001003",
+                projectSlug: "cloudflare-mcp",
+                environment: null,
+                name: "Status Page",
+                status: "disabled",
+                uptimeStatus: 1,
+                mode: 1,
+                owner: null,
+                recoveryThreshold: 1,
+                downtimeThreshold: 3,
+                url: "https://example.com/status",
+                method: "GET",
+                body: null,
+                headers: [],
+                intervalSeconds: 60,
+                timeoutMs: 5000,
+                traceSampling: false,
+                responseCaptureEnabled: true,
+                assertion: null,
+              },
+              { status: 201 },
+            ),
+        ),
+      );
+
+      const result = await createUptimeMonitor.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          projectSlug: "cloudflare-mcp",
+          name: "Status Page",
+          url: "https://example.com/status",
+          intervalSeconds: 60,
+          timeoutMs: 5000,
+          status: requestedStatus,
+        },
+        context,
+      );
+
+      const structuredContent = getStructuredContent<{ notes?: string[] }>(
+        result,
+      );
+      expect(createUptimeMonitorOutputSchema.parse(structuredContent)).toEqual(
+        structuredContent,
+      );
+      if (expectNote) {
+        expect(structuredContent.notes).toEqual([
+          "Created disabled: the organization has no uptime monitor seat, so it runs no checks. Enabling it fails until a billing admin raises the organization's pay-as-you-go budget in Sentry's billing settings, or another uptime monitor is disabled.",
+        ]);
+      } else {
+        expect(structuredContent).not.toHaveProperty("notes");
+      }
+    },
+  );
+
   it("accepts only [name, value] header pairs in the input schema", () => {
     const { headers } = createUptimeMonitor.inputSchema;
     expect(headers.safeParse([["Accept", "application/json"]]).success).toBe(

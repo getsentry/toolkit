@@ -867,10 +867,12 @@ describe("walkFiles — parallel walker (concurrency > 1)", () => {
     try {
       // All of these should route cleanly — either serial or the
       // default parallel — and yield the same set of files.
-      for (const conc of [Number.NaN, Number.POSITIVE_INFINITY, -1, 0, 0.5]) {
-        const files = await collect({ cwd, concurrency: conc });
-        expect(files).toEqual(["a.ts", "b/c.ts"]);
-      }
+      await Promise.all(
+        [Number.NaN, Number.POSITIVE_INFINITY, -1, 0, 0.5].map(async (conc) => {
+          const files = await collect({ cwd, concurrency: conc });
+          expect(files).toEqual(["a.ts", "b/c.ts"]);
+        }),
+      );
     } finally {
       cleanup();
     }

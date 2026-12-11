@@ -200,6 +200,7 @@ describe("concurrent database access", () => {
     const store = createEnvelopeStore();
     const ids = Array.from({ length: 60 }, (_, i) => `event-${i}`);
     for (const id of ids) {
+      // oxlint-disable-next-line no-await-in-loop -- stores the envelopes in id order
       await store.push(
         createEnvelope({ event_id: id }, [
           [{ type: "event" }, { event_id: id }],

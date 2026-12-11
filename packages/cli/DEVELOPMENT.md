@@ -65,7 +65,7 @@ When creating your Sentry OAuth application:
 - **Redirect URI**: Not required for device flow
 - **Scopes**: The CLI requests these scopes:
 <!-- GENERATED:START oauth-scopes -->
-  - `project:read`, `project:write`, `project:admin`
+  - `project:read`, `project:write`, `project:admin`, `project:releases`
   - `org:read`, `org:integrations`
   - `event:read`, `event:write`
   - `member:read`

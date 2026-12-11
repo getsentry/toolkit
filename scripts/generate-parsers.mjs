@@ -86,26 +86,29 @@ const grammars = (await readdir(grammarDir)).filter((file) =>
 );
 await mkdir(outputDir, { recursive: true });
 
-for (const file of grammars) {
-  const name = file.slice(0, -".pegjs".length);
-  const grammarPath = join(grammarDir, file);
-  const declarationsPath = join(grammarDir, `${name}.d.ts`);
-  if (!existsSync(declarationsPath)) {
-    throw new Error(`${declarationsPath} is missing`);
-  }
+// Each grammar writes its own output files, so they generate concurrently.
+await Promise.all(
+  grammars.map(async (file) => {
+    const name = file.slice(0, -".pegjs".length);
+    const grammarPath = join(grammarDir, file);
+    const declarationsPath = join(grammarDir, `${name}.d.ts`);
+    if (!existsSync(declarationsPath)) {
+      throw new Error(`${declarationsPath} is missing`);
+    }
 
-  const parserSource = peggy.generate(await readFile(grammarPath, "utf-8"), {
-    output: "source",
-    format: "es",
-    grammarSource: relative(packageDir, grammarPath).split(sep).join("/"),
-  });
-  const declarations = rebaseDeclarations(
-    await readFile(declarationsPath, "utf-8"),
-    declarationsPath,
-  );
+    const parserSource = peggy.generate(await readFile(grammarPath, "utf-8"), {
+      output: "source",
+      format: "es",
+      grammarSource: relative(packageDir, grammarPath).split(sep).join("/"),
+    });
+    const declarations = rebaseDeclarations(
+      await readFile(declarationsPath, "utf-8"),
+      declarationsPath,
+    );
 
-  const outputBase = join(outputDir, `${name}-grammar`);
-  await writeFile(`${outputBase}.js`, `${HEADER}\n${parserSource}\n`);
-  await writeFile(`${outputBase}.d.ts`, `${HEADER}\n${declarations}`);
-  console.log(`Generated ${relative(process.cwd(), outputBase)}.{js,d.ts}`);
-}
+    const outputBase = join(outputDir, `${name}-grammar`);
+    await writeFile(`${outputBase}.js`, `${HEADER}\n${parserSource}\n`);
+    await writeFile(`${outputBase}.d.ts`, `${HEADER}\n${declarations}`);
+    console.log(`Generated ${relative(process.cwd(), outputBase)}.{js,d.ts}`);
+  }),
+);

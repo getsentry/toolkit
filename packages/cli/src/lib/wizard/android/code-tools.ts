@@ -14,7 +14,7 @@ import {
   testErrorSnippet,
   testErrorSnippetKt,
 } from "./templates.js";
-import { findFile } from "../../dsn/fs-utils.js";
+import { findFile } from "../../fs-utils.js";
 
 /**
  * Looks in src/main/java or src/main/kotlin for the specified {@link packageName} and

@@ -50,9 +50,7 @@ describe("NextJS-16 with cacheComponents", () => {
       .respondWith(KEYS.ENTER)
       .whenAsked("Are you using a CI/CD tool")
       .respondWith(KEYS.DOWN, KEYS.ENTER) // Select No
-      .whenAsked(
-        "Optionally add a project-scoped MCP server configuration for the Sentry MCP?",
-      )
+      .whenAsked("Do you want to add a project-scoped")
       .respondWith(KEYS.ENTER) // Accept MCP config
       .whenAsked("Which editor(s) do you want to configure?")
       .respondWith(KEYS.SPACE, KEYS.ENTER) // Select Cursor
@@ -161,9 +159,7 @@ describe("NextJS-16 with Prettier, Biome, and ESLint", () => {
       .respondWith(KEYS.DOWN, KEYS.ENTER) // Skip example page
       .whenAsked("Are you using a CI/CD tool")
       .respondWith(KEYS.DOWN, KEYS.ENTER) // Select No
-      .whenAsked(
-        "Optionally add a project-scoped MCP server configuration for the Sentry MCP?",
-      )
+      .whenAsked("Do you want to add a project-scoped")
       .respondWith(KEYS.DOWN, KEYS.ENTER) // Skip MCP config
       .whenAsked("Looks like you have Prettier and Biome in your project")
       .respondWith(KEYS.ENTER) // Accept formatter run

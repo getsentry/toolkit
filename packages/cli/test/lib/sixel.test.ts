@@ -16,7 +16,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assert as fcAssert, integer, property, uniqueArray } from "fast-check";
+import {
+  constantFrom,
+  assert as fcAssert,
+  integer,
+  property,
+  tuple,
+  uniqueArray,
+} from "fast-check";
 import { afterEach, describe, expect, test } from "vitest";
 import { BANNER_IMAGE } from "../../src/generated/banner-image.js";
 import {
@@ -26,6 +33,7 @@ import {
   graphicsBanner,
   graphicsCellSize,
   optedOut,
+  parseBackgroundColor,
   parseSixelCaps,
   parseTmuxInfo,
   kittyQueryCleanup,
@@ -108,6 +116,89 @@ describe("parseSixelCaps", () => {
   test("a kitty error reply is not treated as support", () => {
     const caps = parseSixelCaps(`${ESC}_Gi=31;ENOENT:bad${ESC}\\${ESC}[?62c`);
     expect(caps.kitty).toBeUndefined();
+  });
+
+  test("reads the background color from the OSC 11 reply", () => {
+    const caps = parseSixelCaps(
+      `${ESC}_Gi=4271;OK${ESC}\\${ESC}]11;rgb:ffff/ffff/ffff${ESC}\\${ESC}[?62c`,
+    );
+    expect(caps).toMatchObject({ kitty: true, background: [255, 255, 255] });
+  });
+
+  test("leaves the background unknown without an OSC 11 reply", () => {
+    const caps = parseSixelCaps(`${ESC}_Gi=4271;OK${ESC}\\${ESC}[?62c`);
+    expect(caps.background).toBeUndefined();
+  });
+});
+
+describe("parseBackgroundColor", () => {
+  test("parses 4-digit channels ended by ST or BEL", () => {
+    expect(
+      parseBackgroundColor(`${ESC}]11;rgb:1e1e/1e1e/1e1e${ESC}\\`),
+    ).toEqual([30, 30, 30]);
+    expect(parseBackgroundColor(`${ESC}]11;rgb:FFFF/f0f0/0000\x07`)).toEqual([
+      255, 240, 0,
+    ]);
+  });
+
+  test("scales 1- to 3-digit channels and ignores an alpha channel", () => {
+    expect(parseBackgroundColor(`${ESC}]11;rgb:f/8/0${ESC}\\`)).toEqual([
+      255, 136, 0,
+    ]);
+    expect(parseBackgroundColor(`${ESC}]11;rgb:ff/80/00${ESC}\\`)).toEqual([
+      255, 128, 0,
+    ]);
+    expect(parseBackgroundColor(`${ESC}]11;rgb:fff/800/000${ESC}\\`)).toEqual([
+      255, 128, 0,
+    ]);
+    expect(
+      parseBackgroundColor(`${ESC}]11;rgba:ffff/ffff/ffff/8000${ESC}\\`),
+    ).toEqual([255, 255, 255]);
+  });
+
+  test("finds the reply between other probe replies", () => {
+    const reply = `${ESC}[6;20;10t${ESC}[12;1R${ESC}]11;rgb:fdfd/f6f6/e3e3${ESC}\\${ESC}[12;1R${ESC}[?62;4c`;
+    expect(parseBackgroundColor(reply)).toEqual([253, 246, 227]);
+  });
+
+  test("ignores other OSC replies, unterminated replies and other formats", () => {
+    expect(parseBackgroundColor("")).toBeUndefined();
+    expect(
+      parseBackgroundColor(`${ESC}]10;rgb:ffff/ffff/ffff${ESC}\\`),
+    ).toBeUndefined();
+    expect(
+      parseBackgroundColor(`${ESC}]11;rgb:ffff/ffff/ffff`),
+    ).toBeUndefined();
+    expect(parseBackgroundColor(`${ESC}]11;#ffffff${ESC}\\`)).toBeUndefined();
+    expect(
+      parseBackgroundColor(`${ESC}]11;rgb:fffff/0/0${ESC}\\`),
+    ).toBeUndefined();
+  });
+
+  test("property: an 8-bit color survives every channel width", () => {
+    fcAssert(
+      property(
+        tuple(
+          integer({ min: 0, max: 255 }),
+          integer({ min: 0, max: 255 }),
+          integer({ min: 0, max: 255 }),
+        ),
+        constantFrom(2, 4),
+        constantFrom("\x07", `${ESC}\\`),
+        (color, digits, terminator) => {
+          // X11 widens 8 bits to 16 by repeating the byte, e.g. 0x1e -> 0x1e1e.
+          const channels = color.map((value) =>
+            value
+              .toString(16)
+              .padStart(2, "0")
+              .repeat(digits / 2),
+          );
+          const reply = `${ESC}]11;rgb:${channels.join("/")}${terminator}`;
+          expect(parseBackgroundColor(reply)).toEqual(color);
+        },
+      ),
+      { numRuns: DEFAULT_NUM_RUNS },
+    );
   });
 });
 
@@ -272,13 +363,15 @@ describe("parseTmuxInfo", () => {
 });
 
 describe("probeQueries", () => {
-  test("outside tmux, sends the kitty query between cursor reports with DA1 last", () => {
+  test("outside tmux, sends the kitty and background queries between cursor reports with DA1 last", () => {
     const { query, sentinels } = probeQueries(undefined);
-    // Autowrap is off around the kitty query so printed text can't wrap.
+    // Autowrap is off around the queries so printed text can't wrap.
     expect(query.startsWith(`${ESC}[16t${ESC}[6n${ESC}[?7l${ESC}_G`)).toBe(
       true,
     );
-    expect(query.endsWith(`${ESC}[?7h${ESC}[6n${ESC}[c`)).toBe(true);
+    expect(
+      query.endsWith(`${ESC}]11;?${ESC}\\${ESC}[?7h${ESC}[6n${ESC}[c`),
+    ).toBe(true);
     expect(sentinels).toBe(1);
   });
 
@@ -288,7 +381,7 @@ describe("probeQueries", () => {
       passthrough: false,
       outerSixel: false,
     });
-    expect(query).toBe(`${ESC}[16t${ESC}[c`);
+    expect(query).toBe(`${ESC}[16t${ESC}]11;?${ESC}\\${ESC}[c`);
     expect(sentinels).toBe(1);
   });
 
@@ -297,7 +390,12 @@ describe("probeQueries", () => {
       passthrough: true,
       outerSixel: false,
     });
-    const passthrough = query.slice(`${ESC}[16t${ESC}[c`.length);
+    expect(query.startsWith(`${ESC}[16t${ESC}]11;?${ESC}\\${ESC}[c`)).toBe(
+      true,
+    );
+    const passthrough = query.slice(
+      `${ESC}[16t${ESC}]11;?${ESC}\\${ESC}[c`.length,
+    );
     expect(passthrough.startsWith(`${ESC}Ptmux;${ESC}${ESC}_G`)).toBe(true);
     expect(passthrough.endsWith(`${ESC}${ESC}[c${ESC}\\`)).toBe(true);
     expect(sentinels).toBe(2);

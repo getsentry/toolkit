@@ -29,6 +29,7 @@ export type AccountRow = {
   name: string | null;
   token: string | null;
   refresh_token: string | null;
+  client_id: string | null;
   expires_at: number | null;
   issued_at: number | null;
   is_active: number;
@@ -106,7 +107,12 @@ export function listAccountRows(): AccountRow[] {
 export function insertActiveAccountRow(
   values: Pick<
     AccountRow,
-    "host" | "token" | "refresh_token" | "expires_at" | "issued_at"
+    | "host"
+    | "token"
+    | "refresh_token"
+    | "client_id"
+    | "expires_at"
+    | "issued_at"
   >,
   now: number,
 ): string {
@@ -115,14 +121,15 @@ export function insertActiveAccountRow(
   db.transaction(() => {
     db.query("UPDATE accounts SET is_active = 0 WHERE is_active = 1").run();
     db.query(
-      `INSERT INTO accounts (account_id, host, token, refresh_token, expires_at,
+      `INSERT INTO accounts (account_id, host, token, refresh_token, client_id, expires_at,
         issued_at, is_active, created_at, updated_at, last_used_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
     ).run(
       accountId,
       values.host,
       values.token,
       values.refresh_token,
+      values.client_id,
       values.expires_at,
       values.issued_at,
       now,

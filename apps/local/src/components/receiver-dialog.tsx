@@ -35,7 +35,8 @@ export function ReceiverDialog({
         <DialogHeader>
           <DialogTitle>Switch receiver</DialogTitle>
           <DialogDescription>
-            Your current feed stays open while you connect.
+            Paste a local /stream address or an HTTPS stream URL. Your current
+            feed stays open while you connect.
           </DialogDescription>
         </DialogHeader>
         <ConnectionForm {...form} />

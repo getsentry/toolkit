@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-release
-version: 0.52.0-dev.0
+version: 4.9.0-dev.0
 description: Work with Sentry releases
 requires:
   bins: ["sentry"]
@@ -150,7 +150,7 @@ Create a release
 | `<org/version>` | [&lt;org&gt;/]&lt;version&gt; - Release version to create |
 
 **Flags:**
-- `-p, --project <value> - Associate with project(s), comma-separated (default: detected project)`
+- `-p, --project <value>... - Associate with project(s), repeatable or comma-separated (default: detected project)`
 - `--finalize - Immediately finalize the release (set dateReleased)`
 - `--ref <value> - Git ref (branch or tag name)`
 - `--url <value> - URL to the release source`
@@ -224,7 +224,7 @@ Finalize a release
 | `<org/version>` | [&lt;org&gt;/]&lt;version&gt; - Release version to finalize |
 
 **Flags:**
-- `--released <value> - Custom release timestamp (ISO 8601). Defaults to now.`
+- `--released <value> - Custom release timestamp (ISO 8601 or Unix timestamp). Defaults to now.`
 - `--url <value> - URL for the release`
 - `-n, --dry-run - Show what would happen without making changes`
 
@@ -431,8 +431,8 @@ Create a deploy for a release
 
 **Flags:**
 - `--url <value> - URL for the deploy`
-- `--started <value> - Deploy start time (ISO 8601)`
-- `--finished <value> - Deploy finish time (ISO 8601)`
+- `--started <value> - Deploy start time (ISO 8601 or Unix timestamp)`
+- `--finished <value> - Deploy finish time (ISO 8601 or Unix timestamp)`
 - `-t, --time <value> - Deploy duration in seconds (sets started = now - time, finished = now)`
 - `-n, --dry-run - Show what would happen without making changes`
 

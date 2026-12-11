@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-local
-version: 0.52.0-dev.0
+version: 4.9.0-dev.0
 description: Sentry for local development
 requires:
   bins: ["sentry"]
@@ -83,8 +83,9 @@ Start the local dev server and tail events
 - `-f, --filter <value>... - Only show items of this type (repeatable: error, transaction, log, ai)`
 - `-F, --format <value> - Output format: human (default) or json (NDJSON on stdout) - (default: "human")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
-- `--open - Open Sentry Local UI in the browser`
+- `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
+- `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--session <value> - Create a daemon-owned telemetry session with this label`
 
 **Examples:**
@@ -110,6 +111,9 @@ sentry local --quiet
 
 # Stream NDJSON for scripts and agents
 sentry local --format json
+
+# Let a browser app on a custom dev origin send events
+sentry local -A https://myapp.local
 
 # Start the server and open the Sentry Local UI
 sentry local --open
@@ -196,8 +200,10 @@ Run a command with the local dev server enabled
 - `-t, --timeout <value> - Stop the child after N seconds and exit 124 (0 = no timeout; defaults to 30 s in --verify mode, which exits 64) - (default: "0")`
 - `-F, --format <value> - Output format: human (default) or json (NDJSON on stdout) - (default: "human")`
 - `-a, --attributes - Also show SDK attributes, under each transaction, span and log or in JSON`
-- `--open - Open Sentry Local UI in the browser`
+- `-o, --open - Open Sentry Local UI in the browser`
 - `--max-envelopes <value> - Maximum envelopes retained by this receiver or session`
+- `--capture-output - Record the app's stdout and stderr as logs (the app loses its terminal)`
+- `-A, --allowed-origin <value>... - Also let browser pages from this origin or hostname reach the receiver (repeatable)`
 - `--session <value> - Capture into the open daemon session with this label, or create one`
 
 **Examples:**
@@ -225,6 +231,9 @@ sentry local daemon stop
 
 # Run your app and open the Sentry Local UI
 sentry local run --open -- npm run dev
+
+# Let a browser app on a custom dev origin send events
+sentry local run -A https://myapp.local -- npm run dev
 
 # Stream agent-relevant NDJSON without SDK housekeeping envelopes
 sentry local run --format json -f error -f transaction -f log -f ai -- npm run dev

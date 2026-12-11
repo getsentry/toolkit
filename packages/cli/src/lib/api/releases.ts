@@ -6,17 +6,21 @@
  */
 
 import {
+  type Commit,
   createOrganizationRelease,
   createOrganizationReleaseDeploy,
   deleteOrganizationRelease,
   getOrganizationPreviousReleaseWithCommits,
   getOrganizationRelease,
+  type ListOrganizationReleasesData,
   listOrganizationReleaseDeploys,
   listOrganizationReleases,
   listProjectEnvironments as sdkListProjectEnvironments,
   updateOrganizationRelease,
 } from "@sentry/api";
 import { encodeApiPathSegment } from "@sentry/api/client";
+import { vOrgReleaseResponse } from "@sentry/api/valibot";
+import { looseObject } from "valibot";
 import type {
   SentryDeploy,
   SentryRelease,
@@ -50,12 +54,33 @@ import {
   type PaginatedResponse,
   unwrapPaginatedResult,
   unwrapResult,
+  unwrapValidatedResult,
+  validateResponse,
 } from "./infrastructure.js";
 import { getProject } from "./projects.js";
 import { listRepositoriesPaginated } from "./repositories.js";
 import { omitUndefined } from "../omit-undefined.js";
 
 const log = logger.withTag("api.releases");
+
+/**
+ * Minimum runtime shape required by release response callers.
+ *
+ * Takes `version` from the generated `OrgReleaseResponse` schema and keeps the
+ * other fields unchecked, matching {@link SentryRelease}, where only `version`
+ * is required. `looseObject` keeps those fields in the output.
+ */
+const ReleaseResponseSchema = looseObject({
+  version: vOrgReleaseResponse.entries.version,
+});
+
+function releasesPath(orgSlug: string): string {
+  return `/organizations/${encodeURIComponent(orgSlug)}/releases/`;
+}
+
+function releasePath(orgSlug: string, version: string): string {
+  return `${releasesPath(orgSlug)}${encodeURIComponent(version)}/`;
+}
 
 /**
  * List releases in an organization with pagination control.
@@ -73,7 +98,7 @@ export type ListReleasesOptions = {
   cursor?: string | undefined;
   perPage?: number;
   query?: string | undefined;
-  sort?: string;
+  sort?: ReleaseSortValue;
   /** Include per-project health/adoption data in the response. */
   health?: boolean;
   /** Filter by numeric project IDs (repeated query param). */
@@ -106,28 +131,21 @@ export async function listReleasesPaginated(
   const result = await listOrganizationReleases({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    // Most query params are supported at runtime but absent from the OpenAPI spec
     query: {
       cursor: options.cursor,
       per_page: options.perPage ?? 25,
       query: options.query,
       sort: options.sort,
-      flatten: options.sort && SESSION_SORTS.has(options.sort) ? 1 : undefined,
-      health: options.health ? 1 : undefined,
+      flatten:
+        options.sort && SESSION_SORTS.has(options.sort) ? "1" : undefined,
+      health: options.health ? "1" : undefined,
       project: options.project,
       environment: options.environment,
       statsPeriod: options.statsPeriod,
       status: options.status,
-    } as {
-      cursor?: string;
-      per_page?: number;
-      query?: string;
-      sort?: string;
-      flatten?: number;
-      health?: number;
-      project?: number[];
-      environment?: string[];
-      statsPeriod?: string;
+    } as NonNullable<ListOrganizationReleasesData["query"]> & {
+      // Supported at runtime but absent from the OpenAPI spec
+      health?: "1";
       status?: string;
     },
   });
@@ -223,10 +241,12 @@ export async function getRelease(
     }),
   });
 
-  return unwrapResult<SentryRelease>(
+  return unwrapValidatedResult(
     result,
     `Failed to get release '${version}'`,
-  );
+    ReleaseResponseSchema,
+    releasePath(orgSlug, version),
+  ) as SentryRelease;
 }
 
 /**
@@ -257,12 +277,23 @@ export async function createRelease(
     body,
   });
 
+  const endpoint = releasesPath(orgSlug);
   // 208 = release already exists (idempotent) — treat as success
   if (result.data) {
-    return result.data as SentryRelease;
+    return validateResponse(
+      ReleaseResponseSchema,
+      result.data,
+      endpoint,
+      result.response?.status ?? 0,
+    ) as SentryRelease;
   }
   try {
-    return unwrapResult<SentryRelease>(result, "Failed to create release");
+    return unwrapValidatedResult(
+      result,
+      "Failed to create release",
+      ReleaseResponseSchema,
+      endpoint,
+    ) as SentryRelease;
   } catch (error) {
     throw explainCreateReleaseError(orgSlug, body, error);
   }
@@ -342,21 +373,20 @@ export async function updateRelease(
     dateReleased?: string;
     /** Release lifecycle status: "open" (active) or "archived". */
     status?: "open" | "archived";
-    commits?: Array<{
-      id: string;
-      repository?: string;
-      message?: string;
-      author_name?: string;
-      author_email?: string;
-      timestamp?: string;
-    }>;
+    commits?: Commit[];
   },
 ): Promise<SentryRelease> {
   // Resending a metadata update leaves the same release: Sentry sets the
   // fields again and records the release Activity only on the first
-  // dateReleased. A commits update can answer a resend with 409 while the
-  // first attempt still holds the commit lock, so it does not retry.
-  const config = getOrgSdkConfig({ idempotent: body.commits === undefined });
+  // dateReleased. A commits update does not retry a 5xx or timeout: the
+  // first attempt may still hold the commit lock. It retries the 409 Sentry
+  // sends while another request, such as a parallel CI job's set-commits on
+  // the same release, holds that lock: Sentry sends it before changing
+  // anything, so the retry is the first time these commits are set.
+  const config = getOrgSdkConfig({
+    idempotent: body.commits === undefined,
+    retryLockConflict: body.commits !== undefined,
+  });
 
   const result = await updateOrganizationRelease({
     ...config,
@@ -367,10 +397,12 @@ export async function updateRelease(
     body: body,
   });
 
-  return unwrapResult<SentryRelease>(
+  return unwrapValidatedResult(
     result,
     `Failed to update release '${version}'`,
-  );
+    ReleaseResponseSchema,
+    releasePath(orgSlug, version),
+  ) as SentryRelease;
 }
 
 /**
@@ -604,6 +636,7 @@ async function findSentryRepository(
   for (const query of queries) {
     let cursor: string | undefined;
     for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+      // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
       const result = await listRepositoriesPaginated(orgSlug, {
         cursor,
         perPage: API_MAX_PER_PAGE,
@@ -812,10 +845,12 @@ export async function setCommitsWithRefs(
     path: { organization_id_or_slug: orgSlug, version },
     body: { refs },
   });
-  return unwrapResult<SentryRelease>(
+  return unwrapValidatedResult(
     result,
     `Failed to set commits on release '${version}'`,
-  );
+    ReleaseResponseSchema,
+    releasePath(orgSlug, version),
+  ) as SentryRelease;
 }
 
 /**
@@ -998,14 +1033,7 @@ export async function explainSetCommitsError(
 export function setCommitsLocal(
   orgSlug: string,
   version: string,
-  commits: Array<{
-    id: string;
-    repository?: string;
-    message?: string;
-    author_name?: string;
-    author_email?: string;
-    timestamp?: string;
-  }>,
+  commits: Commit[],
 ): Promise<SentryRelease> {
   return updateRelease(orgSlug, version, { commits });
 }

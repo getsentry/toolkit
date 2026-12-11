@@ -4,6 +4,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import {
   type Span,
   captureException,
+  getActiveSpan,
   getClient,
   setUser,
   startSpan,
@@ -70,6 +71,7 @@ vi.mock("@sentry/core/server", () => ({
 function createMockSpan() {
   return {
     setAttribute: vi.fn(),
+    setAttributes: vi.fn(),
     setStatus: vi.fn(),
     recordException: vi.fn(),
   };
@@ -157,6 +159,7 @@ describe("buildServer", () => {
     vi.clearAllMocks();
     // No DSN by default, so submit_feedback_to_sentry_team stays hidden.
     vi.mocked(getClient).mockReturnValue(undefined);
+    vi.mocked(getActiveSpan).mockReturnValue(undefined);
     startedSpans = [];
     vi.mocked(startSpan).mockImplementation(
       <T>(
@@ -238,6 +241,58 @@ describe("buildServer", () => {
       }
 
       expect(seenTokens).toEqual(["expired-token", "fresh-token"]);
+    });
+
+    const callRejectedTool = async (context: ServerContext) => {
+      const server = buildServer({
+        context,
+        tools: {
+          token_tool: createMockTool("token_tool", {
+            handler: async () => {
+              throw new ApiAuthenticationError("Unauthorized");
+            },
+          }),
+        },
+      });
+
+      const [clientTransport, serverTransport] =
+        InMemoryTransport.createLinkedPair();
+      const client = new Client({
+        name: "server-test-client",
+        version: "1.0.0",
+      });
+      await server.connect(serverTransport);
+      await client.connect(clientTransport);
+      try {
+        const result = await client.callTool({
+          name: "token_tool",
+          arguments: {},
+        });
+        const [content] = result.content as Array<{ text: string }>;
+        return content?.text;
+      } finally {
+        await client.close();
+        await server.close();
+      }
+    };
+
+    it("tells a client that sent its own token to replace it", async () => {
+      // Sentry-Bearer sessions have no grant to revoke and no refresh hook.
+      const text = await callRejectedTool(baseContext);
+
+      expect(text).toContain("**Access Token Rejected**");
+      expect(text).toContain("Replace the token");
+      expect(text).not.toContain("re-authorize");
+    });
+
+    it("asks an OAuth session to re-authorize", async () => {
+      const text = await callRejectedTool({
+        ...baseContext,
+        onUpstreamUnauthorized: () => {},
+      });
+
+      expect(text).toContain("**Authorization Expired**");
+      expect(text).toContain("Please re-authorize to continue.");
     });
   });
 
@@ -993,6 +1048,52 @@ describe("buildServer", () => {
       expect(JSON.parse(text)).toEqual(payload);
     });
 
+    it("records the UTF-8 byte size of the result text on the tool span", async () => {
+      const span = createMockSpan();
+      vi.mocked(getActiveSpan).mockReturnValue(span as unknown as Span);
+      const server = buildServer({
+        context: baseContext,
+        tools: {
+          text_tool: createMockTool("text_tool", {
+            // "é" is 2 bytes and "🙂" is 4 bytes in UTF-8.
+            handler: async () => [
+              { type: "text", text: "café" },
+              { type: "text", text: "🙂" },
+            ],
+          }),
+        },
+      });
+
+      await callRegisteredTool(server, "text_tool", {});
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        "gen_ai.tool.call.result.size",
+        9,
+      );
+    });
+
+    it("records the result size of a formatted tool error", async () => {
+      const span = createMockSpan();
+      vi.mocked(getActiveSpan).mockReturnValue(span as unknown as Span);
+      const server = buildServer({
+        context: baseContext,
+        tools: {
+          boom_tool: createMockTool("boom_tool", {
+            handler: async () => {
+              throw new UserInputError("nope");
+            },
+          }),
+        },
+      });
+
+      const result = await callRegisteredTool(server, "boom_tool", {});
+
+      expect(span.setAttribute).toHaveBeenCalledWith(
+        "gen_ai.tool.call.result.size",
+        Buffer.byteLength(getTextContent(result), "utf8"),
+      );
+    });
+
     it("sets user ID and IP address together for tool calls", async () => {
       const server = buildServer({
         context: {
@@ -1502,65 +1603,67 @@ describe("buildServer", () => {
         },
       ] as const;
 
-      for (const { grantedSkills, expectedDirectTools } of cases) {
-        const listServer = buildServer({
-          context: {
-            ...baseContext,
-            grantedSkills,
-          },
-        });
-        const registeredTools = await listRegisteredTools(listServer);
-        const toolNames = registeredTools.map((tool) => tool.name).sort();
-
-        expect(toolNames).toEqual(expectedDirectTools);
-        expect(toolNames).not.toContain("search_docs");
-        expect(toolNames).not.toContain("get_doc");
-        expect(toolNames).toContain("search_sentry_tools");
-        expect(toolNames).toContain("execute_sentry_tool");
-
-        const searchServer = buildServer({
-          context: {
-            ...baseContext,
-            grantedSkills,
-          },
-        });
-        const searchResult = await callRegisteredTool(
-          searchServer,
-          "search_sentry_tools",
-          {
-            query: "documentation",
-            limit: 10,
-          },
-        );
-        const payload = getStructuredContent<{
-          results: Array<{ name: string }>;
-        }>(searchResult);
-
-        const catalogToolNames = payload.results.map((tool) => tool.name);
-        expect(catalogToolNames).toContain("search_docs");
-        expect(catalogToolNames).toContain("get_doc");
-
-        const executeServer = buildServer({
-          context: {
-            ...baseContext,
-            grantedSkills,
-          },
-        });
-        const executeResult = await callRegisteredTool(
-          executeServer,
-          "execute_sentry_tool",
-          {
-            name: "get_doc",
-            arguments: {
-              path: "/product/rate-limiting.md",
+      await Promise.all(
+        cases.map(async ({ grantedSkills, expectedDirectTools }) => {
+          const listServer = buildServer({
+            context: {
+              ...baseContext,
+              grantedSkills,
             },
-          },
-        );
+          });
+          const registeredTools = await listRegisteredTools(listServer);
+          const toolNames = registeredTools.map((tool) => tool.name).sort();
 
-        expect(getTextContent(executeResult)).toContain(
-          "# Project Rate Limits and Quotas",
-        );
-      }
+          expect(toolNames).toEqual(expectedDirectTools);
+          expect(toolNames).not.toContain("search_docs");
+          expect(toolNames).not.toContain("get_doc");
+          expect(toolNames).toContain("search_sentry_tools");
+          expect(toolNames).toContain("execute_sentry_tool");
+
+          const searchServer = buildServer({
+            context: {
+              ...baseContext,
+              grantedSkills,
+            },
+          });
+          const searchResult = await callRegisteredTool(
+            searchServer,
+            "search_sentry_tools",
+            {
+              query: "documentation",
+              limit: 10,
+            },
+          );
+          const payload = getStructuredContent<{
+            results: Array<{ name: string }>;
+          }>(searchResult);
+
+          const catalogToolNames = payload.results.map((tool) => tool.name);
+          expect(catalogToolNames).toContain("search_docs");
+          expect(catalogToolNames).toContain("get_doc");
+
+          const executeServer = buildServer({
+            context: {
+              ...baseContext,
+              grantedSkills,
+            },
+          });
+          const executeResult = await callRegisteredTool(
+            executeServer,
+            "execute_sentry_tool",
+            {
+              name: "get_doc",
+              arguments: {
+                path: "/product/rate-limiting.md",
+              },
+            },
+          );
+
+          expect(getTextContent(executeResult)).toContain(
+            "# Project Rate Limits and Quotas",
+          );
+        }),
+      );
     });
 
     it("keeps the same direct tool surface in experimental mode", async () => {
@@ -2002,6 +2105,9 @@ describe("buildServer", () => {
         ["update_alert_rule", ["project-management"]],
         ["create_alert_rule", ["project-management"]],
         ["delete_alert_rule", ["project-management"]],
+        ["create_dashboard", ["project-management"]],
+        ["update_dashboard", ["project-management"]],
+        ["delete_dashboard", ["project-management"]],
         ["create_metric_monitor", ["project-management"]],
         ["update_metric_monitor", ["project-management"]],
         ["delete_metric_monitor", ["project-management"]],
@@ -2016,6 +2122,7 @@ describe("buildServer", () => {
             grantedSkills: new Set(grantedSkills),
           },
         });
+        // oxlint-disable-next-line no-await-in-loop -- pairs with the shared-server call below, which takes one connection at a time
         const grantedResult = await callRegisteredTool(
           grantedServer,
           "search_sentry_tools",
@@ -2031,6 +2138,7 @@ describe("buildServer", () => {
           toolName,
         );
 
+        // oxlint-disable-next-line no-await-in-loop -- callRegisteredTool connects the shared server, which takes one connection at a time
         const inspectSeerResult = await callRegisteredTool(
           inspectSeerServer,
           "search_sentry_tools",
@@ -2525,6 +2633,7 @@ describe("buildServer", () => {
       );
       for (const name of ["link_issue", "unlink_issue"]) {
         expect(getRegisteredToolNames(server)).not.toContain(name);
+        // oxlint-disable-next-line no-await-in-loop -- each call changes the link state the next call checks
         const found = await callRegisteredTool(server, "search_sentry_tools", {
           query: name,
           limit: 1,
@@ -2539,6 +2648,7 @@ describe("buildServer", () => {
         ["unlink_issue", "not_linked"],
         ["unlink_issue", "not_linked"],
       ]) {
+        // oxlint-disable-next-line no-await-in-loop -- each call changes the link state the next call checks
         const result = await callRegisteredTool(server, "execute_sentry_tool", {
           name,
           arguments: {
@@ -2829,6 +2939,7 @@ describe("buildServer", () => {
         ],
       ] as const) {
         expect(getRegisteredToolNames(server)).not.toContain(name);
+        // oxlint-disable-next-line no-await-in-loop -- tool writes are recorded in order and checked against it
         const search = await callRegisteredTool(server, "search_sentry_tools", {
           query: name,
           limit: 1,
@@ -2836,6 +2947,7 @@ describe("buildServer", () => {
         expect(getStructuredContent(search)).toMatchObject({
           results: [{ name }],
         });
+        // oxlint-disable-next-line no-await-in-loop -- tool writes are recorded in order and checked against it
         const result = await callRegisteredTool(server, "execute_sentry_tool", {
           name,
           arguments: {
@@ -2984,6 +3096,7 @@ describe("buildServer", () => {
         ],
       ] as const) {
         expect(getRegisteredToolNames(server)).not.toContain(name);
+        // oxlint-disable-next-line no-await-in-loop -- tool writes are recorded in order and checked against it
         const search = await callRegisteredTool(server, "search_sentry_tools", {
           query: name,
           limit: 1,
@@ -2991,6 +3104,7 @@ describe("buildServer", () => {
         expect(getStructuredContent(search)).toMatchObject({
           results: [{ name, inputSchema: { properties: expect.any(Object) } }],
         });
+        // oxlint-disable-next-line no-await-in-loop -- tool writes are recorded in order and checked against it
         const result = await callRegisteredTool(server, "execute_sentry_tool", {
           name,
           arguments: { organizationSlug: "other-org", ...args },

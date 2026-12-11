@@ -39,7 +39,9 @@ logger the CLI uses, published to npm as `@sentry/logger`; see its
 cache, body codec, and retry logic, published to npm as `@sentry/http`; see
 its [README](../packages/http/README.md). `packages/wizard/` is the
 deprecated `@sentry/wizard` package, which only forwards to `sentry wizard`;
-see its [README](../packages/wizard/README.md).
+see its [README](../packages/wizard/README.md). `packages/spotlight/` is the
+deprecated `@spotlightjs/spotlight` package, which only forwards to
+`sentry local`; see its [README](../packages/spotlight/README.md).
 
 ## Ownership
 

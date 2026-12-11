@@ -67,15 +67,13 @@ export type LocalDaemonState = {
   readonly version: number;
 };
 
-/** Session identifiers and explicitly returned SDK/viewer capabilities. */
+/** Session identifiers and the URLs that SDKs and viewers connect to. */
 export type LocalDaemonSession = {
   readonly cwd: string;
   readonly id: string;
   readonly ingestUrl: string;
   readonly label: string;
   readonly streamUrl: string;
-  /** Older daemon versions do not advertise browser discovery. */
-  readonly directoryUrl?: string;
   /** DSN for SDKs without Spotlight support; older daemons omit it. */
   readonly dsn?: string;
   /** Set when `reuse` joined a session that was already open. */
@@ -224,6 +222,7 @@ async function withDaemonOwnershipGuard<T>(
   action: () => Promise<T>,
 ): Promise<T> {
   const path = join(directory, "local-control-plane.owner.guard");
+  // oxlint-disable no-await-in-loop -- retries the guard file until it is free; each attempt waits for the one before
   for (let attempt = 0; attempt < 40; attempt += 1) {
     let guard: Awaited<ReturnType<typeof open>>;
     try {
@@ -252,6 +251,7 @@ async function withDaemonOwnershipGuard<T>(
       await rm(path, { force: true });
     }
   }
+  // oxlint-enable no-await-in-loop
   throw new Error(
     "Timed out waiting for Local daemon ownership arbitration; active ownership has been preserved.",
   );
@@ -283,6 +283,7 @@ export async function claimDaemonOwnership(
       });
   };
   for (let attempt = 0; attempt < 40; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- retries the ownership claim until it is free; each attempt waits for the one before
     const release = await withDaemonOwnershipGuard(directory, async () => {
       const claimed = await tryClaim();
       if (claimed) return claimed;
@@ -291,9 +292,12 @@ export async function claimDaemonOwnership(
         const owner = Number(ownerText);
         const snapshot = await stat(path);
         const validPid = Number.isInteger(owner) && owner > 0;
-        if (validPid && isProcessRunning(owner)) {
-          throw new Error(
-            "The Sentry Local control-plane daemon is already running.",
+        if (
+          validPid &&
+          (await isOwnerLockLive(directory, owner, snapshot.mtimeMs))
+        ) {
+          throw new CliError(
+            `The Sentry Local daemon is already running (PID ${owner}). Run '${sentry`local daemon stop`}' first to run it in the foreground.`,
           );
         }
         if (validPid || Date.now() - snapshot.mtimeMs > 5000) {
@@ -304,7 +308,8 @@ export async function claimDaemonOwnership(
             current.ino === snapshot.ino &&
             current.dev === snapshot.dev &&
             current.mtimeMs === snapshot.mtimeMs &&
-            (!validPid || !isProcessRunning(owner))
+            (!validPid ||
+              !(await isOwnerLockLive(directory, owner, snapshot.mtimeMs)))
           ) {
             await rm(path, { force: true });
             // Claim while the guard is still held, even on the final recovery attempt.
@@ -325,6 +330,7 @@ export async function claimDaemonOwnership(
       return undefined;
     });
     if (release) return release;
+    // oxlint-disable-next-line no-await-in-loop -- waits between checks of the daemon state until the deadline
     await sleep(125);
   }
   throw new Error("Timed out waiting for Sentry Local daemon ownership.");
@@ -351,6 +357,7 @@ function isProcessRunning(pid: number): boolean {
 async function readOwnerPid(path: string): Promise<number> {
   for (let attempt = 0; ; attempt += 1) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- retries the read only while Windows briefly denies it
       return Number(await readFile(path, "utf8"));
     } catch (error) {
       if (error instanceof Error && "code" in error) {
@@ -358,6 +365,7 @@ async function readOwnerPid(path: string): Promise<number> {
         // Windows may briefly deny reads while the previous owner removes its
         // file. Retry without interpreting an unreadable owner as absent.
         if (error.code === "EPERM" && attempt < 4) {
+          // oxlint-disable-next-line no-await-in-loop -- waits between checks of the daemon state until the deadline
           await sleep(125);
           continue;
         }
@@ -365,6 +373,36 @@ async function readOwnerPid(path: string): Promise<number> {
       logger.debug("Could not read Local startup ownership", error);
       throw error;
     }
+  }
+}
+
+/**
+ * Whether the owner lock still belongs to a live daemon. A daemon publishes
+ * discovery within {@link LOCAL_DAEMON_START_TIMEOUT_MS} of taking the lock,
+ * so an older lock whose PID has no discovery was left by a daemon that exited
+ * uncleanly, and that PID now belongs to another process. Without this check,
+ * every command waits for that process to start a daemon and times out.
+ */
+async function isOwnerLockLive(
+  directory: string,
+  owner: number,
+  lockMtimeMs: number,
+): Promise<boolean> {
+  if (!isProcessRunning(owner)) return false;
+  if (Date.now() - lockMtimeMs < LOCAL_DAEMON_START_TIMEOUT_MS) return true;
+  return (await readLocalDaemonState(directory))?.pid === owner;
+}
+
+/** {@link isOwnerLockLive} for the current owner lock; absent means not live. */
+async function isOwnerLockFileLive(directory: string): Promise<boolean> {
+  const path = join(directory, "local-control-plane.owner");
+  const owner = await readOwnerPid(path);
+  try {
+    return await isOwnerLockLive(directory, owner, (await stat(path)).mtimeMs);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return false;
+    throw error;
   }
 }
 
@@ -491,7 +529,9 @@ export async function waitForLocalDaemonShutdown(
   const directory = getConfigDir();
   const deadline = Date.now() + 5_000;
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const current = await readLocalDaemonState(directory);
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const owner = await readOwnerPid(
       join(directory, "local-control-plane.owner"),
     );
@@ -499,6 +539,7 @@ export async function waitForLocalDaemonShutdown(
       current?.pid === state.pid && current.token === state.token;
     if ((!ownsState && owner !== state.pid) || !isProcessRunning(state.pid))
       return;
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(125);
   }
   throw new Error(
@@ -512,16 +553,17 @@ async function waitForLocalDaemon(
   startupError?: () => Error | undefined,
 ): Promise<LocalDaemonState | undefined> {
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(125);
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const state = await discoverLocalDaemon(true);
     if (state) return state;
     const error = startupError?.();
     if (error) {
-      const owner = await readOwnerPid(
-        join(getConfigDir(), "local-control-plane.owner"),
-      );
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+      const ownerLive = await isOwnerLockFileLive(getConfigDir());
       // A foreground owner can win after our spawn decision but still be binding.
-      if (!isProcessRunning(owner)) throw error;
+      if (!ownerLive) throw error;
     }
   }
   return undefined;
@@ -574,10 +616,7 @@ export async function ensureLocalDaemon({
       return runningAfterLock;
     }
     let startupError: Error | undefined;
-    const owner = await readOwnerPid(
-      join(directory, "local-control-plane.owner"),
-    );
-    if (!isProcessRunning(owner)) {
+    if (!(await isOwnerLockFileLive(directory))) {
       // A daemon child would only wait out the listener retries behind a
       // server that is not a Local daemon. A Local daemon there may be a
       // foreground owner still publishing discovery, so startup waits for it.
@@ -764,7 +803,7 @@ export function requestLocalDaemon(
   });
 }
 
-/** Create a session and return its separate ingestion and read capabilities. */
+/** Create a session and return its ingest and stream URLs. */
 export async function createLocalDaemonSession({
   clientId,
   cwd,

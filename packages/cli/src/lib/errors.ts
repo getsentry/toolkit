@@ -33,6 +33,7 @@ import { redactCredentialText } from "./credential-redaction.js";
 import {
   buildBillingUrl,
   buildOrgSettingsUrl,
+  buildSeerAutoReloadUrl,
   buildSeerSettingsUrl,
   buildSourceCodeIntegrationsUrl,
 } from "./sentry-urls.js";
@@ -729,10 +730,19 @@ export function validationError(
 }
 
 /**
- * `ValidationError` field for `--open` with a non-loopback `--host`: the
- * browser UI only connects to a loopback receiver (CLI-3XY).
+ * `ValidationError` field for `--open` or `--session` with a non-loopback
+ * `--host`: the browser UI only connects to a loopback receiver (CLI-3XY), and
+ * the Local daemon that hosts sessions only listens on loopback (CLI-5CY).
  */
 export const HOST_NOT_LOOPBACK_FIELD = "host.not_loopback";
+
+/**
+ * `ValidationError` field for alert rule input that Sentry rejects or would
+ * reject, such as an environment that doesn't exist, a filter passed as a
+ * trigger, or a rule in the legacy format (CLI-1ZF). The message says what to
+ * pass instead. Error reporting silences it.
+ */
+export const ALERT_RULE_INPUT_FIELD = "alert.input";
 
 /**
  * `ValidationError` field for an argument with a line break that a `.cmd` or
@@ -745,6 +755,22 @@ export const COMMAND_LINE_BREAK_FIELD = "command.line_break";
  * not installed or not on PATH (spawn ENOENT, CLI-3NK).
  */
 export const COMMAND_NOT_FOUND_FIELD = "command.not_found";
+
+/**
+ * `ValidationError` field for an agent handoff whose sign-in did not finish,
+ * usually because the user didn't approve the device code before it expired
+ * or denied it (CLI-5BT). The login flow already printed the reason. Error
+ * reporting silences it.
+ */
+export const HANDOFF_SIGN_IN_FIELD = "handoff.sign_in";
+
+/**
+ * `ValidationError` field for an `issue resolve` that Sentry rejected because
+ * of the user's `--in` value or the issue type, such as no releases for
+ * `--in @next` or a commit Sentry doesn't know (CLI-48K). Error reporting
+ * silences it.
+ */
+export const ISSUE_RESOLVE_FIELD = "issue.resolve";
 
 /**
  * `ValidationError` field for a port that another process holds, such as
@@ -773,6 +799,19 @@ export class ValidationError extends CliError {
     super(message, EXIT.VALIDATION);
     this.name = "ValidationError";
     this.field = field;
+  }
+}
+
+/**
+ * A subcommand passed through a plural alias that maps to a list command,
+ * such as `sentry releases propose-version`. The list can't run it, so the
+ * CLI runs the singular command instead when it can (see
+ * `runWithV4Equivalent`), and fails with this error otherwise.
+ */
+export class PluralSubcommandError extends ValidationError {
+  constructor(message: string) {
+    super(message);
+    this.name = "PluralSubcommandError";
   }
 }
 
@@ -947,8 +986,8 @@ export class SeerError extends CliError {
         // out_of_credits orgs already have Seer, so a trial is not the fix.
         // Sentry doesn't say whether auto-reload is off or has run through its
         // top-ups, so the advice covers both.
-        out_of_credits: `Someone with billing access can adjust Seer spend and auto-reload in Sentry:\n  ${buildBillingUrl(this.orgSlug, "seer")}`,
-        daily_cap_exceeded: `Someone with billing access can raise the limit in Sentry, or you can try again tomorrow:\n  ${buildBillingUrl(this.orgSlug, "seer")}`,
+        out_of_credits: `Someone with billing access can adjust Seer spend and auto-reload in Sentry:\n  ${buildSeerAutoReloadUrl(this.orgSlug)}`,
+        daily_cap_exceeded: `Someone with billing access can raise the limit in Sentry, or you can try again tomorrow:\n  ${buildSeerAutoReloadUrl(this.orgSlug, "daily_cap_exceeded")}`,
         // Setup gaps are fixed in Sentry settings, not with a trial.
         scm_integration_required: `Connect GitHub or GitLab to Sentry:\n  ${buildSourceCodeIntegrationsUrl(this.orgSlug)}`,
         repos_not_linked: `Connect the project's repositories in Seer settings:\n  ${buildSeerSettingsUrl(this.orgSlug)}`,

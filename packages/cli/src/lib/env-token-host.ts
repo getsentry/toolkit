@@ -20,8 +20,8 @@
  *   over env when both are present.
  *
  * - For non-`sntrys_` tokens (no claim), env is the only signal
- *   available. The residual risk in layered-CI is documented in the PR
- *   description as a workflow-design concern; recommendation is to use
+ *   available. The layered-CI risk is accepted on purpose; see "CLI Host
+ *   Trust" in `docs/operations/security.md`. The recommendation is to use
  *   `sntrys_` tokens in CI.
  *
  * - `.sentryclirc` files are never read here — they have weaker integrity

@@ -50,13 +50,13 @@ type ReleaseCreateDryRun = WithOutputFields<
  * @throws {ContextError} When no project of the release's organization is found
  */
 async function resolveReleaseProjects(
-  flagProject: string | undefined,
+  flagProjects: readonly string[] | undefined,
   org: string,
   version: string,
   cwd: string,
 ): Promise<string[]> {
-  if (flagProject) {
-    return flagProject.split(",").map((p) => p.trim());
+  if (flagProjects) {
+    return flagProjects.flatMap((p) => p.split(",")).map((p) => p.trim());
   }
   const usage = sentry`release create ${org}/${version} --project <project>`;
   const detected = await resolveOrgAndProject({ cwd, usageHint: usage });
@@ -178,8 +178,9 @@ export const createCommand = buildCommand({
         kind: "parsed",
         parse: parseProjectList,
         brief:
-          "Associate with project(s), comma-separated (default: detected project)",
+          "Associate with project(s), repeatable or comma-separated (default: detected project)",
         optional: true,
+        variadic: true,
       },
       finalize: {
         kind: "boolean",
@@ -205,7 +206,7 @@ export const createCommand = buildCommand({
   async *func(
     this: SentryContext,
     flags: {
-      readonly project?: string;
+      readonly project?: readonly string[];
       readonly finalize: boolean;
       readonly ref?: string;
       readonly url?: string;

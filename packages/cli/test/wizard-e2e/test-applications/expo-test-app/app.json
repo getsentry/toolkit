@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "expo-test-app",
+    "slug": "expo-test-app",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "expotestapp",
+    "web": {
+      "output": "server"
+    },
+    "plugins": ["expo-router"]
+  }
+}

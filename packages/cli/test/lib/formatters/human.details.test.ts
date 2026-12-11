@@ -218,6 +218,17 @@ describe("formatProjectDetails", () => {
     );
   });
 
+  test("renders an organization without a slug", () => {
+    // Sentry always returns `organization.slug`, but Sentry-compatible
+    // servers and local mocks can omit it.
+    const project = createMockProject({
+      organization: { id: "1" } as NonNullable<SentryProject["organization"]>,
+    });
+
+    const result = stripAnsi(formatProjectDetails(project));
+    expect(result).toMatch(/Organization\s*\S\s*—\s*\(\s*—\s*\)/);
+  });
+
   test("includes capability flags", () => {
     const project = createMockProject({
       hasSessions: true,

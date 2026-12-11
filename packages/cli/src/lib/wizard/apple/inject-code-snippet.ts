@@ -9,19 +9,17 @@ import chalk from "chalk";
 import { traceStep } from "../telemetry.js";
 import { debug } from "../utils/debug.js";
 import { addCodeSnippetToProject } from "./code-tools.js";
+import { type SnippetOptions } from "./templates.js";
 import { XcodeProject } from "./xcode-manager.js";
 
 export function injectCodeSnippet({
   project,
   target,
-  dsn,
-  enableLogs,
+  ...snippetOptions
 }: {
   project: XcodeProject;
   target: string;
-  dsn: string;
-  enableLogs: boolean;
-}) {
+} & SnippetOptions) {
   debug(
     `Injecting code snippet into project at path: ${chalk.cyan(
       project.baseDir,
@@ -36,14 +34,14 @@ export function injectCodeSnippet({
     }
 
     debug(`Adding code snippet to ${files.length} candidate files`);
-    return addCodeSnippetToProject(files, dsn, enableLogs);
+    return addCodeSnippetToProject(files, snippetOptions);
   });
   Sentry.setTag("Snippet-Added", codeAdded);
   debug(`Snippet added: ${chalk.cyan(codeAdded.toString())}`);
 
   if (!codeAdded) {
     clack.log.warn(
-      "Added the Sentry dependency to your project but could not add the Sentry code snippet. Please add the code snippet manually by following the docs: https://docs.sentry.io/platforms/apple/guides/ios/#configure",
+      "Could not add the Sentry code snippet. Please add it manually by following the docs: https://docs.sentry.io/platforms/apple/guides/ios/#configure",
     );
   }
 }

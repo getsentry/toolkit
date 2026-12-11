@@ -55,6 +55,27 @@ SENTRY_XCODE="../node_modules/@sentry/react-native/scripts/sentry-xcode.sh"
       );
     });
 
+    it("does not treat a plain rn bundle build phase that runs export as expo", () => {
+      const input = `set -e
+
+export NODE_BINARY=node
+WITH_ENVIRONMENT="../node_modules/react-native/scripts/xcode/with-environment.sh"
+REACT_NATIVE_XCODE="../node_modules/react-native/scripts/react-native-xcode.sh"
+
+/bin/sh -c "$WITH_ENVIRONMENT $REACT_NATIVE_XCODE"`;
+      const expectedOutput = `set -e
+
+export NODE_BINARY=node
+WITH_ENVIRONMENT="../node_modules/react-native/scripts/xcode/with-environment.sh"
+SENTRY_XCODE="../node_modules/@sentry/react-native/scripts/sentry-xcode.sh"
+
+/bin/sh -c "$WITH_ENVIRONMENT $SENTRY_XCODE"`;
+
+      expect(addSentryWithBundledScriptsToBundleShellScript(input)).toBe(
+        expectedOutput,
+      );
+    });
+
     it("adds sentry cli to rn bundle build phase for versions of RN that use REACT_NATIVE_PATH env variable", () => {
       const input = `set -e
 
@@ -268,6 +289,28 @@ REACT_NATIVE_XCODE="../node_modules/react-native/scripts/react-native-xcode.sh"
       };
 
       expect(findBundlePhase(inputMap)).toEqual(expected);
+    });
+
+    it("returns the build phase an earlier run patched to sentry-xcode.sh", () => {
+      const patched = {
+        shellScript: `set -e
+
+WITH_ENVIRONMENT="$REACT_NATIVE_PATH/scripts/xcode/with-environment.sh"
+SENTRY_XCODE="$REACT_NATIVE_PATH/../@sentry/react-native/scripts/sentry-xcode.sh"
+
+/bin/sh -c "\\"$WITH_ENVIRONMENT\\" \\"$SENTRY_XCODE\\""
+`,
+      };
+      const inputMap = {
+        1: { shellScript: "foo" },
+        2: {
+          shellScript:
+            "/bin/sh \"`\"${NODE_BINARY:-node}\" --print \"require('path').dirname(require.resolve('@sentry/react-native/package.json')) + '/scripts/sentry-xcode-debug-files.sh'\"`\"",
+        },
+        3: patched,
+      };
+
+      expect(findBundlePhase(inputMap)).toEqual(patched);
     });
 
     it("returns undefined if bundle phase not present", () => {

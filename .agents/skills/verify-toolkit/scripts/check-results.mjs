@@ -225,11 +225,6 @@ function local() {
   const run = steps.find((step) =>
     step.command.startsWith("sentry local run --session"),
   );
-  const view = steps.find(
-    (step) =>
-      step.command.startsWith("sentry local session view") &&
-      step.command.endsWith("--json"),
-  );
   const list = steps.find(
     (step) =>
       step.command.startsWith("sentry local event list") &&
@@ -237,7 +232,6 @@ function local() {
   );
   const missing = [
     !run && "a `local run --session` step",
-    !view && "a `local session view --json` step",
     !list && "a `local event list --json` step",
   ].filter(Boolean);
   if (missing.length > 0) {
@@ -268,21 +262,6 @@ function local() {
       problems.push(`event title is ${event.title}`);
   }
   check("sentry-local#event-list-summary", problems, list.name);
-  const session = JSON.parse(view.stdout);
-  const secrets = [
-    new URL(session.ingestUrl).pathname.split("/").at(-1),
-    new URL(session.streamUrl).searchParams.get("cap"),
-    new URL(session.directoryUrl).searchParams.get("cap"),
-  ].filter(Boolean);
-  check(
-    "sentry-local#capability-redacted",
-    secrets.length !== 3
-      ? [`${view.name} has ${secrets.length} of 3 capabilities`]
-      : secrets
-          .filter((secret) => `${run.stdout}${run.stderr}`.includes(secret))
-          .map(() => `${run.name} printed a session capability`),
-    run.name,
-  );
 }
 
 const modes = {

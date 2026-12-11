@@ -412,25 +412,12 @@ export async function configureReactRouterConfig(
   try {
     const fileExistedBefore = existsSync(configPath);
 
-    const { ssrWasChanged } = await instrumentReactRouterConfig(
-      isTS,
-      vitePluginImportPath,
-    );
+    await instrumentReactRouterConfig(isTS, vitePluginImportPath);
 
     if (fileExistedBefore) {
       clack.log.success(`Updated ${filename} with Sentry buildEnd hook.`);
     } else {
       clack.log.success(`Created ${filename} with Sentry buildEnd hook.`);
-    }
-
-    if (ssrWasChanged) {
-      clack.log.warn(
-        `${chalk.yellow(
-          "Note:",
-        )} SSR has been enabled in your React Router config (${chalk.cyan(
-          "ssr: true",
-        )}). This is required for Sentry sourcemap uploads to work correctly.`,
-      );
     }
   } catch (e) {
     debug("Failed to modify react-router.config:", e);

@@ -111,6 +111,25 @@ describe("extractSections", () => {
     expect(sections).toHaveLength(1);
     expect(at(sections, 0).category).toBe("performance");
   });
+
+  test("stops accumulating a category section at higher-level headings", () => {
+    const body = [
+      "### Bug Fixes 🐛",
+      "",
+      "- Fix crash on startup",
+      "",
+      "## Checksums",
+      "",
+      "- sha256: deadbeef",
+    ].join("\n");
+
+    const sections = extractSections(body);
+    expect(sections).toHaveLength(1);
+    expect(at(sections, 0).category).toBe("fixes");
+    expect(at(sections, 0).markdown).toContain("Fix crash on startup");
+    expect(at(sections, 0).markdown).not.toContain("Checksums");
+    expect(at(sections, 0).markdown).not.toContain("deadbeef");
+  });
 });
 
 // ──────────────────── buildChangelogSummary ─────────────────────────────────
@@ -230,6 +249,26 @@ describe("parseCommitMessages", () => {
 
     const sections = parseCommitMessages(commits);
     expect(at(sections, 0).markdown).toContain("add pagination support");
+  });
+
+  test("parses breaking-change conventional commits with !", () => {
+    const commits = [
+      { commit: { message: "feat!: drop Node 18 support" } },
+      { commit: { message: "fix(cli)!: reject malformed config values" } },
+      { commit: { message: "perf(api)!: stream large responses" } },
+    ];
+
+    const sections = parseCommitMessages(commits);
+    expect(sections.map((s) => s.category)).toEqual([
+      "features",
+      "fixes",
+      "performance",
+    ]);
+    expect(at(sections, 0).markdown).toContain("drop Node 18 support");
+    expect(at(sections, 1).markdown).toContain(
+      "reject malformed config values",
+    );
+    expect(at(sections, 2).markdown).toContain("stream large responses");
   });
 
   test("uses only first line of multi-line messages", () => {

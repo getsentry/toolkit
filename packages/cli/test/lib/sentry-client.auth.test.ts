@@ -372,6 +372,7 @@ describe("authenticated fetch bearer validation", () => {
       });
 
       for (let attempt = 0; attempt < 2; attempt++) {
+        // oxlint-disable-next-line no-await-in-loop -- the second attempt checks the first left nothing cached
         const error = await request().catch((caught: unknown) => caught);
         expect(error).toBeInstanceOf(MalformedAuthTokenError);
         expect(error).toMatchObject({

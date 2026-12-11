@@ -1037,7 +1037,7 @@ describe("oauth authorize routes", () => {
 
         expect(response.status).toBe(200);
         const html = await response.text();
-        expect(html).toContain(">test-org</strong> organization");
+        expect(html).toContain("Scoped to <strong>test-org</strong></p>");
       });
 
       it("should allow request with project-scoped resource parameter", async () => {
@@ -1064,8 +1064,9 @@ describe("oauth authorize routes", () => {
 
         expect(response.status).toBe(200);
         const html = await response.text();
-        expect(html).toContain(">test-project</strong> project");
-        expect(html).toContain(">test-org</strong> organization");
+        expect(html).toContain(
+          "Scoped to <strong>test-org</strong> / <strong>test-project</strong>",
+        );
       });
 
       it("should reject request with invalid resource hostname", async () => {

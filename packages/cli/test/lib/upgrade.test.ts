@@ -17,11 +17,18 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { access, readFile, unlink, writeFile } from "node:fs/promises";
+import {
+  access,
+  mkdtemp,
+  readFile,
+  rm,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { homedir, platform } from "node:os";
 import { join, sep } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import { gzipSync } from "node:zlib";
+import { gzipSync, zstdCompressSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 // ---------------------------------------------------------------------------
@@ -1892,18 +1899,17 @@ describe("executeUpgrade with curl method", () => {
     globalThis.fetch = originalFetch;
     // Clean up test files - get fresh paths in case DB changed
     const paths = getTestPaths();
-    for (const path of [
-      paths.installPath,
-      paths.tempPath,
-      paths.oldPath,
-      paths.lockPath,
-    ]) {
-      try {
-        await unlink(path);
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      [paths.installPath, paths.tempPath, paths.oldPath, paths.lockPath].map(
+        async (path) => {
+          try {
+            await unlink(path);
+          } catch {
+            // Ignore
+          }
+        },
+      ),
+    );
     clearInstallInfo();
   });
 
@@ -1936,14 +1942,54 @@ describe("executeUpgrade with curl method", () => {
     expect(new Uint8Array(content)).toEqual(mockBinaryContent);
   });
 
-  test("falls back to raw binary when .gz URL returns 404", async () => {
+  test("prefers the .zst download over .gz", async () => {
+    const mockBinaryContent = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+    const requested: string[] = [];
+
+    mockFetch(async (url) => {
+      const urlStr = extractInputUrl(url);
+      requested.push(urlStr);
+      if (urlStr.endsWith(".zst")) {
+        return new Response(zstdCompressSync(mockBinaryContent), {
+          status: 200,
+        });
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+
+    const result = await executeUpgrade("curl", "1.0.0");
+
+    expect(requested).toHaveLength(1);
+    expect(requested[0]).toMatch(/\.zst$/);
+    const content = await readFile(result!.tempBinaryPath);
+    expect(new Uint8Array(content)).toEqual(mockBinaryContent);
+  });
+
+  test("falls back to .gz when the .zst asset is missing", async () => {
+    const mockBinaryContent = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
+
+    mockFetch(async (url) => {
+      if (extractInputUrl(url).endsWith(".gz")) {
+        return new Response(gzipSync(mockBinaryContent), { status: 200 });
+      }
+      return new Response("Not Found", { status: 404 });
+    });
+
+    const result = await executeUpgrade("curl", "1.0.0");
+
+    const content = await readFile(result!.tempBinaryPath);
+    expect(new Uint8Array(content)).toEqual(mockBinaryContent);
+  });
+
+  test("falls back to raw binary when compressed URLs return 404", async () => {
     const mockBinaryContent = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]); // ELF magic bytes
     let callCount = 0;
 
-    // Mock fetch: first call (for .gz) returns 404, second returns raw binary
-    mockFetch(async () => {
+    // Mock fetch: compressed assets return 404, raw URL returns the binary
+    mockFetch(async (url) => {
       callCount += 1;
-      if (callCount === 1) {
+      const urlStr = extractInputUrl(url);
+      if (urlStr.endsWith(".zst") || urlStr.endsWith(".gz")) {
         return new Response("Not Found", { status: 404 });
       }
       return new Response(mockBinaryContent, { status: 200 });
@@ -1952,7 +1998,7 @@ describe("executeUpgrade with curl method", () => {
     const result = await executeUpgrade("curl", "1.0.0");
 
     expect(result).not.toBeNull();
-    expect(callCount).toBe(2); // Both .gz and raw URL were tried
+    expect(callCount).toBe(3); // .zst, .gz, and raw URL were tried
 
     // Verify the binary was downloaded
     expect(
@@ -1965,14 +2011,15 @@ describe("executeUpgrade with curl method", () => {
     expect(new Uint8Array(content)).toEqual(mockBinaryContent);
   });
 
-  test("falls back to raw binary when .gz fetch throws network error", async () => {
+  test("falls back to raw binary when compressed fetches throw network errors", async () => {
     const mockBinaryContent = new Uint8Array([0x7f, 0x45, 0x4c, 0x46]);
     let callCount = 0;
 
-    // Mock fetch: first call throws, second returns raw binary
-    mockFetch(async () => {
+    // Mock fetch: compressed downloads throw, raw URL returns the binary
+    mockFetch(async (url) => {
       callCount += 1;
-      if (callCount === 1) {
+      const urlStr = extractInputUrl(url);
+      if (urlStr.endsWith(".zst") || urlStr.endsWith(".gz")) {
         throw new TypeError("fetch failed");
       }
       return new Response(mockBinaryContent, { status: 200 });
@@ -1981,7 +2028,7 @@ describe("executeUpgrade with curl method", () => {
     const result = await executeUpgrade("curl", "1.0.0");
 
     expect(result).not.toBeNull();
-    expect(callCount).toBe(2);
+    expect(callCount).toBe(3);
 
     const content = await readFile(result!.tempBinaryPath);
     expect(new Uint8Array(content)).toEqual(mockBinaryContent);
@@ -2251,18 +2298,17 @@ describe("executeUpgrade with curl method (nightly)", () => {
   afterEach(async () => {
     globalThis.fetch = originalFetch;
     const paths = getTestPaths();
-    for (const p of [
-      paths.installPath,
-      paths.tempPath,
-      paths.oldPath,
-      paths.lockPath,
-    ]) {
-      try {
-        await unlink(p);
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      [paths.installPath, paths.tempPath, paths.oldPath, paths.lockPath].map(
+        async (p) => {
+          try {
+            await unlink(p);
+          } catch {
+            // Ignore
+          }
+        },
+      ),
+    );
     clearInstallInfo();
   });
 
@@ -2370,18 +2416,17 @@ describe("downloadBinaryToTemp offline errors", () => {
   afterEach(async () => {
     globalThis.fetch = originalFetch;
     const paths = getCurlInstallPaths();
-    for (const p of [
-      paths.installPath,
-      paths.tempPath,
-      paths.oldPath,
-      paths.lockPath,
-    ]) {
-      try {
-        await unlink(p);
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      [paths.installPath, paths.tempPath, paths.oldPath, paths.lockPath].map(
+        async (p) => {
+          try {
+            await unlink(p);
+          } catch {
+            // Ignore
+          }
+        },
+      ),
+    );
     clearInstallInfo();
   });
 
@@ -2435,18 +2480,17 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
   afterEach(async () => {
     globalThis.fetch = originalFetch;
     const paths = getCurlInstallPaths();
-    for (const p of [
-      paths.installPath,
-      paths.tempPath,
-      paths.oldPath,
-      paths.lockPath,
-    ]) {
-      try {
-        await unlink(p);
-      } catch {
-        // Ignore
-      }
-    }
+    await Promise.all(
+      [paths.installPath, paths.tempPath, paths.oldPath, paths.lockPath].map(
+        async (p) => {
+          try {
+            await unlink(p);
+          } catch {
+            // Ignore
+          }
+        },
+      ),
+    );
     clearInstallInfo();
   });
 
@@ -2526,6 +2570,7 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
       // overwrite it instead of racing it.
       for (let i = 0; i < 200; i++) {
         if (
+          // oxlint-disable-next-line no-await-in-loop -- polls until the download lands on disk
           await access(tempPath).then(
             () => true,
             () => false,
@@ -2533,6 +2578,7 @@ describe("downloadBinaryToTemp verifies download integrity (CLI-1D3)", () => {
         ) {
           break;
         }
+        // oxlint-disable-next-line no-await-in-loop -- polls until the download lands on disk
         await sleep(10);
       }
       // Give the probe loop at least one zero-byte observation so the
@@ -2628,7 +2674,7 @@ describe("executeUpgrade (brew)", () => {
     await executeUpgrade("brew", "1.0.0");
     expect(capturedCmd).toBe("brew");
     expect(capturedArgs).toEqual(["upgrade", "getsentry/tools/sentry"]);
-    expect(capturedOpts).toHaveProperty("shell", process.platform === "win32");
+    expect(capturedOpts).not.toHaveProperty("shell");
   });
 });
 
@@ -2655,7 +2701,7 @@ describe("executeUpgrade (package managers)", () => {
     await executeUpgrade("npm", "1.2.3");
     expect(capturedCmd).toBe("npm");
     expect(capturedArgs).toEqual(["install", "-g", "sentry@1.2.3"]);
-    expect(capturedOpts).toHaveProperty("shell", process.platform === "win32");
+    expect(capturedOpts).not.toHaveProperty("shell");
   });
 
   test("pnpm: uses correct install arguments", async () => {
@@ -2691,7 +2737,59 @@ describe("executeUpgrade (package managers)", () => {
     await executeUpgrade("yarn", "1.2.3");
     expect(capturedCmd).toBe("yarn");
     expect(capturedArgs).toEqual(["global", "add", "sentry@1.2.3"]);
-    expect(capturedOpts).toHaveProperty("shell", process.platform === "win32");
+    expect(capturedOpts).not.toHaveProperty("shell");
+  });
+
+  describe("installed from @sentry/cli", () => {
+    let originalArgv: string[];
+
+    beforeEach(() => {
+      originalArgv = [...process.argv];
+      process.argv[1] = join(
+        "/usr/local/lib",
+        "node_modules",
+        "@sentry",
+        "cli",
+        "dist",
+        "bin.cjs",
+      );
+    });
+
+    afterEach(() => {
+      process.argv = originalArgv;
+    });
+
+    test("npm: upgrades @sentry/cli, not sentry", async () => {
+      let capturedArgs: string[] = [];
+      spawnImpl.fn = (_cmd, args) => {
+        capturedArgs = args;
+        return fakeProcess(0);
+      };
+      await executeUpgrade("npm", "4.1.0");
+      expect(capturedArgs).toEqual(["install", "-g", "@sentry/cli@4.1.0"]);
+    });
+
+    test("yarn: upgrades @sentry/cli, not sentry", async () => {
+      let capturedArgs: string[] = [];
+      spawnImpl.fn = (_cmd, args) => {
+        capturedArgs = args;
+        return fakeProcess(0);
+      };
+      await executeUpgrade("yarn", "4.1.0");
+      expect(capturedArgs).toEqual(["global", "add", "@sentry/cli@4.1.0"]);
+    });
+
+    test("fetchLatestFromNpm reads the @sentry/cli package", async () => {
+      let requestedUrl = "";
+      mockFetch(async (url) => {
+        requestedUrl = extractInputUrl(url);
+        return Response.json({ version: "4.1.0" });
+      });
+      expect(await fetchLatestFromNpm()).toBe("4.1.0");
+      expect(requestedUrl).toBe(
+        "https://registry.npmjs.org/@sentry/cli/latest",
+      );
+    });
   });
 
   test("npm: throws UpgradeError on non-zero exit", async () => {
@@ -2716,6 +2814,61 @@ describe("executeUpgrade (package managers)", () => {
       expect((err as UpgradeError).reason).toBe("execution_failed");
       expect((err as UpgradeError).message).toContain("npm not found");
     }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Windows: package managers are .cmd shims run through cmd.exe
+// ---------------------------------------------------------------------------
+
+describe("upgrade commands on Windows", () => {
+  const platformDescriptor = Object.getOwnPropertyDescriptor(
+    process,
+    "platform",
+  );
+  let binDir: string;
+  let calls: Array<{ cmd: string; args: string[]; opts: object }>;
+
+  beforeEach(async () => {
+    binDir = await mkdtemp(join(TEST_TMP_DIR, "upgrade-windows-"));
+    await writeFile(join(binDir, "npm.cmd"), "");
+    Object.defineProperty(process, "platform", { value: "win32" });
+    vi.stubEnv("PATH", binDir);
+    vi.stubEnv("PATHEXT", ".COM;.EXE;.BAT;.CMD");
+    vi.stubEnv("ComSpec", "cmd.exe");
+    calls = [];
+    spawnImpl.fn = (cmd, args, opts) => {
+      calls.push({ cmd, args, opts });
+      return fakeProcess(0);
+    };
+  });
+
+  afterEach(async () => {
+    if (platformDescriptor) {
+      Object.defineProperty(process, "platform", platformDescriptor);
+    }
+    vi.unstubAllEnvs();
+    await rm(binDir, { recursive: true, force: true });
+  });
+
+  test("runs npm.cmd through cmd.exe with each argument quoted", async () => {
+    await executeUpgrade("npm", "1.2.3 beta");
+
+    expect(calls).toEqual([
+      {
+        cmd: "cmd.exe",
+        args: [
+          "/d",
+          "/e:ON",
+          "/v:OFF",
+          "/s",
+          "/c",
+          `""${join(binDir, "npm.cmd")}" "install" "-g" "sentry@1.2.3 beta""`,
+        ],
+        opts: expect.objectContaining({ windowsVerbatimArguments: true }),
+      },
+    ]);
+    expect(calls[0]?.opts).not.toHaveProperty("shell");
   });
 });
 
@@ -2776,8 +2929,7 @@ describe("detectInstallationMethod — legacy pm detection via isInstalledWith",
     };
     const method = await detectInstallationMethod();
     expect(method).toBe("npm");
-    // runCommand passes shell: true on Windows for .cmd compatibility
-    expect(capturedOpts).toHaveProperty("shell", process.platform === "win32");
+    expect(capturedOpts).not.toHaveProperty("shell");
   });
 
   test("detects yarn when 'yarn global list' output includes 'sentry@'", async () => {

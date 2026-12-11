@@ -8,10 +8,10 @@ step tells you to, and before anything that changes production configuration.
 
 Sentry SDKs change often, and what you remember is often a major version
 behind: `@sentry/tracing`, `new Sentry.BrowserTracing()`,
-`Sentry.startTransaction()`, and `Sentry.Integrations.*` are all gone from
-current SDKs. Look up package names, file names, init options, and APIs in
-the current docs before you write any Sentry code, and follow them over what
-you remember:
+`Sentry.startTransaction()`, `Sentry.Integrations.*`, and the JavaScript
+SDK's `sendDefaultPii` option are all gone from current SDKs. Look up
+package names, file names, init options, and APIs in the current docs before
+you write any Sentry code, and follow them over what you remember:
 
 ```bash
 sentry docs "How do I set up Sentry in a Next.js app?"   # cited answer
@@ -194,8 +194,12 @@ sentry docs "How do I add the <library> integration in <framework>?"
   secret. If the project already reads the DSN from an environment variable,
   keep that. Real secrets, such as the auth token for source map uploads, go
   in environment variables.
-- Don't turn on `sendDefaultPii` or other options that collect personal data
-  unless the user agrees.
+- Don't collect personal data unless the user agrees. Look up this SDK's
+  data collection option in the docs; leaving it out doesn't always mean
+  less data. In the JavaScript SDK v11 and later, `sendDefaultPii` is gone,
+  and leaving `dataCollection` unset collects user info, cookies, headers,
+  request bodies, and AI prompts. Write an explicit `dataCollection` that
+  turns off what the user didn't agree to.
 - Sample rates of `1.0` are right for development. Tell the user to lower
   them for production traffic.
 - Match the project's code style, and don't change code unrelated to Sentry.

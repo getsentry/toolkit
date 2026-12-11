@@ -38,9 +38,20 @@ import { rethrow } from "./rethrow.js";
  *
  * Rejected promises (e.g., AuthError) are automatically evicted so that
  * retries after re-authentication can succeed without restarting the CLI.
+ *
+ * A fallback from failed discovery (a 403 or 5xx on the org endpoint, or a
+ * network error) is never persisted to SQLite, but it stays here for
+ * {@link FALLBACK_RETRY_MS}. Without that, every page of a paginated call
+ * repeated the failed discovery request, retries included.
  */
 type RegionResolution = { cacheable: boolean; url: string };
 const regionCache = new Map<string, Promise<RegionResolution>>();
+
+/** How long a discovery fallback serves before discovery runs again. */
+const FALLBACK_RETRY_MS = 60_000;
+
+/** When each fallback in {@link regionCache} expires, by the same key. */
+const fallbackExpiresAt = new Map<string, number>();
 
 /**
  * Resolve the region URL for an organization.
@@ -68,12 +79,22 @@ export function resolveOrgRegion(orgSlug: string): Promise<string> {
   }
   const baseUrl = getApiBaseUrl(credential);
   const key = `${credential.identity}\0${baseUrl}\0${orgSlug}`;
-  return resolveCachedRegion(
-    regionCache,
-    key,
-    () => resolveOrgRegionUncached(orgSlug, credential, baseUrl),
-    (resolution) => resolution.cacheable,
-  ).then((resolution) => resolution.url);
+  const expiresAt = fallbackExpiresAt.get(key);
+  if (expiresAt !== undefined && expiresAt <= Date.now()) {
+    fallbackExpiresAt.delete(key);
+    regionCache.delete(key);
+  }
+  return resolveCachedRegion(regionCache, key, async () => {
+    const resolution = await resolveOrgRegionUncached(
+      orgSlug,
+      credential,
+      baseUrl,
+    );
+    if (!resolution.cacheable) {
+      fallbackExpiresAt.set(key, Date.now() + FALLBACK_RETRY_MS);
+    }
+    return resolution;
+  }).then((resolution) => resolution.url);
 }
 
 /** Sentry org slugs are never entirely numeric, so digits are an org id. */
@@ -310,7 +331,8 @@ export async function resolveEffectiveOrg(orgSlug: string): Promise<string> {
   // DSN numeric ID: refresh the full org list to populate ID → slug mapping.
   // listOrganizationsUncached() populates org_regions with slug, region, org_id, and name.
   try {
-    const { listOrganizationsUncached } = await import("./api-client.js");
+    const { listOrganizationsUncached } =
+      await import("./api/organizations.js");
     await listOrganizationsUncached();
   } catch (error) {
     // Same as above: the command fails downstream and is reported there.

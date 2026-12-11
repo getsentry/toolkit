@@ -6,7 +6,7 @@ import { createNewConfigFile } from "../../../../../src/lib/wizard/utils/clack/i
 vi.mock("@clack/prompts", () => ({
   log: { info: vi.fn(), success: vi.fn() },
 }));
-vi.mock("../../../../../src/lib/dsn/fs-utils.js", () => ({
+vi.mock("../../../../../src/lib/fs-utils.js", () => ({
   findFile: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock(

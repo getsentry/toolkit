@@ -62,6 +62,27 @@ describe("sentryRetry", () => {
     expect(attempt).toHaveBeenCalledTimes(2);
   });
 
+  it("does not replay a 409, which usually means the resource already exists", async () => {
+    const attempt = answering(409);
+
+    const response = await sentryRetry({ policy })(attempt, request("PUT"));
+
+    expect(response.status).toBe(409);
+    expect(attempt).toHaveBeenCalledTimes(1);
+  });
+
+  it("replays a write's 409 when the host says it means a held lock", async () => {
+    const attempt = answering(409, 409);
+
+    const response = await sentryRetry({ policy, retryLockConflict: true })(
+      attempt,
+      request("PUT"),
+    );
+
+    expect(response.status).toBe(200);
+    expect(attempt).toHaveBeenCalledTimes(3);
+  });
+
   it("does not retry an error the host calls permanent", async () => {
     const error = new Error("certificate has expired");
     const attempt = vi.fn(async (): Promise<Response> => {

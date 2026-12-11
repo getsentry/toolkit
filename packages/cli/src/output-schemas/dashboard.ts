@@ -78,6 +78,33 @@ export const DashboardViewOutputSchema = object({
     ),
     description("Widgets with their query results"),
   ),
+  droppedData: optional(
+    pipe(
+      array(
+        object({
+          dataset: pipe(
+            string(),
+            description("Dataset, as `event analytics --dataset` names it"),
+          ),
+          totalDropped: pipe(
+            number(),
+            description("Events Sentry dropped unintentionally"),
+          ),
+          share: pipe(
+            number(),
+            description("Dropped share of accepted plus dropped, from 0 to 1"),
+          ),
+          dominantReasons: pipe(
+            array(string()),
+            description("Up to three drop reasons, highest volume first"),
+          ),
+        }),
+      ),
+      description(
+        "Datasets of the time-series widgets where Sentry dropped at least 5% of events unintentionally (quota, rate limits, abuse) over the dashboard's projects, environments, and period; omitted when none",
+      ),
+    ),
+  ),
 });
 
 /**

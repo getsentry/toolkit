@@ -1,0 +1,42 @@
+---
+const baseUrl = import.meta.env.BASE_URL;
+const base = baseUrl.endsWith("/") ? baseUrl : baseUrl + "/";
+---
+
+<!--
+  The docs.sentry.io /cli/* redirects add ?from=sentry-docs. Only then does the script put the
+  banner above <main>, outside it, so the theme's `main > .content-panel:first-child` spacing holds.
+-->
+<template id="redirect-banner">
+  <div class="redirect-banner" data-pagefind-ignore>
+    Sentry CLI docs have moved here. Coming from <code>sentry-cli</code> v3? Read the{" "}
+    <a href={`${base}migrating-from-v3/`}>migration guide</a>. Looking for v3? Its ghost haunts{" "}
+    <a href="https://github.com/getsentry/sentry-cli">getsentry/sentry-cli</a>.
+  </div>
+</template>
+<script is:inline>
+  (function () {
+    var url = new URL(window.location.href);
+    if (url.searchParams.get("from") !== "sentry-docs") return;
+    document.querySelector("main").before(document.getElementById("redirect-banner").content);
+    url.searchParams.delete("from");
+    history.replaceState(history.state, "", url.pathname + url.search + url.hash);
+  })();
+</script>
+
+<style>
+  /* Same layout as Starlight's banner, in the CLI brand purple. */
+  .redirect-banner {
+    padding: var(--sl-nav-pad-y) var(--sl-nav-pad-x);
+    background-color: rgb(var(--sl-color-accent-rgb));
+    color: #fff;
+    line-height: var(--sl-line-height-headings);
+    text-align: center;
+    text-wrap: balance;
+    box-shadow: var(--sl-shadow-sm);
+  }
+
+  .redirect-banner a {
+    color: inherit;
+  }
+</style>

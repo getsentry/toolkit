@@ -22,6 +22,7 @@ import {
   createPixelCanvas,
   drawPixelRect,
   drawPixelText,
+  LIGHT_TEXT_COLOR,
   type Rgb,
 } from "./pixel-canvas.js";
 import { formatAxisTimestamp } from "./time-utils.js";
@@ -37,9 +38,6 @@ const MAX_CANVAS_PIXELS = 8_000_000;
 
 /** Muted frame color that works on light and dark terminal backgrounds. */
 const FRAME_COLOR: Rgb = [128, 128, 128];
-
-/** Default text color for title, tables, and other non-chart content. */
-const TEXT_COLOR: Rgb = [224, 224, 224];
 
 /** ANSI CSI, OSC, and DCS escape sequences emitted by text formatters. */
 const TERMINAL_ESCAPE_RE = new RegExp(
@@ -96,6 +94,12 @@ export type RenderSixelDashboardOptions = {
    * Defaults to sixel; callers pass a kitty encoder on kitty-capable terminals.
    */
   encodeImage?: ((image: DecodedImage) => string | undefined) | undefined;
+  /**
+   * Color of widget titles, text widgets, tables and chart legends. Pick it
+   * with `textColorForBackground` from the terminal background. Default:
+   * `LIGHT_TEXT_COLOR`.
+   */
+  textColor?: Rgb | undefined;
 };
 
 /** A widget paired with the layout used for the final composite. */
@@ -174,6 +178,7 @@ function drawWidget(
   options: RenderSixelDashboardOptions,
 ): void {
   const { widget, layout } = positioned;
+  const textColor = options.textColor ?? LIGHT_TEXT_COLOR;
   const x = Math.floor((layout.x / GRID_COLUMNS) * image.width);
   const y = layout.y * LINES_PER_GRID_UNIT * options.cellHeight;
   const width = Math.max(
@@ -184,7 +189,15 @@ function drawWidget(
     1,
     layout.h * LINES_PER_GRID_UNIT * options.cellHeight,
   );
-  drawFrame(image, { x, y, width, height, title: widget.title, options });
+  drawFrame(image, {
+    x,
+    y,
+    width,
+    height,
+    title: widget.title,
+    textColor,
+    options,
+  });
 
   const contentX = x + options.cellWidth;
   const contentY = y + options.cellHeight;
@@ -202,6 +215,7 @@ function drawWidget(
       height: contentHeight,
       cellWidth: options.cellWidth,
       cellHeight: options.cellHeight,
+      textColor,
     });
     return;
   }
@@ -216,7 +230,7 @@ function drawWidget(
       cellWidth: options.cellWidth,
       cellHeight: options.cellHeight,
       maxColumns: innerWidth,
-      color: TEXT_COLOR,
+      color: textColor,
     });
   }
 }
@@ -230,6 +244,7 @@ function drawFrame(
     width: number;
     height: number;
     title: string;
+    textColor: Rgb;
     options: RenderSixelDashboardOptions;
   },
 ): void {
@@ -256,7 +271,7 @@ function drawFrame(
     cellWidth: options.options.cellWidth,
     cellHeight: options.options.cellHeight,
     maxColumns: Math.max(1, Math.floor(width / options.options.cellWidth) - 2),
-    color: TEXT_COLOR,
+    color: options.textColor,
   });
 }
 
@@ -319,6 +334,7 @@ function drawChartContent(
     height: number;
     cellWidth: number;
     cellHeight: number;
+    textColor: Rgb;
   },
 ): void {
   if (tryRenderSpecialChart(image, options)) {
@@ -351,6 +367,7 @@ function drawChartContent(
       model.kind === "categorical"
         ? model.series.at(-1)?.label
         : axisLabel(lastTimestamp, spanDays),
+    textColor: options.textColor,
   });
   if (chart) {
     blitPixelImage(image, chart, options.x, options.y);

@@ -135,6 +135,7 @@ export async function getConversationSpans(
   let cursor: string | undefined;
 
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const result = await retrieveOrganizationAiConversation({
       ...config,
       path: {

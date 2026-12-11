@@ -1,5 +1,6 @@
 /**
- * One-shot env-token-ignored hint.
+ * One-shot env-token hints: the env token is ignored for a stored login, or
+ * CI sends a token without a URL claim to a self-hosted server.
  *
  * When a user sets SENTRY_AUTH_TOKEN (or SENTRY_TOKEN) — or a `token`
  * in `.sentryclirc`, which the env shim copies into SENTRY_AUTH_TOKEN —
@@ -23,21 +24,53 @@
  *   is wrong, just a helpful breadcrumb).
  */
 
+import { isSaaSTrustOrigin } from "@sentry/toolkit-core/sentry-origin";
+import { sentry } from "./app-identity.js";
+import { isCi } from "./ci.js";
 import {
+  type CredentialContext,
   getActiveEnvVarName,
   getRawEnvToken,
   hasStoredAuthCredentials,
   isForceEnvTokenSet,
 } from "./db/auth.js";
 import { getUserInfo } from "./db/user.js";
+import { getEnv } from "./env.js";
 import { logger } from "./logger.js";
 import { getRcInjectedTokenSource } from "./sentryclirc.js";
+import { parseSntrysClaim } from "./token-claims.js";
 import { reportCliError } from "./error-reporting.js";
 
 const log = logger.withTag("auth");
 
 /** Per-process latch — flipped the first time we emit the hint. */
 let hintEmitted = false;
+
+/** Per-process latch for {@link maybeWarnClaimlessCiToken}. */
+let claimlessWarningEmitted = false;
+
+/**
+ * Warn once when CI sends an env token without a `sntrys_` URL claim to a
+ * self-hosted server. Such a token follows `SENTRY_HOST`/`SENTRY_URL`, so a
+ * CI step that can set env vars can redirect it (see "CLI Host Trust" in
+ * `docs/operations/security.md`). Advisory only: the request proceeds.
+ */
+export function maybeWarnClaimlessCiToken(credential: CredentialContext): void {
+  if (
+    claimlessWarningEmitted ||
+    credential.source === "oauth" ||
+    isSaaSTrustOrigin(credential.host) ||
+    parseSntrysClaim(credential.token) ||
+    !isCi(getEnv())
+  ) {
+    return;
+  }
+  claimlessWarningEmitted = true;
+  log.warn(
+    `${describeEnvTokenSource()} without a server URL of its own; it follows the environment to ${credential.host}.\n` +
+      `  In CI, a step that can set env vars can redirect it. Use an organization auth token ('${sentry`token create`}'), which is tied to its server.`,
+  );
+}
 
 /**
  * Emit the env-token-ignored hint if the current process has the
@@ -83,20 +116,20 @@ export function maybeWarnEnvTokenIgnored(): void {
   const userLabel = resolveStoredUserLabel();
 
   log.info(
-    `${describeIgnoredTokenSource()} but using stored login for ${userLabel}.\n` +
+    `${describeEnvTokenSource()} but using stored login for ${userLabel}.\n` +
       "  Set SENTRY_FORCE_ENV_TOKEN=1 to prefer it.",
   );
 }
 
 /**
- * Describe where the ignored token came from, for the hint's first line.
+ * Describe where the env token came from, for a hint's first line.
  *
  * The `.sentryclirc` shim copies a `[auth] token` into `SENTRY_AUTH_TOKEN`,
  * so a bare "Detected SENTRY_AUTH_TOKEN env var" message would misattribute
  * the source — the user set a config file, not an env var (getsentry/cli#1345).
  * When the shim was the source, name the `.sentryclirc` file instead.
  */
-function describeIgnoredTokenSource(): string {
+function describeEnvTokenSource(): string {
   const rcSource = getRcInjectedTokenSource();
   if (rcSource) {
     return `Detected a token in .sentryclirc (${rcSource})`;
@@ -133,4 +166,5 @@ function resolveStoredUserLabel(): string {
  */
 export function resetAuthHintState(): void {
   hintEmitted = false;
+  claimlessWarningEmitted = false;
 }

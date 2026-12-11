@@ -17,6 +17,7 @@
 import { sentry } from "./lib/app-identity.js";
 import type { CliApplication } from "./lib/application.js";
 import { redactCredentialText } from "./lib/credential-redaction.js";
+import { applyEnvProxy } from "./lib/env-proxy.js";
 import { CliError, formatError } from "./lib/errors.js";
 import { buildTopLevelFlags } from "./lib/global-flags.js";
 import { preloadProjectContext } from "./lib/project-context.js";
@@ -443,6 +444,7 @@ export async function runCli(
   const { getEnvLogLevel, setLogLevel } = await import("./lib/logger.js");
   const { reportLingeringHandles } = await import("./lib/lingering-handles.js");
   const { closeGlobalDispatcher } = await import("./lib/close-dispatcher.js");
+  const { runWithV4Equivalent } = await import("./lib/application.js");
   const { isTrialEligible, promptAndStartTrial } =
     await import("./lib/seer-trial.js");
   const { withTelemetry } = await import("./lib/telemetry.js");
@@ -681,7 +683,19 @@ export async function runCli(
   /** Run CLI command with telemetry wrapper */
   async function runCommand(argv: string[]): Promise<void> {
     await withTelemetry(async (span) => {
-      await run(app, argv, buildContext(process, span));
+      // v3 syntax that v4 rejects runs as its v4 command, with a warning
+      const ranV4Equivalent = await runWithV4Equivalent(argv, {
+        run: (args) => run(app, args, buildContext(process, span)),
+        // The app for `argv` may hold only its own route (CLI-3YD)
+        runV4: async (args) => {
+          const { app: v4App } = await entry.loadApp(args);
+          await run(v4App, args, buildContext(process, span));
+        },
+      });
+      if (ranV4Equivalent) {
+        span?.setAttribute("cli.v3_syntax", true);
+        return;
+      }
 
       // Stricli handles unknown subcommands internally — it writes to
       // stderr and sets exitCode without throwing. Report to Sentry so
@@ -883,6 +897,9 @@ export async function startCli(entry: CliEntry): Promise<void> {
   // timestamps (and all other Date output) appear in the wrong timezone.
   initTimezone();
 
+  // Honor HTTPS_PROXY/HTTP_PROXY/NO_PROXY before the first request.
+  applyEnvProxy();
+
   // Walk up from CWD once to find project root AND .sentryclirc config.
   // Caches both so later findProjectRoot / loadSentryCliRc calls are hits.
   // Most failures here are non-fatal (unreadable rc file, missing project
@@ -900,6 +917,13 @@ export async function startCli(entry: CliEntry): Promise<void> {
   }
 
   return await runCli(args, entry).catch((err) => {
+    // A CliError from before the command runs, such as a missing SQLite
+    // driver, keeps its message and exit code.
+    if (err instanceof CliError) {
+      process.stderr.write(`Error: ${formatError(err)}\n`);
+      process.exitCode = err.exitCode;
+      return;
+    }
     process.stderr.write(`Fatal: ${redactCredentialText(String(err))}\n`);
     process.exitCode = 1;
   });

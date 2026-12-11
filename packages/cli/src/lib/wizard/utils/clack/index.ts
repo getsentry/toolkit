@@ -24,10 +24,15 @@ import { sentry } from "../../../app-identity.js";
 import { CLI_VERSION } from "../../../constants.js";
 import { reportCliError } from "../../../error-reporting.js";
 import { WizardExitError } from "../../../errors.js";
+import {
+  getUncommittedOrUntrackedFilePaths,
+  gitignoreHasEntry,
+  isInsideGitWorkTree,
+} from "../../../git.js";
 import { isSea } from "../../../react-native/wrap-call.js";
+import { spawnUserCommand } from "../../../windows-spawn.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
-import { getUncommittedOrUntrackedFilePaths, isInGitRepo } from "../git.js";
 import {
   getPackageVersion,
   hasPackageInstalled,
@@ -41,6 +46,11 @@ import {
 } from "../package-manager.js";
 import { fulfillsVersionRange } from "../semver.js";
 import type { Feature } from "../types.js";
+import {
+  answerFlagQuestion,
+  answerOrAsk,
+  type WizardAnswerFlag,
+} from "../answers.js";
 import { clack } from "./prompts.js";
 
 export { getOrAskForProjectData } from "../project-data.js";
@@ -65,7 +75,8 @@ export interface CliSetupConfig {
 }
 
 export interface CliSetupConfigContent {
-  authToken: string;
+  /** Omit to write the config without an auth token line. */
+  authToken?: string | undefined;
   org?: string | undefined;
   project?: string | undefined;
   url?: string | undefined;
@@ -192,12 +203,7 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
   nonInteractive?: boolean | undefined;
 }): Promise<void> {
   return await traceStep("check-git-status", async () => {
-    if (
-      !isInGitRepo({
-        cwd: cwd,
-      }) &&
-      ignoreGitChanges !== true
-    ) {
+    if (!isInsideGitWorkTree(cwd) && ignoreGitChanges !== true) {
       if (nonInteractive) {
         clack.log.error(
           "Project is not inside a git repository in non-interactive mode. Run from a git repository or pass --force to skip this safety check.",
@@ -222,9 +228,8 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
       return;
     }
 
-    const uncommittedOrUntrackedFilePaths = getUncommittedOrUntrackedFilePaths({
-      cwd: cwd,
-    });
+    const uncommittedOrUntrackedFilePaths =
+      getUncommittedOrUntrackedFilePaths(cwd);
 
     if (uncommittedOrUntrackedFilePaths.length && ignoreGitChanges !== true) {
       clack.log.warn(
@@ -422,12 +427,14 @@ export async function installPackage({
 }: InstallPackageOptions): Promise<{ packageManager?: PackageManager }> {
   return await traceStep("install-package", async () => {
     if (alreadyInstalled && askBeforeUpdating) {
-      const shouldUpdatePackage = await abortIfCancelled(
-        clack.confirm({
-          message: `The ${chalk.bold.cyan(
-            packageNameDisplayLabel ?? packageName,
-          )} package is already installed. Do you want to update it to the latest version?`,
-        }),
+      const shouldUpdatePackage = await answerOrAsk("update-packages", () =>
+        abortIfCancelled(
+          clack.confirm({
+            message: `The ${chalk.bold.cyan(
+              packageNameDisplayLabel ?? packageName,
+            )} package is already installed. Do you want to update it to the latest version?`,
+          }),
+        ),
       );
 
       if (!shouldUpdatePackage) {
@@ -508,8 +515,12 @@ export async function installPackage({
           );
         }
 
-        const installProcess = spawn(pkgManager.name, installArgs, {
-          shell: true,
+        // No shell: package specs such as `pkg@>=1 <2` must reach the package
+        // manager as-is. On Windows this runs the `.cmd` shim through `cmd.exe`
+        // with each argument quoted.
+        const installProcess = spawnUserCommand(pkgManager.name, installArgs, {
+          env: process.env,
+          resolveCwd: process.cwd(),
           // Ignoring Yarn `stdout` to prevent certain node + yarn v4 (observed on ubuntu + snap)
           // combinations from crashing here. See #851
           stdio: [
@@ -609,7 +620,7 @@ export async function addSentryCliConfig(
 
     if (setupConfig.gitignore) {
       await addCliConfigFileToGitIgnore(setupConfig.filename);
-    } else {
+    } else if (authToken) {
       clack.log.warn(
         chalk.yellow("DO NOT commit auth token to your repository!"),
       );
@@ -770,12 +781,28 @@ SENTRY_AUTH_TOKEN=${authToken}
   await addCliConfigFileToGitIgnore(SENTRY_DOT_ENV_FILE);
 }
 
+/**
+ * Adds `filename` to the project's `.gitignore`, creating the file when it does
+ * not exist, so the auth token in `filename` is not committed.
+ */
 async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
   const gitignorePath = join(process.cwd(), ".gitignore");
+  const entry = `# Sentry Config File\n${filename}\n`;
 
   try {
+    if (!existsSync(gitignorePath)) {
+      await promises.writeFile(gitignorePath, entry, {
+        encoding: "utf8",
+        flag: "wx",
+      });
+      clack.log.success(
+        `Created ${chalk.cyan(".gitignore")} with ${chalk.cyan(filename)}.`,
+      );
+      return;
+    }
+
     const gitignoreContent = await promises.readFile(gitignorePath, "utf8");
-    if (gitignoreContent.split(/\r?\n/).includes(filename)) {
+    if (gitignoreHasEntry(gitignoreContent, filename)) {
       clack.log.info(
         `${chalk.bold(".gitignore")} already has ${chalk.bold(
           filename,
@@ -784,11 +811,9 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
       return;
     }
 
-    await promises.appendFile(
-      gitignorePath,
-      `\n# Sentry Config File\n${filename}\n`,
-      { encoding: "utf8" },
-    );
+    await promises.appendFile(gitignorePath, `\n${entry}`, {
+      encoding: "utf8",
+    });
     clack.log.success(
       `Added ${chalk.cyan(filename)} to ${chalk.cyan(".gitignore")}.`,
     );
@@ -806,7 +831,7 @@ async function addCliConfigFileToGitIgnore(filename: string): Promise<void> {
  * in a git repo or nothing changed.
  */
 function getFormatterTargetFiles(): string[] | null {
-  if (!isInGitRepo({ cwd: undefined })) {
+  if (!isInsideGitWorkTree()) {
     return null;
   }
 
@@ -816,21 +841,47 @@ function getFormatterTargetFiles(): string[] | null {
   return changedOrUntrackedFiles.length ? changedOrUntrackedFiles : null;
 }
 
+/**
+ * Prettier's arguments for the formatter step, before the file list.
+ *
+ * The files come from `git status`, which lists a new untracked directory as
+ * one `dir/` entry (like the `*.xcworkspace/` that `pod install` creates) and
+ * lists deleted files. Without `--no-error-on-unmatched-pattern`, Prettier
+ * exits non-zero on a deleted file or a directory with nothing it can format,
+ * and the wizard reports that Prettier failed. Prettier still formats the
+ * files inside the other directories, and skips `node_modules`.
+ */
+const PRETTIER_WRITE_ARGS = [
+  "--ignore-unknown",
+  "--no-error-on-unmatched-pattern",
+  "--write",
+];
+
+/**
+ * The path of `packageName`'s `package.json`, resolved the way Node would
+ * from the project in the working directory (so a package hoisted to a
+ * parent `node_modules` counts), or null when the project can't resolve it:
+ * it isn't installed, or its `exports` hide `package.json`.
+ */
+function resolvePackageJsonFromProject(packageName: string): string | null {
+  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
+  try {
+    return requireFromProject.resolve(`${packageName}/package.json`);
+  } catch (error) {
+    debug(error);
+    return null;
+  }
+}
+
 /** Resolves a package's bin entry point from the target project, or null. */
 function resolveFormatterBinary(
   packageName: string,
   binName: string,
 ): string | null {
-  const requireFromProject = createRequire(join(process.cwd(), "package.json"));
-
   const packageJsonCandidates: string[] = [];
-  try {
-    packageJsonCandidates.push(
-      requireFromProject.resolve(`${packageName}/package.json`),
-    );
-  } catch (error) {
-    debug(error);
-    // Package may not expose package.json via exports; fall through.
+  const resolved = resolvePackageJsonFromProject(packageName);
+  if (resolved) {
+    packageJsonCandidates.push(resolved);
   }
   packageJsonCandidates.push(
     join(process.cwd(), "node_modules", packageName, "package.json"),
@@ -920,6 +971,18 @@ function runFormatterCommand(
 }
 
 /**
+ * Ask whether to run the project's formatters, unless `--run-formatters` or
+ * `--no-run-formatters` already answered.
+ *
+ * @param message - The question, which names the formatters the project has
+ */
+async function confirmRunFormatters(message: string): Promise<boolean> {
+  return await answerOrAsk("run-formatters", () =>
+    abortIfCancelled(clack.confirm({ message })),
+  );
+}
+
+/**
  * Runs available formatters (Prettier and/or Biome) on the changed or untracked files in the project.
  * This function provides a unified interface for running multiple formatters with a single user prompt.
  *
@@ -957,7 +1020,7 @@ export async function runFormatters(_opts: {
             " and ",
           )} in your project. Do you want to run them on your files?`;
 
-    const shouldRun = await abortIfCancelled(clack.confirm({ message }));
+    const shouldRun = await confirmRunFormatters(message);
 
     if (!shouldRun) {
       return;
@@ -972,7 +1035,7 @@ export async function runFormatters(_opts: {
         await runFormatterCommand(
           "prettier",
           "prettier",
-          ["--ignore-unknown", "--write"],
+          PRETTIER_WRITE_ARGS,
           targetFiles,
           { ignoreExitCode: false },
         );
@@ -1038,11 +1101,8 @@ export async function runPrettierIfInstalled(_opts: {
     }
 
     // prompt the user if they want to run prettier
-    const shouldRunPrettier = await abortIfCancelled(
-      clack.confirm({
-        message:
-          "Looks like you have Prettier in your project. Do you want to run it on your files?",
-      }),
+    const shouldRunPrettier = await confirmRunFormatters(
+      "Looks like you have Prettier in your project. Do you want to run it on your files?",
     );
 
     if (!shouldRunPrettier) {
@@ -1056,7 +1116,7 @@ export async function runPrettierIfInstalled(_opts: {
       await runFormatterCommand(
         "prettier",
         "prettier",
-        ["--ignore-unknown", "--write"],
+        PRETTIER_WRITE_ARGS,
         changedOrUntrackedFiles,
         { ignoreExitCode: false },
       );
@@ -1096,11 +1156,8 @@ export async function runBiomeIfInstalled(_opts: {
     }
 
     // prompt the user if they want to run biome
-    const shouldRunBiome = await abortIfCancelled(
-      clack.confirm({
-        message:
-          "Looks like you have Biome in your project. Do you want to run it on your files?",
-      }),
+    const shouldRunBiome = await confirmRunFormatters(
+      "Looks like you have Biome in your project. Do you want to run it on your files?",
     );
 
     if (!shouldRunBiome) {
@@ -1495,26 +1552,56 @@ export async function createNewConfigFile(
   return false;
 }
 
+/** Hints a yes/no question shows next to its answers. */
+type FlagQuestionHints = {
+  /** Shown next to "Yes" */
+  enabledHint?: string | undefined;
+  /** Shown next to "No" */
+  disabledHint?: string | undefined;
+};
+
+/**
+ * Ask the yes/no question `flag` answers, in the wording
+ * `WIZARD_ANSWER_FLAGS` gives it, unless the flag already answered it.
+ * "Yes" is preselected.
+ */
+export async function askFlagQuestion(
+  flag: WizardAnswerFlag,
+  { enabledHint, disabledHint }: FlagQuestionHints = {},
+): Promise<boolean> {
+  return await answerOrAsk(flag, () =>
+    abortIfCancelled(
+      clack.select({
+        message: answerFlagQuestion(flag),
+        initialValue: true,
+        options: [
+          {
+            value: true,
+            label: "Yes",
+            ...(enabledHint && { hint: enabledHint }),
+          },
+          {
+            value: false,
+            label: "No",
+            ...(disabledHint && { hint: disabledHint }),
+          },
+        ],
+      }),
+    ),
+  );
+}
+
+const EXAMPLE_HINT = "Recommended - Check your git status before committing!";
+
 export async function askShouldCreateExamplePage(
   customRoute?: string,
 ): Promise<boolean> {
   const route = chalk.cyan(customRoute ?? "/sentry-example-page");
 
   const createExamplePage = await traceStep("ask-create-example-page", () =>
-    abortIfCancelled(
-      clack.select({
-        message: `Do you want to create an example page ("${route}") to test your Sentry setup?`,
-        initialValue: true,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            hint: "Recommended - Check your git status before committing!",
-          },
-          { value: false, label: "No" },
-        ],
-      }),
-    ),
+    askFlagQuestion("example-page", {
+      enabledHint: `Creates ${route}. ${EXAMPLE_HINT}`,
+    }),
   );
 
   Sentry.setTag("create-example-page", createExamplePage);
@@ -1523,19 +1610,7 @@ export async function askShouldCreateExamplePage(
 
 export async function askShouldCreateExampleComponent(): Promise<boolean> {
   return await traceStep("ask-create-example-component", () =>
-    abortIfCancelled(
-      clack.select({
-        message: `Do you want to create an example component to test your Sentry setup?`,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            hint: "Recommended - Check your git status before committing!",
-          },
-          { value: false, label: "No" },
-        ],
-      }),
-    ),
+    askFlagQuestion("example-component", { enabledHint: EXAMPLE_HINT }),
   );
 }
 
@@ -1546,26 +1621,11 @@ export async function featureSelectionPrompt<F extends ReadonlyArray<Feature>>(
     const selectedFeatures: Record<string, boolean> = {};
 
     for (const feature of features) {
-      const selected = await abortIfCancelled(
-        clack.select({
-          message: feature.prompt,
-          initialValue: true,
-          options: [
-            {
-              value: true,
-              label: "Yes",
-              ...(feature.enabledHint ? { hint: feature.enabledHint } : {}),
-            },
-            {
-              value: false,
-              label: "No",
-              ...(feature.disabledHint ? { hint: feature.disabledHint } : {}),
-            },
-          ],
-        }),
+      // oxlint-disable-next-line no-await-in-loop -- asks the feature questions one at a time
+      selectedFeatures[feature.id] = await askFlagQuestion(
+        feature.flag,
+        feature,
       );
-
-      selectedFeatures[feature.id] = selected;
     }
 
     return selectedFeatures;

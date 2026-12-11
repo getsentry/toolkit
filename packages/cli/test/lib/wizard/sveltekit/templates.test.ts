@@ -216,7 +216,7 @@ describe("getServerHooksTemplate", () => {
           // httpBodies: [],
         },
 
-        // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+        // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
         // spotlight: import.meta.env.DEV,
       });
 
@@ -255,7 +255,7 @@ describe("getServerHooksTemplate", () => {
           // httpBodies: [],
         },
 
-        // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+        // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
         // spotlight: import.meta.env.DEV,
       });
 
@@ -328,7 +328,7 @@ describe("getServerHooksTemplate", () => {
           urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
         },
 
-        // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+        // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
         // spotlight: import.meta.env.DEV,
       });
 
@@ -359,7 +359,7 @@ describe("getInstrumentationServerTemplate", () => {
         dsn: 'https://sentry.io/123',
 
         tracesSampleRate: 1.0,
-        // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+        // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
         // spotlight: import.meta.env.DEV,
       });"
     `);
@@ -381,7 +381,7 @@ describe("getInstrumentationServerTemplate", () => {
         dsn: 'https://sentry.io/123',
 
         tracesSampleRate: 1.0,
-        // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+        // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
         // spotlight: import.meta.env.DEV,
       });"
     `);
@@ -401,7 +401,7 @@ describe("getInstrumentationServerTemplate", () => {
 
       Sentry.init({
         dsn: 'https://sentry.io/123',
-        // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+        // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
         // spotlight: import.meta.env.DEV,
       });"
     `);
@@ -436,7 +436,7 @@ describe("getInstrumentationServerTemplate", () => {
           cookies: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
           urlQueryParams: { deny: ["forwarded", "-ip", "remote-", "via", "-user"] },
         },
-        // uncomment the line below to enable Spotlight (https://spotlightjs.com)
+        // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
         // spotlight: import.meta.env.DEV,
       });"
     `);

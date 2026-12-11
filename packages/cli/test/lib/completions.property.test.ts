@@ -213,69 +213,75 @@ describe("proposeCompletions: Stricli integration", () => {
   ]);
 
   test("subcommands match extractCommandTree for each group without defaultCommand", async () => {
-    for (const group of tree.groups) {
-      if (groupsWithDefaultCommand.has(group.name)) {
-        continue;
-      }
-      const completions = await proposeCompletions(
-        app,
-        [group.name, ""],
-        completionContext,
-      );
-      const actual = completions.map((c) => c.completion).sort();
-      const expected = group.subcommands.map((s) => s.name).sort();
-      expect(actual).toEqual(expected);
-    }
+    await Promise.all(
+      tree.groups.map(async (group) => {
+        if (groupsWithDefaultCommand.has(group.name)) {
+          return;
+        }
+        const completions = await proposeCompletions(
+          app,
+          [group.name, ""],
+          completionContext,
+        );
+        const actual = completions.map((c) => c.completion).sort();
+        const expected = group.subcommands.map((s) => s.name).sort();
+        expect(actual).toEqual(expected);
+      }),
+    );
   });
 
   test("groups with defaultCommand propose flags for the default view command", async () => {
-    for (const group of tree.groups) {
-      if (!groupsWithDefaultCommand.has(group.name)) {
-        continue;
-      }
-      const completions = await proposeCompletions(
-        app,
-        [group.name, ""],
-        completionContext,
-      );
-      const actual = completions.map((c) => c.completion);
-      // With defaultCommand: "view", Stricli proposes flags for the view
-      // command rather than subcommand names. Verify it returns flags.
-      for (const completion of actual) {
-        expect(completion.startsWith("--")).toBe(true);
-      }
-    }
+    await Promise.all(
+      tree.groups.map(async (group) => {
+        if (!groupsWithDefaultCommand.has(group.name)) {
+          return;
+        }
+        const completions = await proposeCompletions(
+          app,
+          [group.name, ""],
+          completionContext,
+        );
+        const actual = completions.map((c) => c.completion);
+        // With defaultCommand: "view", Stricli proposes flags for the view
+        // command rather than subcommand names. Verify it returns flags.
+        for (const completion of actual) {
+          expect(completion.startsWith("--")).toBe(true);
+        }
+      }),
+    );
   });
 
   test("partial prefix filters subcommands correctly", async () => {
-    for (const group of tree.groups) {
-      if (
-        group.subcommands.length === 0 ||
-        groupsWithDefaultCommand.has(group.name)
-      ) {
-        continue;
-      }
-      // Pick the first subcommand's first character as prefix
-      const prefix = at(group.subcommands, 0).name.charAt(0);
-      const completions = await proposeCompletions(
-        app,
-        [group.name, prefix],
-        completionContext,
-      );
+    await Promise.all(
+      tree.groups.map(async (group) => {
+        if (
+          group.subcommands.length === 0 ||
+          groupsWithDefaultCommand.has(group.name)
+        ) {
+          return;
+        }
+        // Pick the first subcommand's first character as prefix
+        const prefix = at(group.subcommands, 0).name.charAt(0);
+        const completions = await proposeCompletions(
+          app,
+          [group.name, prefix],
+          completionContext,
+        );
 
-      // Every returned completion should start with the prefix
-      for (const c of completions) {
-        expect(c.completion.startsWith(prefix)).toBe(true);
-      }
+        // Every returned completion should start with the prefix
+        for (const c of completions) {
+          expect(c.completion.startsWith(prefix)).toBe(true);
+        }
 
-      // Every expected subcommand starting with the prefix should be returned
-      const expected = group.subcommands
-        .filter((s) => s.name.startsWith(prefix))
-        .map((s) => s.name)
-        .sort();
-      const actual = completions.map((c) => c.completion).sort();
-      expect(actual).toEqual(expected);
-    }
+        // Every expected subcommand starting with the prefix should be returned
+        const expected = group.subcommands
+          .filter((s) => s.name.startsWith(prefix))
+          .map((s) => s.name)
+          .sort();
+        const actual = completions.map((c) => c.completion).sort();
+        expect(actual).toEqual(expected);
+      }),
+    );
   });
 });
 

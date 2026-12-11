@@ -28,10 +28,13 @@
  *       retired env var prefix (RETIRED_ENV_PREFIXES) under src/
  */
 
+import { globSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { glob } from "tinyglobby";
+import { join } from "node:path";
 import { ENV_VAR_REGISTRY } from "../src/lib/env-registry.js";
 import { logger } from "../src/lib/logger.js";
+import { mapBounded } from "../src/lib/fan-out.js";
+import { CONCURRENCY_LIMIT } from "../src/lib/scan/constants.js";
 
 /**
  * Well-known env vars that don't start with `SENTRY_` but are still part of the
@@ -60,6 +63,10 @@ const INTERNAL_ENV_VARS = new Map<string, string>([
     "inherited from the SDK when spawning subprocesses, not a CLI config knob",
   ],
   ["SENTRY_DIST", "react-native xcode build var, mirrors legacy sentry-cli"],
+  [
+    "SENTRY_LOCAL_CAPTURING_OUTPUT",
+    "set by `local run` for the app whose output it records, not a user setting",
+  ],
   [
     "SENTRY_SCAN_DISABLE_WORKERS",
     "internal scanner performance tuning, not user-facing",
@@ -125,16 +132,19 @@ function isUserFacing(name: string): boolean {
   return name.startsWith("SENTRY_") || PUBLIC_ENV_VARS.has(name);
 }
 
-const files = await glob("src/**/*.ts", {
-  ignore: ["src/generated/**", "**/*.test.ts"],
+const files = globSync("src/**/*.ts", {
+  exclude: ["src/generated/**", "**/*.test.ts"],
 });
 
 // Pass 1: resolve `const X = "SENTRY_..."` declarations across the tree so that
 // bracket reads indexed by a constant can be mapped back to a literal name.
 const constMap = new Map<string, string>();
 const fileContents = new Map<string, string>();
-for (const file of files) {
-  const content = await readFile(file, "utf-8");
+for (const { file, content } of await mapBounded(
+  files,
+  async (file) => ({ file, content: await readFile(file, "utf-8") }),
+  CONCURRENCY_LIMIT,
+)) {
   fileContents.set(file, content);
   for (const match of content.matchAll(ENV_CONST_RE)) {
     const [, name] = match;
@@ -191,8 +201,11 @@ const INSTALLERS: readonly { file: string; read: RegExp; assign?: RegExp }[] = [
 /** name -> first "file:line" where an installer reads it. */
 const installerReads = new Map<string, string>();
 
-for (const { file, read, assign } of INSTALLERS) {
-  const content = await readFile(file, "utf-8");
+const installerContents = await Promise.all(
+  INSTALLERS.map(({ file }) => readFile(file, "utf-8")),
+);
+for (const [index, { file, read, assign }] of INSTALLERS.entries()) {
+  const content = installerContents[index] ?? "";
   const assigned = new Set(
     assign ? [...content.matchAll(assign)].map((m) => m[1]) : [],
   );
@@ -251,8 +264,14 @@ for (const name of INTERNAL_ENV_VARS.keys()) {
 
 // Every file type under src/, generated files included, not just the env
 // reads above: a retired name in a string or a comment fails too.
-for (const file of await glob("src/**/*")) {
-  const content = await readFile(file, "utf-8");
+const srcFiles = globSync("src/**/*", { withFileTypes: true })
+  .filter((entry) => entry.isFile())
+  .map((entry) => join(entry.parentPath, entry.name));
+for (const { file, content } of await mapBounded(
+  srcFiles,
+  async (file) => ({ file, content: await readFile(file, "utf-8") }),
+  CONCURRENCY_LIMIT,
+)) {
   for (const [prefix, reason] of RETIRED_ENV_PREFIXES) {
     const index = content.indexOf(prefix);
     if (index !== -1) {

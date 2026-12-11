@@ -10,13 +10,25 @@ import {
 import { stripAnsi } from "../../../../packages/cli/src/lib/formatters/strip-ansi.ts";
 import { withoutUndefined } from "./objects.ts";
 
+/** One line of a frame's source context; `culprit` is the frame's own line. */
+export type SourceLine = {
+  /** Absent when the SDK sent context without a line number. */
+  number?: number;
+  text: string;
+  culprit: boolean;
+};
+
 /** Display fields from untrusted SDK exception payloads; raw JSON stays intact. */
 export type ExceptionFrame = {
   function: string;
   filename: string;
   line?: number;
   column?: number;
+  /** The SDK's in_app flag; absent when the SDK did not say. */
+  inApp?: boolean;
   source?: string;
+  /** Source context by line, set when the SDK sent context_line or pre/post context. */
+  sourceLines?: SourceLine[];
   variables?: Record<string, unknown>;
   editorPath?: string;
 };
@@ -119,18 +131,36 @@ export function getEventExceptions(payload: unknown): EventException[] {
                     (value): value is string => typeof value === "string",
                   )
                 : [];
+              const context = [...before, line ?? "", ...after];
               const source =
-                before.length || after.length
-                  ? [...before, line ?? "", ...after].join("\n")
-                  : line;
+                before.length || after.length ? context.join("\n") : line;
               if (!filename && !name && !source) return [];
+              const lineno = coordinate(frame["lineno"]);
+              // Number the context only when it cannot run below line 1.
+              const first =
+                lineno !== undefined && lineno > before.length
+                  ? lineno - before.length
+                  : undefined;
+              const sourceLines =
+                source === undefined
+                  ? undefined
+                  : context.map((content, index): SourceLine => ({
+                      ...(first === undefined ? {} : { number: first + index }),
+                      text: content,
+                      culprit: index === before.length,
+                    }));
               return [
                 withoutUndefined({
                   function: name ?? "<anonymous>",
                   filename: filename ?? "Unknown source",
-                  line: coordinate(frame["lineno"]),
+                  line: lineno,
                   column: coordinate(frame["colno"]),
+                  inApp:
+                    typeof frame["in_app"] === "boolean"
+                      ? frame["in_app"]
+                      : undefined,
                   source,
+                  sourceLines,
                   ...(record(frame["vars"])
                     ? { variables: record(frame["vars"]) }
                     : {}),

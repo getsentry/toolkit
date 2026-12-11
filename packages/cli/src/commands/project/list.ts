@@ -37,7 +37,9 @@ import {
   resolveCursor,
 } from "../../lib/db/pagination.js";
 import { ResolutionError, withAuthGuard } from "../../lib/errors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { mapBounded } from "../../lib/fan-out.js";
+import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import { type Column, formatTable } from "../../lib/formatters/table.js";
 import {
   buildListCommand,
@@ -155,18 +157,12 @@ export async function fetchOrgProjectsByName(
  */
 export async function fetchAllOrgProjects(): Promise<ProjectWithOrg[]> {
   const orgs = await listOrganizations();
-  const results: ProjectWithOrg[] = [];
-
-  for (const org of orgs) {
-    const projectsResult = await withAuthGuard(() =>
-      fetchOrgProjects(org.slug),
-    );
-    if (projectsResult.ok) {
-      results.push(...projectsResult.value);
-    }
-  }
-
-  return results;
+  const orgResults = await mapBounded(
+    orgs,
+    (org) => withAuthGuard(() => fetchOrgProjects(org.slug)),
+    ORG_FANOUT_CONCURRENCY,
+  );
+  return orgResults.flatMap((result) => (result.ok ? result.value : []));
 }
 
 /**
@@ -925,7 +921,7 @@ export const listCommand = buildListCommand("project", {
     },
     jsonTransform: (result: ListResult<ProjectWithOrg>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
-    schema: ProjectListItemSchema,
+    schema: listOrArrayOf(ProjectListItemSchema),
   },
   parameters: {
     positional: listTargetPositional({ names: true, multi: true }),

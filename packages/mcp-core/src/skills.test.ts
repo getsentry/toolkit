@@ -89,6 +89,7 @@ describe("skills module", () => {
         "seer",
         "triage",
         "project-management",
+        "snapshots",
       ]);
       expect(ACTIVE_SKILLS).not.toContain("docs");
     });

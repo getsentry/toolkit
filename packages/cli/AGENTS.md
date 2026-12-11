@@ -65,9 +65,14 @@ pnpm exec vitest                         # Watch mode
 
 When adding a package, always use `pnpm add -D <package>` (the `-D` flag).
 
+The one exception is the optional dependency `@sentry/cli-sqlite-wasm`
+(`packages/cli-sqlite-wasm`), the WASM SQLite driver that only Node.js < 22.15
+and Bun load. Its `engines` range keeps npm from installing it elsewhere, and
+`check:deps` rejects any other optional dependency. Don't add more.
+
 When the `@sentry/api` SDK provides types for an API response, import them directly from `@sentry/api` instead of creating redundant Valibot schemas in `src/types/sentry.ts`.
 
-Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A route that has no generated operation, or a request to a non-API host, goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list with a one-line reason.
+Call Sentry API routes through the generated `@sentry/api` operations. The `sentry-cli/no-manual-api-request` lint rule rejects `apiRequest*` and `customFetch` in `src/`. A request to a host that isn't the Sentry API goes in the rule's `MANUAL_API_REQUEST_EXCEPTIONS` list as a whole file, with a one-line reason. The list's per-function entries are frozen and only shrink: when a Sentry API route has no generated operation, publish the endpoint in getsentry/sentry and use the `@sentry/api` operation from the next release.
 
 ## Rules: Use Node.js APIs
 
@@ -81,7 +86,7 @@ Node — do not reintroduce `Bun.*` globals, `bun:test`, or `bun` CLI commands.)
 |------|----------|
 | Read file | `await readFile(path, "utf-8")` (`node:fs/promises`) |
 | Write file | `await writeFile(path, content)` (`node:fs/promises`) |
-| Check file exists | `existsSync(path)` (`node:fs`) |
+| Check file exists | `existsSync(path)` (`node:fs`); for the first of several candidate files, `findFile` in `src/lib/fs-utils.ts` |
 | Spawn process | `spawn()` / `execFile()` (`node:child_process`) |
 | Shell commands | `execSync()` (`node:child_process`) |
 | Find executable | `which` helper in `src/lib/which.ts` |
@@ -162,20 +167,28 @@ Top-level layout:
 - **`src/index.ts`** — the library (`createSentrySDK`). It imports no command
   and no CLI runner: each SDK call loads only the top-level routes it runs
   (`src/sdk-app.ts`, the SDK's `app-for-args.ts`), from the same split chunks
-  in `dist/index.cjs` and `dist/index.mjs`.
+  as the CLI. `dist/index.mjs` only re-exports `dist/index.cjs`.
 - **`src/mcp-server.ts`** — entry point for the standalone `@sentry/mcp-server`
   bundle (built by `packages/mcp-server/script/bundle.ts`). It must not import anything that
   only the CLI needs; the bundle script fails on commands, markdown rendering,
   agent skills, completions, terminal images, and the SQLite WASM fallback.
 - **`src/commands/`** — one directory per command group (`agent-conversation`,
-  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dart-symbol-map`,
-  `dashboard`, `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`, `local`,
-  `log`, `monitor`, `org`, `platform`, `proguard`, `project`, `react-native`,
-  `release`, `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`,
-  `team`, `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
-  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`,
-  `wasm-split.ts`, plus the hidden `bash-hook.ts`, `send-event.ts`, and
-  `send-envelope.ts`).
+  `alert`, `auth`, `build`, `cli`, `code-mappings`, `dashboard`,
+  `debug-files`, `docs`, `dsn`, `event`, `feedback`, `integration`, `issue`,
+  `local`, `log`, `monitor`, `org`, `platform`, `project`, `release`,
+  `replay`, `repo`, `snapshots`, `sourcemap`, `span`, `status`, `team`,
+  `token`, `trace`, `trial`) plus standalone command files (`api.ts`,
+  `explore.ts`, `help.ts`, `info.ts`, `init.ts`, `mcp.ts`, `schema.ts`, plus
+  the hidden `bash-hook.ts`, `send-event.ts`, and `send-envelope.ts`). A
+  command for one platform, language, or build tool goes in the group for
+  the artifact it handles, not at the top level: `debug-files proguard`,
+  `debug-files dart-symbol-map`, `debug-files wasm split`, and
+  `sourcemap react-native`. When a command moves, keep its old top-level
+  name as a hidden route in `app.ts` and the manifest, because build scripts
+  call it. The library SDK drops hidden routes, so add the old SDK accessor
+  and parameter types to `MOVED_COMMANDS` and `MOVED_TYPES` in
+  `packages/codemod-cli3to4/scripts/codemod.ts`, and list them in the
+  migration guide.
 - **`src/lib/`** — shared utilities. Key subtrees: `api/` (domain API modules),
   `db/` (SQLite layer), `dsn/` (DSN detection with one language-agnostic regex),
   `scan/` (file walker and scanned extensions), and `formatters/` (output
@@ -263,6 +276,7 @@ The schemas live in `src/output-schemas/<area>.ts` (one module per top-level com
 - Type the `human` formatter's parameter (and `jsonTransform`'s, when set) with the derived type. `buildCommand`, `buildListCommand`, and `buildDeleteCommand` infer the output type from `output` and check every `CommandOutput` that `func` yields against it. Annotate a yield (`new CommandOutput<Output>(…)`) only when it builds a discriminated-union literal (`kind: "endpoints"`) that would otherwise widen to `string`.
 - Without `jsonTransform`, the data (each item, for array data) must also satisfy `output.schema`: a field the schema documents but the command doesn't produce, or documents with another type, is a compile error. Keep the data typed: an API response typed `Record<string, unknown>` can't satisfy a schema built from `@sentry/api/valibot`, so type it with its `@sentry/api` response type.
 - With `jsonTransform`, the schema describes the transform's item: each item of a `{ data: [...] }` envelope or an array, otherwise the result itself. Every field the schema documents must exist on that item with a matching type; optionality isn't compared, since `--fields` makes items `Partial`. So the transform must return a typed result, not `unknown` or `Record<string, unknown>`: return `ListJson<Item>` from `jsonTransformListResult`, type a hand-built envelope as `ListEnvelope<Item>` (`lib/org-list.ts`), and let a single object's type come from its spread with `filterFieldsIfSet`. The error names the mismatched fields under `~outputMismatch`.
+- When the JSON output is a list, wrap the item schema in its shape: `schema: arrayOf(ItemSchema)` for a flat array, `listOf(ItemSchema)` for a `ListEnvelope`, `listOrArrayOf(ItemSchema)` for `ListJson` (`jsonTransformListResult` on a result that may leave `hasMore` unset). `--fields`, help, and the field tables still use the item; the typed SDK wraps the item type in the shape. The compiler requires the wrapper, and checks it against the data or the transform's result. `buildOrgListCommand` adds it.
 - An `OrgListConfig` takes the item's schema data (`orgListItemSchema(Entity)`, exported from the area's module) and checks its entity against it when you pass its type: `OrgListConfig<SentryTeam, TeamWithOrg, typeof TeamListItemSchema>`. Don't annotate an output config as `OutputConfig<T>` or check it with `satisfies OutputConfig<T>`: that erases the schema's type, and the check passes without comparing anything.
 - Reuse the shared fields: `DryRunOutputField` and `opaque<T>()` (`src/output-schemas/output.ts`; `opaque` is for a field the docs leave opaque but the code types, such as a full event payload), and `orgListItemSchema` (`src/output-schemas/org-list.ts`) with `WithOrg` (`lib/org-list.ts`) for org-scoped lists.
 - Data only the human formatter needs (pre-rendered lines, a resolved target) stays out of the schema; keep it outside the derived type or strip it with `jsonExclude`.
@@ -339,6 +353,27 @@ command. `test/lib/route-registry.test.ts` fails when a module in
 `src/lib/` reaches `app.ts`; the only exception is `sdk-invoke.ts`, the
 library-mode runner that executes the whole application.
 
+### Command Shape
+
+`test/lib/command-shape.test.ts` walks the route tree and enforces both rules;
+its exception lists hold commands that predate them and only shrink.
+
+- **One verb subcommand per action.** `issue assign`, `issue priority`,
+  `issue resolve`, not `issue edit --assignee … --priority …`. A subcommand
+  named `edit`, `update`, `set`, `change`, `modify`, or `patch` fails the
+  test; the alert-rule and widget `edit` commands are the exceptions.
+- **No required flags.** A value the command cannot run without is a
+  positional: `issue assign <issue>... <assignee>`, `issue priority
+  <issue>... <priority>`. Flags are optional add-ons (`--reason`, `--json`).
+  For issues followed by one value, use `issuesWithValuePositional` from
+  `src/commands/issue/positional.ts`.
+- **Magic identifiers start with `@`**: `@latest`, `@most_frequent`,
+  `@me`. The prefix keeps them apart from IDs and names, so `me` is still a
+  username. Reject an unknown `@` form instead of sending it on.
+- **Free text is unquoted words.** Take it with `textPositional` and join it
+  with `joinTextWords` from `src/lib/text-positional.ts` (`cli feedback`,
+  `docs query`, `issue comment <issue> <text...>`), so quoting is optional.
+
 ### Positional Arguments
 
 Required identifiers (trace IDs, span IDs) should be **positional args**, not
@@ -395,8 +430,10 @@ keep its other arguments) passes `requireIssueArgument(target.parsed, ...)`
 instead of the raw string.
 A command that takes several issues (`issue view`, `issue explain`,
 `issue merge`) declares `issuesPositional(...)`: every whitespace-separated
-word is an issue (no search text), parsed before `func` runs, and `func`
-resolves each `IssueArgument` from `await issues.resolved` itself.
+word is an issue, except that a line of an argument with a plain word among
+several (`"login timeout"`, not `"CLI-1 CLI-2"`) is search text. They are
+parsed before `func` runs, and `func` resolves each `IssueArgument` from
+`await issues.resolved` itself.
 
 ```typescript
 import { ID_KINDS, parseIdArgument } from "../../lib/id-arguments.js";
@@ -442,6 +479,20 @@ alerts) and `<org>/<rule-id-or-name>` (metric alerts) use
 files inside a tuple positional. Rule names may contain spaces, so they keep
 their own syntax instead of `ID_KINDS`. `func` takes an `AlertRuleArgument`
 and gets `{ ref, target }` from `await rule.resolved`.
+
+**Upload positionals:** a command that uploads files takes
+`[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
+`src/lib/upload-target.ts` (`debug-files upload`, `debug-files proguard
+upload`, `debug-files dart-symbol-map upload`, `sourcemap upload`, `build
+upload`, `snapshots upload`, `code-mappings upload`). The first argument is
+the target only when it is not on disk and is slug-shaped; when it resolves,
+the resolver logs one stderr line saying it was read as the target.
+A command that takes one path passes `single: { name, brief }`: a lone
+argument is then always the path (so a build output that doesn't exist yet
+is never read as a target), the path comes from `requireOnePath`, and the SDK
+call keeps the named `target` and path params. `func` takes an
+`UploadArguments`, reads the paths as `args.parsed.paths`, and awaits
+`args.resolved` only when it uploads, so a dry run makes no lookup.
 
 List commands take their target from `listTargetPositional()` in
 `src/lib/list-command.ts` (`LIST_TARGET_POSITIONAL`,
@@ -528,7 +579,7 @@ takes:
 | Issue as a flag value (`issue merge --into`) | `parseIssueReference` | what `ISSUE_TARGET` completes |
 | Git ref, commit, or repository (`--base-ref`, `--head-sha`, `--repo`, `--commit REPO@SHA`, `set-commits --from`) | `parseVcsRef` (branch and tag names as the remote knows them), `parseGitRef` (refs git resolves locally), `parseGitCommit`, `parseGitRepo` (`owner/repo` of the remotes), `parseRepoCommitList` | read from git in the shell's directory; nothing outside a work tree |
 | A structured value with its own grammar (`issue archive --until`, `api <endpoint>`) | `parseArchiveUntil`, `parseApiEndpoint` | the grammar: `forever`, `auto`, `10x`, `10x/5m`, …; API schema paths one segment at a time, with cached orgs and projects for their placeholders |
-| Local session (`local session view`, `local event list`, …) | `parseLocalSession` | the running Local daemon's session IDs, described by label and state, then labels only one session has (none with whitespace). Read from `local-sessions.json`, an owner-only snapshot the daemon rewrites when a session is created, closed, or expires and removes on shutdown; it holds IDs, labels, states, and expiries, never capabilities, and is ignored once its daemon's PID has exited. `<session envelope>` and `<session event>` complete only the session: envelope and event IDs exist only in the daemon's memory |
+| Local session (`local session view`, `local event list`, …) | `parseLocalSession` | the running Local daemon's session IDs, described by label and state, then labels only one session has (none with whitespace). Read from `local-sessions.json`, an owner-only snapshot the daemon rewrites when a session is created, closed, or expires and removes on shutdown; it holds IDs, labels, states, and expiries, and is ignored once its daemon's PID has exited. `<session envelope>` and `<session event>` complete only the session: envelope and event IDs exist only in the daemon's memory |
 | Stored account | `parseAccountSelector` | stored accounts (`auth switch`, `auth logout`, `org list --account`) |
 | CLI command path | `parseCommandPath` | route names, one segment per word (`help`) |
 | URL | `parseUrl` (the command validates it) | nothing |
@@ -918,6 +969,7 @@ CliError (base, exitCode=1)
 ├── ContextError (exitCode=22 — missing context)
 ├── ResolutionError (exitCode=23 — value provided but not found)
 ├── ValidationError (exitCode=21 — input validation)
+│   └── PluralSubcommandError (a subcommand after a plural list alias)
 ├── DeviceFlowError (exitCode=51 — OAuth flow)
 ├── SeerError (exitCode=40–44 by reason — 'not_enabled' | 'no_budget' | 'ai_disabled' | 'out_of_credits' | 'daily_cap_exceeded' | 'scm_integration_required' | 'repos_not_linked')
 ├── TimeoutError (exitCode=31 — operation timed out)
@@ -1052,18 +1104,35 @@ const isAuth = await isAuthenticated();
 await setAuthToken(token, expiresIn);
 ```
 
-### Adding New Utility Files
+### Reuse Existing Helpers
 
-Before creating a new `src/lib/*.ts` utility file, check whether existing shared modules already cover your use case:
+Before writing a helper function, or a new `src/lib/*.ts` utility file, search for one that already does the job. Helpers often live where they were first needed, not where their name suggests, so search by what the function does, across all of `src/lib/`, not only the folder you're working in:
+
+```bash
+# Exported functions whose name says what you need (find, read, parse, format, ...)
+grep -rnE "^export (async )?function \w*[Ff]ind\w*" src/lib
+# Who already does the same thing, e.g. tries several candidate paths
+grep -rn "existsSync\|isRegularFile" src/lib/wizard
+```
+
+Don't copy a pattern from a neighboring file without this check. The wizards were ported from `sentry-wizard` and may still carry one-off helpers, so the file next to yours is not proof that a shared helper doesn't exist. To search a tree, use the scanner's `walkFiles()`; scripts can use `globSync` from `node:fs`.
 
 | If you need... | Check first... |
 |----------------|---------------|
+| The first existing file among candidates (`next.config` + `.js`/`.mjs`/`.ts`, `App` + `.tsx`) | `src/lib/fs-utils.ts` (`findFile(basePath, extensions)`), which also skips directories, FIFOs, and other non-regular files |
+| Whether a path is a regular file safe to read | `src/lib/fs-utils.ts` (`isRegularFile`) |
+| Recursive search by file name or extension (wizards) | `src/lib/wizard/utils/files.ts` (`findFilesWithName`, `findFilesWithExtension`) |
+| Walking a project tree for source files | the scanner in `src/lib/scan/` |
+| A project's `package.json`, installed packages, package manager (wizards) | `src/lib/wizard/utils/package-json.ts`, `src/lib/wizard/utils/package-manager.ts` |
 | Duration formatting | `src/lib/formatters/time-utils.ts` (`formatDurationCompact`, `formatDurationVerbose`) |
 | Hex ID validation/normalization | `src/lib/hex-id.ts` (`validateHexId`, `tryNormalizeHexId`, `normalizeHexId`) |
 | Relative time display | `src/lib/formatters/time-utils.ts` (`formatRelativeTime`) |
 | Absolute date/time display | `src/lib/formatters/time-utils.ts` (`formatLocalDateTime` and `formatLocalTime` for epoch ms or ISO strings, `formatUtcTimestamp`, `formatAxisTimestamp` for chart axes). `sentry-cli/no-inline-date-format` rejects `new Date(x).toLocale*String()` elsewhere in `src/`. |
+| Parsing a user-typed timestamp (flags, `--until`, `--period` bounds) | `src/lib/time-range.ts` (`parseTimestamp` as a flag's `parse`, which returns ISO 8601; `tryParseTimestamp` for epoch ms). Both take Unix seconds or milliseconds, ISO 8601 and RFC 2822, as sentry-cli v3 did. `sentry-cli/no-ad-hoc-timestamp-parse` rejects `Date.parse()` and `new Date(flags.…)` in `src/commands/`. |
+| Upload `--wait[=seconds]`, `--no-wait` and `--ignore-file` flags | `src/lib/upload-flags.ts` (`WAIT_FLAG`, `NO_WAIT_FLAG`, `IGNORE_FILE_FLAG`; `resolveUploadWait` waits in CI by default). `sentry-cli/use-shared-upload-flags` rejects an inline `wait`, `no-wait` or `ignore-file` flag in `src/commands/`; spread the constant to override only `brief`. |
 | Table/markdown output | `src/lib/formatters/` directory |
 | Pagination | `src/lib/db/pagination.ts`, `src/lib/list-command.ts` |
+| Independent async work over a list (instead of `await` in a loop) | `src/lib/fan-out.ts` (`mapBounded(items, fn, concurrency)`): pass `ORG_FANOUT_CONCURRENCY` for API calls, `CONCURRENCY_LIMIT` (`src/lib/scan/constants.ts`) for local files. Oxlint's `no-await-in-loop` is on for the whole repo, tests included. A loop that must stay sequential (cursor pages, polling, retries, ordered writes, first match wins) gets `// oxlint-disable-next-line no-await-in-loop -- <reason>`. |
 | Error classes | `src/lib/errors.ts` (never create ad-hoc error types) |
 | Search query building | `src/lib/search-query.ts` (wraps `@sentry/toolkit-core/search-query`), `src/lib/arg-parsing.ts` |
 

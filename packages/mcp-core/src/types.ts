@@ -39,6 +39,14 @@ export const CONSTRAINT_PARAMETER_KEYS = new Set<string>([
 ]);
 
 export type TransportType = "stdio" | "http";
+
+/**
+ * The program serving this MCP session: `cli` for `sentry mcp`, `stdio` for
+ * the `@sentry/mcp-server` npm package, and `cloud` for the hosted server at
+ * mcp.sentry.dev. `transport` cannot tell `cli` and `stdio` apart, because
+ * both serve over stdio. Telemetry reports it as `app.server.distribution`.
+ */
+export type Distribution = "cli" | "stdio" | "cloud";
 export type SentryProtocol = "http" | "https";
 
 /**
@@ -104,6 +112,12 @@ export type ServerContext = {
   directToolNames?: ReadonlySet<string>;
   /** Transport type - affects error message formatting */
   transport?: TransportType;
+  /**
+   * The program serving this session; see {@link Distribution}. Each entry
+   * point sets it. When unset, the session lists only tools that every
+   * distribution serves.
+   */
+  distribution?: Distribution;
   /**
    * Invoked when a tool call surfaces an upstream 401. Transports wire this
    * to revoke the MCP grant so the session doesn't keep getting wrapper

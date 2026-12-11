@@ -326,11 +326,16 @@ describe.skipIf(process.platform !== "darwin" || process.arch !== "arm64")(
                   "Content-Type": request.headers["content-type"] ?? "",
                 },
               }).formData();
-              for (const file of form.getAll("file")) {
-                if (typeof file !== "string") {
-                  uploaded.push(new Uint8Array(await file.arrayBuffer()));
-                }
-              }
+              const files = form
+                .getAll("file")
+                .filter((file): file is File => typeof file !== "string");
+              uploaded.push(
+                ...(await Promise.all(
+                  files.map(
+                    async (file) => new Uint8Array(await file.arrayBuffer()),
+                  ),
+                )),
+              );
               response.end("{}");
             } else {
               unexpected.push(request.url ?? "");

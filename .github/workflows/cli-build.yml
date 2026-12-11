@@ -53,6 +53,11 @@ jobs:
             os: ubuntu-latest
           - target: linux-x64-musl
             os: ubuntu-latest
+            # See WHEEL_TARGETS in packages/cli/script/lib/python-wheel.ts.
+            skip-wheel: true
+          - target: linux-arm64-musl
+            os: ubuntu-latest
+            skip-wheel: true
           - target: windows-arm64
             os: ubuntu-latest
           - target: windows-x64
@@ -144,11 +149,40 @@ jobs:
           path: |
             packages/cli/dist-bin/sentry-*
             !packages/cli/dist-bin/*.gz
+            !packages/cli/dist-bin/*.zst
       - name: Upload compressed artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentry-${{ matrix.target }}-gz
           path: packages/cli/dist-bin/*.gz
+      # Named outside the `sentry-*` artifact globs on purpose: the binpatch
+      # steps treat every non-.gz file they download as a binary to diff.
+      - name: Upload zstd artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: zst-${{ matrix.target }}
+          path: packages/cli/dist-bin/*.zst
+      # PyPI `sentry-cli` (the v3 package name) ships one wheel per binary but musl.
+      - name: Build PyPI wheel
+        if: ${{ !matrix.skip-wheel }}
+        working-directory: packages/cli
+        env:
+          TARGET: ${{ matrix.target }}
+        run: pnpm run ts script/build-wheel.ts "$TARGET"
+      - name: Smoke test PyPI wheel
+        if: matrix.target == 'linux-x64'
+        env:
+          SENTRY_AUTH_TOKEN: ""
+          SENTRY_TOKEN: ""
+          SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
+        run: pipx run --spec packages/cli/dist-wheel/sentry_cli-*.whl sentry --help
+      - name: Upload PyPI wheel artifact
+        if: ${{ !matrix.skip-wheel }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pypi-wheel-${{ matrix.target }}
+          path: packages/cli/dist-wheel/*.whl
+          if-no-files-found: error
 
   # The build job smoke-tests only binaries its runner can run. This job runs
   # the cross-compiled musl and Windows arm64 binaries on their own platform.
@@ -156,8 +190,16 @@ jobs:
     name: Smoke Test Binary (${{ matrix.target }})
     needs: [nightly-version, build-binary]
     runs-on: ${{ matrix.os }}
-    container: ${{ matrix.container }}
     timeout-minutes: 10
+    env:
+      # The runner can't run JavaScript actions, such as checkout, in an
+      # Alpine container on arm64, so the musl smoke tests run in one with
+      # `docker run` instead of as a container job.
+      ALPINE_IMAGE: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+      SENTRY_AUTH_TOKEN: ""
+      SENTRY_TOKEN: ""
+      EXPECTED_VERSION: ${{ github.ref == 'refs/heads/main' && needs.nightly-version.outputs.version || '' }}
+      BINARY: dist-bin/${{ matrix.binary }}
     strategy:
       fail-fast: false
       matrix:
@@ -165,7 +207,9 @@ jobs:
           - target: linux-x64-musl
             binary: sentry-linux-x64-musl
             os: ubuntu-latest
-            container: alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+          - target: linux-arm64-musl
+            binary: sentry-linux-arm64-musl
+            os: ubuntu-24.04-arm
           - target: windows-arm64
             binary: sentry-windows-arm64.exe
             os: windows-11-arm
@@ -173,29 +217,30 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      # Alpine has none of the binary's C++ runtime libraries. Add the ones the
-      # installer asks for, and Node.js for the smoke test script. The
-      # windows-11-arm image comes with Node.js.
-      - name: Install Alpine packages
-        if: matrix.target == 'linux-x64-musl'
-        run: apk add --no-cache libstdc++ libatomic nodejs
       - name: Download binary artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: sentry-${{ matrix.target }}
           path: dist-bin
-      - name: Smoke test
+      - name: Smoke test on Alpine
+        if: endsWith(matrix.target, '-musl')
         env:
-          SENTRY_AUTH_TOKEN: ""
-          SENTRY_TOKEN: ""
           SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
-          EXPECTED_VERSION: ${{ github.ref == 'refs/heads/main' && needs.nightly-version.outputs.version || '' }}
-          BINARY: dist-bin/${{ matrix.binary }}
+        run: docker run --rm --volume "$GITHUB_WORKSPACE:/work" --workdir /work --env SENTRY_AUTH_TOKEN --env SENTRY_TOKEN --env SENTRY_CONFIG_DIR --env EXPECTED_VERSION --env BINARY "$ALPINE_IMAGE" sh scripts/cli-binary-smoke-alpine.sh
+      # The windows-11-arm image comes with Node.js.
+      - name: Smoke test
+        if: ${{ !endsWith(matrix.target, '-musl') }}
+        env:
+          SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
         run: node scripts/cli-binary-smoke.mjs
 
+  # Nightlies on main diff against the preceding GHCR nightly. Release
+  # branches diff against the newest stable `cli@` release, and Craft's github
+  # target attaches the `sentry-patches` artifact (`sentry-<target>.patch`) to
+  # the new `cli@` release, where `sentry cli upgrade` looks for it.
   generate-patches:
-    name: Generate nightly delta patches
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    name: Generate delta patches
+    if: github.event_name == 'push'
     needs: [nightly-version, build-binary]
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -214,7 +259,8 @@ jobs:
           merge-multiple: true
       - name: Generate patches against the preceding Toolkit nightly
         id: generate
-        uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
+        if: github.ref == 'refs/heads/main'
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
         with:
           mode: generate-ghcr
           version: ${{ needs.nightly-version.outputs.version }}
@@ -224,8 +270,19 @@ jobs:
           new-binaries-dir: new-binaries
           new-gz-dir: new-binaries
           patches-dir: patches
+      - name: Generate patches against the preceding CLI release
+        id: generate-release
+        if: startsWith(github.ref, 'refs/heads/release/cli/')
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
+        with:
+          mode: generate-release
+          release-tag-prefix: "cli@"
+          binary-glob: "sentry-*"
+          new-binaries-dir: new-binaries
+          new-gz-dir: new-binaries
+          patches-dir: patches
       - name: Upload patches
-        if: steps.generate.outputs.has-patches == 'true'
+        if: steps.generate.outputs.has-patches == 'true' || steps.generate-release.outputs.has-patches == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sentry-patches
@@ -268,7 +325,7 @@ jobs:
           name: sentry-patches
           path: patches
       - name: Publish rolling and versioned manifests
-        uses: BYK/binpatch/action@9ba6bbb8227fcbd2521852d2311c82afac5e9573 # 0.4.2
+        uses: BYK/binpatch/action@09cb3c5d088f8dbd624e6472b9e28156ade181b6 # main after 0.4.2, for release-tag-prefix (BYK/binpatch#51)
         with:
           mode: publish-ghcr
           version: ${{ needs.nightly-version.outputs.version }}
@@ -284,6 +341,93 @@ jobs:
           NIGHTLY_VERSION: ${{ needs.nightly-version.outputs.version }}
           ARTIFACTS_DIR: artifacts
         run: node scripts/cli-nightly-verify.mjs
+
+  # Bundles the gzip-compressed binaries for Maven Central. At release, the
+  # Craft maven target publishes it as io.sentry:sentry-cli.
+  build-maven:
+    name: Build Maven Bundle
+    needs: build-binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: ${{ env.NODE_VERSION_24 }}
+          # No cache in a job that builds a release artifact.
+          package-manager-cache: false
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Download compressed binaries
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: sentry-*-gz
+          path: packages/cli/dist-bin
+          merge-multiple: true
+      - name: Build Maven bundle
+        working-directory: packages/cli
+        run: pnpm run ts script/build-maven.ts
+      # Named outside the `sentry-*` artifact globs, like the zstd artifact.
+      - name: Upload Maven bundle artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: maven-sentry-cli
+          path: packages/cli/dist-maven/maven-sentry-cli.zip
+          if-no-files-found: error
+
+  # Pushes the multi-arch CLI image, tagged with the commit. At release, the
+  # Craft docker targets copy the release commit's image to Docker Hub.
+  build-docker:
+    name: Build Docker Image
+    needs: build-binary
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      IMAGE: ghcr.io/getsentry/toolkit/sentry-cli:${{ github.sha }}
+      PLATFORMS: linux/amd64,linux/arm64
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Download Linux x64 binary
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sentry-linux-x64
+          path: packages/cli/dist-bin
+      - name: Download Linux arm64 binary
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: sentry-linux-arm64
+          path: packages/cli/dist-bin
+      # Node calls the architecture x64; Docker's TARGETARCH calls it amd64.
+      - name: Rename the x64 binary for Docker
+        run: mv packages/cli/dist-bin/sentry-linux-x64 packages/cli/dist-bin/sentry-linux-amd64
+      - name: Login to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # The arm64 image runs apt-get at build time and the smoke test runs it.
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: packages/cli
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          tags: ${{ env.IMAGE }}
+      - name: Smoke test
+        run: node scripts/cli-docker-smoke-test.mjs "$IMAGE" "$PLATFORMS"
 
   build-npm:
     name: Build npm Package
@@ -317,6 +461,28 @@ jobs:
         with:
           name: npm-package
           path: packages/cli/*.tgz
+      # The same package under the v3 name, @sentry/cli. Packed after the
+      # upload above so npm-package holds only the sentry tarball.
+      - name: Pack @sentry/cli
+        working-directory: packages/cli
+        run: pnpm run ts script/pack-npm-alias.ts
+      - name: Upload @sentry/cli npm artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-package-sentry-cli
+          path: packages/cli/sentry-cli-*.tgz
+          if-no-files-found: error
+      # The CLI's optional WASM SQLite driver, for test-npm on Node.js 20.
+      # Craft does not publish this artifact; the package has its own release.
+      - name: Pack @sentry/cli-sqlite-wasm
+        working-directory: packages/cli-sqlite-wasm
+        run: npm pack
+      - name: Upload @sentry/cli-sqlite-wasm npm artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: npm-package-cli-sqlite-wasm
+          path: packages/cli-sqlite-wasm/*.tgz
+          if-no-files-found: error
       # Every CLI release also publishes @sentry/mcp-server at the same version.
       - name: Bundle mcp-server
         run: pnpm --filter @sentry/mcp-server run bundle
@@ -349,17 +515,20 @@ jobs:
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           name: npm-package
-          path: packages/cli
+          path: ${{ runner.temp }}/npm-package
+      # Release branches install the WASM SQLite driver from npm instead, so a
+      # CLI release fails here until the driver version it pins is published.
+      - name: Download @sentry/cli-sqlite-wasm npm artifact
+        if: ${{ !startsWith(github.ref, 'refs/heads/release/cli/') }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: npm-package-cli-sqlite-wasm
+          path: ${{ runner.temp }}/npm-package/optional
       - name: Test packaged CLI
         env:
-          SENTRY_AUTH_TOKEN: ""
-          SENTRY_TOKEN: ""
-          SENTRY_CONFIG_DIR: ${{ runner.temp }}/.sentry-smoke
-        run: |
-          package_file=$(find packages/cli -maxdepth 1 -name 'sentry-*.tgz' -print -quit)
-          test -n "$package_file"
-          npm install --ignore-scripts --prefix "$RUNNER_TEMP/npm-smoke" "$GITHUB_WORKSPACE/$package_file"
-          node "$RUNNER_TEMP/npm-smoke/node_modules/sentry/dist/bin.cjs" --help
+          RUNTIME_BIN: sentry
+          RUNTIME_PACKAGE: sentry
+        run: node scripts/validate-npm-runtime.mjs
 
   build-docs:
     name: Build Docs

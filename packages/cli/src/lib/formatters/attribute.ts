@@ -4,13 +4,18 @@
  * Provides formatting utilities for displaying Sentry attributes in the CLI.
  */
 
-import { tableCell } from "@sentry/toolkit-core/markdown";
+import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
+import type { AttributeViewOutput } from "../../output-schemas/attribute.js";
 import type {
   TraceItemAttributeContext,
   TraceItemAttributeDefinition,
 } from "../api/traces.js";
+import type { AttributeView } from "../attribute-details.js";
+import { buildAttributeKey } from "../attribute-search.js";
 import type { ListResult } from "../org-list.js";
+import { mdKvTable, mdRow, mdTableHeader, renderMarkdown } from "./markdown.js";
 import { type Column, formatTable } from "./table.js";
+import { formatRelativeTime } from "./time-utils.js";
 
 /**
  * One attribute key, flattened from the API's attribute definition so that
@@ -134,4 +139,126 @@ export function formatAttributeList(
     withContext ? CONTEXT_COLUMNS : COLUMNS,
   );
   return result.header ? `${result.header}\n\n${table}` : table;
+}
+
+/** Flatten an {@link AttributeView} into `attribute view` output. */
+export function toAttributeViewOutput(
+  view: AttributeView,
+  target: { org: string; project: string; url?: string | undefined },
+): AttributeViewOutput {
+  const { attribute } = view;
+  const output: AttributeViewOutput = {
+    name: attribute.name,
+    key:
+      view.details === "basic"
+        ? view.attribute.key
+        : // Prefer the typed key that was looked up: Sentry also types logs'
+          // non-string `message.parameter.N` and custom attributes that share a
+          // Sentry alias's name, which the name, type, and source can't tell.
+          (view.key ??
+          buildAttributeKey(
+            attribute.name,
+            attribute.attributeType,
+            attribute.attributeSource.source_type,
+          )),
+    type: attribute.attributeType,
+    source: attribute.attributeSource.source_type,
+    datasets: attribute.datasets,
+    details: view.details,
+    org: target.org,
+    project: target.project,
+  };
+  if (attribute.context) {
+    output.context = attribute.context;
+  }
+  if (view.details === "basic") {
+    if (view.attribute.secondaryAliases?.length) {
+      output.aliases = view.attribute.secondaryAliases;
+    }
+    return output;
+  }
+  output.stats = view.attribute.stats;
+  output.lastSeen = view.attribute.lastSeen;
+  if (view.attribute.changelog?.length) {
+    output.changelog = view.attribute.changelog;
+  }
+  if (target.url) {
+    output.url = target.url;
+  }
+  return output;
+}
+
+/** Render `attribute view` output: summary, stats, notes, and changelog. */
+export function formatAttributeDetails(output: AttributeViewOutput): string {
+  const { context } = output;
+  const rows: [string, string][] = [
+    ["Type", output.type],
+    ["Source", output.source],
+  ];
+  if (output.key !== output.name) {
+    rows.push(["Key", inlineCode(output.key)]);
+  }
+  if (output.aliases?.length) {
+    rows.push(["Aliases", output.aliases.map(inlineCode).join(", ")]);
+  }
+  rows.push(["Datasets", output.datasets.join(", ") || "—"]);
+  if (output.details === "full") {
+    rows.push(["Last seen", formatRelativeTime(output.lastSeen ?? undefined)]);
+  }
+  const description = context ? describeAttribute(context) : "";
+  if (description) {
+    rows.push(["Description", text(description)]);
+  }
+  if (context?.unit) {
+    rows.push(["Unit", context.unit]);
+  }
+  if (context?.examples?.length) {
+    rows.push([
+      "Examples",
+      text(context.examples.slice(0, MAX_EXAMPLES).map(String).join(", ")),
+    ]);
+  }
+  if (context?.isInOtel) {
+    rows.push(["OpenTelemetry", "Yes"]);
+  }
+
+  const lines = [`## ${text(output.name)}`, "", mdKvTable(rows)];
+  const stats = Object.entries(output.stats ?? {});
+  if (stats.length > 0) {
+    lines.push("", "### Stats", "");
+    lines.push(
+      mdTableHeader([
+        "Dataset",
+        "Last seen",
+        "Cardinality:",
+        "Modified by Relay:",
+      ]).trimEnd(),
+    );
+    for (const [dataset, stat] of stats) {
+      lines.push(
+        mdRow([
+          tableCell(dataset),
+          formatRelativeTime(stat.lastSeen ?? undefined),
+          stat.cardinality == null ? "—" : `≈${stat.cardinality}`,
+          stat.modifiedCount == null ? "—" : String(stat.modifiedCount),
+        ]).trimEnd(),
+      );
+    }
+  }
+  if (context?.details?.length) {
+    lines.push("", "### Notes", "");
+    lines.push(...context.details.map((note) => `- ${text(note)}`));
+  }
+  if (output.changelog?.length) {
+    lines.push("", "### Changelog", "");
+    for (const entry of output.changelog) {
+      const prs = entry.prs?.length
+        ? ` (${entry.prs.map((pr) => `#${pr}`).join(", ")})`
+        : "";
+      lines.push(
+        `- ${inlineCode(entry.version)}${entry.description ? ` ${text(entry.description)}` : ""}${prs}`,
+      );
+    }
+  }
+  return renderMarkdown(lines.join("\n"));
 }

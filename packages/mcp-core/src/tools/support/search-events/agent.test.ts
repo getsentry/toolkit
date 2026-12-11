@@ -1,5 +1,9 @@
 import { expect, it } from "vitest";
-import { hasSuccessfulSearchValidation } from "./agent";
+import {
+  buildSearchEventsSuggestionPrompt,
+  hasSuccessfulSearchValidation,
+} from "./agent";
+import { EVENT_QUERY_DESCRIPTIONS, EVENT_SEARCH_SYNTAX } from "./search-syntax";
 
 it("identifies a passing validateSearch result", () => {
   expect(hasSuccessfulSearchValidation([])).toBe(false);
@@ -38,4 +42,17 @@ it("accepts any successful validation among candidates checked in one step", () 
   expect(hasSuccessfulSearchValidation([passing, failing])).toBe(true);
   expect(hasSuccessfulSearchValidation([failing, passing])).toBe(true);
   expect(hasSuccessfulSearchValidation([failing, failing])).toBe(false);
+});
+
+it("teaches the suggestion agent the search syntax", () => {
+  const prompt = (dataset: "logs" | "replays") =>
+    buildSearchEventsSuggestionPrompt({
+      ran: { query: "timeout" },
+      dataset,
+      problem: "It matched nothing.",
+    });
+
+  expect(prompt("logs")).toContain(EVENT_SEARCH_SYNTAX);
+  expect(prompt("logs")).toContain(EVENT_QUERY_DESCRIPTIONS.logs);
+  expect(prompt("replays")).not.toContain(EVENT_SEARCH_SYNTAX);
 });

@@ -16,8 +16,7 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
-const streamUrl =
-  "http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=SECRET";
+const streamUrl = "http://127.0.0.1:8969/stream/web?cap=SECRET";
 const session = {
   id: "web",
   label: "Web app",
@@ -37,7 +36,8 @@ const props = {
 test("unifies capture identity with receiver connectivity and the last received time", () => {
   render(<CaptureHeader {...props} latestEventTime={1793010600000} />);
   expect(screen.getByRole("heading", { name: "Web app" })).not.toBeNull();
-  expect(screen.getByText("/projects/web")).not.toBeNull();
+  expect(screen.getByText("web", { selector: "[aria-hidden]" })).not.toBeNull();
+  expect(screen.getByText("Working directory /projects/web")).not.toBeNull();
   expect(screen.getByText("Capturing")).not.toBeNull();
   expect(screen.getByText("Connected to local receiver")).not.toBeNull();
   expect(screen.getByText(/Last received/)).not.toBeNull();
@@ -47,7 +47,7 @@ test("unifies capture identity with receiver connectivity and the last received 
   expect(document.body.innerHTML).not.toContain("SECRET");
   const address = screen.getByText("http://127.0.0.1:8969");
   expect(address.getAttribute("title")).toBe("http://127.0.0.1:8969");
-  expect(document.body.innerHTML).not.toContain("/_local/v1/sessions/");
+  expect(document.body.innerHTML).not.toContain("/stream/web");
   fireEvent.click(screen.getByRole("button", { name: "Reload capture" }));
   expect(props.onReload).toHaveBeenCalledOnce();
 });

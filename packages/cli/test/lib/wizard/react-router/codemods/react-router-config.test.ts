@@ -91,9 +91,7 @@ export default {
         return Promise.resolve();
       });
 
-      const result = await instrumentReactRouterConfig(true);
-
-      expect(result.ssrWasChanged).toBe(false);
+      await instrumentReactRouterConfig(true);
 
       const configPath = path.join(mockCwd, "react-router.config.ts");
       expect(writtenFiles[configPath]).toContain("ssr: true");
@@ -134,9 +132,11 @@ export default {
       vi.mocked(existsSync).mockReturnValue(true);
       vi.mocked(promises.readFile).mockResolvedValue(existingConfig);
 
-      const result = await instrumentReactRouterConfig(true);
+      await instrumentReactRouterConfig(true);
 
-      expect(result.ssrWasChanged).toBe(false);
+      expect(log.info).toHaveBeenCalledWith(
+        expect.stringContaining("already contains sentryOnBuildEnd"),
+      );
     });
 
     it.each([
@@ -217,80 +217,38 @@ export default {
         return Promise.resolve();
       });
 
-      const result = await instrumentReactRouterConfig(true);
-
-      expect(result.ssrWasChanged).toBe(false);
+      await instrumentReactRouterConfig(true);
 
       const writtenConfig = Object.values(writtenFiles)[0];
       expect(writtenConfig).toContain("sentryOnBuildEnd");
       expect(writtenConfig).toContain("buildEnd:");
     });
 
-    it("should set ssr: true if missing", async () => {
-      const existingConfig = `export default {
-  async: false
+    it.each(["ssr: false", '"ssr": false'])(
+      "keeps %s in SPA mode",
+      async (ssrProperty) => {
+        const existingConfig = `export default {
+  ${ssrProperty}
 };`;
 
-      const writtenFiles: Record<string, string> = {};
+        const writtenFiles: Record<string, string> = {};
 
-      vi.mocked(existsSync).mockReturnValue(true);
-      vi.mocked(promises.readFile).mockResolvedValue(existingConfig);
-      vi.mocked(promises.writeFile).mockImplementation((filePath, content) => {
-        writtenFiles[filePath as string] = content as string;
-        return Promise.resolve();
-      });
+        vi.mocked(existsSync).mockReturnValue(true);
+        vi.mocked(promises.readFile).mockResolvedValue(existingConfig);
+        vi.mocked(promises.writeFile).mockImplementation(
+          (filePath, content) => {
+            writtenFiles[filePath as string] = content as string;
+            return Promise.resolve();
+          },
+        );
 
-      const result = await instrumentReactRouterConfig(true);
+        await instrumentReactRouterConfig(true);
 
-      expect(result.ssrWasChanged).toBe(true);
-
-      const writtenConfig = Object.values(writtenFiles)[0];
-      expect(writtenConfig).toContain("ssr: true");
-    });
-
-    it('flips a quoted "ssr": false instead of adding a second key', async () => {
-      const existingConfig = `export default {
-  "ssr": false
-};`;
-
-      const writtenFiles: Record<string, string> = {};
-
-      vi.mocked(existsSync).mockReturnValue(true);
-      vi.mocked(promises.readFile).mockResolvedValue(existingConfig);
-      vi.mocked(promises.writeFile).mockImplementation((filePath, content) => {
-        writtenFiles[filePath as string] = content as string;
-        return Promise.resolve();
-      });
-
-      const result = await instrumentReactRouterConfig(true);
-
-      expect(result.ssrWasChanged).toBe(true);
-      const writtenConfig = Object.values(writtenFiles)[0];
-      expect(writtenConfig).not.toContain("false");
-      expect(writtenConfig?.match(/ssr/g)).toHaveLength(1);
-    });
-
-    it("should report ssrWasChanged when changing ssr from false to true", async () => {
-      const existingConfig = `export default {
-  ssr: false
-};`;
-
-      const writtenFiles: Record<string, string> = {};
-
-      vi.mocked(existsSync).mockReturnValue(true);
-      vi.mocked(promises.readFile).mockResolvedValue(existingConfig);
-      vi.mocked(promises.writeFile).mockImplementation((filePath, content) => {
-        writtenFiles[filePath as string] = content as string;
-        return Promise.resolve();
-      });
-
-      const result = await instrumentReactRouterConfig(true);
-
-      expect(result.ssrWasChanged).toBe(true);
-
-      const writtenConfig = Object.values(writtenFiles)[0];
-      expect(writtenConfig).toContain("ssr: true");
-    });
+        const writtenConfig = Object.values(writtenFiles)[0];
+        expect(writtenConfig).toContain(ssrProperty);
+        expect(writtenConfig).toContain("sentryOnBuildEnd");
+      },
+    );
 
     it("throws when buildEnd already exists as a method", async () => {
       vi.mocked(existsSync).mockReturnValue(true);

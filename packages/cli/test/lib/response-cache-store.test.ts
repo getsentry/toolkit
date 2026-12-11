@@ -79,6 +79,7 @@ describe("createFileStore", () => {
 
   test("evicts the least recently used entries over the byte budget", async () => {
     for (const key of ["a", "b", "c", "d"]) {
+      // oxlint-disable-next-line no-await-in-loop -- sets in order, so the LRU order is known
       await store().set(key, entry(`/${key}/`, 1000), MINUTE);
     }
     // Room for three and a half of these same-sized files.

@@ -86,7 +86,6 @@ describe("OpenAI Provider Integration", () => {
       // Verify the agent returned a valid structured response
       expect(result).toBeDefined();
       expect(typeof result.query).toBe("string");
-      expect(typeof result.explanation).toBe("string");
 
       // The query should contain relevant Sentry search syntax
       // (exact output varies, but should be parseable)

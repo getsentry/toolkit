@@ -76,6 +76,7 @@ export async function resolveAlertRuleConnections(
     [params.removeProjectSlugs, params.removeDetectorIds, removals],
   ] as const) {
     for (const projectSlug of new Set(projectSlugs ?? [])) {
+      // oxlint-disable-next-line no-await-in-loop -- the project scope check must stop before more lookups go out
       const project = await api.getProject({
         organizationSlug: params.organizationSlug,
         projectSlugOrId: projectSlug,
@@ -87,6 +88,7 @@ export async function resolveAlertRuleConnections(
         hasEvidence: projectId === params.scopedProject?.id,
       });
 
+      // oxlint-disable-next-line no-await-in-loop -- the project scope check must stop before more lookups go out
       const detectors = await fetchEveryPage(async (cursor) => {
         const page = await api.listDetectorsPage({
           organizationSlug: params.organizationSlug,
@@ -128,6 +130,7 @@ export async function resolveAlertRuleConnections(
         removals.add(detectorId);
         continue;
       }
+      // oxlint-disable-next-line no-await-in-loop -- the project scope check must stop before more lookups go out
       const detector = await api.getDetector({
         organizationSlug: params.organizationSlug,
         detectorId,

@@ -414,7 +414,6 @@ describe("React Router Templates", () => {
       expect(result).toContain("import type { Config }");
       expect(result).toContain("} satisfies Config;");
       expect(result).toContain("sentryOnBuildEnd");
-      expect(result).toContain("ssr: true");
     });
 
     it("should generate JavaScript config snippet without TS-only syntax", () => {
@@ -427,7 +426,6 @@ describe("React Router Templates", () => {
       // JS version should have the standard import and export
       expect(result).toContain("import { sentryOnBuildEnd }");
       expect(result).toContain("sentryOnBuildEnd");
-      expect(result).toContain("ssr: true");
       expect(result).toContain("export default {");
     });
 

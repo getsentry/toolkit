@@ -240,9 +240,11 @@ function mapExceptions(event: Event): IssueEventPayload["exceptions"] {
                 : null,
           }
         : null,
-      // like the markdown view, only the raised exception's relevant frame gets context and variables
+      // like the markdown view, only the raised exception's relevant frame gets context and variables.
+      // Each exception in a chain repeats the same framework frames, so they collapse.
       stacktrace: mapStructuredStacktrace(exception.stacktrace, {
         detail: index === 0,
+        collapseLibraryFrames: true,
       }),
     }));
   return exceptions.length > 0 ? exceptions : null;
@@ -354,7 +356,7 @@ function mapPerformance(
   occurrence: Record<string, unknown> | undefined,
   performanceTrace: Trace | undefined,
 ): IssueEventPayload["performance"] {
-  if (event.type !== "transaction" || !occurrence) {
+  if (!occurrence) {
     return null;
   }
   const issueType =
@@ -362,6 +364,14 @@ function mapPerformance(
       ? (OCCURRENCE_TYPE_TO_ISSUE_TYPE[occurrence["type"]] ?? null)
       : (nonEmptyString(occurrence["issueType"]) ??
         nonEmptyString(occurrence["type"]));
+  // Span-detected performance issues are saved as `generic` events.
+  const isPerformanceEvent =
+    event.type === "transaction" ||
+    (event.type === "generic" &&
+      issueType?.startsWith("performance_") === true);
+  if (!isPerformanceEvent) {
+    return null;
+  }
   const evidenceData: N1EvidenceData | undefined = record(
     occurrence["evidenceData"],
   );

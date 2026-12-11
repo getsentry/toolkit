@@ -197,11 +197,13 @@ async function* generateFollowLogs<T extends LogLike>(
 
     // Poll loop — exits when SIGINT fires
     for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- polls for new logs; each request starts after the last timestamp
       await abortableSleep(pollIntervalMs, controller.signal);
       if (controller.signal.aborted) {
         break;
       }
 
+      // oxlint-disable-next-line no-await-in-loop -- polls for new logs; each request starts after the last timestamp
       const newLogs = await fetchPoll(config, lastTimestamp);
       if (newLogs && newLogs.length > 0) {
         yield [...newLogs].reverse();

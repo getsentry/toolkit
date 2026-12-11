@@ -489,6 +489,20 @@ export function decodeTargetCursors(
 }
 
 /**
+ * The cursor identity of a target: its project ID when known, else
+ * `org/project`. A DSN target carries its project ID both when it is built
+ * from the DSN's numeric IDs and when it comes from cached slugs, so a cursor
+ * stored before the slugs were cached still resumes after.
+ */
+export function targetCursorKey(
+  target: Pick<ResolvedTarget, "org" | "project" | "projectId">,
+): string {
+  return target.projectId === undefined
+    ? `${target.org}/${target.project}`
+    : `project-id:${target.projectId}`;
+}
+
+/**
  * Build a compound cursor context key encoding the full target set and optional
  * query filters so a cursor from one search is never reused for a different search.
  *
@@ -508,7 +522,7 @@ export function buildMultiTargetContextKey(
 ): string {
   const host = getApiBaseUrl();
   const targetFingerprint = targets
-    .map((t) => escapeContextKeyValue(`${t.org}/${t.project}`))
+    .map((t) => escapeContextKeyValue(targetCursorKey(t)))
     .sort()
     .join(",");
   const base = `host:${host}|type:multi:${targetFingerprint}`;

@@ -19,16 +19,21 @@ import {
 } from "../utils/clack/index.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { clack } from "../utils/clack/prompts.js";
+import { findFilesWithName } from "../utils/files.js";
 import { fixLineEndings } from "../utils/line-endings.js";
 import { fetchSdkVersion } from "../utils/release-registry.js";
 import type { WizardOptions } from "../utils/types.js";
 import {
   addProperties,
-  findFile,
+  hasWebPlatform,
   patchMain,
   patchPubspec,
 } from "./code-tools.js";
-import { initSnippetColored, pubspecSnippetColored } from "./templates.js";
+import {
+  dartSymbolMapPath,
+  initSnippetColored,
+  pubspecSnippetColored,
+} from "./templates.js";
 
 /** Docs on how the Sentry Dart plugin reads its auth token. */
 const DART_PLUGIN_AUTH_TOKEN_DOCS =
@@ -113,6 +118,7 @@ async function runFlutterWizardWithTelemetry(
         pluginVersionOrAny,
         selectedProject.slug,
         selectedProject.organization.slug,
+        { uploadSourceMaps: hasWebPlatform(projectDir) },
       ),
       hint: "This ensures the Sentry SDK and plugin can be imported.",
     });
@@ -151,7 +157,7 @@ Set the ${chalk.cyan(
     )} file with the SDK init and a test error snippet.`,
   );
 
-  const mainFile = findFile(`${projectDir}/lib`, "main.dart");
+  const [mainFile] = findFilesWithName(`${projectDir}/lib`, "main.dart");
   const dsn = selectedProject.keys[0].dsn.public;
   const mainPatched = await traceStep("Patch main.dart", () =>
     patchMain(mainFile, dsn),
@@ -186,7 +192,7 @@ Set the ${chalk.cyan(
     : `https://${selectedProject.organization.slug}.sentry.io/issues/?project=${selectedProject.id}`;
 
   const testStep = mainPatched
-    ? "to test the setup - we've added a test error that will trigger on app start"
+    ? "to test the setup - we've added a test error that will trigger when the app starts in debug mode"
     : "after adding the snippet above to check the setup";
 
   clack.outro(`${chalk.greenBright(
@@ -196,9 +202,9 @@ Set the ${chalk.cyan(
     ${chalk.cyan("Next steps:")}
     1. Run ${chalk.bold("flutter run")} ${testStep}
     2. For production builds, run ${chalk.bold(
-      "flutter build apk --obfuscate --split-debug-info=build/debug-info",
+      `flutter build apk --obfuscate --split-debug-info=build/debug-info --extra-gen-snapshot-options=--save-obfuscation-map=${dartSymbolMapPath}`,
     )} (or ios/macos) then ${chalk.bold(
-      "flutter pub run sentry_dart_plugin",
+      "dart run sentry_dart_plugin",
     )} to upload debug symbols
     3. View your ${mainPatched ? "test error" : "errors"} and transaction data at ${issuesPageLink}
     

@@ -3,16 +3,42 @@
  * run `pod install`.
  */
 
+import { execFile } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { reportCliError } from "../../error-reporting.js";
 import path from "node:path";
-import { execute } from "../utils/bash.js";
+import { promisify } from "node:util";
 import { Sentry } from "../telemetry.js";
 import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
+import { lt } from "semver";
+import { safeMinVersion } from "../utils/semver.js";
+
+const execFileAsync = promisify(execFile);
+
+/**
+ * The first React Native version whose `React-hermes` pod defines a module
+ * (facebook/react-native#50283), so the Swift `RNSentry` pod, which depends on
+ * it, integrates without `use_modular_headers!`. On 0.78 and earlier,
+ * `pod install` fails with "The Swift pod `RNSentry` depends upon
+ * `React-hermes`, which does not define modules."
+ */
+const RN_MODULAR_PODS_VERSION = "0.79.0";
 
 export function usesCocoaPod(projPath: string): boolean {
   return existsSync(path.join(projPath, "Podfile"));
+}
+
+/**
+ * Whether the Podfile needs `use_modular_headers!` for the React Native
+ * version in `package.json` (a range such as `^0.74.0`): when the lowest
+ * version it allows is below 0.79, or when the version is unknown.
+ */
+export function needsModularHeaders(
+  rnVersionRange: string | undefined,
+): boolean {
+  const lowest = rnVersionRange ? safeMinVersion(rnVersionRange) : undefined;
+  return !lowest || lt(lowest, RN_MODULAR_PODS_VERSION);
 }
 
 /**
@@ -120,8 +146,9 @@ export async function podInstall(dir = ".") {
   installSpinner.start("Running 'pod install'. This may take a few minutes...");
 
   try {
-    await execute(`cd ${dir} && pod repo update`);
-    await execute(`cd ${dir} && pod install --silent`);
+    // No shell, so `dir` is only ever a working directory.
+    await execFileAsync("pod", ["repo", "update"], { cwd: dir });
+    await execFileAsync("pod", ["install", "--silent"], { cwd: dir });
     installSpinner.stop("Pods installed.");
     Sentry.setTag("pods-installed", true);
   } catch (e) {

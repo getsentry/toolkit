@@ -87,6 +87,7 @@ Otherwise, let's proceed with the Wrangler setup.`,
     packageName: SENTRY_CLI_PACKAGE_SPEC,
     alreadyInstalled: hasPackageInstalled("sentry", await getPackageDotJson()),
     devDependency: true,
+    forceInstall: options.forceInstall,
   });
 
   if (!(await askContinueIfHasSentrySourcemapsScript())) {
@@ -154,12 +155,11 @@ async function createAndAddSentrySourcemapsScript(
 }
 
 /**
- * Prints the proposed release version. `sentry release propose-version`
- * prints a hint after the version when its output is piped, so only the
- * first line is kept.
+ * Prints the proposed release version. When captured, stdout holds only the
+ * version: the command's hint goes to stderr (getsentry/toolkit#2531).
  */
 // oxlint-disable-next-line sentry-cli/no-hardcoded-sentry-command -- runs the project's installed `sentry` package from its package.json scripts, not a hint
-const PROPOSE_VERSION = "$(sentry release propose-version | head -n 1)";
+const PROPOSE_VERSION = "$(sentry release propose-version)";
 
 /**
  * The `sentry:sourcemaps` script: create the release and upload the deploy
@@ -502,8 +502,7 @@ const COMMAND_SEPARATORS = ["&&", "||", ">>", ">", "<", "|", ";"];
 /**
  * Split a package script into its individual commands at the operators in
  * {@link COMMAND_SEPARATORS}. Operators inside quotes or a `$(…)` command
- * substitution (such as the `| head -n 1` of the release version this
- * wizard adds) don't split. Each command is a substring of `script` that
+ * substitution don't split. Each command is a substring of `script` that
  * starts at `start`.
  */
 function splitShellCommands(script: string): { start: number; text: string }[] {

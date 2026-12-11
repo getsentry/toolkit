@@ -393,15 +393,29 @@ async function createAuthToken(
   }
 
   Sentry.setTag("auth-token-created", false);
-  const settingsUrl = isSentrySaasUrl(sentryUrl)
-    ? `https://${orgSlug}.sentry.io/settings/auth-tokens/`
-    : `${sentryUrl}settings/${orgSlug}/auth-tokens/`;
+  const settingsUrl = buildAuthTokenSettingsUrl(orgSlug, sentryUrl);
   clack.log.warn(
     `Could not create an auth token for you. We'll add a placeholder (${chalk.cyan(
       `"${DUMMY_AUTH_TOKEN}"`,
     )}) for you to replace later.\nCreate your auth token here:\n${chalk.cyan(settingsUrl)}`,
   );
   return DUMMY_AUTH_TOKEN;
+}
+
+/**
+ * URL of the org's auth token settings page, where users create a token by
+ * hand.
+ *
+ * @param orgSlug - Organization slug
+ * @param sentryUrl - Web URL of the Sentry instance, ending in `/`
+ */
+export function buildAuthTokenSettingsUrl(
+  orgSlug: string,
+  sentryUrl: string,
+): string {
+  return isSentrySaasUrl(sentryUrl)
+    ? `https://${orgSlug}.sentry.io/settings/auth-tokens/`
+    : `${sentryUrl}settings/${orgSlug}/auth-tokens/`;
 }
 
 /** `url` with exactly one trailing `/`, the form the wizards expect. */

@@ -86,7 +86,38 @@ import uptimeChecksFixture from "./fixtures/uptime-checks.json" with { type: "js
 import uptimeMonitorFixture from "./fixtures/uptime-monitor.json" with { type: "json" };
 import userFixture from "./fixtures/user.json" with { type: "json" };
 import { issueFixture2 } from "./payloads";
-import { eventsTimeSeriesResponse } from "./events-timeseries";
+import {
+  confidenceEventsResponse,
+  eventsTimeSeriesResponse,
+} from "./events-timeseries";
+
+/** The `events` response for the spans dataset. */
+function eventsSpansResponse(url: URL): Response {
+  const confidenceResponse = confidenceEventsResponse(url);
+  if (confidenceResponse) return confidenceResponse;
+
+  const query = url.searchParams.get("query");
+  const fields = url.searchParams.getAll("field");
+  //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
+  if (query !== "is_transaction:true") {
+    return HttpResponse.json(eventsSpansEmptyFixture);
+  }
+
+  if (url.searchParams.get("useRpc") !== "1") {
+    return HttpResponse.json("Invalid useRpc", { status: 400 });
+  }
+
+  if (
+    !fields.includes("id") ||
+    !fields.includes("trace") ||
+    !fields.includes("span.op") ||
+    !fields.includes("span.description") ||
+    !fields.includes("span.duration")
+  ) {
+    return HttpResponse.json("Invalid fields", { status: 400 });
+  }
+  return HttpResponse.json(eventsSpansFixture);
+}
 
 /**
  * Builds MSW handlers for both SaaS and self-hosted Sentry instances.
@@ -146,20 +177,67 @@ function buildHandlers(
   return result;
 }
 
-function withTraceItemAttributeMetadata(
-  attributes: readonly {
+function withTraceItemAttributeMetadata<
+  T extends {
     key: string;
     name: string;
     attributeSource?: { source_type: string };
-  }[],
-  attributeType: "string" | "number" | "boolean",
-) {
+  },
+>(attributes: readonly T[], attributeType: "string" | "number" | "boolean") {
   return attributes.map((attribute) => ({
     attributeSource: { source_type: "sentry" as const },
     ...attribute,
     attributeType,
   }));
 }
+
+/**
+ * Each dataset's attributes with context, as the attributes endpoint lists
+ * them with `expand=context` and the details endpoint finds them.
+ */
+const TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET: Record<
+  "spans" | "logs" | "tracemetrics",
+  {
+    key: string;
+    name: string;
+    attributeType: string;
+    attributeSource: { source_type: string };
+    context?: { isDeprecated?: boolean; replacementAttribute?: string };
+  }[]
+> = {
+  spans: [
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesSpansStringWithContextFixture,
+      "string",
+    ),
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesSpansNumberWithContextFixture,
+      "number",
+    ),
+  ],
+  logs: [
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesLogsStringWithContextFixture,
+      "string",
+    ),
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesLogsNumberWithContextFixture,
+      "number",
+    ),
+  ],
+  tracemetrics: [
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesTraceMetricsStringWithContextFixture,
+      "string",
+    ),
+    ...withTraceItemAttributeMetadata(
+      traceItemsAttributesTraceMetricsNumberWithContextFixture,
+      "number",
+    ),
+  ],
+};
+
+const MOCK_ATTRIBUTE_LAST_SEEN = "2025-07-15T09:30:00+00:00";
 
 type IssueUpdateBody = {
   assignedTo?: unknown;
@@ -531,6 +609,24 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     },
   },
   {
+    method: "get",
+    path: "/api/0/projects/:organizationSlug/:projectSlug/members/",
+    fetch: () => {
+      return HttpResponse.json([
+        {
+          id: "100",
+          email: "jane@example.com",
+          name: "Jane Doe",
+          user: { id: "1", name: "Jane Doe", email: "jane@example.com" },
+          orgRole: "member",
+          pending: false,
+          expired: false,
+          inviteStatus: "approved",
+        },
+      ]);
+    },
+  },
+  {
     method: "delete",
     path: "/api/0/projects/:organizationSlug/:projectSlug/teams/:teamSlug/",
     fetch: () => {
@@ -580,25 +676,7 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       const fields = url.searchParams.getAll("field");
 
       if (dataset === "spans") {
-        //[sentryApi] GET https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=spans&per_page=10&referrer=sentry-mcp&sort=-span.duration&allowAggregateConditions=0&useRpc=1&field=id&field=trace&field=span.op&field=span.description&field=span.duration&field=transaction&field=project&field=timestamp&query=is_transaction%3Atrue
-        if (query !== "is_transaction:true") {
-          return HttpResponse.json(eventsSpansEmptyFixture);
-        }
-
-        if (url.searchParams.get("useRpc") !== "1") {
-          return HttpResponse.json("Invalid useRpc", { status: 400 });
-        }
-
-        if (
-          !fields.includes("id") ||
-          !fields.includes("trace") ||
-          !fields.includes("span.op") ||
-          !fields.includes("span.description") ||
-          !fields.includes("span.duration")
-        ) {
-          return HttpResponse.json("Invalid fields", { status: 400 });
-        }
-        return HttpResponse.json(eventsSpansFixture);
+        return eventsSpansResponse(url);
       }
       if (dataset === "errors") {
         //https://sentry.io/api/0/organizations/sentry-mcp-evals/events/?dataset=errors&per_page=10&referrer=sentry-mcp&sort=-count&statsPeriod=1w&field=issue&field=title&field=project&field=last_seen%28%29&field=count%28%29&query=
@@ -1202,16 +1280,9 @@ export const restHandlers: HttpHandler[] = buildHandlers([
       if (!attributeType) {
         if (normalizedItemType === "span") {
           if (useContext) {
-            return HttpResponse.json([
-              ...withTraceItemAttributeMetadata(
-                traceItemsAttributesSpansStringWithContextFixture,
-                "string",
-              ),
-              ...withTraceItemAttributeMetadata(
-                traceItemsAttributesSpansNumberWithContextFixture,
-                "number",
-              ),
-            ]);
+            return HttpResponse.json(
+              TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET.spans,
+            );
           }
           return HttpResponse.json([
             ...withTraceItemAttributeMetadata(
@@ -1226,16 +1297,9 @@ export const restHandlers: HttpHandler[] = buildHandlers([
         }
         if (normalizedItemType === "logs") {
           if (useContext) {
-            return HttpResponse.json([
-              ...withTraceItemAttributeMetadata(
-                traceItemsAttributesLogsStringWithContextFixture,
-                "string",
-              ),
-              ...withTraceItemAttributeMetadata(
-                traceItemsAttributesLogsNumberWithContextFixture,
-                "number",
-              ),
-            ]);
+            return HttpResponse.json(
+              TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET.logs,
+            );
           }
           return HttpResponse.json([
             ...withTraceItemAttributeMetadata(
@@ -1249,16 +1313,9 @@ export const restHandlers: HttpHandler[] = buildHandlers([
           ]);
         }
         if (useContext) {
-          return HttpResponse.json([
-            ...withTraceItemAttributeMetadata(
-              traceItemsAttributesTraceMetricsStringWithContextFixture,
-              "string",
-            ),
-            ...withTraceItemAttributeMetadata(
-              traceItemsAttributesTraceMetricsNumberWithContextFixture,
-              "number",
-            ),
-          ]);
+          return HttpResponse.json(
+            TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET.tracemetrics,
+          );
         }
         return HttpResponse.json([
           ...withTraceItemAttributeMetadata(
@@ -1336,6 +1393,55 @@ export const restHandlers: HttpHandler[] = buildHandlers([
         { detail: "Unsupported trace item attribute request" },
         { status: 400 },
       );
+    },
+  },
+  {
+    // Finds the attribute by name and type in each dataset. Deprecated
+    // attributes get a changelog entry naming their replacement.
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/trace-items/attributes/details/",
+    fetch: ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      const found = Object.entries(
+        TRACE_ITEM_ATTRIBUTES_WITH_CONTEXT_BY_DATASET,
+      ).flatMap(([dataset, attributes]) =>
+        attributes
+          .filter(
+            ({ name, attributeType }) =>
+              name === params.get("attributeName") &&
+              attributeType === params.get("attributeType"),
+          )
+          .map((attribute) => ({ dataset, attribute })),
+      );
+      const [first] = found;
+      if (!first) {
+        return HttpResponse.json(
+          { detail: "Attribute not found." },
+          { status: 404 },
+        );
+      }
+
+      const { name, attributeType, attributeSource, context } = first.attribute;
+      const datasets = found.map(({ dataset }) => dataset);
+      const stats = { lastSeen: MOCK_ATTRIBUTE_LAST_SEEN, cardinality: null };
+      return HttpResponse.json({
+        name,
+        attributeType,
+        attributeSource,
+        datasets,
+        context,
+        stats: Object.fromEntries(datasets.map((dataset) => [dataset, stats])),
+        lastSeen: MOCK_ATTRIBUTE_LAST_SEEN,
+        ...(context?.replacementAttribute && {
+          changelog: [
+            {
+              version: "0.1.0",
+              prs: [101],
+              description: `Deprecated in favor of ${context.replacementAttribute}.`,
+            },
+          ],
+        }),
+      });
     },
   },
   {
@@ -2098,6 +2204,19 @@ The page \`/ai/mcp\` does not exist.
       status: 302,
       headers: { Location: "https://sentry.io/auth/login/" },
     });
+  }),
+  // A page that moved to the MCP site, which only serves /llms.txt.
+  http.get("https://docs.sentry.io/product/sentry-mcp.md", () => {
+    return new HttpResponse(null, {
+      status: 301,
+      headers: { Location: "https://mcp.sentry.dev/" },
+    });
+  }),
+  http.get("https://mcp.sentry.dev/llms.txt", () => {
+    return new HttpResponse(
+      "# Sentry MCP\n\n> Connect AI assistants to Sentry.",
+      { headers: { "Content-Type": "text/plain; charset=utf-8" } },
+    );
   }),
   // Catch-all for other doc paths - return 404
   http.get("https://docs.sentry.io/*.md", () => {

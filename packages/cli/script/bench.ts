@@ -303,6 +303,7 @@ async function roughFileCount(root: string): Promise<number> {
     for (const entry of entries) {
       if (entry.isDirectory()) {
         if (!skip.has(entry.name)) {
+          // oxlint-disable-next-line no-await-in-loop -- walks a large fixture tree one directory at a time to keep open handles bounded
           await walk(join(dir, entry.name));
         }
       } else if (entry.isFile()) {
@@ -541,9 +542,11 @@ async function runAll(
     if (!args.json) {
       logger.log(`${fx.label}  (${fx.fileCount} files @ ${fx.rootDir})`);
     }
+    // oxlint-disable-next-line no-await-in-loop -- benchmarks run one fixture at a time so runs do not skew each other's timings
     await withBenchDb(async () => {
       for (const op of ops) {
         const setup = op.setup;
+        // oxlint-disable-next-line no-await-in-loop -- benchmarks run one operation at a time so runs do not skew each other's timings
         const samples = await measure(
           async () => {
             await op.run(fx.rootDir);

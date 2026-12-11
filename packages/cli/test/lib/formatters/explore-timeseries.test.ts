@@ -281,6 +281,7 @@ describe("Explore time-series graphics", () => {
       cellHeight: 8,
     });
     vi.spyOn(terminal, "terminalPixelWidth").mockReturnValue(640);
+    vi.spyOn(terminal, "terminalBackground").mockReturnValue(undefined);
   });
 
   afterEach(() => {
@@ -354,6 +355,38 @@ describe("Explore time-series graphics", () => {
           ...durationImage.data.subarray(58 * 640 * 4, 58 * 640 * 4 + 4),
         ]).toEqual([117, 83, 255, 255]);
       }
+    },
+  );
+
+  test.each([
+    { background: [255, 255, 255] as Rgb, legend: [32, 32, 32] as Rgb },
+    { background: [30, 30, 30] as Rgb, legend: [224, 224, 224] as Rgb },
+  ])(
+    "draws the legend in a color readable on a $background background",
+    ({ background, legend }) => {
+      vi.mocked(terminal.terminalBackground).mockReturnValue(background);
+      const data = makeData();
+      data.timeSeries = [
+        {
+          yAxis: "p95(span.duration)",
+          meta: {
+            valueType: "duration",
+            valueUnit: "millisecond",
+            interval: 15_000,
+          },
+          values: [12.5, 25].map((value, index) => ({
+            timestamp: Date.UTC(2026, 0, 1) + index * 15_000,
+            value,
+            incomplete: false,
+          })),
+        },
+      ];
+
+      const image = at(kittyImages(formatExploreTimeSeriesHuman(data)), 0);
+
+      expect(textPixels(image, 8, 56, 17)).toEqual(
+        labelPixels("p95 span.duration", legend),
+      );
     },
   );
 

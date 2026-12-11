@@ -6,6 +6,7 @@ import sentryStarlightTheme, {
   sentryAgentMarkdown,
 } from "@sentry/starlight-theme";
 import { defineConfig } from "astro/config";
+import { redirects } from "./redirects.mjs";
 
 // Allow base path override via environment variable for PR previews
 const base = process.env.DOCS_BASE_PATH || "/";
@@ -13,6 +14,7 @@ const base = process.env.DOCS_BASE_PATH || "/";
 export default defineConfig({
   site: "https://cli.sentry.dev",
   base,
+  redirects,
   markdown: {
     smartypants: false,
     shikiConfig: {
@@ -234,6 +236,10 @@ export default defineConfig({
             { label: "Introduction", slug: "" },
             { label: "Installation", slug: "getting-started" },
             { label: "Migrating from v3", slug: "migrating-from-v3" },
+            {
+              label: "Migrating from Spotlight",
+              slug: "migrating-from-spotlight",
+            },
             { label: "Self-Hosted", slug: "self-hosted" },
             { label: "Configuration", slug: "configuration" },
             { label: "Library Usage", slug: "library-usage" },

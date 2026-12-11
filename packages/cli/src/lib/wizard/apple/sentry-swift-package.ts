@@ -10,8 +10,11 @@ import type {
 export const SENTRY_SPM_ALREADY_LINKED_FRAMEWORK_COMMENT =
   "Sentry in Frameworks";
 
+export const SENTRY_COCOA_REPOSITORY_URL =
+  "https://github.com/getsentry/sentry-cocoa";
+
 export const sentrySwiftPackageSpec: SwiftPackageSpec = {
-  repositoryURL: "https://github.com/getsentry/sentry-cocoa/",
+  repositoryURL: `${SENTRY_COCOA_REPOSITORY_URL}/`,
   requirement: {
     kind: "upToNextMajorVersion",
     minimumVersion: "9.0.0",

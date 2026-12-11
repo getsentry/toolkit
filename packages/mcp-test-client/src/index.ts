@@ -201,6 +201,7 @@ program
 
           for (;;) {
             try {
+              // oxlint-disable-next-line no-await-in-loop -- interactive prompt: reads one line at a time
               const userInput = await rl.question(chalk.gray("> "));
 
               if (
@@ -212,6 +213,7 @@ program
               }
 
               if (userInput.trim()) {
+                // oxlint-disable-next-line no-await-in-loop -- interactive prompt: answers one line at a time
                 await runAgent(connection, userInput, agentConfig);
                 // Add newline after response before next prompt
                 console.log();

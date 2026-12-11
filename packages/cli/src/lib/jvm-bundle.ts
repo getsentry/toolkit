@@ -11,7 +11,9 @@
 
 import { readdir, readFile, realpath, stat } from "node:fs/promises";
 import { extname, join, relative } from "node:path";
+import { mapBounded } from "./fan-out.js";
 import { logger } from "./logger.js";
+import { CONCURRENCY_LIMIT } from "./scan/constants.js";
 import { ZipWriter } from "./sourcemap/zip.js";
 
 const log = logger.withTag("jvm-bundle");
@@ -77,11 +79,14 @@ const FILE_EXT_RE = /\.[^.]+$/;
 /** Strips the `~/` URL prefix. */
 const URL_PREFIX_RE = /^~\//;
 
-/** Manifest shape expected by Sentry's symbolicator (symbolic source bundle). */
+/**
+ * Manifest of a symbolic source bundle, as the legacy `sentry-cli` writes it.
+ * symbolic reads every top-level key besides `files` and `source_links` as a
+ * string attribute, so any other key must hold a string: a nested object makes
+ * the whole bundle unparseable.
+ */
 type SourceBundleManifest = {
   debug_id: string;
-  type: "source_bundle";
-  attributes: Record<string, string>;
   files: Record<
     string,
     { url: string; type: "source"; headers: Record<string, string> }
@@ -329,6 +334,7 @@ async function collectJvmSources(
     entries.sort((a, b) => a.name.localeCompare(b.name));
 
     for (const entry of entries) {
+      // oxlint-disable-next-line no-await-in-loop -- walks the tree in sorted order so the bundle is deterministic
       await processEntry(entry, dir);
     }
   }
@@ -352,26 +358,29 @@ type ValidatedEntry = {
 async function readAndValidateFiles(
   urlToAbsPath: Map<string, string>,
 ): Promise<ValidatedEntry[]> {
-  const validated: ValidatedEntry[] = [];
-
-  for (const [url, absPath] of urlToAbsPath) {
-    const bundlePath = `files/_/${url.replace(URL_PREFIX_RE, "")}`;
-    try {
-      const content = await readFile(absPath);
-      // Skip non-UTF-8 files (binary files that happen to have JVM extensions)
+  const entries = await mapBounded(
+    urlToAbsPath,
+    async ([url, absPath]): Promise<ValidatedEntry | null> => {
+      const bundlePath = `files/_/${url.replace(URL_PREFIX_RE, "")}`;
       try {
-        new TextDecoder("utf-8", { fatal: true }).decode(content);
-      } catch {
-        log.debug(`Skipping non-UTF-8 file: ${absPath}`);
-        continue;
+        const content = await readFile(absPath);
+        // Skip non-UTF-8 files (binary files that happen to have JVM extensions)
+        try {
+          new TextDecoder("utf-8", { fatal: true }).decode(content);
+        } catch {
+          log.debug(`Skipping non-UTF-8 file: ${absPath}`);
+          return null;
+        }
+        return { url, bundlePath, content };
+      } catch (err) {
+        log.debug(`Failed to read source file: ${absPath}`, err);
+        return null;
       }
-      validated.push({ url, bundlePath, content });
-    } catch (err) {
-      log.debug(`Failed to read source file: ${absPath}`, err);
-    }
-  }
+    },
+    CONCURRENCY_LIMIT,
+  );
 
-  return validated;
+  return entries.filter((entry) => entry !== null);
 }
 
 /**
@@ -392,6 +401,7 @@ async function writeBundle(
     );
 
     for (const { bundlePath, content } of validatedFiles) {
+      // oxlint-disable-next-line no-await-in-loop -- entries are written to one archive in order
       await zip.addEntry(bundlePath, content);
     }
 
@@ -466,8 +476,6 @@ export async function buildJvmBundle(
   // 4. Build manifest from validated files only
   const manifest: SourceBundleManifest = {
     debug_id: debugId,
-    type: "source_bundle",
-    attributes: {},
     files: {},
   };
 

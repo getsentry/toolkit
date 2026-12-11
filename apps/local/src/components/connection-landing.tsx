@@ -1,15 +1,19 @@
-import { Check, Copy, History, LoaderCircle, Radio, X } from "lucide-react";
-import { type FormEvent, useId } from "react";
+import {
+  Check,
+  Copy,
+  LoaderCircle,
+  Radio,
+  RotateCw,
+  ShieldAlert,
+} from "lucide-react";
+import { type FormEvent, type ReactNode, useId } from "react";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
-import { connectionLabel } from "../lib/connection-history.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
 import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from "./ui/tooltip.tsx";
+  requestLoopbackAccess,
+  useLoopbackPermission,
+} from "@/lib/loopback-permission.ts";
 
 export type ConnectionFormProps = {
   endpoint: string;
@@ -17,21 +21,15 @@ export type ConnectionFormProps = {
   isConnecting: boolean;
   onConnect: () => void;
   onEndpointChange: (value: string) => void;
-  recentConnections: string[];
-  onReconnect: (url: string) => void;
-  onForget: (url: string) => void;
 };
 
-/** Shared receiver entry and recent connections for the landing and modal. */
+/** Shared receiver entry for the landing and modal. */
 export function ConnectionForm({
   endpoint,
   error,
   isConnecting,
   onConnect,
   onEndpointChange,
-  recentConnections,
-  onReconnect,
-  onForget,
 }: ConnectionFormProps) {
   const inputId = useId();
   const errorId = useId();
@@ -42,7 +40,7 @@ export function ConnectionForm({
   return (
     <div className="space-y-4">
       <form onSubmit={submit} className="space-y-2">
-        <label htmlFor={inputId} className="text-sm font-medium">
+        <label htmlFor={inputId} className="sr-only">
           Receiver endpoint
         </label>
         <div className="flex gap-2">
@@ -82,64 +80,58 @@ export function ConnectionForm({
             {error}
           </p>
         ) : null}
-        <p className="text-xs leading-5 text-muted-foreground">
-          Paste a local /stream address or an HTTPS stream URL.
-        </p>
       </form>
-      {recentConnections.length ? (
-        <section
-          aria-label="Past connections"
-          className="space-y-2 border-t pt-4"
-        >
-          <h3 className="flex items-center gap-2 text-sm font-medium">
-            <History
-              className="size-4 text-muted-foreground"
-              aria-hidden="true"
-            />
-            Past connections
-          </h3>
-          <TooltipProvider delayDuration={300}>
-            <ul className="max-h-40 space-y-0.5 overflow-y-auto">
-              {recentConnections.map((url) => (
-                <li
-                  key={url}
-                  className="flex min-w-0 items-center gap-1 rounded-md hover:bg-muted/60"
-                >
-                  <Button
-                    variant="ghost"
-                    disabled={isConnecting}
-                    className="min-w-0 flex-1 justify-start px-2 font-mono text-xs"
-                    aria-label={`Reconnect to ${connectionLabel(url)}`}
-                    onClick={() => onReconnect(url)}
-                  >
-                    <Radio
-                      className="size-3.5 shrink-0 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <span className="truncate">{connectionLabel(url)}</span>
-                  </Button>
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-8 shrink-0 text-muted-foreground"
-                        aria-label={`Forget ${connectionLabel(url)}`}
-                        onClick={() => onForget(url)}
-                      >
-                        <X className="size-3.5" aria-hidden="true" />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>Forget connection</TooltipContent>
-                  </Tooltip>
-                </li>
-              ))}
-            </ul>
-          </TooltipProvider>
-        </section>
-      ) : null}
     </div>
+  );
+}
+
+/**
+ * Ask for Chrome's local network permission when this page can't reach
+ * localhost yet. Shown until the user allows it, including after a "Block".
+ */
+export function LoopbackPermissionCard({ endpoint }: { endpoint: string }) {
+  const titleId = useId();
+  const permission = useLoopbackPermission();
+  if (permission !== "prompt" && permission !== "denied") return null;
+  const denied = permission === "denied";
+  return (
+    <section
+      aria-labelledby={titleId}
+      className="space-y-3 rounded-lg border border-amber-500/40 bg-amber-500/10 p-4"
+    >
+      <div className="flex items-start gap-3">
+        <ShieldAlert
+          className="mt-0.5 size-5 shrink-0 text-amber-600 dark:text-amber-400"
+          aria-hidden="true"
+        />
+        <div className="space-y-1">
+          <h3 id={titleId} className="text-sm font-semibold">
+            {denied
+              ? "Your browser is blocking localhost"
+              : "Allow access to localhost"}
+          </h3>
+          <p className="text-sm leading-relaxed text-muted-foreground">
+            {denied
+              ? "This page needs local network access to read events from your receiver. Click the icon left of the address bar, turn on Local network access, then reload."
+              : "Your browser asks before a website can reach your computer. Allow local network access so this page can read events from your receiver."}
+          </p>
+        </div>
+      </div>
+      <Button
+        type="button"
+        className="w-full"
+        onClick={() =>
+          denied ? window.location.reload() : requestLoopbackAccess(endpoint)
+        }
+      >
+        {denied ? (
+          <RotateCw className="size-4" aria-hidden="true" />
+        ) : (
+          <ShieldAlert className="size-4" aria-hidden="true" />
+        )}
+        {denied ? "Reload page" : "Allow access"}
+      </Button>
+    </section>
   );
 }
 
@@ -147,75 +139,146 @@ export type ConnectionLandingProps = ConnectionFormProps & {
   phase: "probing" | "failed" | "editing";
 };
 
+const RUN_ARGS = "local run --session web --open";
+const NPX_COMMAND = `npx sentry@latest ${RUN_ARGS}`;
+const RUN_COMMAND = `sentry ${RUN_ARGS}`;
+
 /** A focused landing when no captured events are available to inspect. */
 export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
   const titleId = useId();
   const isProbing = phase === "probing";
   const [copied, copyToClipboard] = useCopyToClipboard();
-  const command = "sentry local run --session web --open -- <your dev command>";
   return (
     <section
       aria-labelledby={titleId}
       className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-muted/10 px-4 py-8 sm:p-8"
     >
       <div className="my-auto w-full max-w-lg space-y-6 rounded-xl border bg-card p-5 shadow-sm sm:p-7">
-        <div className="flex items-start gap-3">
-          <div
-            role={isProbing ? "status" : undefined}
-            aria-label={isProbing ? "Checking receiver" : undefined}
-            className="relative mt-0.5 flex size-5 shrink-0 items-center justify-center"
-          >
-            {isProbing ? (
-              <span className="absolute -inset-1 rounded-full border-2 border-primary/15 border-r-primary/50 border-t-primary motion-safe:animate-[spin_1.1s_linear_infinite] motion-reduce:animate-none" />
-            ) : null}
-            <Radio
-              className={`size-5 ${isProbing ? "text-primary" : "text-muted-foreground"}`}
-              aria-hidden="true"
-            />
-          </div>
-          <div>
+        <LoopbackPermissionCard endpoint={form.endpoint} />
+        <div>
+          <div className="flex items-center gap-3">
+            <div
+              role={isProbing ? "status" : undefined}
+              aria-label={isProbing ? "Checking receiver" : undefined}
+              className="relative flex size-5 shrink-0 items-center justify-center"
+            >
+              {isProbing ? (
+                <span className="absolute -inset-1 rounded-full border-2 border-primary/15 border-r-primary/50 border-t-primary motion-safe:animate-[spin_1.1s_linear_infinite] motion-reduce:animate-none" />
+              ) : null}
+              <Radio
+                className={`size-5 ${isProbing ? "text-primary" : "text-muted-foreground"}`}
+                aria-hidden="true"
+              />
+            </div>
             <h2 id={titleId} className="text-lg font-semibold tracking-tight">
               {isProbing ? "Connecting to receiver" : "Capture a local session"}
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {isProbing
-                ? "Establishing a connection…"
-                : "Inspect events from your local development sessions."}
-            </p>
           </div>
-        </div>
-        <div className="space-y-3">
-          <p className="text-sm leading-relaxed text-muted-foreground">
-            Run this in your project to start capturing and open the viewer.
-            Replace {"<your dev command>"} with your app’s development command.
+          <p className="mt-2 text-sm text-muted-foreground">
+            {isProbing
+              ? "Establishing a connection…"
+              : "See the errors, traces, and logs your app sends while you develop."}
           </p>
-          <code className="block break-words rounded-md bg-muted p-3 font-mono text-xs leading-relaxed">
-            {command}
-          </code>
-          <Button
-            type="button"
-            className="w-full"
-            aria-label="Copy local run command"
-            onClick={() => {
-              void copyToClipboard(command);
-            }}
-          >
-            {copied === command ? (
-              <Check className="size-4" aria-hidden="true" />
-            ) : (
-              <Copy className="size-4" aria-hidden="true" />
-            )}
-            {copied === command ? "Copied" : "Copy command"}
-          </Button>
         </div>
-        <section
-          className="space-y-4 border-t pt-5"
-          aria-label="Connect an existing receiver"
+        <LandingStep title="Start your app">
+          <CommandLine
+            command={NPX_COMMAND}
+            copied={copied}
+            onCopy={copyToClipboard}
+            copyLabel="Copy npx local run command"
+          />
+          <p className="text-xs text-muted-foreground">
+            With{" "}
+            <a
+              className="text-primary underline"
+              href="https://cli.sentry.dev/"
+              target="_blank"
+              rel="noreferrer"
+            >
+              Sentry CLI
+            </a>{" "}
+            installed:
+          </p>
+          <CommandLine
+            command={RUN_COMMAND}
+            copied={copied}
+            onCopy={copyToClipboard}
+            copyLabel="Copy local run command"
+          />
+          <p className="text-xs leading-5 text-muted-foreground">
+            Run it in your project. It finds your dev command and opens this
+            page. Add{" "}
+            <code className="font-mono whitespace-nowrap">
+              -- &lt;command&gt;
+            </code>{" "}
+            to pick it yourself.
+          </p>
+        </LandingStep>
+        <div
+          aria-hidden="true"
+          className="flex items-center gap-3 text-xs text-muted-foreground"
         >
-          <h3 className="text-sm font-medium">Connect an existing receiver</h3>
+          <span className="h-px flex-1 bg-border" />
+          or
+          <span className="h-px flex-1 bg-border" />
+        </div>
+        <LandingStep title="Connect to a running app">
           <ConnectionForm {...form} />
-        </section>
+        </LandingStep>
       </div>
+    </section>
+  );
+}
+
+function CommandLine({
+  command,
+  copied,
+  copyLabel,
+  onCopy,
+}: {
+  command: string;
+  copied: string | null;
+  copyLabel: string;
+  onCopy: (text: string) => Promise<void>;
+}) {
+  const isCopied = copied === command;
+  return (
+    <div className="flex items-center gap-1 rounded-md bg-muted py-1 pr-1 pl-3">
+      <code className="min-w-0 flex-1 overflow-x-auto py-1.5 font-mono text-xs whitespace-nowrap">
+        <span className="text-muted-foreground select-none">$ </span>
+        {command}
+      </code>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon"
+        className="size-8"
+        aria-label={isCopied ? "Copied" : copyLabel}
+        onClick={() => {
+          void onCopy(command);
+        }}
+      >
+        {isCopied ? (
+          <Check className="size-4" aria-hidden="true" />
+        ) : (
+          <Copy className="size-4" aria-hidden="true" />
+        )}
+      </Button>
+    </div>
+  );
+}
+
+function LandingStep({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
+  return (
+    <section className="space-y-2">
+      <h3 className="text-sm font-medium">{title}</h3>
+      {children}
     </section>
   );
 }

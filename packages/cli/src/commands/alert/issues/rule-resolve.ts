@@ -2,7 +2,10 @@
  * Shared issue alert rule reference parsing and resolution (view / delete / edit).
  */
 
-import { MAX_PAGINATION_PAGES } from "../../../lib/api/infrastructure.js";
+import {
+  MAX_PAGINATION_PAGES,
+  ORG_FANOUT_CONCURRENCY,
+} from "../../../lib/api/infrastructure.js";
 import {
   API_MAX_PER_PAGE,
   getIssueAlertRule,
@@ -13,6 +16,7 @@ import {
 import { type LazyCommand, sentry } from "../../../lib/app-identity.js";
 import { ORG_PROJECT_TARGET } from "../../../lib/completion-target.js";
 import { ResolutionError, ValidationError } from "../../../lib/errors.js";
+import { mapBounded } from "../../../lib/fan-out.js";
 import { fuzzyMatch } from "../../../lib/fuzzy.js";
 import { logger } from "../../../lib/logger.js";
 import type { ResolvedTarget } from "../../../lib/resolve-target.js";
@@ -91,6 +95,7 @@ export async function listAllIssueRulesForTarget(
   const all: IssueAlertRule[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await listIssueAlertsPaginated(
       target.org,
       target.project,
@@ -115,18 +120,24 @@ export async function resolveIssueAlertRule(
   usageHint: string,
 ): Promise<IssueRuleResolution> {
   if (isAllDigits(ref)) {
-    const hits: IssueRuleResolution[] = [];
-    for (const target of targets) {
-      try {
-        const rule = await getIssueAlertRule(target.org, target.project, ref);
-        hits.push({ target, rule });
-      } catch (e) {
-        if (isNotFoundApiError(e)) {
-          continue;
+    const lookups = await mapBounded(
+      targets,
+      async (target): Promise<IssueRuleResolution | null> => {
+        try {
+          return {
+            target,
+            rule: await getIssueAlertRule(target.org, target.project, ref),
+          };
+        } catch (e) {
+          if (isNotFoundApiError(e)) {
+            return null;
+          }
+          throw e;
         }
-        throw e;
-      }
-    }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    const hits = lookups.filter((hit) => hit !== null);
 
     if (hits.length === 1) {
       return hits[0] as IssueRuleResolution;
@@ -147,8 +158,15 @@ export async function resolveIssueAlertRule(
   const hits: IssueRuleResolution[] = [];
   const allRuleNames: string[] = [];
 
-  for (const target of targets) {
-    const rules = await listAllIssueRulesForTarget(target);
+  const targetRules = await mapBounded(
+    targets,
+    async (target) => ({
+      target,
+      rules: await listAllIssueRulesForTarget(target),
+    }),
+    ORG_FANOUT_CONCURRENCY,
+  );
+  for (const { target, rules } of targetRules) {
     for (const r of rules) {
       if (r.name) {
         allRuleNames.push(r.name);

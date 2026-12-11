@@ -36,6 +36,48 @@ const COMBINING_MARK_RE = /\p{Mark}/gu;
 /** An RGB color tuple with one 0-255 value per channel. */
 export type Rgb = [number, number, number];
 
+/**
+ * Text color for a dark terminal background. Also the text color when the
+ * background is unknown, because most terminal themes are dark.
+ */
+export const LIGHT_TEXT_COLOR: Rgb = [224, 224, 224];
+
+/** Text color for a light terminal background. */
+export const DARK_TEXT_COLOR: Rgb = [32, 32, 32];
+
+/**
+ * The text color for an image on a terminal background: whichever of
+ * {@link LIGHT_TEXT_COLOR} and {@link DARK_TEXT_COLOR} has the higher WCAG
+ * contrast ratio against it. Images have a transparent canvas, so the terminal
+ * background is the color behind the text. An unknown background gives
+ * {@link LIGHT_TEXT_COLOR}.
+ */
+export function textColorForBackground(background: Rgb | undefined): Rgb {
+  if (!background) {
+    return LIGHT_TEXT_COLOR;
+  }
+  return contrastRatio(DARK_TEXT_COLOR, background) >
+    contrastRatio(LIGHT_TEXT_COLOR, background)
+    ? DARK_TEXT_COLOR
+    : LIGHT_TEXT_COLOR;
+}
+
+/** WCAG 2 contrast ratio of two colors, from 1 to 21. */
+export function contrastRatio(first: Rgb, second: Rgb): number {
+  const a = relativeLuminance(first);
+  const b = relativeLuminance(second);
+  return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+}
+
+/** WCAG 2 relative luminance of an sRGB color, from 0 (black) to 1 (white). */
+function relativeLuminance(color: Rgb): number {
+  const [red, green, blue] = color.map((channel) => {
+    const value = channel / 255;
+    return value <= 0.039_28 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+  }) as Rgb;
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+
 /** Options for creating a pixel canvas. */
 export type CreatePixelCanvasOptions = {
   /** Canvas width in pixels. */

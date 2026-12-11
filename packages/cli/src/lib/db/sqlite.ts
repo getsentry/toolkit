@@ -10,10 +10,12 @@
  * - **`node:sqlite`** (`DatabaseSync`) on Node.js 22.15+ — the built-in,
  *   native driver. This is the fast path used by the standalone binary
  *   (which always embeds a modern LTS Node.js) and by modern npm installs.
- * - **`node-sqlite3-wasm`** on Node.js 18–22.14 — a pure-WASM fallback so
- *   the npm package works on older runtimes that lack `node:sqlite`. It is
- *   lazily `require()`d only in the fallback branch, which lets the binary
- *   build externalize (and therefore drop) it entirely.
+ * - **`node-sqlite3-wasm`** on Node.js 18–22.14 and Bun — a pure-WASM
+ *   fallback for runtimes that lack `node:sqlite`. It comes from the
+ *   `@sentry/cli-sqlite-wasm` package, an optional dependency whose `engines`
+ *   range makes npm install it only on those Node.js versions. It is lazily
+ *   `require()`d only in the fallback branch, and every bundle leaves it
+ *   external.
  *
  * The two drivers have subtly different APIs; this adapter normalises them
  * behind a single surface. See {@link wrapStatement} for the parameter and
@@ -32,6 +34,10 @@ import {
   writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { delimiter, join } from "node:path";
+import { launchedThroughNpx } from "../app-identity.js";
+import { getEnv } from "../env.js";
+import { ConfigError } from "../errors.js";
 import { logger } from "../logger.js";
 import { isProcessRunning } from "../process-utils.js";
 
@@ -58,11 +64,15 @@ export type SQLQueryBindings =
 type DriverKind = "node" | "wasm";
 
 /**
- * Minimum Node.js version that ships a usable built-in `node:sqlite`
- * (`DatabaseSync`). Below this the WASM fallback is used.
+ * Minimum Node.js version (major, minor) that ships a usable built-in
+ * `node:sqlite` (`DatabaseSync`). Below this the WASM fallback is used.
+ * The `engines` range of {@link WASM_DRIVER_PACKAGE} must be every version
+ * below it (`test/lib/db/sqlite.test.ts` checks this).
  */
-const NODE_SQLITE_MIN_MAJOR = 22;
-const NODE_SQLITE_MIN_MINOR = 15;
+export const NODE_SQLITE_MIN_VERSION = [22, 15] as const;
+
+/** The optional dependency that provides the WASM driver. */
+export const WASM_DRIVER_PACKAGE = "@sentry/cli-sqlite-wasm";
 
 /**
  * Prepared statement wrapper exposing `.get()`, `.all()`, `.run()`.
@@ -182,20 +192,23 @@ type ResolvedDriver = {
 };
 
 /**
- * Whether the current runtime provides a usable built-in `node:sqlite`.
+ * Whether the current runtime, or the Node.js `version` given, provides a
+ * usable built-in `node:sqlite`.
  *
  * Bun sets `process.versions.node` to a compat version but does not ship
  * `node:sqlite`; the try/catch in {@link resolveDriver} is the ultimate
  * guard, this is just the fast happy-path check.
  */
-function hasNativeNodeSqlite(): boolean {
-  const [major = 0, minor = 0] = process.versions.node
+function hasNativeNodeSqlite(version = process.versions.node): boolean {
+  const [major = 0, minor = 0] = version
+    .replace(/^v/, "")
     .split(".")
     .map((n) => Number.parseInt(n, 10));
-  if (major > NODE_SQLITE_MIN_MAJOR) {
+  const [minMajor, minMinor] = NODE_SQLITE_MIN_VERSION;
+  if (major > minMajor) {
     return true;
   }
-  return major === NODE_SQLITE_MIN_MAJOR && minor >= NODE_SQLITE_MIN_MINOR;
+  return major === minMajor && minor >= minMinor;
 }
 
 let resolvedDriver: ResolvedDriver | null = null;
@@ -220,22 +233,161 @@ let forcedDriverKind: DriverKind | null = null;
 export function __setDriverForTests(kind: DriverKind | null): void {
   forcedDriverKind = kind;
   resolvedDriver = null;
+  missingDriver = null;
 }
+
+/**
+ * Where this Node.js likely came from, guessed from the environment, so the
+ * error can say what to change. `ci.js` is required lazily: the error is rare
+ * and this module is on the shell-completion fast path.
+ */
+function describeRuntimeSource(
+  env: NodeJS.ProcessEnv,
+  minVersion: string,
+): string {
+  const newer = findNodeWithSqliteOnPath(env);
+  const hints: string[] = [];
+  if (env["XCODE_VERSION_ACTUAL"]) {
+    const nodeBinary = env["NODE_BINARY"] ? ` (${env["NODE_BINARY"]})` : "";
+    const example = newer
+      ? `${newer.path}, Node.js ${newer.version} on this PATH`
+      : "the output of `command -v node` in your terminal";
+    hints.push(
+      `This is an Xcode build, which runs the Node.js in NODE_BINARY${nodeBinary}. ` +
+        "React Native writes it to ios/.xcode.env.local on the first pod install and never updates it: " +
+        `point it at Node.js ${minVersion}+, such as ${example}.`,
+    );
+  } else if (newer) {
+    hints.push(
+      `Node.js ${newer.version} at ${newer.path}, also on your PATH, has node:sqlite: run the CLI with that one.`,
+    );
+  }
+  if (launchedThroughNpx()) {
+    hints.push(
+      "npx shares its cache (~/.npm/_npx) across Node.js versions, so a CLI it installed on a newer Node.js has no driver here. " +
+        "Remove ~/.npm/_npx so npx installs it again for this Node.js.",
+    );
+  }
+  const { isCi } = _require("../ci.js") as typeof import("../ci.js");
+  if (isCi(env)) {
+    hints.push(
+      "In CI, install dependencies with the Node.js that runs the CLI, and don't restore node_modules cached from another Node.js version.",
+    );
+  }
+  return hints.length > 0
+    ? hints.join(" ")
+    : "This happens with a global install or npx cache shared between Node.js versions, or a build tool that runs its own Node.js.";
+}
+
+/**
+ * The first `node` on `env.PATH`, other than this one, whose version has
+ * `node:sqlite`. Runs each candidate's `--version`, which is fine on this
+ * error path only.
+ */
+function findNodeWithSqliteOnPath(
+  env: NodeJS.ProcessEnv,
+): { path: string; version: string } | undefined {
+  const { execFileSync } = _require(
+    "node:child_process",
+  ) as typeof import("node:child_process");
+  const name = process.platform === "win32" ? "node.exe" : "node";
+  const seen = new Set([process.execPath]);
+  for (const dir of (env["PATH"] ?? "").split(delimiter)) {
+    const path = join(dir, name);
+    if (!dir || seen.has(path) || !existsSync(path)) {
+      continue;
+    }
+    seen.add(path);
+    try {
+      const version = execFileSync(path, ["--version"], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 2000,
+      }).trim();
+      if (hasNativeNodeSqlite(version)) {
+        return { path, version };
+      }
+    } catch (error) {
+      log.debug(`Could not run ${path} --version`, error);
+    }
+  }
+  return;
+}
+
+/**
+ * The runtime has no `node:sqlite` and {@link WASM_DRIVER_PACKAGE} is not
+ * installed, so the CLI has no SQLite driver. `getDatabase()` then returns a
+ * store that reads nothing and throws this on writes to persistent tables, so
+ * only commands that must save something fail.
+ *
+ * npm and pnpm skip the package when they install on Node.js 22.15+, because
+ * of its `engines` range. The CLI then has no driver wherever an older
+ * Node.js runs that install, such as an Xcode build phase whose
+ * `NODE_BINARY` still points at an older version.
+ */
+export class MissingSqliteDriverError extends ConfigError {
+  /**
+   * @param problem What the CLI can't do without the database, such as
+   *   save a login. Defaults to saving anything.
+   */
+  constructor(problem = "Can't save to the Sentry CLI's local database") {
+    const runtime = process.versions["bun"]
+      ? `Bun ${process.versions["bun"]}`
+      : `Node.js ${process.version}`;
+    const minVersion = NODE_SQLITE_MIN_VERSION.join(".");
+    super(
+      `${problem}: ${runtime} (${process.execPath}) has no built-in SQLite (node:sqlite), and ${WASM_DRIVER_PACKAGE} isn't installed.\n\n` +
+        `npm and pnpm skip ${WASM_DRIVER_PACKAGE} when they install on Node.js ${minVersion}+, so the CLI was likely installed with a newer Node.js than the one running it now. ` +
+        describeRuntimeSource(getEnv(), minVersion),
+      `Run the CLI with Node.js ${minVersion} or later, reinstall dependencies with this Node.js, or install the standalone binary (curl -fsSL https://cli.sentry.dev/install | bash). ` +
+        "Commands that only need an auth token work without the local database: set SENTRY_AUTH_TOKEN.",
+    );
+    this.name = "MissingSqliteDriverError";
+  }
+}
+
+/**
+ * Load the WASM driver from {@link WASM_DRIVER_PACKAGE}.
+ *
+ * @throws {MissingSqliteDriverError} When the package is not installed.
+ */
+// oxlint-disable-next-line typescript/no-explicit-any -- driver types loaded lazily
+function loadWasmDriver(): any {
+  try {
+    // A literal specifier, not WASM_DRIVER_PACKAGE, so bundlers see it.
+    return (_require("@sentry/cli-sqlite-wasm") as { Database: unknown })
+      .Database;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "MODULE_NOT_FOUND") {
+      throw error;
+    }
+    log.debug(`Could not load ${WASM_DRIVER_PACKAGE}`, error);
+    throw new MissingSqliteDriverError();
+  }
+}
+
+/** The miss from {@link loadWasmDriver}, so the package is looked up once. */
+let missingDriver: MissingSqliteDriverError | null = null;
 
 /**
  * Resolve the SQLite database constructor for the current runtime.
  *
- * Prefers native `node:sqlite` (`DatabaseSync`); falls back to the bundled
- * `node-sqlite3-wasm` on older Node.js. Memoised after first resolution.
+ * Prefers native `node:sqlite` (`DatabaseSync`); falls back to the WASM
+ * driver on older Node.js and Bun. Memoised after first resolution.
  *
- * The WASM driver is `require()`d only inside the fallback branch. The
- * standalone binary build (`script/build.ts`) marks `node-sqlite3-wasm`
- * external, so this branch is dead code there and adds zero bytes to the
- * SEA binary (which always runs Node.js ≥ 22.15).
+ * The WASM driver is `require()`d only inside the fallback branch, and every
+ * bundle marks {@link WASM_DRIVER_PACKAGE} external. The standalone binary
+ * always runs Node.js ≥ 22.15, so the branch is dead code there.
+ *
+ * @throws {MissingSqliteDriverError} When the runtime needs the WASM driver
+ *   and it is not installed.
  */
-function resolveDriver(): ResolvedDriver {
+export function resolveDriver(): ResolvedDriver {
   if (resolvedDriver) {
     return resolvedDriver;
+  }
+  if (missingDriver) {
+    throw missingDriver;
   }
 
   if (
@@ -261,12 +413,28 @@ function resolveDriver(): ResolvedDriver {
     }
   }
 
-  const { Database: WasmDatabase } = _require("node-sqlite3-wasm") as {
-    // oxlint-disable-next-line typescript/no-explicit-any -- driver types loaded lazily
-    Database: any;
-  };
-  resolvedDriver = { Ctor: WasmDatabase, kind: "wasm" };
+  try {
+    resolvedDriver = { Ctor: loadWasmDriver(), kind: "wasm" };
+  } catch (error) {
+    if (error instanceof MissingSqliteDriverError) {
+      missingDriver = error;
+    }
+    throw error;
+  }
   return resolvedDriver;
+}
+
+/** Whether this runtime has no SQLite driver (see {@link MissingSqliteDriverError}). */
+export function isSqliteDriverMissing(): boolean {
+  try {
+    resolveDriver();
+    return false;
+  } catch (error) {
+    if (error instanceof MissingSqliteDriverError) {
+      return true;
+    }
+    throw error;
+  }
 }
 
 /**
@@ -577,13 +745,18 @@ export class Database {
    *
    * Neither `node:sqlite` nor `node-sqlite3-wasm` exposes a native
    * `transaction()` helper, so this always uses the manual wrapper.
+   *
+   * `BEGIN IMMEDIATE` takes the write lock up front. A deferred `BEGIN`
+   * that reads and then writes fails at once with "database is locked"
+   * when another CLI process wrote in between: in WAL mode SQLite can't
+   * upgrade that read to a write, so `busy_timeout` never waits.
    */
   transaction<T>(fn: () => T): () => T {
     if (typeof this.db.transaction === "function") {
       return this.db.transaction(fn);
     }
     return () => {
-      this.db.exec("BEGIN");
+      this.db.exec("BEGIN IMMEDIATE");
       try {
         const result = fn();
         this.db.exec("COMMIT");
@@ -601,8 +774,8 @@ export class Database {
 }
 
 /**
- * The part of {@link Database} that `getDatabase()` callers use. The null
- * store (`null-store.ts`) implements it without a SQLite driver.
+ * The part of {@link Database} that `getDatabase()` callers use. The stores in
+ * `read-only.ts` implement it without a connection.
  */
 export type DatabaseHandle = Pick<
   Database,

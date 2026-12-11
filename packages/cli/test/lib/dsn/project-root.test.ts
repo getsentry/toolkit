@@ -378,6 +378,97 @@ describe("project-root", () => {
 
         expect(rc.org).toBe("global-org");
       });
+
+      test("continues reading .sentryclirc above a .git repository root", async () => {
+        const configDir = join(testDir, "config");
+        const parentDir = join(testDir, "workspace");
+        const repoDir = join(parentDir, "repo");
+        const subDir = join(repoDir, "src");
+        createDir(configDir);
+        createDir(join(repoDir, ".git"));
+        createDir(subDir);
+        createFile(
+          join(configDir, CONFIG_FILENAME),
+          "[defaults]\norg = global-org\n",
+        );
+        createFile(
+          join(parentDir, CONFIG_FILENAME),
+          "[defaults]\norg = above-org\nurl = https://sentry.example.com\n",
+        );
+        createFile(
+          join(repoDir, CONFIG_FILENAME),
+          "[defaults]\nproject = repo-project\n",
+        );
+        clearSentryCliRcCache();
+
+        const { result, cachedRc, coldRc } = await withEnv(
+          { ...process.env, SENTRY_CONFIG_DIR: configDir },
+          async () => {
+            const projectRoot = await findProjectRoot(subDir);
+            const fromCache = await loadSentryCliRc(subDir);
+            clearSentryCliRcCache();
+            const fromColdWalk = await loadSentryCliRc(subDir);
+            return {
+              result: projectRoot,
+              cachedRc: fromCache,
+              coldRc: fromColdWalk,
+            };
+          },
+        );
+        clearSentryCliRcCache();
+
+        expect(result.projectRoot).toBe(repoDir);
+        expect(result.reason).toBe("vcs");
+        expect(result.levelsTraversed).toBe(2);
+        expect(cachedRc).toEqual(coldRc);
+        expect(cachedRc.org).toBe("above-org");
+        expect(cachedRc.project).toBe("repo-project");
+        expect(cachedRc.url).toBe("https://sentry.example.com");
+      });
+
+      test("continues reading .sentryclirc above a DSN .env file", async () => {
+        const configDir = join(testDir, "config");
+        const parentDir = join(testDir, "workspace");
+        const appDir = join(parentDir, "app");
+        const subDir = join(appDir, "src");
+        createDir(configDir);
+        createDir(subDir);
+        createFile(
+          join(configDir, CONFIG_FILENAME),
+          "[defaults]\norg = global-org\n",
+        );
+        createFile(
+          join(parentDir, CONFIG_FILENAME),
+          "[defaults]\norg = above-env-org\n",
+        );
+        createFile(
+          join(appDir, ".env"),
+          "SENTRY_DSN=https://abc123@o123.ingest.sentry.io/456\n",
+        );
+        clearSentryCliRcCache();
+
+        const { result, cachedRc, coldRc } = await withEnv(
+          { ...process.env, SENTRY_CONFIG_DIR: configDir },
+          async () => {
+            const projectRoot = await findProjectRoot(subDir);
+            const fromCache = await loadSentryCliRc(subDir);
+            clearSentryCliRcCache();
+            const fromColdWalk = await loadSentryCliRc(subDir);
+            return {
+              result: projectRoot,
+              cachedRc: fromCache,
+              coldRc: fromColdWalk,
+            };
+          },
+        );
+        clearSentryCliRcCache();
+
+        expect(result.projectRoot).toBe(appDir);
+        expect(result.reason).toBe("env_dsn");
+        expect(result.levelsTraversed).toBe(2);
+        expect(cachedRc).toEqual(coldRc);
+        expect(cachedRc.org).toBe("above-env-org");
+      });
     });
 
     describe("levels traversed tracking", () => {

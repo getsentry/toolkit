@@ -325,53 +325,47 @@ Execute actions and retrieve data:
 
 ## Two-Tier Agent Architecture
 
-Some tools (the dataset search tools like `search_errors`/`search_traces`, and `search_issues`) implement a two-tier agent pattern:
+Some tools (the dataset search tools like `search_errors`/`search_traces`, `search_issue_events`, and `search_issues`) embed a second agent:
 
 ### Tier 1: Calling Agent (Claude/Cursor)
 
 - Decides when to use search tools
-- Provides natural language queries
-- Handles errors and retries
+- Writes the query in Sentry search syntax
+- Handles errors and decides whether to run a suggested query
 - Interprets results for the user
 
-### Tier 2: Embedded Agent (GPT-5)
+### Tier 2: Embedded Agent
 
 - Lives inside the MCP tool
-- Translates natural language to Sentry query syntax
+- Runs only when Sentry rejects the request or nothing matches
 - Has its own tools for field discovery
-- Returns structured query objects
+- Returns a suggested request, which the tool shows as a hint and never runs
 
 ### Data Flow Example
 
 ```
-1. User: "Show me errors from yesterday"
+1. User: "Show me errors in checkout from yesterday"
    ↓
-2. Claude: Calls search_errors(query="errors from yesterday")
+2. Claude: Calls search_errors(query="transaction:/checkout", period="24h")
    ↓
-3. MCP Tool Handler: Receives request
+3. MCP Tool Handler: Runs the query exactly as written
    ↓
-4. Embedded Agent (GPT-5):
-   - Determines dataset: "errors"
-   - Calls datasetAttributes tool
-   - Translates to: {query: "", fields: [...], timeRange: {statsPeriod: "24h"}}
+4. Nothing matches, so the embedded agent checks the fields and suggests
+   `transaction:"/api/checkout"`
    ↓
-5. MCP Tool: Executes Sentry API call
+5. Results return with the note "Suggested request, not run: ..."
    ↓
-6. Results formatted and returned to Claude
-   ↓
-7. Claude: Presents results to user
+6. Claude: Decides whether to run the suggestion
 ```
 
 ### Design Rationale
 
-This pattern is used when:
-
-- Query languages are complex (Sentry's search syntax)
-- Available fields vary by context (project-specific attributes)
-- Semantic understanding is required ("yesterday" → timeRange)
+A rewrite before the search can drop or change a filter the caller wrote and
+return the wrong results with no error. Running the request as written keeps a
+correct search correct, and the hint still helps a search that failed.
 
 ### Error Handling
 
-- Embedded agent errors are returned as UserInputError
-- Calling agent sees the error and can retry
+- A suggestion is optional: a provider outage gives no hint, not an error
+- The calling agent sees Sentry's error and the hint, and can retry
 - No internal retry loops - single responsibility

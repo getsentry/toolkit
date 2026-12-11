@@ -143,7 +143,7 @@ function receiver(scoped: boolean) {
   return {
     app: plane.app,
     buffer: plane.sessionStore.getBuffer(session.id),
-    path: `/_local/v1/sessions/${session.id}/ingest/${plane.sessionStore.getCapabilities(session.id).ingest}`,
+    path: `/stream/${session.id}`,
   };
 }
 
@@ -614,6 +614,7 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
   ])("keeps both %s", async (_, bodies: string[]) => {
     const fixture = receiver(scoped);
     for (const body of bodies) {
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
       expect((await post(fixture, body)).status).toBe(200);
     }
     expect(
@@ -632,7 +633,9 @@ describe.each([false, true])("repeated event IDs (scoped: %s)", (scoped) => {
       [{ type: "event", event_id: eventId }, { message: "item header id" }],
     ]) {
       const body = lines({ sdk }, itemHeader, payload);
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
       await post(fixture, body);
+      // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
       await post(fixture, body, dsnPath(fixture));
       expect(fixture.buffer.read({ all: true })).toHaveLength(1);
       fixture.buffer.clear();
@@ -655,6 +658,7 @@ test("keeps an event again once its first copy is evicted", async () => {
     seen.push(JSON.parse(item.getData().toString().split("\n")[2]!).message),
   );
   for (const id of ["a", "a", "b", "c", "a"]) {
+    // oxlint-disable-next-line no-await-in-loop -- posts in order into one receiver buffer
     await ingestReceiverEnvelope(retention.buffer, {
       body: Buffer.from(
         `{"event_id":"${id.repeat(32)}"}\n{"type":"event"}\n{"message":"${id}"}`,
@@ -675,7 +679,7 @@ test.each([
   async (body) => {
     const plane = createLocalControlPlane({ controlToken: "raw-test" });
     const session = plane.sessionStore.create({ label: "raw", cwd: "/work" });
-    const ingest = `/_local/v1/sessions/${session.id}/ingest/${plane.sessionStore.getCapabilities(session.id).ingest}`;
+    const ingest = `/stream/${session.id}`;
     const response = await plane.app.request(ingest, {
       method: "POST",
       headers: { "Content-Type": "application/x-sentry-envelope" },
@@ -807,9 +811,7 @@ test("close drains an admitted decode before its final SSE lifecycle frame", asy
     cwd: "/work",
   });
   const buffer = plane.sessionStore.getBuffer(session.id);
-  const stream = await plane.app.request(
-    `/_local/v1/sessions/${session.id}/stream?cap=${plane.sessionStore.getCapabilities(session.id).stream}`,
-  );
+  const stream = await plane.app.request(`/stream/${session.id}`);
   const reading = stream.text();
   const writing = ingestReceiverEnvelope(buffer, {
     body: gzipSync(envelope),

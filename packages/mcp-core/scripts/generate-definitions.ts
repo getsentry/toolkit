@@ -78,6 +78,7 @@ type DefinitionTool = {
   requiredScopes: string[];
   experimental?: boolean;
   hideInExperimentalMode?: boolean;
+  distributions?: readonly string[];
   deprecated?: { replacedBy: readonly string[] };
 };
 
@@ -176,6 +177,8 @@ function generateToolDefinitions({
       // Preserve skill catalog membership and call surface for UIs/docs.
       skills: t.skills,
       surface,
+      // Omitted for tools that every distribution serves.
+      distributions: t.distributions,
       deprecated: t.deprecated,
     };
   });

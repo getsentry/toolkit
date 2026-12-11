@@ -537,6 +537,7 @@ describe("file structure", () => {
 describe("atomic write regression", () => {
   test("repeated overwrite-then-read never loses the entry", async () => {
     for (let i = 0; i < 50; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- overwrite-then-read on one cache entry is the regression
       await storeCachedResponse(
         TEST_METHOD,
         TEST_URL,
@@ -544,6 +545,7 @@ describe("atomic write regression", () => {
         mockResponse({ data: `stale-${i}` }),
       );
       const freshBody = { data: `fresh-${i}` };
+      // oxlint-disable-next-line no-await-in-loop -- overwrite-then-read on one cache entry is the regression
       await storeCachedResponse(
         TEST_METHOD,
         TEST_URL,
@@ -551,8 +553,10 @@ describe("atomic write regression", () => {
         mockResponse(freshBody),
       );
 
+      // oxlint-disable-next-line no-await-in-loop -- overwrite-then-read on one cache entry is the regression
       const cached = await getCachedResponse(TEST_METHOD, TEST_URL, {});
       expect(cached).toBeDefined();
+      // oxlint-disable-next-line no-await-in-loop -- overwrite-then-read on one cache entry is the regression
       expect(await cached!.json()).toEqual(freshBody);
     }
   });

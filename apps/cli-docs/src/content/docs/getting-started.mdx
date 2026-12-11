@@ -62,7 +62,8 @@ curl https://cli.sentry.dev/install -fsS | SENTRY_INIT=1 bash
 ```
 
 The installer reports its own errors to Sentry. Set `SENTRY_CLI_NO_TELEMETRY=1`
-to turn this off; the CLI honors the same variable.
+or `DO_NOT_TRACK=1` to turn this off; the CLI honors the same variables. Any
+value except an empty or false-like one (`0`, `false`, `no`, `off`) counts.
 
 ### Verify the Install Script
 
@@ -118,17 +119,17 @@ It installs stable releases only. To switch to nightly afterwards, run
     <tr>
       <td><strong>macOS</strong></td>
       <td>x64, arm64 (Apple Silicon)</td>
-      <td></td>
+      <td>macOS 13.5 or later. On older macOS, use <code>npm install -g sentry</code> with Node.js 22</td>
     </tr>
     <tr>
       <td><strong>Linux (glibc)</strong></td>
       <td>x64, arm64</td>
-      <td>Debian, Ubuntu, Fedora, Arch, and most others</td>
+      <td>glibc 2.28 or later: Debian 10, Ubuntu 20.04, RHEL 8, and most others. Older systems get the newest v3 (<code>sentry-cli</code> 3.x)</td>
     </tr>
     <tr>
       <td><strong>Linux (musl)</strong></td>
-      <td>x64</td>
-      <td>Alpine: run <code>apk add libstdc++ libatomic</code> first</td>
+      <td>x64, arm64</td>
+      <td>Alpine: needs <code>bash</code> and <code>libstdc++</code>; the installer prints the exact <code>apk add</code> line</td>
     </tr>
     <tr>
       <td><strong>Windows</strong></td>
@@ -140,11 +141,10 @@ It installs stable releases only. To switch to nightly afterwards, run
 
 {/* GENERATED:END platform-support */}
 
-The standalone binary embeds Node.js, so it exists only for platforms that
-Node.js publishes official builds for. On any other platform, such as musl on
-arm64 or 32-bit systems, the installers stop and point you to the npm package:
-install Node.js 20 or later and run `npm install -g sentry`, or use another
-[package manager](#package-managers).
+The standalone binary embeds Node.js and exists only for the platforms above.
+On any other platform, such as 32-bit systems, the installers stop and point
+you to the npm package: install Node.js 20 or later and run
+`npm install -g sentry`, or use another [package manager](#package-managers).
 
 ## Homebrew
 
@@ -158,6 +158,79 @@ Homebrew installs shell completions but can't install agent skills into your hom
 sentry cli setup --no-modify-path --no-completions
 ```
 
+The v3 formula, `getsentry/tools/sentry-cli`, is renamed to
+`getsentry/tools/sentry`, so installing it installs this formula.
+
+## pip
+
+The PyPI package `sentry-cli` installs the standalone binary as `sentry`:
+
+```bash
+pipx install sentry-cli   # or: pip install sentry-cli
+```
+
+It has wheels for macOS, Linux with glibc, and Windows on the platforms listed
+above, and no source distribution, so pip cannot install it elsewhere, such as
+on Alpine Linux. The `sentry` PyPI package (self-hosted Sentry) also installs a
+`sentry` command; do not install both into the same environment.
+
+## Direct Download
+
+Each release's binaries are attached to its
+[GitHub release](https://github.com/getsentry/toolkit/releases) and served
+from `https://downloads.sentry-cdn.com/sentry-cli/<version>/`, as
+`sentry-<os>-<arch>` (`.exe` on Windows) and gzipped as `.gz`. The GitHub
+release also has a zstd copy, `.zst`, about 28% smaller than the `.gz`.
+Musl-based Linux, such as Alpine, uses `sentry-linux-<arch>-musl`. For example:
+
+```bash
+curl -fsSL https://downloads.sentry-cdn.com/sentry-cli/latest/sentry-linux-x64.gz | gunzip > sentry
+chmod +x sentry
+```
+
+The release registry, `https://release-registry.services.sentry.io/apps/sentry-cli/latest`,
+lists their SHA-256 checksums.
+
+## Docker
+
+The [`getsentry/sentry-cli`](https://hub.docker.com/r/getsentry/sentry-cli)
+image runs the CLI on amd64 and arm64 Linux. Its entrypoint is `sentry` and its
+working directory is `/work`, so mount your project there and pass a token:
+
+```bash
+docker run --rm -v "$PWD:/work" -e SENTRY_AUTH_TOKEN getsentry/sentry-cli sourcemap upload ./dist
+```
+
+Each release is tagged with its version, `4` follows the newest 4.x release
+from 4.8.0 on, and `latest` follows the newest release. Pin a version tag in
+CI. The image doesn't check for updates; pull a newer tag to upgrade.
+
+The image includes `git`, so commands such as `release set-commits --auto` and
+`release propose-version` read a checkout mounted at `/work`. Credentials and
+caches are not kept between runs, so use `SENTRY_AUTH_TOKEN` rather than
+`sentry auth login`.
+
+The image is built on [distroless](https://github.com/GoogleContainerTools/distroless)
+with a BusyBox `sh`, so CI systems that run a script inside the job's image,
+such as GitLab CI, can use it as the job image from 4.8.0 on:
+
+```yaml
+upload-sourcemaps:
+  image: getsentry/sentry-cli:4.8.0
+  script:
+    - sentry sourcemap upload ./dist
+```
+
+From 4.8.0, the image also has a `sentry-cli` that runs `sentry` with a
+warning, so job scripts written for v3 keep running. Call `sentry` in new
+scripts; see [Migrating from v3](../migrating-from-v3/#the-sentry-cli--sentry-rename).
+
+To use the CLI in your own glibc-based image, copy the binary:
+
+```dockerfile
+COPY --from=getsentry/sentry-cli /usr/local/bin/sentry /usr/local/bin/sentry
+```
+
 ## Package Managers
 
 Install globally with your preferred package manager (the npm packages require **Node.js 20+**; on **22.15+** the built-in `node:sqlite` is used, on 20–22.14 a bundled WASM fallback is used transparently):
@@ -168,6 +241,9 @@ Install globally with your preferred package manager (the npm packages require *
   yarn="yarn global add sentry"
   bun="bun add -g sentry"
 />
+
+The v3 package name, `@sentry/cli`, also has v4 releases with the same code.
+It is deprecated; install `sentry` instead.
 
 Unlike the install script, package manager installs don't set up shell completions or agent skills. Run `sentry cli setup` once to enable them:
 
@@ -189,8 +265,9 @@ Or run directly without installing:
 ### OAuth Device Flow (Recommended)
 
 On a fresh installation, the install script starts OAuth login automatically
-when running in an interactive terminal with no detected AI agent or existing
-credentials. Upgrades and non-interactive installations skip this first-login step.
+when running in an interactive terminal outside CI with no detected AI agent or
+existing credentials. Upgrades, CI, and non-interactive installations skip this
+first-login step; in CI, set `SENTRY_AUTH_TOKEN` instead.
 
 The easiest way to authenticate is via OAuth device flow:
 

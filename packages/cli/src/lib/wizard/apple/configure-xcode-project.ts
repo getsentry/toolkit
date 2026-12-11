@@ -11,6 +11,15 @@ import {
 } from "./sentry-swift-package.js";
 import { XcodeProject } from "./xcode-manager.js";
 
+/**
+ * Whether the upload build phase also uploads source context. It also turns on
+ * dSYM generation and turns off user script sandboxing.
+ */
+export const UPLOAD_SOURCE = true;
+
+/**
+ * @returns `linked`: whether the Sentry package product is linked to `target`.
+ */
 export function configureXcodeProject({
   xcProject,
   project,
@@ -19,9 +28,9 @@ export function configureXcodeProject({
   xcProject: XcodeProject;
   project: SentryProjectData;
   target: string;
-}) {
-  traceStep("Update Xcode project", () => {
-    xcProject.updateXcodeProject(
+}): { linked: boolean } {
+  return traceStep("Update Xcode project", () => {
+    return xcProject.updateXcodeProject(
       project,
       target,
       {
@@ -29,7 +38,7 @@ export function configureXcodeProject({
         existingFrameworkComment: SENTRY_SPM_ALREADY_LINKED_FRAMEWORK_COMMENT,
         successMessage: "Added Sentry SPM dependency to your project",
       },
-      true,
+      UPLOAD_SOURCE,
     );
   });
 }

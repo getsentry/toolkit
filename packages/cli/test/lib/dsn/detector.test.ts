@@ -350,6 +350,36 @@ describe("DSN Detector (New Module)", () => {
       expect(backend?.packagePath).toBe("packages/backend");
     });
 
+    test("skips colocated test files and docs placeholders in a monorepo", async () => {
+      // Mirrors getsentry/toolkit: real DSNs in source and .env, plus a
+      // colocated *.test.ts fixture and a placeholder in help text.
+      const webDsn = "https://web@o111.ingest.sentry.io/111";
+      const apiDsn = "https://api@o222.ingest.sentry.io/222";
+      const fixtureDsn = "https://fixture@o333.ingest.sentry.io/333";
+
+      mkdirSync(join(testDir, "packages/web/src"), { recursive: true });
+      mkdirSync(join(testDir, "packages/api"), { recursive: true });
+      writeFileSync(
+        join(testDir, "packages/web/src/sentry.ts"),
+        `Sentry.init({ dsn: "${webDsn}" });`,
+      );
+      writeFileSync(
+        join(testDir, "packages/web/src/sentry.test.ts"),
+        `const dsn = "${fixtureDsn}";`,
+      );
+      writeFileSync(
+        join(testDir, "packages/web/src/help.ts"),
+        'const usage = `sentry event send "https://examplePublicKey@o0.ingest.sentry.io/0"`;',
+      );
+      writeFileSync(join(testDir, "packages/api/.env"), `SENTRY_DSN=${apiDsn}`);
+
+      const result = await detectAllDsns(testDir);
+
+      expect(result.all.map((d) => d.raw).sort()).toEqual(
+        [webDsn, apiDsn].sort(),
+      );
+    });
+
     test("detects DSNs in apps directory", async () => {
       const webDsn = "https://web@o111.ingest.sentry.io/111";
       const mobileDsn = "https://mobile@o222.ingest.sentry.io/222";

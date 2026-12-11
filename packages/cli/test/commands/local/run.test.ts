@@ -1,4 +1,5 @@
 import { createLocalRetentionBuffer } from "../../../src/commands/local/retention-buffer.js";
+import { CAPTURING_OUTPUT_ENV } from "../../../src/commands/local/output-capture.js";
 /**
  * Tests for the `sentry local run` command.
  *
@@ -8,6 +9,7 @@ import { createLocalRetentionBuffer } from "../../../src/commands/local/retentio
 
 import type { ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
+import { existsSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -54,7 +56,11 @@ import {
   wranglerSetupHint,
 } from "../../../src/lib/wrangler.js";
 import { TEST_TMP_DIR } from "../../constants.js";
-import { refuseLocalHealthProbes, useTestConfigDir } from "../../helpers.js";
+import {
+  originalFetch,
+  refuseLocalHealthProbes,
+  useTestConfigDir,
+} from "../../helpers.js";
 import type { Writer } from "../../../src/types/index.js";
 
 /**
@@ -111,6 +117,7 @@ type RunFunc = (
     filter?: ("error" | "transaction" | "log" | "ai")[];
     open?: boolean;
     session?: string;
+    "capture-output"?: boolean;
   },
   ...args: string[]
 ) => Promise<void>;
@@ -124,6 +131,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  vi.useRealTimers();
   try {
     await rm(tmpDir, { recursive: true, force: true });
   } catch {
@@ -264,7 +272,7 @@ describe("sentry local run", () => {
 
     expect(openBrowserMock).toHaveBeenCalledWith(
       expect.stringMatching(
-        /^http:\/\/localhost:5173\/#stream=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fstream$/,
+        /^http:\/\/localhost:5173\/\?url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fstream$/,
       ),
     );
   });
@@ -333,6 +341,27 @@ describe("sentry local run", () => {
     });
   });
 
+  test("rejects --session with a non-loopback --host before starting the daemon (CLI-5CY)", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+
+    await expect(
+      func.call(
+        makeContext(),
+        {
+          port: 0,
+          host: "0.0.0.0",
+          verify: false,
+          timeout: 0,
+          session: "web",
+        },
+        "true",
+      ),
+    ).rejects.toMatchObject({
+      field: "host.not_loopback",
+      message: expect.stringContaining("--session requires a loopback --host"),
+    });
+  });
+
   test("injects SENTRY_SPOTLIGHT as a Wrangler Worker binding", async () => {
     await writeFile(join(tmpDir, "wrangler.jsonc"), "{}");
     const fakeWrangler = join(tmpDir, "wrangler");
@@ -366,20 +395,20 @@ describe("sentry local run", () => {
     ]);
   });
 
-  test("keeps the session ingest capability out of the Starting line", async () => {
+  test("names the session in the Starting line and the viewer link", async () => {
     await writeFile(join(tmpDir, "wrangler.jsonc"), "{}");
     const fakeWrangler = join(tmpDir, "wrangler");
     await writeFile(fakeWrangler, "#!/bin/sh\nexit 0\n");
     await chmod(fakeWrangler, 0o755);
-    const base = "http://127.0.0.1:1/_local/v1/sessions/session-1";
+    const base = "http://127.0.0.1:1/stream/session-1";
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
         cwd: tmpDir,
         id: "session-1",
         label: "web",
-        ingestUrl: `${base}/ingest/ingest-secret`,
-        streamUrl: `${base}/stream?cap=stream-secret`,
+        ingestUrl: base,
+        streamUrl: base,
       });
     const release = vi
       .spyOn(daemon, "releaseLocalDaemonSession")
@@ -403,19 +432,16 @@ describe("sentry local run", () => {
       const logged = [...info.mock.calls, ...warn.mock.calls]
         .map((c) => String(c[0]))
         .join("\n");
-      expect(logged).toContain("Starting:");
-      expect(logged).toContain("/ingest/[REDACTED]");
-      expect(logged).not.toContain("secret");
+      expect(logged).toMatch(
+        new RegExp(`Starting: .*SENTRY_SPOTLIGHT:${base}`),
+      );
       // The viewer link names this run's session so it opens that one.
       const hint = logged.match(/View events at (\S+)/)?.[1];
       expect(hint).toBeTruthy();
       const viewer = new URL(hint!);
       expect(viewer.searchParams.get("url")).toBe("http://127.0.0.1:1/stream");
       expect(viewer.searchParams.get("session")).toBe("session-1");
-      // The wrapped app still gets the working capability.
-      expect(spawnCapture.args).toContain(
-        `SENTRY_SPOTLIGHT:${base}/ingest/ingest-secret`,
-      );
+      expect(spawnCapture.args).toContain(`SENTRY_SPOTLIGHT:${base}`);
     } finally {
       create.mockRestore();
       release.mockRestore();
@@ -425,8 +451,8 @@ describe("sentry local run", () => {
   });
 
   describe("with --session", () => {
-    const base = "http://127.0.0.1:1/_local/v1/sessions/session-1";
-    const dsn = `http://key@127.0.0.1:1/_local/v1/sessions/session-1/ingest/ingest-secret/0`;
+    const base = "http://127.0.0.1:1/stream/session-1";
+    const dsn = `http://key@127.0.0.1:1/stream/session-1/0`;
     let originalDsn: string | undefined;
 
     beforeEach(() => {
@@ -452,8 +478,8 @@ describe("sentry local run", () => {
           cwd: tmpDir,
           id: "session-1",
           label: "web",
-          ingestUrl: `${base}/ingest/ingest-secret`,
-          streamUrl: `${base}/stream?cap=stream-secret`,
+          ingestUrl: base,
+          streamUrl: base,
           dsn,
           reused,
           leaseId: "lease-1",
@@ -513,9 +539,7 @@ describe("sentry local run", () => {
       const { result } = await runInSession([await fakeProgram("go"), "run"]);
       await result;
       expect(spawnCapture.env?.["SENTRY_DSN"]).toBe(dsn);
-      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(
-        `${base}/ingest/ingest-secret`,
-      );
+      expect(spawnCapture.env?.["SENTRY_SPOTLIGHT"]).toBe(base);
     });
 
     test("keeps SENTRY_DSN unset for Spotlight SDKs, which would send twice", async () => {
@@ -861,21 +885,21 @@ setInterval(() => {}, 1000);
       const ctx = { ...makeContext(), process: { exitCode: undefined } };
       const func = (await runCommand.loader()) as unknown as RunFunc;
       const ready = join(tmpDir, "ready");
-      // Takes 1.5s to shut down after SIGINT, so --timeout 1 fires meanwhile.
+      // Takes 300ms of real time to shut down after SIGINT, several seconds on
+      // the fake clock, so --timeout 1 fires meanwhile.
+      useFakeClock();
       const run = func.call(
         ctx,
         { port: 0, host: "127.0.0.1", verify: false, timeout: 1 },
         process.execPath,
         "-e",
         // The ready file path comes in as an argument, not inside the code.
-        'process.on("SIGINT", () => setTimeout(() => process.exit(0), 1500));require("node:fs").writeFileSync(process.argv[1], "");setInterval(() => {}, 1000);',
+        'process.on("SIGINT", () => setTimeout(() => process.exit(0), 300));require("node:fs").writeFileSync(process.argv[1], "");setInterval(() => {}, 1000);',
         ready,
       );
-      await vi.waitFor(async () => {
-        await readFile(ready, "utf8");
-      });
+      await waitForFile(ready);
       signals.send("SIGINT");
-      await expect(run).resolves.toBeUndefined();
+      await expect(fastForward(run)).resolves.toBeUndefined();
       expect(ctx.process.exitCode).toBeUndefined();
     }, 20_000);
 
@@ -943,14 +967,18 @@ app.on("exit", (code, signal) => process.exit(signal ? 1 : (code ?? 1)));
         const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
         try {
           const func = (await runCommand.loader()) as unknown as RunFunc;
-          const error = await func
-            .call(
-              makeContext(),
-              { port: 0, host: "127.0.0.1", verify: true, timeout: 2 },
-              process.execPath,
-              wrapper,
-            )
-            .catch((err: unknown) => err);
+          useFakeClock();
+          const error = await fastForward(
+            func
+              .call(
+                makeContext(),
+                { port: 0, host: "127.0.0.1", verify: true, timeout: 2 },
+                process.execPath,
+                wrapper,
+              )
+              .catch((err: unknown) => err),
+            appPidFile,
+          );
           expect(error).toBeInstanceOf(VerifyFailedError);
           const pid = await appPid(appPidFile);
           expect(spawnCapture.detached).toBe(true);
@@ -966,11 +994,15 @@ app.on("exit", (code, signal) => process.exit(signal ? 1 : (code ?? 1)));
         try {
           const func = (await runCommand.loader()) as unknown as RunFunc;
           const ctx = { ...makeContext(), process: { exitCode: undefined } };
-          await func.call(
-            ctx,
-            { port: 0, host: "127.0.0.1", verify: false, timeout: 2 },
-            process.execPath,
-            wrapper,
+          useFakeClock();
+          await fastForward(
+            func.call(
+              ctx,
+              { port: 0, host: "127.0.0.1", verify: false, timeout: 2 },
+              process.execPath,
+              wrapper,
+            ),
+            appPidFile,
           );
           const pid = await appPid(appPidFile);
           expect(isRunning(pid)).toBe(false);
@@ -1092,8 +1124,11 @@ setInterval(() => {}, 1000);
             wrapper,
           );
           pid = await appPid(appPidFile);
+          // The app ignores SIGTERM too, so stopping it takes the whole 5s
+          // grace period, on the fake clock.
+          useFakeClock();
           signals.send("SIGINT");
-          await expect(run).resolves.toBeUndefined();
+          await expect(fastForward(run)).resolves.toBeUndefined();
           expect(appStateAtRemoval).toEqual([false]);
           expect(isRunning(pid)).toBe(false);
         } finally {
@@ -1104,13 +1139,14 @@ setInterval(() => {}, 1000);
   });
 
   test.each([
-    { app: "dies from SIGTERM", args: ["sleep", "60"] },
+    { app: "dies from SIGTERM", args: () => ["sleep", "60"] },
     {
       app: "exits 0 on SIGTERM",
-      args: [
+      // Ready once the handler is in place.
+      args: (ready: string) => [
         process.execPath,
         "-e",
-        "process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000);",
+        `process.on('SIGTERM', () => process.exit(0)); ${markFile(ready)} setInterval(() => {}, 1000);`,
       ],
     },
   ])("--timeout exits 124 when it stops an app that $app", async ({ args }) => {
@@ -1118,10 +1154,16 @@ setInterval(() => {}, 1000);
     try {
       const func = (await runCommand.loader()) as unknown as RunFunc;
       const ctx = { ...makeContext(), process: { exitCode: undefined } };
-      await func.call(
-        ctx,
-        { port: 0, host: "127.0.0.1", verify: false, timeout: 1 },
-        ...(args as [string, ...string[]]),
+      const ready = readyFilePath();
+      const appArgs = args(ready);
+      useFakeClock();
+      await fastForward(
+        func.call(
+          ctx,
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 1 },
+          ...(appArgs as [string, ...string[]]),
+        ),
+        appArgs.length > 2 ? ready : undefined,
       );
       expect(ctx.process.exitCode).toBe(EXIT.RUN_TIMEOUT);
       expect(info.mock.calls.map((c) => String(c[0]))).toContain(
@@ -1137,12 +1179,19 @@ setInterval(() => {}, 1000);
     try {
       const func = (await runCommand.loader()) as unknown as RunFunc;
       const ctx = { ...makeContext(), process: { exitCode: undefined } };
-      await func.call(
-        ctx,
-        { port: 0, host: "127.0.0.1", verify: false, timeout: 1 },
-        process.execPath,
-        "-e",
-        "process.on('SIGTERM', () => {}); setInterval(() => {}, 1000);",
+      // The app ignores SIGTERM, so the 5s grace period runs out on the fake
+      // clock, which starts once the handler is in place.
+      const ready = readyFilePath();
+      useFakeClock();
+      await fastForward(
+        func.call(
+          ctx,
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 1 },
+          process.execPath,
+          "-e",
+          `process.on('SIGTERM', () => {}); ${markFile(ready)} setInterval(() => {}, 1000);`,
+        ),
+        ready,
       );
       expect(ctx.process.exitCode).toBe(EXIT.RUN_TIMEOUT);
       const lines = info.mock.calls.map((c) => String(c[0]));
@@ -1194,11 +1243,14 @@ setInterval(() => {}, 1000);
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
 
     try {
-      await func.call(
-        ctx,
-        { port: 0, host: "127.0.0.1", verify: true, timeout: 1 },
-        "sleep",
-        "60",
+      useFakeClock();
+      await fastForward(
+        func.call(
+          ctx,
+          { port: 0, host: "127.0.0.1", verify: true, timeout: 1 },
+          "sleep",
+          "60",
+        ),
       );
       expect.unreachable("should have thrown");
     } catch (err) {
@@ -1465,6 +1517,154 @@ setInterval(() => {}, 1000);
     expect(spawnCapture.stdio).toEqual(["inherit", "pipe", "pipe"]);
   });
 
+  describe("app output", () => {
+    afterEach(() => {
+      delete process.env[CAPTURING_OUTPUT_ENV];
+    });
+
+    test("records each line as a log and prints it only once", async () => {
+      const buffer = createLocalRetentionBuffer(10).buffer;
+      const { server, port } = await tryListen(
+        buildApp(buffer),
+        0,
+        "127.0.0.1",
+      );
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const written: string[] = [];
+      const record = (chunk: string | Uint8Array) => {
+        written.push(chunk.toString());
+        return true;
+      };
+      const stdoutSpy = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(record);
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(record);
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          makeContext(),
+          {
+            port,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            "capture-output": true,
+          },
+          process.execPath,
+          "-e",
+          // Built at runtime, so the logged command line doesn't contain
+          // them. The app outlives the flush, so the tail sees the logs.
+          "console.log('hello', 'stdout'); console.error('hello', 'stderr'); setTimeout(() => {}, 1500)",
+        );
+      } finally {
+        stdoutSpy.mockRestore();
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+        await shutdownServer(server);
+      }
+
+      const logs = buffer
+        .read({ all: true })
+        .flatMap(
+          (container) => container.getParsedEnvelope()?.envelope[1] ?? [],
+        )
+        .flatMap(([itemHeader, payload]) =>
+          itemHeader.type === "log"
+            ? (payload as { items: { level: string; body: string }[] }).items
+            : [],
+        );
+      expect(logs).toHaveLength(2);
+      expect(logs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ level: "info", body: "hello stdout" }),
+          expect.objectContaining({ level: "error", body: "hello stderr" }),
+        ]),
+      );
+      // The terminal shows the app's line, and the tail doesn't repeat it.
+      const output = written.join("");
+      expect(output.split("hello stdout")).toHaveLength(2);
+      expect(output.split("hello stderr")).toHaveLength(2);
+      expect(spawnCapture.env?.[CAPTURING_OUTPUT_ENV]).toBe("1");
+    });
+
+    test("adds the logs to the JSON tail and keeps the app's lines off stdout", async () => {
+      const savedFetch = globalThis.fetch;
+      globalThis.fetch = originalFetch();
+      const stdout: string[] = [];
+      const stderr: string[] = [];
+      const stdoutSpy = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation((chunk: string | Uint8Array) => {
+          stdout.push(chunk.toString());
+          return true;
+        });
+      const stderrSpy = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation((chunk: string | Uint8Array) => {
+          stderr.push(chunk.toString());
+          return true;
+        });
+      try {
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          makeContext(),
+          {
+            port: 0,
+            host: "127.0.0.1",
+            verify: false,
+            timeout: 0,
+            format: "json",
+            "capture-output": true,
+          },
+          process.execPath,
+          "-e",
+          "console.log('ready', 'on', 3000); setTimeout(() => {}, 1500)",
+        );
+      } finally {
+        stdoutSpy.mockRestore();
+        stderrSpy.mockRestore();
+        globalThis.fetch = savedFetch;
+      }
+
+      const records = stdout
+        .join("")
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line) as Record<string, unknown>);
+      expect(records).toEqual([
+        expect.objectContaining({
+          type: "log",
+          level: "info",
+          message: "ready on 3000",
+          attributes: { "log.iostream": "stdout" },
+        }),
+      ]);
+      expect(stderr.join("")).toContain("ready on 3000\n");
+    });
+
+    test.each([
+      ["the default", {}, false],
+      ["a run inside a capturing run", { "capture-output": true }, true],
+    ] as const)(
+      "leaves the terminal to the app with %s",
+      async (_name, flags, nested) => {
+        if (nested) {
+          process.env[CAPTURING_OUTPUT_ENV] = "1";
+        }
+        const func = (await runCommand.loader()) as unknown as RunFunc;
+        await func.call(
+          makeContext(),
+          { port: 0, host: "127.0.0.1", verify: false, timeout: 0, ...flags },
+          "true",
+        );
+        expect(spawnCapture.stdio).toBe("inherit");
+      },
+    );
+  });
+
   test("warns when the existing server's stream cannot be attached", async () => {
     // `/health` answers like a receiver but `/stream` does not. Attaching
     // fails, and since `run` keeps the child alive the user would otherwise
@@ -1531,6 +1731,44 @@ setInterval(() => {}, 1000);
       expect(capturedEnv?.[`${prefix}SENTRY_SPOTLIGHT`]).toBe(expectedUrl);
     }
   });
+
+  test("lets --allowed-origin origins reach the receiver it starts", async () => {
+    const func = (await runCommand.loader()) as unknown as RunFunc;
+    const realTryListen = serverModule.tryListen;
+    let receiver: Hono | undefined;
+    const listen = vi
+      .spyOn(serverModule, "tryListen")
+      .mockImplementation((listenApp, ...rest) => {
+        receiver = listenApp;
+        return realTryListen(listenApp, ...rest);
+      });
+    try {
+      await func.call(
+        makeContext(),
+        {
+          port: 19_882,
+          host: "127.0.0.1",
+          verify: false,
+          timeout: 0,
+          "allowed-origin": ["https://myapp.local"],
+        },
+        "true",
+      );
+    } finally {
+      listen.mockRestore();
+    }
+
+    const res = await receiver?.request("/api/1/envelope/", {
+      method: "OPTIONS",
+      headers: {
+        Origin: "https://myapp.local",
+        "Access-Control-Request-Method": "POST",
+      },
+    });
+    expect(res?.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+  });
 });
 
 /** A wrapped app that sends one error envelope to the injected receiver. */
@@ -1545,15 +1783,89 @@ const SEND_ONE_EVENT = [
 
 /**
  * Node `-e` args for an app that posts one envelope per item type, in order,
- * then stays up (or exits 0 with `thenExit`).
+ * then stays up (or exits 0 with `thenExit`). With `sentFile`, it creates that
+ * file once the receiver has taken every envelope.
  */
-function sendItems(types: string[], thenExit = false): string[] {
+function sendItems(
+  types: string[],
+  {
+    thenExit = false,
+    sentFile,
+  }: { thenExit?: boolean; sentFile?: string } = {},
+): string[] {
   return [
     "-e",
     `const id = "b".repeat(32);
 const send = (type) => fetch(process.env.SENTRY_SPOTLIGHT, { method: "POST", headers: { "content-type": "application/x-sentry-envelope" }, body: [JSON.stringify({ event_id: id }), JSON.stringify({ type }), JSON.stringify({ event_id: id, type, message: "verify me" })].join(String.fromCharCode(10)) });
-(async () => { for (const type of ${JSON.stringify(types)}) await send(type); ${thenExit ? "process.exit(0);" : "setTimeout(() => {}, 30000);"} })();`,
+(async () => { for (const type of ${JSON.stringify(types)}) await send(type); ${markFile(sentFile)} ${thenExit ? "process.exit(0);" : "setTimeout(() => {}, 30000);"} })();`,
   ];
+}
+
+/** App code that creates `file`, when there is one. */
+function markFile(file: string | undefined): string {
+  return file
+    ? `require("node:fs").writeFileSync(${JSON.stringify(file)}, "");`
+    : "";
+}
+
+/** The file an app creates once it is ready, in the test's own directory. */
+function readyFilePath(): string {
+  return join(tmpDir, "ready");
+}
+
+const realSetTimeout = globalThis.setTimeout;
+const realSleep = (ms: number) =>
+  new Promise<void>((resolve) => realSetTimeout(resolve, ms));
+
+/**
+ * Wait in real time until an app creates `file`, without moving a fake clock
+ * (`vi.waitFor` advances it). Stops early once `stop` returns true.
+ */
+async function waitForFile(
+  file: string,
+  stop: () => boolean = () => false,
+): Promise<void> {
+  const deadline = performance.now() + 10_000;
+  while (!stop() && !existsSync(file)) {
+    if (performance.now() > deadline) {
+      throw new Error(`The app never created ${file}`);
+    }
+    // oxlint-disable-next-line no-await-in-loop -- polls a real process until it is ready
+    await realSleep(5);
+  }
+}
+
+/**
+ * Fake the clock behind run's own timers: --timeout, the --verify timeout, the
+ * SIGTERM grace period and the process-group polls. The app, the receiver and
+ * the file system still run in real time.
+ */
+function useFakeClock(): void {
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+}
+
+/**
+ * Settle `run` on the fake clock. Until the app creates `readyFile` the clock
+ * stands still, so no timeout fires before the app is up; then it runs 20
+ * times faster than real time, so a 5s grace period passes in about 250ms
+ * while an app that a signal stops still exits first.
+ */
+async function fastForward<T>(run: Promise<T>, readyFile?: string): Promise<T> {
+  const state = { settled: false };
+  const settle = () => {
+    state.settled = true;
+  };
+  run.then(settle, settle);
+  if (readyFile) {
+    await waitForFile(readyFile, () => state.settled);
+  }
+  while (!state.settled) {
+    // oxlint-disable-next-line no-await-in-loop -- lets real processes run between clock steps
+    await realSleep(1);
+    // oxlint-disable-next-line no-await-in-loop -- one clock step at a time
+    await vi.advanceTimersByTimeAsync(20);
+  }
+  return await run;
 }
 
 /** Hold `port` on `host`; resolves undefined when something already holds it. */
@@ -1631,10 +1943,10 @@ describe("sentry local run --verify receiver", () => {
   });
 
   /** An app that posts one envelope with these item lines, then idles. */
-  function sendItemLines(...lines: string[]): string[] {
+  function sendItemLines(lines: string[], sentFile: string): string[] {
     return [
       "-e",
-      `fetch(process.env.SENTRY_SPOTLIGHT, { method: 'POST', body: ${JSON.stringify(["{}", ...lines].join("\n"))} }).then(() => setTimeout(() => {}, 30000));`,
+      `fetch(process.env.SENTRY_SPOTLIGHT, { method: 'POST', body: ${JSON.stringify(["{}", ...lines].join("\n"))} }).then(() => { ${markFile(sentFile)} setTimeout(() => {}, 30000); });`,
     ];
   }
   const invalidEvent = ['{"type":"event","length":8}', "not-json"];
@@ -1642,22 +1954,32 @@ describe("sentry local run --verify receiver", () => {
   const transaction = ['{"type":"transaction"}', '{"type":"transaction"}'];
   const validEvent = ['{"type":"event"}', '{"message":"verify me"}'];
 
+  /**
+   * Run --verify with an app that sends `lines`. With `timesOut`, the 2s
+   * timeout runs on the fake clock once the receiver has them.
+   */
   async function verifyWithItems(
     filter: NonNullable<Parameters<RunFunc>[0]["filter"]>,
     lines: string[],
+    { timesOut }: { timesOut: boolean },
   ): Promise<unknown> {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const info = vi.spyOn(logger, "info").mockImplementation(() => {});
     try {
       const func = (await runCommand.loader()) as unknown as RunFunc;
-      return await func
+      const sentFile = readyFilePath();
+      if (timesOut) {
+        useFakeClock();
+      }
+      const run = func
         .call(
           makeContext(),
           { port: 0, host: "127.0.0.1", verify: true, timeout: 2, filter },
           process.execPath,
-          ...sendItemLines(...lines),
+          ...sendItemLines(lines, sentFile),
         )
         .catch((err: unknown) => err);
+      return await (timesOut ? fastForward(run, sentFile) : run);
     } finally {
       warn.mockRestore();
       info.mockRestore();
@@ -1676,7 +1998,9 @@ describe("sentry local run --verify receiver", () => {
   ] as const)(
     "does not verify on an event that is not JSON %s",
     async (_name, filter, lines) => {
-      const error = await verifyWithItems([...filter], [...lines]);
+      const error = await verifyWithItems([...filter], [...lines], {
+        timesOut: true,
+      });
       expect(error).toBeInstanceOf(VerifyFailedError);
       expect((error as Error).message).toContain("Verification timed out");
     },
@@ -1684,7 +2008,9 @@ describe("sentry local run --verify receiver", () => {
 
   test("verifies on a valid error next to an event that is not JSON", async () => {
     expect(
-      await verifyWithItems(["error"], [...invalidEvent, ...validEvent]),
+      await verifyWithItems(["error"], [...invalidEvent, ...validEvent], {
+        timesOut: false,
+      }),
     ).toBeUndefined();
   });
 
@@ -1707,14 +2033,19 @@ describe("sentry local run --verify receiver", () => {
       const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
       try {
         const func = (await runCommand.loader()) as unknown as RunFunc;
-        const error = await func
-          .call(
-            makeContext(),
-            { port: 0, host: "127.0.0.1", verify: true, timeout: 2, filter },
-            process.execPath,
-            ...sendItems(sent),
-          )
-          .catch((err: unknown) => err);
+        const sentFile = readyFilePath();
+        useFakeClock();
+        const error = await fastForward(
+          func
+            .call(
+              makeContext(),
+              { port: 0, host: "127.0.0.1", verify: true, timeout: 2, filter },
+              process.execPath,
+              ...sendItems(sent, { sentFile }),
+            )
+            .catch((err: unknown) => err),
+          sentFile,
+        );
         expect(error).toBeInstanceOf(VerifyFailedError);
         expect((error as CliError).message).toBe(message);
         expect((error as CliError).exitCode).toBe(64);
@@ -1730,20 +2061,27 @@ describe("sentry local run --verify receiver", () => {
 
   test("strips terminal escapes and line breaks from item types in the error", async () => {
     const func = (await runCommand.loader()) as unknown as RunFunc;
-    const error = await func
-      .call(
-        makeContext(),
-        {
-          port: 0,
-          host: "127.0.0.1",
-          verify: true,
-          timeout: 2,
-          filter: ["error" as const],
-        },
-        process.execPath,
-        ...sendItems(["\u001b[31mevil\u001b[0m\nError: forged \u202eline"]),
-      )
-      .catch((err: unknown) => err);
+    const sentFile = readyFilePath();
+    useFakeClock();
+    const error = await fastForward(
+      func
+        .call(
+          makeContext(),
+          {
+            port: 0,
+            host: "127.0.0.1",
+            verify: true,
+            timeout: 2,
+            filter: ["error" as const],
+          },
+          process.execPath,
+          ...sendItems(["\u001b[31mevil\u001b[0m\nError: forged \u202eline"], {
+            sentFile,
+          }),
+        )
+        .catch((err: unknown) => err),
+      sentFile,
+    );
     expect(error).toBeInstanceOf(VerifyFailedError);
     expect((error as CliError).message).toBe(
       "Verification timed out after 2s: the SDK connected but sent only evil Error: forged line (nothing matching -f error)",
@@ -1757,7 +2095,7 @@ describe("sentry local run --verify receiver", () => {
         makeContext(),
         { port: 0, host: "127.0.0.1", verify: true, timeout: 20, filter: [] },
         process.execPath,
-        ...sendItems(["session"], true),
+        ...sendItems(["session"], { thenExit: true }),
       )
       .catch((err: unknown) => err);
     expect(error).toBeInstanceOf(VerifyFailedError);
@@ -1840,22 +2178,25 @@ describe("sentry local run --verify receiver", () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     const context = makeParsedRunContext();
     try {
-      await run(
-        app,
-        [
-          "local",
-          "run",
-          "--verify",
-          "--host",
-          "127.0.0.1",
-          "--timeout",
-          "1",
-          "--",
-          process.execPath,
-          "-e",
-          "setTimeout(() => {}, 30000)",
-        ],
-        context,
+      useFakeClock();
+      await fastForward(
+        run(
+          app,
+          [
+            "local",
+            "run",
+            "--verify",
+            "--host",
+            "127.0.0.1",
+            "--timeout",
+            "1",
+            "--",
+            process.execPath,
+            "-e",
+            "setTimeout(() => {}, 30000)",
+          ],
+          context,
+        ),
       );
       expect(context.process.exitCode).toBe(EXIT.VERIFY_FAILED);
       const port = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "").port;
@@ -2144,14 +2485,17 @@ describe("sentry local run messages", () => {
       await writeFile(fakeWrangler, "#!/bin/sh\nexec sleep 30\n");
       await chmod(fakeWrangler, 0o755);
       const func = (await runCommand.loader()) as unknown as RunFunc;
-      const error = await func
-        .call(
-          makeContext(dir),
-          { port: 0, host: "127.0.0.1", verify: true, timeout: 1 },
-          fakeWrangler,
-          "dev",
-        )
-        .catch((err: unknown) => err);
+      useFakeClock();
+      const error = await fastForward(
+        func
+          .call(
+            makeContext(dir),
+            { port: 0, host: "127.0.0.1", verify: true, timeout: 1 },
+            fakeWrangler,
+            "dev",
+          )
+          .catch((err: unknown) => err),
+      );
       expect(error).toBeInstanceOf(VerifyFailedError);
       expect((error as Error).message).toBe(
         "Verification timed out after 1s — no events received from the SDK",
@@ -2172,14 +2516,17 @@ describe("sentry local run messages", () => {
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
       const func = (await runCommand.loader()) as unknown as RunFunc;
-      const error = await func
-        .call(
-          makeContext(),
-          { port: 0, host: "127.0.0.1", verify: true, timeout: 1 },
-          "sleep",
-          "30",
-        )
-        .catch((err: unknown) => err);
+      useFakeClock();
+      const error = await fastForward(
+        func
+          .call(
+            makeContext(),
+            { port: 0, host: "127.0.0.1", verify: true, timeout: 1 },
+            "sleep",
+            "30",
+          )
+          .catch((err: unknown) => err),
+      );
       expect(error).toBeInstanceOf(VerifyFailedError);
       const port = new URL(spawnCapture.env?.["SENTRY_SPOTLIGHT"] ?? "").port;
       expect(warn).toHaveBeenCalledWith(

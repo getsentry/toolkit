@@ -56,6 +56,14 @@ describe("resolveDocUrl", () => {
       "https://develop.sentry.io/sdk/overview.md#top",
       "https://develop.sentry.io/sdk/overview.md",
     ],
+    [
+      "https://cli.sentry.dev/commands/issue/",
+      "https://cli.sentry.dev/commands/issue.md",
+    ],
+    // The MCP site has no markdown pages, only an llms.txt index.
+    ["https://mcp.sentry.dev/", "https://mcp.sentry.dev/llms.txt"],
+    ["https://mcp.sentry.dev", "https://mcp.sentry.dev/llms.txt"],
+    ["https://mcp.sentry.dev/llms.txt", "https://mcp.sentry.dev/llms.txt"],
     // Section index pages are served at the section path plus .md.
     [
       "/platforms/javascript/",
@@ -69,6 +77,11 @@ describe("resolveDocUrl", () => {
   it.each([
     ["another host", "https://malicious.com/test.md"],
     ["a lookalike subdomain", "https://docs.sentry.io.evil.com/test.md"],
+    [
+      "a preview deployment on sentry.dev",
+      "https://cli-git-some-branch.sentry.dev/test.md",
+    ],
+    ["a page on an llms.txt-only host", "https://mcp.sentry.dev/setup"],
     ["a protocol-relative URL", "//evil.com/test.md"],
     ["a backslash protocol-relative URL", "/\\evil.com/test.md"],
     ["userinfo before another host", "https://docs.sentry.io@evil.com/test.md"],
@@ -294,11 +307,24 @@ describe("get_doc", () => {
     expect(result).toContain("# Project Rate Limits and Quotas");
   });
 
+  it("follows a redirect to the MCP site's llms.txt", async () => {
+    const result = await getDoc.handler(
+      { path: "/product/sentry-mcp.md" },
+      context,
+    );
+    expect(result).toContain("**URL**: https://mcp.sentry.dev/llms.txt");
+    expect(result).toContain("# Sentry MCP");
+  });
+
   it("does not follow a redirect off the allowlist", async () => {
     const fetchSpy = vi.spyOn(global, "fetch");
     await expect(
       getDoc.handler({ path: "/product/offsite.md" }, context),
-    ).rejects.toThrow(UserInputError);
+    ).rejects.toThrow(
+      new UserInputError(
+        "This documentation page redirects to https://sentry.io/auth/login/, outside the docs sites that get_doc can read. Do not retry this path.",
+      ),
+    );
     expect(fetchSpy.mock.calls.map(([input]) => (input as URL).href)).toEqual([
       "https://docs.sentry.io/product/offsite.md",
     ]);
@@ -338,7 +364,7 @@ describe("get_doc", () => {
       ),
     ).rejects.toThrow(
       new UserInputError(
-        "Documentation not found at this path. The page may have been moved or removed. Use `search_docs()` to find the current path, and pass the `path` from its results exactly.",
+        "Documentation not found at this path. The page may have been moved or removed. Use `search_docs()` to find the current path, and pass the `path` from its results exactly. If `search_docs()` returned this path, that result is out of date: try a different result instead of this path again.",
       ),
     );
   });
@@ -381,7 +407,7 @@ describe("get_doc", () => {
       ),
     ).rejects.toThrow(
       new UserInputError(
-        "Invalid documentation path. Use a docs path or an https URL on: docs.sentry.io, develop.sentry.io",
+        "Invalid documentation path. Use a docs path or an https URL on: docs.sentry.io, develop.sentry.io, cli.sentry.dev, mcp.sentry.dev",
       ),
     );
   });

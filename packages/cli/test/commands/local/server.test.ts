@@ -103,7 +103,7 @@ function interceptShutdownSignal() {
   };
 }
 
-test("reports the scoped SSE endpoint without leaking its capability on initial attach failure", async () => {
+test("reports the scoped SSE endpoint on initial attach failure", async () => {
   const savedFetch = globalThis.fetch;
   globalThis.fetch = vi
     .fn()
@@ -118,8 +118,7 @@ test("reports the scoped SSE endpoint without leaking its capability on initial 
   try {
     await consumeSSE({
       url: "http://127.0.0.1:8969",
-      streamUrl:
-        "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream?cap=fixture-secret",
+      streamUrl: "http://127.0.0.1:8969/stream/session-id",
       activeFilters: new Set(),
       signal: new AbortController().signal,
     });
@@ -127,8 +126,7 @@ test("reports the scoped SSE endpoint without leaking its capability on initial 
     globalThis.fetch = savedFetch;
     spy.mockRestore();
   }
-  expect(writes.join("")).toContain("/_local/v1/sessions/session-id/stream");
-  expect(writes.join("")).not.toContain("fixture-secret");
+  expect(writes.join("")).toContain("/stream/session-id");
 });
 
 test.each([
@@ -144,9 +142,8 @@ test.each([
       label: "saved",
       cwd: "/saved",
     });
-    const { ingest, stream } = plane.sessionStore.getCapabilities(session.id);
-    const base = `http://localhost:8969/_local/v1/sessions/${session.id}`;
-    await plane.app.request(`${base}/ingest/${ingest}`, {
+    const base = `http://localhost:8969/stream/${session.id}`;
+    await plane.app.request(base, {
       method: "POST",
       headers: { "Content-Type": SENTRY_CONTENT_TYPE },
       body: '{"event_id":"saved"}\n{"type":"event"}\n{"message":"saved event"}',
@@ -173,7 +170,7 @@ test.each([
     try {
       await consumeSSE({
         url: "http://localhost:8969",
-        streamUrl: `${base}/stream?cap=${stream}`,
+        streamUrl: base,
         activeFilters: new Set(),
         signal: AbortSignal.timeout(1200),
         useJson: true,
@@ -232,8 +229,7 @@ test.each([
     try {
       await consumeSSE({
         url: "http://127.0.0.1:8969",
-        streamUrl:
-          "http://127.0.0.1:8969/_local/v1/sessions/session-id/stream?cap=fixture-secret",
+        streamUrl: "http://127.0.0.1:8969/stream/session-id",
         activeFilters: new Set(),
         signal,
       });
@@ -340,7 +336,7 @@ describe("sentry local serve --open", () => {
     open: true,
   };
 
-  test("scoped serve opens the viewer with explicit session discovery", async () => {
+  test("scoped serve opens the same url link that it prints", async () => {
     const daemon = await import("../../../src/commands/local/daemon.js");
     const { server, port } = await tryListen(
       buildApp(createLocalRetentionBuffer(5).buffer),
@@ -348,7 +344,6 @@ describe("sentry local serve --open", () => {
       "127.0.0.1",
     );
     const streamUrl = `http://127.0.0.1:${port}/stream`;
-    const directoryUrl = `http://127.0.0.1:${port}/_local/v1/ui/sessions?cap=directory-secret`;
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
@@ -357,7 +352,6 @@ describe("sentry local serve --open", () => {
         label: "web",
         streamUrl,
         ingestUrl: streamUrl,
-        directoryUrl,
       });
     const retain = vi
       .spyOn(daemon, "retainLocalDaemonSession")
@@ -376,10 +370,8 @@ describe("sentry local serve --open", () => {
       await command;
       expectViewerHint();
       const url = new URL(at(opener.mock.calls, 0)[0]);
-      expect(new URLSearchParams(url.hash.slice(1)).get("directory")).toBe(
-        directoryUrl,
-      );
-      expect(url.search).toBe("");
+      expect(url.hash).toBe("");
+      expect(url.searchParams.get("url")).toBe(streamUrl);
     } finally {
       signal.restore();
       create.mockRestore();
@@ -450,14 +442,14 @@ describe("sentry local serve --open", () => {
     }
   });
 
-  test("scoped serve prints a viewer link to its session without the capability", async () => {
+  test("scoped serve prints a viewer link to its session", async () => {
     const daemon = await import("../../../src/commands/local/daemon.js");
     const { server, port } = await tryListen(
       buildApp(createLocalRetentionBuffer(5).buffer),
       0,
       "127.0.0.1",
     );
-    const streamUrl = `http://127.0.0.1:${port}/_local/v1/sessions/web-id/stream?cap=stream-secret`;
+    const streamUrl = `http://127.0.0.1:${port}/stream/web-id`;
     const create = vi
       .spyOn(daemon, "createLocalDaemonSession")
       .mockResolvedValue({
@@ -489,7 +481,6 @@ describe("sentry local serve --open", () => {
         `http://127.0.0.1:${port}/stream`,
       );
       expect(url.searchParams.get("session")).toBe("web-id");
-      expect(url.toString()).not.toContain("stream-secret");
     } finally {
       signal.restore();
       create.mockRestore();
@@ -519,7 +510,7 @@ describe("sentry local serve --open", () => {
 
     expect(openBrowserMock).toHaveBeenCalledWith(
       expect.stringMatching(
-        /^http:\/\/localhost:5173\/#stream=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fstream$/,
+        /^http:\/\/localhost:5173\/\?url=http%3A%2F%2F127\.0\.0\.1%3A\d+%2Fstream$/,
       ),
     );
   });
@@ -555,7 +546,7 @@ describe("sentry local serve --open", () => {
     }
 
     expect(openBrowserMock).toHaveBeenCalledWith(
-      `http://localhost:5173/#stream=http%3A%2F%2F127.0.0.1%3A${port}%2Fstream`,
+      `http://localhost:5173/?url=http%3A%2F%2F127.0.0.1%3A${port}%2Fstream`,
     );
   });
 });
@@ -697,6 +688,7 @@ async function readFirstSSEEvent(streamPath: string): Promise<string> {
     const decoder = new TextDecoder();
     let text = "";
     while (!text.includes("event: ")) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const { done, value } = await reader.read();
       if (done) {
         throw new Error(`SSE stream closed before an event arrived: ${text}`);
@@ -745,17 +737,19 @@ describe("buildApp", () => {
       maxEnvelopes: 50000,
       retainedEnvelopes: 1,
     });
-    for (const value of [-1, 0, 1.5, 50001, "1000", null]) {
-      expect(
-        (
-          await app.request("/retention", {
-            method: "POST",
-            headers: { Origin: origin },
-            body: JSON.stringify({ maxEnvelopes: value }),
-          })
-        ).status,
-      ).toBe(400);
-    }
+    await Promise.all(
+      [-1, 0, 1.5, 50001, "1000", null].map(async (value) => {
+        expect(
+          (
+            await app.request("/retention", {
+              method: "POST",
+              headers: { Origin: origin },
+              body: JSON.stringify({ maxEnvelopes: value }),
+            })
+          ).status,
+        ).toBe(400);
+      }),
+    );
     expect(retention.buffer.read({ all: true })).toEqual(before);
     expect(
       (
@@ -798,17 +792,19 @@ describe("buildApp", () => {
       body: TEST_ENVELOPE,
     });
     const retained = retention.buffer.read({ all: true });
-    for (const origin of ["https://example.com"]) {
-      expect(
-        (
-          await app.request("/retention", {
-            method: "POST",
-            headers: { Origin: origin },
-            body: '{"maxEnvelopes":1000}',
-          })
-        ).status,
-      ).toBe(403);
-    }
+    await Promise.all(
+      ["https://example.com"].map(async (origin) => {
+        expect(
+          (
+            await app.request("/retention", {
+              method: "POST",
+              headers: { Origin: origin },
+              body: '{"maxEnvelopes":1000}',
+            })
+          ).status,
+        ).toBe(403);
+      }),
+    );
     const fetchMock = vi.fn(
       async (url: string, init?: RequestInit) =>
         await app.request(new URL(url).pathname, init),
@@ -900,16 +896,18 @@ describe("buildApp", () => {
         },
         body,
       });
-    for (const body of [
-      "",
-      '{not json\n{"type":"event"}\n{}',
-      '[]\n{"type":"event"}\n{}',
-      "not-an-envelope",
-    ]) {
-      const res = await post(body);
-      expect(res.status, JSON.stringify(body)).toBe(400);
-      expect(await res.json()).toEqual({ error: expect.any(String) });
-    }
+    await Promise.all(
+      [
+        "",
+        '{not json\n{"type":"event"}\n{}',
+        '[]\n{"type":"event"}\n{}',
+        "not-an-envelope",
+      ].map(async (body) => {
+        const res = await post(body);
+        expect(res.status, JSON.stringify(body)).toBe(400);
+        expect(await res.json()).toEqual({ error: expect.any(String) });
+      }),
+    );
     expect((await post(gzipSync("{not json\n"), "gzip")).status).toBe(400);
     expect(buffer.read({ all: true })).toEqual([]);
     const id = "9ec79c33ec9942ab8353589fcb2e04dc";
@@ -946,9 +944,11 @@ describe("buildApp", () => {
         body,
       });
     for (const path of ["/stream", "/api/0/envelope/", "/api/0/envelope"]) {
+      // oxlint-disable-next-line no-await-in-loop -- each post stores into the shared retention buffer
       const res = await post(path, withId);
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("application/json");
+      // oxlint-disable-next-line no-await-in-loop -- each post stores into the shared retention buffer
       expect(await res.json()).toEqual({ id });
     }
     const gzipped = await post("/stream", gzipSync(withId), "gzip");
@@ -1180,6 +1180,88 @@ describe("buildApp", () => {
     expect(controls.status).toBe(403);
   });
 
+  test("CORS preflight allows an --allowed-origin origin and refuses others", async () => {
+    const retention = createLocalRetentionBuffer(10);
+    const app = buildApp(retention.buffer, {
+      uiActions: true,
+      retention,
+      allowedOrigins: ["https://myapp.local", "dev.test"],
+    });
+    const preflight = (origin: string) =>
+      app.request("/api/0/envelope/", {
+        method: "OPTIONS",
+        headers: {
+          Origin: origin,
+          "Access-Control-Request-Method": "POST",
+          "Access-Control-Request-Headers": "content-type",
+          "Access-Control-Request-Private-Network": "true",
+        },
+      });
+
+    const listed = await preflight("https://myapp.local");
+    expect(listed.status).toBe(204);
+    expect(listed.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+    expect(listed.headers.get("access-control-allow-methods")).toContain(
+      "POST",
+    );
+    expect(listed.headers.get("access-control-allow-private-network")).toBe(
+      "true",
+    );
+    const hostname = await preflight("http://dev.test:5173");
+    expect(hostname.headers.get("access-control-allow-origin")).toBe(
+      "http://dev.test:5173",
+    );
+
+    for (const origin of [
+      "https://other.local",
+      "http://myapp.local",
+      "https://api.dev.test",
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- a few sequential requests
+      const refused = await preflight(origin);
+      expect(refused.headers.get("access-control-allow-origin")).toBeNull();
+      expect(
+        refused.headers.get("access-control-allow-private-network"),
+      ).toBeNull();
+    }
+
+    const stream = await app.request("/stream", {
+      headers: { Origin: "https://myapp.local" },
+    });
+    expect(stream.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+    await stream.body?.cancel();
+
+    const ingest = await app.request("/stream", {
+      method: "POST",
+      headers: {
+        Origin: "https://myapp.local",
+        "Content-Type": SENTRY_CONTENT_TYPE,
+      },
+      body: TEST_ENVELOPE,
+    });
+    expect(ingest.headers.get("access-control-allow-origin")).toBe(
+      "https://myapp.local",
+    );
+    expect(retention.buffer.read({ all: true })).toHaveLength(1);
+  });
+
+  test("--allowed-origin does not widen what the hosted viewer can do", async () => {
+    const buffer = createLocalRetentionBuffer(10).buffer;
+    const app = buildApp(buffer, {
+      uiActions: true,
+      allowedOrigins: ["https://local.sentry.dev"],
+    });
+    const res = await app.request("/clear", {
+      method: "DELETE",
+      headers: { Origin: "https://local.sentry.dev" },
+    });
+    expect(res.status).toBe(403);
+  });
+
   test("CORS blocks non-localhost origins", async () => {
     const buffer = createLocalRetentionBuffer(10).buffer;
     const app = buildApp(buffer);
@@ -1251,6 +1333,41 @@ describe("buildApp", () => {
   test("SSE event type gains ;base64 suffix when the client asks for it", async () => {
     const chunk = await readFirstSSEEvent("/stream?base64=1");
     expect(chunk).toContain(`event: ${SENTRY_CONTENT_TYPE};base64\n`);
+  });
+});
+
+describe("sentry local serve --session", () => {
+  test("rejects a non-loopback --host before starting the daemon (CLI-5CY)", async () => {
+    const daemon = await import("../../../src/commands/local/daemon.js");
+    const create = vi.spyOn(daemon, "createLocalDaemonSession");
+    const func = (await serverCommand.loader()) as unknown as ServeFunc;
+    try {
+      const error = await func
+        .call(
+          { cwd: "/web" },
+          {
+            port: 8969,
+            host: "0.0.0.0",
+            quiet: true,
+            filter: [],
+            format: "human",
+            attributes: false,
+            open: false,
+            session: "web",
+          },
+        )
+        .catch((err: unknown) => err);
+      expect(error).toBeInstanceOf(ValidationError);
+      expect(error).toMatchObject({
+        field: "host.not_loopback",
+        message: expect.stringContaining(
+          "--session requires a loopback --host",
+        ),
+      });
+      expect(create).not.toHaveBeenCalled();
+    } finally {
+      create.mockRestore();
+    }
   });
 });
 
@@ -1627,6 +1744,7 @@ describe("oversized envelopes", () => {
     try {
       const app = buildApp(createLocalRetentionBuffer(10).buffer);
       for (let i = 0; i < 3; i++) {
+        // oxlint-disable-next-line no-await-in-loop -- drops count in order against one warning burst
         const response = await postOversized(
           app,
           "http://localhost:8969/stream",
@@ -1655,6 +1773,7 @@ describe("oversized envelopes", () => {
     const { server, port } = await tryListen(app, 0, "127.0.0.1");
     try {
       for (let i = 0; i < 3; i++) {
+        // oxlint-disable-next-line no-await-in-loop -- drops count in order against one warning burst
         const response = await realFetch(`http://127.0.0.1:${port}/stream`, {
           method: "POST",
           headers: { "Content-Type": SENTRY_CONTENT_TYPE },
@@ -1692,6 +1811,7 @@ describe("oversized envelopes", () => {
       const decoder = new TextDecoder();
       let text = "";
       while (!text.includes("\n\n")) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const { value, done } = await reader.read();
         if (done) break;
         text += decoder.decode(value, { stream: true });
@@ -1707,16 +1827,15 @@ describe("oversized envelopes", () => {
   test("a session tail warns when the daemon rejects an oversized envelope", async () => {
     const plane = createLocalControlPlane({ controlToken: "oversize-test" });
     const session = plane.sessionStore.create({ label: "web", cwd: "/web" });
-    const { ingest, stream } = plane.sessionStore.getCapabilities(session.id);
-    const base = `http://localhost:8969/_local/v1/sessions/${session.id}`;
+    const base = `http://localhost:8969/stream/${session.id}`;
     const savedFetch = globalThis.fetch;
     globalThis.fetch = async (input, init) => {
       const url = input instanceof Request ? input.url : input.toString();
       const response = await plane.app.request(url, init);
       setTimeout(() => {
         void (async () => {
-          await postOversized(plane.app, `${base}/ingest/${ingest}`);
-          await postOversized(plane.app, `${base}/ingest/${ingest}`);
+          await postOversized(plane.app, base);
+          await postOversized(plane.app, base);
           plane.sessionStore.close(session.id);
         })();
       }, 50);
@@ -1726,7 +1845,7 @@ describe("oversized envelopes", () => {
     try {
       await consumeSSE({
         url: "http://localhost:8969",
-        streamUrl: `${base}/stream?cap=${stream}`,
+        streamUrl: base,
         activeFilters: new Set(),
         signal: AbortSignal.timeout(3000),
       });

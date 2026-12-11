@@ -387,8 +387,10 @@ async function eventually<T>(
   done: (value: T) => boolean,
 ): Promise<T> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- polls until the daemon reaches the state
     const value = await read();
     if (done(value)) return value;
+    // oxlint-disable-next-line no-await-in-loop -- polls until the daemon reaches the state
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
   throw new Error("Timed out waiting for the Local daemon");

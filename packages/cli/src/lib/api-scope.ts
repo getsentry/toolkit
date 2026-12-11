@@ -45,6 +45,10 @@ export const SENTRY_SCOPES = [
   "alerts:write",
   "user_preference:read",
   "user_preference:write",
+  "saved_query:read",
+  "saved_query:write",
+  "dashboard:read",
+  "dashboard:write",
 ] as const;
 
 // Explicit alternation (not `<ns>:<action>` product) rejects nonexistent

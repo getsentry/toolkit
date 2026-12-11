@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SentryApiService } from "../../api-client";
+import { ISSUE_RELATION_TYPES } from "../../api-client/schema";
 import type {
   AssignedTo,
   Issue,
@@ -856,6 +857,7 @@ async function tryPostReasonComment(
       issueId: string;
       text: string;
     }) => Promise<unknown>;
+    signal?: AbortSignal | undefined;
   },
   organizationSlug: string,
   issueId: string,
@@ -875,7 +877,7 @@ async function tryPostReasonComment(
     if (isDuplicateCommentError(error)) {
       return { posted: true, duplicate: true };
     }
-    if (!(error instanceof ApiClientError)) {
+    if (!apiService.signal?.aborted && !(error instanceof ApiClientError)) {
       logIssue(error);
     }
     return {
@@ -921,10 +923,13 @@ async function tryGetRelatedIssues(
     return await apiService.getRelatedIssues({
       organizationSlug,
       issueId,
+      // The side quest reads only the related issues, not investigations
+      types: ISSUE_RELATION_TYPES,
       limit: RELATED_ISSUES_LIMIT,
     });
   } catch (error) {
     if (
+      !apiService.signal?.aborted &&
       !(error instanceof ApiClientError) &&
       !(error instanceof ConfigurationError)
     ) {

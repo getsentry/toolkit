@@ -1,6 +1,6 @@
 ---
 name: sentry-cli
-version: 0.52.0-dev.0
+version: 4.9.0-dev.0
 description: Guide for using the Sentry CLI to interact with Sentry from the command line. Use when the user asks about viewing issues, events, projects, organizations, making API calls, or authenticating with Sentry via CLI.
 requires:
   bins: ["sentry"]
@@ -223,7 +223,7 @@ sentry release deploy my-org/1.0.0 production
 - `--auto` requires a Sentry repository integration (GitHub/GitLab/Bitbucket). It matches your `origin` remote against Sentry's repo list. Without a git checkout, it uses the repository and commit from CI variables such as `GITHUB_REPOSITORY`/`GITHUB_SHA`, `CI_PROJECT_PATH`/`CI_COMMIT_SHA`, or `VERCEL_GIT_*` (Vercel production builds), so it works in builds without `.git`.
 - `--local` reads local git history, so it needs a git checkout. It does not need a repository integration.
 - Without a checkout or CI variables, pass the commit explicitly: `--commit owner/repo@<sha>`.
-- With no flag, `set-commits` tries `--auto` first and falls back to `--local` on failure. Without a git checkout there is nothing to fall back to, so the `--auto` error is reported.
+- When the org has no repository integration or no Sentry repository matches, `--auto` warns and falls back to local git history. Other errors still fail. Without a git checkout there is nothing to fall back to, so the `--auto` error is reported. With no flag, `set-commits` does the same as `--auto`.
 
 #### Investigate AI Agents
 
@@ -262,13 +262,13 @@ sentry agent-conversation view my-org/conv-123 --json
 
 ```bash
 # Add a build id to a wasm module (no auth required)
-sentry wasm-split app.wasm
+sentry debug-files wasm split app.wasm
 
 # Capture the build id for a later debug-files upload
-BUILD_ID=$(sentry wasm-split app.wasm)
+BUILD_ID=$(sentry debug-files wasm split app.wasm)
 
 # Split debug data into a companion and strip the shipped binary
-sentry wasm-split app.wasm --debug-out app.debug.wasm --strip
+sentry debug-files wasm split app.wasm --debug-out app.debug.wasm --strip
 ```
 
 #### Arbitrary API Access
@@ -464,12 +464,18 @@ Manage Sentry issues
 - `sentry issue list [<org/project>]` — List issues in a project
 - `sentry issue events <issue>` — List events for a specific issue
 - `sentry issue tags <issue> <key>` — Show the top values of an issue tag
+- `sentry issue activity <issue>` — Show the activity feed and comments of an issue
+- `sentry issue user-reports <issue>` — List the feedback users left on an issue's events
 - `sentry issue explain <issue...>` — Analyze one or more issues using Seer AI
 - `sentry issue plan <issue>` — Generate a solution plan using Seer AI
 - `sentry issue view <issue...>` — View details of one or more issues
-- `sentry issue resolve <issue>` — Mark an issue as resolved
-- `sentry issue unresolve <issue>` — Reopen a resolved issue
-- `sentry issue archive <issue>` — Archive (ignore) an issue
+- `sentry issue resolve <issue...>` — Mark one or more issues as resolved
+- `sentry issue unresolve <issue...>` — Reopen one or more resolved issues
+- `sentry issue archive <issue...>` — Archive (ignore) one or more issues
+- `sentry issue assign <issue assignee...>` — Assign one or more issues to a user or team
+- `sentry issue unassign <issue...>` — Clear the assignee of one or more issues
+- `sentry issue priority <issue priority...>` — Set the priority of one or more issues
+- `sentry issue comment <issue text...>` — Add a comment to an issue
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
 - `sentry issue unlink <issue> <url>` — Unlink an external issue
@@ -484,6 +490,8 @@ View, list, and send Sentry events
 - `sentry event list <issue>` — List events for an issue
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
+- `sentry event attachment list <org/project/event-id...>` — List an event's attachments
+- `sentry event attachment download <org/project/event-id attachment-id...>` — Download an event attachment
 
 → Full flags and examples: `references/event.md`
 
@@ -517,6 +525,7 @@ Manage Sentry alert rules
 Explore span, log, and metric attributes
 
 - `sentry attribute list [<target>] [<filter>]` — List attribute keys for spans, logs, or metrics
+- `sentry attribute view <attribute...>` — View an attribute's details
 
 → Full flags and examples: `references/attribute.md`
 
@@ -524,7 +533,7 @@ Explore span, log, and metric attributes
 
 Manage mobile build artifacts
 
-- `sentry build upload <path...>` — Upload builds to a project
+- `sentry build upload <org/project/path...>` — Upload builds to a project
 - `sentry build download <build-id>` — Download a build artifact
 
 → Full flags and examples: `references/build.md`
@@ -548,7 +557,7 @@ CLI-related commands
 
 Manage code mappings for stack trace linking
 
-- `sentry code-mappings upload <path>` — Upload code mappings for stack trace linking
+- `sentry code-mappings upload <org/project/path...>` — Upload code mappings for stack trace linking
 
 → Full flags and examples: `references/code-mappings.md`
 
@@ -561,24 +570,20 @@ List and view agent conversations
 
 → Full flags and examples: `references/agent-conversation.md`
 
-### Dart-symbol-map
-
-Work with Dart/Flutter symbol maps
-
-- `sentry dart-symbol-map upload <path>` — Upload a Dart/Flutter symbol map to Sentry
-
-→ Full flags and examples: `references/dart-symbol-map.md`
-
 ### Debug-files
 
 Work with debug information files
 
 - `sentry debug-files check <path>` — Inspect a debug information file
 - `sentry debug-files find <id...>` — Locate debug files for given debug identifiers
-- `sentry debug-files upload <path...>` — Upload debug information files to Sentry
+- `sentry debug-files upload <org/project/path...>` — Upload debug information files to Sentry
 - `sentry debug-files print-sources <path>` — List the source files a debug file references
 - `sentry debug-files bundle-sources <path>` — Bundle a debug file's source files for source context
 - `sentry debug-files bundle-jvm <path>` — Create a JVM source bundle for source context
+- `sentry debug-files proguard upload <org/project/path...>` — Upload ProGuard/R8 mapping files to Sentry
+- `sentry debug-files proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
+- `sentry debug-files dart-symbol-map upload <org/project/path...>` — Upload a Dart/Flutter symbol map to Sentry
+- `sentry debug-files wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
 
 → Full flags and examples: `references/debug-files.md`
 
@@ -621,24 +626,6 @@ List valid Sentry platform identifiers
 - `sentry platform list` — List all valid Sentry platform identifiers
 
 → Full flags and examples: `references/platform.md`
-
-### Proguard
-
-Work with ProGuard/R8 mapping files
-
-- `sentry proguard upload <path...>` — Upload ProGuard/R8 mapping files to Sentry
-- `sentry proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
-
-→ Full flags and examples: `references/proguard.md`
-
-### React-native
-
-Upload React Native sourcemaps from build steps
-
-- `sentry react-native gradle` — Upload a React Native bundle + sourcemap (Gradle build step)
-- `sentry react-native xcode <script-arg...>` — Upload React Native sourcemaps (Xcode build step)
-
-→ Full flags and examples: `references/react-native.md`
 
 ### Replay
 
@@ -756,7 +743,7 @@ Manage and compare snapshots
 
 - `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
 - `sentry snapshots download` — Download baseline snapshot images
-- `sentry snapshots upload <path>` — Upload snapshots to a project
+- `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshots.md`
 
@@ -765,8 +752,10 @@ Manage and compare snapshots
 Manage sourcemaps
 
 - `sentry sourcemap inject <directory>` — Inject debug IDs into JavaScript files and sourcemaps
-- `sentry sourcemap upload <directory>` — Upload sourcemaps to Sentry
+- `sentry sourcemap upload <org/project/directory...>` — Upload sourcemaps to Sentry
 - `sentry sourcemap resolve <directory>` — Resolve and report sourcemap linkage for JavaScript files
+- `sentry sourcemap react-native gradle` — Upload a React Native bundle + sourcemap (Gradle build step)
+- `sentry sourcemap react-native xcode <script-arg...>` — Upload React Native sourcemaps (Xcode build step)
 
 → Full flags and examples: `references/sourcemap.md`
 
@@ -860,14 +849,6 @@ Browse the Sentry API schema
 - `sentry schema <query...>` — Browse the Sentry API schema
 
 → Full flags and examples: `references/schema.md`
-
-### Wasm-split
-
-Add build ids to WebAssembly modules and split out debug data
-
-- `sentry wasm-split <input>` — Add build ids to WebAssembly modules and split out debug data
-
-→ Full flags and examples: `references/wasm-split.md`
 
 ## Global Options
 

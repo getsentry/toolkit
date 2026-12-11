@@ -19,10 +19,10 @@
  */
 
 import { ApiError, ValidationError } from "../errors.js";
+import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
 import { resolveOrgRegion } from "../region.js";
 import {
-  ASSEMBLE_MAX_WAIT_MS,
   ASSEMBLE_POLL_INTERVAL_MS,
   type AssembleResponse,
   assembleDebugFiles,
@@ -37,6 +37,7 @@ import {
   type UploadEncoding,
   uploadChunkPayloads,
 } from "./chunk-upload.js";
+import { ORG_FANOUT_CONCURRENCY } from "./infrastructure.js";
 
 const log = logger.withTag("api.debug-files");
 
@@ -359,9 +360,14 @@ async function postAssemble(
   project: string,
   bodies: readonly Record<string, AssembleFileEntry>[],
 ): Promise<DifAssembleResponse> {
+  const responses = await mapBounded(
+    bodies,
+    (body) => assembleDebugFiles(org, project, body),
+    ORG_FANOUT_CONCURRENCY,
+  );
   const merged: DifAssembleResponse = {};
-  for (const body of bodies) {
-    Object.assign(merged, await assembleDebugFiles(org, project, body));
+  for (const response of responses) {
+    Object.assign(merged, response);
   }
   return merged;
 }
@@ -584,11 +590,14 @@ export async function uploadDebugFiles(
       break;
     }
 
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     response = await postAssemble(org, project, bodies);
     evaluation = evaluateAssembly(response, chunked, wait);
     reportProcessing();
     // Re-sends report progress too, so a long retry does not look hung.
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await uploadMissing({
       chunked,
       missingChecksums: evaluation.missingChecksums,
@@ -606,6 +615,3 @@ export async function uploadDebugFiles(
     ...buildOversizeResults(dropped, effectiveMaxFileSize),
   ];
 }
-
-/** Default maximum wait for server-side DIF processing (`--wait`). */
-export const DEBUG_FILES_MAX_WAIT_MS = ASSEMBLE_MAX_WAIT_MS;

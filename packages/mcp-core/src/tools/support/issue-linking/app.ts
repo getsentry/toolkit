@@ -214,6 +214,7 @@ async function resolveFields(
       if (field.type === "select") {
         let choices = field.choices ?? field.options ?? [];
         if (field.uri) {
+          // oxlint-disable-next-line no-await-in-loop -- a field's options depend on the values chosen for earlier fields
           const options = await api.getSentryAppExternalRequestOptions({
             installationUuid,
             uri: validateUri(field.uri),

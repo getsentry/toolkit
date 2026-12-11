@@ -70,7 +70,9 @@ describe("command metadata in generated references", () => {
     );
     expect(
       formatCommandArguments(info(mergeCommand, "sentry issue merge")),
-    ).toContain("| `<issue...>` | Issue IDs to merge (2 or more required) |");
+    ).toContain(
+      "| `<issue...>` | Issue IDs or quoted search text to merge (2 or more required) |",
+    );
     expect(
       formatCommandArguments(info(createCommand, "sentry project create")),
     ).toContain("| `[<org>/]<name>:<platform>...` |");

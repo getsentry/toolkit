@@ -1,23 +1,34 @@
 import {
   abort,
   askForToolConfigPath,
+  askShouldCreateExampleComponent,
+  askShouldCreateExamplePage,
   confirmContinueIfNoOrDirtyGitRepo,
   createNewConfigFile,
+  featureSelectionPrompt,
   getPackageManager,
   installPackage,
   printSdkV11MigrationGuideIfOutdated,
 } from "../../../../../src/lib/wizard/utils/clack/index.js";
+import {
+  answerFlagBrief,
+  answerFlagQuestion,
+  setWizardAnswers,
+  WIZARD_ANSWER_FLAG_NAMES,
+  WIZARD_ANSWER_FLAGS,
+} from "../../../../../src/lib/wizard/utils/answers.js";
 import { WizardExitError } from "../../../../../src/lib/errors.js";
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as fs from "node:fs";
+import { stripVTControlCharacters } from "node:util";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as ChildProcess from "node:child_process";
 import type { PackageManager } from "../../../../../src/lib/wizard/utils/package-manager.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as PackageManagerUtils from "../../../../../src/lib/wizard/utils/package-manager.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
-import * as GitUtils from "../../../../../src/lib/wizard/utils/git.js";
+import * as GitUtils from "../../../../../src/lib/git.js";
 
 import {
   NPM,
@@ -74,8 +85,9 @@ vi.mock("@clack/prompts", () => ({
 }));
 const clackMock = clack as Mocked<typeof clack>;
 
-vi.mock("../../../../../src/lib/wizard/utils/git.js", () => ({
-  isInGitRepo: vi.fn(),
+vi.mock("../../../../../src/lib/git.js", async () => ({
+  ...(await vi.importActual("../../../../../src/lib/git.js")),
+  isInsideGitWorkTree: vi.fn(),
   getUncommittedOrUntrackedFilePaths: vi.fn(),
 }));
 
@@ -239,7 +251,7 @@ describe("installPackage", () => {
     expect(spawnSpy).toHaveBeenCalledWith(
       "npm",
       ["install", "@some/package", "--force"],
-      { shell: true, stdio: ["pipe", "pipe", "pipe"] },
+      { env: process.env, stdio: ["pipe", "pipe", "pipe"] },
     );
   });
 
@@ -270,7 +282,7 @@ describe("installPackage", () => {
       expect(spawnSpy).toHaveBeenCalledWith(
         "npm",
         ["install", "@sentry/sveltekit"],
-        { shell: true, stdio: ["pipe", "pipe", "pipe"] },
+        { env: process.env, stdio: ["pipe", "pipe", "pipe"] },
       );
     },
   );
@@ -301,7 +313,7 @@ describe("installPackage", () => {
       "npm",
 
       ["install", "@some/package", "--ignore-workspace-root-check", "--force"],
-      { shell: true, stdio: ["pipe", "pipe", "pipe"] },
+      { env: process.env, stdio: ["pipe", "pipe", "pipe"] },
     );
   });
 
@@ -314,7 +326,7 @@ describe("installPackage", () => {
     });
 
     expect(spawnSpy).toHaveBeenCalledWith("yarn", ["add", "@sentry/nextjs"], {
-      shell: true,
+      env: process.env,
       stdio: ["pipe", "ignore", "pipe"],
     });
   });
@@ -604,7 +616,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
 
   describe("non-interactive mode", () => {
     it("aborts without prompting when the project is not a git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(false);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(false);
 
       await expect(
         confirmContinueIfNoOrDirtyGitRepo({
@@ -624,7 +636,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("aborts without prompting when the repository has uncommitted or untracked files", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([
         "src/index.ts",
       ]);
@@ -655,7 +667,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
 
   describe("interactive mode (default)", () => {
     it("prompts to continue when the project is not a git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(false);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(false);
       mockUserResponse(clack.confirm as Mock, true);
 
       await confirmContinueIfNoOrDirtyGitRepo({
@@ -674,7 +686,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("prompts to continue when the repository has uncommitted or untracked files", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([
         "src/index.ts",
       ]);
@@ -703,7 +715,7 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
     });
 
     it("does not prompt or abort for a clean git repository", async () => {
-      (GitUtils.isInGitRepo as Mock).mockReturnValue(true);
+      (GitUtils.isInsideGitWorkTree as Mock).mockReturnValue(true);
       (GitUtils.getUncommittedOrUntrackedFilePaths as Mock).mockReturnValue([]);
 
       await confirmContinueIfNoOrDirtyGitRepo({
@@ -716,4 +728,103 @@ describe("confirmContinueIfNoOrDirtyGitRepo", () => {
       expect(exitSpy).not.toHaveBeenCalled();
     });
   });
+});
+
+describe("questions a flag answers", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    setWizardAnswers({});
+  });
+
+  const features = [
+    { id: "performance", flag: "tracing" },
+    { id: "replay", flag: "replay" },
+  ] as const;
+
+  it("featureSelectionPrompt asks only the features whose flag is unset", async () => {
+    setWizardAnswers({ replay: false });
+    mockUserResponse(clack.select as Mock, true);
+
+    const selected = await featureSelectionPrompt(features);
+
+    expect(selected).toEqual({ performance: true, replay: false });
+    expect(clackMock.select).toHaveBeenCalledTimes(1);
+    expect(clackMock.select).toHaveBeenCalledWith(
+      expect.objectContaining({ message: answerFlagQuestion("tracing") }),
+    );
+    expect(clackMock.log.info).toHaveBeenCalledWith(
+      "Session Replay: no (--no-replay)",
+    );
+  });
+
+  it("featureSelectionPrompt asks every feature without flags", async () => {
+    mockUserResponse(clack.select as Mock, false);
+    mockUserResponse(clack.select as Mock, true);
+
+    const selected = await featureSelectionPrompt(features);
+
+    expect(selected).toEqual({ performance: false, replay: true });
+    expect(clackMock.select).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([true, false])(
+    "--example-page and --example-component answer the example questions (%s)",
+    async (answer) => {
+      setWizardAnswers({
+        "example-page": answer,
+        "example-component": !answer,
+      });
+
+      expect(await askShouldCreateExamplePage()).toBe(answer);
+      expect(await askShouldCreateExampleComponent()).toBe(!answer);
+      expect(clackMock.select).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([true, false])(
+    "--update-packages answers the update question of an installed package (%s)",
+    async (answer) => {
+      setWizardAnswers({ "update-packages": answer });
+      const spawn = vi.spyOn(ChildProcess, "spawn");
+
+      await installPackage({
+        alreadyInstalled: true,
+        packageName: "@sentry/react-native",
+        packageManager: NPM,
+      });
+
+      expect(clackMock.confirm).not.toHaveBeenCalled();
+      expect(spawn.mock.calls.map(([, args]) => args)).toEqual(
+        answer ? [["install", "@sentry/react-native"]] : [],
+      );
+    },
+  );
+
+  it("an installed package's update question is asked without --update-packages", async () => {
+    mockUserResponse(clack.confirm as Mock, false);
+    const spawn = vi.spyOn(ChildProcess, "spawn");
+
+    await installPackage({
+      alreadyInstalled: true,
+      packageName: "@sentry/react-native",
+      packageManager: NPM,
+    });
+
+    expect(clackMock.confirm).toHaveBeenCalledTimes(1);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it.each(WIZARD_ANSWER_FLAG_NAMES)(
+    "--%s's help and prompt show the same question",
+    (flag) => {
+      const { label, question } = WIZARD_ANSWER_FLAGS[flag];
+
+      expect(question).toContain(label);
+      expect(answerFlagBrief(flag)).toContain(`"${question}"`);
+      expect(stripVTControlCharacters(answerFlagQuestion(flag))).toBe(question);
+    },
+  );
 });

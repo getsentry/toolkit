@@ -1,5 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { _enableTracingAndInstrumentationInConfig } from "../../../../../src/lib/wizard/sveltekit/sdk-setup/svelte-config.js";
+import {
+  _enableTracingAndInstrumentationInConfig,
+  adapterSupportsInstrumentation,
+} from "../../../../../src/lib/wizard/sveltekit/sdk-setup/svelte-config.js";
 
 describe("_enableTracingAndInstrumentationInConfig", () => {
   it("leaves already correct config unchanged", () => {
@@ -678,5 +681,57 @@ export default {
     expect(error).toBeUndefined();
     expect(result).toMatch(/tracing:\s*\{\s*server:\s*true/);
     expect(result).not.toMatch(/tracing:\s*\{\s*server:\s*false/);
+  });
+});
+
+describe("adapterSupportsInstrumentation", () => {
+  it("returns true without an adapter", () => {
+    expect(adapterSupportsInstrumentation({})).toBe(true);
+    expect(adapterSupportsInstrumentation({ kit: {} })).toBe(true);
+  });
+
+  it("returns true when the adapter supports instrumentation", () => {
+    expect(
+      adapterSupportsInstrumentation({
+        kit: {
+          adapter: {
+            name: "@sveltejs/adapter-node",
+            supports: { instrumentation: () => true },
+          },
+        },
+      }),
+    ).toBe(true);
+  });
+
+  it("returns false when the adapter doesn't declare support (adapter-static)", () => {
+    expect(
+      adapterSupportsInstrumentation({
+        kit: { adapter: { name: "@sveltejs/adapter-static" } },
+      }),
+    ).toBe(false);
+    expect(
+      adapterSupportsInstrumentation({
+        kit: { adapter: { name: "custom", supports: {} } },
+      }),
+    ).toBe(false);
+  });
+
+  it("returns false when the support check throws (adapter-auto)", () => {
+    expect(
+      adapterSupportsInstrumentation({
+        kit: {
+          adapter: {
+            name: "@sveltejs/adapter-auto",
+            supports: {
+              instrumentation: () => {
+                throw new Error(
+                  "`instrumentation.server.js` only works in certain environments",
+                );
+              },
+            },
+          },
+        },
+      }),
+    ).toBe(false);
   });
 });

@@ -1198,6 +1198,15 @@ export function formatFallbackLine(label: string): string {
   return `${muted(formatTime())} ${cyan("•")} ${bold(sanitize(label))}`;
 }
 
+/**
+ * Say why an envelope prints no events. Relay rejects these too; the receiver
+ * keeps the raw bytes, but without this line the tail looks like it got an
+ * empty envelope.
+ */
+function formatUndecodedEnvelopeLine(label: string): string {
+  return `${muted(formatTime())} ${formatType("invalid")} ${bold(sanitize(label))} could not be decoded: an item is cut off or malformed`;
+}
+
 /** Resolve a human label for a completely unparseable envelope. */
 export function resolveUnparseableLabel(container: {
   getContentType: () => string;
@@ -1746,7 +1755,7 @@ export function formatEnvelopeLines(
     if (activeFilters.size > 0) {
       return [];
     }
-    return [formatFallbackLine(resolveUnparseableLabel(container))];
+    return [formatUndecodedEnvelopeLine(resolveUnparseableLabel(container))];
   }
 
   const [header, items] = parsed.envelope;

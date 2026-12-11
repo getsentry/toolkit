@@ -5,9 +5,30 @@ import {
   type EventFilters,
   type EventColumn,
 } from "@/lib/event-filters.ts";
+import {
+  ArrowDownUp,
+  Check,
+  ChevronDown,
+  Columns3,
+  ListFilter,
+} from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
 import { Button } from "./ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu.tsx";
 import { pluralize } from "@/lib/presentation.ts";
+
+const SORT_OPTIONS: { value: EventFilters["sort"]; label: string }[] = [
+  { value: "received", label: "Received order" },
+  { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
+  { value: "duration", label: "Longest duration" },
+];
+const TOOLBAR_BUTTON = "h-8 gap-1.5 px-2 text-xs text-muted-foreground";
 function toggle(values: string[], value: string) {
   return values.includes(value)
     ? values.filter((entry) => entry !== value)
@@ -31,16 +52,23 @@ export function EventFilterControls({
     ...new Set(items.map((item) => loggerForItem(item) ?? "unknown")),
   ].sort();
   const count = filters.levels.length + filters.loggers.length;
+  const sortLabel =
+    SORT_OPTIONS.find((option) => option.value === filters.sort)?.label ??
+    filters.sort;
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs">
+    <div className="flex flex-wrap items-center gap-1 text-xs">
       <Popover>
         <PopoverTrigger asChild>
-          <Button variant="outline" className="h-7 px-2 text-xs">
+          <Button
+            variant="ghost"
+            className={`${TOOLBAR_BUTTON} ${count ? "text-foreground" : ""}`}
+          >
+            <ListFilter className="size-3.5" aria-hidden="true" />
             Filters{count ? ` (${count})` : ""}
           </Button>
         </PopoverTrigger>
         <PopoverContent
-          align="start"
+          align="end"
           className="max-h-80 w-64 space-y-3 overflow-auto"
         >
           <fieldset className="space-y-1">
@@ -87,31 +115,41 @@ export function EventFilterControls({
           ) : null}
         </PopoverContent>
       </Popover>
-      <label className="flex items-center gap-1">
-        Sort
-        <select
-          className="h-7 rounded border bg-background px-1"
-          value={filters.sort}
-          onChange={(event) =>
-            onChange({
-              ...filters,
-              sort: event.target.value as EventFilters["sort"],
-            })
-          }
-        >
-          <option value="received">Received order</option>
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-          <option value="duration">Longest duration</option>
-        </select>
-      </label>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            className={TOOLBAR_BUTTON}
+            aria-label={`Sort: ${sortLabel}`}
+          >
+            <ArrowDownUp className="size-3.5" aria-hidden="true" />
+            {sortLabel}
+            <ChevronDown className="size-3" aria-hidden="true" />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          {SORT_OPTIONS.map((option) => (
+            <DropdownMenuItem
+              key={option.value}
+              onSelect={() => onChange({ ...filters, sort: option.value })}
+            >
+              <Check
+                aria-hidden="true"
+                className={`size-3.5 ${option.value === filters.sort ? "" : "invisible"}`}
+              />
+              {option.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
       <Popover>
         <PopoverTrigger asChild>
-          <Button variant="ghost" className="h-7 px-2 text-xs">
+          <Button variant="ghost" className={TOOLBAR_BUTTON}>
+            <Columns3 className="size-3.5" aria-hidden="true" />
             Columns
           </Button>
         </PopoverTrigger>
-        <PopoverContent align="start" className="w-48 space-y-2">
+        <PopoverContent align="end" className="w-48 space-y-2">
           <p className="text-xs text-muted-foreground">
             Message is always shown.
           </p>
@@ -146,7 +184,7 @@ export function EventFilterControls({
       {count ? (
         <Button
           variant="ghost"
-          className="h-7 px-2 text-xs"
+          className={TOOLBAR_BUTTON}
           onClick={() =>
             onChange({
               ...defaultEventFilters,

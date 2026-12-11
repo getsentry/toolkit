@@ -99,6 +99,18 @@ for (const [name, filename, valid, invalid] of [
     "import * as utilities from './utilities.js';",
   ],
   [
+    "no-ad-hoc-timestamp-parse",
+    commands,
+    "const started = parseTimestamp(raw);",
+    "const started = Date.parse(raw);",
+  ],
+  [
+    "no-ad-hoc-timestamp-parse",
+    commands,
+    "const now = new Date(Date.now() - 1000);",
+    "const started = new Date(flags.started);",
+  ],
+  [
     "no-skipped-tests",
     "/repo/packages/cli/test/example.test.ts",
     "it('works', () => {});",
@@ -110,6 +122,52 @@ for (const [name, filename, valid, invalid] of [
     invalid: [{ filename, code: invalid, errors: 1 }],
   });
 }
+
+tester.run("use-shared-upload-flags", plugin.rules["use-shared-upload-flags"], {
+  valid: [
+    { filename: commands, code: "const flags = { wait: WAIT_FLAG };" },
+    {
+      filename: commands,
+      code: 'const flags = { "ignore-file": IGNORE_FILE_FLAG };',
+    },
+    {
+      filename: commands,
+      code: 'const flags = { wait: { ...WAIT_FLAG, brief: "Wait (on in CI)" } };',
+    },
+    { filename: commands, code: "upload({ wait, maxWaitMs });" },
+    {
+      filename: source,
+      code: 'export const WAIT_FLAG = { kind: "parsed", parse };',
+    },
+  ],
+  invalid: [
+    {
+      filename: commands,
+      code: 'const flags = { wait: { kind: "boolean", brief: "Wait" } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'const flags = { "no-wait": { kind: "boolean", brief: "No wait" } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'const flags = { "ignore-file": { kind: "parsed", parse: parseFilePath } };',
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: "const flags = { wait: { ...WAIT_FLAG, variadic: true } };",
+      errors: 1,
+    },
+    {
+      filename: commands,
+      code: 'const flags = { "ignore-file": { ...WAIT_FLAG } };',
+      errors: 1,
+    },
+  ],
+});
 
 tester.run("no-silent-catch", plugin.rules["no-silent-catch"], {
   valid: [
@@ -461,6 +519,16 @@ tester.run("no-raw-metadata-queries", plugin.rules["no-raw-metadata-queries"], {
     {
       filename: source,
       code: "runUpsert(db, 'metadata', data, keys);",
+      errors: 1,
+    },
+    {
+      filename: source,
+      code: "runUpsert(db, 'cache_metadata', data, keys);",
+      errors: 1,
+    },
+    {
+      filename: source,
+      code: "db.query('DELETE FROM cache_metadata WHERE key = ?');",
       errors: 1,
     },
   ],

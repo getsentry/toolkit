@@ -1,10 +1,16 @@
-import { LoaderCircle, RefreshCw } from "lucide-react";
+import { Folder, LoaderCircle, RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useSyncExternalStore } from "react";
-import type { ConnectionState } from "../lib/presentation.ts";
+import { type ConnectionState, folderName } from "../lib/presentation.ts";
 import type { ViewerSession } from "../lib/session-directory.ts";
 import { parseStreamEndpoint } from "../lib/spotlight.ts";
 import { Badge } from "./ui/badge.tsx";
 import { Button } from "./ui/button.tsx";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./ui/tooltip.tsx";
 
 export type CaptureHeaderProps = {
   streamUrl: string | null;
@@ -135,15 +141,33 @@ export function CaptureHeader({
             <output aria-label="Capture state">{state}</output>
           </Badge>
         </div>
-        {currentSession?.cwd ? (
-          <p
-            className="truncate text-xs text-muted-foreground"
-            title={currentSession.cwd}
-          >
-            {currentSession.cwd}
-          </p>
-        ) : null}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          {currentSession?.cwd ? (
+            // The folder name is enough to recognize a capture; the session
+            // picker and this tooltip keep the full path.
+            <TooltipProvider delayDuration={300}>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <span className="flex min-w-0 max-w-full items-center gap-1">
+                    <Folder className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="sr-only">
+                      Working directory {currentSession.cwd}
+                    </span>
+                    <span className="truncate" aria-hidden="true">
+                      {folderName(currentSession.cwd)}
+                    </span>
+                  </span>
+                </TooltipTrigger>
+                <TooltipContent
+                  side="bottom"
+                  align="start"
+                  className="max-w-[min(40rem,90vw)] break-all font-mono"
+                >
+                  {currentSession.cwd}
+                </TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          ) : null}
           <span>
             {connection === "connected"
               ? endpoint?.kind === "loopback"

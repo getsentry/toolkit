@@ -10,7 +10,7 @@ import {
   dashboardDetailsSchema,
   resolveDashboardId,
   resolveDashboardProjectConstraint,
-  toDashboardDetails,
+  toDashboardDetailsWithUrl,
 } from "../support/dashboards";
 
 export const getDashboardDetailsOutputSchema = z.object({
@@ -81,18 +81,11 @@ export default defineTool({
     });
 
     return structuredResult({
-      dashboard: toDashboardDetails({
+      dashboard: toDashboardDetailsWithUrl({
+        apiService,
+        organizationSlug,
         dashboard,
-        dashboardUrl: apiService.getDashboardUrl(
-          organizationSlug,
-          String(dashboard.id),
-          {
-            projectId:
-              scopedProject?.id ??
-              (dashboard.projects.length === 1 ? dashboard.projects[0] : null),
-            statsPeriod: dashboard.period ?? null,
-          },
-        ),
+        scopedProject,
       }),
     });
   },

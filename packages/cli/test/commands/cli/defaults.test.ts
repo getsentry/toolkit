@@ -369,6 +369,89 @@ describe("computeTelemetryEffective", () => {
       teardown();
     }
   });
+
+  const optOutVars = ["SENTRY_CLI_NO_TELEMETRY", "DO_NOT_TRACK"];
+
+  test.each(
+    optOutVars.flatMap((name) =>
+      ["1", "true", "TRUE", "yes", "on"].map((value) => [name, value]),
+    ),
+  )("%s=%j opts out", (name, value) => {
+    setup();
+    try {
+      process.env[name] = value;
+      expect(computeTelemetryEffective()).toEqual({
+        enabled: false,
+        source: `env:${name}`,
+      });
+    } finally {
+      teardown();
+    }
+  });
+
+  test.each(
+    optOutVars.flatMap((name) =>
+      ["0", "false", "FALSE", "no", "off", ""].map((value) => [name, value]),
+    ),
+  )("%s=%j does not opt out, so the preference applies", (name, value) => {
+    setup();
+    try {
+      setOnOffPreference("telemetry", false);
+      process.env[name] = value;
+      expect(computeTelemetryEffective()).toEqual({
+        enabled: false,
+        source: "preference",
+      });
+      setOnOffPreference("telemetry", true);
+      expect(computeTelemetryEffective()).toEqual({
+        enabled: true,
+        source: "preference",
+      });
+    } finally {
+      teardown();
+    }
+  });
+
+  test("SENTRY_CLI_NO_TELEMETRY=0 falls through to DO_NOT_TRACK", () => {
+    setup();
+    try {
+      process.env["SENTRY_CLI_NO_TELEMETRY"] = "0";
+      process.env["DO_NOT_TRACK"] = "true";
+      expect(computeTelemetryEffective()).toEqual({
+        enabled: false,
+        source: "env:DO_NOT_TRACK",
+      });
+    } finally {
+      teardown();
+    }
+  });
+
+  test("SENTRY_CLI_NO_TELEMETRY wins over DO_NOT_TRACK as the source", () => {
+    setup();
+    try {
+      process.env["SENTRY_CLI_NO_TELEMETRY"] = "yes";
+      process.env["DO_NOT_TRACK"] = "true";
+      expect(computeTelemetryEffective().source).toBe(
+        "env:SENTRY_CLI_NO_TELEMETRY",
+      );
+    } finally {
+      teardown();
+    }
+  });
+
+  test("false-like env values with no preference leave the default on", () => {
+    setup();
+    try {
+      process.env["SENTRY_CLI_NO_TELEMETRY"] = "false";
+      process.env["DO_NOT_TRACK"] = "0";
+      expect(computeTelemetryEffective()).toEqual({
+        enabled: true,
+        source: "default",
+      });
+    } finally {
+      teardown();
+    }
+  });
 });
 
 // ---------------------------------------------------------------------------

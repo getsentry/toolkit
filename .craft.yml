@@ -1,4 +1,4 @@
-minVersion: "3.11.0"
+minVersion: "3.17.0"
 workspaces:
   packages/cli:
     changelog:
@@ -40,13 +40,22 @@ workspaces:
         artifacts:
           Build:
             - "/^sentry-.*$/"
+            - "/^zst-.*$/"
             - "npm-package"
+            - "npm-package-sentry-cli"
+            - "/^pypi-wheel-.*$/"
             - "mcp-server-npm-package"
             - "vercel"
             - "install-scripts"
+            - "maven-sentry-cli"
     targets:
       - name: npm
         includeNames: '/^sentry-\d.*\.tgz$/'
+      # The same package under the v3 name. An npm owner deprecates it in
+      # favor of `sentry` after the first release.
+      - name: npm
+        id: "@sentry/cli"
+        includeNames: &npm-sentry-cli '/^sentry-cli-\d.*\.tgz$/'
       # The standalone MCP server, published at the CLI's version.
       - name: npm
         id: "@sentry/mcp-server"
@@ -57,9 +66,32 @@ workspaces:
         manifest: server.json
       - name: github
         tagPrefix: "cli@"
+        # The maven target publishes this bundle of the .gz assets.
+        excludeNames: &maven-bundle '/^maven-sentry-cli\.zip$/'
+      # PyPI and Sentry's internal index, under the v3 package name.
+      - name: pypi
+        includeNames: &wheels '/^sentry_cli-.*\.whl$/'
+      - name: sentry-pypi
+        internalPypiRepo: getsentry/pypi
+        includeNames: *wheels
+      # The v3 download location, downloads.sentry-cdn.com/sentry-cli/. v4
+      # binaries keep their own names, so URLs of v3 binary names keep serving
+      # v3: the v3 releases' files, and the 3.x files left in latest/.
+      - name: gcs
+        bucket: sentry-sdk-assets
+        includeNames: &cdn-binaries '/^sentry-(darwin|linux|windows)-(arm64|x64)(-musl)?(\.exe)?(\.gz)?$/'
+        paths:
+          - path: /sentry-cli/{{version}}/
+            metadata:
+              cacheControl: public, max-age=2592000
+          - path: /sentry-cli/latest/
+            metadata:
+              cacheControl: public, max-age=600
       - name: vercel
         projectId: prj_wVkOnIwI3eIQbGD1Gw7qS1MqFFIK
       - name: registry
+        # Links every other artifact. The bundle isn't a release asset.
+        excludeNames: *maven-bundle
         apps:
           "app:sentry":
             name: "Sentry CLI"
@@ -67,6 +99,21 @@ workspaces:
             mainDocsUrl: "https://cli.sentry.dev"
             urlTemplate: "https://github.com/getsentry/toolkit/releases/download/cli@{{version}}/{{file}}"
             includeNames: '/^sentry-.*\.gz$/'
+            checksums:
+              - algorithm: sha256
+                format: hex
+      # The v3 app. Lists only the files the gcs target uploads: the registry
+      # target links every artifact that its target-level includeNames lets
+      # through, and ignores includeNames under an app.
+      - name: registry
+        id: "app:sentry-cli"
+        includeNames: *cdn-binaries
+        apps:
+          "app:sentry-cli":
+            name: "Sentry CLI"
+            packageUrl: "https://www.npmjs.com/package/sentry"
+            mainDocsUrl: "https://cli.sentry.dev"
+            urlTemplate: "https://downloads.sentry-cdn.com/sentry-cli/{{version}}/{{file}}"
             checksums:
               - algorithm: sha256
                 format: hex
@@ -115,6 +162,22 @@ workspaces:
               # are cleaned up by `brew uninstall`. Writing into $HOME from
               # post_install does not work: it runs under a throwaway HOME.
               generate_completions_from_executable(bin/"sentry", "cli", "completion")
+              # Run as `sentry-cli`, the binary runs as `sentry` and warns that
+              # the command is now `sentry`, so v3 scripts don't get "command
+              # not found".
+              bin.install_symlink "sentry" => "sentry-cli" unless other_sentry_cli?
+            end
+
+            # Another `sentry-cli`, such as sentry-cli@3's, keeps working: a
+            # shim would shadow it on PATH, and its link would conflict with
+            # the shim's, which leaves `sentry` unlinked. This formula's own
+            # shim from an earlier version does not count.
+            def other_sentry_cli?
+              cellar = "#{HOMEBREW_CELLAR.realpath}/#{name}/"
+              [HOMEBREW_PREFIX/"bin", *ORIGINAL_PATHS].any? do |dir|
+                cli = dir/"sentry-cli"
+                cli.exist? && !cli.realpath.to_s.start_with?(cellar)
+              end
             end
 
             def caveats
@@ -131,8 +194,53 @@ workspaces:
 
             test do
               assert_match version.to_s, shell_output("#{bin}/sentry --version").chomp
+              if (bin/"sentry-cli").exist?
+                output = shell_output("#{bin}/sentry-cli --version 2>&1")
+                assert_match version.to_s, output
+                assert_match "sentry-cli is now sentry", output
+              end
             end
           end
+      # The Docker image: cli-build.yml pushes it to GHCR, tagged with the
+      # release commit, and these copy it to Docker Hub.
+      - name: docker
+        id: Docker Hub (release)
+        source: ghcr.io/getsentry/toolkit/sentry-cli
+        target: getsentry/sentry-cli
+      - name: docker
+        id: Docker Hub (latest)
+        source: ghcr.io/getsentry/toolkit/sentry-cli
+        target:
+          image: getsentry/sentry-cli
+          format: "{{{image}}}:latest"
+      # `4` tracks 4.x, like getsentry/sentry-cli's `3`. Craft's docker target
+      # has no major-version variable, so v5 needs this changed. Like `latest`,
+      # every release moves it, including prereleases and patches of an older
+      # minor.
+      - name: docker
+        id: Docker Hub (4)
+        source: ghcr.io/getsentry/toolkit/sentry-cli
+        target:
+          image: getsentry/sentry-cli
+          format: "{{{image}}}:4"
+      # io.sentry:sentry-cli on Maven Central: a POM, Gradle module metadata,
+      # and one .gz binary per platform classifier. See
+      # packages/cli/script/lib/maven-bundle.ts. Classified files and the
+      # module metadata of a pom-packaged bundle need Craft 3.17.0. Last,
+      # since Central can't take a version back.
+      - name: maven
+        includeNames: *maven-bundle
+        mavenCliPath: mvn
+        mavenSettingsPath: packages/cli/packaging/maven-settings.xml
+        mavenRepoId: ossrh-staging-api
+        mavenRepoUrl: https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/
+        android: false
+    # Fail before publishing anything if an artifact for the v3 names, or the
+    # Maven Central bundle, is missing.
+    requireNames:
+      - *npm-sentry-cli
+      - *wheels
+      - *maven-bundle
   # Standalone npm libraries. Each is released on its own, with
   # `<name>@<version>` tags and `release/<name>/<version>` branches, and
   # `merge-jobs.yml` packs every one of them. To publish another package
@@ -141,7 +249,12 @@ workspaces:
   # Craft bumps package.json through the npm target. `wizard` is the
   # deprecated @sentry/wizard forwarder; it starts at 10.0.0 so npm's `latest`
   # moves forward from 9.x, and CLI releases don't bump or publish it.
-  packages/{http,logger,wizard}:
+  # `spotlight` is the deprecated @spotlightjs/spotlight forwarder to
+  # `sentry local`, which starts at 5.0.0 after Spotlight's 4.x the same way.
+  # `cli-sqlite-wasm` is the CLI's optional WASM SQLite driver. Its version is
+  # the node-sqlite3-wasm version it pins, so release it with that exact
+  # `version`, before the CLI release that pins it.
+  packages/{http,logger,wizard,spotlight,cli-sqlite-wasm}:
     changelog:
       policy: auto
     releaseBranchPrefix: "release/{{workspaceName}}"

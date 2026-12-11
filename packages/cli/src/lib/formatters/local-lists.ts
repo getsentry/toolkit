@@ -62,6 +62,8 @@ const SESSION_COLUMNS: Column<LocalSession>[] = [
     header: "DIRECTORY",
     value: (session) => cell(session.cwd),
     minWidth: "DIRECTORY".length,
+    // The last folders tell sessions apart; the root rarely does.
+    truncateFrom: "start",
   },
 ];
 

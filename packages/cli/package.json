@@ -1,6 +1,6 @@
 {
   "name": "sentry",
-  "version": "0.52.0-dev.0",
+  "version": "4.9.0-dev.0",
   "description": "Sentry CLI - A command-line interface for using Sentry built by robots and humans for robots and humans",
   "repository": {
     "type": "git",
@@ -29,9 +29,8 @@
     "dist/*.mjs",
     "dist/index.d.cts",
     "dist/index.d.mts",
-    "dist/node-sqlite3-wasm.wasm",
     "dist/assets/spleen-8x16.bin",
-    "dist/vendor/symbolic_bg.wasm",
+    "dist/vendor/symbolic_bg.wasm.br",
     "LICENSE.md",
     "THIRD_PARTY_LICENSES.md",
     "README.md"
@@ -39,6 +38,9 @@
   "license": "FSL-1.1-Apache-2.0",
   "engines": {
     "node": ">=20.0"
+  },
+  "optionalDependencies": {
+    "@sentry/cli-sqlite-wasm": "0.8.59"
   },
   "devEngines": {
     "runtime": {
@@ -62,8 +64,8 @@
     "typecheck": "pnpm --filter @sentry/mcp-core run build && node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts docs sdk && tsc --noEmit -p tsconfig.json && tsc --noEmit -p script && tsc --noEmit -p test",
     "lint": "pnpm -w exec oxlint --report-unused-disable-directives packages/cli && pnpm -w exec oxfmt --check packages/cli",
     "lint:fix": "pnpm -w exec oxlint --fix packages/cli && pnpm -w exec oxfmt --write packages/cli",
-    "test": "pnpm run test:unit",
-    "test:unit": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts docs sdk && vitest run test/lib test/commands test/types test/script --coverage",
+    "test": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts docs sdk && vitest run test/lib test/commands test/types test/script",
+    "test:unit": "pnpm run test --coverage",
     "test:changed": "node --experimental-strip-types --import ./script/require-shim.mjs script/generate.ts docs sdk && vitest run --changed",
     "test:e2e": "pnpm ts script/prepare-e2e-bundle.ts && vitest run test/e2e",
     "test:wizard-e2e": "pnpm ts script/prepare-e2e-bundle.ts && vitest run -c test/wizard-e2e/vitest.config.ts",
@@ -129,14 +131,13 @@
     "esbuild": "^0.28.1",
     "fast-check": "^4.8.0",
     "fflate": "^0.8.3",
-    "fossilize": "^0.10.1",
+    "fossilize": "^0.13.0",
     "hono": "catalog:",
     "http-cache-semantics": "^4.2.0",
     "ignore": "^7.0.5",
     "jpeg-js": "^0.4.4",
     "magicast": "0.2.11",
     "marked": "catalog:",
-    "node-sqlite3-wasm": "0.8.59",
     "p-limit": "^7.3.0",
     "peggy": "^5.1.0",
     "picomatch": "^4.0.4",
@@ -148,14 +149,13 @@
     "semver": "^7.8.5",
     "shell-quote": "^1.11.0",
     "string-width": "^8.2.1",
-    "tinyglobby": "^0.2.17",
     "typescript": "catalog:",
     "undici-types": "^6.21.0",
     "uuidv7": "^1.2.1",
     "valibot": "^1.4.2",
     "vitest": "catalog:",
     "wrap-ansi": "^10.0.0",
-    "xcode": "3.0.1",
+    "xcode": "4.0.0",
     "yauzl": "3.4.0"
   }
 }

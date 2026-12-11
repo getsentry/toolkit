@@ -6,90 +6,113 @@ afterEach(() => {
   cleanup();
   localStorage.clear();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
-test("keyboard resizing is bounded, persists, and preserves inspector space", () => {
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
-    width: 900,
-    left: 0,
-  } as DOMRect);
-  const { unmount } = render(
+function renderWorkspace(storageKey = "test.width") {
+  return render(
     <ResizableWorkspace
       list={<p>Events</p>}
       listLabel="Event list"
-      storageKey="test.width"
+      storageKey={storageKey}
     >
       <p>Inspector</p>
     </ResizableWorkspace>,
   );
-  const separator = screen.getByRole("separator", {
-    name: "Resize Event list",
-  });
-  fireEvent.keyDown(separator, { key: "End" });
-  expect(Number(separator.getAttribute("aria-valuenow"))).toBeLessThanOrEqual(
-    574,
-  );
-  expect(Number(localStorage.getItem("test.width"))).toBeLessThanOrEqual(574);
-  fireEvent.keyDown(separator, { key: "Home" });
-  expect(separator.getAttribute("aria-valuenow")).toBe("256");
-  fireEvent.keyDown(separator, { key: "ArrowRight" });
-  expect(separator.getAttribute("aria-valuenow")).toBe("272");
-  unmount();
-  render(
-    <ResizableWorkspace
-      list={<p>Events</p>}
-      listLabel="Event list"
-      storageKey="test.width"
-    >
-      <p>Inspector</p>
-    </ResizableWorkspace>,
-  );
-  expect(screen.getByRole("separator").getAttribute("aria-valuenow")).toBe(
-    "272",
-  );
-});
+}
 
-test("invalid saved widths and unavailable storage leave a usable workspace", () => {
-  localStorage.setItem("test.width", "NaN");
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-    throw new Error("blocked");
-  });
-  render(
-    <ResizableWorkspace
-      list="Events"
-      listLabel="Event list"
-      storageKey="test.width"
-    >
-      Inspector
-    </ResizableWorkspace>,
+/** jsdom has no layout, so place the panes as a 1200px desktop browser would. */
+function layOutDesktop(storageKey: string) {
+  const boxes: Record<string, [left: number, width: number]> = {
+    [storageKey]: [0, 1200],
+    list: [0, 480],
+    separator: [480, 1],
+    inspector: [481, 719],
+  };
+  const boxOf = (element: HTMLElement) =>
+    boxes[
+      element.getAttribute("role") === "separator" ? "separator" : element.id
+    ] ?? [0, 0];
+  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return boxOf(this)[0];
+    },
   );
-  const separator = screen.getByRole("separator");
-  fireEvent.keyDown(separator, { key: "ArrowRight" });
-  expect(separator.getAttribute("aria-valuenow")).toBe("368");
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
+    function (this: HTMLElement) {
+      return boxOf(this)[1];
+    },
+  );
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(800);
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
+    function (this: HTMLElement) {
+      const [left, width] = boxOf(this);
+      return new DOMRect(left, 0, width, 800);
+    },
+  );
+}
+
+test("wide workspaces show the list, a labeled separator, and the inspector", () => {
+  renderWorkspace();
+  expect(
+    screen.getByRole("complementary", { name: "Event list" }),
+  ).toBeDefined();
+  expect(
+    screen.getByRole("separator", { name: "Resize Event list" }),
+  ).toBeDefined();
   expect(screen.getByText("Inspector")).toBeDefined();
 });
 
-test("pointer drag resizes the list and cancellation ends the drag", () => {
-  const capture = vi.fn();
-  Object.defineProperty(HTMLElement.prototype, "setPointerCapture", {
-    configurable: true,
-    value: capture,
+test("narrow windows stack the list above the inspector", () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  renderWorkspace();
+  expect(
+    screen.getByRole("complementary", { name: "Event list" }).className,
+  ).toContain("h-44");
+  expect(screen.queryByRole("separator")).toBeNull();
+  expect(screen.getByText("Inspector")).toBeDefined();
+});
+
+test("keyboard resizing saves the layout for the next visit", () => {
+  layOutDesktop("keyboard.width");
+  const { unmount } = renderWorkspace("keyboard.width");
+  const separator = screen.getByRole("separator", {
+    name: "Resize Event list",
   });
-  render(
-    <ResizableWorkspace
-      list="Events"
-      listLabel="Event list"
-      storageKey="pointer.width"
-    >
-      Inspector
-    </ResizableWorkspace>,
-  );
-  const separator = screen.getByRole("separator");
-  fireEvent.pointerDown(separator, { button: 0, clientX: 352, pointerId: 1 });
-  fireEvent.pointerMove(separator, { clientX: 480, pointerId: 1 });
-  expect(separator.getAttribute("aria-valuenow")).toBe("480");
-  fireEvent.pointerCancel(separator, { pointerId: 1 });
-  fireEvent.pointerMove(separator, { clientX: 600, pointerId: 1 });
-  expect(separator.getAttribute("aria-valuenow")).toBe("480");
-  expect(localStorage.getItem("pointer.width")).toBe("480");
+  // The list starts at 40% of the workspace.
+  expect(separator.getAttribute("aria-valuenow")).toBe("40");
+  fireEvent.keyDown(separator, { key: "ArrowRight" });
+  const resized = Number(separator.getAttribute("aria-valuenow"));
+  expect(resized).toBeGreaterThan(40);
+  const saved = localStorage.getItem("react-resizable-panels:keyboard.width");
+  expect(JSON.parse(saved ?? "{}")).toMatchObject({ list: resized });
+  unmount();
+  renderWorkspace("keyboard.width");
+  expect(
+    screen
+      .getByRole("separator", { name: "Resize Event list" })
+      .getAttribute("aria-valuenow"),
+  ).toBe(String(resized));
+});
+
+test("unavailable storage leaves a usable workspace", () => {
+  layOutDesktop("blocked.width");
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("blocked");
+  });
+  renderWorkspace("blocked.width");
+  const separator = screen.getByRole("separator", {
+    name: "Resize Event list",
+  });
+  fireEvent.keyDown(separator, { key: "ArrowRight" });
+  expect(Number(separator.getAttribute("aria-valuenow"))).toBeGreaterThan(40);
+  expect(screen.getByText("Inspector")).toBeDefined();
 });

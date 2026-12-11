@@ -326,6 +326,7 @@ export async function detectAgentFromProcessTree(): Promise<
   let pid = process.ppid;
 
   for (let depth = 0; depth < MAX_ANCESTOR_DEPTH && pid > 1; depth++) {
+    // oxlint-disable-next-line no-await-in-loop -- walks up the process tree; each parent comes from the step before
     const info = await _getProcessInfo(pid);
     if (!info) {
       break;

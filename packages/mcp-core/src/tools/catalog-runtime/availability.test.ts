@@ -2,7 +2,7 @@ import { getClient } from "@sentry/core";
 import { describe, expect, it, vi } from "vitest";
 import type { Skill } from "../../skills";
 import { getServerContext } from "../../test-setup";
-import type { ServerContext } from "../../types";
+import type { Distribution, ServerContext } from "../../types";
 import addTeamToProject from "../catalog/add-team-to-project";
 import catalogTools from "../catalog";
 import createProject from "../catalog/create-project";
@@ -100,6 +100,26 @@ describe("catalog availability", () => {
     expect(getSearchableToolNames(context)).toContain(
       "submit_feedback_to_sentry_team",
     );
+  });
+
+  it("serves a tool with distributions only in those distributions", () => {
+    const tools = {
+      update_project: { ...updateProject, distributions: ["cli"] as const },
+    };
+    const namesIn = (distribution?: Distribution) => {
+      const context = getProjectManagementContext();
+      return getSearchableTools({
+        tools,
+        context: distribution ? { ...context, distribution } : context,
+        experimentalMode: false,
+        useDefaultSurfacePolicy: false,
+      }).map(({ tool }) => tool.name);
+    };
+
+    expect(namesIn("cli")).toEqual(["update_project"]);
+    expect(namesIn("stdio")).toEqual([]);
+    expect(namesIn("cloud")).toEqual([]);
+    expect(namesIn()).toEqual([]);
   });
 
   it("hides create_project from project-scoped project-management sessions", () => {

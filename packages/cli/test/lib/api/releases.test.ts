@@ -55,6 +55,7 @@ const {
   updateRelease,
 } = await import("../../../src/lib/api/releases.js");
 
+import type { ReleaseSortValue } from "../../../src/lib/api/releases.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { CONFIG_DIR_ENV_VAR } from "../../../src/lib/db/index.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
@@ -148,6 +149,22 @@ describe("getRelease", () => {
     expect(release.version).toBe("1.0.0");
     expect(release.shortVersion).toBe("1.0.0");
     expect(release.id).toBe(1);
+  });
+
+  test("rejects a 200 response missing version with ApiError", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await getRelease("test-org", "1.0.0").catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
   });
 });
 
@@ -314,6 +331,24 @@ describe("createRelease", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect(classifySilenced(error)).toBeNull();
   });
+
+  test.each([200, 208])(
+    "rejects a %i response missing version with ApiError",
+    async (status) => {
+      globalThis.fetch = mockFetch(async () => Response.json({}, { status }));
+
+      const error = await createRelease("test-org", {
+        version: "1.0.0",
+        projects: ["web"],
+      }).catch((e: unknown) => e);
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(status);
+      expect((error as ApiError).message).toContain(
+        "/organizations/test-org/releases/",
+      );
+    },
+  );
 });
 
 // =============================================================================
@@ -376,6 +411,72 @@ describe("updateRelease", () => {
     expect(calls).toBe(1);
   });
 
+  describe("while another set-commits holds the release's commit lock", () => {
+    const LOCKED = {
+      detail: "Release commits are currently being processed",
+    };
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    test("retries the 409 and sets the commits once the lock frees", async () => {
+      let calls = 0;
+      globalThis.fetch = mockFetch(async () => {
+        calls += 1;
+        return calls === 1
+          ? Response.json(LOCKED, { status: 409 })
+          : Response.json(SAMPLE_RELEASE);
+      });
+
+      const pending = setCommitsLocal("test-org", "1.0.0", [{ id: "abc123" }]);
+      await vi.advanceTimersByTimeAsync(30_000);
+
+      await expect(pending).resolves.toMatchObject({ version: "1.0.0" });
+      expect(calls).toBe(2);
+    });
+
+    test("gives up after the retry budget and surfaces the 409", async () => {
+      let calls = 0;
+      globalThis.fetch = mockFetch(async () => {
+        calls += 1;
+        return Response.json(LOCKED, { status: 409 });
+      });
+
+      const pending = setCommitsLocal("test-org", "1.0.0", [
+        { id: "abc123" },
+      ]).catch((e: unknown) => e);
+      await vi.advanceTimersByTimeAsync(30_000);
+      const error = await pending;
+
+      expect(error).toBeInstanceOf(ApiError);
+      expect((error as ApiError).status).toBe(409);
+      expect((error as ApiError).detail).toContain(LOCKED.detail);
+      expect(calls).toBe(3);
+    });
+  });
+
+  test("does not retry a 400 when setting commits", async () => {
+    let calls = 0;
+    globalThis.fetch = mockFetch(async () => {
+      calls += 1;
+      return Response.json(
+        { commits: ["Invalid commit data"] },
+        { status: 400 },
+      );
+    });
+
+    const error = await setCommitsLocal("test-org", "1.0.0", [
+      { id: "abc123" },
+    ]).catch((e: unknown) => e);
+
+    expect((error as ApiError).status).toBe(400);
+    expect(calls).toBe(1);
+  });
+
   test("does not retry a 503 when setting commits", async () => {
     let calls = 0;
     globalThis.fetch = mockFetch(async () => {
@@ -389,6 +490,23 @@ describe("updateRelease", () => {
 
     expect((error as ApiError).status).toBe(503);
     expect(calls).toBe(1);
+  });
+
+  test("rejects a 200 {} response with ApiError naming the release endpoint", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await setCommitsLocal("test-org", "1.0.0", [
+      { id: "abc123" },
+    ]).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+    expect((error as ApiError).exitCode).toBe(EXIT.API);
   });
 });
 
@@ -1166,6 +1284,23 @@ describe("setCommitsWithRefs", () => {
       "/api/0/organizations/test-org/releases/release%2Ffeature/",
     ]);
   });
+
+  test("rejects a 200 {} response with ApiError naming the release endpoint", async () => {
+    globalThis.fetch = mockFetch(async () =>
+      Response.json({}, { status: 200 }),
+    );
+
+    const error = await setCommitsWithRefs("test-org", "1.0.0", []).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(200);
+    expect((error as ApiError).message).toContain(
+      "/organizations/test-org/releases/1.0.0/",
+    );
+    expect((error as ApiError).exitCode).toBe(EXIT.API);
+  });
 });
 
 describe("explainSetCommitsError", () => {
@@ -1522,7 +1657,14 @@ describe("listReleasesPaginated", () => {
     expect(result.data).toHaveLength(0);
   });
 
-  test.each(["sessions", "users", "crash_free_sessions", "crash_free_users"])(
+  const sessionSorts: ReleaseSortValue[] = [
+    "sessions",
+    "users",
+    "crash_free_sessions",
+    "crash_free_users",
+  ];
+
+  test.each(sessionSorts)(
     "requests flattened results when sorting by %s",
     async (sort) => {
       let flatten: string | null = null;

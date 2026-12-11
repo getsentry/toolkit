@@ -46,7 +46,7 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
   {
     name: "SENTRY_AUTH_TOKEN",
     description:
-      "Authentication token for the Sentry API. This is the primary way to authenticate in CI/CD pipelines and scripts where interactive login is not possible.\n\nYou can create auth tokens in your [Sentry account settings](https://sentry.io/settings/account/api/auth-tokens/). When a stored OAuth login from `sentry auth login` also exists, the stored login is used by default and the env token acts as one more account: commands targeting an organization it can access (as listed by `sentry org list`) use it, and so does its own server when no stored login is on it. That requires its server to be known from a trusted source: an organization auth token's own URL, or sentry.io (a `SENTRY_HOST`/`SENTRY_URL` from the environment counts only when it is a sentry.io URL). For any other token on a self-hosted server, set `SENTRY_FORCE_ENV_TOKEN=1`. Set `SENTRY_FORCE_ENV_TOKEN=1` to use only the env token.",
+      "Authentication token for the Sentry API. This is the primary way to authenticate in CI/CD pipelines and scripts where interactive login is not possible.\n\nYou can create auth tokens in your [Sentry account settings](https://sentry.io/settings/account/api/auth-tokens/). When a stored OAuth login from `sentry auth login` also exists, the stored login is used by default and the env token acts as one more account: commands targeting an organization it can access (as listed by `sentry org list`) use it, and so does its own server when no stored login is on it. That requires its server to be known from a trusted source: an organization auth token's own URL, or sentry.io (a `SENTRY_HOST`/`SENTRY_URL` from the environment counts only when it is a sentry.io URL). For any other token on a self-hosted server, set `SENTRY_FORCE_ENV_TOKEN=1`. Set `SENTRY_FORCE_ENV_TOKEN=1` to use only the env token.\n\nIn CI, a token without its own server URL (anything but an organization auth token) follows `SENTRY_HOST`/`SENTRY_URL`, so a build step that can set environment variables can send it to another host. The CLI warns when such a token goes to a self-hosted server; use an organization auth token (`sentry token create`) instead.",
     example: "sntrys_YOUR_TOKEN_HERE",
     topLevel: true,
     briefDescription: "Auth token used for API requests (CI, scripts).",
@@ -97,7 +97,7 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     name: "SENTRY_DSN",
     description:
       "Sentry DSN for project auto-detection. This is the same DSN you use in `Sentry.init()`. The CLI resolves it to determine your organization and project.\n\nThe CLI also detects DSNs from `.env` files and source code automatically — see [DSN Auto-Detection](../features/#dsn-auto-detection).",
-    example: "https://key@o123.ingest.us.sentry.io/456",
+    example: "https://examplePublicKey@o0.ingest.sentry.io/0",
     topLevel: true,
     briefDescription: "DSN used to auto-detect org + project.",
   },
@@ -226,6 +226,26 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     example: "/path/to/corporate-ca.pem",
     selfHosted: true,
   },
+  {
+    name: "HTTPS_PROXY",
+    description:
+      "Proxy URL for HTTPS requests. The lowercase `https_proxy` also works and wins when both are set. " +
+      "The standalone binary and Node.js 24.14+ honor it without `NODE_USE_ENV_PROXY`; " +
+      "on older Node.js, set `NODE_USE_ENV_PROXY=1` (Node.js 22.21+).",
+    example: "http://proxy.example.com:3128",
+  },
+  {
+    name: "HTTP_PROXY",
+    description:
+      "Proxy URL for plain HTTP requests, such as to a self-hosted Sentry on `http://`. The lowercase `http_proxy` also works.",
+    example: "http://proxy.example.com:3128",
+  },
+  {
+    name: "NO_PROXY",
+    description:
+      "Comma-separated hosts that skip the proxy. The lowercase `no_proxy` also works.",
+    example: "localhost,.internal.example.com",
+  },
   // -- Display --
   {
     name: "SENTRY_PLAIN_OUTPUT",
@@ -286,14 +306,14 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
   {
     name: "SENTRY_CLI_NO_TELEMETRY",
     description:
-      "Disable CLI telemetry (error tracking for the CLI itself). The CLI sends anonymized error reports to help improve reliability — set this to opt out.",
+      "Disable CLI telemetry (error tracking for the CLI itself). The CLI sends anonymized error reports to help improve reliability — set this to opt out.\n\nAny value turns telemetry off (`1`, `true`, `yes`, `on`) except an empty or false-like one (`0`, `false`, `no`, `off`). A false-like value doesn't turn telemetry on: `DO_NOT_TRACK` and `sentry cli defaults telemetry` still apply.",
     example: "1",
     devGuide: "Disable CLI telemetry (error tracking)",
   },
   {
     name: "DO_NOT_TRACK",
     description:
-      "Industry-standard opt-out for telemetry. When set to `1`, the CLI disables all telemetry, equivalent to `SENTRY_CLI_NO_TELEMETRY=1`.",
+      "Industry-standard opt-out for telemetry. When set, the CLI disables all telemetry, equivalent to `SENTRY_CLI_NO_TELEMETRY=1`. It reads values the same way as `SENTRY_CLI_NO_TELEMETRY`: `1`, `true`, or any other value opts out, but an empty or false-like value (`0`, `false`, `no`, `off`) doesn't.",
     example: "1",
   },
   {
@@ -305,6 +325,12 @@ export const ENV_VAR_REGISTRY: readonly EnvVarEntry[] = [
     name: "SENTRY_CLI_NO_UPDATE_CHECK",
     description:
       "Disable the automatic update check that runs periodically in the background.",
+    example: "1",
+  },
+  {
+    name: "SENTRY_DISABLE_UPDATE_CHECK",
+    description:
+      "Legacy alias for `SENTRY_CLI_NO_UPDATE_CHECK`, from sentry-cli v3. Set to `1` or `true`.",
     example: "1",
   },
   // -- Cache & pagination --

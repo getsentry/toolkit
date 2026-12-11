@@ -1,9 +1,16 @@
 import { describe, expect, test, vi } from "vitest";
+import { assert as fcAssert, integer, property, tuple } from "fast-check";
 import {
+  contrastRatio,
   createPixelCanvas,
+  DARK_TEXT_COLOR,
   drawPixelText,
+  LIGHT_TEXT_COLOR,
+  type Rgb,
+  textColorForBackground,
 } from "../../../src/lib/formatters/pixel-canvas.js";
 import { getSpleenGlyph } from "../../../src/lib/formatters/spleen-font.js";
+import { DEFAULT_NUM_RUNS } from "../../model-based/helpers.js";
 
 function opaquePixelCount(image: { data: Uint8Array }): number {
   let count = 0;
@@ -166,3 +173,50 @@ function renderText(text: string) {
   });
   return image;
 }
+
+describe("textColorForBackground", () => {
+  test("keeps the light text color when the background is unknown", () => {
+    expect(textColorForBackground(undefined)).toEqual(LIGHT_TEXT_COLOR);
+  });
+
+  test.each([
+    { name: "white", background: [255, 255, 255], expected: DARK_TEXT_COLOR },
+    { name: "#f0f0f0", background: [240, 240, 240], expected: DARK_TEXT_COLOR },
+    {
+      name: "Solarized Light",
+      background: [253, 246, 227],
+      expected: DARK_TEXT_COLOR,
+    },
+    { name: "#1e1e1e", background: [30, 30, 30], expected: LIGHT_TEXT_COLOR },
+    { name: "black", background: [0, 0, 0], expected: LIGHT_TEXT_COLOR },
+    {
+      name: "Solarized Dark",
+      background: [0, 43, 54],
+      expected: LIGHT_TEXT_COLOR,
+    },
+  ] satisfies { name: string; background: Rgb; expected: Rgb }[])(
+    "picks a color with at least 4.5:1 contrast on $name",
+    ({ background, expected }) => {
+      const color = textColorForBackground(background);
+      expect(color).toEqual(expected);
+      expect(contrastRatio(color, background)).toBeGreaterThanOrEqual(4.5);
+    },
+  );
+
+  test("property: never picks the color with the lower contrast", () => {
+    const channel = integer({ min: 0, max: 255 });
+    fcAssert(
+      property(tuple(channel, channel, channel), (background) => {
+        const color = textColorForBackground(background);
+        const other =
+          color === DARK_TEXT_COLOR ? LIGHT_TEXT_COLOR : DARK_TEXT_COLOR;
+        expect(contrastRatio(color, background)).toBeGreaterThanOrEqual(
+          contrastRatio(other, background),
+        );
+        // A mid gray is the worst case, where both colors give about 3.5:1.
+        expect(contrastRatio(color, background)).toBeGreaterThanOrEqual(3.5);
+      }),
+      { numRuns: DEFAULT_NUM_RUNS },
+    );
+  });
+});

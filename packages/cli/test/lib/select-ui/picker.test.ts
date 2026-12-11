@@ -61,6 +61,7 @@ async function renderPicker(
   for (const chunk of options.input ?? []) {
     input.emit("data", Buffer.from(chunk));
     if (chunk.endsWith("\u001b")) {
+      // oxlint-disable-next-line no-await-in-loop -- an escape must settle before the next chunk
       await sleep(ESCAPE_SETTLE_MS);
     }
   }
@@ -356,22 +357,24 @@ describe("select picker", () => {
       };
 
       let initialFilterRow = -1;
-      for (const { input, status } of [
-        { input: [], status: "type to filter" },
-        { input: ["fronend"], status: `/fronend 1 of ${optionCount}` },
-        { input: ["missing"], status: `/missing 0 of ${optionCount}` },
-        { input: ["missing", "\u001b"], status: "type to filter" },
-      ]) {
-        const { frame } = await renderPicker(prompt, 40, { rows: 24, input });
-        const lines = frame.split(LINE_SPLIT_RE);
-        const filterRow = lines.findIndex((line) => line.includes(status));
-        expect(filterRow).toBeGreaterThanOrEqual(0);
-        if (initialFilterRow === -1) {
-          initialFilterRow = filterRow;
-        }
-        expect(filterRow).toBe(initialFilterRow);
-        expect(lines.length).toBeLessThanOrEqual(23);
-      }
+      await Promise.all(
+        [
+          { input: [], status: "type to filter" },
+          { input: ["fronend"], status: `/fronend 1 of ${optionCount}` },
+          { input: ["missing"], status: `/missing 0 of ${optionCount}` },
+          { input: ["missing", "\u001b"], status: "type to filter" },
+        ].map(async ({ input, status }) => {
+          const { frame } = await renderPicker(prompt, 40, { rows: 24, input });
+          const lines = frame.split(LINE_SPLIT_RE);
+          const filterRow = lines.findIndex((line) => line.includes(status));
+          expect(filterRow).toBeGreaterThanOrEqual(0);
+          if (initialFilterRow === -1) {
+            initialFilterRow = filterRow;
+          }
+          expect(filterRow).toBe(initialFilterRow);
+          expect(lines.length).toBeLessThanOrEqual(23);
+        }),
+      );
     },
   );
 

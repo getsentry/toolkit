@@ -649,16 +649,18 @@ describe("getCompletions: issues", () => {
     await seedOrgs([{ slug: "acme", name: "Acme" }]);
     cacheCompletionEntities("issue", "acme", [{ value: "CLI-1A" }]);
 
-    for (const command of [
-      ["issue", "view"],
-      ["issue", "resolve"],
-      ["issue", "merge", "CLI-9"],
-      ["event", "list"],
-    ]) {
-      expect(
-        (await getCompletions(command, "CLI")).map((c) => c.value),
-      ).toContain("CLI-1A");
-    }
+    await Promise.all(
+      [
+        ["issue", "view"],
+        ["issue", "resolve"],
+        ["issue", "merge", "CLI-9"],
+        ["event", "list"],
+      ].map(async (command) => {
+        expect(
+          (await getCompletions(command, "CLI")).map((c) => c.value),
+        ).toContain("CLI-1A");
+      }),
+    );
     // List commands take an org/project target, not an issue.
     expect(
       (await getCompletions(["issue", "list"], "CLI")).map((c) => c.value),
@@ -675,9 +677,7 @@ describe("getCompletions: issues", () => {
     ).toContain("CLI-1A");
     expect(await getCompletions(["issue", "link", "CLI-1A"], "")).toEqual([]);
     expect(await getCompletions(["issue", "unlink", "CLI-1A"], "")).toEqual([]);
-    expect(await getCompletions(["issue", "resolve", "CLI-1A"], "")).toEqual(
-      [],
-    );
+    expect(await getCompletions(["issue", "plan", "CLI-1A"], "")).toEqual([]);
     // Variadic issue commands complete every positional.
     expect(
       (await getCompletions(["issue", "view", "CLI-9"], "CLI")).map(
@@ -750,15 +750,17 @@ describe("getCompletions: dashboards", () => {
     await seedOrgs([{ slug: "acme", name: "Acme" }]);
     cacheCompletionEntities("dashboard", "acme", [{ value: "12" }]);
 
-    for (const command of [
-      ["dashboard", "view"],
-      ["dashboard", "revisions"],
-      ["dashboard", "widget", "edit"],
-    ]) {
-      expect(
-        (await getCompletions(command, "acme/")).map((c) => c.value),
-      ).toEqual(["acme/12"]);
-    }
+    await Promise.all(
+      [
+        ["dashboard", "view"],
+        ["dashboard", "revisions"],
+        ["dashboard", "widget", "edit"],
+      ].map(async (command) => {
+        expect(
+          (await getCompletions(command, "acme/")).map((c) => c.value),
+        ).toEqual(["acme/12"]);
+      }),
+    );
   });
 });
 
@@ -780,18 +782,20 @@ describe("getCompletions: paths", () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   test("file positionals list files and directories, directories with a slash", async () => {
-    expect(await values(["wasm-split"], `${dir}/`)).toEqual([
+    expect(await values(["debug-files", "wasm", "split"], `${dir}/`)).toEqual([
       `${dir}/app.wasm`,
       `${dir}/dist/`,
       `${dir}/out/`,
     ]);
-    expect(await values(["wasm-split"], `${dir}/a`)).toEqual([
+    expect(await values(["debug-files", "wasm", "split"], `${dir}/a`)).toEqual([
       `${dir}/app.wasm`,
     ]);
   });
 
   test("dotfiles are listed only for a partial starting with a dot", async () => {
-    expect(await values(["wasm-split"], `${dir}/.`)).toEqual([`${dir}/.env`]);
+    expect(await values(["debug-files", "wasm", "split"], `${dir}/.`)).toEqual([
+      `${dir}/.env`,
+    ]);
   });
 
   test("directory positionals list directories only", async () => {
@@ -802,7 +806,9 @@ describe("getCompletions: paths", () => {
   });
 
   test("a partial in a missing directory completes nothing", async () => {
-    expect(await values(["wasm-split"], `${dir}/missing/a`)).toEqual([]);
+    expect(
+      await values(["debug-files", "wasm", "split"], `${dir}/missing/a`),
+    ).toEqual([]);
   });
 });
 
@@ -951,11 +957,13 @@ describe("getCompletions: flag names", () => {
   });
 
   test("flags already given are left out, by any spelling", async () => {
-    for (const given of [["--limit", "5"], ["-n", "5"], ["--limit=5"]]) {
-      const remaining = await values(["issue", "list", ...given], "-");
-      expect(remaining).not.toContain("--limit");
-      expect(remaining).not.toContain("-n");
-    }
+    await Promise.all(
+      [["--limit", "5"], ["-n", "5"], ["--limit=5"]].map(async (given) => {
+        const remaining = await values(["issue", "list", ...given], "-");
+        expect(remaining).not.toContain("--limit");
+        expect(remaining).not.toContain("-n");
+      }),
+    );
     expect(await values(["issue", "list", "--json"], "--j")).toEqual([]);
   });
 

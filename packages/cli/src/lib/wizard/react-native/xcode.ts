@@ -55,7 +55,7 @@ export async function patchBundlePhase(
 
   const bundlePhaseIncludesSentry = doesBundlePhaseIncludeSentry(bundlePhase);
   if (bundlePhaseIncludesSentry) {
-    clack.log.warn(
+    clack.log.info(
       `Build phase ${chalk.cyan(
         "Bundle React Native code and images",
       )} already includes Sentry.`,
@@ -79,9 +79,16 @@ export async function patchBundlePhase(
   );
 }
 
+/**
+ * The "Bundle React Native code and images" phase: the one that runs React
+ * Native's `react-native-xcode.sh`, or the SDK's `sentry-xcode.sh` that an
+ * earlier wizard run put in its place.
+ */
 export function findBundlePhase(buildPhases: BuildPhaseMap) {
   return Object.values(buildPhases).find((buildPhase) =>
-    buildPhase.shellScript.match(/\/scripts\/react-native-xcode\.sh/i),
+    buildPhase.shellScript.match(
+      /\/scripts\/(?:react-native|sentry)-xcode\.sh/i,
+    ),
   );
 }
 
@@ -113,7 +120,9 @@ export function addSentryWithBundledScriptsToBundleShellScript(
       );
   }
 
-  const isLikelyExpoScript = script.includes("expo");
+  // A whole word, so `expo/scripts/...` and `@expo/cli` match but a plain
+  // React Native script that runs `export` does not.
+  const isLikelyExpoScript = /\bexpo\b/.test(script);
   if (isLikelyExpoScript) {
     const SENTRY_REACT_NATIVE_XCODE_PATH =
       "`\"$NODE_BINARY\" --print \"require('path').dirname(require.resolve('@sentry/react-native/package.json')) + '/scripts/sentry-xcode.sh'\"`";
@@ -163,6 +172,37 @@ REACT_NATIVE_XCODE="$REACT_NATIVE_PATH/scripts/react-native-xcode.sh"
   return patchedScript;
 }
 
+/**
+ * Loads `NODE_BINARY` from `.xcode.env` the way React Native's
+ * `with-environment.sh` does: Xcode started from the Dock has no `node` on
+ * `PATH`. Swift Package Manager projects have no `PODS_ROOT`, so it falls
+ * back to `SRCROOT`, as React Native's SPM build phases do.
+ *
+ * The same as `LOAD_XCODE_ENV` in the SDK's Expo plugin
+ * (`@sentry/react-native` `plugin/src/withSentryIOS.ts`).
+ */
+const LOAD_XCODE_ENV = `XCODE_ENV_DIR="\${PODFILE_DIR:-\${PODS_ROOT:+$PODS_ROOT/..}}"
+XCODE_ENV_PATH="\${XCODE_ENV_DIR:-$SRCROOT}/.xcode.env"
+[ -f "$XCODE_ENV_PATH" ] && . "$XCODE_ENV_PATH"
+[ -f "$XCODE_ENV_PATH.local" ] && . "$XCODE_ENV_PATH.local"
+`;
+
+/**
+ * The path of the SDK's debug files upload script, resolved with Node from
+ * the app's own `node_modules`, so it works when `@sentry/react-native` is
+ * hoisted to a parent `node_modules` (monorepos), where a fixed
+ * `../node_modules/...` path doesn't exist.
+ */
+const SENTRY_XCODE_DEBUG_FILES_PATH =
+  "`\"${NODE_BINARY:-node}\" --print \"require('path').dirname(require.resolve('@sentry/react-native/package.json')) + '/scripts/sentry-xcode-debug-files.sh'\"`";
+
+/**
+ * The "Upload Debug Symbols to Sentry" build phase's script: the same as the
+ * SDK's Expo plugin writes (`getDebugFilesUploadScript`). The path is quoted
+ * so a project path with spaces stays one argument.
+ */
+export const DEBUG_FILES_UPLOAD_SCRIPT = `${LOAD_XCODE_ENV}/bin/sh "${SENTRY_XCODE_DEBUG_FILES_PATH}"`;
+
 export function addDebugFilesUploadPhaseWithBundledScripts(
   xcodeProject: Project,
   { debugFilesUploadPhaseExists }: { debugFilesUploadPhaseExists: boolean },
@@ -183,7 +223,7 @@ export function addDebugFilesUploadPhaseWithBundledScripts(
     null,
     {
       shellPath: "/bin/sh",
-      shellScript: `/bin/sh ../node_modules/@sentry/react-native/scripts/sentry-xcode-debug-files.sh`,
+      shellScript: DEBUG_FILES_UPLOAD_SCRIPT,
     },
   );
   clack.log.success(

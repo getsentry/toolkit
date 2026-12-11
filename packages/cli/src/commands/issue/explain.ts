@@ -6,7 +6,6 @@
 
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
-import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
 import { ApiError, stringifyUnknown } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -17,18 +16,21 @@ import {
   jsonTransformIssueExplain,
 } from "../../lib/formatters/seer.js";
 import {
-  applyFreshFlag,
-  FRESH_ALIASES,
-  FRESH_FLAG,
-} from "../../lib/list-command.js";
-import type { IssueArgument } from "../../lib/issue-arguments.js";
+  type IssueArgument,
+  issueArgumentInHint,
+} from "../../lib/issue-arguments.js";
 import { logger } from "../../lib/logger.js";
 import { extractRootCauses, isSingleRun } from "../../types/seer.js";
-import { type IssuesArguments, issuesPositional } from "./positional.js";
+import {
+  ISSUE_FORMATS_HELP,
+  type IssuesArguments,
+  issuesPositional,
+} from "./positional.js";
 import {
   ensureRootCauseAnalysis,
   mapIssueArgsConcurrently,
   resolveOrgAndIssueId,
+  SEER_INSTRUCTION_FLAG,
 } from "./utils.js";
 
 const log = logger.withTag("issue.explain");
@@ -37,7 +39,7 @@ const usageHint = () => sentry`issue explain <issue> [<issue>...]`;
 type ExplainFlags = {
   readonly json: boolean;
   readonly force: boolean;
-  readonly fresh: boolean;
+  readonly instruction?: string;
   readonly fields?: string[];
 };
 
@@ -62,6 +64,7 @@ async function analyzeIssue(
       issueId,
       json: suppressProgress,
       force: flags.force,
+      instruction: flags.instruction,
     });
     const rootCauses = extractRootCauses(state);
     if (rootCauses.length === 0) {
@@ -102,15 +105,11 @@ export const explainCommand = buildCommand({
       "  - Reproduction steps\n" +
       "  - Relevant code locations\n\n" +
       "The analysis may take a few minutes for new issues.\n" +
-      "Use --force to trigger a fresh analysis even if one already exists.\n\n" +
-      "Issue formats:\n" +
-      issueSelectorHelp() +
-      "  <org>/ID         - Explicit org: sentry/EXTENSION-7, sentry/cli-G\n" +
-      "  <org>/@selector  - Selector with org: my-org/@latest\n" +
-      "  <project>-suffix - Project + suffix: cli-G, spotlight-electron-4Y\n" +
-      "  ID               - Short ID: CLI-G (uses configured org when set)\n" +
-      "  suffix           - Suffix only: G (requires DSN context)\n" +
-      "  numeric          - Numeric ID: 123456789\n\n" +
+      "Use --force to trigger a fresh analysis even if one already exists.\n" +
+      "--instruction gives Seer extra guidance for a new analysis; an existing\n" +
+      "analysis is kept as it is unless you also pass --force.\n\n" +
+      ISSUE_FORMATS_HELP +
+      "\n\n" +
       "Full short IDs use SENTRY_ORG, .sentryclirc, or 'sentry cli defaults' for the org.\n" +
       "Without a configured org, the CLI uses a matching DSN or searches accessible orgs.\n\n" +
       "Multiple issue IDs can be passed as separate arguments or newline-separated\n" +
@@ -142,6 +141,10 @@ export const explainCommand = buildCommand({
         run: "issue explain 123456789 --force",
       },
       {
+        description: "Start a fresh analysis with extra guidance for Seer",
+        run: 'issue explain 123456789 --force --instruction "Focus on the payment retry path"',
+      },
+      {
         description: "Output root causes as JSON",
         run: "issue explain 123456789 --json",
       },
@@ -153,7 +156,7 @@ export const explainCommand = buildCommand({
   },
   parameters: {
     positional: issuesPositional({
-      brief: "One or more issue IDs",
+      brief: "One or more issue IDs, or quoted search text",
       usageHint: usageHint,
       distinct: true,
     }),
@@ -163,21 +166,21 @@ export const explainCommand = buildCommand({
         brief: "Force new analysis even if one exists",
         default: false,
       },
-      fresh: FRESH_FLAG,
+      instruction: SEER_INSTRUCTION_FLAG,
     },
-    aliases: FRESH_ALIASES,
+    aliases: { f: "force" },
   },
   async *func(
     this: SentryContext,
     flags: ExplainFlags,
     issues: IssuesArguments,
   ) {
-    applyFreshFlag(flags);
     const { cwd } = this;
 
     // Never empty: the positional requires an issue
     const issueArgs = await issues.resolved;
-    const primaryArg = issueArgs[0]?.text;
+    const [primary] = issueArgs;
+    const primaryArg = primary && issueArgumentInHint(primary);
 
     const isBatch = issueArgs.length > 1;
     if (isBatch && !flags.json) {

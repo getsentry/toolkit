@@ -326,6 +326,239 @@ describe("array trace attributes", () => {
   });
 });
 
+describe("getTraceItemAttributeDetails", () => {
+  afterEach(() => mswServer.resetHandlers());
+
+  it("sends the attribute and window, and parses per-dataset stats", async () => {
+    let requestUrl: URL | undefined;
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/trace-items/attributes/details/",
+        ({ request }) => {
+          requestUrl = new URL(request.url);
+          return HttpResponse.json({
+            name: "http.response.status_code",
+            attributeType: "number",
+            attributeSource: { source_type: "sentry" },
+            datasets: ["spans", "logs"],
+            context: {
+              isConvention: true,
+              brief: "HTTP response status code.",
+              examples: [200],
+              unit: "second",
+            },
+            stats: {
+              spans: {
+                lastSeen: "2026-11-30T10:00:00+00:00",
+                cardinality: 12,
+                modifiedCount: null,
+              },
+              logs: { lastSeen: null, cardinality: null },
+            },
+            lastSeen: "2026-11-30T10:00:00+00:00",
+            changelog: [{ version: "0.1.0", description: "Added." }],
+          });
+        },
+      ),
+    );
+    const api = new SentryApiService({
+      host: "sentry.io",
+      accessToken: "test-token",
+    });
+
+    const result = await api.getTraceItemAttributeDetails({
+      organizationSlug: "test-org",
+      attributeName: "http.response.status_code",
+      attributeType: "number",
+      attributeSource: {
+        source_type: "sentry",
+        is_transformed_alias: false,
+      },
+      projectId: "123",
+      statsPeriod: "14d",
+    });
+
+    expect(requestUrl?.searchParams.get("attributeName")).toBe(
+      "http.response.status_code",
+    );
+    expect(requestUrl?.searchParams.get("attributeType")).toBe("number");
+    expect(requestUrl?.searchParams.get("project")).toBe("123");
+    expect(requestUrl?.searchParams.get("statsPeriod")).toBe("14d");
+    expect(result).toEqual({
+      name: "http.response.status_code",
+      attributeType: "number",
+      attributeSource: { source_type: "sentry" },
+      datasets: ["spans", "logs"],
+      context: {
+        isConvention: true,
+        brief: "HTTP response status code.",
+        examples: [200],
+        unit: "second",
+      },
+      stats: {
+        spans: {
+          lastSeen: "2026-11-30T10:00:00+00:00",
+          cardinality: 12,
+          modifiedCount: null,
+        },
+        logs: { lastSeen: null, cardinality: null },
+      },
+      lastSeen: "2026-11-30T10:00:00+00:00",
+      changelog: [{ version: "0.1.0", description: "Added." }],
+    });
+  });
+});
+
+describe("updateTraceItemAttributeContext", () => {
+  afterEach(() => mswServer.resetHandlers());
+
+  const CONTEXT_URL =
+    "https://sentry.io/api/0/organizations/test-org/trace-items/attributes/:key/context/";
+
+  // Sentry's API docs example for this endpoint.
+  const savedContext = {
+    id: "42",
+    attributeKey: "payment.provider",
+    dataset: "spans",
+    attributeType: "string",
+    project: "4505281256090153",
+    brief: "The payment processor that handled the checkout request.",
+    additionalContext: "Only set on spans emitted by the checkout service.",
+    examples: ["stripe", "adyen", "paypal"],
+    dateCreated: "2026-09-01T12:00:00Z",
+    dateUpdated: "2026-09-02T08:30:00Z",
+  };
+
+  /** Answers like Sentry: one saved context per dataset sent. */
+  function captureUpdate() {
+    const captured: { url?: URL; body?: { datasets?: string[] } } = {};
+    mswServer.use(
+      http.put(CONTEXT_URL, async ({ request }) => {
+        captured.url = new URL(request.url);
+        captured.body = (await request.json()) as { datasets?: string[] };
+        const contexts = (captured.body.datasets ?? []).map(
+          (dataset, index) => ({
+            ...savedContext,
+            id: String(42 + index),
+            dataset,
+          }),
+        );
+        return HttpResponse.json({ contexts }, { status: 201 });
+      }),
+    );
+    return captured;
+  }
+
+  const api = () =>
+    new SentryApiService({ host: "sentry.io", accessToken: "test-token" });
+
+  it("puts the context for the key and project, and parses what Sentry saved", async () => {
+    const captured = captureUpdate();
+
+    const result = await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans"],
+      attributeType: "string",
+      project: "4505281256090153",
+      brief: "The payment processor that handled the checkout request.",
+      additionalContext: "Only set on spans emitted by the checkout service.",
+      examples: ["stripe", "adyen", "paypal"],
+    });
+
+    expect(captured.url?.pathname).toBe(
+      "/api/0/organizations/test-org/trace-items/attributes/payment.provider/context/",
+    );
+    expect(captured.url?.searchParams.get("project")).toBe("4505281256090153");
+    expect(captured.body).toEqual({
+      datasets: ["spans"],
+      attributeType: "string",
+      brief: "The payment processor that handled the checkout request.",
+      additionalContext: "Only set on spans emitted by the checkout service.",
+      examples: ["stripe", "adyen", "paypal"],
+    });
+    expect(result).toEqual([savedContext]);
+  });
+
+  it("saves the same context in several datasets at once", async () => {
+    const captured = captureUpdate();
+
+    const result = await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans", "logs"],
+      attributeType: "string",
+      project: "4505281256090153",
+      brief: "The payment processor that handled the checkout request.",
+    });
+
+    expect(captured.body?.datasets).toEqual(["spans", "logs"]);
+    expect(result).toEqual([
+      savedContext,
+      { ...savedContext, id: "43", dataset: "logs" },
+    ]);
+  });
+
+  it("leaves out the notes and examples it isn't given, so Sentry keeps them", async () => {
+    const captured = captureUpdate();
+
+    await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["logs"],
+      attributeType: "string",
+      project: "-1",
+      brief: "The payment processor that handled the checkout request.",
+    });
+
+    expect(captured.url?.searchParams.get("project")).toBe("-1");
+    expect(captured.body).toEqual({
+      datasets: ["logs"],
+      attributeType: "string",
+      brief: "The payment processor that handled the checkout request.",
+    });
+  });
+
+  it("sends null notes to clear them", async () => {
+    const captured = captureUpdate();
+
+    await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans"],
+      attributeType: "string",
+      project: "4505281256090153",
+      brief: "The payment processor that handled the checkout request.",
+      additionalContext: null,
+    });
+
+    expect(captured.body).toMatchObject({ additionalContext: null });
+  });
+
+  it("passes on Sentry's error naming the dataset it rejected", async () => {
+    // Sentry saves none of the datasets when one is rejected.
+    mswServer.use(
+      http.put(CONTEXT_URL, () =>
+        HttpResponse.json(
+          { detail: "Attribute `payment.provider` was not found in logs." },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    await expect(
+      api().updateTraceItemAttributeContext({
+        organizationSlug: "test-org",
+        attributeKey: "payment.provider",
+        datasets: ["spans", "logs"],
+        attributeType: "string",
+        project: "4505281256090153",
+        brief: "The payment processor that handled the checkout request.",
+      }),
+    ).rejects.toThrow(/was not found in logs/);
+  });
+});
+
 describe("getIssueUrl", () => {
   it("should work with sentry.io", () => {
     const apiService = new SentryApiService({ host: "sentry.io" });
@@ -2365,7 +2598,11 @@ describe("listIssues request", () => {
     expect(params.get("sort")).toBe("freq");
     expect(params.get("statsPeriod")).toBe(DEFAULT_SEARCH_ISSUES_PERIOD);
     expect(params.getAll("project")).toEqual(["123"]);
-    expect(params.getAll("collapse")).toEqual(["unhandled"]);
+    expect(params.getAll("collapse")).toEqual([
+      "unhandled",
+      "lifetime",
+      "filtered",
+    ]);
   });
 });
 

@@ -1,5 +1,7 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { mswServer } from "@sentry/mcp-server-mocks";
+import { HttpResponse, http } from "msw";
 import { describe, expect, it, vi } from "vitest";
 import { buildServer } from "./server";
 import { MAX_SERVER_INSTRUCTIONS_LENGTH } from "./server-instructions";
@@ -227,7 +229,8 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
       "Use Sentry tools for questions about the user's production apps or Sentry account: errors, crashes, issues, stack traces, traces, spans, slow requests, logs, metrics, replays, profiles, releases, monitors, alert rules, and Sentry SDK setup and docs.
       - For a Sentry URL or an issue, event, trace, or replay ID, call get_sentry_resource first.
       - Do not look up the organization first; tools default to it when the user has one. Read \`org/project\` notation as the organization and project slugs. If a tool asks for organizationSlug, call find_organizations and pass the slug and regionUrl it returns.
-      - search_issues finds grouped problems ("what's broken", "top issues"); search_errors, search_logs, search_traces, search_metrics, search_profiles, search_replays find individual events, counts, and aggregates."
+      - search_issues finds grouped problems ("what's broken", "top issues"); search_errors, search_logs, search_traces, search_metrics, search_profiles, search_replays find individual events, counts, and aggregates.
+      - When you plan or write a spec for a Sentry SDK setup, a standard setup is errors, tracing and logs together: each has its own included quota, and Sentry links them so an error shows its request and the logs around it. Leave tracing or logs out only when the user says so."
     `);
   });
 
@@ -275,6 +278,267 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     expect(getStructuredContent<{ user: { id: string } }>(result).user.id).toBe(
       "123456",
     );
+  });
+
+  it("advertises transformed traces and returns a transformed series", async () => {
+    const org = "test-org";
+    const yAxis = "avg(span.duration)";
+    const interval = 3_600_000;
+    const timestamp = Date.UTC(2025, 0, 15);
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-timeseries/`,
+        () =>
+          HttpResponse.json({
+            timeSeries: [
+              {
+                yAxis,
+                meta: { interval, valueUnit: "millisecond" },
+                values: [
+                  {
+                    timestamp,
+                    value: 7,
+                    incomplete: false,
+                    filled: true,
+                    smoothed: false,
+                  },
+                ],
+              },
+            ],
+          }),
+      ),
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-dropped/`,
+        () =>
+          HttpResponse.json({
+            meta: {
+              dataset: "spans",
+              start: timestamp,
+              end: timestamp + interval,
+              interval,
+            },
+            droppedEvents: [],
+            acceptedEvents: [],
+          }),
+      ),
+    );
+
+    const result = await withClient(getContext(), async (client) => {
+      const { tools: listed } = await client.listTools();
+      const traces = listed.find((tool) => tool.name === "search_traces");
+      expect(traces?.inputSchema).toMatchObject({
+        properties: {
+          timeSeries: {
+            properties: {
+              axes: {
+                items: {
+                  properties: {
+                    yAxis: {
+                      description:
+                        expect.stringContaining("p95(span.duration)"),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      return await client.callTool({
+        name: "search_traces",
+        arguments: {
+          organizationSlug: org,
+          period: "24h",
+          timeSeries: { axes: [{ yAxis, transformations: ["fill(locf)"] }] },
+        },
+      });
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchInlineSnapshot(`
+      {
+        "executedSearch": {
+          "dataset": "spans",
+          "fields": [
+            "avg(span.duration)",
+          ],
+          "query": "",
+          "sort": null,
+          "timeRange": {
+            "end": null,
+            "start": null,
+            "statsPeriod": "24h",
+          },
+        },
+        "notes": [],
+        "presentationHint": "Please tell the user this dashboard link is available if they want to open the results in Sentry.",
+        "query": "",
+        "resultType": "timeSeries",
+        "results": [],
+        "suggestedActions": [],
+        "timeSeries": {
+          "ingestion": null,
+          "requestedInterval": null,
+          "series": [
+            {
+              "bucketCount": 1,
+              "buckets": [
+                {
+                  "filled": true,
+                  "incomplete": false,
+                  "smoothed": false,
+                  "time": "2025-01-15T00:00:00.000Z",
+                  "value": 7,
+                },
+              ],
+              "intervalMs": 3600000,
+              "maximumBucket": {
+                "derivedFromTransformedValues": true,
+                "time": "2025-01-15T00:00:00.000Z",
+                "value": 7,
+              },
+              "transformations": [
+                "fill(locf)",
+              ],
+              "valueUnit": "millisecond",
+              "yAxis": "avg(span.duration)",
+            },
+          ],
+        },
+        "url": "https://test-org.sentry.io/explore/traces/?query=&project=-1&aggregateField=%7B%22yAxes%22%3A%5B%22avg%28span.duration%29%22%5D%2C%22transformations%22%3A%5B%22fill%28locf%29%22%5D%7D&mode=aggregate&aggregateSort=-avg%28span.duration%29&statsPeriod=24h&interval=1h&table=span",
+      }
+    `);
+  });
+
+  it("advertises the metric identity format and returns a transformed series", async () => {
+    const org = "test-org";
+    const yAxis = "sum(value,requests,counter,none)";
+    const interval = 3_600_000;
+    const timestamp = Date.UTC(2025, 0, 15);
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-timeseries/`,
+        () =>
+          HttpResponse.json({
+            timeSeries: [
+              {
+                yAxis,
+                meta: { interval },
+                values: [
+                  {
+                    timestamp,
+                    value: 7,
+                    incomplete: false,
+                    filled: true,
+                    smoothed: false,
+                  },
+                ],
+              },
+            ],
+          }),
+      ),
+      http.get(
+        `https://sentry.io/api/0/organizations/${org}/events-dropped/`,
+        () =>
+          HttpResponse.json({
+            meta: {
+              dataset: "tracemetrics",
+              start: timestamp,
+              end: timestamp + interval,
+              interval,
+            },
+            droppedEvents: [],
+            acceptedEvents: [],
+          }),
+      ),
+    );
+
+    const result = await withClient(getContext(), async (client) => {
+      const { tools: listed } = await client.listTools();
+      const metrics = listed.find((tool) => tool.name === "search_metrics");
+      expect(metrics?.inputSchema).toMatchObject({
+        properties: {
+          timeSeries: {
+            properties: {
+              axes: {
+                items: {
+                  properties: {
+                    yAxis: {
+                      description: expect.stringContaining(
+                        "sum(value,request.count,counter,none)",
+                      ),
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      });
+      return await client.callTool({
+        name: "search_metrics",
+        arguments: {
+          organizationSlug: org,
+          period: "24h",
+          timeSeries: { axes: [{ yAxis, transformations: ["fill(locf)"] }] },
+        },
+      });
+    });
+
+    expect(result.isError).toBeFalsy();
+    expect(result.structuredContent).toMatchInlineSnapshot(`
+      {
+        "executedSearch": {
+          "dataset": "metrics",
+          "fields": [
+            "sum(value,requests,counter,none)",
+          ],
+          "query": "",
+          "sort": null,
+          "timeRange": {
+            "end": null,
+            "start": null,
+            "statsPeriod": "24h",
+          },
+        },
+        "notes": [],
+        "presentationHint": "Please tell the user this dashboard link is available if they want to open the results in Sentry.",
+        "query": "",
+        "resultType": "timeSeries",
+        "results": [],
+        "suggestedActions": [],
+        "timeSeries": {
+          "ingestion": null,
+          "requestedInterval": null,
+          "series": [
+            {
+              "bucketCount": 1,
+              "buckets": [
+                {
+                  "filled": true,
+                  "incomplete": false,
+                  "smoothed": false,
+                  "time": "2025-01-15T00:00:00.000Z",
+                  "value": 7,
+                },
+              ],
+              "intervalMs": 3600000,
+              "maximumBucket": {
+                "derivedFromTransformedValues": true,
+                "time": "2025-01-15T00:00:00.000Z",
+                "value": 7,
+              },
+              "transformations": [
+                "fill(locf)",
+              ],
+              "valueUnit": null,
+              "yAxis": "sum(value,requests,counter,none)",
+            },
+          ],
+        },
+        "url": "https://test-org.sentry.io/explore/metrics/?project=-1&statsPeriod=24h&interval=1h&metric=%7B%22metric%22%3A%7B%22name%22%3A%22requests%22%2C%22type%22%3A%22counter%22%2C%22unit%22%3A%22none%22%7D%2C%22query%22%3A%22%22%2C%22aggregateFields%22%3A%5B%7B%22yAxes%22%3A%5B%22sum%28value%2Crequests%2Ccounter%2Cnone%29%22%5D%2C%22transformations%22%3A%5B%22fill%28locf%29%22%5D%7D%5D%2C%22aggregateSortBys%22%3A%5B%5D%2C%22mode%22%3A%22aggregate%22%7D",
+      }
+    `);
   });
 
   it("tells clients that the gateway tools were removed", async () => {

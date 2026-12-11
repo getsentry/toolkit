@@ -125,6 +125,45 @@ function mockConversationEndpoint(
   );
 }
 
+type TranscriptPageForTest = {
+  number: number;
+  totalPages: number;
+  totalEvents: number;
+  eventCount: number;
+  remainingEvents: number;
+  spanSummaryCount: number;
+  remainingSpanSummaries: number;
+  nextCursor: string | null;
+  previousCursor: string | null;
+};
+
+type PagedConversationDetailsForTest = ConversationDetailsForTest & {
+  page: TranscriptPageForTest;
+};
+
+async function readPage(
+  params: Parameters<typeof getAIConversationDetails.handler>[0],
+): Promise<PagedConversationDetailsForTest> {
+  const result = await getAIConversationDetails.handler(params, baseContext);
+  return getStructuredContent<PagedConversationDetailsForTest>(result);
+}
+
+/** Follows `page.nextCursor` and joins every page's timeline and span summaries. */
+async function readAllPages(
+  params: Parameters<typeof getAIConversationDetails.handler>[0],
+): Promise<ConversationDetailsForTest> {
+  let page = await readPage(params);
+  const timeline = [...page.timeline];
+  const spanSummaries = [...page.spanSummaries];
+  while (page.page.nextCursor) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the previous page's cursor
+    page = await readPage({ ...params, cursor: page.page.nextCursor });
+    timeline.push(...page.timeline);
+    spanSummaries.push(...page.spanSummaries);
+  }
+  return { ...page, timeline, spanSummaries };
+}
+
 describe("get_agent_conversation_details", () => {
   it("returns structured conversation details", async () => {
     mockConversationEndpoint(
@@ -192,11 +231,23 @@ describe("get_agent_conversation_details", () => {
         "aiCallCount": 2,
         "conversationId": "conv-123",
         "endTimestamp": 1713805405000,
+        "errors": 0,
         "lookupWindow": {
           "statsPeriod": "30d",
         },
         "messageCount": 4,
         "organizationSlug": "test-org",
+        "page": {
+          "eventCount": 5,
+          "nextCursor": null,
+          "number": 1,
+          "previousCursor": null,
+          "remainingEvents": 0,
+          "remainingSpanSummaries": 0,
+          "spanSummaryCount": 3,
+          "totalEvents": 5,
+          "totalPages": 1,
+        },
         "projects": [
           "mcp-server",
         ],
@@ -231,8 +282,6 @@ describe("get_agent_conversation_details", () => {
             "durationMs": 300,
             "genAi": {
               "operationType": "tool",
-              "toolCallArguments": "{"query":"level:error"}",
-              "toolInput": "{"organizationSlug":"test-org"}",
               "toolName": "search_events",
             },
             "parentSpanId": "1111111111111111",
@@ -274,12 +323,9 @@ describe("get_agent_conversation_details", () => {
             "genAi": {
               "agentName": "triage-agent",
               "costTotalTokens": 42,
-              "inputMessages": "[{"role":"system","content":"You are a helpful assistant."},{"role":"user","content":"What failed in production?"}]",
               "operationType": "ai_client",
-              "outputMessages": "[{"role":"assistant","content":"The checkout worker is timing out."}]",
               "requestModel": "gpt-5-mini",
               "responseModel": "gpt-5-mini-2026-05-01",
-              "systemInstructions": "Respond with concise diagnostics.",
               "usageTotalTokens": 42,
             },
             "role": "user",
@@ -294,12 +340,9 @@ describe("get_agent_conversation_details", () => {
             "genAi": {
               "agentName": "triage-agent",
               "costTotalTokens": 42,
-              "inputMessages": "[{"role":"system","content":"You are a helpful assistant."},{"role":"user","content":"What failed in production?"}]",
               "operationType": "ai_client",
-              "outputMessages": "[{"role":"assistant","content":"The checkout worker is timing out."}]",
               "requestModel": "gpt-5-mini",
               "responseModel": "gpt-5-mini-2026-05-01",
-              "systemInstructions": "Respond with concise diagnostics.",
               "usageTotalTokens": 42,
             },
             "metadata": {
@@ -332,9 +375,7 @@ describe("get_agent_conversation_details", () => {
           {
             "content": "Can you inspect the failing event?",
             "genAi": {
-              "inputMessages": "[{"role":"user","content":"Can you inspect the failing event?"}]",
               "operationType": "ai_client",
-              "responseText": "I found the timeout stack trace.",
               "usageTotalTokens": 58,
             },
             "role": "user",
@@ -346,9 +387,7 @@ describe("get_agent_conversation_details", () => {
           {
             "content": "I found the timeout stack trace.",
             "genAi": {
-              "inputMessages": "[{"role":"user","content":"Can you inspect the failing event?"}]",
               "operationType": "ai_client",
-              "responseText": "I found the timeout stack trace.",
               "usageTotalTokens": 58,
             },
             "metadata": {
@@ -405,7 +444,7 @@ describe("get_agent_conversation_details", () => {
     }
   });
 
-  it("truncates large GenAI message and tool payload attributes while preserving span IDs", async () => {
+  it("previews long content once per span and returns a span in full by span ID", async () => {
     const longValue = "x".repeat(4100);
     mockConversationEndpoint("test-org", "conv-large-attrs", [
       {
@@ -423,59 +462,64 @@ describe("get_agent_conversation_details", () => {
       },
     ]);
 
-    const result = await getAIConversationDetails.handler(
-      {
-        organizationSlug: "test-org",
-        conversationId: "conv-large-attrs",
-      },
-      baseContext,
-    );
+    const previews = await readPage({
+      organizationSlug: "test-org",
+      conversationId: "conv-large-attrs",
+    });
+    const [userMessage, assistantMessage, toolCall] = previews.timeline;
+    expect(userMessage).toMatchObject({
+      type: "message",
+      spanId: "large-ai-1",
+      content: `${"x".repeat(1000)}… (+3100 chars)`,
+    });
+    // The raw payloads live once, in the span summary.
+    expect(userMessage?.genAi).not.toHaveProperty("inputMessages");
+    expect(assistantMessage?.genAi).not.toHaveProperty("outputMessages");
+    expect(toolCall).toMatchObject({
+      type: "tool_call",
+      spanId: "large-tool-1",
+      arguments: `${"x".repeat(1000)}… (+3100 chars)`,
+      input: `${"x".repeat(1000)}… (+3100 chars)`,
+    });
+    const [aiSummary, toolSummary] = previews.spanSummaries;
+    expect(aiSummary?.genAi).toMatchObject({
+      inputMessages: `${"x".repeat(500)}… (+3600 chars)`,
+      truncatedFields: ["inputMessages"],
+    });
+    expect(toolSummary?.genAi).not.toHaveProperty("toolCallArguments");
+    expect(toolSummary?.genAi).not.toHaveProperty("toolInput");
+    expect(previews["notes"]).toEqual([
+      "Content ending in `… (+N chars)` is a preview. Pass a step's `spanId` for its full content, such as `large-ai-1`.",
+    ]);
 
-    const structuredContent =
-      getStructuredContent<ConversationDetailsForTest>(result);
-    expect(structuredContent.timeline).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          type: "message",
-          spanId: "large-ai-1",
-          traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          genAi: expect.objectContaining({
-            inputMessages: expect.stringMatching(/\.\.\. \[truncated\]$/),
-            truncatedFields: ["inputMessages"],
-          }),
-        }),
-        expect.objectContaining({
-          type: "tool_call",
-          spanId: "large-tool-1",
-          traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          arguments: expect.stringMatching(/\.\.\. \[truncated\]$/),
-          input: expect.stringMatching(/\.\.\. \[truncated\]$/),
-          genAi: expect.objectContaining({
-            operationType: "tool",
-          }),
-        }),
-      ]),
-    );
-    expect(structuredContent.spanSummaries).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          spanId: "large-ai-1",
-          traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          genAi: expect.objectContaining({
-            inputMessages: expect.stringMatching(/\.\.\. \[truncated\]$/),
-            truncatedFields: ["inputMessages"],
-          }),
-        }),
-        expect.objectContaining({
-          spanId: "large-tool-1",
-          traceId: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-          genAi: expect.objectContaining({
-            toolCallArguments: expect.stringMatching(/\.\.\. \[truncated\]$/),
-            toolInput: expect.stringMatching(/\.\.\. \[truncated\]$/),
-            truncatedFields: ["toolCallArguments", "toolInput"],
-          }),
-        }),
-      ]),
+    const full = await readPage({
+      organizationSlug: "test-org",
+      conversationId: "conv-large-attrs",
+      spanId: "large-tool-1",
+    });
+    expect(
+      full.timeline.find((event) => event.spanId === "large-tool-1"),
+    ).toMatchObject({ arguments: longValue, input: longValue });
+    // Other spans on the page stay previews.
+    expect(full.timeline[0]).toMatchObject({
+      content: `${"x".repeat(1000)}… (+3100 chars)`,
+    });
+    expect(full["notes"]).toEqual([
+      "Content ending in `… (+N chars)` is a preview. Pass a step's `spanId` for its full content, such as `large-ai-1`.",
+    ]);
+    expect(full.page).toEqual(previews.page);
+
+    const fullAi = await readPage({
+      organizationSlug: "test-org",
+      conversationId: "conv-large-attrs",
+      spanId: "large-ai-1",
+    });
+    expect(fullAi.timeline[0]).toMatchObject({ content: longValue });
+    expect(fullAi.spanSummaries[0]?.genAi).toMatchObject({
+      inputMessages: longValue,
+    });
+    expect(fullAi.spanSummaries[0]?.genAi).not.toHaveProperty(
+      "truncatedFields",
     );
   });
 
@@ -869,5 +913,347 @@ describe("get_agent_conversation_details", () => {
         }),
       ]),
     );
+  });
+
+  it("marks steps whose content was not recorded", async () => {
+    const metadataOnlySpans = [
+      {
+        ...conversationSpans[0],
+        "gen_ai.conversation.id": "conv-metadata",
+        "gen_ai.input.messages": undefined,
+        "gen_ai.output.messages": undefined,
+        "gen_ai.system_instructions": undefined,
+      },
+      {
+        ...conversationSpans[1],
+        "gen_ai.conversation.id": "conv-metadata",
+        "gen_ai.tool.call.arguments": undefined,
+        "gen_ai.tool.input": undefined,
+      },
+      {
+        ...conversationSpans[1],
+        "gen_ai.conversation.id": "conv-metadata",
+        span_id: "4444444444444444",
+        "precise.start_ts": 1713805402,
+        "precise.finish_ts": 1713805403,
+        "gen_ai.tool.call.arguments": undefined,
+        "gen_ai.tool.input": undefined,
+        "gen_ai.tool.call.result": JSON.stringify({ rows: 0 }),
+      },
+    ];
+    mockConversationEndpoint("test-org", "conv-metadata", metadataOnlySpans);
+
+    const result = await getAIConversationDetails.handler(
+      { organizationSlug: "test-org", conversationId: "conv-metadata" },
+      baseContext,
+    );
+
+    const structuredContent = getStructuredContent(result);
+    expect(structuredContent["messageCount"]).toBe(0);
+    expect(structuredContent["aiCallCount"]).toBe(1);
+    expect(structuredContent["timeline"]).toMatchInlineSnapshot(`
+      [
+        {
+          "content": "",
+          "contentRecorded": false,
+          "genAi": {
+            "agentName": "triage-agent",
+            "costTotalTokens": 42,
+            "operationType": "ai_client",
+            "requestModel": "gpt-5-mini",
+            "responseModel": "gpt-5-mini-2026-05-01",
+            "usageTotalTokens": 42,
+          },
+          "metadata": {
+            "agentName": "triage-agent",
+            "durationMs": 1500,
+            "model": "gpt-5-mini-2026-05-01",
+            "status": "ok",
+            "totalTokens": 42,
+          },
+          "role": "assistant",
+          "spanId": "1111111111111111",
+          "timestamp": 1713805401500,
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "message",
+        },
+        {
+          "contentRecorded": false,
+          "durationMs": 300,
+          "genAi": {
+            "operationType": "tool",
+          },
+          "name": "search_events",
+          "spanId": "2222222222222222",
+          "status": "ok",
+          "timestamp": 1713805401700,
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "tool_call",
+        },
+        {
+          "durationMs": 1000,
+          "genAi": {
+            "operationType": "tool",
+          },
+          "name": "search_events",
+          "spanId": "4444444444444444",
+          "status": "ok",
+          "timestamp": 1713805402000,
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "type": "tool_call",
+        },
+      ]
+    `);
+  });
+
+  it("adds the top issues in the traces of a conversation with failed spans", async () => {
+    const eventRequests: URL[] = [];
+    mockConversationEndpoint("test-org", "conv-failed", [
+      { ...conversationSpans[0], "gen_ai.conversation.id": "conv-failed" },
+      {
+        ...conversationSpans[1],
+        "gen_ai.conversation.id": "conv-failed",
+        "span.status": "internal_error",
+      },
+    ]);
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          eventRequests.push(new URL(request.url));
+          return HttpResponse.json({
+            data: [
+              {
+                trace: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                issue: "MCP-SERVER-7",
+                "issue.id": 7001,
+                "count()": 4,
+              },
+              {
+                trace: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                issue: null,
+                "issue.id": 0,
+                "count()": 1,
+              },
+            ],
+            meta: {},
+          });
+        },
+      ),
+    );
+
+    const result = await getAIConversationDetails.handler(
+      { organizationSlug: "test-org", conversationId: "conv-failed" },
+      baseContext,
+    );
+
+    expect(eventRequests).toHaveLength(1);
+    expect(eventRequests[0]?.searchParams.get("dataset")).toBe("errors");
+    expect(eventRequests[0]?.searchParams.get("query")).toBe(
+      "trace:[aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa]",
+    );
+    expect(eventRequests[0]?.searchParams.get("statsPeriod")).toBe("30d");
+    const structuredContent = getStructuredContent(result);
+    expect({
+      errors: structuredContent["errors"],
+      issueCount: structuredContent["issueCount"],
+      issues: structuredContent["issues"],
+    }).toMatchInlineSnapshot(`
+      {
+        "errors": 1,
+        "issueCount": 1,
+        "issues": [
+          {
+            "issueId": "7001",
+            "shortId": "MCP-SERVER-7",
+            "url": "https://test-org.sentry.io/issues/MCP-SERVER-7",
+          },
+        ],
+      }
+    `);
+  });
+
+  describe("transcript pages", () => {
+    const LONG_TRACE = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const agentSpan: Record<string, unknown> = {
+      "gen_ai.conversation.id": "conv-long",
+      parent_span: null,
+      "precise.start_ts": 1713805000,
+      "precise.finish_ts": 1713805999,
+      project: "mcp-server",
+      "project.id": 4509109107622913,
+      "span.name": "gen_ai.invoke_agent",
+      "span.op": "gen_ai.invoke_agent",
+      "span.status": "ok",
+      span_id: "agent00000000000",
+      trace: LONG_TRACE,
+      "gen_ai.operation.type": "agent",
+      "gen_ai.agent.name": "triage-agent",
+    };
+    // Each turn is a few thousand characters, so 12 of them span several pages.
+    const longSpans = [
+      agentSpan,
+      ...Array.from({ length: 12 }, (_, turn) => ({
+        "gen_ai.conversation.id": "conv-long",
+        parent_span: "agent00000000000",
+        "precise.start_ts": 1713805000 + turn * 10 + 1,
+        "precise.finish_ts": 1713805000 + turn * 10 + 2,
+        project: "mcp-server",
+        "project.id": 4509109107622913,
+        "span.name": "gen_ai.chat",
+        "span.op": "gen_ai.chat",
+        "span.status": "ok",
+        span_id: `turn${String(turn).padStart(12, "0")}`,
+        trace: LONG_TRACE,
+        "gen_ai.operation.type": "ai_client",
+        "gen_ai.input.messages": JSON.stringify([
+          { role: "user", content: `Question ${turn}: ${"q".repeat(1500)}` },
+        ]),
+        "gen_ai.output.messages": JSON.stringify([
+          { role: "assistant", content: `Answer ${turn}: ${"a".repeat(1500)}` },
+        ]),
+        "gen_ai.usage.total_tokens": 10,
+      })),
+    ];
+
+    it("pages a long transcript and keeps totals conversation-wide", async () => {
+      mockConversationEndpoint("test-org", "conv-long", longSpans);
+
+      const first = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      });
+
+      expect(first["spanCount"]).toBe(13);
+      expect(first["messageCount"]).toBe(24);
+      expect(first["totalTokens"]).toBe(120);
+      expect(first.page).toMatchInlineSnapshot(`
+        {
+          "eventCount": 12,
+          "nextCursor": "events:12",
+          "number": 1,
+          "previousCursor": null,
+          "remainingEvents": 12,
+          "remainingSpanSummaries": 6,
+          "spanSummaryCount": 7,
+          "totalEvents": 24,
+          "totalPages": 2,
+        }
+      `);
+      expect(JSON.stringify(first).length).toBeLessThan(30_000);
+
+      const second = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+        cursor: first.page.nextCursor ?? undefined,
+      });
+      expect(second.page.number).toBe(2);
+      expect(second.page.previousCursor).toBe("events:0");
+      expect(second["messageCount"]).toBe(24);
+      expect(second.page.remainingEvents).toBe(
+        first.page.remainingEvents - second.page.eventCount,
+      );
+
+      const all = await readAllPages({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      });
+      expect(all.timeline).toHaveLength(24);
+      expect(all.timeline.map((event) => event.spanId)).toEqual(
+        longSpans
+          .slice(1)
+          .flatMap((span) => [span["span_id"], span["span_id"]]),
+      );
+      expect(all.spanSummaries.map((summary) => summary.spanId)).toEqual(
+        longSpans.map((span) => span["span_id"]),
+      );
+    });
+
+    it("returns the page that holds a span", async () => {
+      mockConversationEndpoint("test-org", "conv-long", longSpans);
+
+      const focused = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+        spanId: "turn000000000009",
+      });
+      expect(focused.page.number).toBeGreaterThan(1);
+      expect(focused.timeline.map((event) => event.spanId)).toContain(
+        "turn000000000009",
+      );
+
+      // The agent span has no timeline event; it rides with the first turn it starts before.
+      const agent = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+        spanId: "AGENT00000000000",
+      });
+      expect(agent.page.number).toBe(1);
+      expect(agent.spanSummaries[0]?.spanId).toBe("agent00000000000");
+    });
+
+    it("pages span summaries when no span has a timeline event", async () => {
+      const agentSpans = Array.from({ length: 40 }, (_, index) => ({
+        ...agentSpan,
+        span_id: `agent${String(index).padStart(11, "0")}`,
+        "precise.start_ts": 1713805000 + index,
+        "precise.finish_ts": 1713805000 + index + 1,
+        "gen_ai.system_instructions": "s".repeat(2000),
+      }));
+      mockConversationEndpoint("test-org", "conv-long", agentSpans);
+
+      const first = await readPage({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      });
+      expect(first.timeline).toEqual([]);
+      expect(first.page.totalEvents).toBe(0);
+      expect(first.page.nextCursor).not.toBeNull();
+      expect(
+        first.page.spanSummaryCount + first.page.remainingSpanSummaries,
+      ).toBe(40);
+
+      const all = await readAllPages({
+        organizationSlug: "test-org",
+        conversationId: "conv-long",
+      });
+      expect(all.spanSummaries).toHaveLength(40);
+    });
+
+    it.each([
+      [
+        "a cursor with a span ID",
+        { cursor: "events:0", spanId: "turn000000000001" },
+        "Pass either `cursor` or `spanId`, not both.",
+      ],
+      [
+        "a malformed cursor",
+        { cursor: "page-2" },
+        "Invalid cursor. Pass `page.nextCursor` or `page.previousCursor` from the previous get_agent_conversation_details call, with the same other inputs.",
+      ],
+      [
+        "a cursor past the end",
+        { cursor: "events:999" },
+        "Invalid cursor. Pass `page.nextCursor` or `page.previousCursor` from the previous get_agent_conversation_details call, with the same other inputs.",
+      ],
+      [
+        "a span outside the conversation",
+        { spanId: "ffffffffffffffff" },
+        "Span ffffffffffffffff is not part of conversation conv-long. Use a span ID from its `timeline` or `spanSummaries`.",
+      ],
+    ])("rejects %s", async (_label, paging, message) => {
+      mockConversationEndpoint("test-org", "conv-long", longSpans);
+
+      await expect(
+        getAIConversationDetails.handler(
+          {
+            organizationSlug: "test-org",
+            conversationId: "conv-long",
+            ...paging,
+          },
+          baseContext,
+        ),
+      ).rejects.toThrow(message);
+    });
   });
 });

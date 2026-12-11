@@ -1,5 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import app from "./app";
+
+const { logIssue } = vi.hoisted(() => ({ logIssue: vi.fn() }));
+
+vi.mock("@sentry/mcp-core/telem/logging", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/mcp-core/telem/logging")>()),
+  logIssue,
+}));
 
 // RFC 5737 TEST-NET-1 address; required by the IP-extraction middleware
 const TEST_HEADERS = { "CF-Connecting-IP": "192.0.2.1" } as const;
@@ -97,6 +104,23 @@ describe("app", () => {
     });
   });
 
+  describe("cross-site form POST", () => {
+    it("returns the csrf 403 without reporting an issue", async () => {
+      const res = await app.request("https://mcp.sentry.dev/token", {
+        method: "POST",
+        headers: {
+          ...TEST_HEADERS,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        body: "grant_type=refresh_token",
+      });
+
+      expect(res.status).toBe(403);
+      expect(await res.text()).toBe("Forbidden");
+      expect(logIssue).not.toHaveBeenCalled();
+    });
+  });
+
   describe("GET /sse", () => {
     it("should return deprecation message with 410 status", async () => {
       const res = await app.request("/sse", {
@@ -145,6 +169,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -168,6 +194,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -191,6 +219,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -214,6 +244,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -237,6 +269,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -263,6 +297,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
         ],
         bearer_methods_supported: ["header"],
       });
@@ -292,6 +328,8 @@ describe("app", () => {
           "team:write",
           "event:write",
           "alerts:write",
+          "dashboard:read",
+          "dashboard:write",
         ],
         response_types_supported: ["code"],
         response_modes_supported: ["query"],

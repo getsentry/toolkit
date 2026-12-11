@@ -29,7 +29,7 @@
  */
 
 import { readFile } from "node:fs/promises";
-import { handleFileError } from "../dsn/fs-utils.js";
+import { handleFileError } from "../fs-utils.js";
 import {
   type ConcurrentOptions,
   mapFilesConcurrentStream,
@@ -508,6 +508,7 @@ async function* grepViaWorkers(
         notifyPending = false;
         continue;
       }
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       await new Promise<void>((resolve) => {
         if (notifyPending) {
           notifyPending = false;

@@ -26,6 +26,12 @@ const b = recast.types.builders;
 
 export type PartialBackwardsForwardsCompatibleSvelteConfig = {
   kit?: {
+    adapter?: {
+      name?: string;
+      supports?: {
+        instrumentation?: () => boolean;
+      };
+    };
     files?: {
       hooks?: {
         client?: string;
@@ -64,6 +70,30 @@ Are you running this wizard from the root of your SvelteKit project?`);
     clack.log.info(chalk.dim(formatError(e)));
 
     return {};
+  }
+}
+
+/**
+ * Whether the configured adapter runs `instrumentation.server` files. Mirrors
+ * the check SvelteKit runs during `vite build`, which fails when the adapter
+ * does not report support. `adapter-auto` throws here when it can't detect the
+ * deployment target, so a throw counts as unsupported. Without an adapter the
+ * build does not check, so that counts as supported.
+ */
+export function adapterSupportsInstrumentation(
+  svelteConfig: PartialBackwardsForwardsCompatibleSvelteConfig,
+): boolean {
+  const adapter = svelteConfig.kit?.adapter;
+
+  if (!adapter) {
+    return true;
+  }
+
+  try {
+    return adapter.supports?.instrumentation?.() === true;
+  } catch (e) {
+    debug("Adapter does not support instrumentation:", e);
+    return false;
   }
 }
 

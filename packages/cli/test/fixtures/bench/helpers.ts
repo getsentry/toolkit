@@ -91,14 +91,18 @@ export async function measure(
   // Warmup: discard timings but still run setup so caches start cold the
   // same way the measured runs will.
   for (let i = 0; i < warmup; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- benchmark runs are timed one at a time
     if (options.beforeEach) await options.beforeEach();
+    // oxlint-disable-next-line no-await-in-loop -- benchmark runs are timed one at a time
     await fn();
   }
 
   const samples: number[] = [];
   for (let i = 0; i < runs; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- benchmark runs are timed one at a time
     if (options.beforeEach) await options.beforeEach();
     const t0 = performance.now();
+    // oxlint-disable-next-line no-await-in-loop -- benchmark runs are timed one at a time
     await fn();
     samples.push(performance.now() - t0);
   }

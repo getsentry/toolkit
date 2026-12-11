@@ -144,9 +144,11 @@ export const DSN_ADDITIONAL_SKIP_DIRS: readonly string[] = [
   ".idea",
   ".vscode",
   ".cursor",
-  // Test directories with fixture DSNs
+  // Test directories with fixture DSNs. Test files that sit next to
+  // source are matched by name in `dsn/scan-options.ts`.
   "test",
   "tests",
+  "__tests__",
   "__mocks__",
   "fixtures",
   "__fixtures__",

@@ -19,13 +19,56 @@ import { afterEach, describe, expect, test } from "vitest";
 import { runCli } from "../fixture.js";
 import { at, must, useTestConfigDir } from "../helpers.js";
 
-/** Capability URLs returned explicitly by session creation. */
+/** URLs returned by session creation. */
 type Session = {
   id: string;
   ingestUrl: string;
   streamUrl: string;
-  directoryUrl: string;
 };
+
+type ListedSession = {
+  id: string;
+  label: string;
+  state: string;
+  streamUrl: string;
+};
+
+/** Read the next session list that the daemon's `/stream` sends. */
+async function nextSessionList(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  buffered: { text: string },
+): Promise<ListedSession[]> {
+  for (;;) {
+    const end = buffered.text.indexOf("\n\n");
+    if (end !== -1) {
+      const frame = buffered.text.slice(0, end);
+      buffered.text = buffered.text.slice(end + 2);
+      expect(frame).toContain("event: sentry.local.sessions");
+      return (
+        JSON.parse(at(frame.match(/data: (.+)/)!, 1)) as {
+          sessions: ListedSession[];
+        }
+      ).sessions;
+    }
+    // oxlint-disable-next-line no-await-in-loop -- reads one SSE frame at a time
+    const chunk = await reader.read();
+    if (chunk.done) throw new Error("Session list stream closed");
+    buffered.text += new TextDecoder().decode(chunk.value);
+  }
+}
+
+/** The daemon's current session list, read once from its `/stream`. */
+async function listSessions(session: Session): Promise<ListedSession[]> {
+  const response = await fetch(new URL("/stream", session.streamUrl), {
+    signal: AbortSignal.timeout(5000),
+  });
+  const reader = response.body!.getReader();
+  try {
+    return await nextSessionList(reader, { text: "" });
+  } finally {
+    await reader.cancel();
+  }
+}
 
 const fetch = (globalThis as { __originalFetch: typeof globalThis.fetch })
   .__originalFetch;
@@ -73,11 +116,13 @@ async function availablePort(): Promise<number> {
 async function freeFetchBlockedPort(): Promise<number | undefined> {
   for (const port of [6000, 6665, 6666, 6667, 6668, 6669, 6697, 10080]) {
     const server = createServer();
+    // oxlint-disable-next-line no-await-in-loop -- tries ports in order and stops at the first free one
     const bound = await new Promise<boolean>((resolve) => {
       server.once("error", () => resolve(false));
       server.listen(port, "127.0.0.1", () => resolve(true));
     });
     if (bound) {
+      // oxlint-disable-next-line no-await-in-loop -- tries ports in order and stops at the first free one
       await new Promise<void>((resolve) => server.close(() => resolve()));
       return port;
     }
@@ -167,9 +212,8 @@ describe("Local daemon E2E", () => {
       expect(url.searchParams.get("url")).toBe(
         `http://127.0.0.1:${port}/stream`,
       );
-      // Session summaries name their session; the link never carries a capability.
+      // Session summaries name their session.
       expect(url.searchParams.get("session")).toBe(session);
-      expect(link).not.toContain("cap");
     }
     const json = await cli("session", "view", "viewer-link");
     expect(json.stdout).not.toContain("View events at");
@@ -190,6 +234,7 @@ describe("Local daemon E2E", () => {
     await ingest(session, second, "second listed event");
 
     for (const command of ["session", "event", "envelope"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const human = await runCli(
         ["local", command, "list", ...(command === "session" ? [] : ["lists"])],
         { env },
@@ -226,32 +271,57 @@ describe("Local daemon E2E", () => {
     await ingest(web, "web-id", "web-only");
     await ingest(worker, "worker-id", "worker-only");
     const origin = { Origin: "https://local.sentry.dev" };
-    // A user only needs the daemon address; /stream supplies discovery metadata.
-    const bootstrap = await fetch(`http://127.0.0.1:${port}/stream`, {
+    // A user only needs the daemon address; /stream sends the session list.
+    const listing = await fetch(`http://127.0.0.1:${port}/stream`, {
       headers: origin,
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(10_000),
     });
-    expect(bootstrap.status).toBe(200);
-    expect(bootstrap.headers.get("Access-Control-Allow-Origin")).toBe(
+    expect(listing.status).toBe(200);
+    expect(listing.headers.get("Access-Control-Allow-Origin")).toBe(
       "https://local.sentry.dev",
     );
-    const bootstrapReader = bootstrap.body!.getReader();
-    let directoryUrl: string;
+    const listReader = listing.body!.getReader();
+    const buffered = { text: "" };
     try {
-      let text = "";
-      while (!text.includes("\n\n")) {
-        const chunk = await bootstrapReader.read();
-        if (chunk.done) throw new Error("Bootstrap stream closed");
-        text += new TextDecoder().decode(chunk.value);
+      const sessions = await nextSessionList(listReader, buffered);
+      expect(sessions).toHaveLength(2);
+      expect(JSON.stringify(sessions)).not.toContain("ingestUrl");
+      expect(sessions.find((s) => s.id === web.id)?.streamUrl).toBe(
+        `http://127.0.0.1:${port}/stream/${web.id}`,
+      );
+      for (const [id, expected, excluded] of [
+        [web.id, "web-only", "worker-only"],
+        [worker.id, "worker-only", "web-only"],
+        [web.id, "web-only", "worker-only"],
+      ] as const) {
+        const session = sessions.find((s) => s.id === id)!;
+        // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
+        const stream = await fetch(session.streamUrl, {
+          headers: origin,
+          signal: AbortSignal.timeout(5000),
+        });
+        const reader = stream.body!.getReader();
+        try {
+          let text = "";
+          while (!text.includes(expected)) {
+            // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+            const chunk = await reader.read();
+            if (chunk.done) throw new Error("Stream closed");
+            text += new TextDecoder().decode(chunk.value);
+          }
+          expect(text).not.toContain(excluded);
+        } finally {
+          // oxlint-disable-next-line no-await-in-loop -- opens one session stream at a time
+          await reader.cancel();
+        }
       }
-      expect(text).toContain("event: sentry.local.directory");
-      directoryUrl = (
-        JSON.parse(at(text.match(/data: (.+)/)!, 1)) as { directoryUrl: string }
-      ).directoryUrl;
+      // Closing a session updates the open list right away.
+      expect((await cli("session", "close", worker.id)).exitCode).toBe(0);
+      const refreshed = await nextSessionList(listReader, buffered);
+      expect(refreshed.find((s) => s.id === worker.id)?.state).toBe("retained");
     } finally {
-      await bootstrapReader.cancel();
+      await listReader.cancel();
     }
-    expect(directoryUrl).toBe(web.directoryUrl);
     expect(
       (
         await fetch(`http://127.0.0.1:${port}/stream`, {
@@ -259,63 +329,15 @@ describe("Local daemon E2E", () => {
         })
       ).status,
     ).toBe(403);
-    const bootstrapPreflight = await fetch(`http://127.0.0.1:${port}/stream`, {
-      method: "OPTIONS",
-      headers: {
-        ...origin,
-        "Access-Control-Request-Method": "GET",
-        "Access-Control-Request-Private-Network": "true",
-      },
-    });
-    expect(bootstrapPreflight.status).toBe(204);
     expect(
-      bootstrapPreflight.headers.get("Access-Control-Allow-Private-Network"),
-    ).toBe("true");
-    const response = await fetch(directoryUrl, { headers: origin });
-    expect(response.status).toBe(200);
-    expect(response.headers.get("Access-Control-Allow-Origin")).toBe(
-      "https://local.sentry.dev",
-    );
-    const directory = (await response.json()) as {
-      sessions: {
-        id: string;
-        label: string;
-        state: string;
-        streamUrl: string;
-      }[];
-    };
-    expect(directory.sessions).toHaveLength(2);
-    expect(JSON.stringify(directory)).not.toContain("ingestUrl");
-    for (const [id, expected, excluded] of [
-      [web.id, "web-only", "worker-only"],
-      [worker.id, "worker-only", "web-only"],
-      [web.id, "web-only", "worker-only"],
-    ] as const) {
-      const session = directory.sessions.find((s) => s.id === id)!;
-      const stream = await fetch(session.streamUrl, {
-        headers: origin,
-        signal: AbortSignal.timeout(5000),
-      });
-      const reader = stream.body!.getReader();
-      try {
-        let text = "";
-        while (!text.includes(expected)) {
-          const chunk = await reader.read();
-          if (chunk.done) throw new Error("Stream closed");
-          text += new TextDecoder().decode(chunk.value);
-        }
-        expect(text).not.toContain(excluded);
-      } finally {
-        await reader.cancel();
-      }
-    }
-    const wrong = new URL(web.directoryUrl);
-    wrong.searchParams.set(
-      "cap",
-      new URL(web.streamUrl).searchParams.get("cap")!,
-    );
-    expect((await fetch(wrong, { headers: origin })).status).toBe(401);
-    const preflight = await fetch(web.directoryUrl, {
+      (
+        await fetch(`http://127.0.0.1:${port}/stream`, {
+          method: "POST",
+          headers: origin,
+        })
+      ).status,
+    ).toBe(403);
+    const preflight = await fetch(`http://127.0.0.1:${port}/stream`, {
       method: "OPTIONS",
       headers: {
         ...origin,
@@ -326,24 +348,6 @@ describe("Local daemon E2E", () => {
     expect(preflight.status).toBe(204);
     expect(preflight.headers.get("Access-Control-Allow-Private-Network")).toBe(
       "true",
-    );
-    expect(
-      (
-        await fetch(web.directoryUrl, {
-          headers: { Origin: "https://evil.example" },
-        })
-      ).status,
-    ).toBe(403);
-    expect(
-      (await fetch(web.directoryUrl, { method: "POST", headers: origin }))
-        .status,
-    ).toBe(403);
-    expect((await cli("session", "close", worker.id)).exitCode).toBe(0);
-    const refreshed = (await (
-      await fetch(web.directoryUrl, { headers: origin })
-    ).json()) as typeof directory;
-    expect(refreshed.sessions.find((s) => s.id === worker.id)?.state).toBe(
-      "retained",
     );
     expect(
       JSON.parse((await cli("event", "list", worker.id)).stdout).events,
@@ -361,28 +365,27 @@ describe("Local daemon E2E", () => {
     });
     expect(rejected.status).toBe(410);
     for (let attempt = 0; attempt < 2; attempt++) {
+      // oxlint-disable-next-line no-await-in-loop -- the second read checks the archive survives the first
       const archive = await fetch(session.streamUrl, {
         signal: AbortSignal.timeout(5000),
       });
+      // oxlint-disable-next-line no-await-in-loop -- the second read checks the archive survives the first
       const text = await archive.text();
       expect(text).toContain("saved-before-close");
       expect(text).toContain("event: sentry.local.session");
       expect(text).toContain('"state":"retained"');
       expect(text).not.toContain("must-not-arrive");
     }
-    const reset = new URL(session.streamUrl);
-    reset.pathname = reset.pathname.replace(/\/stream$/, "/ui/reset");
+    const reset = `${session.streamUrl}/ui/reset`;
     expect((await fetch(reset, { method: "POST" })).status).toBe(204);
     const empty = await (
       await fetch(session.streamUrl, { signal: AbortSignal.timeout(5000) })
     ).text();
     expect(empty).toContain('"state":"retained"');
     expect(empty).not.toContain("saved-before-close");
-    const directory = (await (await fetch(session.directoryUrl)).json()) as {
-      sessions: { id: string; state: string }[];
-    };
     expect(
-      directory.sessions.find((entry) => entry.id === session.id)?.state,
+      (await listSessions(session)).find((entry) => entry.id === session.id)
+        ?.state,
     ).toBe("retained");
   }, 30_000);
 
@@ -497,6 +500,7 @@ describe("Local daemon E2E", () => {
       ["event", "list"],
       ["envelope", "list"],
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const result = await cli(...parts, "duplicate");
       expect(result.exitCode, result.stderr).toBe(0);
       expect(result.stderr).toContain(
@@ -526,7 +530,7 @@ describe("Local daemon E2E", () => {
     });
   }, 30_000);
 
-  test("isolates sessions and capabilities, queries retained telemetry and clears only one session", async () => {
+  test("isolates sessions, queries retained telemetry and clears only one session", async () => {
     const port = await availablePort();
     const [web, worker] = await Promise.all([
       createSession("web", port),
@@ -546,14 +550,6 @@ describe("Local daemon E2E", () => {
     expect(status.stdout).not.toContain(state.token);
     const base = `http://${state.host}:${state.port}/_local/v1`;
     expect((await fetch(`${base}/sessions`)).status).toBe(401);
-    expect(
-      (await fetch(web.streamUrl, { method: "POST", body: "invalid" })).status,
-    ).toBe(401);
-    const wrongSession = new URL(web.ingestUrl);
-    wrongSession.pathname = wrongSession.pathname.replace(web.id, worker.id);
-    expect(
-      (await fetch(wrongSession, { method: "POST", body: "invalid" })).status,
-    ).toBe(401);
 
     await ingest(web, "a".repeat(32), "web event");
     await ingest(worker, "b".repeat(32), "worker event");
@@ -587,14 +583,14 @@ describe("Local daemon E2E", () => {
     expect(reader).toBeDefined();
     let replay = "";
     while (!replay.includes("web event")) {
+      // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
       const chunk = await reader!.read();
       if (chunk.done) throw new Error("Stream ended before retained event");
       replay += new TextDecoder().decode(chunk.value);
     }
     expect(replay).toContain("web event");
     await reader?.cancel();
-    const resetUrl = new URL(web.streamUrl);
-    resetUrl.pathname = resetUrl.pathname.replace(/\/stream$/, "/ui/reset");
+    const resetUrl = `${web.streamUrl}/ui/reset`;
     expect(
       (
         await fetch(resetUrl, {
@@ -644,6 +640,7 @@ describe("Local daemon E2E", () => {
     let text = "";
     async function until(marker: string) {
       while (!text.includes(marker)) {
+        // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
         const chunk = await reader.read();
         if (chunk.done) throw new Error("Stream closed");
         text += new TextDecoder().decode(chunk.value);
@@ -682,8 +679,7 @@ describe("Local daemon E2E", () => {
       );
       expect(rejected.exitCode).not.toBe(0);
       expect(rejected.stderr).toContain("4 retained envelopes");
-      const uiUrl = new URL(session.streamUrl);
-      uiUrl.pathname = uiUrl.pathname.replace(/stream$/, "ui/retention");
+      const uiUrl = `${session.streamUrl}/ui/retention`;
       const updated = await fetch(uiUrl, {
         method: "POST",
         headers: {
@@ -697,8 +693,7 @@ describe("Local daemon E2E", () => {
       expect(
         JSON.parse((await cli("event", "list", session.id)).stdout).events,
       ).toHaveLength(4);
-      const reset = new URL(session.streamUrl);
-      reset.pathname = reset.pathname.replace(/stream$/, "ui/reset");
+      const reset = `${session.streamUrl}/ui/reset`;
       expect((await fetch(reset, { method: "POST" })).status).toBe(204);
       expect(
         (await cli("session", "retention", session.id, "--max-envelopes", "1"))
@@ -713,6 +708,7 @@ describe("Local daemon E2E", () => {
       await reader.cancel();
     }
     for (const value of ["0", "1.5", "50001"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const invalid = await cli(
         "session",
         "create",
@@ -734,6 +730,7 @@ describe("Local daemon E2E", () => {
         { event_id: "payload-event", transaction: "payload ID transaction" },
       ],
     ]) {
+      // oxlint-disable-next-line no-await-in-loop -- ingests into one session in order
       const response = await fetch(session.ingestUrl, {
         method: "POST",
         headers: { "Content-Type": "application/x-sentry-envelope" },
@@ -751,6 +748,7 @@ describe("Local daemon E2E", () => {
         .sort(),
     ).toEqual(["item-event", "payload-event"]);
     for (const eventId of ["item-event", "payload-event"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const viewed = await cli("event", "view", session.id, eventId);
       expect(viewed.exitCode, viewed.stderr).toBe(0);
       expect(JSON.parse(viewed.stdout).eventId).toBe(eventId);
@@ -768,9 +766,11 @@ describe("Local daemon E2E", () => {
     };
     const envelopeId = must(events[0]?.envelopeId, "a listed envelope");
     for (const parts of [["My App"], ["My", "App"]]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const event = await cli("event", "view", ...parts, eventId);
       expect(event.exitCode, event.stderr).toBe(0);
       expect(event.stdout).toContain("multi-word session event");
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const raw = await cli("envelope", "view", ...parts, envelopeId);
       expect(raw.exitCode, raw.stderr).toBe(0);
       const envelope = JSON.parse(raw.stdout) as { data: string };
@@ -779,6 +779,7 @@ describe("Local daemon E2E", () => {
       );
     }
     for (const command of ["event", "envelope"]) {
+      // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
       const missingId = await cli(command, "view", session.id);
       expect(missingId.exitCode).not.toBe(0);
       expect(missingId.stderr).toContain(`Provide a session and ${command} ID`);
@@ -1056,14 +1057,8 @@ setInterval(() => {}, 1000);
     const eventId = result.stderr.match(/SDK_EVENT:([a-f0-9]{32})/)?.[1];
     expect(eventId, result.stderr).toBeDefined();
     expect(result.stdout).toContain("Local real SDK event");
-    const session = JSON.parse(
-      (await cli("session", "view", "sdk")).stdout,
-    ) as Session;
     expect(result.stderr).toContain("configured for session");
     expect(result.stderr).toContain("session view");
-    expect(result.stderr).not.toContain(
-      new URL(session.ingestUrl).pathname.split("/").at(-1),
-    );
     expect((await cli("event", "list", "sdk")).stdout).toContain(eventId);
     expect((await cli("event", "view", "sdk", eventId ?? "")).stdout).toContain(
       "Local real SDK event",
@@ -1236,14 +1231,15 @@ setInterval(() => {}, 1000);
       );
       expect(result.exitCode).not.toBe(0);
       expect(result.stderr).toContain(`Port ${address.port} is already in use`);
-      for (const filename of [
-        "local-control-plane.owner",
-        "local-control-plane.lock",
-      ]) {
-        await expect(
-          readFile(join(getConfigDir(), filename), "utf8"),
-        ).rejects.toMatchObject({ code: "ENOENT" });
-      }
+      await Promise.all(
+        ["local-control-plane.owner", "local-control-plane.lock"].map(
+          async (filename) => {
+            await expect(
+              readFile(join(getConfigDir(), filename), "utf8"),
+            ).rejects.toMatchObject({ code: "ENOENT" });
+          },
+        ),
+      );
       await new Promise<void>((resolve) => server.close(() => resolve()));
       await sleep(1000);
       expect(JSON.parse((await cli("daemon", "status")).stdout)).toEqual({
@@ -1293,6 +1289,48 @@ setInterval(() => {}, 1000);
     );
     expect(serve.exitCode).not.toBe(0);
     expect(serve.stderr).toContain("--session");
+  }, 30_000);
+
+  test("rejects a non-loopback daemon --host as a bad argument", async () => {
+    for (const args of [
+      ["daemon", "start", "--host", "0.0.0.0"],
+      ["daemon", "start", "--foreground", "--host", "0.0.0.0"],
+      ["session", "create", "app", "--host", "0.0.0.0"],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one CLI process at a time
+      const result = await cli(...args);
+      // Stricli exits -4: 252 on POSIX, 4294967292 on Windows.
+      expect(result.exitCode % 256, result.stderr).toBe(252);
+      expect(result.stderr).toContain("listens only on loopback");
+    }
+  }, 30_000);
+
+  test("ignores a self-hosted .sentryclirc URL, which only local run passes on", async () => {
+    const project = join(getConfigDir(), "project");
+    await mkdir(project, { recursive: true });
+    await writeFile(
+      join(project, ".sentryclirc"),
+      "[defaults]\nurl=https://sentry.example.com\n",
+    );
+    const env = {
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+      SENTRY_AUTH_TOKEN: "",
+      SENTRY_TOKEN: "",
+    };
+    const status = await runCli(["local", "daemon", "status", "--json"], {
+      cwd: project,
+      env,
+    });
+    expect(status.exitCode, status.stderr).toBe(0);
+    expect(JSON.parse(status.stdout)).toEqual({ daemon: null });
+    // `local run` hands its environment, with that URL, to the app.
+    const run = await runCli(["local", "run", "--port", "0", "--", "true"], {
+      cwd: project,
+      env,
+    });
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stderr).toContain("sentry.example.com");
   }, 30_000);
 
   test("stop names the sessions still capturing, and their run stops waiting for the daemon", async () => {
@@ -1711,6 +1749,7 @@ setInterval(() => {}, 1000);
       });
       const before = retention.buffer.read({ all: true });
       for (const explicit of [true, false]) {
+        // oxlint-disable-next-line no-await-in-loop -- CLI runs share one config directory and daemon
         const result = await runCli(
           [
             "local",
@@ -1785,6 +1824,8 @@ setInterval(() => {}, 1000);
       String(await availablePort()),
     );
     expect(rejected.exitCode).not.toBe(0);
+    expect(rejected.stderr).toContain("local daemon stop");
+    expect(rejected.stderr).not.toContain("Unexpected error");
     expect(
       await readFile(join(getConfigDir(), "local-control-plane.json"), "utf8"),
     ).toBe(before);

@@ -11,6 +11,7 @@ import {
   DSN_MAX_DEPTH,
   dsnDescentHook,
   dsnScanOptions,
+  isDsnTestFile,
 } from "../../../src/lib/dsn/scan-options.js";
 import {
   DEFAULT_SKIP_DIRS,
@@ -59,6 +60,37 @@ describe("dsnScanOptions", () => {
     ]) {
       expect(skipSet.has(d)).toBe(true);
     }
+  });
+});
+
+describe("isDsnTestFile", () => {
+  test.each([
+    "packages/mcp-core/src/tools/catalog/create-project.test.ts",
+    "src/App.spec.tsx",
+    "src/sentry.test.mjs",
+    "pkg/client_test.go",
+    "lib/user_spec.rb",
+    "app/test_settings.py",
+    "app/settings_test.py",
+    "src/evals/utils/fixtures.ts",
+    "fixture.json",
+  ])("matches test file %s", (path) => {
+    expect(isDsnTestFile(path)).toBe(true);
+  });
+
+  test.each([
+    "src/instrument.ts",
+    "sentry.client.config.js",
+    "vitest.config.ts",
+    "src/latest.ts",
+    "src/my_latest.ts",
+    "src/spec.ts",
+    "src/test.ts",
+    "app/test_helper.rb",
+    "src/contest.py",
+    "src/test.d/app.ts",
+  ])("keeps source file %s", (path) => {
+    expect(isDsnTestFile(path)).toBe(false);
   });
 });
 

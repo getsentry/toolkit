@@ -8,10 +8,8 @@ import {
   appendFileSync,
   existsSync,
   readFileSync,
-  readdirSync,
   statSync,
   writeFileSync,
-  type Stats,
 } from "node:fs";
 import path from "node:path";
 import { reportCliError } from "../../error-reporting.js";
@@ -20,42 +18,16 @@ import { clack } from "../utils/clack/prompts.js";
 import chalk from "chalk";
 import {
   sentryImport,
+  foundationImport,
   pubspecOptions,
   sentryProperties,
   initSnippet,
   sessionReplaySampleRate,
   sessionReplayOnErrorSampleRate,
+  dartDouble,
 } from "./templates.js";
 import { featureSelectionPrompt } from "../utils/clack/index.js";
-
-/**
- * Recursively finds a file per name in subfolders.
- * @param dir - The directory to start searching.
- * @param name - The name of the file including path extension.
- * @returns The path to the main.dart file or null if not found.
- */
-export function findFile(dir: string, name: string): string | null {
-  if (!existsSync(dir)) {
-    return null;
-  }
-  const files: string[] = readdirSync(dir);
-
-  for (const file of files) {
-    const fullPath: string = path.join(dir, file);
-    const stats: Stats = statSync(fullPath);
-
-    if (stats.isDirectory()) {
-      const result: string | null = findFile(fullPath, name);
-      if (result) {
-        return result;
-      }
-    } else if (file === name) {
-      return fullPath;
-    }
-  }
-
-  return null;
-}
+import { gitignoreHasEntry } from "../../git.js";
 
 export function patchPubspec(
   pubspecFile: string | null,
@@ -117,7 +89,9 @@ export function patchPubspec(
 
     if (!/^sentry:/m.test(pubspecContent)) {
       pubspecContent += "\n";
-      pubspecContent += pubspecOptions(project, org);
+      pubspecContent += pubspecOptions(project, org, {
+        uploadSourceMaps: hasWebPlatform(path.dirname(pubspecFile)),
+      });
 
       clack.log.success(
         chalk.greenBright(
@@ -144,6 +118,15 @@ export function patchPubspec(
   }
 }
 
+/** Whether the Flutter project in `projectDir` builds for web: it has a `web/` folder. */
+export function hasWebPlatform(projectDir: string): boolean {
+  return (
+    statSync(path.join(projectDir, "web"), {
+      throwIfNoEntry: false,
+    })?.isDirectory() ?? false
+  );
+}
+
 export function addProperties(pubspecFile: string | null, authToken: string) {
   try {
     if (!pubspecFile) {
@@ -161,10 +144,15 @@ export function addProperties(pubspecFile: string | null, authToken: string) {
     writeFileSync(sentryPropertiesFile, sentryPropertiesContent, "utf8");
 
     const gitignoreFile = path.join(pubspecDir, ".gitignore");
-    if (existsSync(gitignoreFile)) {
-      appendFileSync(gitignoreFile, `\n${sentryPropertiesFileName}\n`);
-    } else {
+    if (!existsSync(gitignoreFile)) {
       writeFileSync(gitignoreFile, `${sentryPropertiesFileName}\n`, "utf8");
+    } else if (
+      !gitignoreHasEntry(
+        readFileSync(gitignoreFile, "utf8"),
+        sentryPropertiesFileName,
+      )
+    ) {
+      appendFileSync(gitignoreFile, `\n${sentryPropertiesFileName}\n`);
     }
     return true;
   } catch (error) {
@@ -175,7 +163,7 @@ export function addProperties(pubspecFile: string | null, authToken: string) {
 }
 
 export async function patchMain(
-  mainFile: string | null,
+  mainFile: string | undefined,
   dsn: string,
 ): Promise<boolean> {
   // No main.dart is an expected project state: the caller shows the
@@ -198,16 +186,12 @@ export async function patchMain(
     const selectedFeatures = await featureSelectionPrompt([
       {
         id: "tracing",
-        prompt: `Do you want to enable ${chalk.bold(
-          "Tracing",
-        )} to track the performance of your application?`,
+        flag: "tracing",
         enabledHint: "recommended",
       },
       {
         id: "replay",
-        prompt: `Do you want to enable ${chalk.bold(
-          "Session Replay",
-        )} to record user interactions and debug issues?`,
+        flag: "replay",
         enabledHint: "recommended",
       },
     ] as const);
@@ -219,7 +203,7 @@ export async function patchMain(
 
     if (selectedFeatures.replay) {
       clack.log.info(
-        `Session Replay will be enabled with default settings (replaysSessionSampleRate: ${sessionReplaySampleRate}, replaysOnErrorSampleRate: ${sessionReplayOnErrorSampleRate}).`,
+        `Session Replay will be enabled with default settings (options.replay.sessionSampleRate: ${dartDouble(sessionReplaySampleRate)}, options.replay.onErrorSampleRate: ${dartDouble(sessionReplayOnErrorSampleRate)}).`,
       );
       clack.log.message(
         "By default, all text content, images, and webviews will be masked for privacy. You can customize this in your code later.",
@@ -255,11 +239,14 @@ export function patchMainContent(
     replay: boolean;
   },
 ): string {
-  if (!matchesCode(mainContent, SENTRY_IMPORT)) {
+  const missingImports =
+    (matchesCode(mainContent, FOUNDATION_IMPORT) ? "" : foundationImport) +
+    (matchesCode(mainContent, SENTRY_IMPORT) ? "" : sentryImport);
+  if (missingImports) {
     const importIndex = getLastImportLineLocation(mainContent);
     mainContent =
       mainContent.slice(0, importIndex) +
-      sentryImport +
+      missingImports +
       mainContent.slice(importIndex);
   }
 
@@ -352,6 +339,13 @@ function replaceRunAppCalls(
 const SENTRY_IMPORT =
   /import\s+['"]package:sentry_flutter\/sentry_flutter\.dart['"]/g;
 
+/**
+ * An import of `foundation.dart` that makes `kDebugMode` visible: without a
+ * prefix, and without a `show` list that leaves it out.
+ */
+const FOUNDATION_IMPORT =
+  /import\s+['"]package:flutter\/foundation\.dart['"]\s*(?:show\s[^;]*\bkDebugMode\b[^;]*)?;/g;
+
 /** Whether the global `pattern` matches outside every comment and string. */
 function matchesCode(source: string, pattern: RegExp): boolean {
   pattern.lastIndex = 0;
@@ -431,6 +425,10 @@ function endOfString(source: string, start: number): number {
   return source.length;
 }
 
+/**
+ * Offset of the line after the last import, past its LF or CRLF, where new
+ * imports go.
+ */
 export function getLastImportLineLocation(sourceCode: string): number {
   const importRegex = /import\s+['"].*['"].*;/gim;
   let importIndex = 0;
@@ -440,7 +438,8 @@ export function getLastImportLineLocation(sourceCode: string): number {
     match = importRegex.exec(sourceCode)
   ) {
     if (isCode(sourceCode, match.index)) {
-      importIndex = match.index + match[0].length + 1;
+      const end = match.index + match[0].length;
+      importIndex = end + (sourceCode.startsWith("\r\n", end) ? 2 : 1);
     }
   }
   return importIndex;

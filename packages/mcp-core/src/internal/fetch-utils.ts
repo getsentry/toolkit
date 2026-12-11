@@ -91,6 +91,7 @@ export async function retryWithBackoff<T>(
 
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
     try {
+      // oxlint-disable-next-line no-await-in-loop -- retries are sequential by definition
       return await fn();
     } catch (error) {
       lastError = error;
@@ -103,6 +104,7 @@ export async function retryWithBackoff<T>(
       }
 
       // Wait before retrying with exponential backoff
+      // oxlint-disable-next-line no-await-in-loop -- waits out the backoff before the next attempt
       await sleep(delay, signal);
       delay = Math.min(delay * 2, 30000); // Cap at 30 seconds
     }

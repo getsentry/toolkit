@@ -1,8 +1,8 @@
 /**
  * Centralized git helpers
  *
- * Low-level git primitives used across the CLI: release management
- * and version detection.
+ * Low-level git primitives used across the CLI: release management,
+ * version detection, and the wizards' checks before they change files.
  *
  * Uses `execFileSync` (no shell) from `node:child_process` instead of
  * `Bun.spawnSync` because this module is also used by the npm/Node
@@ -43,6 +43,12 @@ function isUnknownGitRefError(error: unknown): boolean {
   );
 }
 
+/** A file change in a commit's `patch_set`, matching the Sentry releases API. */
+type GitPatchSetEntry = {
+  path: string;
+  type: "A" | "M" | "D";
+};
+
 /** Commit data structure matching the Sentry releases API */
 export type GitCommit = {
   id: string;
@@ -51,6 +57,7 @@ export type GitCommit = {
   author_email: string;
   timestamp: string;
   repository?: string;
+  patch_set?: GitPatchSetEntry[];
 };
 
 /**
@@ -60,15 +67,33 @@ export type GitCommit = {
  * `ERR_CHILD_PROCESS_STDIO_MAXBUFFER` once exceeded. Uncapped `git log`
  * (e.g. `getCommitLog` with `--from` and no `--max-count`) can emit far more
  * than 1 MB on a large `from..HEAD` range, so raise the limit to avoid
- * crashing on big histories. ~200 bytes/commit → this allows ~500k commits.
+ * crashing on big histories. Each commit costs its full message plus one
+ * line per changed file, so a range of tens of thousands of commits fits.
  */
 const GIT_MAX_BUFFER = 100 * 1024 * 1024;
 
 /**
- * Run a git command and return trimmed stdout.
+ * Run a git command and return its stdout as git wrote it.
  *
  * Uses `execFileSync` (no shell) to avoid shell injection risks.
  * Arguments are passed as an array, not interpolated into a string.
+ *
+ * @param args - Git subcommand and arguments as separate strings
+ * @param cwd - Working directory
+ * @returns Untrimmed stdout
+ * @throws On non-zero exit
+ */
+function gitRaw(args: string[], cwd?: string): string {
+  return execFileSync("git", args, {
+    cwd,
+    encoding: "utf-8",
+    stdio: ["pipe", "pipe", "pipe"],
+    maxBuffer: GIT_MAX_BUFFER,
+  });
+}
+
+/**
+ * Run a git command and return trimmed stdout.
  *
  * @param args - Git subcommand and arguments as separate strings
  * @param cwd - Working directory
@@ -76,12 +101,7 @@ const GIT_MAX_BUFFER = 100 * 1024 * 1024;
  * @throws On non-zero exit
  */
 function git(args: string[], cwd?: string): string {
-  return execFileSync("git", args, {
-    cwd,
-    encoding: "utf-8",
-    stdio: ["pipe", "pipe", "pipe"],
-    maxBuffer: GIT_MAX_BUFFER,
-  }).trim();
+  return gitRaw(args, cwd).trim();
 }
 
 // ---------------------------------------------------------------------------
@@ -102,6 +122,57 @@ export function isInsideGitWorkTree(cwd?: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Paths of files with uncommitted changes, and untracked files.
+ *
+ * Reads `git status --porcelain=v1 -z`, so paths come back verbatim, spaces
+ * and shell metacharacters included. Pass them as argv entries to a
+ * non-shell child process; never interpolate them into a shell string. A
+ * rename or copy gives its new path only.
+ *
+ * @param cwd - Working directory
+ * @returns The paths, or an empty list outside a work tree or when git fails
+ */
+export function getUncommittedOrUntrackedFilePaths(cwd?: string): string[] {
+  let status: string;
+  try {
+    // Not `git()`: trimming would cut the leading space of an entry such as
+    // ` M file`, whose first status column is blank.
+    status = gitRaw(["status", "--porcelain=v1", "-z"], cwd);
+  } catch (error) {
+    log.debug("Could not list uncommitted files with git status", error);
+    return [];
+  }
+
+  const fields = status.split("\0");
+  const files: string[] = [];
+  for (let i = 0; i < fields.length; i++) {
+    const entry = fields[i];
+    if (!entry) {
+      continue;
+    }
+    // Each entry is `XY <path>`. A rename or copy puts its source path in
+    // the next field, which is skipped.
+    if (entry[0] === "R" || entry[0] === "C") {
+      i += 1;
+    }
+    const filePath = entry.slice(3);
+    if (filePath) {
+      files.push(filePath);
+    }
+  }
+  return files;
+}
+
+/**
+ * Whether `.gitignore` content has a line that is exactly `entry`, ignoring
+ * whitespace around it. The wizards check this before appending, so a second
+ * run doesn't add the entry again.
+ */
+export function gitignoreHasEntry(content: string, entry: string): boolean {
+  return content.split(/\r?\n/).some((line) => line.trim() === entry);
 }
 
 // ---------------------------------------------------------------------------
@@ -158,6 +229,69 @@ export function isShallowRepository(cwd?: string): boolean {
 const NUL = "\x00";
 
 /**
+ * `patch_set` type for each `--name-status` letter. `T` (type change, such as
+ * file to symlink) counts as a modification. Other letters are skipped.
+ */
+const PATCH_SET_TYPES: Record<string, GitPatchSetEntry["type"]> = {
+  A: "A",
+  D: "D",
+  M: "M",
+  T: "M",
+};
+
+/** A `--name-status` letter. `--no-renames` leaves no rename or copy scores. */
+const NAME_STATUS_RE = /^[A-Z]$/;
+
+/**
+ * Parse `git log -z --no-renames --name-status` output produced with
+ * `--format=%H%x00%B%x00%aN%x00%aE%x00%aI`.
+ *
+ * Each commit is five NUL-terminated fields. A commit that changes files is
+ * followed by `\n<status>\0<path>\0` and more `<status>\0<path>\0` pairs.
+ * A commit with no file changes, such as an empty or merge commit, is
+ * followed directly by the next commit's SHA.
+ */
+function parseCommitLogOutput(raw: string): GitCommit[] {
+  const tokens = raw.split(NUL);
+  const commits: GitCommit[] = [];
+  let i = 0;
+
+  while (tokens[i]) {
+    const [
+      id = "",
+      message = "",
+      authorName = "",
+      authorEmail = "",
+      timestamp = "",
+    ] = tokens.slice(i, i + 5);
+    i += 5;
+
+    const patchSet: GitPatchSetEntry[] = [];
+    let status = tokens[i]?.startsWith("\n") ? tokens[i]?.slice(1) : undefined;
+    while (status !== undefined && NAME_STATUS_RE.test(status)) {
+      const path = tokens[i + 1];
+      const type = PATCH_SET_TYPES[status];
+      if (path && type) {
+        patchSet.push({ path, type });
+      }
+      i += 2;
+      status = tokens[i];
+    }
+
+    commits.push({
+      id,
+      message: message.trimEnd(),
+      author_name: authorName,
+      author_email: authorEmail,
+      timestamp,
+      ...(patchSet.length > 0 && { patch_set: patchSet }),
+    });
+  }
+
+  return commits;
+}
+
+/**
  * Get the commit log from HEAD, optionally limited by depth or a starting commit.
  *
  * Uses NUL-delimited output for robust parsing (commit messages can contain newlines).
@@ -199,9 +333,11 @@ export function getCommitLog(
     );
   }
 
-  // Format: hash, subject, author name, author email, author date (ISO)
-  // %x00 is git's hex escape for NUL — avoids literal NUL in the command string
-  const format = "%H%x00%s%x00%aN%x00%aE%x00%aI";
+  // Format: hash, raw body (%B = subject + body), author name, author email,
+  // author date (ISO). With `-z --no-renames --name-status`, git separates
+  // commit records and file change entries with NUL bytes and disables path
+  // quoting. `%x00` avoids literal NUL bytes in argv.
+  const format = "%H%x00%B%x00%aN%x00%aE%x00%aI";
   const range = from ? `${from}..HEAD` : "HEAD";
   // Drop max-count only for an explicit uncapped range read (`from` + depth <= 0).
   // A non-positive depth without `from` (e.g. `--initial-depth 0`) must still
@@ -220,7 +356,16 @@ export function getCommitLog(
   let raw: string;
   try {
     raw = git(
-      ["log", `--format=${format}`, ...maxCount, range, ...pathspec],
+      [
+        "log",
+        "-z",
+        "--no-renames",
+        "--name-status",
+        `--format=${format}`,
+        ...maxCount,
+        range,
+        ...pathspec,
+      ],
       cwd,
     );
   } catch (error) {
@@ -238,20 +383,7 @@ export function getCommitLog(
     throw error;
   }
 
-  if (!raw) {
-    return [];
-  }
-
-  return raw.split("\n").map((line) => {
-    const [id, message, authorName, authorEmail, timestamp] = line.split(NUL);
-    return {
-      id: id ?? "",
-      message: message ?? "",
-      author_name: authorName ?? "",
-      author_email: authorEmail ?? "",
-      timestamp: timestamp ?? "",
-    };
-  });
+  return parseCommitLogOutput(raw);
 }
 
 /**
