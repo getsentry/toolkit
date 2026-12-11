@@ -177,19 +177,30 @@ test("capture deletion requires its own capability and receives the stable trigg
   expect(clear).toHaveBeenCalledOnce();
 });
 
-test("header capture actions show only what this capture allows", () => {
+test("header capture actions keep their place and say why one is unavailable", () => {
   const clear = vi.fn();
   const remove = vi.fn();
   const { rerender } = render(
-    <CaptureActionBar retainedItemCount={0} onClear={clear} />,
+    <CaptureActionBar
+      retainedItemCount={0}
+      onClear={clear}
+      deleteUnavailableReason="Saved captures keep their events until they expire."
+    />,
   );
   expect(
     screen.getByRole("button", { name: "Clear view" }).hasAttribute("disabled"),
   ).toBe(true);
+  const unavailable = screen.getByRole("button", {
+    name: "Delete captured events",
+  });
+  expect(unavailable.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(unavailable);
+  expect(remove).not.toHaveBeenCalled();
   expect(
-    screen.queryByRole("button", { name: "Delete captured events" }),
-  ).toBeNull();
-  expect(screen.queryByRole("button", { name: "Stop capture" })).toBeNull();
+    screen
+      .getByRole("button", { name: "Stop capture" })
+      .getAttribute("aria-disabled"),
+  ).toBe("true");
   rerender(
     <CaptureActionBar
       retainedItemCount={2}
@@ -202,6 +213,7 @@ test("header capture actions show only what this capture allows", () => {
   const deleteButton = screen.getByRole("button", {
     name: "Delete captured events",
   });
+  expect(deleteButton.hasAttribute("aria-disabled")).toBe(false);
   fireEvent.click(deleteButton);
   // The confirmation dialog returns focus to the button that opened it.
   expect(remove).toHaveBeenCalledWith(deleteButton);

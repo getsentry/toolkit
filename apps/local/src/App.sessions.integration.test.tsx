@@ -135,6 +135,21 @@ async function selectSession(label: string) {
   );
 }
 
+/** Session refresh lives in the switcher's dropdown footer. */
+function refreshSessions() {
+  if (!screen.queryByRole("button", { name: "Refresh sessions" })) {
+    fireEvent.click(screen.getByRole("combobox", { name: "Session" }));
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
+}
+
+/** An action that does not apply stays in place, marked unavailable. */
+function expectUnavailable(name: string) {
+  expect(
+    screen.getByRole("button", { name }).getAttribute("aria-disabled"),
+  ).toBe("true");
+}
+
 function captureAction(name: string): HTMLButtonElement {
   let action = screen.queryByRole("button", { name });
   if (!action) {
@@ -205,6 +220,7 @@ test("hosted viewer switches live sessions without mixing events and replays ret
     expect(
       daemon.plane.sessionStore.getBuffer(worker.id).read({ all: true }),
     ).toHaveLength(1);
+    // The Settings dialog hides the header behind it.
     expect(screen.queryByRole("button", { name: "Stop capture" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await daemon.ingest(web, "/web-after-switch");
@@ -236,8 +252,7 @@ test("hosted viewer switches live sessions without mixing events and replays ret
       screen.getByRole("combobox", { name: "Session" }).textContent,
     ).toContain("api");
     daemon.plane.sessionStore.close(worker.id);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
-    fireEvent.click(picker);
+    refreshSessions();
     await screen.findByRole("option", { name: /worker.*Saved/ });
     fireEvent.keyDown(
       screen.getByRole("combobox", { name: "Search sessions" }),
@@ -283,7 +298,7 @@ test("a discovery failure keeps the selected feed readable and can be retried", 
     await screen.findAllByText("/still-readable");
     await screen.findByText(/Could not refresh sessions/);
     failDirectory.mockRestore();
-    fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
+    refreshSessions();
     await waitFor(() =>
       expect(screen.getAllByText("/still-readable").length).toBeGreaterThan(0),
     );
@@ -321,12 +336,8 @@ test("hosted viewer offers tab-local Clear view while delete and stop stay unava
     expect(window.location.origin).toBe("https://local.sentry.dev");
     const requests = vi.spyOn(globalThis, "fetch");
     restoreFetch = () => requests.mockRestore();
-    expect(
-      screen.queryByRole("button", {
-        name: "Delete captured events",
-      }),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: "Stop capture" })).toBeNull();
+    expectUnavailable("Delete captured events");
+    expectUnavailable("Stop capture");
     fireEvent.click(screen.getByRole("button", { name: "Clear view" }));
     await screen.findByRole("heading", { name: "No events displayed" });
     expect(requests).not.toHaveBeenCalled();
@@ -354,8 +365,8 @@ test("expired sessions disappear without clearing already displayed telemetry", 
     await selectSession("web");
     daemon.plane.sessionStore.close(web.id);
     now += SESSION_RETENTION_MS;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
-    fireEvent.click(screen.getByRole("combobox", { name: "Session" }));
+    // Refresh opens the session list, which then has nothing to show.
+    refreshSessions();
     await screen.findByText("No sessions available.");
     expect(screen.getAllByText("/retained-in-viewer").length).toBeGreaterThan(
       0,
@@ -432,7 +443,7 @@ test("an empty receiver discovers the first session when it starts without recon
       screen.getByRole("combobox", { name: "Search sessions" }),
       { key: "Escape" },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
+    refreshSessions();
     await screen.findAllByText("/late-start");
   } finally {
     cleanup();

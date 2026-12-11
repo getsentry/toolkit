@@ -4,7 +4,7 @@ import {
   Settings,
   Trash2,
   Eraser,
-  X,
+  CircleStop,
   Unplug,
   type LucideIcon,
 } from "lucide-react";
@@ -24,9 +24,13 @@ export type CaptureActionProps = {
   retainedItemCount: number;
   onClear: () => void;
   onDeleteCapturedEvents?: ((trigger: HTMLButtonElement) => void) | undefined;
+  /** Why Delete captured events is unavailable, when there is no handler. */
+  deleteUnavailableReason?: string | undefined;
   onDisconnect?: (() => void) | undefined;
   isClearing?: boolean;
   onCloseSession?: (() => void) | undefined;
+  /** Why Stop capture is unavailable, when there is no handler. */
+  stopUnavailableReason?: string | undefined;
   isClosingSession?: boolean;
 };
 type ReceiverControlsProps = CaptureActionProps & {
@@ -41,16 +45,24 @@ type ReceiverAction = {
   onClick?: () => void;
   onOpenDialog?: (trigger: HTMLButtonElement) => void;
   disabled?: boolean;
+  /** Shown instead of running the action, so the set of actions never changes. */
+  unavailable?: string | undefined;
   destructive?: boolean;
 };
 
+/**
+ * Every capture shows the same actions in the same order. One that does not
+ * apply stays in place and says why, instead of disappearing.
+ */
 function captureActions({
   retainedItemCount,
   onClear,
   onDeleteCapturedEvents,
+  deleteUnavailableReason,
   onDisconnect,
   isClearing = false,
   onCloseSession,
+  stopUnavailableReason,
   isClosingSession = false,
 }: CaptureActionProps): ReceiverAction[] {
   return [
@@ -60,28 +72,34 @@ function captureActions({
       onClick: onClear,
       disabled: retainedItemCount === 0 || isClearing,
     },
-    ...(onDeleteCapturedEvents
-      ? [
-          {
-            label: "Delete captured events",
-            Icon: Trash2,
-            destructive: true,
-            disabled: isClearing,
-            onOpenDialog: onDeleteCapturedEvents,
-          },
-        ]
-      : []),
-    ...(onCloseSession
-      ? [
-          {
-            label: "Stop capture",
-            Icon: X,
-            onClick: onCloseSession,
-            disabled: isClosingSession || isClearing,
-            destructive: true,
-          },
-        ]
-      : []),
+    onDeleteCapturedEvents
+      ? {
+          label: "Delete captured events",
+          Icon: Trash2,
+          destructive: true,
+          disabled: isClearing,
+          onOpenDialog: onDeleteCapturedEvents,
+        }
+      : {
+          label: "Delete captured events",
+          Icon: Trash2,
+          destructive: true,
+          unavailable: deleteUnavailableReason ?? "Not available here.",
+        },
+    onCloseSession
+      ? {
+          label: "Stop capture",
+          Icon: CircleStop,
+          onClick: onCloseSession,
+          disabled: isClosingSession || isClearing,
+          destructive: true,
+        }
+      : {
+          label: "Stop capture",
+          Icon: CircleStop,
+          destructive: true,
+          unavailable: stopUnavailableReason ?? "Not available here.",
+        },
     ...(onDisconnect
       ? [{ label: "Disconnect viewer", Icon: Unplug, onClick: onDisconnect }]
       : []),
@@ -94,7 +112,15 @@ export function CaptureActionBar(props: CaptureActionProps) {
     <TooltipProvider delayDuration={300}>
       <div className="flex shrink-0 items-center gap-0.5">
         {captureActions(props).map(
-          ({ label, Icon, onClick, disabled, destructive, onOpenDialog }) => (
+          ({
+            label,
+            Icon,
+            onClick,
+            disabled,
+            unavailable,
+            destructive,
+            onOpenDialog,
+          }) => (
             <Tooltip key={label}>
               <TooltipTrigger asChild>
                 <Button
@@ -103,8 +129,11 @@ export function CaptureActionBar(props: CaptureActionProps) {
                   size="icon"
                   aria-label={label}
                   disabled={disabled}
-                  className={`size-8 ${destructive ? "text-destructive hover:bg-destructive/10 hover:text-destructive" : "text-muted-foreground"}`}
+                  // aria-disabled keeps the tooltip that says why.
+                  aria-disabled={unavailable ? true : undefined}
+                  className={`size-8 ${unavailable ? "cursor-not-allowed opacity-40 hover:bg-transparent" : ""} ${destructive ? "text-destructive hover:bg-destructive/10 hover:text-destructive" : "text-muted-foreground"}`}
                   onClick={(event) => {
+                    if (unavailable) return;
                     if (onOpenDialog) onOpenDialog(event.currentTarget);
                     else onClick?.();
                   }}
@@ -112,7 +141,12 @@ export function CaptureActionBar(props: CaptureActionProps) {
                   <Icon className="size-4" aria-hidden="true" />
                 </Button>
               </TooltipTrigger>
-              <TooltipContent side="bottom">{label}</TooltipContent>
+              <TooltipContent side="bottom" className="max-w-64">
+                <p className="font-medium">{label}</p>
+                {unavailable ? (
+                  <p className="opacity-80">{unavailable}</p>
+                ) : null}
+              </TooltipContent>
             </Tooltip>
           ),
         )}
@@ -195,13 +229,22 @@ export function ReceiverControls({
         }}
       >
         {actions.map(
-          ({ label, Icon, onClick, disabled, destructive, onOpenDialog }) => (
+          ({
+            label,
+            Icon,
+            onClick,
+            disabled,
+            unavailable,
+            destructive,
+            onOpenDialog,
+          }) => (
             <Button
               key={label}
               type="button"
               variant="ghost"
-              disabled={disabled}
-              className={`h-9 w-full justify-start px-2 text-sm ${destructive ? "text-destructive hover:bg-destructive/10" : ""}`}
+              disabled={disabled || Boolean(unavailable)}
+              title={unavailable}
+              className={`${unavailable ? "h-auto py-1.5" : "h-9"} w-full justify-start px-2 text-sm ${destructive ? "text-destructive hover:bg-destructive/10" : ""}`}
               onClick={() => {
                 openingDialog.current = Boolean(onOpenDialog);
                 setOpen(false);
@@ -212,8 +255,20 @@ export function ReceiverControls({
                 }
               }}
             >
-              <Icon className="size-4" aria-hidden="true" />
-              {label}
+              <Icon
+                className={`size-4 ${unavailable ? "mt-0.5 self-start" : ""}`}
+                aria-hidden="true"
+              />
+              {unavailable ? (
+                <span className="flex min-w-0 flex-col items-start text-left">
+                  <span>{label}</span>
+                  <span className="whitespace-normal text-xs text-muted-foreground">
+                    {unavailable}
+                  </span>
+                </span>
+              ) : (
+                label
+              )}
             </Button>
           ),
         )}

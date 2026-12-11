@@ -2239,9 +2239,12 @@ describe("local receiver to viewer integration", () => {
         await waitFor(() => expect(source?.closed).toBe(true));
         await screen.findByText("Saved capture", { exact: true });
         expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(1);
+        // A saved capture keeps Stop in place, marked unavailable.
         expect(
-          screen.queryByRole("button", { name: "Stop capture" }),
-        ).toBeNull();
+          screen
+            .getByRole("button", { name: "Stop capture" })
+            .getAttribute("aria-disabled"),
+        ).toBe("true");
         fireEvent.click(
           screen.getByRole("button", {
             name: "Reload capture",

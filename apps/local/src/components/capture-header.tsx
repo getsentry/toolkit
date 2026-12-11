@@ -1,4 +1,4 @@
-import { Folder, LoaderCircle, RefreshCw } from "lucide-react";
+import { Folder, LoaderCircle, Radio, RefreshCw } from "lucide-react";
 import { type ReactNode, useCallback, useSyncExternalStore } from "react";
 import { type ConnectionState, folderName } from "../lib/presentation.ts";
 import type { ViewerSession } from "../lib/session-directory.ts";
@@ -69,8 +69,8 @@ const RECEIVER_STATES: Record<ConnectionState, string> = {
   connecting: "Connecting to receiver",
   reconnecting: "Reconnecting to receiver",
   failed: "Receiver unavailable",
-  missing: "Viewer disconnected",
-  closed: "Receiver replay complete",
+  missing: "Disconnected",
+  closed: "Showing saved events",
 };
 
 /** Capture lifecycle and viewer transport stay separate, including finite replay. */
@@ -140,12 +140,20 @@ export function CaptureHeader({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1">
             {sessionPicker ?? (
-              <h2 className="truncate text-sm font-semibold">
-                {currentSession?.label ??
-                  (endpoint?.kind === "remote"
-                    ? "Remote capture"
-                    : "Local capture")}
-              </h2>
+              // Same box as the session switcher, so the name sits in one
+              // place whether or not the receiver has sessions.
+              <div className="flex h-9 w-fit min-w-0 max-w-full items-center gap-2 rounded-md border border-border px-2.5 sm:max-w-72">
+                <Radio
+                  className="size-4 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <h2 className="truncate text-sm font-medium">
+                  {currentSession?.label ??
+                    (endpoint?.kind === "remote"
+                      ? "Remote capture"
+                      : "Local capture")}
+                </h2>
+              </div>
             )}
           </div>
           <Badge variant={tone} className="shrink-0 font-normal">

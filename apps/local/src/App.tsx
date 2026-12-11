@@ -1029,6 +1029,15 @@ export default function App() {
     currentEndpoint?.kind === "loopback" &&
     isLoopbackHost(window.location.hostname) &&
     !isClosedSession;
+  const deleteUnavailableReason = isClosedSession
+    ? "Saved captures keep their events until they expire."
+    : "Only a viewer opened on this machine can delete events.";
+  const stopUnavailableReason = isClosedSession
+    ? "This capture has already stopped."
+    : currentEndpoint &&
+        !isSessionStreamPath(new URL(currentEndpoint.url).pathname)
+      ? "Only captures started with --session can be stopped here."
+      : "Only a viewer opened on this machine can stop capture.";
   const captureLabel =
     currentSession?.streamUrl === streamUrl ? currentSession.label : undefined;
   const updateCurrentSession = useCallback(
@@ -1194,6 +1203,8 @@ export default function App() {
                     : undefined
                 }
                 isClosingSession={isClosingSession}
+                deleteUnavailableReason={deleteUnavailableReason}
+                stopUnavailableReason={stopUnavailableReason}
                 onAddReceiver={openReceiverDialog}
                 onOpenSettings={openSettings}
                 showStatusRole={false}
@@ -1304,6 +1315,8 @@ export default function App() {
                           : undefined
                       }
                       isClosingSession={isClosingSession}
+                      deleteUnavailableReason={deleteUnavailableReason}
+                      stopUnavailableReason={stopUnavailableReason}
                     />
                   }
                   onReload={() => {

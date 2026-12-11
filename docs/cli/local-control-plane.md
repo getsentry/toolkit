@@ -242,8 +242,9 @@ original expiry time, the header shows **Saved until** with that deadline. Older
 receivers do not imply a new three-hour countdown when the viewer opens.
 
 Capture actions sit at the right of the capture header as icon buttons with
-tooltips. On narrow screens they are in the **Capture actions** menu. Each one
-is labeled by its scope:
+tooltips. On narrow screens they are in the **Capture actions** menu. Every
+capture shows the same actions in the same order; one that does not apply stays
+in place, greyed out, and says why. Each one is labeled by its scope:
 
 - **Clear view** removes displayed events, filters, and selection from this tab.
   It leaves receiver history and capture running. **Reload capture** restores
