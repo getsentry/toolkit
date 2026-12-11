@@ -3550,7 +3550,15 @@ export class SentryApiService {
         // only when the parameter is missing.
         query: query ?? "",
         project: projectId ? [projectId] : undefined,
-        collapse: ["unhandled" as const],
+        // Skip the Snuba queries behind fields no caller reads: the
+        // unhandled flag and the `lifetime` and `filtered` counts. The
+        // top-level count, userCount, firstSeen, and lastSeen stay. Don't
+        // collapse `stats`: that drops those top-level fields too.
+        collapse: [
+          "unhandled" as const,
+          "lifetime" as const,
+          "filtered" as const,
+        ],
       }),
       throwOnError: true,
     });

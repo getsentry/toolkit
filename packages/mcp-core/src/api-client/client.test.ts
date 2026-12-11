@@ -2598,7 +2598,11 @@ describe("listIssues request", () => {
     expect(params.get("sort")).toBe("freq");
     expect(params.get("statsPeriod")).toBe(DEFAULT_SEARCH_ISSUES_PERIOD);
     expect(params.getAll("project")).toEqual(["123"]);
-    expect(params.getAll("collapse")).toEqual(["unhandled"]);
+    expect(params.getAll("collapse")).toEqual([
+      "unhandled",
+      "lifetime",
+      "filtered",
+    ]);
   });
 });
 
