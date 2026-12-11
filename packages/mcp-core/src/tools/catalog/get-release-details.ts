@@ -48,6 +48,8 @@ export const getReleaseDetailsOutputSchema = z.object({
       lastReleaseVersion: nullableString,
       prevReleaseVersion: nullableString,
       nextReleaseVersion: nullableString,
+      crashFreeSessions: z.number().nullable(),
+      crashFreeUsers: z.number().nullable(),
       adoptionStages: z.array(
         z.object({
           project: z.string(),
@@ -117,7 +119,37 @@ function toCommit(commit: Commit) {
   };
 }
 
-function toHealth(release: ReleaseDetails): ReleaseHealth {
+function readCrashFreeRate(
+  healthData: Record<string, unknown> | undefined,
+  key: "crashFreeSessions" | "crashFreeUsers",
+): number | null {
+  const value = healthData?.[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function crashFreeRates(
+  release: ReleaseDetails,
+  projectSlugOrId: string,
+): Pick<ReleaseHealth, "crashFreeSessions" | "crashFreeUsers"> {
+  const project = (release.projects ?? []).find(
+    (item) =>
+      String(item.id) === projectSlugOrId || item.slug === projectSlugOrId,
+  );
+  const healthData =
+    project !== undefined && isPlainObject(project)
+      ? project["healthData"]
+      : undefined;
+  const rates = isPlainObject(healthData) ? healthData : undefined;
+  return {
+    crashFreeSessions: readCrashFreeRate(rates, "crashFreeSessions"),
+    crashFreeUsers: readCrashFreeRate(rates, "crashFreeUsers"),
+  };
+}
+
+function toHealth(
+  release: ReleaseDetails,
+  projectSlugOrId: string,
+): ReleaseHealth {
   const meta = release.currentProjectMeta;
   const adoptionStages = isPlainObject(release.adoptionStages)
     ? Object.entries(release.adoptionStages).map(([project, value]) => {
@@ -138,6 +170,7 @@ function toHealth(release: ReleaseDetails): ReleaseHealth {
     lastReleaseVersion: readString(meta, "lastReleaseVersion"),
     prevReleaseVersion: readString(meta, "prevReleaseVersion"),
     nextReleaseVersion: readString(meta, "nextReleaseVersion"),
+    ...crashFreeRates(release, projectSlugOrId),
     adoptionStages,
   };
 }
@@ -148,7 +181,7 @@ export default defineTool({
   skills: ["inspect"],
   requiredScopes: ["project:read"],
   description:
-    "Get one Sentry release by exact version: its projects, deploys, environments, recent commits, and optionally release health (adoption stages and session bounds). To find issues introduced in a release, use search_issues with `release:<version>`.",
+    "Get one Sentry release by exact version: its projects, deploys, environments, recent commits, and optionally release health (adoption stages, session bounds, and crash-free rates). To find issues introduced in a release, use search_issues with `release:<version>`.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -283,7 +316,10 @@ export default defineTool({
             }
           : null,
       },
-      health: params.includeHealth ? toHealth(release) : null,
+      health:
+        params.includeHealth && projectSlugOrId
+          ? toHealth(release, projectSlugOrId)
+          : null,
       deploys: params.includeDeploys
         ? deploys.slice(0, params.limit).map(toDeploy)
         : null,
