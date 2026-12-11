@@ -9,6 +9,8 @@ function finalize(input: Partial<McpMergedArgs>) {
     insecureHttp: false,
     allSkills: false,
     experimental: false,
+    commands: false,
+    readOnly: false,
     ...input,
   });
 }
@@ -342,5 +344,23 @@ describe("finalizeMcpConfig", () => {
       organizationSlug: "acme",
       projectSlug: "web",
     });
+  });
+  it("keeps --commands and --read-only", () => {
+    expect(finalize({ commands: true, readOnly: true })).toMatchObject({
+      commands: true,
+      readOnly: true,
+    });
+  });
+
+  it("rejects --read-only without --commands", () => {
+    expect(() => finalize({ readOnly: true })).toThrow(
+      "--read-only works only with --commands",
+    );
+  });
+
+  it("rejects --commands with a project but no organization", () => {
+    expect(() => finalize({ commands: true, projectSlug: "web" })).toThrow(
+      "--commands needs the organization of --project",
+    );
   });
 });
