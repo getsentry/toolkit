@@ -98,7 +98,8 @@ const SENSITIVE_HEADER_NAMES = new Set([
 ]);
 
 export function isSensitiveHeaderName(name: string): boolean {
-  const normalized = name.trim().toLowerCase();
+  // query parameters spell these with underscores: api_key, access_token
+  const normalized = name.trim().toLowerCase().replaceAll("_", "-");
   if (SENSITIVE_HEADER_NAMES.has(normalized)) {
     return true;
   }

@@ -296,7 +296,66 @@ describe("get_issue_details", () => {
           "performance": null,
           "platform": "javascript",
           "request": {
+            "headers": [
+              {
+                "name": "Accept",
+                "value": "text/event-stream",
+              },
+              {
+                "name": "Accept-Encoding",
+                "value": "gzip, br",
+              },
+              {
+                "name": "Accept-Language",
+                "value": "*",
+              },
+              {
+                "name": "Authorization",
+                "value": "[REDACTED]",
+              },
+              {
+                "name": "Cache-Control",
+                "value": "no-cache",
+              },
+              {
+                "name": "Cf-Ipcountry",
+                "value": "GB",
+              },
+              {
+                "name": "Cf-Ray",
+                "value": "92d4c7266c8f48c9",
+              },
+              {
+                "name": "Cf-Visitor",
+                "value": "{"scheme":"https"}",
+              },
+              {
+                "name": "Connection",
+                "value": "Keep-Alive",
+              },
+              {
+                "name": "Host",
+                "value": "mcp.sentry.dev",
+              },
+              {
+                "name": "Pragma",
+                "value": "no-cache",
+              },
+              {
+                "name": "Sec-Fetch-Mode",
+                "value": "cors",
+              },
+              {
+                "name": "User-Agent",
+                "value": "node",
+              },
+              {
+                "name": "X-Forwarded-Proto",
+                "value": "https",
+              },
+            ],
             "method": "GET",
+            "query": [],
             "url": "https://mcp.sentry.dev/sse",
           },
           "stacktrace": null,

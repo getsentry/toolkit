@@ -8842,9 +8842,42 @@
                     },
                     "url": {
                       "type": ["string", "null"]
+                    },
+                    "query": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["name", "value"],
+                        "additionalProperties": false
+                      }
+                    },
+                    "headers": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["name", "value"],
+                        "additionalProperties": false
+                      },
+                      "description": "Request headers; sensitive values are redacted."
                     }
                   },
-                  "required": ["method", "url"],
+                  "required": ["method", "url", "query", "headers"],
                   "additionalProperties": false
                 },
                 {
