@@ -75,8 +75,11 @@ function publicDaemonState({
   return { host, pid, port, version };
 }
 
+// These commands talk only to the loopback daemon, never to Sentry, so a
+// `.sentryclirc` URL is never used and refusing it protects nothing.
 const CONTROL_COMMAND_DEFAULTS = {
   auth: false,
+  skipRcUrlCheck: true,
   output: { human: formatLocalControlResult },
 } as const;
 
