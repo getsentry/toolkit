@@ -9,6 +9,7 @@
  */
 
 import type { WidgetDataResult } from "../../types/dashboard.js";
+import type { TimeseriesAnnotation } from "../api/timeseries-annotations.js";
 import { type DecodedImage, encodeImageToSixel } from "../sixel-image.js";
 import {
   buildCategoricalChartModel,
@@ -16,6 +17,7 @@ import {
   buildHeatmapModel,
   rasterizeHeatmap,
 } from "./chart-core.js";
+import { annotationBuckets, chartMarkers } from "./annotation-markers.js";
 import { renderChartWithLabels } from "./chart-presentation.js";
 import {
   blitPixelImage,
@@ -73,6 +75,8 @@ export type SixelDashboardWidget = {
 export type SixelDashboardData = {
   /** Resolved widgets to compose. */
   widgets: SixelDashboardWidget[];
+  /** Annotations to mark on time-series widgets, oldest first. */
+  annotations?: readonly TimeseriesAnnotation[] | undefined;
 };
 
 /** Options supplied by the terminal capability layer and dashboard formatter. */
@@ -140,7 +144,7 @@ export function renderDashboardAsSixel(
 
   const image = createPixelCanvas({ width: pixelWidth, height: pixelHeight });
   for (const positioned of widgets) {
-    drawWidget(image, positioned, options);
+    drawWidget(image, positioned, data.annotations ?? [], options);
   }
   // The canvas is already bounded by MAX_CANVAS_PIXELS and must match the
   // terminal width exactly to preserve the dashboard grid.
@@ -175,6 +179,7 @@ function positionWidgets(widgets: SixelDashboardWidget[]): PositionedWidget[] {
 function drawWidget(
   image: ReturnType<typeof createPixelCanvas>,
   positioned: PositionedWidget,
+  annotations: readonly TimeseriesAnnotation[],
   options: RenderSixelDashboardOptions,
 ): void {
   const { widget, layout } = positioned;
@@ -209,6 +214,7 @@ function drawWidget(
       data: widget.data,
       categorical: widget.displayType === "categorical_bar",
       heatmap: widget.displayType === "heatmap",
+      annotations,
       x: contentX,
       y: contentY,
       width: contentWidth,
@@ -328,6 +334,7 @@ function drawChartContent(
     data: Extract<WidgetDataResult, { type: "timeseries" }>;
     categorical: boolean;
     heatmap: boolean;
+    annotations: readonly TimeseriesAnnotation[];
     x: number;
     y: number;
     width: number;
@@ -346,8 +353,9 @@ function drawChartContent(
   if (!model) {
     return;
   }
-  const firstTimestamp = options.data.series[0]?.values[0]?.timestamp;
-  const lastTimestamp = options.data.series[0]?.values.at(-1)?.timestamp;
+  const bucketStarts = options.data.series[0]?.values ?? [];
+  const firstTimestamp = bucketStarts[0]?.timestamp;
+  const lastTimestamp = bucketStarts.at(-1)?.timestamp;
   const spanDays =
     typeof firstTimestamp === "number" && typeof lastTimestamp === "number"
       ? (lastTimestamp - firstTimestamp) / (24 * 60 * 60)
@@ -368,6 +376,13 @@ function drawChartContent(
         ? model.series.at(-1)?.label
         : axisLabel(lastTimestamp, spanDays),
     textColor: options.textColor,
+    // Widget bucket timestamps are epoch seconds.
+    markers: chartMarkers(
+      annotationBuckets(
+        bucketStarts.map((bucket) => bucket.timestamp * 1000),
+        options.annotations,
+      ),
+    ),
   });
   if (chart) {
     blitPixelImage(image, chart, options.x, options.y);

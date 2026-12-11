@@ -3,10 +3,17 @@
  * Keeps response metadata and bucket values intact for machine consumers.
  */
 
-import { inlineCode, text } from "@sentry/toolkit-core/markdown";
+import { text } from "@sentry/toolkit-core/markdown";
 import type { EventsTimeSeriesResponse } from "../api/explore.js";
 import type { TimeseriesAnnotation } from "../api/timeseries-annotations.js";
-import { type ChartMarker, formatLegendLabel } from "./chart-presentation.js";
+import {
+  annotationBuckets,
+  annotationLabel,
+  annotationsTruncatedNote,
+  chartMarkers,
+  formatAnnotationKey,
+} from "./annotation-markers.js";
+import { formatLegendLabel } from "./chart-presentation.js";
 import { formatExploreTimeSeriesChart } from "./explore-timeseries-chart.js";
 import { filterFields } from "./json.js";
 import { renderMarkdown } from "./markdown.js";
@@ -55,52 +62,15 @@ function formatBucketStatus(bucket: Bucket): string {
   }
 }
 
-/**
- * Index of the bucket each annotation starts in: the last bucket that starts
- * at or before it. A range that began before the window lands in the first.
- */
-function annotationBuckets(
-  series: TimeSeries,
-  annotations: readonly TimeseriesAnnotation[],
-): number[] {
-  return annotations.map((annotation) => {
-    const time = Date.parse(annotation.startTimestamp);
-    return Math.max(
-      0,
-      series.values.findLastIndex((bucket) => bucket.timestamp <= time),
-    );
-  });
-}
-
-/**
- * One chart marker per bucket that has annotations, labeled with their key
- * numbers. Annotations are oldest first, so a bucket's numbers are consecutive.
- */
-function chartMarkers(buckets: readonly number[]): ChartMarker[] {
-  const markers: ChartMarker[] = [];
-  for (const [index, bucket] of buckets.entries()) {
-    const number = String(index + 1);
-    const last = markers.at(-1);
-    if (last?.bucket === bucket) {
-      last.label = `${last.label.split("-")[0]}-${number}`;
-    } else {
-      markers.push({ bucket, label: number });
-    }
-  }
-  return markers;
-}
-
-/** Inline text naming one annotation: its type and title. */
-function annotationLabel(annotation: TimeseriesAnnotation): string {
-  return `${inlineCode(annotation.annotationType)} ${text(annotation.title)}`;
-}
-
 /** Render one measure, retaining metadata and exact values for graph gaps. */
 function formatSeries(
   series: TimeSeries,
   annotations: readonly TimeseriesAnnotation[],
 ): { output: string; charted: boolean } {
-  const buckets = annotationBuckets(series, annotations);
+  const buckets = annotationBuckets(
+    series.values.map((bucket) => bucket.timestamp),
+    annotations,
+  );
   const chart =
     series.values.length > 0
       ? formatExploreTimeSeriesChart(series, chartMarkers(buckets))
@@ -217,17 +187,6 @@ function formatBuckets(
   return formatTable(rows, columns);
 }
 
-/** The key under the charts: each marker number, with its time, type, and title. */
-function formatAnnotationKey(
-  annotations: readonly TimeseriesAnnotation[],
-): string {
-  const lines = annotations.map(
-    (annotation, index) =>
-      `${index + 1}. ${formatUtcTimestamp(Date.parse(annotation.startTimestamp))} UTC · ${annotationLabel(annotation)}`,
-  );
-  return renderMarkdown(`**Annotations**\n\n${lines.join("\n")}`);
-}
-
 /**
  * Render temporal buckets in UTC, with a table fallback for terminals or series
  * without graphics support. JSON and the original bucket values stay untouched.
@@ -269,14 +228,13 @@ export function formatExploreTimeSeriesHuman(
       : series.map((item) => item.output).join("\n\n"),
   ];
   if (annotations.length > 0 && series.some((item) => item.charted)) {
-    sections.push(formatAnnotationKey(annotations));
-  }
-  if (data.annotationsTruncated) {
     sections.push(
       renderMarkdown(
-        `Only the newest ${annotations.length} annotations in this window are shown.`,
+        formatAnnotationKey(annotations, data.annotationsTruncated === true),
       ),
     );
+  } else if (data.annotationsTruncated) {
+    sections.push(renderMarkdown(annotationsTruncatedNote(annotations.length)));
   }
   if (ingestionDetails.length > 0) {
     sections.push(renderMarkdown(ingestionDetails.join(" · ")));
