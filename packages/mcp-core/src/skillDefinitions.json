@@ -169,7 +169,7 @@
       },
       {
         "name": "get_sentry_resource",
-        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+        "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -583,10 +583,10 @@
   {
     "id": "project-management",
     "name": "Manage Projects & Teams",
-    "description": "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, and alert rules",
+    "description": "Create and modify projects, teams, DSNs, cron monitors and their environments, uptime monitors, metric monitors, alert rules, and dashboards",
     "defaultEnabled": false,
     "order": 5,
-    "toolCount": 25,
+    "toolCount": 28,
     "tools": [
       {
         "name": "add_team_to_project",
@@ -597,6 +597,11 @@
         "name": "create_alert_rule",
         "description": "Create a Sentry Alert (notification workflow) that sends Slack, email, PagerDuty, or other notifications when its connected issue streams or monitors trigger.\nget_alert_options lists valid actions, conditions, and sources; update_alert_rule adds sources to an existing Alert.\nMonitors are separate tools: find_metric_monitors (metric thresholds), find_monitors (cron jobs), find_uptime_monitors (URL checks).\nAfter a timeout or error, search for the Alert before retrying: it may already exist.",
         "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "create_dashboard",
+        "description": "Create a Sentry dashboard with chart, table, big number, and text widgets over errors, spans, logs, metrics, or issues. Returns the saved dashboard with its URL and widget IDs.\nTo change an existing dashboard, use update_dashboard.\nAfter a timeout or error, check find_dashboards before retrying: it may already exist.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "create_dsn",
@@ -632,6 +637,11 @@
         "name": "delete_alert_rule",
         "description": "Permanently delete a Sentry Alert (notification workflow) and its notifications for every connected project and monitor. Connected monitors are kept.\nTo stop one source or pause it, use update_alert_rule. Metric Monitors are deleted with delete_metric_monitor.",
         "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "delete_dashboard",
+        "description": "Permanently delete a Sentry dashboard and all of its widgets. It cannot be restored.\nTo remove only some widgets, use update_dashboard.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "delete_metric_monitor",
@@ -687,6 +697,11 @@
         "name": "update_alert_rule",
         "description": "Update a Sentry Alert (notification workflow): name, status, owner, environment, notification frequency, triggers, notification actions, and connected projects or monitors.\nRead it with get_alert_rule first; get_alert_options lists valid actions, conditions, and sources. Omitted fields stay unchanged.\nMetric Monitor queries and thresholds change with update_metric_monitor; cron and uptime monitors have their own tools.",
         "requiredScopes": ["org:read", "project:read", "alerts:write"]
+      },
+      {
+        "name": "update_dashboard",
+        "description": "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.\nRead it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.",
+        "requiredScopes": ["org:read"]
       },
       {
         "name": "update_dsn",

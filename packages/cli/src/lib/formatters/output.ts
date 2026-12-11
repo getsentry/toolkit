@@ -358,10 +358,15 @@ export class ClearScreen {
  *
  * `buildCommand` infers `T` from the command's {@link OutputConfig}, so a
  * yielded {@link CommandOutput} must match the type that `human`,
- * `jsonTransform`, and `jsonExclude` take. Commands without an output
- * config get `T = never` and may only yield {@link ClearScreen}.
+ * `jsonTransform`, and `jsonExclude` take. A command with an output config
+ * may also yield raw bytes, which {@link renderCommandOutput} writes to stdout
+ * unchanged, such as a download sent to `--output -`. Commands without an
+ * output config get `T = never` and may only yield {@link ClearScreen}.
  */
-export type CommandYield<T> = CommandOutput<T> | ClearScreen;
+export type CommandYield<T> =
+  | CommandOutput<T>
+  | ([T] extends [never] ? never : CommandOutput<Uint8Array>)
+  | ClearScreen;
 
 /**
  * Return type for command generators.

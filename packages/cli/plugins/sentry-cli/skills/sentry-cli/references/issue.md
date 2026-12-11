@@ -195,6 +195,83 @@ sentry issue tags FRONT-ABC browser.name --json
 sentry issue tags FRONT-ABC release --json --fields key,totalValues,topValues
 ```
 
+### `sentry issue activity <issue>`
+
+Show the activity feed and comments of an issue
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+
+**Flags:**
+- `-n, --limit <value> - Number of entries (1-100) - (default: "25")`
+- `--comments - List only the comments on the issue`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `org` | string | Organization slug |
+| `issueId` | string | Numeric issue ID |
+| `shortId` | string | Issue short ID |
+| `permalink` | string \| null | Issue URL |
+| `activity` | array | Entries, newest first. Each has id, type, author, dateCreated, commentId, and text, plus the fields its type sets: assignee, version, ignore, commit, pullRequest, pullRequestUrls, unmerge, externalIssue, age, or afterDays. Only comments (type note) with --comments |
+
+**Examples:**
+
+```bash
+# Show the recent activity of an issue
+sentry issue activity CLI-G5
+
+# Show only the comments
+sentry issue activity CLI-G5 --comments
+
+# Show more entries, as JSON
+sentry issue activity CLI-G5 --limit 100 --json
+```
+
+### `sentry issue user-reports <issue>`
+
+List the feedback users left on an issue's events
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
+
+**Flags:**
+- `-n, --limit <value> - Number of reports (1-100) - (default: "25")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | User report ID |
+| `eventId` | string \| null | ID of the event the report is attached to |
+| `name` | string \| null | Name the reporter entered, or the event user's; null when Sentry only has an email or username |
+| `email` | string \| null | Email on the report, or the event user's |
+| `comments` | string | What the user said happened |
+| `dateCreated` | string \| null | When the report was sent (ISO 8601) |
+| `user` | object \| null | The user on the linked event; null when it has none |
+
+**Examples:**
+
+```bash
+# List the user reports on an issue
+sentry issue user-reports CLI-G5
+
+# Fetch the next page
+sentry issue user-reports CLI-G5 -c next
+
+# Output as JSON
+sentry issue user-reports CLI-G5 --json
+```
+
 ### `sentry issue explain <issue...>`
 
 Analyze one or more issues using Seer AI
@@ -206,9 +283,8 @@ Analyze one or more issues using Seer AI
 | `<issue...>` | One or more issue IDs, or quoted search text |
 
 **Flags:**
-- `--force - Force new analysis even if one exists`
+- `-f, --force - Force new analysis even if one exists`
 - `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **Examples:**
 
@@ -249,9 +325,8 @@ Generate a solution plan using Seer AI
 | `<issue>` | Issue: @latest, @most_frequent, &lt;org&gt;/ID, &lt;org&gt;/&lt;project&gt;#ID, &lt;project&gt;-suffix, ID, suffix, or quoted search text |
 
 **Flags:**
-- `--force - Force new plan even if one exists`
+- `-f, --force - Force new plan even if one exists`
 - `--instruction <value> - Extra guidance for Seer, sent with the step this command starts`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
 **Examples:**
 

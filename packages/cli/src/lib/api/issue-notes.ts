@@ -1,10 +1,10 @@
 /**
  * Issue note (comment) API functions.
  *
- * Notes are the comments in an issue's activity feed. Sentry serves them from
- * a private group endpoint that `@sentry/api` has no operation for, so these
- * requests go out by hand (see `MANUAL_API_REQUEST_EXCEPTIONS`).
+ * Notes are the comments in an issue's activity feed.
  */
+
+import { createOrganizationIssueNote } from "@sentry/api";
 
 import {
   type InferOutput,
@@ -16,8 +16,7 @@ import {
 } from "valibot";
 
 import { ApiError } from "../errors.js";
-import { resolveOrgRegion } from "../region.js";
-import { apiRequestToRegion } from "./infrastructure.js";
+import { getOrgSdkConfig, unwrapValidatedResult } from "./infrastructure.js";
 
 /** The author of a note, as Sentry serializes the user on an activity. */
 const NoteUserSchema = looseObject({
@@ -58,12 +57,17 @@ export async function createIssueNote(
   issueId: string,
   text: string,
 ): Promise<IssueNote> {
-  const { data } = await apiRequestToRegion(
-    await resolveOrgRegion(orgSlug),
+  const result = await createOrganizationIssueNote({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, issue_id: issueId },
+    body: { text },
+  });
+  return unwrapValidatedResult(
+    result,
+    "Failed to comment on the issue",
+    IssueNoteSchema,
     `/organizations/${orgSlug}/issues/${issueId}/notes/`,
-    { method: "POST", body: { text }, schema: IssueNoteSchema },
   );
-  return data;
 }
 
 /**

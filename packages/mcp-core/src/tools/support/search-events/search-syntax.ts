@@ -5,9 +5,11 @@ const SEARCH_SYNTAX_DOCS_URL = "https://docs.sentry.io/concepts/search/";
 
 /**
  * Tool descriptions point at the docs instead of teaching the syntax inline,
- * which keeps tools/list small.
+ * which keeps tools/list small. Dashboard widget queries share it.
  */
-export const EVENT_SEARCH_SYNTAX_POINTER = `The query uses Sentry search syntax (${SEARCH_SYNTAX_DOCS_URL}) and runs as written; a rejected or empty search suggests a fix.`;
+export const SEARCH_SYNTAX_POINTER = `The query uses Sentry search syntax (${SEARCH_SYNTAX_DOCS_URL}) and runs as written`;
+
+export const EVENT_SEARCH_SYNTAX_POINTER = `${SEARCH_SYNTAX_POINTER}; a rejected or empty search suggests a fix.`;
 
 /** Issue search has no AND, OR, or parentheses. */
 export const ISSUE_SEARCH_SYNTAX_POINTER = `The query uses Sentry issue search syntax (${SEARCH_SYNTAX_DOCS_URL}), with no OR or parentheses, and runs as written; a rejected search suggests a fix.`;

@@ -14,7 +14,8 @@ account.
   app exits, and pick which event to open from a JSON summary, without viewing
   every event.
 - Telemetry stays on the machine and is temporary. It lives in memory, is
-  reachable only over loopback, and ends when the daemon stops.
+  reachable only over loopback unless the user binds a receiver to another
+  interface, and ends when the daemon stops.
 - Existing Sentry SDK Spotlight transports work unchanged.
 
 ## Entry points
@@ -31,8 +32,12 @@ account.
 ## Rules
 
 - No `sentry local` command needs a login.
-- The daemon and receivers listen only on loopback addresses and answer only
-  requests addressed to loopback.
+- The daemon listens only on loopback addresses and answers only requests
+  addressed to loopback, so `--session` takes only a loopback `--host`.
+- A receiver that `local serve` or `local run` starts listens on loopback
+  unless the user passes another `--host`, such as `0.0.0.0` inside a
+  container. It then accepts events from that interface, and `--open` is not
+  available.
 - Each session has one URL, `http://localhost:8969/stream/<id>`: SDKs post
   envelopes to it and viewers read its stream. The daemon's own `/stream`
   sends its session list and updates it as sessions start and close.

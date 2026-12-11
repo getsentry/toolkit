@@ -1,4 +1,4 @@
-minVersion: "3.11.0"
+minVersion: "3.17.0"
 workspaces:
   packages/cli:
     changelog:
@@ -47,6 +47,7 @@ workspaces:
             - "mcp-server-npm-package"
             - "vercel"
             - "install-scripts"
+            - "maven-sentry-cli"
     targets:
       - name: npm
         includeNames: '/^sentry-\d.*\.tgz$/'
@@ -65,6 +66,8 @@ workspaces:
         manifest: server.json
       - name: github
         tagPrefix: "cli@"
+        # The maven target publishes this bundle of the .gz assets.
+        excludeNames: &maven-bundle '/^maven-sentry-cli\.zip$/'
       # PyPI and Sentry's internal index, under the v3 package name.
       - name: pypi
         includeNames: &wheels '/^sentry_cli-.*\.whl$/'
@@ -87,6 +90,8 @@ workspaces:
       - name: vercel
         projectId: prj_wVkOnIwI3eIQbGD1Gw7qS1MqFFIK
       - name: registry
+        # Links every other artifact. The bundle isn't a release asset.
+        excludeNames: *maven-bundle
         apps:
           "app:sentry":
             name: "Sentry CLI"
@@ -218,10 +223,24 @@ workspaces:
         target:
           image: getsentry/sentry-cli
           format: "{{{image}}}:4"
-    # Fail before publishing anything if an artifact for the v3 names is missing.
+      # io.sentry:sentry-cli on Maven Central: a POM, Gradle module metadata,
+      # and one .gz binary per platform classifier. See
+      # packages/cli/script/lib/maven-bundle.ts. Classified files and the
+      # module metadata of a pom-packaged bundle need Craft 3.17.0. Last,
+      # since Central can't take a version back.
+      - name: maven
+        includeNames: *maven-bundle
+        mavenCliPath: mvn
+        mavenSettingsPath: packages/cli/packaging/maven-settings.xml
+        mavenRepoId: ossrh-staging-api
+        mavenRepoUrl: https://ossrh-staging-api.central.sonatype.com/service/local/staging/deploy/maven2/
+        android: false
+    # Fail before publishing anything if an artifact for the v3 names, or the
+    # Maven Central bundle, is missing.
     requireNames:
       - *npm-sentry-cli
       - *wheels
+      - *maven-bundle
   # Standalone npm libraries. Each is released on its own, with
   # `<name>@<version>` tags and `release/<name>/<version>` branches, and
   # `merge-jobs.yml` packs every one of them. To publish another package

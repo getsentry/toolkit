@@ -30,7 +30,11 @@ import {
   TEST_PROJECT,
   TEST_TOKEN,
 } from "../mocks/routes.js";
-import { createMockServer, type MockServer } from "../mocks/server.js";
+import {
+  createMockServer,
+  type MockServer,
+  routeParam,
+} from "../mocks/server.js";
 import { createUploadStore, type UploadStore } from "../mocks/upload-store.js";
 
 const cliDir = join(import.meta.dirname, "../..");
@@ -98,6 +102,14 @@ describe("run as sentry-cli", () => {
 
   test("runs as sentry from the install script's sentry-cli", () => {
     const result = run([SENTRY_CLI_SHIM_ARG, "--version"]);
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe(version);
+    expect(result.stderr).toBe(SENTRY_CLI_WARNING);
+  });
+
+  test("-V prints the version, as in v3", () => {
+    const result = run(["-V"], "sentry-cli");
 
     expect(result.status, result.stderr).toBe(0);
     expect(result.stdout).toBe(version);
@@ -193,14 +205,26 @@ describe.skipIf(process.platform === "win32")(
     let configDir: string;
     let store: UploadStore;
     let mockServer: MockServer;
+    let deploys: { version: string; body: Record<string, unknown> }[];
 
     beforeEach(async () => {
       workDir = mkdtempSync(join(tmpdir(), "sentry-cli-phase-"));
       configDir = await createTestConfigDir("e2e-sentry-cli-phase-");
       store = createUploadStore();
-      mockServer = createMockServer([...store.routes, ...apiRoutes], {
-        validTokens: [TEST_TOKEN],
-      });
+      deploys = [];
+      const deployRoute = {
+        method: "POST" as const,
+        path: "/api/0/organizations/:orgSlug/releases/:version/deploys/",
+        response: async (req: Request, params: Record<string, string>) => {
+          const body = (await req.json()) as Record<string, unknown>;
+          deploys.push({ version: routeParam(params, "version"), body });
+          return { status: 201, body: { id: "1", ...body } };
+        },
+      };
+      mockServer = createMockServer(
+        [deployRoute, ...store.routes, ...apiRoutes],
+        { validTokens: [TEST_TOKEN] },
+      );
       await mockServer.start();
       mkdirSync(join(workDir, "bin"));
       installSentryCli(join(workDir, "bin"));
@@ -257,6 +281,34 @@ describe.skipIf(process.platform === "win32")(
       expect(result.status, result.stderr).toBe(0);
       expect(result.stdout, result.stderr).not.toContain("warning:");
       expect(store.difs.map((dif) => dif.debugId)).toContain(LIBCRASH_DEBUG_ID);
+    });
+
+    test("`releases propose-version` prints the version (CLI-5VS)", async () => {
+      const result = await sh(
+        'VERSION=$(sentry-cli releases propose-version) && echo "v=$VERSION"',
+        // v4 asks for a login even here
+        { SENTRY_AUTH_TOKEN: TEST_TOKEN, SENTRY_RELEASE: "1.2.3" },
+      );
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toBe("v=1.2.3\n");
+      expect(result.stderr).toContain("this is sentry-cli v3 syntax");
+    });
+
+    test("v3 `deploys new --release -e` creates the deploy (CLI-3YD)", async () => {
+      const result = await sh(
+        `sentry-cli deploys new --release 1.0.0 -e production --name run-1`,
+        { SENTRY_AUTH_TOKEN: TEST_TOKEN, SENTRY_ORG: TEST_ORG },
+      );
+
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stderr).toContain("release deploy 1.0.0 production run-1");
+      expect(deploys).toMatchObject([
+        {
+          version: "1.0.0",
+          body: { environment: "production", name: "run-1" },
+        },
+      ]);
     });
 
     test("a v3 flag runs as its v4 equivalent", async () => {

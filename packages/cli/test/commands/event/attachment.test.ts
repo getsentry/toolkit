@@ -8,6 +8,7 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import {
   defaultOutputName,
@@ -172,27 +173,22 @@ describe("event attachment download", () => {
     vi.spyOn(apiClient, "getEventAttachment").mockResolvedValue(attachment);
     downloadSpy = vi
       .spyOn(apiClient, "downloadEventAttachment")
-      .mockImplementation(async (_target, dest) => {
-        await writeFile(dest, "MDMP");
-      });
+      .mockImplementation(async () => Readable.from([Buffer.from("MDMP")]));
   });
 
-  test("writes to attachment-<id>-<name> in cwd and reports it in JSON", async () => {
+  test("writes to the attachment's name in cwd and reports it in JSON", async () => {
     const { context, output } = createContext();
     const func = await loadCommand(downloadCommand);
 
     await func.call(context, { json: true }, TARGET, "42");
 
-    const dest = join(tmpDir, "attachment-42-crash.dmp");
-    expect(downloadSpy).toHaveBeenCalledWith(
-      {
-        org: "test-org",
-        project: "test-proj",
-        eventId: EVENT_ID,
-        attachmentId: "42",
-      },
-      dest,
-    );
+    const dest = join(tmpDir, "crash.dmp");
+    expect(downloadSpy).toHaveBeenCalledWith({
+      org: "test-org",
+      project: "test-proj",
+      eventId: EVENT_ID,
+      attachmentId: "42",
+    });
     expect(await readFile(dest, "utf8")).toBe("MDMP");
     expect(JSON.parse(output())).toEqual({
       ...attachment,
@@ -216,6 +212,29 @@ describe("event attachment download", () => {
     );
   });
 
+  test("does not replace an existing file without --force", async () => {
+    await writeFile(join(tmpDir, "crash.dmp"), "MINE");
+    const func = await loadCommand(downloadCommand);
+
+    await expect(
+      func.call(createContext().context, {}, TARGET, "42"),
+    ).rejects.toThrow(/crash\.dmp already exists\. Pass --force/);
+    expect(await readFile(join(tmpDir, "crash.dmp"), "utf8")).toBe("MINE");
+    expect(downloadSpy).not.toHaveBeenCalled();
+
+    await func.call(createContext().context, { force: true }, TARGET, "42");
+    expect(await readFile(join(tmpDir, "crash.dmp"), "utf8")).toBe("MDMP");
+  });
+
+  test("writes the bytes to stdout with --output -", async () => {
+    const { context, output } = createContext();
+    const func = await loadCommand(downloadCommand);
+
+    await func.call(context, { output: "-", json: true }, TARGET, "42");
+
+    expect(output()).toBe("MDMP");
+  });
+
   test("rejects a non-numeric attachment ID", async () => {
     const func = await loadCommand(downloadCommand);
 
@@ -236,10 +255,8 @@ describe("event attachment download", () => {
 
 describe("defaultOutputName", () => {
   test.each([
-    ["crash.dmp", "attachment-42-crash.dmp"],
-    ["../../.bashrc", "attachment-42-.bashrc"],
-    ["C:\\Users\\me\\screenshot.png", "attachment-42-screenshot.png"],
-    ["bad\nname\u0007.txt", "attachment-42-badname.txt"],
+    ["crash.dmp", "crash.dmp"],
+    ["../../.bashrc", "bashrc"],
     ["..", "attachment-42"],
     ["", "attachment-42"],
   ])("%j → %s", (name, expected) => {

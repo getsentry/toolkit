@@ -50,6 +50,7 @@ Read it alongside `validationIssues`; another field may have failed.
 | `mcp.tool.name`                     | canonical MCP tool name on the span                                | spans                 | tool timeline for renamed tools                      |
 | `gen_ai.tool.call.result`           | JSON tool result payload                                           | spans                 | returned tool output                                 |
 | `gen_ai.tool.call.result.count`     | number of results returned by a tool                               | spans                 | zero-result tool calls                               |
+| `gen_ai.tool.call.result.size`      | UTF-8 bytes of the tool result text sent to the client             | spans                 | results too large for client output limits           |
 | `app.resource.type`                 | resolved Sentry resource type                                      | spans                 | resource dispatch                                    |
 | `app.constraint.organization_slug`  | active organization constraint                                     | spans                 | constrained session behavior                         |
 | `app.constraint.project_slug`       | active project constraint                                          | spans                 | constrained session behavior                         |
@@ -166,6 +167,15 @@ fields=timestamp,trace,span_id,mcp.tool.name,gen_ai.tool.call.arguments.query,ge
 sort=-timestamp
 ```
 
+Tool result sizes, to find results that clients cut or reject for exceeding
+their output limits.
+
+```text
+dataset=spans query='span.op:mcp.server has:gen_ai.tool.call.result.size'
+fields=mcp.tool.name,count(),p95(gen_ai.tool.call.result.size),max(gen_ai.tool.call.result.size)
+sort=-p95(gen_ai.tool.call.result.size)
+```
+
 Tool execution timeline for a slow or failing tool.
 
 ```text
@@ -263,7 +273,7 @@ Sentry API path, or returning no catalog discovery results.
 Spans: tool call spans and downstream Sentry API spans
 
 Attributes: `gen_ai.tool.name`, `mcp.tool.name`, `gen_ai.tool.call.arguments.<key>`,
-`gen_ai.tool.call.result.count`, `mcp.session.id`,
+`gen_ai.tool.call.result.count`, `gen_ai.tool.call.result.size`, `mcp.session.id`,
 `app.constraint.organization_slug`, `app.constraint.project_slug`,
 `app.consent.skill.<skill>.granted`, `app.transport`, `user.id`
 
@@ -329,6 +339,9 @@ Attributes: `gen_ai.provider.name`, `gen_ai.request.model`,
   on renamed tools such as `search_tools` / `search_sentry_tools`.
 - `gen_ai.tool.call.result.count` is a span-level integer result count. Zero
   means the tool returned no results. Do not use in metrics dimensions.
+- `gen_ai.tool.call.result.size` is the UTF-8 byte length of the text content
+  in the result the server returns, including formatted errors. Clients pass
+  that text to the model and cap it by tokens.
 - `gen_ai.tool.call.result` is the full JSON tool result payload on spans. Use
   for targeted inspection only; it is high-cardinality and unsuitable for
   group-bys or metrics.

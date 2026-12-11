@@ -36,6 +36,25 @@ export async function findExactIssueAlertRuleMatches(
   );
 }
 
+/** Fetch an Alert by ID, or return undefined when no Alert has that ID. */
+export async function findIssueAlertRuleById(
+  apiService: SentryApiService,
+  params: {
+    organizationSlug: string;
+    projectSlug?: string | undefined;
+    ruleId: string;
+  },
+): Promise<IssueAlertRule | undefined> {
+  try {
+    return await apiService.getIssueAlertRule(params);
+  } catch (error) {
+    if (error instanceof ApiNotFoundError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
 export async function resolveIssueAlertRule(
   apiService: SentryApiService,
   params: {
@@ -45,16 +64,13 @@ export async function resolveIssueAlertRule(
   },
 ): Promise<IssueAlertRule> {
   if (isNumericAlertRuleId(params.ruleIdOrName)) {
-    try {
-      return await apiService.getIssueAlertRule({
-        organizationSlug: params.organizationSlug,
-        projectSlug: params.projectSlug,
-        ruleId: params.ruleIdOrName,
-      });
-    } catch (error) {
-      if (!(error instanceof ApiNotFoundError)) {
-        throw error;
-      }
+    const rule = await findIssueAlertRuleById(apiService, {
+      organizationSlug: params.organizationSlug,
+      projectSlug: params.projectSlug,
+      ruleId: params.ruleIdOrName,
+    });
+    if (rule) {
+      return rule;
     }
   }
 

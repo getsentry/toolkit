@@ -268,7 +268,7 @@ export type GradlePluginResult = { addedVersion: string | undefined } & (
  *
  * // our plugins block goes here <--
  * plugins {
- *   id("io.sentry.android.gradle") version "3.12.0"
+ *   id("io.sentry.android.gradle") version "6.0.0"
  * }
  *
  * apply(plugin = "com.android.application")

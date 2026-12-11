@@ -172,6 +172,7 @@ Current MCP spans also use related OpenTelemetry attributes outside the `mcp.*` 
 - `gen_ai.tool.call.arguments.<key>` - Per-key effective tool arguments after constraints
 - `gen_ai.tool.call.result` - Tool result payload when explicitly recorded for low-risk structured outputs
 - `gen_ai.tool.call.result.count` - Sentry MCP extension for result counts, including zero-result tool calls
+- `gen_ai.tool.call.result.size` - UTF-8 byte length of the result's text content, which clients pass to the model
 
 ### Application-Owned Attributes
 

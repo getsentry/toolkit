@@ -15,6 +15,7 @@ allowedTools:
   - analyze_issue_with_seer
   - approve_snapshot
   - create_alert_rule
+  - create_dashboard
   - create_dsn
   - create_metric_monitor
   - create_monitor
@@ -22,6 +23,7 @@ allowedTools:
   - create_team
   - create_uptime_monitor
   - delete_alert_rule
+  - delete_dashboard
   - delete_metric_monitor
   - delete_monitor_environment
   - delete_uptime_monitor
@@ -83,6 +85,7 @@ allowedTools:
   - unlink_issue
   - update_alert_rule
   - update_attribute
+  - update_dashboard
   - update_dsn
   - update_issue
   - update_metric_monitor

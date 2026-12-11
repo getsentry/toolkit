@@ -38,6 +38,7 @@ import {
   withJsDoc,
 } from "./ts-codegen.js";
 import { logger } from "../src/lib/logger.js";
+import { sdkParamsOf } from "../src/lib/positional-parse.js";
 import { streamingModeOf } from "../src/lib/streaming-commands.js";
 
 // ---------------------------------------------------------------------------
@@ -215,6 +216,14 @@ function derivePositional(command: Command): PositionalInfo {
   const params = command.parameters.positional;
   if (!params) {
     return null;
+  }
+
+  const named = sdkParamsOf(params);
+  if (named) {
+    return {
+      entries: named.map(({ name, brief }) => ({ name, brief })),
+      variadic: false,
+    };
   }
 
   if (params.kind === "array") {

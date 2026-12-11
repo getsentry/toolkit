@@ -480,6 +480,20 @@ files inside a tuple positional. Rule names may contain spaces, so they keep
 their own syntax instead of `ID_KINDS`. `func` takes an `AlertRuleArgument`
 and gets `{ ref, target }` from `await rule.resolved`.
 
+**Upload positionals:** a command that uploads files takes
+`[<org>/<project>] <path>...` from `uploadArguments({ brief, usageHint })` in
+`src/lib/upload-target.ts` (`debug-files upload`, `debug-files proguard
+upload`, `debug-files dart-symbol-map upload`, `sourcemap upload`, `build
+upload`, `snapshots upload`, `code-mappings upload`). The first argument is
+the target only when it is not on disk and is slug-shaped; when it resolves,
+the resolver logs one stderr line saying it was read as the target.
+A command that takes one path passes `single: { name, brief }`: a lone
+argument is then always the path (so a build output that doesn't exist yet
+is never read as a target), the path comes from `requireOnePath`, and the SDK
+call keeps the named `target` and path params. `func` takes an
+`UploadArguments`, reads the paths as `args.parsed.paths`, and awaits
+`args.resolved` only when it uploads, so a dry run makes no lookup.
+
 List commands take their target from `listTargetPositional()` in
 `src/lib/list-command.ts` (`LIST_TARGET_POSITIONAL`,
 `LIST_ORG_TARGET_POSITIONAL`, or `listTargetPositional({ orgScoped, names,
@@ -963,6 +977,7 @@ CliError (base, exitCode=1)
 ├── ContextError (exitCode=22 — missing context)
 ├── ResolutionError (exitCode=23 — value provided but not found)
 ├── ValidationError (exitCode=21 — input validation)
+│   └── PluralSubcommandError (a subcommand after a plural list alias)
 ├── DeviceFlowError (exitCode=51 — OAuth flow)
 ├── SeerError (exitCode=40–44 by reason — 'not_enabled' | 'no_budget' | 'ai_disabled' | 'out_of_credits' | 'daily_cap_exceeded' | 'scm_integration_required' | 'repos_not_linked')
 ├── TimeoutError (exitCode=31 — operation timed out)

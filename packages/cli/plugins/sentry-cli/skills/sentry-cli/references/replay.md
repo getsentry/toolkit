@@ -191,8 +191,8 @@ Download a Session Replay as rrweb JSON
 | `<replay-id-or-url...>` | [&lt;org&gt;/&lt;project&gt;] &lt;replay-id or trace-id&gt; or &lt;replay-url&gt; |
 
 **Flags:**
-- `-o, --output <value> - Output path (default: <replay-id>.rrweb.json in the current directory)`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-o, --output <value> - Output path, or - for stdout (default: <replay-id>.rrweb.json in the current directory)`
+- `-f, --force - Replace the output file if it already exists`
 
 **Examples:**
 
@@ -202,6 +202,9 @@ sentry replay download my-org/346789a703f6454384f1de473b8b9fcc
 
 # Choose where the file goes
 sentry replay download my-org/346789a703f6454384f1de473b8b9fcc --output ./replay.json
+
+# Write the rrweb JSON to stdout
+sentry replay download my-org/346789a703f6454384f1de473b8b9fcc --output - | jq length
 
 # Download from a replay URL
 sentry replay download https://sentry.io/organizations/my-org/explore/replays/346789a703f6454384f1de473b8b9fcc/

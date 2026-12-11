@@ -206,9 +206,11 @@ one, with a warning that names the v4 command: a subcommand after a plural
 group (`releases new 1.0.0`), v3 flags such as `-o` and `-p`, and
 `--auth-token`, `--url`, `--header` and `--allow-failure`. When the v4 command
 needs something the v3 line doesn't give, it fails and names the v4 command.
-Commands that [moved](#moved-commands) to a new group with the same
-arguments, such as `upload-dif` and `login`, run as their v4 command too;
-`deploys` doesn't.
+Commands that [moved](#moved-commands) to a new group, such as `upload-dif`
+and `login`, run as their v4 command too. So does `deploys`:
+`deploys new --release 1.0.0 -e production` runs
+`release deploy 1.0.0 production`, and without `--release` the release comes
+from `SENTRY_RELEASE`, as in v3.
 
 Output and exit codes changed (see [Output and scripting](#output-and-scripting)
 and [Exit codes](#exit-codes)). A v3 script that parses `sentry-cli` text
@@ -244,14 +246,15 @@ command for you and warns that a future release will stop accepting the
 plural form:
 
 - `sentry releases new 1.0.0` warns and runs `sentry release create 1.0.0`.
-- `sentry releases propose-version` exits with code 21 and names
+- `sentry releases propose-version` warns and runs
   `sentry release propose-version`.
 
 The same goes for other v3 syntax that v4 rejects, such as `-o`/`-p`,
 `--auth-token`, `--url` before the command, `releases files … upload-sourcemaps`,
-`releases deploys … new`, and flags v4 dropped: the CLI warns and runs the v4
-command built from your arguments. Where v4 takes one directory per run, as
-`sourcemap upload` does, it runs one command per directory and stops at the
+`releases deploys … new`, `sourcemaps inject --release`, and flags v4
+dropped: the CLI warns and runs the v4 command built from your arguments.
+Where v4 takes one directory per run, as `sourcemap upload` and
+`sourcemap inject` do, it runs one command per directory and stops at the
 first that fails. When an argument v3 also required is missing, such as a
 deploy environment, the command fails with code 252 and the error names the v4
 command to run.
@@ -306,6 +309,18 @@ are the exception: their v3 names still work for now, hidden from `--help`, so
 build scripts that call them keep running. They may be removed later, so switch
 to the new names.
 
+Upload commands take the org and project as an optional first argument, as
+other v4 commands do, instead of `-o` and `-p`: `sourcemap upload`,
+`debug-files upload`, `debug-files proguard upload`,
+`debug-files dart-symbol-map upload`, `build upload`, `snapshots upload` and
+`code-mappings upload`. `sentry-cli upload-dif -o my-org -p my-project ./build`
+becomes `sentry debug-files upload my-org/my-project ./build`, and v4 runs the
+v3 line that way. A first argument that is an existing file or directory is
+always a path, and so is a lone argument of a command that takes one path,
+such as `sourcemap upload dist`. Without a target, `SENTRY_ORG`,
+`SENTRY_PROJECT`, and the rest of the [configuration](#configuration) pick the
+project, as before.
+
 `debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
 with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
@@ -340,7 +355,7 @@ biggest migration gotcha is flags that silently no longer exist.
 | — | `--json`, `--fields` (new — structured output) |
 
 Global flags work before or after the command. Use the long forms: v4 has no
-`-o` (`--org`) or `-V` (`--version`). `-p` means `--project` only on
+`-o` (`--org`). `-V` still prints the version before the command. `-p` means `--project` only on
 `release create` and `alert metrics create`/`edit`, and `--platform` on
 `project list` and `event send`. `-r` (`--release`) is left only on
 `event send` and `bash-hook`.
@@ -530,7 +545,7 @@ sentry release list --json | jq -r '.[].version'
 If a script parsed the old plain-text tables, switch it to `--json` — it's far
 more robust than screen-scraping.
 
-`sentry --version` prints only the version number, without the v3
+`sentry --version` (or `-V`) prints only the version number, without the v3
 `sentry-cli ` prefix.
 
 ## Authentication

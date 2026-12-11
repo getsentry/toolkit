@@ -1,9 +1,10 @@
 /**
- * sentry sourcemap upload <dir>
+ * sentry sourcemap upload [<org>/<project>] <dir>
  *
  * Upload sourcemaps to Sentry using debug-ID-based matching.
- * Org/project are resolved via the standard cascade (DSN auto-detection,
- * env vars, config defaults) — no slash-separated arg parsing needed.
+ * The target is an optional first argument (`upload-target.ts`); without it,
+ * org/project are resolved via the standard cascade (env vars, config
+ * defaults, DSN auto-detection).
  */
 
 import { stat } from "node:fs/promises";
@@ -18,15 +19,9 @@ import {
   uploadSourcemaps,
 } from "../../lib/api/sourcemaps.js";
 import { buildCommand } from "../../lib/command.js";
-import {
-  parseDirectoryPath,
-  parseRelease,
-  parseText,
-} from "../../lib/completion-target.js";
-import { ContextError } from "../../lib/errors.js";
+import { parseRelease, parseText } from "../../lib/completion-target.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
 import {
   assertDirectoryReadable,
   buildEmptyDiscoveryError,
@@ -48,6 +43,12 @@ import {
   WAIT_FLAG,
   splitListFlag,
 } from "../../lib/upload-flags.js";
+import {
+  requireOnePath,
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+} from "../../lib/upload-target.js";
 import { sentry } from "../../lib/app-identity.js";
 
 /** Result type for the upload command. */
@@ -84,7 +85,7 @@ function formatUploadResult(data: UploadCommandResult): string {
   return renderMarkdown(mdKvTable(rows));
 }
 
-const usageHint = () => sentry`sourcemap upload <directory>`;
+const usageHint = () => sentry`sourcemap upload [<org>/<project>] <directory>`;
 
 /** Whether `path` does not exist. Other stat failures (e.g. EACCES) are not "missing". */
 async function isMissingPath(path: string): Promise<boolean> {
@@ -244,7 +245,7 @@ export const uploadCommand = buildCommand({
       "Upload JavaScript sourcemaps and source files to Sentry using " +
       "debug-ID-based matching.\n\n" +
       "Automatically injects missing debug IDs and runtime registration snippets, preserving existing IDs.\n" +
-      "Org/project are auto-detected from DSN, env vars, or config defaults.\n\n" +
+      `${uploadTargetDescription(true)}\n\n` +
       "Exits with an error if zero JS + sourcemap pairs are discovered " +
       "(typical cause: bundler not emitting .map files). Pass " +
       "--allow-empty to suppress this check for directories that may " +
@@ -258,6 +259,10 @@ export const uploadCommand = buildCommand({
       {
         description: "Upload sourcemaps from dist/",
         run: "sourcemap upload ./dist",
+      },
+      {
+        description: "Upload to a given org and project",
+        run: "sourcemap upload my-org/my-project ./dist",
       },
       {
         description: "Upload only the files a glob matches",
@@ -301,16 +306,16 @@ export const uploadCommand = buildCommand({
     human: formatUploadResult,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          brief: "Directory containing sourcemaps, or a glob like 'dist/**'",
-          parse: parseDirectoryPath,
-          placeholder: "directory",
-        },
-      ],
-    },
+    positional: uploadArguments({
+      brief:
+        "[<org>/<project>] <directory containing sourcemaps, or a glob like 'dist/**'>",
+      usageHint,
+      single: {
+        name: "directory",
+        brief: "Directory containing sourcemaps, or a glob like 'dist/**'",
+      },
+      directory: true,
+    }),
     flags: {
       release: {
         kind: "parsed",
@@ -387,8 +392,9 @@ export const uploadCommand = buildCommand({
       wait?: number | string;
       "no-wait"?: boolean;
     },
-    dir: string,
+    args: UploadArguments,
   ) {
+    const dir = requireOnePath(args.parsed, "Sourcemap directory", usageHint());
     const { wait, maxWaitMs } = resolveUploadWait(flags, this.env);
 
     // Validate the directory and discover pairs read-only first so we
@@ -447,14 +453,7 @@ export const uploadCommand = buildCommand({
       };
     }
 
-    const resolved = await resolveOrgAndProject({
-      cwd: this.cwd,
-      usageHint: usageHint(),
-    });
-    if (!resolved) {
-      throw new ContextError("Organization and project", usageHint());
-    }
-    const { org, project } = resolved;
+    const { org, project } = await args.resolved;
 
     const results: InjectResult[] = flags["no-rewrite"]
       ? await readExistingDebugIds(pairs)

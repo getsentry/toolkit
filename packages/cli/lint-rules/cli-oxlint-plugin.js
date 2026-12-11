@@ -145,6 +145,7 @@ const BOUND_TARGET_TYPES = new Set([
   "TraceLogsArguments",
   "TraceViewArguments",
   "TrialStartArguments",
+  "UploadArguments",
   "WidgetAddArguments",
 ]);
 
@@ -505,8 +506,6 @@ export const MANUAL_API_REQUEST_EXCEPTIONS = new Map([
       "openSnapshotArchive",
     ],
   ],
-  // Issue notes (`issues/{id}/notes/`) are a private endpoint with no generated operation.
-  ["lib/api/issue-notes.ts", ["createIssueNote"]],
   // Unauthenticated transport for the generated shared-issue call on another host.
   ["lib/api/issues.ts", ["getSharedIssue"]],
   // Unauthenticated transport for the generated handoff claim before login exists.

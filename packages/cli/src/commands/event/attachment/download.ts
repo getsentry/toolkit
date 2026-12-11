@@ -4,8 +4,7 @@
  * Download one file attached to an event and write it to a local file.
  */
 
-import { mkdir } from "node:fs/promises";
-import { basename, dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import type { SentryContext } from "../../../context.js";
 import { EventAttachmentDownloadSchema } from "../../../generated/output-schemas/event.js";
 import {
@@ -18,6 +17,14 @@ import {
   ORG_PROJECT_TARGET,
   parseFilePath,
 } from "../../../lib/completion-target.js";
+import {
+  downloadToStdout,
+  OVERWRITE_ALIASES,
+  OVERWRITE_FLAG,
+  STDOUT_OUTPUT,
+  safeFileName,
+  writeDownloadFile,
+} from "../../../lib/download-output.js";
 import { ContextError, ValidationError } from "../../../lib/errors.js";
 import { withDownloadUrl } from "../../../lib/event-attachments.js";
 import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
@@ -78,22 +85,16 @@ export function parseDownloadInput(args: readonly string[]): DownloadInput {
 }
 
 /**
- * The default file name: the attachment's name without any directories,
- * after its ID so it cannot overwrite a file it shares a name with, such as
- * a `Makefile`. Attachment names come from whoever sent the event.
+ * The default file name: the attachment's own name made safe, or
+ * `attachment-<id>` when nothing of it is usable. Attachment names come from
+ * whoever sent the event, which is why an existing file is not replaced
+ * without --force.
  */
 export function defaultOutputName(attachment: {
   id: string;
   name: string;
 }): string {
-  const name = basename(attachment.name.replaceAll("\\", "/"))
-    // oxlint-disable-next-line no-control-regex -- strips control characters
-    .replace(/[\u0000-\u001f\u007f]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
-  return name && name !== "." && name !== ".."
-    ? `attachment-${attachment.id}-${name}`
-    : `attachment-${attachment.id}`;
+  return safeFileName(attachment.name) ?? `attachment-${attachment.id}`;
 }
 
 function formatDownloadResult(data: DownloadResult): string {
@@ -114,9 +115,10 @@ export const downloadCommand = buildCommand({
     fullDescription:
       "Download one file attached to an event, such as a screenshot or a " +
       "minidump, and write it to a local file.\n\n" +
-      "The file is attachment-<id>-<name> in the current directory unless " +
-      "--output names another path. An existing file at that path is " +
-      "overwritten. Find attachment IDs with 'sentry event attachment list'.\n\n" +
+      "The file takes the attachment's name in the current directory unless " +
+      "--output names another path, and --output - writes the bytes to " +
+      "stdout. An existing file is replaced only with --force. Find " +
+      "attachment IDs with 'sentry event attachment list'.\n\n" +
       "Target the event like 'sentry event view' does: " +
       "[<org>/<project>/]<event-id>, or a Sentry event URL. Without a " +
       "project, the event is looked up in your organizations.",
@@ -128,6 +130,10 @@ export const downloadCommand = buildCommand({
       {
         description: "Choose where the file goes",
         run: "event attachment download abc123def456abc123def456abc12345 123456 --output ./screenshot.png",
+      },
+      {
+        description: "Write the attachment to stdout",
+        run: "event attachment download abc123def456abc123def456abc12345 123456 --output - > screenshot.png",
       },
     ],
   },
@@ -156,26 +162,34 @@ export const downloadCommand = buildCommand({
         kind: "parsed",
         parse: parseFilePath,
         brief:
-          "Output path (default: attachment-<id>-<name> in the current directory)",
+          "Output path, or - for stdout (default: the attachment's name in the current directory)",
         optional: true,
       },
+      force: OVERWRITE_FLAG,
     },
-    aliases: { o: "output" },
+    aliases: { ...OVERWRITE_ALIASES, o: "output" },
   },
   async *func(
     this: SentryContext,
-    flags: { readonly output?: string },
+    flags: { readonly output?: string; readonly force: boolean },
     args: BoundArguments<DownloadInput, ResolvedDownload>,
   ) {
     const target = await args.resolved;
     const { org, project, eventId } = target;
+    if (flags.output === STDOUT_OUTPUT) {
+      yield* downloadToStdout(await downloadEventAttachment(target));
+      return;
+    }
     const metadata = await getEventAttachment(target);
     const output = resolve(
       this.cwd,
       flags.output ?? defaultOutputName(metadata),
     );
-    await mkdir(dirname(output), { recursive: true });
-    await downloadEventAttachment(target, output);
+    await writeDownloadFile(
+      output,
+      () => downloadEventAttachment(target),
+      flags.force,
+    );
 
     const attachment = await withDownloadUrl(org, project, eventId, metadata);
     yield new CommandOutput<DownloadResult>({ ...attachment, output });
