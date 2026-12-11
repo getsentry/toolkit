@@ -15,7 +15,8 @@
  *
  * Chunks require each other by file name (`require("./chunk-ABC.cjs")`), so
  * Node loads them from the package directory, and `src/lib/chunk-loader.ts`
- * resolves them from files or SEA assets.
+ * resolves them from files or SEA assets. Every such `require()` is a literal
+ * call, so a bundler that inlines the package can follow it.
  */
 
 import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
@@ -69,6 +70,15 @@ const EXTENSION_RE = /\.[cm]?[jt]sx?$/;
  * (`.split-dist` for `dist`). Ignored by git.
  */
 const SCRATCH_PREFIX = ".split-";
+
+/**
+ * Prefix of a lazy module's specifier in pass 1, see {@link lowerLazyRequires}.
+ * As long as `require`, so the literal call fits in its place.
+ */
+const LAZY_REQUIRE_MARKER = "lazy://";
+/** A pass 1 call of the `__require` shim with a marked specifier. */
+const LAZY_REQUIRE_RE =
+  /(?<![\w$.])[\w$]+\("lazy:\/\/(\.\/lazy-[\w-]+\.cjs)"\)/g;
 
 /** Helper that a lowered `import()` of a chunk calls, see {@link lowerChunkImports}. */
 const LOAD_HELPER = "__load";
@@ -147,7 +157,10 @@ function lazyRequirePlugin(
           discovered.set(resolved.path, args.path);
           return;
         }
-        return { path: `./${name}.cjs`, external: true };
+        return {
+          path: `${LAZY_REQUIRE_MARKER}./${name}.cjs`,
+          external: true,
+        };
       });
 
       // The entry point of a lazily required module, by absolute path
@@ -264,6 +277,32 @@ function lowerChunkImports(
 }
 
 /**
+ * Turn each lazy `require()` in a pass 1 output back into a literal
+ * `require("./lazy-<name>.cjs")`.
+ *
+ * ESM has no `require`, so pass 1 calls esbuild's `__require` shim instead.
+ * The shim calls the `require` of whatever module it ends up in: a bundler
+ * that inlines the package can't follow it, and in its output the shim
+ * resolves `./lazy-<name>.cjs` next to the host's bundle, where it doesn't
+ * exist. The marker in the specifier makes room for `require`, and spaces
+ * fill the rest, so the call keeps its length and the sourcemap of pass 1
+ * stays valid.
+ */
+function lowerLazyRequires(file: string, content: string): string {
+  const lowered = content.replace(
+    LAZY_REQUIRE_RE,
+    (call: string, specifier: string) => {
+      const literal = `require("${specifier}")`;
+      return `${literal.slice(0, -1)}${" ".repeat(call.length - literal.length)})`;
+    },
+  );
+  if (lowered.includes(LAZY_REQUIRE_MARKER)) {
+    throw new Error(`Could not lower a lazy require() in ${file}`);
+  }
+  return lowered;
+}
+
+/**
  * Write the pass 1 output to `scratch`, a sibling of `outdir`: at the same
  * depth, its sourcemaps' relative `sources` still resolve.
  */
@@ -289,7 +328,10 @@ async function writeEsmChunks(
       }
       await writeFile(
         target,
-        lowerChunkImports(file.path, file.text, outputs.get(file.path)),
+        lowerLazyRequires(
+          file.path,
+          lowerChunkImports(file.path, file.text, outputs.get(file.path)),
+        ),
       );
       return target;
     }),
