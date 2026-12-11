@@ -599,14 +599,6 @@ async function createOrMergeNextJsFiles(
     });
   }
 
-  if (!createEdgeConfig) {
-    clack.log.info(
-      `No Edge middleware or Edge routes found, so the wizard skipped ${chalk.cyan(
-        "sentry.edge.config",
-      )}. If you add Edge middleware later, see https://docs.sentry.io/platforms/javascript/guides/nextjs/manual-setup/#initialize-sentry-sdks`,
-    );
-  }
-
   // Only load the edge config from `instrumentation.ts` when the file exists.
   const includeEdgeInInstrumentation =
     existsSync(path.join(process.cwd(), "sentry.edge.config.ts")) ||
