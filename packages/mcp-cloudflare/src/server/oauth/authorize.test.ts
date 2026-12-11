@@ -662,6 +662,49 @@ describe("oauth authorize routes", () => {
       expect((decodedState.req as any).scope).toEqual(["read", "write"]);
     });
 
+    it.each([
+      ["http://localhost/mcp", false],
+      ["http://localhost/mcp?experimental=1", true],
+    ])(
+      "asks Sentry for the experimental scopes only on an experimental resource (%s)",
+      async (resource, expected) => {
+        const formData = new FormData();
+        const signedState = await signState(
+          {
+            req: {
+              oauthReqInfo: {
+                clientId: "test-client",
+                redirectUri: "https://example.com/callback",
+                scope: ["read"],
+                state: "original-state",
+                resource,
+              },
+            },
+            iat: Date.now(),
+            exp: Date.now() + 10 * 60 * 1000,
+          },
+          testEnv.COOKIE_SECRET!,
+        );
+        formData.append("state", signedState);
+        formData.append("skill", "inspect");
+        const response = await app.fetch(
+          new Request("http://localhost/oauth/authorize", {
+            method: "POST",
+            body: formData,
+          }),
+          testEnv,
+        );
+
+        expect(response.status).toBe(302);
+        const scope = new URL(response.headers.get("location")!).searchParams
+          .get("scope")
+          ?.split(" ");
+        expect(scope).toContain("org:read");
+        expect(scope?.includes("inbox:read")).toBe(expected);
+        expect(scope?.includes("inbox:write")).toBe(expected);
+      },
+    );
+
     it("uses submitted skills rather than remembered skills for redirect state", async () => {
       mockOAuthProvider.lookupClient.mockResolvedValue({
         clientId: "test-client",

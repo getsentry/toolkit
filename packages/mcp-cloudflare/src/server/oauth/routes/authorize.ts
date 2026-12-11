@@ -6,7 +6,6 @@ import {
 import * as Sentry from "@sentry/cloudflare";
 import { logWarn } from "@sentry/mcp-core/telem/logging";
 import { type Context, Hono } from "hono";
-import { SCOPES } from "../../../constants";
 import {
   getRememberedSkillsForClient,
   parseRedirectApproval,
@@ -28,7 +27,10 @@ import {
   promptRequestsAccountSelection,
   validateResourceParameter,
 } from "../helpers";
-import { parseResourceMcpConstraints } from "../resource-scope";
+import {
+  getUpstreamScopes,
+  parseResourceMcpConstraints,
+} from "../resource-scope";
 import { type OAuthState, signState } from "../state";
 import {
   CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
@@ -49,8 +51,9 @@ const UPSTREAM_STATE_TTL_MS = 30 * 60 * 1000;
 async function redirectToUpstream(
   env: Env,
   request: Request,
-  // Only serialized into the upstream state when no override is given.
-  oauthReqInfo: object,
+  // Picks the upstream scopes, and is serialized into the upstream state when
+  // no override is given.
+  oauthReqInfo: { resource?: string | undefined },
   headers: HeadersInit = {},
   stateOverride?: string,
   {
@@ -66,7 +69,7 @@ async function redirectToUpstream(
         SENTRY_AUTH_URL,
         `https://${env.SENTRY_HOST || "sentry.io"}`,
       ).href,
-      scope: Object.keys(SCOPES).join(" "),
+      scope: getUpstreamScopes(oauthReqInfo.resource).join(" "),
       client_id: env.SENTRY_CLIENT_ID,
       redirect_uri: new URL("/oauth/callback", request.url).href,
       state: stateOverride ?? btoa(JSON.stringify(oauthReqInfo)),

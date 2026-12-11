@@ -1,4 +1,4 @@
-export { SCOPES } from "@sentry/mcp-core/scopes";
+export { EXPERIMENTAL_SCOPES, SCOPES } from "@sentry/mcp-core/scopes";
 
 /** Command that starts the local MCP server through the Sentry CLI (`sentry mcp`). */
 export const CLI_MCP_COMMAND = "sentry";

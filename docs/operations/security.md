@@ -65,6 +65,11 @@ defined in `packages/mcp-core/src/scopes.ts`:
 org:read project:write team:write event:write alerts:write dashboard:read dashboard:write
 ```
 
+When the OAuth `resource` is an experimental connection (`?experimental=1`)
+that doesn't name a project, we also request `EXPERIMENTAL_SCOPES` from the
+same file (`inbox:read inbox:write`), which only experimental tools use. A
+client that sends no `resource` gets the shared set only.
+
 We ask Sentry for this broader shared token because:
 
 1. Sentry OAuth scopes are coarse compared to our MCP capability model.

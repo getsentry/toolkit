@@ -104,7 +104,7 @@ export const OAUTH_SCOPES: readonly string[] = [
 
 /**
  * Opt-in scopes the default login also requests, so `sentry token` commands
- * and the MCP Inbox tools work without re-authorizing. They stay out of {@link OAUTH_SCOPES}, so a
+ * work without re-authorizing. They stay out of {@link OAUTH_SCOPES}, so a
  * login without them isn't stale and isn't re-authorized on upgrade. Servers
  * that don't know one (older self-hosted) reject the whole device-flow
  * request, so {@link requestDeviceCode} drops it and asks again.
@@ -112,8 +112,6 @@ export const OAUTH_SCOPES: readonly string[] = [
 const OAUTH_OPTIONAL_SCOPES: ReadonlySet<string> = new Set([
   "org:tokens",
   "org:ci",
-  "inbox:read",
-  "inbox:write",
 ]);
 
 /** Space-joined scope string for OAuth requests (full default set). */

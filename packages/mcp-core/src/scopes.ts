@@ -8,3 +8,13 @@ export const SCOPES = {
   "dashboard:read": "Read dashboards",
   "dashboard:write": "Write dashboards",
 };
+
+/**
+ * Scopes that only experimental tools use. The hosted server asks Sentry for
+ * them only on `?experimental=1` connections. Move a scope to
+ * {@link SCOPES} when its tools leave experimental mode.
+ */
+export const EXPERIMENTAL_SCOPES = {
+  "inbox:read": "Read your personal Inbox",
+  "inbox:write": "Mark and remove items in your personal Inbox",
+};
