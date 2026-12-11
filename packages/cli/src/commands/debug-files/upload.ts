@@ -25,7 +25,6 @@
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { SentryContext } from "../../context.js";
@@ -59,9 +58,9 @@ import {
   createUploadProgressReporter,
   logFoundDebugFiles,
 } from "../../lib/dif/upload-progress.js";
+import { appendWasmSourceMap } from "../../lib/dif/wasm-sourcemap.js";
 import { choiceParser, parseText } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
-import { mapBounded } from "../../lib/fan-out.js";
 import {
   colorTag,
   mdKvTable,
@@ -70,7 +69,6 @@ import {
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { getAuthToken } from "../../lib/db/auth.js";
 import { logger } from "../../lib/logger.js";
-import { CONCURRENCY_LIMIT } from "../../lib/scan/constants.js";
 import {
   type ResolvedTarget,
   resolveTargetSlugs,
@@ -311,46 +309,6 @@ function warnSkippedCompanion(
 }
 
 /**
- * Read the source map next to a WebAssembly module, as a separate DIF
- * carrying the module's debug id.
- *
- * Emscripten (`-gsource-map`) and dart2wasm write the map as
- * `<module>.wasm.map`.
- * Sentry detects the format from the JSON content and pairs the map with the
- * module by debug id, so the map must carry the module's build id; the scanner
- * only prepares modules that have one. A module scanned from inside a `.zip`
- * has no file next to it, so no map is found. An unreadable map is skipped
- * with a warning so it never aborts the upload of the module itself.
- *
- * @returns The map's DIF, or `undefined` when the file is not a wasm module
- *   or has no map next to it
- */
-async function readWasmSourceMap(
-  file: PreparedDif,
-): Promise<DebugFileUpload | undefined> {
-  if (!file.objects.some((object) => object.fileFormat === "wasm")) {
-    return;
-  }
-  const mapPath = `${file.path}.map`;
-  try {
-    const content = await readFile(mapPath);
-    return { name: basename(mapPath), debugId: file.debugId, content };
-  } catch (err) {
-    const code = (err as NodeJS.ErrnoException).code;
-    // ENOTDIR: a module from a `.zip` has a path inside the archive file.
-    if (code === "ENOENT" || code === "ENOTDIR") {
-      log.debug(`No WebAssembly source map at ${mapPath}`);
-    } else {
-      log.warn(
-        `Could not read WebAssembly source map ${mapPath}, skipping`,
-        err,
-      );
-    }
-    return;
-  }
-}
-
-/**
  * Convert prepared files into the DIF upload list.
  *
  * For each prepared file this queues the main DIF, then optionally a Unity
@@ -370,13 +328,8 @@ async function buildDifList(
   options: { includeSources: boolean; il2cppMapping: boolean },
 ): Promise<DebugFileUpload[]> {
   const { includeSources, il2cppMapping } = options;
-  const wasmSourceMaps = await mapBounded(
-    prepared,
-    readWasmSourceMap,
-    CONCURRENCY_LIMIT,
-  );
   const difs: DebugFileUpload[] = [];
-  for (const [index, file] of prepared.entries()) {
+  for (const file of prepared) {
     difs.push({
       name: basename(file.path),
       debugId: file.debugId,
@@ -385,10 +338,7 @@ async function buildDifList(
       content: file.content,
     });
 
-    const wasmSourceMap = wasmSourceMaps[index];
-    if (wasmSourceMap) {
-      difs.push(wasmSourceMap);
-    }
+    appendWasmSourceMap(difs, file);
 
     if (!(il2cppMapping || includeSources)) {
       continue;
