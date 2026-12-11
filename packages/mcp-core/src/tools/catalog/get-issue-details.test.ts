@@ -1246,6 +1246,33 @@ describe("get_issue_details", () => {
     expect(payload.event.id).toBe("7ca573c0f4814912aaa9bdc77d1a7d51");
   });
 
+  it("looks up an event ID in every accessible project", async () => {
+    const projectParams: string[][] = [];
+    const onRequest = ({ request }: { request: Request }) => {
+      const url = new URL(request.url);
+      if (url.pathname === "/api/0/organizations/sentry-mcp-evals/issues/") {
+        projectParams.push(url.searchParams.getAll("project"));
+      }
+    };
+    mswServer.events.on("request:start", onRequest);
+    try {
+      await getIssueDetails.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          issueId: undefined,
+          issueUrl: undefined,
+          eventId: "7ca573c0f4814912aaa9bdc77d1a7d51",
+          regionUrl: null,
+        },
+        baseContext,
+      );
+    } finally {
+      mswServer.events.removeListener("request:start", onRequest);
+    }
+
+    expect(projectParams).toEqual([["-1"]]);
+  });
+
   it("throws error for malformed regionUrl", async () => {
     await expect(
       getIssueDetails.handler(

@@ -485,6 +485,9 @@ async function fetchReplayIssues({
       try {
         const issues = await apiService.listIssues({
           organizationSlug,
+          // An event ID names one event, so look in every project the user
+          // can access, not only their teams' projects (Sentry's default).
+          projectId: "-1",
           query: eventId,
           limit: 1,
         });
