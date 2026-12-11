@@ -101,13 +101,13 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
   issue: route(() => import("./commands/issue/index.js"), "issueRoute"),
   event: route(() => import("./commands/event/index.js"), "eventRoute"),
   events: hidden(() => import("./commands/event/list.js"), "listCommand"),
-  explore: route(() => import("./commands/explore.js"), "exploreCommand"),
   feedback: route(
     () => import("./commands/feedback/index.js"),
     "feedbackRoute",
   ),
   games: hidden(() => import("./commands/games/index.js"), "gamesRoute"),
   log: route(() => import("./commands/log/index.js"), "logRoute"),
+  metric: route(() => import("./commands/metric/index.js"), "metricRoute"),
   mcp: route(() => import("./commands/mcp.js"), "mcpCommand"),
   monitor: route(() => import("./commands/monitor/index.js"), "monitorRoute"),
   snapshots: route(
@@ -163,6 +163,7 @@ export const COMMAND_MANIFEST: Readonly<Record<string, ManifestEntry>> = {
     () => import("./commands/debug-files/wasm/split.js"),
     "wasmSplitCommand",
   ),
+  explore: hidden(() => import("./commands/explore.js"), "exploreCommand"),
   "agent-conversations": hidden(
     () => import("./commands/agent-conversation/list.js"),
     "listCommand",

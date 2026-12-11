@@ -1,7 +1,7 @@
 ---
 name: sentry-cli-log
 version: 4.9.0-dev.0
-description: View Sentry logs
+description: View, stream, and query Sentry logs
 requires:
   bins: ["sentry"]
   auth: true
@@ -9,7 +9,7 @@ requires:
 
 # Log Commands
 
-View Sentry logs
+View, stream, and query Sentry logs
 
 ### `sentry log list <org/project-or-trace-id...>`
 
@@ -140,6 +140,37 @@ sentry log view 968c763c740cfda8b6728f27fb9e9b01 -w
 
 # Find a project across organizations
 sentry log view backend 968c763c740cfda8b6728f27fb9e9b01
+```
+
+### `sentry log explore [<target>]`
+
+Query aggregate log data
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `[<target>]` | &lt;org&gt;/ (all projects), &lt;org&gt;/&lt;project&gt;, or &lt;project&gt; (search) |
+
+**Flags:**
+- `-F, --field <value>... - API field or aggregate (repeatable). E.g., title, "count()", "p50(span.duration)"`
+- `-q, --query <value> - Search query (Sentry search syntax)`
+- `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
+- `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
+- `-n, --limit <value> - Number of table rows (1-1000, default: 25); the chart shows up to 10 groups (default: 9)`
+- `-b, --time-series <value> - Chart bucket size (default: auto, e.g., 15m)`
+- `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
+- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
+
+**Examples:**
+
+```bash
+# Log severity counts in the last hour
+sentry log explore my-org/cli -F severity -F "count()" --period 1h
+
+# Error logs in 15-minute buckets over the last 6 hours
+sentry log explore my-org/cli -F "count()" -q severity:error --time-series 15m --period 6h
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

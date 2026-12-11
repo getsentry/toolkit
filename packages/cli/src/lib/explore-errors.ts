@@ -64,7 +64,7 @@ function recoveryHint(
   }
 
   if (detail === `Unknown function ${parsed.name}`) {
-    return `Aggregate functions depend on the dataset. Check the function name and selected dataset; ${sentry`explore --help`} includes usage examples.`;
+    return "Aggregate functions depend on the dataset. Check the function name; the command's --help includes usage examples.";
   }
 
   if (

@@ -16,7 +16,14 @@ import {
   vi,
   type MockInstance,
 } from "vitest";
+import { exploreCommand as eventExploreCommand } from "../../src/commands/event/explore.js";
 import { exploreCommand } from "../../src/commands/explore.js";
+import { exploreCommand as logExploreCommand } from "../../src/commands/log/explore.js";
+import { exploreCommand as metricExploreCommand } from "../../src/commands/metric/explore.js";
+import { exploreCommand as replayExploreCommand } from "../../src/commands/replay/explore.js";
+import { exploreCommand as spanExploreCommand } from "../../src/commands/span/explore.js";
+// Registers the route map that sibling subcommand names are read from.
+import "../../src/app.js";
 import { buildContext } from "../../src/context.js";
 import { createSentrySDK } from "../../src/index.js";
 
@@ -534,7 +541,7 @@ describe("sentry explore", () => {
         expect.objectContaining({
           dataset: "spans",
           query:
-            "project:backend environment:production is_transaction:true (is_transaction:true OR span.op:http.client)",
+            "project:backend environment:production (is_transaction:true (is_transaction:true OR span.op:http.client))",
         }),
       );
     });
@@ -673,7 +680,7 @@ describe("sentry explore", () => {
         "test-org",
         expect.objectContaining({
           dataset: "spans",
-          query: "project:cli is_transaction:true",
+          query: "project:cli (is_transaction:true)",
         }),
       );
     });
@@ -789,7 +796,13 @@ describe("sentry explore", () => {
       },
       { name: "-b at the end", args: ["--period", "5m", "-b"] },
     ])("uses automatic intervals with bare $name", async ({ args }) => {
-      const result = await runExploreArgs(["test-org/", "--json", ...args]);
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "-F",
+        "count()",
+        ...args,
+      ]);
 
       expect(result.exitCode).toBe(0);
       expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
@@ -801,14 +814,10 @@ describe("sentry explore", () => {
           interval: "1m",
         }),
       );
-      expect(JSON.parse(result.getStdout())).toEqual({
+      expect(JSON.parse(result.getStdout()).timeSeries).toEqual({
         ...MOCK_TIME_SERIES_RESPONSE,
         dataset: "errors",
       });
-      expect(queryEventsSpy).not.toHaveBeenCalled();
-      expect(resolveCursorSpy).not.toHaveBeenCalled();
-      expect(advancePaginationStateSpy).not.toHaveBeenCalled();
-      expect(hasPreviousPageSpy).not.toHaveBeenCalled();
     });
 
     test.each([
@@ -831,8 +840,9 @@ describe("sentry explore", () => {
       "maps SDK timeSeries $timeSeries with period $period to API parameters",
       async ({ timeSeries, period, interval, timeParams }) => {
         const sdk = createSentrySDK({ cwd: "/tmp/test-explore" });
-        await sdk.explore({
+        await sdk.event.explore({
           target: "test-org/",
+          field: ["count()"],
           timeSeries,
           period,
         });
@@ -869,7 +879,7 @@ describe("sentry explore", () => {
           fields: ["p95(span.duration)"],
           dataset: "spans",
           query:
-            "project:web environment:production is_transaction:true (is_transaction:true OR span.op:http.server)",
+            "project:web environment:production (is_transaction:true (is_transaction:true OR span.op:http.server))",
         }),
       );
     });
@@ -956,6 +966,125 @@ describe("sentry explore", () => {
       expect(result.getStdout()).not.toContain("Next:");
     });
 
+    test("splits aggregates into their top groups by the non-aggregate fields", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--time-series",
+        "--dataset",
+        "spans",
+        "-F",
+        "span.op",
+        "-F",
+        "p95(span.duration)",
+        "--sort",
+        "-p95(span.duration)",
+        "-n",
+        "3",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(span.duration)"],
+          dataset: "spans",
+          groupBy: ["span.op"],
+          sort: "-p95(span.duration)",
+          limit: 3,
+        }),
+      );
+    });
+
+    test("ranks the groups like the table and leaves their count to the default", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--time-series",
+        "-F",
+        "release",
+        "-F",
+        "count()",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      const options = queryEventsTimeSeriesSpy.mock.calls[0]?.[1];
+      expect(options).toMatchObject({
+        fields: ["count()"],
+        groupBy: ["release"],
+      });
+      expect(options?.limit).toBeUndefined();
+      expect(options?.sort).toBe("-count()");
+      expect(queryEventsSpy.mock.calls[0]?.[1]).toMatchObject({
+        sort: "-count()",
+        limit: 25,
+      });
+    });
+
+    test("charts at most 10 groups, and the table keeps a larger --limit", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "-F",
+        "release",
+        "-F",
+        "count()",
+        "-n",
+        "50",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy.mock.calls[0]?.[1]?.limit).toBe(10);
+      expect(queryEventsSpy.mock.calls[0]?.[1]?.limit).toBe(50);
+    });
+
+    test("pages the table with --cursor and charts the same query", async () => {
+      resolveCursorSpy.mockReturnValue({
+        cursor: "1735689600:25:0",
+        direction: "next",
+      });
+
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "-F",
+        "release",
+        "-F",
+        "count()",
+        "-c",
+        "next",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsSpy.mock.calls[0]?.[1]?.cursor).toBe("1735689600:25:0");
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledOnce();
+    });
+
+    test("groups a resolved --metric by the other fields", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "web" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...TIME_SERIES_FLAGS,
+          metric: "cache.hit_rate",
+          agg: "avg",
+          field: ["cache.key"],
+        },
+        "test-org/web",
+      );
+
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["avg(value,cache.hit_rate,distribution,none)"],
+          dataset: "tracemetrics",
+          groupBy: ["cache.key"],
+        }),
+      );
+    });
+
     test.each([
       {
         name: "removed interval flag",
@@ -963,29 +1092,14 @@ describe("sentry explore", () => {
         error: "No flag registered for --interval",
       },
       {
-        name: "non-aggregate fields",
-        args: ["--time-series", "auto", "-F", "project", "-F", "count()"],
-        error: "Grouping is not supported: project",
+        name: "--time-series without an aggregate",
+        args: ["--time-series", "auto", "-F", "project"],
+        error: "--time-series sets the bucket size of the chart",
       },
       {
         name: "replays",
         args: ["--time-series", "auto", "--dataset", "replays"],
         error: "The replays dataset is only available as a table",
-      },
-      {
-        name: "cursor",
-        args: ["--time-series", "auto", "--cursor", "next"],
-        error: "--cursor is only available for tables",
-      },
-      {
-        name: "sort",
-        args: ["--time-series", "auto", "--sort", "-count()"],
-        error: "--sort is only available for tables",
-      },
-      {
-        name: "explicit limit",
-        args: ["--time-series", "auto", "--limit", "25"],
-        error: "--limit is only available for tables",
       },
       {
         name: "unsupported time-series interval",
@@ -998,18 +1112,6 @@ describe("sentry explore", () => {
         error:
           "The metrics dataset requires --metric or explicit --field flags",
       },
-      {
-        name: "metric grouping fields",
-        args: [
-          "--time-series",
-          "auto",
-          "--metric",
-          "llm.token_usage",
-          "-F",
-          "project",
-        ],
-        error: "Grouping is not supported: project",
-      },
     ])("rejects $name before querying the API", async ({ args, error }) => {
       const result = await runExploreArgs(["test-org/", ...args]);
 
@@ -1021,7 +1123,7 @@ describe("sentry explore", () => {
       expect(listReplaysSpy).not.toHaveBeenCalled();
     });
 
-    test("keeps the default tabular path and row limit when temporal mode is omitted", async () => {
+    test("returns the table and the chart of an aggregate query without --time-series", async () => {
       const result = await runExploreArgs(["test-org/", "--json"]);
 
       expect(result.exitCode).toBe(0);
@@ -1032,12 +1134,54 @@ describe("sentry explore", () => {
           limit: 25,
         }),
       );
-      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["count()"],
+          groupBy: ["title"],
+          sort: "-count()",
+          statsPeriod: "24h",
+        }),
+      );
       expect(JSON.parse(result.getStdout())).toEqual({
-        ...MOCK_EVENTS_RESPONSE,
-        dataset: "errors",
+        table: {
+          ...MOCK_EVENTS_RESPONSE,
+          dataset: "errors",
+          hasMore: false,
+          hasPrev: false,
+        },
+        timeSeries: { ...MOCK_TIME_SERIES_RESPONSE, dataset: "errors" },
+      });
+    });
+
+    test("shows the chart above the table", async () => {
+      const result = await runExploreArgs(["test-org/"]);
+
+      expect(result.exitCode).toBe(0);
+      const output = result.getStdout();
+      expect(output).toContain("Querying errors in test-org");
+      expect(output.indexOf("Interval:")).toBeLessThan(
+        output.indexOf("TypeError"),
+      );
+    });
+
+    test("keeps a query without aggregates as a table of samples", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--dataset",
+        "spans",
+        "-F",
+        "span.op",
+        "-F",
+        "span.duration",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(result.getStdout())).toMatchObject({
+        dataset: "spans",
         hasMore: false,
-        hasPrev: false,
       });
     });
   });
@@ -1340,7 +1484,9 @@ describe("sentry explore", () => {
         '--sort "-p10(span.duration)"',
       );
       expect((error as Error).message).toContain("Unknown function p10");
-      expect((error as Error).message).toContain("sentry explore --help");
+      expect((error as Error).message).toContain(
+        "the command's --help includes usage examples",
+      );
       expect(queryEventsSpy).toHaveBeenCalledWith(
         "test-org",
         expect.objectContaining({
@@ -1885,7 +2031,7 @@ describe("sentry explore", () => {
 
       await func.call(context, { ...DEFAULT_FLAGS, json: true }, "test-org/");
 
-      const parsed = JSON.parse(getStdout());
+      const parsed = JSON.parse(getStdout()).table;
       expect(parsed.data).toBeArray();
       expect(parsed.dataset).toBe("errors");
       expect(parsed.hasMore).toBe(false);
@@ -1935,11 +2081,15 @@ describe("sentry explore", () => {
     test.runIf(process.platform !== "win32").each([
       {
         dataset: "errors",
+        route: "event",
+        command: eventExploreCommand,
         query: 'transaction:"GET /checkout"',
         field: ["title", "count()"],
       },
       {
         dataset: "tracemetrics",
+        route: "metric",
+        command: metricExploreCommand,
         query: "release:example",
         field: [
           "count_if(`release:example`,value,request_duration,distribution,none)",
@@ -1947,7 +2097,7 @@ describe("sentry explore", () => {
       },
     ])(
       "a copied next-page hint preserves the query and fields for $dataset",
-      async ({ dataset, query, field }) => {
+      async ({ dataset, route, command, query, field }) => {
         const actual = await vi.importActual<
           typeof import("../../src/lib/db/pagination.js")
         >("../../src/lib/db/pagination.js");
@@ -1968,7 +2118,9 @@ describe("sentry explore", () => {
           "test-org/",
         );
 
-        const hint = getStdout().match(/Next: (sentry explore[^\n]+)/)?.[1];
+        const hint = getStdout().match(
+          /Next: (sentry [a-z]+ explore[^\n]+)/,
+        )?.[1];
         expect(hint).toBeDefined();
         const args = execFileSync(
           "/bin/sh",
@@ -1977,16 +2129,17 @@ describe("sentry explore", () => {
         )
           .split("\0")
           .slice(0, -1);
+        expect(args.slice(0, 2)).toEqual([route, "explore"]);
         const resumedContext = {
           ...buildContext(process).forCommand({
-            prefix: ["sentry", "explore"],
+            prefix: ["sentry", route, "explore"],
           }),
           ...createContext().context,
           process: { ...process, exitCode: undefined },
         };
         await run(
-          buildApplication(exploreCommand, { name: "explore" }),
-          args.slice(1),
+          buildApplication(command, { name: "explore" }),
+          args.slice(2),
           resumedContext,
         );
         expect(resumedContext.process.exitCode).toBe(0);
@@ -2008,7 +2161,7 @@ describe("sentry explore", () => {
 
       await func.call(context, { ...DEFAULT_FLAGS, json: true }, "test-org/");
 
-      const parsed = JSON.parse(getStdout());
+      const parsed = JSON.parse(getStdout()).table;
       expect(parsed.hasMore).toBe(true);
       expect(parsed.nextCursor).toBe("1735689600:0:1");
     });
@@ -2045,9 +2198,26 @@ describe("sentry explore", () => {
         "test-org/",
       );
 
-      expect(getStdout()).toContain(
-        "sentry explore test-org/ -c next --dataset transactions",
+      const output = getStdout();
+      expect(output).toContain("sentry span explore test-org/ -c next");
+      expect(output).toContain("is_transaction:true");
+      expect(output).toContain("-F 'transaction'");
+    });
+
+    test("keeps the chart's bucket size in pagination hints", async () => {
+      queryEventsSpy.mockResolvedValue({
+        data: MOCK_EVENTS_RESPONSE,
+        nextCursor: "cursor123",
+      });
+      const { context, getStdout } = createContext();
+
+      await func.call(
+        context,
+        { ...DEFAULT_FLAGS, "time-series": "15m" },
+        "test-org/",
       );
+
+      expect(getStdout()).toContain("--time-series 15m");
     });
 
     test("omits replay default fields from pagination hints", async () => {
@@ -2069,9 +2239,8 @@ describe("sentry explore", () => {
       );
 
       const output = getStdout();
-      expect(output).toContain(
-        "sentry explore test-org/ -c next --dataset replays",
-      );
+      expect(output).toContain("sentry replay explore test-org/ -c next");
+      expect(output).not.toContain("--dataset");
       expect(output).not.toContain('-F "id"');
       expect(output).not.toContain('-F "started_at"');
       expect(output).not.toContain('--sort "-started_at"');
@@ -2132,4 +2301,158 @@ describe("sentry explore", () => {
       ).rejects.toThrow(ValidationError);
     });
   });
+});
+
+describe("sentry <noun> explore", () => {
+  const NOUN_COMMANDS = [
+    { route: "event", command: eventExploreCommand, dataset: "errors" },
+    { route: "span", command: spanExploreCommand, dataset: "spans" },
+    { route: "log", command: logExploreCommand, dataset: "logs" },
+  ];
+
+  async function runNounArgs(
+    route: string,
+    command: typeof exploreCommand,
+    args: string[],
+  ) {
+    const { context, getStdout, getStderr } = createContext();
+    const cliContext = {
+      ...buildContext(process).forCommand({
+        prefix: ["sentry", route, "explore"],
+      }),
+      ...context,
+      process: {
+        ...process,
+        stderr: new Proxy(process.stderr, {
+          get: (target, key) =>
+            key === "write" ? context.stderr.write : Reflect.get(target, key),
+        }),
+        exitCode: undefined,
+      },
+    };
+    await run(buildApplication(command, { name: route }), args, cliContext);
+    return { getStdout, getStderr, exitCode: cliContext.process.exitCode };
+  }
+
+  test.each(NOUN_COMMANDS)(
+    "$route explore queries $dataset without --dataset",
+    async ({ route, command, dataset }) => {
+      const result = await runNounArgs(route, command, [
+        "test-org/",
+        "-F",
+        "count()",
+        "--json",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({ dataset, fields: ["count()"] }),
+      );
+    },
+  );
+
+  test("a bare project slug named like a sibling command is a project", async () => {
+    resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "view" });
+
+    const result = await runNounArgs("span", spanExploreCommand, [
+      "view",
+      "-F",
+      "count()",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(result.getStderr()).not.toContain("subcommand");
+    expect(queryEventsSpy).toHaveBeenCalledOnce();
+  });
+
+  test("metric explore resolves --metric on the metrics dataset", async () => {
+    const result = await runNounArgs("metric", metricExploreCommand, [
+      "test-org/",
+      "-m",
+      "llm.token_usage",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(queryEventsSpy).toHaveBeenCalledWith(
+      "test-org",
+      expect.objectContaining({
+        dataset: "tracemetrics",
+        fields: ["sum(value,llm.token_usage,distribution,none)"],
+      }),
+    );
+  });
+
+  test("replay explore lists replays", async () => {
+    const result = await runNounArgs("replay", replayExploreCommand, [
+      "test-org/",
+      "--json",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    expect(listReplaysSpy).toHaveBeenCalled();
+    expect(queryEventsSpy).not.toHaveBeenCalled();
+  });
+
+  test("each command has only the flags of its dataset", () => {
+    const flagsOf = (command: typeof exploreCommand) =>
+      Object.keys(command.parameters.flags ?? {});
+
+    for (const { command } of NOUN_COMMANDS) {
+      expect(flagsOf(command)).not.toContain("dataset");
+      expect(flagsOf(command)).not.toContain("metric");
+      expect(flagsOf(command)).toContain("time-series");
+    }
+    expect(flagsOf(metricExploreCommand)).toEqual(
+      expect.arrayContaining(["metric", "agg", "time-series"]),
+    );
+    expect(flagsOf(replayExploreCommand)).not.toContain("time-series");
+    expect(flagsOf(exploreCommand)).toEqual(
+      expect.arrayContaining(["dataset", "metric", "agg", "time-series"]),
+    );
+  });
+
+  test("span explore rejects --dataset", async () => {
+    const result = await runNounArgs("span", spanExploreCommand, [
+      "test-org/",
+      "--dataset",
+      "logs",
+    ]);
+
+    expect(result.exitCode).not.toBe(0);
+    expect(queryEventsSpy).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    { flags: { dataset: "spans" }, command: "sentry span explore" },
+    { flags: { dataset: "errors" }, command: "sentry event explore" },
+    {
+      flags: { dataset: "spans", metric: "llm.token_usage" },
+      command: "sentry metric explore",
+    },
+    {
+      flags: { dataset: "transactions" },
+      command: "sentry span explore -q is_transaction:true",
+    },
+  ])(
+    "sentry explore names $command in a warning and runs it",
+    async ({ flags, command }) => {
+      // The logger writes warnings to process.stderr
+      const stderrSpy = vi.spyOn(process.stderr, "write");
+      try {
+        const { context } = createContext();
+
+        await func.call(context, { ...DEFAULT_FLAGS, ...flags }, "test-org/");
+
+        const output = stderrSpy.mock.calls.map((c) => String(c[0])).join("");
+        expect(output).toContain(
+          `sentry explore is now ${command}. Running it.`,
+        );
+      } finally {
+        stderrSpy.mockRestore();
+      }
+    },
+  );
 });

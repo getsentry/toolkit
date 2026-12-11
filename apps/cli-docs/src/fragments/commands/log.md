@@ -22,3 +22,7 @@ available scan accuracy.
 Use `--json` for machine-readable output.
 
 With `sentry log tail --json`, each log entry is output as a separate JSON object (newline-delimited JSON), making it suitable for piping to other tools.
+
+## Explore
+
+`sentry log explore` queries aggregate data, as a table with a chart, like the Explore page. See [Explore Queries](/explore-queries/) for the shared flags, charts, and target patterns.

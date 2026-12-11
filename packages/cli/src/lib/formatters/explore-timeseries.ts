@@ -7,7 +7,6 @@ import { text } from "@sentry/toolkit-core/markdown";
 import type { EventsTimeSeriesResponse } from "../api/explore.js";
 import { formatLegendLabel } from "./chart-presentation.js";
 import { formatExploreTimeSeriesChart } from "./explore-timeseries-chart.js";
-import { filterFields } from "./json.js";
 import { renderMarkdown } from "./markdown.js";
 import { buildMetaColumns } from "./meta-table.js";
 import { formatTable } from "./table.js";
@@ -47,14 +46,53 @@ function formatBucketStatus(bucket: Bucket): string {
   }
 }
 
+/**
+ * Name the group of a grouped series, such as `release: 1.2.3`, or `Other`
+ * for the events outside the top groups. Undefined for an ungrouped series.
+ */
+function formatGroupLabel(series: TimeSeries): string | undefined {
+  if (series.meta.isOther) {
+    return "Other";
+  }
+  if (!series.groupBy?.length) {
+    return;
+  }
+  return series.groupBy
+    .map(({ key, value }) => `${key}: ${value ?? "(no value)"}`)
+    .join(", ");
+}
+
+/** Rank of a group among the top groups, with "Other" (which has no rank) last. */
+function groupRank(series: TimeSeries): number {
+  return series.meta.isOther
+    ? Number.MAX_SAFE_INTEGER
+    : (series.meta.order ?? 0);
+}
+
+/**
+ * Order series by aggregate, then by group rank. Sentry returns the groups of
+ * a grouped query in no particular order, with each group's aggregates together.
+ */
+function orderSeries(timeSeries: readonly TimeSeries[]): TimeSeries[] {
+  const axes = [...new Set(timeSeries.map((series) => series.yAxis))];
+  return timeSeries.toSorted(
+    (a, b) =>
+      axes.indexOf(a.yAxis) - axes.indexOf(b.yAxis) ||
+      groupRank(a) - groupRank(b),
+  );
+}
+
 /** Render one measure, retaining metadata and exact values for graph gaps. */
 function formatSeries(series: TimeSeries): string {
   const chart =
     series.values.length > 0 ? formatExploreTimeSeriesChart(series) : undefined;
   const details: string[] = [];
-  // Every admitted Explore chart has room for its single fitted legend label.
-  // Keep the original expression when its fitted label omits more than syntax.
-  if (!chart || formatLegendLabel(series.yAxis).abbreviated) {
+  const group = formatGroupLabel(series);
+  if (group !== undefined) {
+    details.push(`**${text(group)}** (${text(series.yAxis)})`);
+  } else if (!chart || formatLegendLabel(series.yAxis).abbreviated) {
+    // Every admitted Explore chart has room for its single fitted legend label.
+    // Keep the original expression when its fitted label omits more than syntax.
     details.push(`**${text(series.yAxis)}${chart ? "" : " over time"}**`);
   }
   details.push(`Interval: ${formatDurationCompactMs(series.meta.interval)}`);
@@ -169,7 +207,7 @@ export function formatExploreTimeSeriesHuman(
     renderMarkdown(details.join(" · ")),
     data.timeSeries.length === 0
       ? "No time series returned."
-      : data.timeSeries.map(formatSeries).join("\n\n"),
+      : orderSeries(data.timeSeries).map(formatSeries).join("\n\n"),
   ];
   if (ingestionDetails.length > 0) {
     sections.push(renderMarkdown(ingestionDetails.join(" · ")));
@@ -178,23 +216,12 @@ export function formatExploreTimeSeriesHuman(
 }
 
 /**
- * Omit human-only scope fields while preserving the API response. As with the
- * tabular Explore output, --fields projects each data row (here, each bucket),
- * leaving series identity and metadata available to interpret those values.
+ * Omit human-only scope fields while preserving the API response. Explore's
+ * `--fields` picks table columns, so the chart's buckets stay whole.
  */
-export function jsonTransformExploreTimeSeries(
+export function exploreTimeSeriesJson(
   data: ExploreTimeSeriesData,
-  fields?: string[],
-): unknown {
+): Omit<ExploreTimeSeriesData, "org" | "project"> {
   const { org: _org, project: _project, ...response } = data;
-  if (!fields?.length) {
-    return response;
-  }
-  return {
-    ...response,
-    timeSeries: response.timeSeries.map((series) => ({
-      ...series,
-      values: series.values.map((bucket) => filterFields(bucket, fields)),
-    })),
-  };
+  return response;
 }

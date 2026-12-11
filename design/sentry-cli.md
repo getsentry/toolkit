@@ -58,6 +58,16 @@ a terminal, with as little setup as the current project allows.
   for the logged-in user, so they never clash with an ID or a name.
 - Free text, such as a comment or a feedback message, is the remaining
   words of the command, so quoting it is optional.
+- Each dataset of Sentry's Explore page is queried through its noun's
+  `explore` command: `sentry event explore` (errors), `sentry span explore`,
+  `sentry log explore`, `sentry metric explore`, and `sentry replay explore`.
+  No command picks the dataset with a flag. The older `sentry explore
+  --dataset <dataset>` stays as a hidden command that runs the matching one
+  and warns, naming it.
+- An `explore` query with an aggregate shows its table and its chart
+  together, as the Explore page does, and its JSON is `{ table, timeSeries }`.
+  A query without an aggregate is a table of samples. `--time-series` only
+  sets the chart's bucket size; no flag switches between a table and a chart.
 - Live output is its own command, such as `sentry log tail`, not a mode flag
   on a list or view command. List and view commands return once.
 - The library SDK returns an `AsyncIterable` for exactly the invocations that
