@@ -1299,7 +1299,8 @@ setInterval(() => {}, 1000);
     ]) {
       // oxlint-disable-next-line no-await-in-loop -- one CLI process at a time
       const result = await cli(...args);
-      expect(result.exitCode, result.stderr).toBe(252);
+      // Stricli exits -4: 252 on POSIX, 4294967292 on Windows.
+      expect(result.exitCode % 256, result.stderr).toBe(252);
       expect(result.stderr).toContain("listens only on loopback");
     }
   }, 30_000);
