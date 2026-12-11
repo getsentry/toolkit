@@ -11,6 +11,7 @@
     "packages/cli/DEVELOPMENT.md",
     "packages/cli/CONTRIBUTING.md",
     "packages/cli/AGENTS.md",
+    "packages/mcp-core/src/command-catalog.json",
     "packages/mcp-server-mocks/src/fixtures/**",
     "packages/mcp-core/src/ui/chart-app.generated.ts",
     "packages/codemod-cli3to4/tests/**",
