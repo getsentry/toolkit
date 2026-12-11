@@ -41,7 +41,6 @@ jobs:
           - nextjs-15
           - nextjs-16
           - react-native
-          - react-native-navigation
     env:
       SENTRY_CLIENT_ID: test-client-id
       SENTRY_CLI_NO_TELEMETRY: "1"

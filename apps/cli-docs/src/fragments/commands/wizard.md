@@ -102,10 +102,12 @@ set `SENTRY_AUTH_TOKEN`.
 
 When you answer yes to Tracing in an app that uses React Navigation
 (`@react-navigation/native`) and not Expo Router, the React Native wizard adds
-`Sentry.reactNavigationIntegration()` to `Sentry.init` and replaces
-`NavigationContainer` in your App file with `Sentry.NavigationContainer`
-(`@sentry/react-native` 8.13.0 and later), which records navigation
-transactions. When it can't make that change, for example because the
-container is in another file or the app uses `createStaticNavigation`, it
-prints what to change instead. Expo Router needs no change: with Tracing on,
-the SDK adds its integration by default.
+`Sentry.reactNavigationIntegration()` to `Sentry.init`. When your App file
+renders `NavigationContainer` once, it also replaces it with
+`Sentry.NavigationContainer` (`@sentry/react-native` 8.13.0 and later), which
+registers the container with Sentry so navigation transactions are recorded.
+Otherwise, such as when the container is in another file, it leaves your code
+alone and tells you to register the container, following
+https://docs.sentry.io/platforms/react-native/tracing/instrumentation/react-navigation/.
+Expo Router needs no change: with Tracing on, the SDK adds its integration by
+default.

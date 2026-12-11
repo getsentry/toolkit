@@ -37,13 +37,12 @@ describe("React Navigation integration in Sentry.init", () => {
     const snippet = getSentryInitPlainTextSnippet({
       dsn: "dsn",
       enableTracing: true,
-      reactNavigation: "inline",
+      enableReactNavigation: true,
     });
 
     expect(snippet).toContain(
       "  integrations: [Sentry.reactNavigationIntegration()],\n",
     );
-    expect(snippet).not.toContain("navigationIntegration =");
   });
 
   it("adds the integration after Replay and Feedback", () => {
@@ -52,27 +51,11 @@ describe("React Navigation integration in Sentry.init", () => {
       enableTracing: true,
       enableSessionReplay: true,
       enableFeedbackWidget: true,
-      reactNavigation: "inline",
+      enableReactNavigation: true,
     });
 
     expect(snippet).toContain(
       "  integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration(), Sentry.reactNavigationIntegration()],\n",
-    );
-  });
-
-  it("declares a navigationIntegration constant for registerNavigationContainer", () => {
-    const snippet = getSentryInitPlainTextSnippet({
-      dsn: "dsn",
-      enableTracing: true,
-      enableSessionReplay: true,
-      reactNavigation: "variable",
-    });
-
-    expect(snippet).toMatch(
-      /^import \* as Sentry from '@sentry\/react-native';\n\nconst navigationIntegration = Sentry\.reactNavigationIntegration\(\);\n\nSentry\.init\(\{\n/,
-    );
-    expect(snippet).toContain(
-      "  integrations: [Sentry.mobileReplayIntegration(), navigationIntegration],\n",
     );
   });
 
@@ -125,6 +108,8 @@ describe("shouldSetUpReactNavigation", () => {
 });
 
 describe("swapNavigationContainer", () => {
+  const SWAP = { isTypeScript: false, sdkVersion: "^8.39.0" };
+
   it("keeps the props and children", () => {
     const input = `import * as React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
@@ -147,7 +132,8 @@ export default function App() {
 }
 `;
 
-    expect(swapNavigationContainer(input)).toBe(`import * as React from 'react';
+    expect(swapNavigationContainer(input, SWAP))
+      .toBe(`import * as React from 'react';
 
 export default function App() {
   return (
@@ -178,7 +164,7 @@ const App = () => (
 );
 `;
 
-    expect(swapNavigationContainer(input)).toBe(`const App = () => (
+    expect(swapNavigationContainer(input, SWAP)).toBe(`const App = () => (
   <Sentry.NavigationContainer>
     <Tabs />
   </Sentry.NavigationContainer>
@@ -196,7 +182,7 @@ const App = () => (
 const App = () => <NavigationContainer theme={DefaultTheme}><Tabs /></NavigationContainer>;
 `;
 
-    const output = swapNavigationContainer(input);
+    const output = swapNavigationContainer(input, SWAP);
 
     expect(output).toContain(
       "<Sentry.NavigationContainer theme={DefaultTheme}><Tabs /></Sentry.NavigationContainer>",
@@ -214,7 +200,7 @@ type Props = React.ComponentProps<typeof NavigationContainer>;
 const App = () => <NavigationContainer><Tabs /></NavigationContainer>;
 `;
 
-    const output = swapNavigationContainer(input);
+    const output = swapNavigationContainer(input, SWAP);
 
     expect(output).toContain(
       "import { NavigationContainer } from '@react-navigation/native';",
@@ -230,7 +216,7 @@ const App = () => <NavigationContainer><Tabs /></NavigationContainer>;
 const App = () => <NavigationContainer children={<Tabs />} />;
 `;
 
-    expect(swapNavigationContainer(input))
+    expect(swapNavigationContainer(input, SWAP))
       .toBe(`const App = () => <Sentry.NavigationContainer children={<Tabs />} />;
 `);
   });
@@ -241,7 +227,7 @@ const App = () => <NavigationContainer children={<Tabs />} />;
 const App = () => <NavigationContainer><Tabs /></NavigationContainer>;
 `;
 
-    expect(swapNavigationContainer(input)).toBeUndefined();
+    expect(swapNavigationContainer(input, SWAP)).toBeUndefined();
   });
 });
 
@@ -341,33 +327,88 @@ export default function App() {
     expect(printed()).not.toContain("NavigationContainer");
   });
 
-  it("prints the swap when the App file doesn't render NavigationContainer", async () => {
-    const source = `import * as React from 'react';
-import { Navigation } from './navigation';
+  /** The message for an App file that the wizard added `Sentry.init` to. */
+  const ADDED =
+    "The wizard added Sentry.reactNavigationIntegration(), but the navigation container still has to be registered with Sentry for navigation transactions to be recorded. See " +
+    DOCS_URL;
 
-export default function App() {
-  return <Navigation />;
-}
-`;
-    const appPath = writeApp("App.tsx", source);
-
-    await addSentryInit(options, sdk);
-
+  /** Checks that `appPath` has the integration and its original container. */
+  function expectIntegrationOnly(appPath: string, container: string): void {
     const written = readFileSync(appPath, "utf-8");
     expect(written).toContain(
       "integrations: [Sentry.reactNavigationIntegration()],",
     );
-    expect(written).toContain("return <Navigation />;");
-    expect(mocks.select).toHaveBeenCalledOnce();
-    expect(printed()).toContain(
-      "App.tsx doesn't render React Navigation's NavigationContainer.",
+    expect(written).toContain(container);
+    expect(written).not.toContain("Sentry.NavigationContainer");
+    expect(printed()).toContain(ADDED);
+    expect(mocks.select).not.toHaveBeenCalled();
+  }
+
+  it("doesn't swap when the App file doesn't render NavigationContainer", async () => {
+    const appPath = writeApp(
+      "App.tsx",
+      `import * as React from 'react';
+import { Tabs } from './tabs';
+
+export default function App() {
+  return <Tabs />;
+}
+`,
     );
-    expect(printed()).toContain("<Sentry.NavigationContainer>");
-    expect(printed()).toContain(DOCS_URL);
+
+    await addSentryInit(options, sdk);
+
+    expectIntegrationOnly(appPath, "return <Tabs />;");
   });
 
-  it("prints the swap when the App file renders more than one NavigationContainer", async () => {
-    const source = `import * as React from 'react';
+  it("doesn't swap in an app laid out like React Navigation's template", async () => {
+    // github.com/react-navigation/template: `createStaticNavigation` runs in
+    // src/navigation/index.tsx, and App.tsx only renders <Navigation />.
+    const appPath = writeApp(
+      "App.tsx",
+      `import { Assets as NavigationAssets } from '@react-navigation/elements';
+import { DarkTheme, DefaultTheme } from '@react-navigation/native';
+import { Asset } from 'expo-asset';
+import * as SplashScreen from 'expo-splash-screen';
+import * as React from 'react';
+import { useColorScheme } from 'react-native';
+import { Navigation } from './src/navigation';
+
+Asset.loadAsync([...NavigationAssets]);
+
+SplashScreen.preventAutoHideAsync();
+
+export function App() {
+  const colorScheme = useColorScheme();
+
+  const theme = colorScheme === 'dark' ? DarkTheme : DefaultTheme;
+
+  return (
+    <Navigation
+      theme={theme}
+      linking={{
+        enabled: 'auto',
+        prefixes: ['helloworld://'],
+      }}
+      onReady={() => {
+        SplashScreen.hideAsync();
+      }}
+    />
+  );
+}
+`,
+    );
+
+    await addSentryInit(options, sdk);
+
+    expectIntegrationOnly(appPath, "<Navigation\n      theme={theme}");
+    expect(printed()).not.toContain("<NavigationContainer");
+  });
+
+  it("doesn't swap when the App file renders more than one NavigationContainer", async () => {
+    const appPath = writeApp(
+      "App.js",
+      `import * as React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 
 export default function App({ signedIn }) {
@@ -377,104 +418,45 @@ export default function App({ signedIn }) {
     <NavigationContainer><AuthStack /></NavigationContainer>
   );
 }
-`;
-    const appPath = writeApp("App.js", source);
+`,
+    );
 
     await addSentryInit(options, sdk);
 
-    const written = readFileSync(appPath, "utf-8");
-    expect(written).not.toContain("<Sentry.NavigationContainer>");
-    expect(written).toContain(
-      "integrations: [Sentry.reactNavigationIntegration()],",
-    );
-    expect(printed()).toContain(
-      "App.js renders NavigationContainer more than once.",
-    );
-    expect(printed()).toContain("<Sentry.NavigationContainer>");
-  });
-
-  it("prints a ref and onReady for the static API", async () => {
-    const source = `import * as React from 'react';
-import { createStaticNavigation } from '@react-navigation/native';
-import { RootStack } from './navigation';
-
-const Navigation = createStaticNavigation(RootStack);
-
-export default function App() {
-  return <Navigation />;
-}
-`;
-    const appPath = writeApp("App.tsx", source);
-
-    await addSentryInit(options, sdk);
-
-    const written = readFileSync(appPath, "utf-8");
-    expect(written).toContain(
-      "const navigationIntegration = Sentry.reactNavigationIntegration();",
-    );
-    expect(written).toContain("integrations: [navigationIntegration],");
-    expect(written).toContain("return <Navigation />;");
-    expect(printed()).toContain(
-      "App.tsx uses React Navigation's static API (createStaticNavigation)",
-    );
-    expect(printed()).toContain("<Navigation\n  ref={navigationRef}");
-    expect(printed()).toContain(
-      "navigationIntegration.registerNavigationContainer(navigationRef);",
+    expectIntegrationOnly(
+      appPath,
+      "<NavigationContainer><AuthStack /></NavigationContainer>",
     );
   });
 
-  it("prints the manual setup for an SDK without Sentry.NavigationContainer", async () => {
+  it("doesn't swap with an SDK older than 8.13.0", async () => {
     const appPath = writeApp("App.tsx", APP);
 
     await addSentryInit(options, { sdkVersion: "8.12.0" });
 
-    const written = readFileSync(appPath, "utf-8");
-    expect(written).toContain("integrations: [navigationIntegration],");
-    expect(written).toContain("<NavigationContainer theme={DefaultTheme}");
-    expect(printed()).toContain(
-      "@sentry/react-native@8.12.0 doesn't have Sentry.NavigationContainer (8.13.0 and later).",
-    );
-    expect(printed()).toContain("<NavigationContainer\n  ref={navigationRef}");
-    expect(printed()).toContain(
-      "navigationIntegration.registerNavigationContainer(navigationRef);",
-    );
+    expectIntegrationOnly(appPath, "<NavigationContainer theme={DefaultTheme}");
   });
 
-  it("prints the manual setup when the SDK version is unknown", async () => {
+  it("doesn't swap when the SDK version is unknown", async () => {
     const appPath = writeApp("App.tsx", APP);
 
     await addSentryInit(options, { sdkVersion: undefined });
 
-    expect(readFileSync(appPath, "utf-8")).not.toContain(
-      "Sentry.NavigationContainer",
-    );
-    expect(printed()).toContain(
-      "The wizard couldn't detect your @sentry/react-native version",
-    );
+    expectIntegrationOnly(appPath, "<NavigationContainer theme={DefaultTheme}");
   });
 
-  it("prints the manual setup when the swap would break a TypeScript callback", async () => {
-    const source = `import * as React from 'react';
-import { NavigationContainer } from '@react-navigation/native';
-
-export default function App() {
-  return (
-    <NavigationContainer onStateChange={(state) => console.log(state?.routes)}>
-      <RootStack />
-    </NavigationContainer>
-  );
-}
-`;
-    const appPath = writeApp("App.tsx", source);
+  it("doesn't swap when it would leave a TypeScript callback untyped", async () => {
+    const appPath = writeApp(
+      "App.tsx",
+      APP.replace(
+        "onReady={() => {}}",
+        "onStateChange={(state) => console.log(state?.routes)}",
+      ),
+    );
 
     await addSentryInit(options, sdk);
 
-    const written = readFileSync(appPath, "utf-8");
-    expect(written).toContain("integrations: [navigationIntegration],");
-    expect(written).toContain("<NavigationContainer onStateChange=");
-    expect(printed()).toContain(
-      "Swapping in Sentry.NavigationContainer would break type checking in App.tsx",
-    );
+    expectIntegrationOnly(appPath, "<NavigationContainer theme={DefaultTheme}");
   });
 
   it("swaps typed TypeScript callbacks, and untyped ones in JavaScript", async () => {
@@ -503,18 +485,20 @@ export default function App() {
     );
   });
 
-  it("prints the swap and the integration when there is no App file", async () => {
+  it("prints the integration in the Sentry.init snippet when there is no App file", async () => {
     await addSentryInit(options, sdk);
 
-    expect(mocks.select).toHaveBeenCalledTimes(2);
+    expect(mocks.select).toHaveBeenCalledOnce();
     expect(printed()).toContain(
       "integrations: [Sentry.reactNavigationIntegration()],",
     );
-    expect(printed()).toContain("The wizard couldn't find your App file.");
-    expect(printed()).toContain("<Sentry.NavigationContainer>");
+    expect(printed()).toContain(
+      "For React Navigation, the navigation container still has to be registered with Sentry",
+    );
+    expect(printed()).not.toContain("The wizard added");
   });
 
-  it("prints the swap instead of making it when Sentry.init isn't written", async () => {
+  it("doesn't swap when Sentry.init isn't written", async () => {
     const source = `const { NavigationContainer } = require('@react-navigation/native');
 module.exports = () => <NavigationContainer />;
 `;
@@ -523,10 +507,13 @@ module.exports = () => <NavigationContainer />;
     await addSentryInit(options, sdk);
 
     expect(readFileSync(appPath, "utf-8")).toBe(source);
-    expect(mocks.select).toHaveBeenCalledTimes(2);
+    expect(mocks.select).toHaveBeenCalledOnce();
     expect(printed()).toContain(
       "integrations: [Sentry.reactNavigationIntegration()],",
     );
-    expect(printed()).toContain("<Sentry.NavigationContainer>");
+    expect(printed()).toContain(
+      "For React Navigation, the navigation container",
+    );
+    expect(printed()).not.toContain("The wizard added");
   });
 });

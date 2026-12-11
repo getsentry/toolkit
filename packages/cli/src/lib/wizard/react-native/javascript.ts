@@ -49,17 +49,9 @@ type SentryInitOptions = {
   enableTracing?: boolean | undefined;
   /** Adds `profilesSampleRate`; needs `enableTracing` */
   enableProfiling?: boolean | undefined;
-  /** Adds React Navigation's integration; see {@link ReactNavigationIntegration} */
-  reactNavigation?: ReactNavigationIntegration | undefined;
+  /** Adds `Sentry.reactNavigationIntegration()` to `integrations` */
+  enableReactNavigation?: boolean | undefined;
 };
-
-/**
- * How `Sentry.init` adds `Sentry.reactNavigationIntegration()`: `inline` in
- * `integrations`, for `Sentry.NavigationContainer`, or as `variable`, a
- * `navigationIntegration` constant that `registerNavigationContainer` is
- * called on.
- */
-type ReactNavigationIntegration = "inline" | "variable";
 
 /** What {@link addSentryInit} needs to set up React Navigation. */
 export type ReactNavigationOptions = {
@@ -69,22 +61,20 @@ export type ReactNavigationOptions = {
 
 /**
  * Adds `Sentry.init` to the App file. With `reactNavigation`, it also adds
- * React Navigation's integration and swaps the App file's
- * `NavigationContainer` for `Sentry.NavigationContainer`, or prints what to
- * change when it can't. An App file that already includes Sentry stays as it
- * is, so the container is never swapped without the integration.
+ * React Navigation's integration and, when it safely can, swaps the App
+ * file's `NavigationContainer` for `Sentry.NavigationContainer`; otherwise it
+ * says the container still needs registering. An App file that already
+ * includes Sentry stays as it is, so the container is never swapped without
+ * the integration.
  */
 export async function addSentryInit(
   options: SentryInitOptions,
   reactNavigation?: ReactNavigationOptions,
 ) {
+  const initOptions = { ...options, enableReactNavigation: !!reactNavigation };
   const jsPath = await getMainAppFilePath();
   Sentry.setTag("app-js-file-status", jsPath ? "found" : "not-found");
   if (!jsPath) {
-    const navigationSetup =
-      reactNavigation &&
-      planReactNavigationSetup(undefined, undefined, reactNavigation);
-    const initOptions = withReactNavigation(options, navigationSetup);
     clack.log.warn(
       `Could not find main App file. Place the following code snippet close to the Apps Root component.`,
     );
@@ -94,8 +84,8 @@ export async function addSentryInit(
       codeSnippet: getSentryInitColoredCodeSnippet(initOptions),
       hint: "This ensures the Sentry SDK is ready to capture errors.",
     });
-    if (navigationSetup && navigationSetup.kind !== "swap") {
-      await showReactNavigationInstructions(navigationSetup);
+    if (reactNavigation) {
+      logRegisterNavigationContainer(false);
     }
     return;
   }
@@ -115,10 +105,6 @@ export async function addSentryInit(
     return;
   }
 
-  let navigationSetup =
-    reactNavigation &&
-    planReactNavigationSetup(js, jsRelativePath, reactNavigation);
-  const initOptions = withReactNavigation(options, navigationSetup);
   const withInit = addSentryInitWithSdkImport(js, initOptions);
   if (withInit === js) {
     Sentry.setTag("app-js-file-status", "no-import-found");
@@ -130,35 +116,30 @@ export async function addSentryInit(
       codeSnippet: getSentryInitColoredCodeSnippet(initOptions),
       hint: "This ensures the Sentry SDK is ready to capture errors.",
     });
-    if (navigationSetup) {
-      await showReactNavigationInstructions(
-        navigationSetup.kind === "swap"
-          ? {
-              kind: "container-snippet",
-              reason: `The wizard didn't add ${chalk.cyan("Sentry.init")} to ${chalk.cyan(jsRelativePath)}.`,
-            }
-          : navigationSetup,
-      );
+    if (reactNavigation) {
+      logRegisterNavigationContainer(false);
     }
     return;
   }
 
-  let newContent = withInit;
-  if (navigationSetup?.kind === "swap") {
-    const swapped = swapNavigationContainer(withInit);
-    if (swapped === undefined) {
-      navigationSetup = {
-        kind: "container-snippet",
-        reason: `The wizard couldn't replace ${chalk.cyan("NavigationContainer")} in ${chalk.cyan(jsRelativePath)}.`,
-      };
-    } else {
-      newContent = swapped;
-    }
+  const swapped =
+    reactNavigation &&
+    traceStep("swap-navigation-container", () =>
+      swapNavigationContainer(withInit, {
+        isTypeScript: TYPESCRIPT_EXTENSIONS.has(path.extname(jsPath)),
+        sdkVersion: reactNavigation.sdkVersion,
+      }),
+    );
+  if (reactNavigation) {
+    Sentry.setTag(
+      "react-navigation-container",
+      swapped ? "swapped" : "not-swapped",
+    );
   }
 
   const written = traceStep("add-sentry-init", () => {
     try {
-      writeFileSync(jsPath, newContent, "utf-8");
+      writeFileSync(jsPath, swapped ?? withInit, "utf-8");
       clack.log.success(
         `Added ${chalk.cyan("Sentry.init")} to ${chalk.cyan(jsRelativePath)}.`,
       );
@@ -174,17 +155,30 @@ export async function addSentryInit(
   }
 
   Sentry.setTag("app-js-file-status", "added-sentry-init");
-  if (navigationSetup?.kind === "swap") {
+  if (swapped) {
     clack.log.success(
       `Replaced ${chalk.cyan("NavigationContainer")} with ${chalk.cyan("Sentry.NavigationContainer")} in ${chalk.cyan(jsRelativePath)}.`,
     );
+  } else if (reactNavigation) {
+    logRegisterNavigationContainer(true);
   }
   clack.log.success(
     chalk.green(`${chalk.cyan(jsRelativePath)} changes saved.`),
   );
-  if (navigationSetup && navigationSetup.kind !== "swap") {
-    await showReactNavigationInstructions(navigationSetup);
-  }
+}
+
+/**
+ * Says the navigation container still has to be registered with Sentry.
+ * When the wizard didn't write `Sentry.init`, the snippet it printed already
+ * has the integration, so the message doesn't claim it was added.
+ */
+function logRegisterNavigationContainer(addedIntegration: boolean): void {
+  const register = `the navigation container still has to be registered with Sentry for navigation transactions to be recorded. See ${chalk.cyan(REACT_NAVIGATION_DOCS_URL)}`;
+  clack.log.warn(
+    addedIntegration
+      ? `The wizard added ${chalk.cyan("Sentry.reactNavigationIntegration()")}, but ${register}`
+      : `For React Navigation, ${register}`,
+  );
 }
 
 export function addSentryInitWithSdkImport(
@@ -220,16 +214,10 @@ export function getSentryInitPlainTextSnippet({
   enableLogs = false,
   enableTracing = false,
   enableProfiling = false,
-  reactNavigation,
+  enableReactNavigation = false,
 }: SentryInitOptions) {
   return `import * as Sentry from '@sentry/react-native';
-${
-  reactNavigation === "variable"
-    ? `
-const navigationIntegration = Sentry.reactNavigationIntegration();
-`
-    : ""
-}
+
 Sentry.init({
   dsn: '${dsn}',
 
@@ -268,7 +256,7 @@ ${
 }${getSentryIntegrationsPlainTextSnippet(
     enableSessionReplay,
     enableFeedbackWidget,
-    reactNavigation,
+    enableReactNavigation,
   )}
   // uncomment the line below to enable Spotlight (https://cli.sentry.dev/commands/local/)
   // spotlight: __DEV__,
@@ -278,15 +266,12 @@ ${
 export function getSentryIntegrationsPlainTextSnippet(
   enableSessionReplay = false,
   enableFeedbackWidget = false,
-  reactNavigation?: ReactNavigationIntegration,
+  enableReactNavigation = false,
 ) {
   const integrations = [
     ...(enableSessionReplay ? ["Sentry.mobileReplayIntegration()"] : []),
     ...(enableFeedbackWidget ? ["Sentry.feedbackIntegration()"] : []),
-    ...(reactNavigation === "inline"
-      ? ["Sentry.reactNavigationIntegration()"]
-      : []),
-    ...(reactNavigation === "variable" ? ["navigationIntegration"] : []),
+    ...(enableReactNavigation ? ["Sentry.reactNavigationIntegration()"] : []),
   ];
   if (integrations.length === 0) {
     return "";
@@ -587,149 +572,11 @@ export function shouldSetUpReactNavigation(
 }
 
 /**
- * How the wizard sets up React Navigation:
- * - `swap`: replace the App file's one `NavigationContainer` with
- *   `Sentry.NavigationContainer`, which registers itself.
- * - `container-snippet`: print how to make that swap by hand.
- * - `register-snippet`: print how to call `registerNavigationContainer` in
- *   the container's `onReady`.
- * - `static-snippet`: the same, for the component `createStaticNavigation`
- *   returns.
- *
- * `reason` says why the wizard didn't make the change itself.
+ * Local names of `NavigationContainer` imported from
+ * {@link REACT_NAVIGATION_PACKAGE}, such as an alias.
  */
-type ReactNavigationSetup =
-  | { kind: "swap" }
-  | {
-      kind: "container-snippet" | "register-snippet" | "static-snippet";
-      reason: string;
-    };
-
-/**
- * Decides how to set up React Navigation from the App file's source and
- * path, which are `undefined` when there is no App file.
- */
-function planReactNavigationSetup(
-  js: string | undefined,
-  jsRelativePath: string | undefined,
-  { sdkVersion }: ReactNavigationOptions,
-): ReactNavigationSetup {
-  const setup = traceStep("plan-react-navigation", () =>
-    planSetup(js, jsRelativePath, sdkVersion),
-  );
-  Sentry.setTag("react-navigation-setup", setup.kind);
-  return setup;
-}
-
-function planSetup(
-  js: string | undefined,
-  jsRelativePath: string | undefined,
-  sdkVersion: string | undefined,
-): ReactNavigationSetup {
-  const file = chalk.cyan(jsRelativePath ?? "The App file");
-  let program: t.Program | undefined;
-  if (js !== undefined) {
-    try {
-      program = parseModule(js).$ast as t.Program;
-    } catch (error) {
-      debug(error);
-    }
-  }
-
-  const imports = program && findReactNavigationImports(program);
-  if (imports?.usesStaticApi) {
-    return {
-      kind: "static-snippet",
-      reason: `${file} uses React Navigation's static API (${chalk.cyan("createStaticNavigation")}), which renders no ${chalk.cyan("NavigationContainer")}.`,
-    };
-  }
-
-  const hasNavigationContainer =
-    !!sdkVersion &&
-    fulfillsVersionRange({
-      version: sdkVersion,
-      acceptableVersions: `>=${RN_SDK_NAVIGATION_CONTAINER_MIN_VERSION}`,
-      canBeLatest: true,
-    });
-  if (!hasNavigationContainer) {
-    return {
-      kind: "register-snippet",
-      reason: `${
-        sdkVersion
-          ? `${RN_SDK_PACKAGE}@${sdkVersion} doesn't have`
-          : `The wizard couldn't detect your ${RN_SDK_PACKAGE} version, so it can't tell whether it has`
-      } ${chalk.cyan("Sentry.NavigationContainer")} (${RN_SDK_NAVIGATION_CONTAINER_MIN_VERSION} and later).`,
-    };
-  }
-
-  if (!program || !imports) {
-    return {
-      kind: "container-snippet",
-      reason:
-        js === undefined
-          ? "The wizard couldn't find your App file."
-          : `The wizard couldn't parse ${file}.`,
-    };
-  }
-
-  const containers = findNavigationContainers(program, imports.containerNames);
-  if (containers.length === 0) {
-    return {
-      kind: "container-snippet",
-      reason: `${file} doesn't render React Navigation's ${chalk.cyan("NavigationContainer")}.`,
-    };
-  }
-  if (containers.length > 1) {
-    return {
-      kind: "container-snippet",
-      reason: `${file} renders ${chalk.cyan("NavigationContainer")} more than once.`,
-    };
-  }
-
-  // `Sentry.NavigationContainer`'s props type omits `ref` from a type with an
-  // index signature, which leaves only the index signature: every prop is
-  // `unknown`. Callbacks that relied on React Navigation's types for their
-  // parameters then fail `noImplicitAny`.
-  const [container] = containers;
-  if (
-    container &&
-    jsRelativePath &&
-    TYPESCRIPT_EXTENSIONS.has(path.extname(jsRelativePath)) &&
-    container.openingElement.attributes?.some(
-      (attribute) =>
-        n.JSXAttribute.check(attribute) && hasUntypedCallback(attribute.value),
-    )
-  ) {
-    return {
-      kind: "register-snippet",
-      reason: `Swapping in ${chalk.cyan("Sentry.NavigationContainer")} would break type checking in ${file}: it doesn't type the parameters of callbacks passed to it, such as ${chalk.cyan("onStateChange")}.`,
-    };
-  }
-
-  return { kind: "swap" };
-}
-
-/** `options` with the React Navigation integration that `setup` needs. */
-function withReactNavigation(
-  options: SentryInitOptions,
-  setup: ReactNavigationSetup | undefined,
-): SentryInitOptions {
-  if (!setup) {
-    return options;
-  }
-  const needsVariable =
-    setup.kind === "register-snippet" || setup.kind === "static-snippet";
-  return { ...options, reactNavigation: needsVariable ? "variable" : "inline" };
-}
-
-/** What the App file imports from {@link REACT_NAVIGATION_PACKAGE}. */
-function findReactNavigationImports(program: t.Program): {
-  /** Local names of `NavigationContainer`, such as an alias */
-  containerNames: Set<string>;
-  usesStaticApi: boolean;
-} {
-  const containerNames = new Set<string>();
-  let usesStaticApi = false;
+function findNavigationContainerImports(program: t.Program): Set<string> {
+  const names = new Set<string>();
   for (const node of program.body) {
     if (
       !n.ImportDeclaration.check(node) ||
@@ -746,16 +593,16 @@ function findReactNavigationImports(program: t.Program): {
       ) {
         continue;
       }
-      const imported = safeGetIdentifierName(specifier.imported);
       const local = importLocalName(specifier);
-      if (imported === "NavigationContainer" && local) {
-        containerNames.add(local);
-      } else if (imported === "createStaticNavigation") {
-        usesStaticApi = true;
+      if (
+        safeGetIdentifierName(specifier.imported) === "NavigationContainer" &&
+        local
+      ) {
+        names.add(local);
       }
     }
   }
-  return { containerNames, usesStaticApi };
+  return names;
 }
 
 /** The name an import specifier binds: its alias, or the imported name. */
@@ -838,20 +685,62 @@ function hasTypeAnnotation(param: unknown): boolean {
 /**
  * Replaces the one `NavigationContainer` from {@link REACT_NAVIGATION_PACKAGE}
  * in `js` with `Sentry.NavigationContainer`, keeping its props and children,
- * and removes its import when nothing else uses it. Returns `undefined` when
- * `js` doesn't render exactly one.
+ * and removes its import when nothing else uses it. Returns `undefined`, and
+ * changes nothing, when the swap isn't safe: an SDK without
+ * `Sentry.NavigationContainer` or of unknown version, source that doesn't
+ * parse, not exactly one container, or (in TypeScript) a callback the swap
+ * would leave without parameter types.
  */
-export function swapNavigationContainer(js: string): string | undefined {
-  const mod = parseModule(js);
+export function swapNavigationContainer(
+  js: string,
+  {
+    isTypeScript,
+    sdkVersion,
+  }: { isTypeScript: boolean; sdkVersion: string | undefined },
+): string | undefined {
+  const hasSentryContainer =
+    !!sdkVersion &&
+    fulfillsVersionRange({
+      version: sdkVersion,
+      acceptableVersions: `>=${RN_SDK_NAVIGATION_CONTAINER_MIN_VERSION}`,
+      canBeLatest: true,
+    });
+  if (!hasSentryContainer) {
+    return undefined;
+  }
+
+  let mod: ProxifiedModule;
+  try {
+    mod = parseModule(js);
+  } catch (error) {
+    debug(error);
+    return undefined;
+  }
   const program = mod.$ast as t.Program;
-  const names = findReactNavigationImports(program).containerNames;
-  const containers = findNavigationContainers(program, names);
+  const containers = findNavigationContainers(
+    program,
+    findNavigationContainerImports(program),
+  );
   const [container] = containers;
   if (!container || containers.length > 1) {
     return undefined;
   }
-  const localName = (container.openingElement.name as t.JSXIdentifier).name;
 
+  // `Sentry.NavigationContainer`'s props type omits `ref` from a type with an
+  // index signature, which leaves only the index signature: every prop is
+  // `unknown`. Callbacks that relied on React Navigation's types for their
+  // parameters then fail `noImplicitAny`.
+  if (
+    isTypeScript &&
+    container.openingElement.attributes?.some(
+      (attribute) =>
+        n.JSXAttribute.check(attribute) && hasUntypedCallback(attribute.value),
+    )
+  ) {
+    return undefined;
+  }
+
+  const localName = (container.openingElement.name as t.JSXIdentifier).name;
   const sentryContainer = () =>
     b.jsxMemberExpression(
       b.jsxIdentifier("Sentry"),
@@ -944,71 +833,5 @@ function removeNavigationContainerImport(
     }
     node.specifiers = kept;
     return kept.length > 0;
-  });
-}
-
-/** A {@link ReactNavigationSetup} that the user applies from a snippet. */
-type ReactNavigationSnippet = Exclude<ReactNavigationSetup, { kind: "swap" }>;
-
-/** Prints what to change by hand, and why the wizard didn't change it. */
-async function showReactNavigationInstructions(
-  setup: ReactNavigationSnippet,
-): Promise<void> {
-  const docs = `See ${chalk.cyan(REACT_NAVIGATION_DOCS_URL)}`;
-  const integration = `${chalk.cyan("navigationIntegration")} is the constant above ${chalk.cyan("Sentry.init")}.`;
-  const instructions = {
-    "container-snippet": `Replace React Navigation's ${chalk.cyan("NavigationContainer")} with ${chalk.cyan("Sentry.NavigationContainer")} where your app renders it, keeping its props and children, so Sentry records navigation transactions. ${docs}`,
-    "register-snippet": `Register your ${chalk.cyan("NavigationContainer")} with Sentry in its ${chalk.cyan("onReady")} callback, so Sentry records navigation transactions. If it already has a ${chalk.cyan("ref")} or ${chalk.cyan("onReady")}, use those. ${integration} ${docs}`,
-    "static-snippet": `Pass a ${chalk.cyan("ref")} and an ${chalk.cyan("onReady")} callback to the component that ${chalk.cyan("createStaticNavigation")} returns, so Sentry records navigation transactions. If it already has them, use those. ${integration} ${docs}`,
-  }[setup.kind];
-  clack.log.warn(setup.reason);
-  await showCopyPasteInstructions({
-    instructions,
-    codeSnippet: getReactNavigationColoredCodeSnippet(setup.kind),
-  });
-}
-
-function getReactNavigationColoredCodeSnippet(
-  kind: ReactNavigationSnippet["kind"],
-): string {
-  return makeCodeSnippet(true, (unchanged, plus, minus) => {
-    if (kind === "container-snippet") {
-      return `${plus("import * as Sentry from '@sentry/react-native';")}
-
-${minus("<NavigationContainer>")}
-${plus("<Sentry.NavigationContainer>")}
-${unchanged("  {/* your navigators */}")}
-${minus("</NavigationContainer>")}
-${plus("</Sentry.NavigationContainer>")}`;
-    }
-    const register = `${plus("  ref={navigationRef}")}
-${plus("  onReady={() => {")}
-${plus("    navigationIntegration.registerNavigationContainer(navigationRef);")}
-${plus("  }}")}`;
-    if (kind === "static-snippet") {
-      return `${unchanged("import {")}
-${plus("  createNavigationContainerRef,")}
-${unchanged("  createStaticNavigation,")}
-${unchanged("} from '@react-navigation/native';")}
-
-${unchanged("const Navigation = createStaticNavigation(RootStack);")}
-${plus("const navigationRef = createNavigationContainerRef();")}
-
-${unchanged("<Navigation")}
-${register}
-${unchanged("/>")}`;
-    }
-    return `${unchanged("import {")}
-${plus("  createNavigationContainerRef,")}
-${unchanged("  NavigationContainer,")}
-${unchanged("} from '@react-navigation/native';")}
-
-${plus("const navigationRef = createNavigationContainerRef();")}
-
-${unchanged("<NavigationContainer")}
-${register}
-${unchanged(">")}
-${unchanged("  {/* your navigators */}")}
-${unchanged("</NavigationContainer>")}`;
   });
 }
