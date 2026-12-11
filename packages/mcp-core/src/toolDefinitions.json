@@ -11180,7 +11180,7 @@
   {
     "name": "get_release_details",
     "title": "Get Release Details",
-    "description": "Get one Sentry release by exact version: its projects, deploys, environments, recent commits, and optionally release health (adoption stages and session bounds). To find issues introduced in a release, use search_issues with `release:<version>`.",
+    "description": "Get one Sentry release by exact version: its projects, deploys, environments, recent commits, and optionally release health (adoption stages, session bounds, and crash-free rates). To find issues introduced in a release, use search_issues with `release:<version>`.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -11350,6 +11350,12 @@
                 "nextReleaseVersion": {
                   "type": ["string", "null"]
                 },
+                "crashFreeSessions": {
+                  "type": ["number", "null"]
+                },
+                "crashFreeUsers": {
+                  "type": ["number", "null"]
+                },
                 "adoptionStages": {
                   "type": "array",
                   "items": {
@@ -11380,6 +11386,8 @@
                 "lastReleaseVersion",
                 "prevReleaseVersion",
                 "nextReleaseVersion",
+                "crashFreeSessions",
+                "crashFreeUsers",
                 "adoptionStages"
               ],
               "additionalProperties": false

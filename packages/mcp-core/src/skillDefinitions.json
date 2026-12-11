@@ -154,7 +154,7 @@
       },
       {
         "name": "get_release_details",
-        "description": "Get one Sentry release by exact version: its projects, deploys, environments, recent commits, and optionally release health (adoption stages and session bounds). To find issues introduced in a release, use search_issues with `release:<version>`.",
+        "description": "Get one Sentry release by exact version: its projects, deploys, environments, recent commits, and optionally release health (adoption stages, session bounds, and crash-free rates). To find issues introduced in a release, use search_issues with `release:<version>`.",
         "requiredScopes": ["project:read"]
       },
       {

@@ -99,6 +99,7 @@ import {
   isProfilesDataset,
   normalizeEventsDataset,
 } from "../utils/events-datasets";
+import { isNumericId } from "../utils/slug-validation";
 import {
   type DashboardUrlOptions,
   getAIConversationsUrl as getAIConversationsUrlUtil,
@@ -2588,6 +2589,31 @@ export class SentryApiService {
     },
     opts?: RequestOptions,
   ): Promise<ReleaseDetails> {
+    // The project release endpoint can attach healthData, but it never builds
+    // currentProjectMeta and never passes with_adoption_stages. Session bounds
+    // and adoption stages come from the organization release when health=1,
+    // project is an id, and adoptionStages=1. A slug in `project` can 400.
+    // Source: getsentry/sentry organization_release_details.py.
+    if (includeHealth && projectSlugOrId) {
+      const projectId = isNumericId(projectSlugOrId)
+        ? projectSlugOrId
+        : String(
+            (await this.getProject({ organizationSlug, projectSlugOrId }, opts))
+              .id,
+          );
+      const query = new URLSearchParams({
+        health: "1",
+        project: projectId,
+        adoptionStages: "1",
+      });
+      const body = await this.requestJSON(
+        `${apiPath`/organizations/${organizationSlug}/releases/${releaseVersion}/`}?${query}`,
+        undefined,
+        opts,
+      );
+      return ReleaseDetailsSchema.parse(body);
+    }
+
     return await getRelease(
       this.target(opts?.host),
       omitUndefined({

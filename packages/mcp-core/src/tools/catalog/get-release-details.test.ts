@@ -74,11 +74,16 @@ describe("get_release_details", () => {
 
   it("maps release health metadata without leaking unknown fields", async () => {
     const releaseVersion = "8ce89484-0fec-4913-a2cd-e8e2d41dee36";
+    // getProject fixture id, not the id embedded in releaseFixture.projects.
+    const projectId = "4509109104082945";
+    let releaseUrl: string | undefined;
     mswServer.use(
       http.get(
-        `https://sentry.io/api/0/projects/sentry-mcp-evals/cloudflare-mcp/releases/${releaseVersion}/`,
-        () =>
-          HttpResponse.json({
+        `https://sentry.io/api/0/organizations/sentry-mcp-evals/releases/${releaseVersion}/`,
+        ({ request }) => {
+          releaseUrl = request.url;
+          const project = releaseFixture.projects[0]!;
+          return HttpResponse.json({
             ...releaseFixture,
             lastCommit: {
               id: "2ce6a2700fec4913a2cde8e2d41dee36",
@@ -102,7 +107,18 @@ describe("get_release_details", () => {
                 unadopted: null,
               },
             },
-          }),
+            projects: [
+              {
+                ...project,
+                healthData: {
+                  crashFreeSessions: 99.2,
+                  crashFreeUsers: 98.5,
+                  hasHealthData: true,
+                },
+              },
+            ],
+          });
+        },
       ),
     );
 
@@ -121,12 +137,6 @@ describe("get_release_details", () => {
     );
 
     getReleaseDetailsOutputSchema.parse(result.structuredContent);
-    expect(result.structuredContent.release.lastCommit).toEqual({
-      id: "2ce6a2700fec4913a2cde8e2d41dee36",
-      message: "Fix duplicate tool registration\n\nLonger body",
-      author: "Jane Developer",
-      dateCreated: "2025-04-13T19:40:00.000Z",
-    });
     expect(result.structuredContent.health).toMatchInlineSnapshot(`
       {
         "adoptionStages": [
@@ -137,6 +147,8 @@ describe("get_release_details", () => {
             "unadopted": null,
           },
         ],
+        "crashFreeSessions": 99.2,
+        "crashFreeUsers": 98.5,
         "firstReleaseVersion": "1.0.0",
         "lastReleaseVersion": "2.0.0",
         "nextReleaseVersion": null,
@@ -145,6 +157,20 @@ describe("get_release_details", () => {
         "sessionsUpperBound": "2025-04-13T21:00:00.000Z",
       }
     `);
+    expect(releaseUrl).toBeDefined();
+    const healthRequest = new URL(releaseUrl!);
+    expect(healthRequest.pathname).toBe(
+      `/api/0/organizations/sentry-mcp-evals/releases/${releaseVersion}/`,
+    );
+    expect(healthRequest.searchParams.get("health")).toBe("1");
+    expect(healthRequest.searchParams.get("adoptionStages")).toBe("1");
+    expect(healthRequest.searchParams.get("project")).toBe(projectId);
+    expect(result.structuredContent.release.lastCommit).toEqual({
+      id: "2ce6a2700fec4913a2cde8e2d41dee36",
+      message: "Fix duplicate tool registration\n\nLonger body",
+      author: "Jane Developer",
+      dateCreated: "2025-04-13T19:40:00.000Z",
+    });
     expect(result.structuredContent.deploys).toBeNull();
     expect(result.structuredContent.commits).toBeNull();
     const serialized = JSON.stringify(result.structuredContent);
@@ -152,6 +178,68 @@ describe("get_release_details", () => {
     expect(serialized).not.toContain("jane@example.com");
     expect(serialized).not.toContain("versionInfo");
     expect(serialized).not.toContain("hasHealthData");
+  });
+
+  it("reads crash-free rates for a numeric project id without resolving it", async () => {
+    const releaseVersion = "8ce89484-0fec-4913-a2cd-e8e2d41dee36";
+    const projectId = "4509109104082945";
+    let releaseUrl: string | undefined;
+    mswServer.use(
+      http.get(
+        `https://sentry.io/api/0/projects/sentry-mcp-evals/${projectId}/`,
+        () => {
+          throw new Error("numeric project id should be sent as-is");
+        },
+      ),
+      http.get(
+        `https://sentry.io/api/0/organizations/sentry-mcp-evals/releases/${releaseVersion}/`,
+        ({ request }) => {
+          releaseUrl = request.url;
+          return HttpResponse.json({
+            ...releaseFixture,
+            projects: [
+              {
+                id: 4509062593708032,
+                slug: "other-project",
+                name: "other-project",
+                healthData: { crashFreeSessions: 1, crashFreeUsers: 1 },
+              },
+              {
+                id: Number(projectId),
+                slug: "cloudflare-mcp",
+                name: "cloudflare-mcp",
+                healthData: {
+                  crashFreeSessions: 91.5,
+                  crashFreeUsers: null,
+                  hasHealthData: true,
+                },
+              },
+            ],
+          });
+        },
+      ),
+    );
+
+    const result = await getReleaseDetails.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        releaseVersion,
+        projectSlugOrId: projectId,
+        includeHealth: true,
+        includeDeploys: false,
+        includeCommits: false,
+        limit: 10,
+      },
+      context,
+    );
+
+    expect(new URL(releaseUrl!).searchParams.get("project")).toBe(projectId);
+    expect(result.structuredContent.health?.crashFreeSessions).toBe(91.5);
+    expect(result.structuredContent.health?.crashFreeUsers).toBeNull();
+    expect(JSON.stringify(result.structuredContent)).not.toContain(
+      "hasHealthData",
+    );
   });
 
   it("rejects releases outside the active project constraint", async () => {
