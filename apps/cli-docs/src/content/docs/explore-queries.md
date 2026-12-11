@@ -1,6 +1,6 @@
 ---
 title: Explore Queries
-description: Query aggregate errors, spans, logs, metrics, and replays as tables and time series
+description: Query aggregate errors, spans, logs, metrics, and replays as tables and charts
 ---
 
 Each dataset of Sentry's Explore page has its own command:
@@ -15,7 +15,11 @@ Each dataset of Sentry's Explore page has its own command:
 
 They share their flags: `--field` (`-F`) picks columns and aggregates,
 `--query` (`-q`) filters, `--sort` (`-s`) and `--limit` (`-n`) rank and cut the
-rows, and `--period` (`-t`) sets the time range. Results default to a table.
+rows, and `--period` (`-t`) sets the time range.
+
+Like the Explore page, a query with an aggregate, such as `count()` or
+`p95(span.duration)`, shows a chart above its table. A query without one shows
+a table of samples, such as `-F span.op -F span.duration`. Replays are always a table.
 
 ```bash
 sentry span explore my-org/cli -F span.op -F "p95(span.duration)" --sort "-p95(span.duration)"
@@ -26,37 +30,40 @@ To query transactions, use `sentry span explore` with `-q is_transaction:true`.
 `sentry explore --dataset <dataset>` still works: it runs the matching command and
 prints a warning that names it.
 
-## Time series
+## Charts
 
-Use `--time-series` (`-b`) to see how an aggregate changes over time. The target,
-`--query`, `--environment`, and `--period` filters work as they do for tabular
-queries. Without `--field`, temporal queries count matching events in each time
-bucket. For performance analysis, select aggregates such as `p95(span.duration)`;
-repeat `--field` to request more than one series.
+An aggregate query's chart shows each aggregate over time. The target, `--query`,
+`--environment`, and `--period` apply to the chart and the table alike, and so do
+the default fields (`title` and `count()` for errors), so `sentry event explore`
+shows the top errors and how they trend. Repeat `--field` to chart more than one
+aggregate.
 
-With no value or `auto`, the CLI chooses a bucket interval from the requested time range.
-Pass a duration, such as `--time-series 15m` or `-b 15m`, to set the bucket width.
-When omitting the value, place an explicit target before the flag.
-Use `--period` (`-t`) to set the overall time range. Each invocation returns a
-snapshot and exits; it does not follow live data.
-
-Temporal queries work with every command but `sentry replay explore`. Metrics require
-`--metric` or an explicit aggregate in the raw tracemetrics format described
-below. `--cursor` is table-only.
+The chart picks its bucket size from `--period`. Pass a duration, such as
+`--time-series 15m` or `-b 15m`, to set it; `--time-series` (`-b`) with no value
+or `auto` keeps the automatic size. When omitting the value, place an explicit
+target before the flag. Each invocation returns a snapshot and exits; it does not
+follow live data. `--time-series` without an aggregate is an error.
 
 A non-aggregate `--field` splits each aggregate into one series per top group,
-such as `-F release -F "count()"`. The CLI asks for the top 9 groups, as the
-Explore page does; `--limit` (`-n`) picks 1 to 10. `--sort` ranks the groups,
-and without it they rank by the first aggregate, descending. Each aggregate also
-gets an "Other" series for the events outside the top groups. `--sort` and
-`--limit` need a grouping field in temporal mode.
+such as `-F release -F "count()"`. The chart shows the top 9 groups, as the
+Explore page does, or fewer with a smaller `--limit` (`-n`), and at most 10.
+The groups rank by the table's sort, `--sort` or the first aggregate descending,
+so they match the first rows of the table. Each aggregate also gets an "Other"
+series for the events outside the top groups. `--cursor` pages the table; the
+chart covers the whole query on every page.
 
-JSON output includes `timeSeries`, `meta`, and `dataset`. Each series retains its
-bucket timestamps, values, and available sampling or completeness metadata. A
-grouped series names its group in `groupBy`, with `meta.order` and `meta.isOther`.
-Null values remain null, and incomplete buckets remain marked as incomplete;
-recent buckets may still be waiting for ingestion or for the interval to end.
-Temporal output has no pagination cursor.
+The table and the chart are two requests that run in parallel, as on the
+Explore page. If either fails, the command fails.
+
+JSON output for an aggregate query is `{ "table": …, "timeSeries": … }`. `table`
+is the same envelope a sample query returns: `data`, `meta`, `hasMore`,
+`hasPrev`, `nextCursor`, and `dataset`. `timeSeries` holds the chart's
+`timeSeries`, `meta`, and `dataset`. Each series retains its bucket timestamps,
+values, and available sampling or completeness metadata. A grouped series names
+its group in `groupBy`, with `meta.order` and `meta.isOther`. Null values remain
+null, and incomplete buckets remain marked as incomplete; recent buckets may
+still be waiting for ingestion or for the interval to end. `--fields` picks the
+table's columns; the chart's buckets stay whole.
 
 In terminals with Kitty or Sixel graphics support, each numeric series gets
 its own chart with a value axis, UTC time labels, and a colored aggregate legend,

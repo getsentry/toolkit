@@ -57,4 +57,4 @@ Event IDs can be found:
 
 ## Explore
 
-`sentry event explore` queries aggregate data, as tables or time series. See [Explore Queries](/explore-queries/) for the shared flags, time series, and target patterns. It queries error events.
+`sentry event explore` queries aggregate data, as a table with a chart, like the Explore page. See [Explore Queries](/explore-queries/) for the shared flags, charts, and target patterns. It queries error events.

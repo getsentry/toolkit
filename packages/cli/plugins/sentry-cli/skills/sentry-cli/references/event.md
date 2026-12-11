@@ -401,8 +401,8 @@ Query aggregate error data
 - `-q, --query <value> - Search query (Sentry search syntax)`
 - `-s, --sort <value> - Sort field (prefix with - for desc, e.g., "-count()")`
 - `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
-- `-n, --limit <value> - Number of table rows (1-1000, default: 25), or of groups in a grouped time series (1-10, default: 9)`
-- `-b, --time-series <value> - Query time series (default: auto; optional bucket duration, e.g., 15m)`
+- `-n, --limit <value> - Number of table rows (1-1000, default: 25); the chart shows up to 10 groups (default: 9)`
+- `-b, --time-series <value> - Chart bucket size (default: auto, e.g., 15m)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
@@ -431,11 +431,11 @@ sentry event explore my-org/cli -F title -F "count()" -q "error.type:TypeError" 
 # Hourly errors for the 9 releases with the most errors
 sentry event explore my-org/cli -F release -F "count()" --time-series 1h --period 24h
 
-# Error counts in 15-minute buckets over the last hour
+# Top errors, charted in 15-minute buckets over the last hour
 sentry event explore my-org/cli --time-series 15m --period 1h
 
 # Pipe JSON to jq
-sentry event explore my-org/cli -F title -F "count()" --json | jq '.data[:5]'
+sentry event explore my-org/cli -F title -F "count()" --json | jq '.table.data[:5]'
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

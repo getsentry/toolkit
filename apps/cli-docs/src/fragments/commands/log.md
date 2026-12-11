@@ -25,4 +25,4 @@ With `sentry log tail --json`, each log entry is output as a separate JSON objec
 
 ## Explore
 
-`sentry log explore` queries aggregate data, as tables or time series. See [Explore Queries](/explore-queries/) for the shared flags, time series, and target patterns.
+`sentry log explore` queries aggregate data, as a table with a chart, like the Explore page. See [Explore Queries](/explore-queries/) for the shared flags, charts, and target patterns.

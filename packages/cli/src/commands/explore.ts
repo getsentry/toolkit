@@ -58,7 +58,7 @@ import {
 import {
   type ExploreTimeSeriesData,
   formatExploreTimeSeriesHuman,
-  jsonTransformExploreTimeSeries,
+  exploreTimeSeriesJson,
 } from "../lib/formatters/explore-timeseries.js";
 import { filterFields } from "../lib/formatters/json.js";
 import { buildMetaColumns } from "../lib/formatters/meta-table.js";
@@ -199,6 +199,12 @@ type ExploreData = {
   requestedFields: string[];
 };
 
+/** Data yielded for an aggregate query: the table and the chart of the same query. */
+type ExploreTableAndChartData = {
+  table: ExploreData;
+  timeSeries: ExploreTimeSeriesData;
+};
+
 // ---------------------------------------------------------------------------
 // Flag parsing
 // ---------------------------------------------------------------------------
@@ -279,12 +285,29 @@ function orderFieldNames(
   return ordered;
 }
 
-/** Format explore results for human-readable terminal output */
-function formatExploreHuman(data: ExploreData | ExploreTimeSeriesData): string {
-  const displayDataset = datasetDisplayName(data.dataset);
-  if ("timeSeries" in data) {
-    return formatExploreTimeSeriesHuman({ ...data, dataset: displayDataset });
+/**
+ * Format explore results for human-readable terminal output. An aggregate
+ * query shows its chart above its table, as the Explore page does.
+ */
+function formatExploreHuman(
+  data: ExploreData | ExploreTableAndChartData,
+): string {
+  if ("table" in data) {
+    const chart = formatExploreTimeSeriesHuman({
+      ...data.timeSeries,
+      dataset: datasetDisplayName(data.timeSeries.dataset),
+    });
+    return `${chart}\n\n${formatExploreTable(data.table)}`;
   }
+  const scope = data.project ? `${data.org}/${data.project}` : data.org;
+  const table = formatExploreTable(data);
+  return data.data.length === 0
+    ? table
+    : `Querying ${datasetDisplayName(data.dataset)} in ${scope}:\n\n${table}`;
+}
+
+/** Format the rows of an explore table, or say why there are none. */
+function formatExploreTable(data: ExploreData): string {
   if (data.data.length === 0) {
     // Empty page mid-pagination (more or prev pages exist) vs. truly no results.
     return data.hasMore || data.hasPrev
@@ -299,19 +322,31 @@ function formatExploreHuman(data: ExploreData | ExploreTimeSeriesData): string {
     data.meta?.units,
   );
 
-  const scope = data.project ? `${data.org}/${data.project}` : data.org;
-  const header = `Querying ${displayDataset} in ${scope}:\n\n`;
-  return header + formatTable(data.data, columns);
+  return formatTable(data.data, columns);
 }
 
-/** Transform explore results for JSON output */
+/**
+ * Transform explore results for JSON output. An aggregate query returns
+ * `{ table, timeSeries }`; `--fields` picks the table's columns.
+ */
 function jsonTransformExplore(
-  data: ExploreData | ExploreTimeSeriesData,
+  data: ExploreData | ExploreTableAndChartData,
   fields?: string[],
 ): unknown {
-  if ("timeSeries" in data) {
-    return jsonTransformExploreTimeSeries(data, fields);
+  if ("table" in data) {
+    return {
+      table: jsonTransformExploreTable(data.table, fields),
+      timeSeries: exploreTimeSeriesJson(data.timeSeries),
+    };
   }
+  return jsonTransformExploreTable(data, fields);
+}
+
+/** The JSON envelope of an explore table. */
+function jsonTransformExploreTable(
+  data: ExploreData,
+  fields: string[] | undefined,
+): Record<string, unknown> {
   const items =
     fields && fields.length > 0
       ? data.data.map((row) => filterFields(row, fields))
@@ -392,6 +427,7 @@ function appendFlagHints(
     | "limit"
     | "metric"
     | "agg"
+    | "time-series"
   >,
 ): string {
   const parts: string[] = [];
@@ -409,6 +445,11 @@ function appendFlagHints(
     }
   }
   appendPeriodHint(parts, flags.period, DEFAULT_PERIOD);
+  // Keep the chart's bucket size on the next page.
+  const timeSeries = flags["time-series"];
+  if (timeSeries !== undefined && timeSeries !== "auto") {
+    parts.push(`--time-series ${timeSeries}`);
+  }
   return parts.length > 0 ? `${base} ${parts.join(" ")}` : base;
 }
 
@@ -469,6 +510,15 @@ type DatasetConfig = {
     data: { data: Record<string, unknown>[]; meta?: ExploreData["meta"] };
     nextCursor?: string | undefined;
   }>;
+  /**
+   * Fetch the chart of the same query: each aggregate over time, split into
+   * the top groups of the non-aggregate fields. Absent for replays.
+   */
+  fetchTimeSeries?: (params: {
+    interval: string;
+    limit: number | undefined;
+    timeRange: TimeRange;
+  }) => Promise<Omit<ExploreTimeSeriesData, "org" | "project">>;
 };
 
 /**
@@ -523,41 +573,14 @@ function resolveEventsQuery(
 }
 
 /**
- * Reject table-only flags before a temporal query is sent. `--sort` and
- * `--limit` rank and count the groups of a grouped time series, so they need
- * a non-aggregate `--field` to group by.
+ * Reject `--time-series` on replays, which have no chart, before the target
+ * resolves. Only the hidden `sentry explore` can pass both.
  */
 function validateTimeSeriesFlags(flags: ExploreFlags, dataset: string): void {
-  if (flags["time-series"] === undefined) {
-    return;
-  }
-  if (flags.cursor !== undefined) {
-    throw new ValidationError(
-      "--cursor is only available for tables. Time series return all buckets in chronological order; use --period and --time-series to control the range and granularity.",
-      "cursor",
-    );
-  }
-  if (dataset === "replays") {
+  if (flags["time-series"] !== undefined && dataset === "replays") {
     throw new ValidationError(
       "Time series support errors, spans, logs, and metrics. The replays dataset is only available as a table.",
       "dataset",
-    );
-  }
-  const grouped = flags.field?.some(
-    (field) => !isAggregateFieldOrEquation(field),
-  );
-  for (const flag of ["sort", "limit"] as const) {
-    if (flags[flag] !== undefined && !grouped) {
-      throw new ValidationError(
-        `--${flag} ranks the groups of a grouped time series. Add a field to group by, such as -F release, or omit --time-series for a table.`,
-        flag,
-      );
-    }
-  }
-  if (flags.limit !== undefined && flags.limit > MAX_TOP_EVENTS) {
-    throw new ValidationError(
-      `A grouped time series returns at most ${MAX_TOP_EVENTS} groups; got --limit ${flags.limit}.`,
-      "limit",
     );
   }
 }
@@ -644,9 +667,38 @@ function resolveDatasetConfig(params: {
   });
 
   const query = resolved.query;
+  const toFieldError = (error: unknown) =>
+    toExploreFieldError(error, {
+      dataset: datasetDisplayName(resolved.dataset),
+      fields,
+      userFields: (flags.field ?? []).filter(
+        (field) => !flags.metric || !isAggregateFieldOrEquation(field),
+      ),
+      sort,
+      userSort: flags.sort,
+    });
+  const aggregates = fieldList.filter(isAggregateFieldOrEquation);
+  const groupBy = fieldList.filter(
+    (field) => !isAggregateFieldOrEquation(field),
+  );
   return {
     sort,
     query,
+    fetchTimeSeries: async ({ interval, limit, timeRange }) => ({
+      ...(await queryEventsTimeSeries(org, {
+        fields: aggregates,
+        dataset: resolved.dataset,
+        query,
+        projectId,
+        interval,
+        ...timeRangeToApiParams(timeRange),
+        // The table's sort ranks the groups, so they match its first rows.
+        ...(groupBy.length > 0 && { groupBy, sort, limit }),
+      }).catch((error: unknown): never => {
+        throw toFieldError(error);
+      })),
+      dataset: resolved.dataset,
+    }),
     fetch: async ({ cursor, limit, timeRange }) =>
       await queryEvents(org, {
         fields,
@@ -658,15 +710,7 @@ function resolveDatasetConfig(params: {
         cursor,
         ...timeRangeToApiParams(timeRange),
       }).catch((error: unknown): never => {
-        throw toExploreFieldError(error, {
-          dataset: datasetDisplayName(resolved.dataset),
-          fields,
-          userFields: (flags.field ?? []).filter(
-            (field) => !flags.metric || !isAggregateFieldOrEquation(field),
-          ),
-          sort,
-          userSort: flags.sort,
-        });
+        throw toFieldError(error);
       }),
   };
 }
@@ -702,13 +746,9 @@ async function* runExplore(
   dataset: ExploreDataset,
 ) {
   const userSuppliedFields = flags.field && flags.field.length > 0;
-  let fieldList =
-    flags["time-series"] !== undefined
-      ? ["count()"]
-      : [...defaultFieldsForDataset(dataset)];
-  if (userSuppliedFields) {
-    fieldList = flags.field;
-  }
+  let fieldList = userSuppliedFields
+    ? flags.field
+    : [...defaultFieldsForDataset(dataset)];
   // SDK callers supply the public string form without Stricli parsing.
   const timeRange =
     typeof flags.period === "string" ? parsePeriod(flags.period) : flags.period;
@@ -761,67 +801,15 @@ async function* runExplore(
     validateMetricsFields(fieldList);
   }
 
-  if (flags["time-series"] !== undefined) {
-    const resolved = resolveEventsQuery(
-      dataset,
-      flags.query,
-      project,
-      environment,
-      projectId,
+  // An aggregate query gets the table and its chart, as the Explore page
+  // shows; a sample query (no aggregate) gets the table only.
+  const aggregating =
+    dataset !== "replays" && fieldList.some(isAggregateFieldOrEquation);
+  if (flags["time-series"] !== undefined && !aggregating) {
+    throw new ValidationError(
+      `--time-series sets the bucket size of the chart, which needs an aggregate field to plot, such as -F "count()", next to: ${fieldList.join(", ")}.`,
+      "field",
     );
-    const timeParams = timeRangeToApiParams(timeRange);
-    const interval = resolveTimeSeriesInterval(
-      timeParams,
-      timeSeriesFlagInterval(flags["time-series"]),
-    );
-    const aggregates = fieldList.filter(isAggregateFieldOrEquation);
-    const groupBy = fieldList.filter(
-      (field) => !isAggregateFieldOrEquation(field),
-    );
-    if (aggregates.length === 0) {
-      throw new ValidationError(
-        `Time series need an aggregate field to plot, such as -F "count()", next to the grouping fields: ${groupBy.join(", ")}.`,
-        "field",
-      );
-    }
-    const response = await withProgress(
-      {
-        message: `Querying ${resolved.dataset} time series in ${project ? `${org}/${project}` : org}...`,
-        json: flags.json,
-      },
-      () =>
-        queryEventsTimeSeries(org, {
-          fields: aggregates,
-          dataset: resolved.dataset,
-          query: resolved.query,
-          projectId,
-          interval,
-          ...timeParams,
-          ...(groupBy.length > 0 && {
-            groupBy,
-            sort: flags.sort,
-            limit: flags.limit,
-          }),
-        }).catch((error: unknown): never => {
-          const fieldError = toExploreFieldError(error, {
-            dataset: datasetDisplayName(resolved.dataset),
-            fields: fieldList,
-            userFields: (flags.field ?? []).filter(
-              (field) => !flags.metric || !isAggregateFieldOrEquation(field),
-            ),
-            sort: flags.sort,
-            userSort: flags.sort,
-          });
-          throw toSearchQueryError(fieldError, flags.query);
-        }),
-    );
-    yield new CommandOutput({
-      ...response,
-      dataset: resolved.dataset,
-      org,
-      project,
-    });
-    return;
   }
 
   const config = resolveDatasetConfig({
@@ -852,18 +840,37 @@ async function* runExplore(
     contextKey,
   );
 
-  const { data: response, nextCursor } = await withProgress(
+  const timeParams = timeRangeToApiParams(timeRange);
+  const fetchTimeSeries = aggregating ? config.fetchTimeSeries : undefined;
+  // An unparseable user --query is a user input mistake, not a CLI bug.
+  const toQueryError = (error: unknown): never => {
+    throw toSearchQueryError(error, flags.query);
+  };
+  const [{ data: response, nextCursor }, timeSeries] = await withProgress(
     {
       message: `Querying ${dataset} in ${project ? `${org}/${project}` : org}...`,
       json: flags.json,
     },
     () =>
-      config
-        .fetch({ cursor, limit: flags.limit ?? DEFAULT_LIMIT, timeRange })
-        .catch((error: unknown): never => {
-          // An unparseable user --query is a user input mistake, not a CLI bug.
-          throw toSearchQueryError(error, flags.query);
-        }),
+      Promise.all([
+        config
+          .fetch({ cursor, limit: flags.limit ?? DEFAULT_LIMIT, timeRange })
+          .catch(toQueryError),
+        fetchTimeSeries?.({
+          interval: resolveTimeSeriesInterval(
+            timeParams,
+            flags["time-series"] === undefined
+              ? undefined
+              : timeSeriesFlagInterval(flags["time-series"]),
+          ),
+          // The chart shows the top groups; a smaller --limit shows fewer.
+          limit:
+            flags.limit === undefined
+              ? undefined
+              : Math.min(flags.limit, MAX_TOP_EVENTS),
+          timeRange,
+        }).catch(toQueryError),
+      ]),
   );
 
   advancePaginationState(PAGINATION_KEY, contextKey, direction, nextCursor);
@@ -890,7 +897,7 @@ async function* runExplore(
 
   const hint = buildResultHint(response.data.length, nav);
 
-  yield new CommandOutput({
+  const table: ExploreData = {
     data: response.data,
     meta: response.meta,
     hasMore,
@@ -900,7 +907,10 @@ async function* runExplore(
     org,
     project,
     requestedFields: fieldList,
-  });
+  };
+  yield new CommandOutput<ExploreData | ExploreTableAndChartData>(
+    timeSeries ? { table, timeSeries: { ...timeSeries, org, project } } : table,
+  );
   return { hint };
 }
 
@@ -957,12 +967,13 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
         run: 'event explore my-org/cli -F release -F "count()" --time-series 1h --period 24h',
       },
       {
-        description: "Error counts in 15-minute buckets over the last hour",
+        description:
+          "Top errors, charted in 15-minute buckets over the last hour",
         run: "event explore my-org/cli --time-series 15m --period 1h",
       },
       {
         description: "Pipe JSON to jq",
-        run: "event explore my-org/cli -F title -F \"count()\" --json | jq '.data[:5]'",
+        run: "event explore my-org/cli -F title -F \"count()\" --json | jq '.table.data[:5]'",
       },
     ],
   },
@@ -978,6 +989,10 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
       {
         description: "Top spans by count",
         run: 'span explore my-org/cli -F span.op -F "count()" --sort "-count()"',
+      },
+      {
+        description: "The slowest span samples (no aggregate, so no chart)",
+        run: "span explore my-org/cli -F span.op -F span.description -F span.duration --sort -span.duration -n 10",
       },
       {
         description: "Combine span filters while keeping the project scope",
@@ -1083,12 +1098,13 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
 };
 
 const TIME_SERIES_HELP =
-  "Use --time-series to calculate aggregates in time buckets with an automatic interval, " +
-  "or pass a bucket duration such as --time-series 15m (-b 15m). " +
-  "Time series use one chart per series on graphics-capable terminals, with table fallback. " +
+  "With an aggregate field, results show a chart above the table, as the Explore page does: " +
+  "each aggregate over time, one chart per series on graphics-capable terminals, with table fallback. " +
+  `A non-aggregate --field splits each aggregate into its top groups (${EXPLORE_TOP_EVENTS} by default, up to ${MAX_TOP_EVENTS} with --limit, ranked like the table), ` +
+  'plus an "Other" series for the rest. ' +
+  "The chart picks its bucket size from --period; pass one such as --time-series 15m (-b 15m) to set it. " +
   "This is a single historical query, not a live stream. " +
-  `A non-aggregate --field splits each aggregate into its top groups (${EXPLORE_TOP_EVENTS} by default, as on the Explore page, up to ${MAX_TOP_EVENTS} with --limit, ranked by --sort or the first aggregate), ` +
-  'plus an "Other" series for the rest. --cursor is table-only.\n\n';
+  "Without an aggregate, results are a table of samples.\n\n";
 
 /** The help text of the `<noun> explore` command of `dataset`. */
 function exploreDescription(dataset: ExploreDataset): string {
@@ -1096,7 +1112,7 @@ function exploreDescription(dataset: ExploreDataset): string {
   return (
     `${EXPLORE_NOUNS[dataset].intro}\n\n` +
     (events
-      ? "Supports arbitrary fields including columns, aggregates, and equations. Results default to a table.\n\n" +
+      ? "Supports arbitrary fields including columns, aggregates, and equations.\n\n" +
         TIME_SERIES_HELP +
         "Queries support AND, OR, and parentheses. Project and environment scope apply to the entire query.\n\n"
       : "") +
@@ -1185,11 +1201,16 @@ function exploreParameters(dataset: ExploreDataset | undefined) {
         parse: textParser(parseLimit),
         placeholder: "number",
         brief: timeSeries
-          ? `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT}), or of groups in a grouped time series (1-${MAX_TOP_EVENTS}, default: ${EXPLORE_TOP_EVENTS})`
+          ? `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT}); the chart shows up to ${MAX_TOP_EVENTS} groups (default: ${EXPLORE_TOP_EVENTS})`
           : `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT})`,
         optional: true,
       },
-      ...(timeSeries && { "time-series": TIME_SERIES_FLAG }),
+      ...(timeSeries && {
+        "time-series": {
+          ...TIME_SERIES_FLAG,
+          brief: "Chart bucket size (default: auto, e.g., 15m)",
+        },
+      }),
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -1268,8 +1289,7 @@ function translateExploreFlags(flags: ExploreAliasFlags): {
     !userQuery || userQuery === IS_TRANSACTION_FILTER
       ? IS_TRANSACTION_FILTER
       : `${IS_TRANSACTION_FILTER} (${userQuery})`;
-  const defaultFields =
-    !rest.field?.length && rest["time-series"] === undefined;
+  const defaultFields = !rest.field?.length;
   return {
     dataset: "spans",
     flags: {

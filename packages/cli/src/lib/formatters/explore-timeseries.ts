@@ -7,7 +7,6 @@ import { text } from "@sentry/toolkit-core/markdown";
 import type { EventsTimeSeriesResponse } from "../api/explore.js";
 import { formatLegendLabel } from "./chart-presentation.js";
 import { formatExploreTimeSeriesChart } from "./explore-timeseries-chart.js";
-import { filterFields } from "./json.js";
 import { renderMarkdown } from "./markdown.js";
 import { buildMetaColumns } from "./meta-table.js";
 import { formatTable } from "./table.js";
@@ -217,23 +216,12 @@ export function formatExploreTimeSeriesHuman(
 }
 
 /**
- * Omit human-only scope fields while preserving the API response. As with the
- * tabular Explore output, --fields projects each data row (here, each bucket),
- * leaving series identity and metadata available to interpret those values.
+ * Omit human-only scope fields while preserving the API response. Explore's
+ * `--fields` picks table columns, so the chart's buckets stay whole.
  */
-export function jsonTransformExploreTimeSeries(
+export function exploreTimeSeriesJson(
   data: ExploreTimeSeriesData,
-  fields?: string[],
-): unknown {
+): Omit<ExploreTimeSeriesData, "org" | "project"> {
   const { org: _org, project: _project, ...response } = data;
-  if (!fields?.length) {
-    return response;
-  }
-  return {
-    ...response,
-    timeSeries: response.timeSeries.map((series) => ({
-      ...series,
-      values: series.values.map((bucket) => filterFields(bucket, fields)),
-    })),
-  };
+  return response;
 }

@@ -49,7 +49,13 @@ const response = {
   ],
 };
 
-test("combines -b buckets with -t period and preserves metadata when projecting repeated aggregates", async () => {
+/** The table of the same query. */
+const table = {
+  data: [{ "count()": 3, "latest_event()": "00123" }],
+  meta: { fields: { "count()": "integer", "latest_event()": "string" } },
+};
+
+test("combines -b buckets with -t period and returns the table with the chart", async () => {
   const requests: URL[] = [];
   const server = createMockServer(
     [
@@ -62,6 +68,11 @@ test("combines -b buckets with -t period and preserves metadata when projecting 
         method: "GET",
         path: `/api/0/projects/${TEST_ORG}/${TEST_PROJECT}/`,
         response: projectFixture,
+      },
+      {
+        method: "GET",
+        path: `/api/0/organizations/${TEST_ORG}/events/`,
+        response: table,
       },
       {
         method: "GET",
@@ -112,30 +123,19 @@ test("combines -b buckets with -t period and preserves metadata when projecting 
       start: new Date(start).toISOString(),
       end: new Date(end).toISOString(),
     });
-    expect(JSON.parse(result.stdout)).toEqual({
-      ...response,
-      dataset: "spans",
-    });
+    const output = JSON.parse(result.stdout);
+    expect(output.timeSeries).toEqual({ ...response, dataset: "spans" });
+    expect(output.table).toMatchObject({ ...table, dataset: "spans" });
 
-    const projected = await ctx.run([...args, "--fields", "timestamp,value"]);
+    // --fields picks the table's columns; the chart keeps its buckets whole.
+    const projected = await ctx.run([...args, "--fields", "count()"]);
 
     expect(projected.exitCode, projected.stderr + projected.stdout).toBe(0);
-    expect(JSON.parse(projected.stdout)).toEqual({
+    const projectedOutput = JSON.parse(projected.stdout);
+    expect(projectedOutput.table.data).toEqual([{ "count()": 3 }]);
+    expect(projectedOutput.timeSeries).toEqual({
       ...response,
       dataset: "spans",
-      timeSeries: [
-        {
-          ...response.timeSeries[0],
-          values: [
-            { timestamp: start, value: 0 },
-            { timestamp: start + 120_000, value: null },
-          ],
-        },
-        {
-          ...response.timeSeries[1],
-          values: [{ timestamp: start, value: "00123" }],
-        },
-      ],
     });
   } finally {
     server.stop();
