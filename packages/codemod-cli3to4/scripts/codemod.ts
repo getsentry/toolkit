@@ -136,7 +136,7 @@ const codemod: Codemod<L> = async (root) => {
   const bindings = new Set<string>();
   /** Namespace-import names (`import * as X`) whose `.default` is the v3 class. */
   const nsBindings = new Set<string>();
-  /** Variable names holding an SDK instance (`const cli = new SentryCli()`). */
+  /** Receivers holding an SDK instance (`cli`, `this.cli`), see `receiverKey`. */
   const instanceNames = new Set<string>();
 
   const named = (n: Node) => n.isNamed();
@@ -364,7 +364,43 @@ const codemod: Codemod<L> = async (root) => {
     }
   }
 
-  // 2) Collect instance variable names from `new <binding>(...)`.
+  /** `text` as a lookup key. A `this.…` receiver only means something inside
+   *  its class, so it is qualified by the enclosing class body. */
+  const receiverKey = (node: Node, text = node.text()): string => {
+    if (!text.startsWith("this.")) return text;
+    let p = node.parent();
+    while (p && p.kind() !== "class_body") p = p.parent();
+    return p ? `${p.id()}:${text}` : text;
+  };
+  /** Keys under which `value` is later reachable: `const x = value`,
+   *  `x = value`, `this.x = value`, or a class field `x = value`. */
+  const assignedKeys = (value: Node): string[] => {
+    const p = value.parent();
+    if (!p) return [];
+    if (p.kind() === "variable_declarator") {
+      const id = p.field("name");
+      return id?.kind() === "identifier" ? [id.text()] : [];
+    }
+    if (p.kind() === "assignment_expression") {
+      const l = p.field("left");
+      return l?.kind() === "identifier" || l?.kind() === "member_expression"
+        ? [receiverKey(l)]
+        : [];
+    }
+    if (/^(public_)?field_definition$/.test(p.kind())) {
+      const name = (p.field("name") ?? p.field("property"))?.text();
+      if (!name) return [];
+      const keys = [receiverKey(p, `this.${name}`)];
+      const cls = p.parent()?.parent()?.field("name")?.text();
+      if (cls && p.children().some((c) => c.kind() === "static")) {
+        keys.push(`${cls}.${name}`);
+      }
+      return keys;
+    }
+    return [];
+  };
+
+  // 2) Collect instance receivers from `new <binding>(...)`.
   //    Matches `new X(...)` for any binding, plus `new X.default(...)` when X is
   //    a namespace import (the v3 class is the module's default export).
   const isCtor = (c: Node | null): boolean => {
@@ -390,24 +426,17 @@ const codemod: Codemod<L> = async (root) => {
     .findAll({ rule: { pattern: "new $C($$$A)" } })
     .filter((n) => isCtor(n.field("constructor")));
   for (const ne of newExprs) {
-    const p = ne.parent();
-    if (p?.kind() === "variable_declarator") {
-      const id = p.field("name");
-      if (id?.kind() === "identifier") instanceNames.add(id.text());
-    } else if (p?.kind() === "assignment_expression") {
-      const l = p.field("left");
-      if (l?.kind() === "identifier") instanceNames.add(l.text());
-    }
+    for (const key of assignedKeys(ne)) instanceNames.add(key);
   }
   const newExprIds = new Set(newExprs.map((n) => n.id()));
-  /** An SDK instance: a variable from step 2, or `new X()` inline. */
+  /** An SDK instance: a receiver from step 2, or `new X()` inline. */
   const isInstance = (recv: Node | null): recv is Node => {
     while (recv?.kind() === "parenthesized_expression") {
       recv = recv.children().find(named) ?? null;
     }
     if (!recv) return false;
     if (recv.kind() === "new_expression") return newExprIds.has(recv.id());
-    return recv.kind() === "identifier" && instanceNames.has(recv.text());
+    return instanceNames.has(receiverKey(recv));
   };
   /** Replace a call after its receiver, so edits inside the receiver (an
    *  inline `new X(…)`) still apply. */
@@ -688,9 +717,7 @@ const codemod: Codemod<L> = async (root) => {
   for (const call of rootNode.findAll({ rule: { kind: "call_expression" } })) {
     if (!isFactory(call.field("function"))) continue;
     sdkCalls.add(call.id());
-    const p = call.parent();
-    const id = p?.kind() === "variable_declarator" && p.field("name");
-    if (id && id.kind() === "identifier") sdkNames.add(id.text());
+    for (const key of assignedKeys(call)) sdkNames.add(key);
   }
   const isSdk = (recv: Node | null): recv is Node => {
     while (recv?.kind() === "parenthesized_expression") {
@@ -698,8 +725,7 @@ const codemod: Codemod<L> = async (root) => {
     }
     if (!recv) return false;
     if (recv.kind() === "call_expression") return sdkCalls.has(recv.id());
-    if (recv.kind() === "identifier") return sdkNames.has(recv.text());
-    return isInstance(recv);
+    return sdkNames.has(receiverKey(recv)) || isInstance(recv);
   };
   for (const m of rootNode.findAll({
     rule: {
