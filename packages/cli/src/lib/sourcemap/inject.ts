@@ -144,7 +144,7 @@ async function isDirectory(path: string): Promise<boolean> {
 }
 
 /** POSIX path of `path` relative to `absDir`, for glob and ignore matching. */
-function relativePosix(absDir: string, path: string): string {
+export function relativePosix(absDir: string, path: string): string {
   return relative(absDir, path).replaceAll("\\", "/");
 }
 
@@ -660,7 +660,7 @@ async function findCompanionMap(
  *   dropping large JS files would skip debug-ID injection on the
  *   exact bundles users care about most.
  */
-const SOURCEMAP_SKIP_DIRS: readonly string[] = [NODE_MODULES_DIRNAME];
+export const SOURCEMAP_SKIP_DIRS: readonly string[] = [NODE_MODULES_DIRNAME];
 
 /**
  * Build an `ignore` matcher from user-provided patterns and/or

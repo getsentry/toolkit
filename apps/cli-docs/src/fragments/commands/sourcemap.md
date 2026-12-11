@@ -15,6 +15,21 @@ unchanged, along with any debug IDs they already carry, including one they only
 register at runtime.
 Binary bundles with an existing debug ID in their sourcemap are left unchanged.
 
+## WebAssembly
+
+A WebAssembly module with its source map next to it, `<name>.wasm.map`
+(where Emscripten's `-gsource-map` and dart2wasm write it), needs no flag.
+`sourcemap upload` sends the module and the map as debug files, the same way
+`debug-files upload` does, because Sentry symbolicates WASM frames in its native
+pipeline rather than from artifact bundles.
+
+Sentry matches a WASM frame to the module by the module's build id. A module
+without one gets a random build id from `sourcemap inject`, or from `sourcemap
+upload` unless `--no-rewrite` is passed. The id is appended after the module's
+other sections, so the source map's offsets stay valid. As with JavaScript
+debug IDs, the module you deploy must carry the id, so run `inject` (or
+`upload`) before deploying it. A module that already has a build id keeps it.
+
 ## Target
 
 `sentry sourcemap upload my-org/my-project ./dist` uploads to that project.

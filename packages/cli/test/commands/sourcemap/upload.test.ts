@@ -13,6 +13,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { injectCommand } from "../../../src/commands/sourcemap/inject.js";
 import { uploadCommand } from "../../../src/commands/sourcemap/upload.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as debugFilesApi from "../../../src/lib/api/debug-files.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as sourcemapsApi from "../../../src/lib/api/sourcemaps.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as apiClient from "../../../src/lib/api-client.js";
@@ -22,8 +24,19 @@ import { buildRouteMap } from "../../../src/lib/route-map.js";
 import { ApiError, ValidationError } from "../../../src/lib/errors.js";
 import { getDebugIdSnippet } from "../../../src/lib/sourcemap/debug-id.js";
 import { buildEmptyDiscoveryError } from "../../../src/lib/sourcemap/inject.js";
+import { parseSections } from "../../../src/lib/wasm/binary.js";
+import {
+  buildIdFromSections,
+  formatBuildId,
+} from "../../../src/lib/wasm/build-id.js";
 import type { Writer } from "../../../src/types/index.js";
 import { mockFetch, useTestConfigDir } from "../../helpers.js";
+import {
+  byteVector,
+  customSection,
+  fromHex,
+  wasmModule,
+} from "../../lib/wasm/helpers.js";
 
 type InjectFuncArgs = {
   ext?: string[];
@@ -1746,5 +1759,239 @@ describe("sourcemap upload command — waiting for processing", () => {
         vi.restoreAllMocks();
       }
     });
+  });
+});
+
+describe("sourcemap inject and upload — WebAssembly modules", () => {
+  /** Build id of the test module, as the debug id Sentry derives from it. */
+  const WASM_DEBUG_ID = "a1b2c3d4-e5f6-4788-99aa-bbccddeeff00";
+  const WASM_SOURCE_MAP = JSON.stringify({
+    version: 3,
+    sources: ["app.c"],
+    names: [],
+    mappings: "AAAA",
+  });
+
+  let dir: string;
+  let upload: CmdFunc<UploadFuncArgs>;
+  let inject: CmdFunc<InjectFuncArgs>;
+  let savedEnv: Record<string, string | undefined>;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "sentry-wasm-sourcemap-"));
+    savedEnv = {
+      SENTRY_ORG: process.env["SENTRY_ORG"],
+      SENTRY_PROJECT: process.env["SENTRY_PROJECT"],
+    };
+    process.env["SENTRY_ORG"] = "test-org";
+    process.env["SENTRY_PROJECT"] = "test-project";
+    upload =
+      (await uploadCommand.loader()) as unknown as CmdFunc<UploadFuncArgs>;
+    inject =
+      (await injectCommand.loader()) as unknown as CmdFunc<InjectFuncArgs>;
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await rm(dir, { recursive: true, force: true });
+    for (const [k, v] of Object.entries(savedEnv)) {
+      if (v === undefined) {
+        delete process.env[k];
+      } else {
+        process.env[k] = v;
+      }
+    }
+  });
+
+  /** A context whose `process.exitCode` the upload command can set. */
+  function wasmContext() {
+    return {
+      ...makeContext(),
+      process: { exitCode: undefined as number | undefined },
+    };
+  }
+
+  /** Write `app.wasm` (with or without a build id) and `app.wasm.map`. */
+  async function writeWasmPair(withBuildId: boolean): Promise<void> {
+    const sections = withBuildId
+      ? [
+          customSection(
+            "build_id",
+            byteVector(fromHex(WASM_DEBUG_ID.replaceAll("-", ""))),
+          ),
+        ]
+      : [];
+    await writeFile(join(dir, "app.wasm"), wasmModule(sections));
+    await writeFile(join(dir, "app.wasm.map"), WASM_SOURCE_MAP);
+  }
+
+  /** The build id of `app.wasm` on disk, or null when it has none. */
+  async function buildIdOnDisk(): Promise<string | null> {
+    const id = buildIdFromSections(
+      parseSections(await readFile(join(dir, "app.wasm"))),
+    );
+    return id ? formatBuildId(id) : null;
+  }
+
+  function spyUploads() {
+    return {
+      bundle: vi
+        .spyOn(sourcemapsApi, "uploadSourcemaps")
+        .mockResolvedValue(undefined),
+      debugFiles: vi
+        .spyOn(debugFilesApi, "uploadDebugFiles")
+        .mockImplementation(async ({ difs }) =>
+          difs.map((d) => ({
+            name: d.name,
+            debugId: d.debugId,
+            checksum: "0",
+            state: "ok" as const,
+            detail: null,
+          })),
+        ),
+    };
+  }
+
+  test("upload: sends the module and its map as debug files, not in the bundle", async () => {
+    await writeFile(join(dir, "app.js"), "console.log(1)\n");
+    await writeFile(
+      join(dir, "app.js.map"),
+      JSON.stringify({ version: 3, sources: [], names: [], mappings: "" }),
+    );
+    await writeWasmPair(true);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const bundled = spies.bundle.mock.calls[0]?.[0].files.map((f) => f.path);
+    expect(bundled?.some((p) => p.includes(".wasm"))).toBe(false);
+    const difs = spies.debugFiles.mock.calls[0]?.[0].difs;
+    expect(difs?.map((d) => [d.name, d.debugId])).toEqual([
+      ["app.wasm", WASM_DEBUG_ID],
+      ["app.wasm.map", WASM_DEBUG_ID],
+    ]);
+  });
+
+  test("upload: a build with only wasm needs no artifact bundle", async () => {
+    await writeWasmPair(true);
+    const spies = spyUploads();
+    const ctx = wasmContext();
+
+    await upload.call(ctx, {}, dir);
+
+    expect(spies.bundle).not.toHaveBeenCalled();
+    expect(spies.debugFiles).toHaveBeenCalledTimes(1);
+    expect(ctx.process.exitCode).toBeUndefined();
+  });
+
+  test("upload: a module without a build id gets one, and its map carries it", async () => {
+    await writeWasmPair(false);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const buildId = await buildIdOnDisk();
+    expect(buildId).not.toBeNull();
+    const difs = spies.debugFiles.mock.calls[0]?.[0].difs ?? [];
+    expect(difs.map((d) => d.name)).toEqual(["app.wasm", "app.wasm.map"]);
+    expect(difs[0]?.debugId).toBe(difs[1]?.debugId);
+  });
+
+  test("upload --no-rewrite: a module without a build id is neither changed nor uploaded", async () => {
+    await writeWasmPair(false);
+    const before = await readFile(join(dir, "app.wasm"));
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), { "no-rewrite": true }, dir);
+
+    expect(await readFile(join(dir, "app.wasm"))).toEqual(before);
+    expect(spies.debugFiles).not.toHaveBeenCalled();
+  });
+
+  test("upload: a module without a map is not a source map upload", async () => {
+    await writeWasmPair(true);
+    await rm(join(dir, "app.wasm.map"));
+    spyUploads();
+
+    await expect(upload.call(wasmContext(), {}, dir)).rejects.toThrow(
+      ValidationError,
+    );
+  });
+
+  test("upload: --ignore excludes a module", async () => {
+    await writeWasmPair(true);
+    spyUploads();
+
+    await expect(
+      upload.call(wasmContext(), { ignore: ["*.wasm"] }, dir),
+    ).rejects.toThrow(ValidationError);
+  });
+
+  test("upload: a failed debug file sets a non-zero exit code", async () => {
+    await writeWasmPair(true);
+    spyUploads().debugFiles.mockResolvedValue([
+      {
+        name: "app.wasm.map",
+        debugId: WASM_DEBUG_ID,
+        checksum: "0",
+        state: "error",
+        detail: "unsupported",
+      },
+    ]);
+    const ctx = wasmContext();
+
+    await upload.call(ctx, {}, dir);
+
+    expect(ctx.process.exitCode).toBe(1);
+  });
+
+  test("upload: a map naming another debug id goes up with the module's id", async () => {
+    await writeWasmPair(true);
+    const staleMap = JSON.stringify({
+      version: 3,
+      sources: ["app.c"],
+      names: [],
+      mappings: "AAAA",
+      debugId: "ffffffffffffffffffffffffffffffff",
+    });
+    await writeFile(join(dir, "app.wasm.map"), staleMap);
+    const spies = spyUploads();
+
+    await upload.call(wasmContext(), {}, dir);
+
+    const map = spies.debugFiles.mock.calls[0]?.[0].difs[1];
+    expect(map?.name).toBe("app.wasm.map");
+    expect(JSON.parse(map?.content.toString() ?? "{}").debugId).toBe(
+      WASM_DEBUG_ID,
+    );
+    expect(await readFile(join(dir, "app.wasm.map"), "utf-8")).toBe(staleMap);
+  });
+
+  test("inject: stamps a module without a build id, once", async () => {
+    await writeWasmPair(false);
+
+    await inject.call(makeContext(), {}, dir);
+    const first = await buildIdOnDisk();
+    await inject.call(makeContext(), {}, dir);
+
+    expect(first).not.toBeNull();
+    expect(await buildIdOnDisk()).toBe(first);
+  });
+
+  test("inject: keeps an existing build id", async () => {
+    await writeWasmPair(true);
+
+    await inject.call(makeContext(), {}, dir);
+
+    expect(await buildIdOnDisk()).toBe(WASM_DEBUG_ID.replaceAll("-", ""));
+  });
+
+  test("inject --dry-run: writes nothing", async () => {
+    await writeWasmPair(false);
+    const before = await readFile(join(dir, "app.wasm"));
+
+    await inject.call(makeContext(), { "dry-run": true }, dir);
+
+    expect(await readFile(join(dir, "app.wasm"))).toEqual(before);
   });
 });
