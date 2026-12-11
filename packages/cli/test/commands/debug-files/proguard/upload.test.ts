@@ -16,6 +16,8 @@ import { app } from "../../../../src/app.js";
 import { uploadCommand } from "../../../../src/commands/debug-files/proguard/upload.js";
 import type { SentryContext } from "../../../../src/context.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as apiClient from "../../../../src/lib/api-client.js";
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as proguardApi from "../../../../src/lib/api/proguard.js";
 import { ContextError, ValidationError } from "../../../../src/lib/errors.js";
 import type { Writer } from "../../../../src/types/index.js";
@@ -279,6 +281,32 @@ describe("sentry proguard upload", () => {
       );
       expect(callArgs?.mappings[0]?.content).toBeInstanceOf(Buffer);
     } finally {
+      uploadSpy.mockRestore();
+    }
+  });
+
+  test("a missing <org>/<project> first argument is the target", async () => {
+    const f = join(dir, "mapping.txt");
+    writeFileSync(f, "void\n");
+    const getProject = vi.spyOn(apiClient, "getProject").mockResolvedValue({
+      id: "42",
+      slug: "app",
+      name: "app",
+      organization: { id: "1", slug: "acme", name: "Acme" },
+    });
+    const uploadSpy = vi
+      .spyOn(proguardApi, "uploadProguardMappings")
+      .mockResolvedValue(undefined);
+    try {
+      await func.call(makeContext(), {}, "acme/app", f);
+
+      expect(getProject).toHaveBeenCalledWith("acme", "app");
+      const callArgs = uploadSpy.mock.calls[0]?.[0];
+      expect(callArgs?.org).toBe("acme");
+      expect(callArgs?.project).toBe("app");
+      expect(callArgs?.mappings.map((m) => m.path)).toEqual([f]);
+    } finally {
+      getProject.mockRestore();
       uploadSpy.mockRestore();
     }
   });

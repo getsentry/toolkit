@@ -145,6 +145,7 @@ const BOUND_TARGET_TYPES = new Set([
   "TraceLogsArguments",
   "TraceViewArguments",
   "TrialStartArguments",
+  "UploadArguments",
   "WidgetAddArguments",
 ]);
 
