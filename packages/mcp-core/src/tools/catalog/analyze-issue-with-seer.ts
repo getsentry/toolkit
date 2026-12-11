@@ -55,6 +55,9 @@ export default defineTool({
     openWorldHint: true,
   },
   async handler(params, context: ServerContext) {
+    // The client's request timeout counts from the call, so the polling
+    // budget does too.
+    const startTime = Date.now();
     const apiService = apiServiceFromContext(context, {
       regionUrl: params.regionUrl ?? undefined,
     });
@@ -187,7 +190,6 @@ export default defineTool({
     }
 
     // Step 3: Poll until complete or timeout (only for non-terminal states)
-    const startTime = Date.now();
     let lastStatus = "";
     let consecutiveErrors = 0;
 
@@ -285,11 +287,10 @@ export default defineTool({
       output += getOutputForAutofixRun(autofixState.autofix);
     }
 
-    // Timeout reached
-    output += `\n## Analysis Timed Out\n\n`;
-    output += `The analysis is taking longer than expected (>${SEER_TIMEOUT / 1000}s).\n\n`;
-
-    output += `\nYou can check the status later by running the same command again:\n`;
+    // Polling budget used up; the run keeps going in Sentry
+    output += `\n## Analysis Still Running\n\n`;
+    output += `Seer is still working on this run. Seer runs often take several minutes, so this call returns before the client's request timeout.\n\n`;
+    output += `Run the same command again to keep waiting. It picks up this run and does not start a new one:\n`;
     output += `\`\`\`\n`;
     output += params.issueUrl
       ? `analyze_issue_with_seer(issueUrl="${params.issueUrl}")`
