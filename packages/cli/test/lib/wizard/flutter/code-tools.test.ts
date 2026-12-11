@@ -399,6 +399,14 @@ ${main} {
       );
     });
 
+    it("returns the index after the CRLF of the last import", () => {
+      const code =
+        `import 'foo:bar';\r\n` + `//<insert-location>\r\n` + `class X {}`;
+      expect(getLastImportLineLocation(code)).toBe(
+        code.indexOf("//<insert-location>"),
+      );
+    });
+
     it("ignores imports inside comments", () => {
       const code =
         `import 'package:flutter/widgets.dart';\n` +

@@ -148,7 +148,7 @@ function formatSearchValue(value: string): string {
   return /^[^\s"',[\]]+$/.test(value) ? value : JSON.stringify(value);
 }
 
-function formatEnvironmentFilter(
+export function formatEnvironmentFilter(
   environment?: string | string[] | null,
 ): string | undefined {
   if (!environment) {

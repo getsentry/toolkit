@@ -685,6 +685,48 @@ describe("get_sentry_resource", () => {
     });
   });
 
+  // ─── URL mode: alert URLs ──────────────────────────────────────────────────
+  describe("URL mode — alert URLs", () => {
+    it("dispatches an alert notification URL to get_alert_rule by Alert ID", async () => {
+      const reads: string[] = [];
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/workflows/:id/project-scope/",
+          () =>
+            HttpResponse.json({ projectIds: [], includesAllProjects: true }),
+        ),
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/workflows/:id/",
+          ({ params }) => {
+            reads.push(`workflow:${String(params["id"])}`);
+            return HttpResponse.json({
+              id: "852660",
+              name: "Noisy errors",
+              enabled: true,
+              config: { frequency: 30 },
+              environment: null,
+              detectorIds: [],
+              owner: null,
+              dateCreated: "2026-01-02T03:04:05.000Z",
+              dateUpdated: "2026-01-02T04:04:05.000Z",
+              triggers: { id: "trigger-1", logicType: "any", conditions: [] },
+              actionFilters: [],
+            });
+          },
+        ),
+      );
+
+      const result = await callHandler({
+        url: "https://sentry-mcp-evals.sentry.io/monitors/alerts/852660/",
+      });
+
+      expect(getStructuredContent(result)).toMatchObject({
+        alertRule: { id: "852660", name: "Noisy errors" },
+      });
+      expect(reads).toEqual(["workflow:852660"]);
+    });
+  });
+
   // ─── URL mode: metric alert URLs ───────────────────────────────────────────
   describe("URL mode — metric alert URLs", () => {
     const metricAlertUrl =

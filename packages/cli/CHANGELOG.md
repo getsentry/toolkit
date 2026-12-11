@@ -3,6 +3,112 @@
 Entries through 0.45.0 come from the [original CLI changelog at its 0.45.0 tag](https://github.com/getsentry/cli/blob/0.45.0/CHANGELOG.md).
 
 <!-- Craft generates notes for each CLI release. -->
+## 4.8.0
+
+CLI workflows broaden, SDK calls require positional issues, migration-sensitive images and aliases change, while diagnostics, tracing, and tooling safeguards improve.
+
+### New Features ✨
+
+CLI compatibility, attribute tools, batch issue workflows, and deterministic AI tracing expand capabilities; update SDK status calls to pass issues positionally.
+
+#### CLI
+
+CLI compatibility now runs moved v3 top-level commands through their v4 equivalents, including legacy flags, and runs all commands invoked as sentry-cli with a warning; the Docker image also provides the sentry-cli symlink. Docker releases publish a moving :4 tag. Wizards add noninteractive flags for formatter and package-update questions, while some prompts remain terminal-dependent. The CLI adds attribute viewing with a fallback endpoint, requests token scopes during login with agent-assisted reauthorization, and supports batch issue resolve, reopen, and archive operations. For library SDK callers, issue status methods now take the issue as a positional argument instead of an issue field; update those calls when upgrading. CLI issue commands accept multiple issues, comma- or newline-separated values, and deduplicate them.
+
+- Run moved v3 top-level commands as their v4 command by @BYK with @sentry-junior in [#3080](https://github.com/getsentry/toolkit/pull/3080)
+- Add sentry-cli to the Docker image by @BYK with @sentry-junior in [#3079](https://github.com/getsentry/toolkit/pull/3079)
+- Run every command as sentry-cli, with a warning by @BYK with @sentry-junior in [#3072](https://github.com/getsentry/toolkit/pull/3072)
+- Publish a moving 4 tag for the Docker image by @BYK with @sentry-junior in [#3075](https://github.com/getsentry/toolkit/pull/3075)
+- Add wizard flags for the formatter and package update questions by @antonis with @claude in [#2966](https://github.com/getsentry/toolkit/pull/2966)
+- Add attribute view command by @lzhao-sentry in [#2698](https://github.com/getsentry/toolkit/pull/2698)
+- Ask for the token scopes at login, and relay re-authorization to agents by @BYK with @sentry-junior in [#3005](https://github.com/getsentry/toolkit/pull/3005)
+- Resolve, reopen, and archive several issues at once by @BYK with @sentry-junior in [#2999](https://github.com/getsentry/toolkit/pull/2999)
+
+#### MCP
+
+MCP adds an update\_attribute tool definition and connects it with attribute search for the information needed to update an attribute. search\_attributes now requires project and enriches its best match with attribute detail data from the detail endpoint, avoiding calls across every project.
+
+- Update_attribute empty tool definition by @nikkikapadia in [#3042](https://github.com/getsentry/toolkit/pull/3042)
+- Add attributes detail info to matches in `search_attributes` by @nikkikapadia in [#2864](https://github.com/getsentry/toolkit/pull/2864)
+
+#### Other
+
+- (local) Add an AI agent example app for sentry local by @dcramer with @sentry-junior in [#3036](https://github.com/getsentry/toolkit/pull/3036)
+
+### Bug Fixes 🐛
+
+CLI diagnostics, compatibility, caching, retries, and validation improve, while issue search respects the 256-character regex limit and avoids unnecessary suggestions.
+
+#### CLI
+
+CLI fixes improve diagnostics, compatibility, and command handling. DIF uploads release parser handles to avoid exhausting WASM memory and report cleanup failures. v3 warnings cover renamed commands, flags, environment variables, and moved arguments, while selected v3 uploads route through v4. ID parsing, syntax, validation, and issue-resolution errors are clearer. Release output tolerates numeric or missing values, cache behavior is limited without SQLite, and 409 lock conflicts retry. Alerts accept --frequency 0 and preserve untouched groups. Sign-in handoffs, Docker shell availability, v4 routing, SQLite cache concurrency, project-scope validation, multi-letter dash-prefixed values such as \`--sort -count\`, and organization labels are corrected.
+
+- Report DIF parser handles that fail to free by @sentry-junior in [#3060](https://github.com/getsentry/toolkit/pull/3060)
+- Say what changed in the v3 syntax warning by @BYK with @sentry-junior in [#3076](https://github.com/getsentry/toolkit/pull/3076)
+- Render non-string values in key-value tables by @BYK with @sentry-junior in [#3074](https://github.com/getsentry/toolkit/pull/3074)
+- Run commands without a SQLite driver by @BYK with @sentry-junior in [#3063](https://github.com/getsentry/toolkit/pull/3063)
+- Run v3 upload commands as sentry-cli by @BYK with @sentry-junior in [#3015](https://github.com/getsentry/toolkit/pull/3015)
+- Free DIF parser handles so large uploads don't run out of WASM memory by @BYK with @sentry-junior in [#3057](https://github.com/getsentry/toolkit/pull/3057)
+- Explain issue alert create input that Sentry rejects by @BYK with @sentry-junior in [#3024](https://github.com/getsentry/toolkit/pull/3024)
+- Put a shell back in the Docker image for GitLab CI by @BYK with @sentry-junior in [#3025](https://github.com/getsentry/toolkit/pull/3025)
+- Tell the user to pass the bare ID after stripping a label by @BYK with @sentry-junior in [#3046](https://github.com/getsentry/toolkit/pull/3046)
+- Match issue resolve 400s by Sentry's error code by @sentry-junior in [#3045](https://github.com/getsentry/toolkit/pull/3045)
+- Stop reporting handoff sign-ins the user didn't finish by @BYK with @sentry-junior in [#3021](https://github.com/getsentry/toolkit/pull/3021)
+- Accept --frequency 0 and leave untouched groups out of alert edits by @BYK with @sentry-junior in [#3023](https://github.com/getsentry/toolkit/pull/3023)
+- Run a v3 command's v4 equivalent in an app that has its route by @BYK with @sentry-junior in [#3022](https://github.com/getsentry/toolkit/pull/3022)
+- Accept an ID with a key= label, such as id=<event ID> by @BYK with @sentry-junior in [#3020](https://github.com/getsentry/toolkit/pull/3020)
+- Retry the 409 Sentry sends while release commits are locked by @BYK with @sentry-junior in [#3010](https://github.com/getsentry/toolkit/pull/3010)
+- Explain Sentry's 400s for issue resolve --in by @BYK with @sentry-junior in [#3019](https://github.com/getsentry/toolkit/pull/3019)
+- Take the SQLite write lock when a transaction begins by @BYK with @sentry-junior in [#3018](https://github.com/getsentry/toolkit/pull/3018)
+- Refuse list targets outside the session's scope by @BYK with @sentry-junior in [#3006](https://github.com/getsentry/toolkit/pull/3006)
+- Take a -word value after a flag that needs one by @BYK with @sentry-junior in [#2998](https://github.com/getsentry/toolkit/pull/2998)
+- Show one org label per org in the multi-project footer by @BYK with @sentry-junior in [#2991](https://github.com/getsentry/toolkit/pull/2991)
+
+#### Search
+
+Search guidance now reflects the 256-character logs regex limit. \`search\_issues\` skips suggestion generation for valid queries with no matches and requests suggestions only when Sentry rejects a query, reducing unnecessary work while retaining the empty plain-words note.
+
+- Tell agents regex patterns can be 256 characters by @JoshuaKGoldberg with @claude in [#2917](https://github.com/getsentry/toolkit/pull/2917)
+- Skip the suggestion agent on empty search_issues results by @dcramer with @sentry-junior in [#2992](https://github.com/getsentry/toolkit/pull/2992)
+
+### Documentation 📚
+
+Migration docs flag send-event alias and distroless Docker changes; use sentry event send, or :3 and migration guidance for affected image users.
+
+#### CLI
+
+The v3 migration guide now maps \`send-event\` to \`sentry event send\` and identifies the old name as a removable hidden alias. The 4.0.0 changelog documents the Docker image’s move to a distroless layout, points users to \`:3\` and the Docker migration guidance, and clarifies the glibc requirement and musl alternative.
+
+- List send-event as moved to event send in v3 migration guide by @BYK with @sentry-junior in [#3077](https://github.com/getsentry/toolkit/pull/3077)
+- Note the v4 Docker image change in the 4.0.0 changelog by @BYK with @sentry-junior in [#3008](https://github.com/getsentry/toolkit/pull/3008)
+
+### Internal Changes 🔧
+
+Tooling tests and safeguards advance; xcode’s Node.js 14.17 requirement does not affect CLI, while sourcemaps.disable: true still works with a warning.
+
+#### CLI
+
+CLI internals update v3-equivalent tests and wizard expectations, isolate cached metadata in a nonpersistent table, upgrade xcode to 4.0.0, expand Expo wizard end-to-end coverage, and give translated commands their own execution context without changing behavior.
+
+- Expect SENTRY_ORG/SENTRY_PROJECT for moved v3 upload-dif by @sentry-junior in [#3082](https://github.com/getsentry/toolkit/pull/3082)
+- Move cached metadata keys into a cache_metadata table by @BYK with @sentry-junior in [#3070](https://github.com/getsentry/toolkit/pull/3070)
+- Bump xcode to 4.0.0 and drop the strict-mode patch by @antonis with @claude in [#2959](https://github.com/getsentry/toolkit/pull/2959)
+- Port the Expo wizard e2e test by @antonis with @sentry-junior in [#3055](https://github.com/getsentry/toolkit/pull/3055)
+- Give runWithV4Equivalent a runner per pass, not a boolean by @sentry-junior in [#3047](https://github.com/getsentry/toolkit/pull/3047)
+- Expect wizard --url to run as SENTRY_URL with the v3 warning by @BYK with @sentry-junior in [#3004](https://github.com/getsentry/toolkit/pull/3004)
+
+#### Deps
+
+Dependencies update the Sentry JavaScript SDK packages to 11.25.0 and pin \`@​sentry/api\` at 3.17.0 for repository CI compatibility checks.
+
+- Bump Sentry JavaScript SDK to 11.25.0 by @andreiborza with @sentry-junior in [#3058](https://github.com/getsentry/toolkit/pull/3058)
+- Bump @sentry/api to 3.17.0 by @BYK with @sentry-release-bot, @github-actions and @sentry-junior in [#2826](https://github.com/getsentry/toolkit/pull/2826)
+
+#### Other
+
+- (mcp-server) Raise the bundle size ceiling to 5 MiB by @dcramer with @sentry-junior in [#3039](https://github.com/getsentry/toolkit/pull/3039)
+- Auto-merge the @sentry/api bump PR by @BYK with @sentry-junior in [#3073](https://github.com/getsentry/toolkit/pull/3073)
+
 ## 4.7.0
 
 CLI and SDK updates broaden packaging and workflows, improve diagnostics and validation, and require targeted compatibility migrations for older syntax, types, and accessors.

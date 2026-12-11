@@ -82,6 +82,16 @@ export const WIZARD_ANSWER_FLAGS = {
     question: "Do you want to run pod install now?",
     only: "react-native",
   },
+  "update-packages": {
+    label: "update",
+    question:
+      "Do you want to update Sentry packages that are already installed to the latest version?",
+  },
+  "run-formatters": {
+    label: "formatters",
+    question:
+      "Do you want to run your project's formatters (Prettier, Biome) on the changed files?",
+  },
   mcp: {
     label: "MCP server configuration",
     question:

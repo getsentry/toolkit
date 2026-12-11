@@ -60,9 +60,6 @@ import type {
   CommitListSchema,
   CommitSchema,
   CommittersResponseSchema,
-  DashboardListItemSchema,
-  DashboardSchema,
-  DashboardWidgetSchema,
   DefaultEventSchema,
   DeployListSchema,
   DeploySchema,
@@ -290,11 +287,6 @@ export type OrganizationEnvironmentList = z.infer<
 >;
 export type TagList = z.infer<typeof TagListSchema>;
 export type ClientKeyList = z.infer<typeof ClientKeyListSchema>;
-
-// Dashboard types
-export type Dashboard = z.infer<typeof DashboardSchema>;
-export type DashboardListItem = z.infer<typeof DashboardListItemSchema>;
-export type DashboardWidget = z.infer<typeof DashboardWidgetSchema>;
 
 // Trace types
 export type TraceMeta = z.infer<typeof TraceMetaSchema>;

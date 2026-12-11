@@ -55,6 +55,7 @@ const {
   updateRelease,
 } = await import("../../../src/lib/api/releases.js");
 
+import type { ReleaseSortValue } from "../../../src/lib/api/releases.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
 import { CONFIG_DIR_ENV_VAR } from "../../../src/lib/db/index.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
@@ -1656,7 +1657,14 @@ describe("listReleasesPaginated", () => {
     expect(result.data).toHaveLength(0);
   });
 
-  test.each(["sessions", "users", "crash_free_sessions", "crash_free_users"])(
+  const sessionSorts: ReleaseSortValue[] = [
+    "sessions",
+    "users",
+    "crash_free_sessions",
+    "crash_free_users",
+  ];
+
+  test.each(sessionSorts)(
     "requests flattened results when sorting by %s",
     async (sort) => {
       let flatten: string | null = null;

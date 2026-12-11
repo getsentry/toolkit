@@ -251,6 +251,7 @@ describe("TABLE_SCHEMAS persistence", () => {
       .sort();
 
     expect(cacheTables).toEqual([
+      "cache_metadata",
       "completion_cache",
       "dsn_cache",
       "issue_org_cache",

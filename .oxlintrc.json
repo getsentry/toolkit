@@ -210,6 +210,7 @@
         "sentry-cli/no-runtime-output-schema-imports": "error",
         "sentry-cli/no-hardcoded-sentry-command": "error",
         "sentry-cli/no-inline-date-format": "error",
+        "sentry-cli/no-ad-hoc-timestamp-parse": "error",
         "sentry-cli/use-shared-upload-flags": "error",
         "no-restricted-imports": [
           "error",

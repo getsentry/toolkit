@@ -15,6 +15,14 @@ unchanged, along with any debug IDs they already carry, including one they only
 register at runtime.
 Binary bundles with an existing debug ID in their sourcemap are left unchanged.
 
+## Target
+
+`sentry sourcemap upload my-org/my-project ./dist` uploads to that project.
+The target is optional: a lone argument is always the directory, so
+`sourcemap upload dist --allow-empty` never looks up a project named `dist`.
+Without a target, the org and project come from `SENTRY_ORG`/`SENTRY_PROJECT`,
+`.sentryclirc`, defaults, or a DSN.
+
 ## Resolving sourcemap linkage
 
 Use `sentry sourcemap resolve` to debug why `sentry sourcemap upload` may
@@ -56,8 +64,7 @@ reads `600` as the directory.
 
 `sourcemap react-native gradle` and `sourcemap react-native xcode` upload the
 bundle and sourcemap from the Android and iOS build of a React Native app. The
-React Native SDK's build scripts call them, under their old name
-`sentry react-native`, which still works.
+React Native SDK's build scripts call them.
 
 ### Xcode build step (`sourcemap react-native xcode`)
 

@@ -393,6 +393,29 @@ export function isEpipeError(event: Sentry.ErrorEvent): boolean {
   return false;
 }
 
+/** A frame module of a build chunk, whose name hashes its content: `sentry.dist:chunk-WO4CZ5E5`. */
+const CHUNK_MODULE_RE = /\bchunk-[A-Z0-9]{8}$/;
+
+/**
+ * Drop the `module` of frames in build chunks.
+ *
+ * Sentry groups a frame by its module before its filename, and a chunk's
+ * name changes whenever its content does, so every release split the same
+ * error into a new issue. Without the module, Sentry groups the frame by
+ * the source file that the sourcemap resolves.
+ *
+ * @internal Exported for testing
+ */
+export function dropChunkModules(event: Sentry.ErrorEvent): void {
+  for (const exc of event.exception?.values ?? []) {
+    for (const frame of exc.stacktrace?.frames ?? []) {
+      if (frame.module && CHUNK_MODULE_RE.test(frame.module)) {
+        delete frame.module;
+      }
+    }
+  }
+}
+
 /**
  * Detect EBADF (bad file descriptor) errors in Sentry events.
  *
@@ -836,6 +859,7 @@ export function initSentry(
       // when generating tilde-prefixed URL candidates (e.g., "~/dist-bin/bin.js"),
       // silently skipping resolution for relative paths.
       normalizeFramePaths(event);
+      dropChunkModules(event);
 
       // Enrich events with cli_error.* tags for server-side fingerprint rules.
       // reportCliError already sets these for command-level errors; this

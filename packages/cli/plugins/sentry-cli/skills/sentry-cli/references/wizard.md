@@ -1,6 +1,6 @@
 ---
 name: sentry-cli-wizard
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Set up the Sentry SDK in your project interactively
 requires:
   bins: ["sentry"]
@@ -34,6 +34,8 @@ Set up the Sentry SDK in your project interactively
 - `--example-page - Answer yes to "Do you want to create an example page to test your Sentry setup?" instead of asking; --no-example-page answers no`
 - `--example-component - Answer yes to "Do you want to create an example component to test your Sentry setup?" instead of asking; --no-example-component answers no (angular, nuxt only)`
 - `--pod-install - Answer yes to "Do you want to run pod install now?" instead of asking; --no-pod-install answers no (react-native only)`
+- `--update-packages - Answer yes to "Do you want to update Sentry packages that are already installed to the latest version?" instead of asking; --no-update-packages answers no`
+- `--run-formatters - Answer yes to "Do you want to run your project's formatters (Prettier, Biome) on the changed files?" instead of asking; --no-run-formatters answers no`
 - `--mcp - Answer yes to "Do you want to add a project-scoped MCP server configuration for the Sentry MCP?" instead of asking; --no-mcp answers no`
 
 **Examples:**

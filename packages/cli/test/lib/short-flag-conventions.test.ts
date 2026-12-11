@@ -62,6 +62,18 @@ describe("-f means --fresh", () => {
     const logList = commands.find((cmd) => routePath(cmd) === "log list");
     expect(logList?.aliases["f"]).toBe("fresh");
   });
+
+  test("download commands have no --fresh and bind -f to --force", () => {
+    const downloads = [
+      "build download",
+      "event attachment download",
+      "replay download",
+    ].map((path) => commands.find((cmd) => routePath(cmd) === path));
+    for (const download of downloads) {
+      expect(download?.aliases["f"]).toBe("force");
+      expect(download?.flags.map((flag) => flag.name)).not.toContain("fresh");
+    }
+  });
 });
 
 describe("live output is its own command", () => {

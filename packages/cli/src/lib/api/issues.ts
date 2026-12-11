@@ -668,6 +668,38 @@ export async function updateIssueStatus(
   return unwrapResult<SentryIssue>(result, "Failed to update issue");
 }
 
+/** Issue fields other than status that {@link updateIssue} can change. */
+export type IssueFieldChanges = Pick<
+  NonNullable<UpdateOrganizationIssueData["body"]>,
+  "assignedTo" | "priority"
+>;
+
+/**
+ * Change an issue's assignee or priority.
+ *
+ * `assignedTo` takes the actor forms Sentry parses: `<user_id>`,
+ * `user:<id>`, `<username>`, `<email>`, `team:<id>`, or `team:<name>`; an
+ * empty string unassigns. Setting `priority` stops Sentry from changing it
+ * automatically.
+ *
+ * @param issueId - Numeric issue ID
+ * @param changes - The fields to change
+ * @param options.orgSlug - Organization slug, for region routing
+ * @returns The updated issue
+ */
+export async function updateIssue(
+  issueId: string,
+  changes: IssueFieldChanges,
+  options: { orgSlug: string },
+): Promise<SentryIssue> {
+  const result = await updateOrganizationIssue({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: options.orgSlug, issue_id: issueId },
+    body: changes,
+  });
+  return unwrapResult<SentryIssue>(result, "Failed to update issue");
+}
+
 /** Result of a successful issue-merge operation. */
 export type MergeIssuesResult = {
   /** Numeric group ID that the merged issues were consolidated into. */

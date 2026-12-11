@@ -454,7 +454,7 @@ async function fetchReplayRecording({
         reason: `The recording could not be loaded: ${error.message}`,
       };
     }
-    if (!(error instanceof ConfigurationError)) {
+    if (!apiService.signal?.aborted && !(error instanceof ConfigurationError)) {
       logIssue(error, {
         loggerScope: ["tools", "get-replay-details", "recording"],
         contexts: {

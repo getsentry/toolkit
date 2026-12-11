@@ -86,7 +86,7 @@ export default defineTool({
         platform: params.platform,
       });
     } catch (err) {
-      if (err instanceof ApiClientError) {
+      if (err instanceof ApiClientError || apiService.signal?.aborted) {
         throw err;
       }
       logIssue(err);

@@ -42,12 +42,12 @@ import {
   isSearchQueryParseError,
   ValidationError,
 } from "../../lib/errors.js";
+import { AttributeListItemSchema } from "../../generated/output-schemas/attribute.js";
 import {
-  type AttributeListItem,
   formatAttributeList,
   toAttributeListItem,
 } from "../../lib/formatters/attribute.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOrArrayOf } from "../../lib/formatters/output.js";
 import {
   buildListCommand,
   buildListLimitFlag,
@@ -75,6 +75,7 @@ import {
   timeRangeToApiParams,
 } from "../../lib/time-range.js";
 import { shellQuote } from "../../lib/utils.js";
+import type { AttributeListItem } from "../../output-schemas/attribute.js";
 
 /** Cursor storage key for `-c next` / `-c prev` */
 const PAGINATION_KEY = "attribute-list";
@@ -269,6 +270,7 @@ export const listCommand = buildListCommand("attribute", {
     human: formatAttributeList,
     jsonTransform: (result: ListResult<AttributeListItem>, fields?: string[]) =>
       jsonTransformListResult(result, fields),
+    schema: listOrArrayOf(AttributeListItemSchema),
   },
   parameters: {
     positional: {

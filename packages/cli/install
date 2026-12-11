@@ -62,17 +62,12 @@ nl='
 # Where there is no standalone binary, the npm package runs on Node.js.
 npm_fallback="Install Node.js 20 or later and run: npm install -g sentry"
 
-# The sentry-cli command that install_sentry_cli_shim writes. Keep the
-# message and exit code in sync with src/lib/sentry-cli-rename.ts; the
-# installer test checks them. The marker line tells the shim apart from a
+# The sentry-cli command that install_sentry_cli_shim writes runs sentry with
+# this first argument, so sentry knows it runs as sentry-cli (see
+# src/lib/sentry-cli-compat.ts). The marker line tells the shim apart from a
 # real sentry-cli.
+sentry_cli_shim_arg="__sentry-cli"
 sentry_cli_shim_marker="# Sentry CLI v4 renamed sentry-cli to sentry. Written by https://cli.sentry.dev/install"
-sentry_cli_shim_message='Error: sentry-cli is now sentry. Sentry CLI v4 renamed the command and changed some commands and flags.
-Update your scripts: https://cli.sentry.dev/migrating-from-v3/
-Or stay on v3:
-  npm:     npm install @sentry/cli@3
-  pip:     pip install "sentry-cli<4"
-  get-cli: curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3 sh'
 
 no_room_message="There is not enough room to download sentry (about 140 MB) into the install directory, or it is not writable. Free up space or set SENTRY_INSTALL_DIR to another directory, then retry."
 
@@ -126,7 +121,7 @@ main() {
   # exit with its status instead of reporting it as an installer bug.
   stop_failure_reports
   run_setup
-  install_sentry_cli_shim || muted "Could not add the sentry-cli command that says it is now sentry." >&2
+  install_sentry_cli_shim || muted "Could not add the sentry-cli command that runs sentry." >&2
   if [ "${SENTRY_INIT:-}" = "1" ]; then
     # `sentry init` only prints the agent setup guide, so it needs no terminal.
     "$init_binary" init
@@ -224,8 +219,8 @@ require_curl() {
 # Usage: retrying_curl <curl args...>. Retries transient network failures
 # (timeouts, refused connections, HTTP 408, 429, and 5xx) with curl's
 # exponential backoff. The binary needs glibc 2.28 (require_glibc stops before
-# any download on older Linux) or macOS 11, whose curl (7.61, 7.64) has
-# --retry-connrefused (7.52) but not --retry-all-errors (7.71).
+# any download on older Linux), whose curl (7.61) has --retry-connrefused
+# (7.52) but not --retry-all-errors (7.71).
 retrying_curl() {
   curl --retry 3 --retry-connrefused --retry-max-time 60 "$@"
 }
@@ -363,6 +358,9 @@ detect_platform() {
       require_glibc
     fi
   fi
+  if [ "$os" = "darwin" ]; then
+    require_macos
+  fi
 
   if [ "$os" = "windows" ]; then
     suffix=".exe"
@@ -387,6 +385,20 @@ require_glibc() {
     die "${needs} To install the last v3 release (sentry-cli) instead, run: curl -sL ${V3_INSTALLER_URL} | SENTRY_CLI_VERSION=${V3_VERSION} sh" "detect-glibc"
   fi
   install_v3 "$needs"
+}
+
+# The macOS builds embed Node.js 24, which needs macOS 13.5 or later. On an
+# older Mac the binary crashes at launch with a segmentation fault, so stop
+# before the download. Node.js 22 still runs on macOS 11, so the npm package
+# works there. v3 is no fallback: it has no `sentry` command.
+require_macos() {
+  local macos_version
+  macos_version=$(sw_vers -productVersion 2>/dev/null) || return 0
+  matches "$macos_version" '^[0-9]+\.[0-9]+' || return 0
+  local major="${macos_version%%.*}" minor="${macos_version#*.}"
+  minor="${minor%%[!0-9]*}"
+  [ $((major * 1000 + minor)) -lt 13005 ] || return 0
+  die "Sentry CLI v4 needs macOS 13.5 or later, and this Mac runs macOS ${macos_version}. Install Node.js 22 and run: npm install -g sentry" "detect-macos"
 }
 
 # Usage: install_v3 <reason>. Replaces this script with the v3 install steps
@@ -903,10 +915,10 @@ run_setup() {
 }
 
 # Scripts written for v3 call sentry-cli. Put a sentry-cli next to sentry
-# that says the command is now sentry, instead of leaving them with "command
-# not found". It never runs sentry. Any other sentry-cli on PATH or in the
-# install directory stays as it is. The v3 fallback never gets here:
-# install_v3 replaces this script.
+# that runs it as sentry-cli, which warns that the command is now sentry,
+# instead of leaving them with "command not found". Any other sentry-cli on
+# PATH or in the install directory stays as it is. The v3 fallback never gets
+# here: install_v3 replaces this script.
 install_sentry_cli_shim() {
   local dir shim found
   dir=$(setup_install_dir) || return 1
@@ -924,10 +936,8 @@ install_sentry_cli_shim() {
   cat > "$shim" <<SHIM || return 1
 #!/bin/sh
 ${sentry_cli_shim_marker}
-cat >&2 <<'EOF'
-${sentry_cli_shim_message}
-EOF
-exit 1
+dir=\$(dirname "\$0")
+exec "\${dir}/sentry${suffix}" ${sentry_cli_shim_arg} "\$@"
 SHIM
   chmod +x "$shim"
 }

@@ -2,7 +2,7 @@
  * Output schemas of the `sentry org` commands.
  */
 
-import { vOrganizationSummary } from "@sentry/api/valibot";
+import { vListOrganizationsResponse } from "@sentry/api/valibot";
 import {
   description,
   looseObject,
@@ -12,14 +12,14 @@ import {
   string,
 } from "valibot";
 
-const sdkOrg = vOrganizationSummary.entries;
+const sdkOrg = vListOrganizationsResponse.item.entries;
 
 /**
  * `--fields` / SKILL.md documentation schema for an organization.
  *
  * Like {@link SentryTeamSchema}, it is not used for runtime validation: it
- * curates the user-facing fields of the auto-generated `vOrganizationSummary`
- * (the list-organizations item). Only core identifiers are required.
+ * curates the user-facing fields of the auto-generated list-organizations
+ * item (`vListOrganizationsResponse`). Only core identifiers are required.
  */
 export const SentryOrganizationSchema = looseObject({
   id: pipe(string(), description("Organization ID")),

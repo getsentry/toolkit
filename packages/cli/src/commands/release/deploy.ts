@@ -25,6 +25,7 @@ import { ReleaseDeployOutputSchema } from "../../generated/output-schemas/releas
 import type { ReleaseDeployOutputFields } from "../../output-schemas/release.js";
 import { sentry } from "../../lib/app-identity.js";
 import { omitUndefined } from "../../lib/omit-undefined.js";
+import { parseTimestamp } from "../../lib/time-range.js";
 
 const usageHint = () =>
   sentry`release deploy [<org>/]<version> <environment> [name]`;
@@ -143,14 +144,14 @@ export const deployCommand = buildCommand({
       },
       started: {
         kind: "parsed",
-        parse: parseText,
-        brief: "Deploy start time (ISO 8601)",
+        parse: parseTimestamp,
+        brief: "Deploy start time (ISO 8601 or Unix timestamp)",
         optional: true,
       },
       finished: {
         kind: "parsed",
-        parse: parseText,
-        brief: "Deploy finish time (ISO 8601)",
+        parse: parseTimestamp,
+        brief: "Deploy finish time (ISO 8601 or Unix timestamp)",
         optional: true,
       },
       time: {

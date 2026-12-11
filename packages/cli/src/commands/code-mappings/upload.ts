@@ -1,5 +1,5 @@
 /**
- * sentry code-mappings upload <path>
+ * sentry code-mappings upload [<org>/<project>] <path>
  *
  * Bulk-upload code mappings (stack trace root → source code root) for
  * a Sentry project. Code mappings link stack trace paths to source code
@@ -23,18 +23,19 @@ import {
   uploadCodeMappings,
 } from "../../lib/api/code-mappings.js";
 import { sentry } from "../../lib/app-identity.js";
-import { buildCommand } from "../../lib/command.js";
 import {
-  parseFilePath,
-  parseGitRepo,
-  parseVcsRef,
-} from "../../lib/completion-target.js";
+  requireOnePath,
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+} from "../../lib/upload-target.js";
+import { buildCommand } from "../../lib/command.js";
+import { parseGitRepo, parseVcsRef } from "../../lib/completion-target.js";
 import { ContextError, ValidationError } from "../../lib/errors.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { inferDefaultBranch, inferRepositoryName } from "../../lib/git.js";
 import { logger } from "../../lib/logger.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
 
 const log = logger.withTag("code-mappings.upload");
 
@@ -59,7 +60,7 @@ type CodeMappingsUploadResult = {
 
 // Formatter
 
-const usageHint = () => sentry`code-mappings upload <path>`;
+const usageHint = () => sentry`code-mappings upload [<org>/<project>] <path>`;
 
 /** Format human-readable output for upload results. */
 function formatUploadResult(data: CodeMappingsUploadResult): string {
@@ -180,7 +181,8 @@ export const uploadCommand = buildCommand({
       "and stack trace linking.\n\n" +
       "The input file must be a JSON array of objects with `stackRoot` and " +
       "`sourceRoot` fields.\n\n" +
-      "Requires an Organization Token with `org:ci` scope.",
+      "Requires an Organization Token with `org:ci` scope.\n\n" +
+      uploadTargetDescription(true),
     examples: [
       {
         description: "Upload code mappings from a JSON file",
@@ -204,16 +206,11 @@ export const uploadCommand = buildCommand({
     human: formatUploadResult,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          brief: "Path to the code mappings JSON file",
-          parse: parseFilePath,
-          placeholder: "path",
-        },
-      ],
-    },
+    positional: uploadArguments({
+      brief: "[<org>/<project>] <code mappings JSON file>",
+      usageHint,
+      single: { name: "path", brief: "Path to the code mappings JSON file" },
+    }),
     flags: {
       repo: {
         kind: "parsed",
@@ -237,20 +234,18 @@ export const uploadCommand = buildCommand({
       repo?: string;
       "default-branch"?: string;
     },
-    mappingPath: string,
+    args: UploadArguments,
   ) {
+    const mappingPath = requireOnePath(
+      args.parsed,
+      "Code mappings file",
+      usageHint(),
+    );
     // 1. Read and validate the mappings file
     const mappings = await readAndValidateMappings(mappingPath);
 
     // 2. Resolve org/project
-    const resolved = await resolveOrgAndProject({
-      cwd: this.cwd,
-      usageHint: usageHint(),
-    });
-    if (!resolved) {
-      throw new ContextError("Organization and project", usageHint());
-    }
-    const { org, project } = resolved;
+    const { org, project } = await args.resolved;
 
     // 3. Resolve repository name and the remote it came from
     const repoInfo = flags.repo ? undefined : inferRepositoryName(this.cwd);

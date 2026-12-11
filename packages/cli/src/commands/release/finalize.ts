@@ -8,7 +8,8 @@ import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
 import { updateRelease } from "../../lib/api-client.js";
 import { buildCommand } from "../../lib/command.js";
-import { parseText, parseUrl } from "../../lib/completion-target.js";
+import { parseUrl } from "../../lib/completion-target.js";
+import { parseTimestamp } from "../../lib/time-range.js";
 import {
   colorTag,
   mdKvTable,
@@ -87,8 +88,9 @@ export const finalizeCommand = buildCommand({
     flags: {
       released: {
         kind: "parsed",
-        parse: parseText,
-        brief: "Custom release timestamp (ISO 8601). Defaults to now.",
+        parse: parseTimestamp,
+        brief:
+          "Custom release timestamp (ISO 8601 or Unix timestamp). Defaults to now.",
         optional: true,
       },
       url: {

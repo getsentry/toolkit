@@ -600,6 +600,444 @@
     "surface": "direct"
   },
   {
+    "name": "create_dashboard",
+    "title": "Create Dashboard",
+    "description": "Create a Sentry dashboard with chart, table, big number, and text widgets over errors, spans, logs, metrics, or issues. Returns the saved dashboard with its URL and widget IDs.\nUse the Sentry tool `get_doc` with path `/api/dashboards/create-a-new-dashboard-for-an-organization/` for every widget and query field and its rules.\nTo change an existing dashboard, use update_dashboard.\nAfter a timeout or error, check find_dashboards before retrying: it may already exist.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255,
+          "description": "Dashboard title. Sentry appends a number when the title is taken."
+        },
+        "widgets": {
+          "default": [],
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 15000,
+                "description": "Shown under the title, up to 350 characters. For a text widget, its markdown content."
+              },
+              "displayType": {
+                "type": "string",
+                "enum": [
+                  "line",
+                  "area",
+                  "bar",
+                  "categorical_bar",
+                  "table",
+                  "big_number",
+                  "text"
+                ]
+              },
+              "widgetType": {
+                "type": "string",
+                "enum": [
+                  "error-events",
+                  "spans",
+                  "logs",
+                  "tracemetrics",
+                  "issue"
+                ],
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+              },
+              "aggregates": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Aggregates to plot, such as count() or p95(span.duration). A numeric custom attribute in spans or logs is tags[name,number]. tracemetrics uses aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)."
+              },
+              "groupBy": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet."
+              },
+              "query": {
+                "type": "string",
+                "description": "The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written, such as `level:error url:*checkout*`. Look up keys with search_attributes."
+              },
+              "sort": {
+                "type": "string",
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "Groups or rows to show. Grouped charts default to the most Sentry allows."
+              },
+              "layout": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "w": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  "h": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["x", "y", "w", "h"],
+                "description": "Position in the 6-column grid. Omit to place the widget after the existing ones."
+              }
+            },
+            "required": ["title", "displayType"]
+          }
+        },
+        "projectSlugs": {
+          "description": "Projects the dashboard shows. Omit for the user's projects. Scope projects here, not with project: filters in widget queries.",
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "description": "The project slug. In `org/project` notation, the part after the slash."
+          }
+        },
+        "environments": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "period": {
+          "description": "Default time range, such as `24h` or `14d`.",
+          "type": "string",
+          "pattern": "^\\d+[mhdw]$"
+        }
+      },
+      "required": ["organizationSlug", "title"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "dashboard": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "dateCreated": {
+              "type": ["string", "null"]
+            },
+            "createdBy": {
+              "type": ["string", "null"]
+            },
+            "createdByEmail": {
+              "type": ["string", "null"]
+            },
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "environments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "period": {
+              "type": ["string", "null"]
+            },
+            "start": {
+              "type": ["string", "null"]
+            },
+            "end": {
+              "type": ["string", "null"]
+            },
+            "utc": {
+              "type": ["boolean", "null"]
+            },
+            "expired": {
+              "type": ["boolean", "null"]
+            },
+            "prebuiltId": {
+              "type": ["string", "null"]
+            },
+            "isFavorited": {
+              "type": "boolean"
+            },
+            "filters": {
+              "type": "object",
+              "properties": {
+                "releases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "releaseIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "globalFilters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dataset": {
+                        "type": ["string", "null"]
+                      },
+                      "tagKey": {
+                        "type": ["string", "null"]
+                      },
+                      "value": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["dataset", "tagKey", "value"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["releases", "releaseIds", "globalFilters"],
+              "additionalProperties": false
+            },
+            "widgets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": ["string", "null"]
+                  },
+                  "displayType": {
+                    "type": ["string", "null"]
+                  },
+                  "widgetType": {
+                    "type": ["string", "null"]
+                  },
+                  "datasetSource": {
+                    "type": ["string", "null"]
+                  },
+                  "interval": {
+                    "type": ["string", "null"]
+                  },
+                  "limit": {
+                    "type": ["number", "null"]
+                  },
+                  "layout": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": ["number", "null"]
+                          },
+                          "y": {
+                            "type": ["number", "null"]
+                          },
+                          "w": {
+                            "type": ["number", "null"]
+                          },
+                          "h": {
+                            "type": ["number", "null"]
+                          }
+                        },
+                        "required": ["x", "y", "w", "h"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "queries": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "conditions": {
+                          "type": ["string", "null"]
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "aggregates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "orderby": {
+                          "type": ["string", "null"]
+                        },
+                        "transformations": {
+                          "description": "Saved ordered transformations per aggregate position. Duplicate aggregates are separate entries. Omitted when none are saved; null when this Sentry server does not report transformations.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "aggregateIndex": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "Zero-based position in `aggregates`."
+                                  },
+                                  "aggregate": {
+                                    "description": "Aggregate at that position; null when the query has none there.",
+                                    "type": ["string", "null"]
+                                  },
+                                  "transformations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Saved transformations in application order."
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "aggregateIndex",
+                                  "aggregate",
+                                  "transformations",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "conditions",
+                        "fields",
+                        "aggregates",
+                        "columns",
+                        "orderby"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "description",
+                  "displayType",
+                  "widgetType",
+                  "datasetSource",
+                  "interval",
+                  "limit",
+                  "layout",
+                  "queries"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "url",
+            "dateCreated",
+            "createdBy",
+            "createdByEmail",
+            "projects",
+            "environments",
+            "period",
+            "start",
+            "end",
+            "utc",
+            "expired",
+            "prebuiltId",
+            "isFavorited",
+            "filters",
+            "widgets"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["dashboard"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["org:read"],
+    "skills": ["project-management"],
+    "surface": "direct"
+  },
+  {
     "name": "create_dsn",
     "title": "Create DSN",
     "description": "Create an additional DSN (client key) for an existing Sentry project, such as a separate production key. Returns the new key's ID, name, and DSN. create_project already provisions a DSN for a new project.",
@@ -1776,6 +2214,58 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
+    "skills": ["project-management"],
+    "surface": "direct"
+  },
+  {
+    "name": "delete_dashboard",
+    "title": "Delete Dashboard",
+    "description": "Permanently delete a Sentry dashboard and all of its widgets. It cannot be restored.\nTo remove only some widgets, use update_dashboard.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dashboardId": {
+          "type": "string",
+          "pattern": "^\\d+$",
+          "description": "Numeric dashboard ID from find_dashboards."
+        }
+      },
+      "required": ["organizationSlug", "dashboardId"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "success": {
+          "type": "boolean",
+          "const": true
+        },
+        "dashboardId": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": ["success", "dashboardId", "title"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["org:read"],
     "skills": ["project-management"],
     "surface": "direct"
   },
@@ -4014,7 +4504,7 @@
   {
     "name": "get_agent_conversation_details",
     "title": "Get Agent Conversation Details",
-    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. To find conversations, use search_agent_conversations.",
+    "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -4036,6 +4526,14 @@
         },
         "end": {
           "description": "End of the lookup window; requires start.",
+          "type": "string"
+        },
+        "cursor": {
+          "type": "string",
+          "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+        },
+        "spanId": {
+          "description": "Span ID to jump to: returns the transcript page that holds this span, with that span's content in full. Not with `cursor`.",
           "type": "string"
         },
         "regionUrl": {
@@ -4100,6 +4598,32 @@
         },
         "spanCount": {
           "type": "number"
+        },
+        "errors": {
+          "type": "number"
+        },
+        "issueCount": {
+          "type": "number"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issueId": {
+                "type": "string"
+              },
+              "shortId": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": ["issueId", "shortId", "url"],
+            "additionalProperties": false
+          }
         },
         "aiCallCount": {
           "type": "number"
@@ -4259,6 +4783,10 @@
                   "userEmail": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "metadata": {
                     "type": "object",
                     "properties": {
@@ -4383,6 +4911,10 @@
                   "input": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "genAi": {
                     "type": "object",
                     "properties": {
@@ -4441,6 +4973,56 @@
               }
             ]
           }
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "number"
+            },
+            "totalPages": {
+              "type": "number"
+            },
+            "totalEvents": {
+              "type": "number"
+            },
+            "eventCount": {
+              "type": "number"
+            },
+            "remainingEvents": {
+              "type": "number"
+            },
+            "spanSummaryCount": {
+              "type": "number"
+            },
+            "remainingSpanSummaries": {
+              "type": "number"
+            },
+            "nextCursor": {
+              "type": ["string", "null"]
+            },
+            "previousCursor": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "number",
+            "totalPages",
+            "totalEvents",
+            "eventCount",
+            "remainingEvents",
+            "spanSummaryCount",
+            "remainingSpanSummaries",
+            "nextCursor",
+            "previousCursor"
+          ],
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -4454,12 +5036,14 @@
         "traceIds",
         "projects",
         "spanCount",
+        "errors",
         "aiCallCount",
         "messageCount",
         "toolCallCount",
         "totalTokens",
         "spanSummaries",
-        "timeline"
+        "timeline",
+        "page"
       ],
       "additionalProperties": false
     },
@@ -4494,6 +5078,14 @@
           "description": "End of the lookup window; requires start.",
           "type": "string"
         },
+        "cursor": {
+          "type": "string",
+          "description": "`nextCursor` from the previous page. Keep the other inputs the same."
+        },
+        "spanId": {
+          "description": "Span ID to jump to: returns the transcript page that holds this span, with that span's content in full. Not with `cursor`.",
+          "type": "string"
+        },
         "regionUrl": {
           "type": "string",
           "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
@@ -4556,6 +5148,32 @@
         },
         "spanCount": {
           "type": "number"
+        },
+        "errors": {
+          "type": "number"
+        },
+        "issueCount": {
+          "type": "number"
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "issueId": {
+                "type": "string"
+              },
+              "shortId": {
+                "type": "string"
+              },
+              "url": {
+                "type": "string",
+                "format": "uri"
+              }
+            },
+            "required": ["issueId", "shortId", "url"],
+            "additionalProperties": false
+          }
         },
         "aiCallCount": {
           "type": "number"
@@ -4715,6 +5333,10 @@
                   "userEmail": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "metadata": {
                     "type": "object",
                     "properties": {
@@ -4839,6 +5461,10 @@
                   "input": {
                     "type": "string"
                   },
+                  "contentRecorded": {
+                    "type": "boolean",
+                    "const": false
+                  },
                   "genAi": {
                     "type": "object",
                     "properties": {
@@ -4897,6 +5523,56 @@
               }
             ]
           }
+        },
+        "page": {
+          "type": "object",
+          "properties": {
+            "number": {
+              "type": "number"
+            },
+            "totalPages": {
+              "type": "number"
+            },
+            "totalEvents": {
+              "type": "number"
+            },
+            "eventCount": {
+              "type": "number"
+            },
+            "remainingEvents": {
+              "type": "number"
+            },
+            "spanSummaryCount": {
+              "type": "number"
+            },
+            "remainingSpanSummaries": {
+              "type": "number"
+            },
+            "nextCursor": {
+              "type": ["string", "null"]
+            },
+            "previousCursor": {
+              "type": ["string", "null"]
+            }
+          },
+          "required": [
+            "number",
+            "totalPages",
+            "totalEvents",
+            "eventCount",
+            "remainingEvents",
+            "spanSummaryCount",
+            "remainingSpanSummaries",
+            "nextCursor",
+            "previousCursor"
+          ],
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       },
       "required": [
@@ -4910,12 +5586,14 @@
         "traceIds",
         "projects",
         "spanCount",
+        "errors",
         "aiCallCount",
         "messageCount",
         "toolCallCount",
         "totalTokens",
         "spanSummaries",
-        "timeline"
+        "timeline",
+        "page"
       ],
       "additionalProperties": false
     },
@@ -5308,7 +5986,7 @@
           "default": "all",
           "type": "string",
           "enum": ["all", "issue", "metric"],
-          "description": "Alert family: `issue` for Alerts (workflows), `metric` for Metric Monitors. `all` matches by exact name only."
+          "description": "Alert family: `issue` for Alerts (workflows), `metric` for Metric Monitors. `all` tries a number as an Alert ID, then matches by exact name."
         },
         "projectSlug": {
           "default": null,
@@ -5325,7 +6003,7 @@
         "ruleIdOrName": {
           "type": "string",
           "minLength": 1,
-          "description": "Alert ID or exact name. With `metric`, a number is a legacy alert-rule ID; use detector:<id> for a Metric Monitor ID. With `all`, digits are matched as a name."
+          "description": "Alert ID or exact name. With `metric`, a number is a legacy alert-rule ID; use detector:<id> for a Metric Monitor ID."
         },
         "fresh": {
           "description": "Bypass cached reads.",
@@ -6636,6 +7314,10 @@
                         },
                         "framesOmitted": {
                           "type": ["number", "null"]
+                        },
+                        "libraryFramesOmitted": {
+                          "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                          "type": "number"
                         }
                       },
                       "required": ["frames", "framesOmitted"],
@@ -6777,6 +7459,10 @@
                 },
                 "framesOmitted": {
                   "type": ["number", "null"]
+                },
+                "libraryFramesOmitted": {
+                  "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                  "type": "number"
                 }
               },
               "required": ["frames", "framesOmitted"],
@@ -7859,6 +8545,10 @@
                               },
                               "framesOmitted": {
                                 "type": ["number", "null"]
+                              },
+                              "libraryFramesOmitted": {
+                                "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                                "type": "number"
                               }
                             },
                             "required": ["frames", "framesOmitted"],
@@ -8025,6 +8715,10 @@
                             },
                             "framesOmitted": {
                               "type": ["number", "null"]
+                            },
+                            "libraryFramesOmitted": {
+                              "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                              "type": "number"
                             }
                           },
                           "required": ["frames", "framesOmitted"],
@@ -8123,6 +8817,10 @@
                     },
                     "framesOmitted": {
                       "type": ["number", "null"]
+                    },
+                    "libraryFramesOmitted": {
+                      "description": "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+                      "type": "number"
                     }
                   },
                   "required": ["frames", "framesOmitted"],
@@ -11285,7 +11983,7 @@
   {
     "name": "get_sentry_resource",
     "title": "Get Sentry Resource",
-    "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
+    "description": "Fetch a Sentry resource by URL or ID: issues, events, traces, spans, agent conversations, replays, monitors, alerts, metric alerts, dashboards, preprod snapshots, and snapshot images. Start here for any Sentry URL or issue, event, trace, or replay ID; the type is detected from the URL. To list agent conversations, use search_agent_conversations.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -12760,9 +13458,18 @@
                   "type": ["number", "null"]
                 },
                 "description": "One value per entry of `times`; null where the bucket has no data."
+              },
+              "lowConfidence": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "description": "Indexes into `times` of buckets whose value Sentry extrapolated from too few sampled events to be reliable."
               }
             },
-            "required": ["label", "count", "total", "values"],
+            "required": ["label", "count", "total", "values", "lowConfidence"],
             "additionalProperties": false
           },
           "description": "One series per measure or top group, most events first."
@@ -12780,9 +13487,12 @@
                 },
                 "value": {
                   "type": "number"
+                },
+                "lowConfidence": {
+                  "type": "boolean"
                 }
               },
-              "required": ["series", "time", "value"],
+              "required": ["series", "time", "value", "lowConfidence"],
               "additionalProperties": false
             },
             {
@@ -13062,9 +13772,18 @@
                   "type": ["number", "null"]
                 },
                 "description": "One value per entry of `times`; null where the bucket has no data."
+              },
+              "lowConfidence": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "description": "Indexes into `times` of buckets whose value Sentry extrapolated from too few sampled events to be reliable."
               }
             },
-            "required": ["label", "count", "total", "values"],
+            "required": ["label", "count", "total", "values", "lowConfidence"],
             "additionalProperties": false
           },
           "description": "One series per measure or top group, most events first."
@@ -13082,9 +13801,12 @@
                 },
                 "value": {
                   "type": "number"
+                },
+                "lowConfidence": {
+                  "type": "boolean"
                 }
               },
-              "required": ["series", "time", "value"],
+              "required": ["series", "time", "value", "lowConfidence"],
               "additionalProperties": false
             },
             {
@@ -13145,7 +13867,7 @@
   {
     "name": "search_agent_conversations",
     "title": "Search Agent Conversations",
-    "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, and previews. For one conversation's transcript, use get_agent_conversation_details.",
+    "description": "Search Sentry agent conversations (formerly AI conversations): one summary row per LLM agent conversation with title, cost, tokens, call counts, issues, and previews. For one conversation's transcript, use get_agent_conversation_details.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13154,7 +13876,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Search filter for conversations.",
+          "description": "Sentry search on spans. A conversation matches if any span does; AND terms can match different spans. Totals take comparisons: `conversation.toolErrors:>0`. E.g. `user.email:a@b.co`, `gen_ai.conversation.id:\"c1\"`, `gen_ai.tool.name:x`, `app.tenant:acme`.",
           "type": "string"
         },
         "project": {
@@ -13193,9 +13915,9 @@
         },
         "period": {
           "default": "30d",
+          "description": "Relative time window, e.g. `24h` or `7d`. Conversations are searchable for the last 30 days.",
           "type": "string",
-          "pattern": "^\\d+[mhdw]$",
-          "description": "Relative time window, e.g. `30m`, `24h`, `7d`, `90d`."
+          "pattern": "^\\d+[mhdw]$"
         },
         "start": {
           "description": "Start of the search window; requires end and overrides period.",
@@ -13204,6 +13926,36 @@
         "end": {
           "description": "End of the search window; requires start.",
           "type": "string"
+        },
+        "sort": {
+          "description": "Field to sort by; prefix `-` for descending. Omit for most recent first.",
+          "type": "string",
+          "enum": [
+            "conversation.conversationId",
+            "-conversation.conversationId",
+            "conversation.age",
+            "-conversation.age",
+            "conversation.timeSpan",
+            "-conversation.timeSpan",
+            "conversation.errors",
+            "-conversation.errors",
+            "conversation.generationDuration",
+            "-conversation.generationDuration",
+            "conversation.inputTokens",
+            "-conversation.inputTokens",
+            "conversation.llmCalls",
+            "-conversation.llmCalls",
+            "conversation.outputTokens",
+            "-conversation.outputTokens",
+            "conversation.toolCalls",
+            "-conversation.toolCalls",
+            "conversation.toolErrors",
+            "-conversation.toolErrors",
+            "conversation.totalCost",
+            "-conversation.totalCost",
+            "conversation.totalTokens",
+            "-conversation.totalTokens"
+          ]
         },
         "cursor": {
           "description": "Pagination cursor from a previous response.",
@@ -13269,6 +14021,29 @@
               "errors": {
                 "type": "number"
               },
+              "issueCount": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issueId": {
+                      "type": "string"
+                    },
+                    "shortId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["issueId", "shortId", "url"],
+                  "additionalProperties": false
+                }
+              },
               "aiCallCount": {
                 "type": "number"
               },
@@ -13281,8 +14056,8 @@
               "totalTokens": {
                 "type": "number"
               },
-              "totalCost": {
-                "type": "string"
+              "totalCostUsd": {
+                "type": "number"
               },
               "traceCount": {
                 "type": "number"
@@ -13344,7 +14119,7 @@
               "toolCallCount",
               "toolErrorCount",
               "totalTokens",
-              "totalCost",
+              "totalCostUsd",
               "traceCount",
               "sampleTraceIds",
               "firstInputPreview",
@@ -13371,6 +14146,151 @@
     "surface": "direct"
   },
   {
+    "name": "search_agent_names",
+    "title": "Search Agent Names",
+    "description": "List the AI agent names in Sentry (gen_ai.agent.name, or gen_ai.function_id from the Vercel AI SDK) with each agent's runs, failed runs and error rate, conversations, LLM calls, tokens, cost, and last seen. Use it to find which agent is failing, or to get exact agent names to filter agent conversations and spans by.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "project": {
+          "description": "Project slug or numeric project ID; omit for every project.",
+          "type": "string"
+        },
+        "environment": {
+          "description": "Environment name, or an array of environments.",
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          ]
+        },
+        "period": {
+          "default": "7d",
+          "description": "Relative time window, e.g. `24h` or `7d`.",
+          "type": "string",
+          "pattern": "^\\d+[mhdw]$"
+        },
+        "start": {
+          "description": "Start of the window; requires end and overrides period.",
+          "type": "string"
+        },
+        "end": {
+          "description": "End of the window; requires start.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Case-insensitive substring of the agent name, matched against the 100 most active names.",
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "default": 25,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "regionUrl": {
+          "type": "string",
+          "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+        },
+        "fresh": {
+          "description": "Bypass cached reads.",
+          "type": "boolean"
+        }
+      },
+      "required": ["organizationSlug"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string"
+        },
+        "count": {
+          "type": "number"
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "agents": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "query": {
+                "type": "string"
+              },
+              "runCount": {
+                "type": "number"
+              },
+              "failedRunCount": {
+                "type": "number"
+              },
+              "errorRate": {
+                "type": ["number", "null"]
+              },
+              "conversationCount": {
+                "type": "number"
+              },
+              "aiCallCount": {
+                "type": "number"
+              },
+              "totalTokens": {
+                "type": ["number", "null"]
+              },
+              "totalCostUsd": {
+                "type": ["number", "null"]
+              },
+              "lastSeen": {
+                "type": ["number", "null"]
+              }
+            },
+            "required": [
+              "name",
+              "query",
+              "runCount",
+              "failedRunCount",
+              "errorRate",
+              "conversationCount",
+              "aiCallCount",
+              "totalTokens",
+              "totalCostUsd",
+              "lastSeen"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "notes": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": ["organizationSlug", "count", "truncated", "agents", "notes"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["event:read", "project:read"],
+    "skills": ["inspect", "triage", "seer"],
+    "surface": "direct"
+  },
+  {
     "name": "search_ai_conversations",
     "title": "Search AI Conversations (Deprecated)",
     "description": "Deprecated alias for search_agent_conversations; use that tool instead.",
@@ -13382,7 +14302,7 @@
           "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
         },
         "query": {
-          "description": "Search filter for conversations.",
+          "description": "Sentry search on spans. A conversation matches if any span does; AND terms can match different spans. Totals take comparisons: `conversation.toolErrors:>0`. E.g. `user.email:a@b.co`, `gen_ai.conversation.id:\"c1\"`, `gen_ai.tool.name:x`, `app.tenant:acme`.",
           "type": "string"
         },
         "project": {
@@ -13421,9 +14341,9 @@
         },
         "period": {
           "default": "30d",
+          "description": "Relative time window, e.g. `24h` or `7d`. Conversations are searchable for the last 30 days.",
           "type": "string",
-          "pattern": "^\\d+[mhdw]$",
-          "description": "Relative time window, e.g. `30m`, `24h`, `7d`, `90d`."
+          "pattern": "^\\d+[mhdw]$"
         },
         "start": {
           "description": "Start of the search window; requires end and overrides period.",
@@ -13432,6 +14352,36 @@
         "end": {
           "description": "End of the search window; requires start.",
           "type": "string"
+        },
+        "sort": {
+          "description": "Field to sort by; prefix `-` for descending. Omit for most recent first.",
+          "type": "string",
+          "enum": [
+            "conversation.conversationId",
+            "-conversation.conversationId",
+            "conversation.age",
+            "-conversation.age",
+            "conversation.timeSpan",
+            "-conversation.timeSpan",
+            "conversation.errors",
+            "-conversation.errors",
+            "conversation.generationDuration",
+            "-conversation.generationDuration",
+            "conversation.inputTokens",
+            "-conversation.inputTokens",
+            "conversation.llmCalls",
+            "-conversation.llmCalls",
+            "conversation.outputTokens",
+            "-conversation.outputTokens",
+            "conversation.toolCalls",
+            "-conversation.toolCalls",
+            "conversation.toolErrors",
+            "-conversation.toolErrors",
+            "conversation.totalCost",
+            "-conversation.totalCost",
+            "conversation.totalTokens",
+            "-conversation.totalTokens"
+          ]
         },
         "cursor": {
           "description": "Pagination cursor from a previous response.",
@@ -13497,6 +14447,29 @@
               "errors": {
                 "type": "number"
               },
+              "issueCount": {
+                "type": "number"
+              },
+              "issues": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "issueId": {
+                      "type": "string"
+                    },
+                    "shortId": {
+                      "type": "string"
+                    },
+                    "url": {
+                      "type": "string",
+                      "format": "uri"
+                    }
+                  },
+                  "required": ["issueId", "shortId", "url"],
+                  "additionalProperties": false
+                }
+              },
               "aiCallCount": {
                 "type": "number"
               },
@@ -13509,8 +14482,8 @@
               "totalTokens": {
                 "type": "number"
               },
-              "totalCost": {
-                "type": "string"
+              "totalCostUsd": {
+                "type": "number"
               },
               "traceCount": {
                 "type": "number"
@@ -13572,7 +14545,7 @@
               "toolCallCount",
               "toolErrorCount",
               "totalTokens",
-              "totalCost",
+              "totalCostUsd",
               "traceCount",
               "sampleTraceIds",
               "firstInputPreview",
@@ -13699,8 +14672,9 @@
                   "type": "string",
                   "enum": ["string", "number", "boolean", "array"]
                 },
-                "addedBySentry": {
-                  "type": "boolean"
+                "source": {
+                  "type": "string",
+                  "enum": ["sentry", "user"]
                 },
                 "description": {
                   "type": ["string", "null"]
@@ -13791,7 +14765,7 @@
                 "key",
                 "name",
                 "type",
-                "addedBySentry",
+                "source",
                 "description",
                 "examples",
                 "aliases",
@@ -13823,8 +14797,9 @@
                 "type": "string",
                 "enum": ["string", "number", "boolean", "array"]
               },
-              "addedBySentry": {
-                "type": "boolean"
+              "source": {
+                "type": "string",
+                "enum": ["sentry", "user"]
               },
               "description": {
                 "type": ["string", "null"]
@@ -13853,7 +14828,7 @@
               "key",
               "name",
               "type",
-              "addedBySentry",
+              "source",
               "description",
               "examples",
               "aliases",
@@ -14410,12 +15385,16 @@
                               },
                               "derivedFromTransformedValues": {
                                 "type": "boolean"
+                              },
+                              "lowConfidence": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "time",
                               "value",
-                              "derivedFromTransformedValues"
+                              "derivedFromTransformedValues",
+                              "lowConfidence"
                             ],
                             "additionalProperties": false
                           },
@@ -14427,6 +15406,10 @@
                       },
                       "bucketCount": {
                         "type": "number"
+                      },
+                      "lowConfidenceBucketCount": {
+                        "type": "number",
+                        "description": "Buckets with low confidence, out of `bucketCount`."
                       },
                       "buckets": {
                         "type": "array",
@@ -14450,9 +15433,18 @@
                             },
                             "smoothed": {
                               "type": "boolean"
+                            },
+                            "lowConfidence": {
+                              "type": "boolean",
+                              "description": "Sentry extrapolated the value from too few sampled events to be reliable."
                             }
                           },
-                          "required": ["time", "value", "incomplete"],
+                          "required": [
+                            "time",
+                            "value",
+                            "incomplete",
+                            "lowConfidence"
+                          ],
                           "additionalProperties": false
                         }
                       }
@@ -14464,6 +15456,7 @@
                       "valueUnit",
                       "maximumBucket",
                       "bucketCount",
+                      "lowConfidenceBucketCount",
                       "buckets"
                     ],
                     "additionalProperties": false
@@ -15441,12 +16434,16 @@
                               },
                               "derivedFromTransformedValues": {
                                 "type": "boolean"
+                              },
+                              "lowConfidence": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "time",
                               "value",
-                              "derivedFromTransformedValues"
+                              "derivedFromTransformedValues",
+                              "lowConfidence"
                             ],
                             "additionalProperties": false
                           },
@@ -15458,6 +16455,10 @@
                       },
                       "bucketCount": {
                         "type": "number"
+                      },
+                      "lowConfidenceBucketCount": {
+                        "type": "number",
+                        "description": "Buckets with low confidence, out of `bucketCount`."
                       },
                       "buckets": {
                         "type": "array",
@@ -15481,9 +16482,18 @@
                             },
                             "smoothed": {
                               "type": "boolean"
+                            },
+                            "lowConfidence": {
+                              "type": "boolean",
+                              "description": "Sentry extrapolated the value from too few sampled events to be reliable."
                             }
                           },
-                          "required": ["time", "value", "incomplete"],
+                          "required": [
+                            "time",
+                            "value",
+                            "incomplete",
+                            "lowConfidence"
+                          ],
                           "additionalProperties": false
                         }
                       }
@@ -15495,6 +16505,7 @@
                       "valueUnit",
                       "maximumBucket",
                       "bucketCount",
+                      "lowConfidenceBucketCount",
                       "buckets"
                     ],
                     "additionalProperties": false
@@ -15823,12 +16834,16 @@
                               },
                               "derivedFromTransformedValues": {
                                 "type": "boolean"
+                              },
+                              "lowConfidence": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "time",
                               "value",
-                              "derivedFromTransformedValues"
+                              "derivedFromTransformedValues",
+                              "lowConfidence"
                             ],
                             "additionalProperties": false
                           },
@@ -15840,6 +16855,10 @@
                       },
                       "bucketCount": {
                         "type": "number"
+                      },
+                      "lowConfidenceBucketCount": {
+                        "type": "number",
+                        "description": "Buckets with low confidence, out of `bucketCount`."
                       },
                       "buckets": {
                         "type": "array",
@@ -15863,9 +16882,18 @@
                             },
                             "smoothed": {
                               "type": "boolean"
+                            },
+                            "lowConfidence": {
+                              "type": "boolean",
+                              "description": "Sentry extrapolated the value from too few sampled events to be reliable."
                             }
                           },
-                          "required": ["time", "value", "incomplete"],
+                          "required": [
+                            "time",
+                            "value",
+                            "incomplete",
+                            "lowConfidence"
+                          ],
                           "additionalProperties": false
                         }
                       }
@@ -15877,6 +16905,7 @@
                       "valueUnit",
                       "maximumBucket",
                       "bucketCount",
+                      "lowConfidenceBucketCount",
                       "buckets"
                     ],
                     "additionalProperties": false
@@ -16740,12 +17769,16 @@
                               },
                               "derivedFromTransformedValues": {
                                 "type": "boolean"
+                              },
+                              "lowConfidence": {
+                                "type": "boolean"
                               }
                             },
                             "required": [
                               "time",
                               "value",
-                              "derivedFromTransformedValues"
+                              "derivedFromTransformedValues",
+                              "lowConfidence"
                             ],
                             "additionalProperties": false
                           },
@@ -16757,6 +17790,10 @@
                       },
                       "bucketCount": {
                         "type": "number"
+                      },
+                      "lowConfidenceBucketCount": {
+                        "type": "number",
+                        "description": "Buckets with low confidence, out of `bucketCount`."
                       },
                       "buckets": {
                         "type": "array",
@@ -16780,9 +17817,18 @@
                             },
                             "smoothed": {
                               "type": "boolean"
+                            },
+                            "lowConfidence": {
+                              "type": "boolean",
+                              "description": "Sentry extrapolated the value from too few sampled events to be reliable."
                             }
                           },
-                          "required": ["time", "value", "incomplete"],
+                          "required": [
+                            "time",
+                            "value",
+                            "incomplete",
+                            "lowConfidence"
+                          ],
                           "additionalProperties": false
                         }
                       }
@@ -16794,6 +17840,7 @@
                       "valueUnit",
                       "maximumBucket",
                       "bucketCount",
+                      "lowConfidenceBucketCount",
                       "buckets"
                     ],
                     "additionalProperties": false
@@ -17369,6 +18416,543 @@
       "additionalProperties": false
     },
     "requiredScopes": ["org:read", "project:read", "alerts:write"],
+    "skills": ["project-management"],
+    "surface": "direct"
+  },
+  {
+    "name": "update_dashboard",
+    "title": "Update Dashboard",
+    "description": "Edit a Sentry dashboard in one call: rename it, add widgets, change widget queries, display, or layout, and remove widgets. Widgets it does not name stay as they are.\nRead it with get_dashboard_details first for widget IDs. Sentry keeps the previous version in the dashboard's revision history.\nUse the Sentry tool `get_doc` with path `/api/dashboards/edit-an-organizations-custom-dashboard/` for every widget and query field and its rules.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "organizationSlug": {
+          "type": "string",
+          "description": "The organization slug, from `find_organizations`. In `org/project` notation, the part before the slash."
+        },
+        "regionUrl": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "string",
+              "description": "The organization's region URL from `find_organizations`, e.g. `https://us.sentry.io`. Omit for self-hosted Sentry."
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dashboardIdOrTitle": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The dashboard's numeric ID or exact title; a title must match exactly one dashboard, ignoring case."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        },
+        "addWidgets": {
+          "description": "Widgets to add, placed after the existing ones by default.",
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 15000,
+                "description": "Shown under the title, up to 350 characters. For a text widget, its markdown content."
+              },
+              "displayType": {
+                "type": "string",
+                "enum": [
+                  "line",
+                  "area",
+                  "bar",
+                  "categorical_bar",
+                  "table",
+                  "big_number",
+                  "text"
+                ]
+              },
+              "widgetType": {
+                "type": "string",
+                "enum": [
+                  "error-events",
+                  "spans",
+                  "logs",
+                  "tracemetrics",
+                  "issue"
+                ],
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+              },
+              "aggregates": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Aggregates to plot, such as count() or p95(span.duration). A numeric custom attribute in spans or logs is tags[name,number]. tracemetrics uses aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)."
+              },
+              "groupBy": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet."
+              },
+              "query": {
+                "type": "string",
+                "description": "The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written, such as `level:error url:*checkout*`. Look up keys with search_attributes."
+              },
+              "sort": {
+                "type": "string",
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "Groups or rows to show. Grouped charts default to the most Sentry allows."
+              },
+              "layout": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "w": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  "h": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["x", "y", "w", "h"],
+                "description": "Position in the 6-column grid. Omit to place the widget after the existing ones."
+              }
+            },
+            "required": ["title", "displayType"]
+          }
+        },
+        "updateWidgets": {
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 255
+              },
+              "description": {
+                "type": "string",
+                "maxLength": 15000,
+                "description": "Shown under the title, up to 350 characters. For a text widget, its markdown content."
+              },
+              "displayType": {
+                "type": "string",
+                "enum": [
+                  "line",
+                  "area",
+                  "bar",
+                  "categorical_bar",
+                  "table",
+                  "big_number",
+                  "text"
+                ]
+              },
+              "widgetType": {
+                "type": "string",
+                "enum": [
+                  "error-events",
+                  "spans",
+                  "logs",
+                  "tracemetrics",
+                  "issue"
+                ],
+                "description": "Dataset: spans for most widgets, error-events for errors, tracemetrics for metrics from search_metrics, issue for issue lists. Text widgets have none."
+              },
+              "aggregates": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Aggregates to plot, such as count() or p95(span.duration). A numeric custom attribute in spans or logs is tags[name,number]. tracemetrics uses aggregation(value,metric_name,metric_type,unit), such as p95(value,checkout.duration,distribution,millisecond)."
+              },
+              "groupBy": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": "Attributes or tags to group by, such as transaction or a custom attribute. An attribute does not need stored data yet."
+              },
+              "query": {
+                "type": "string",
+                "description": "The query uses Sentry search syntax (https://docs.sentry.io/concepts/search/) and runs as written, such as `level:error url:*checkout*`. Look up keys with search_attributes."
+              },
+              "sort": {
+                "type": "string",
+                "description": "Field or aggregate to sort by, `-` first for descending. With groupBy, defaults to the first aggregate, descending."
+              },
+              "limit": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991,
+                "description": "Groups or rows to show. Grouped charts default to the most Sentry allows."
+              },
+              "layout": {
+                "type": "object",
+                "properties": {
+                  "x": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 5
+                  },
+                  "y": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "w": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 6
+                  },
+                  "h": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["x", "y", "w", "h"],
+                "description": "Position in the 6-column grid. Omit to place the widget after the existing ones."
+              },
+              "widgetId": {
+                "type": "string",
+                "pattern": "^\\d+$",
+                "description": "Widget ID from get_dashboard_details."
+              }
+            },
+            "required": ["widgetId"]
+          }
+        },
+        "removeWidgetIds": {
+          "description": "IDs of widgets to delete, from get_dashboard_details.",
+          "minItems": 1,
+          "maxItems": 30,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^\\d+$"
+          }
+        }
+      },
+      "required": ["organizationSlug", "dashboardIdOrTitle"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "dashboard": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "dateCreated": {
+              "type": ["string", "null"]
+            },
+            "createdBy": {
+              "type": ["string", "null"]
+            },
+            "createdByEmail": {
+              "type": ["string", "null"]
+            },
+            "projects": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "environments": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "period": {
+              "type": ["string", "null"]
+            },
+            "start": {
+              "type": ["string", "null"]
+            },
+            "end": {
+              "type": ["string", "null"]
+            },
+            "utc": {
+              "type": ["boolean", "null"]
+            },
+            "expired": {
+              "type": ["boolean", "null"]
+            },
+            "prebuiltId": {
+              "type": ["string", "null"]
+            },
+            "isFavorited": {
+              "type": "boolean"
+            },
+            "filters": {
+              "type": "object",
+              "properties": {
+                "releases": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "releaseIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "globalFilters": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "dataset": {
+                        "type": ["string", "null"]
+                      },
+                      "tagKey": {
+                        "type": ["string", "null"]
+                      },
+                      "value": {
+                        "type": ["string", "null"]
+                      }
+                    },
+                    "required": ["dataset", "tagKey", "value"],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": ["releases", "releaseIds", "globalFilters"],
+              "additionalProperties": false
+            },
+            "widgets": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "description": {
+                    "type": ["string", "null"]
+                  },
+                  "displayType": {
+                    "type": ["string", "null"]
+                  },
+                  "widgetType": {
+                    "type": ["string", "null"]
+                  },
+                  "datasetSource": {
+                    "type": ["string", "null"]
+                  },
+                  "interval": {
+                    "type": ["string", "null"]
+                  },
+                  "limit": {
+                    "type": ["number", "null"]
+                  },
+                  "layout": {
+                    "anyOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "x": {
+                            "type": ["number", "null"]
+                          },
+                          "y": {
+                            "type": ["number", "null"]
+                          },
+                          "w": {
+                            "type": ["number", "null"]
+                          },
+                          "h": {
+                            "type": ["number", "null"]
+                          }
+                        },
+                        "required": ["x", "y", "w", "h"],
+                        "additionalProperties": false
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "queries": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "conditions": {
+                          "type": ["string", "null"]
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "aggregates": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "columns": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "orderby": {
+                          "type": ["string", "null"]
+                        },
+                        "transformations": {
+                          "description": "Saved ordered transformations per aggregate position. Duplicate aggregates are separate entries. Omitted when none are saved; null when this Sentry server does not report transformations.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "aggregateIndex": {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991,
+                                    "description": "Zero-based position in `aggregates`."
+                                  },
+                                  "aggregate": {
+                                    "description": "Aggregate at that position; null when the query has none there.",
+                                    "type": ["string", "null"]
+                                  },
+                                  "transformations": {
+                                    "type": "array",
+                                    "items": {
+                                      "type": "string"
+                                    },
+                                    "description": "Saved transformations in application order."
+                                  },
+                                  "description": {
+                                    "type": "string"
+                                  }
+                                },
+                                "required": [
+                                  "aggregateIndex",
+                                  "aggregate",
+                                  "transformations",
+                                  "description"
+                                ],
+                                "additionalProperties": false
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "name",
+                        "conditions",
+                        "fields",
+                        "aggregates",
+                        "columns",
+                        "orderby"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "id",
+                  "title",
+                  "description",
+                  "displayType",
+                  "widgetType",
+                  "datasetSource",
+                  "interval",
+                  "limit",
+                  "layout",
+                  "queries"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "id",
+            "title",
+            "url",
+            "dateCreated",
+            "createdBy",
+            "createdByEmail",
+            "projects",
+            "environments",
+            "period",
+            "start",
+            "end",
+            "utc",
+            "expired",
+            "prebuiltId",
+            "isFavorited",
+            "filters",
+            "widgets"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": ["dashboard"],
+      "additionalProperties": false
+    },
+    "requiredScopes": ["org:read"],
     "skills": ["project-management"],
     "surface": "direct"
   },

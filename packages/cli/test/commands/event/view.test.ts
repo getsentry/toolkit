@@ -1259,7 +1259,7 @@ describe("viewCommand.func", () => {
     ]);
   });
 
-  test("shell-quotes the attachment download command", async () => {
+  test("hints the attachment download command", async () => {
     getEventSpy.mockResolvedValue(sampleEvent);
     getSpanTreeLinesSpy.mockResolvedValue({
       lines: [],
@@ -1283,9 +1283,11 @@ describe("viewCommand.func", () => {
     const output = stdoutWrite.mock.calls
       .map((call) => String(call[0]))
       .join("");
-    expect(output).toContain("sentry api");
-    expect(output).toContain(`'${attachmentDownloadUrl}'`);
-    expect(output).toContain("> '$(touch /tmp/pwned).png'");
+    expect(output).toContain(
+      `sentry event attachment download test-org/test-proj/${VALID_EVENT_ID} attachment-1`,
+    );
+    // The hint names the attachment by ID, never by its sender-chosen name
+    expect(output).not.toContain("> '$(touch");
   });
 
   test("keeps event output when attachment listing fails", async () => {
@@ -1314,6 +1316,90 @@ describe("viewCommand.func", () => {
     );
     expect(output.eventID).toBe(VALID_EVENT_ID);
     expect(output.attachments).toEqual([]);
+  });
+
+  const threadedEvent = {
+    ...sampleEvent,
+    entries: [
+      {
+        type: "threads",
+        data: {
+          values: [
+            { id: 1, name: "main", crashed: true, stacktrace: null },
+            {
+              id: 2,
+              name: "worker",
+              crashed: false,
+              stacktrace: { frames: [{ function: "poll" }] },
+            },
+          ],
+        },
+      },
+    ],
+  };
+
+  async function viewJson(flags: { thread?: string }) {
+    getSpanTreeLinesSpy.mockResolvedValue({
+      lines: [],
+      spans: null,
+      traceId: null,
+      success: false,
+    });
+    const { context, stdoutWrite } = createMockContext();
+    const func = await loadCommand(viewCommand);
+    await func.call(
+      context,
+      { json: true, web: false, spans: 0, ...flags },
+      "test-org/test-proj",
+      VALID_EVENT_ID,
+    );
+    return JSON.parse(stdoutWrite.mock.calls.map((call) => call[0]).join(""));
+  }
+
+  test("JSON output includes Sentry's default thread without --thread", async () => {
+    getEventSpy.mockResolvedValue(threadedEvent);
+    const output = await viewJson({});
+    expect(output.threads).toEqual([
+      expect.objectContaining({ id: 1, name: "main", crashed: true }),
+    ]);
+    expect(output.stacktrace).toBeNull();
+  });
+
+  test("--thread puts the matching thread in the structured shape", async () => {
+    getEventSpy.mockResolvedValue(threadedEvent);
+    const output = await viewJson({ thread: "worker" });
+    expect(output.threads).toEqual([
+      {
+        id: 2,
+        name: "worker",
+        state: null,
+        crashed: false,
+        current: false,
+        frameCount: 1,
+        stacktrace: { frames: [{ function: "poll" }], framesOmitted: null },
+      },
+    ]);
+  });
+
+  test("--thread @all includes every thread", async () => {
+    getEventSpy.mockResolvedValue(threadedEvent);
+    const output = await viewJson({ thread: "@all" });
+    expect(output.threads.map((thread: { id: number }) => thread.id)).toEqual([
+      1, 2,
+    ]);
+  });
+
+  test("--thread that matches no thread fails instead of printing", async () => {
+    getEventSpy.mockResolvedValue(threadedEvent);
+    await expect(viewJson({ thread: "render" })).rejects.toThrow(
+      'No thread found with name "render".',
+    );
+  });
+
+  test("an event without threads has an empty threads list", async () => {
+    getEventSpy.mockResolvedValue(sampleEvent);
+    const output = await viewJson({});
+    expect(output.threads).toEqual([]);
   });
 
   test("numeric issue ID resolves org via resolveOrg then fetches latest event", async () => {

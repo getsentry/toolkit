@@ -33,6 +33,8 @@ vi.mock("@clack/prompts", () => ({
   log: { warn: mocks.warn, info: vi.fn(), success: vi.fn() },
 }));
 
+import { confirm } from "@clack/prompts";
+import { setWizardAnswers } from "../../../../../src/lib/wizard/utils/answers.js";
 import {
   runFormatters,
   runPrettierIfInstalled,
@@ -100,6 +102,7 @@ describe("runPrettierIfInstalled", () => {
   });
 
   afterEach(() => {
+    setWizardAnswers({});
     process.chdir(originalCwd);
     rmSync(dir, { recursive: true, force: true });
   });
@@ -142,4 +145,24 @@ describe("runPrettierIfInstalled", () => {
     expect(biome).toHaveLength(2);
     expect(mocks.warn).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { name: "runPrettierIfInstalled", run: runPrettierIfInstalled },
+    { name: "runFormatters", run: runFormatters },
+  ])(
+    "$name runs Prettier with --run-formatters and not with --no-run-formatters, without asking",
+    async ({ run }) => {
+      changeProject();
+
+      setWizardAnswers({ "run-formatters": false });
+      await run({ cwd: undefined });
+      expect(mocks.spawn).not.toHaveBeenCalled();
+
+      setWizardAnswers({ "run-formatters": true });
+      await run({ cwd: undefined });
+      expect(formatterCalls()).toHaveLength(1);
+
+      expect(confirm).not.toHaveBeenCalled();
+    },
+  );
 });

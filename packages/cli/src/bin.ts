@@ -9,11 +9,7 @@
 // Must stay the first import: later imports can load node:sqlite.
 import "./lib/suppress-sqlite-warning.js";
 import { wrapCall } from "./lib/react-native/wrap-call.js";
-import {
-  runsAsSentryCli,
-  SENTRY_CLI_RENAMED_EXIT_CODE,
-  SENTRY_CLI_RENAMED_MESSAGE,
-} from "./lib/sentry-cli-rename.js";
+import { warnWhenRunAsSentryCli } from "./lib/sentry-cli-compat.js";
 import { installStreamErrorHandlers } from "./lib/stream-errors.js";
 import { SENTRY_CLI } from "./sentry-cli.js";
 
@@ -34,12 +30,9 @@ if (process.env["__SENTRY_RN_WRAP_XCODE_CALL"] === "1") {
   process.exit(wrapCall());
 }
 
-if (runsAsSentryCli(process.argv0, process.execPath, process.argv[1] ?? "")) {
-  // A v3 script that got this binary as `sentry-cli`: say it is `sentry` now
-  // instead of running v4 commands it was not written for.
-  process.stderr.write(SENTRY_CLI_RENAMED_MESSAGE);
-  process.exitCode = SENTRY_CLI_RENAMED_EXIT_CODE;
-} else if (
+warnWhenRunAsSentryCli(process);
+
+if (
   process.argv[2] === "__complete" &&
   !(
     typeof SENTRY_CLI_SEPARATE_COMPLETION !== "undefined" &&

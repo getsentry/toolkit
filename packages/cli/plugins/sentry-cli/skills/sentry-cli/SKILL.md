@@ -1,6 +1,6 @@
 ---
 name: sentry-cli
-version: 4.8.0-dev.0
+version: 4.9.0-dev.0
 description: Guide for using the Sentry CLI to interact with Sentry from the command line. Use when the user asks about viewing issues, events, projects, organizations, making API calls, or authenticating with Sentry via CLI.
 requires:
   bins: ["sentry"]
@@ -464,12 +464,18 @@ Manage Sentry issues
 - `sentry issue list [<org/project>]` — List issues in a project
 - `sentry issue events <issue>` — List events for a specific issue
 - `sentry issue tags <issue> <key>` — Show the top values of an issue tag
+- `sentry issue activity <issue>` — Show the activity feed and comments of an issue
+- `sentry issue user-reports <issue>` — List the feedback users left on an issue's events
 - `sentry issue explain <issue...>` — Analyze one or more issues using Seer AI
 - `sentry issue plan <issue>` — Generate a solution plan using Seer AI
 - `sentry issue view <issue...>` — View details of one or more issues
 - `sentry issue resolve <issue...>` — Mark one or more issues as resolved
 - `sentry issue unresolve <issue...>` — Reopen one or more resolved issues
 - `sentry issue archive <issue...>` — Archive (ignore) one or more issues
+- `sentry issue assign <issue assignee...>` — Assign one or more issues to a user or team
+- `sentry issue unassign <issue...>` — Clear the assignee of one or more issues
+- `sentry issue priority <issue priority...>` — Set the priority of one or more issues
+- `sentry issue comment <issue text...>` — Add a comment to an issue
 - `sentry issue merge <issue...>` — Merge 2+ issues into a single canonical group
 - `sentry issue link <issue> <url>` — Link an existing external issue
 - `sentry issue unlink <issue> <url>` — Unlink an external issue
@@ -484,6 +490,8 @@ View, list, and send Sentry events
 - `sentry event list <issue>` — List events for an issue
 - `sentry event send <target-or-file...>` — Send a Sentry event
 - `sentry event analytics [<org/project>]` — Analytics for events Sentry accepted and dropped
+- `sentry event attachment list <org/project/event-id...>` — List an event's attachments
+- `sentry event attachment download <org/project/event-id attachment-id...>` — Download an event attachment
 
 → Full flags and examples: `references/event.md`
 
@@ -525,7 +533,7 @@ Explore span, log, and metric attributes
 
 Manage mobile build artifacts
 
-- `sentry build upload <path...>` — Upload builds to a project
+- `sentry build upload <org/project/path...>` — Upload builds to a project
 - `sentry build download <build-id>` — Download a build artifact
 
 → Full flags and examples: `references/build.md`
@@ -549,7 +557,7 @@ CLI-related commands
 
 Manage code mappings for stack trace linking
 
-- `sentry code-mappings upload <path>` — Upload code mappings for stack trace linking
+- `sentry code-mappings upload <org/project/path...>` — Upload code mappings for stack trace linking
 
 → Full flags and examples: `references/code-mappings.md`
 
@@ -568,13 +576,13 @@ Work with debug information files
 
 - `sentry debug-files check <path>` — Inspect a debug information file
 - `sentry debug-files find <id...>` — Locate debug files for given debug identifiers
-- `sentry debug-files upload <path...>` — Upload debug information files to Sentry
+- `sentry debug-files upload <org/project/path...>` — Upload debug information files to Sentry
 - `sentry debug-files print-sources <path>` — List the source files a debug file references
 - `sentry debug-files bundle-sources <path>` — Bundle a debug file's source files for source context
 - `sentry debug-files bundle-jvm <path>` — Create a JVM source bundle for source context
-- `sentry debug-files proguard upload <path...>` — Upload ProGuard/R8 mapping files to Sentry
+- `sentry debug-files proguard upload <org/project/path...>` — Upload ProGuard/R8 mapping files to Sentry
 - `sentry debug-files proguard uuid <path>` — Compute the UUID for a ProGuard mapping file
-- `sentry debug-files dart-symbol-map upload <path>` — Upload a Dart/Flutter symbol map to Sentry
+- `sentry debug-files dart-symbol-map upload <org/project/path...>` — Upload a Dart/Flutter symbol map to Sentry
 - `sentry debug-files wasm split <input>` — Add build ids to WebAssembly modules and split out debug data
 
 → Full flags and examples: `references/debug-files.md`
@@ -735,7 +743,7 @@ Manage and compare snapshots
 
 - `sentry snapshots diff <base-dir> <head-dir>` — Compare two directories of snapshot images
 - `sentry snapshots download` — Download baseline snapshot images
-- `sentry snapshots upload <path>` — Upload snapshots to a project
+- `sentry snapshots upload <org/project/directory...>` — Upload snapshots to a project
 
 → Full flags and examples: `references/snapshots.md`
 
@@ -744,7 +752,7 @@ Manage and compare snapshots
 Manage sourcemaps
 
 - `sentry sourcemap inject <directory>` — Inject debug IDs into JavaScript files and sourcemaps
-- `sentry sourcemap upload <directory>` — Upload sourcemaps to Sentry
+- `sentry sourcemap upload <org/project/directory...>` — Upload sourcemaps to Sentry
 - `sentry sourcemap resolve <directory>` — Resolve and report sourcemap linkage for JavaScript files
 - `sentry sourcemap react-native gradle` — Upload a React Native bundle + sourcemap (Gradle build step)
 - `sentry sourcemap react-native xcode <script-arg...>` — Upload React Native sourcemaps (Xcode build step)

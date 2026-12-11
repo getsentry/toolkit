@@ -132,10 +132,17 @@ export function runUpsert<T extends Record<string, SqlValue>>(
 type MetadataRow = { key: string; value: string };
 
 /**
- * Read multiple values from the `metadata` key-value table in a single query.
+ * The key-value tables: `metadata` for settings and state the CLI can't get
+ * back, `cache_metadata` for values it can fetch or work out again.
+ */
+export type MetadataTable = "metadata" | "cache_metadata";
+
+/**
+ * Read multiple values from a key-value table in a single query.
  *
  * @param db - Database instance
  * @param keys - The metadata keys to read
+ * @param table - `metadata` (the default) or `cache_metadata`
  * @returns Map of key → value for keys that exist. Missing keys are omitted.
  *
  * @example
@@ -145,22 +152,24 @@ type MetadataRow = { key: string; value: string };
 export function getMetadata(
   db: QueryRunner,
   keys: string[],
+  table: MetadataTable = "metadata",
 ): Map<string, string> {
   if (keys.length === 0) {
     return new Map();
   }
   const placeholders = keys.map(() => "?").join(", ");
   const rows = db
-    .query(`SELECT key, value FROM metadata WHERE key IN (${placeholders})`)
+    .query(`SELECT key, value FROM ${table} WHERE key IN (${placeholders})`)
     .all(...keys) as MetadataRow[];
   return new Map(rows.map((r) => [r.key, r.value]));
 }
 
 /**
- * Write multiple key-value pairs to the `metadata` table in a single transaction.
+ * Write multiple key-value pairs to a key-value table in a single transaction.
  *
  * @param db - Database instance
  * @param entries - Object mapping metadata keys to string values
+ * @param table - `metadata` (the default) or `cache_metadata`
  *
  * @example
  * setMetadata(db, { "install.method": "binary", "install.path": "/usr/bin/sentry" });
@@ -168,6 +177,7 @@ export function getMetadata(
 export function setMetadata(
   db: QueryRunner,
   entries: Record<string, string>,
+  table: MetadataTable = "metadata",
 ): void {
   const pairs = Object.entries(entries);
   if (pairs.length === 0) {
@@ -175,26 +185,31 @@ export function setMetadata(
   }
   db.transaction(() => {
     for (const [key, value] of pairs) {
-      runUpsert(db, "metadata", { key, value }, ["key"]);
+      runUpsert(db, table, { key, value }, ["key"]);
     }
   })();
 }
 
 /**
- * Delete multiple keys from the `metadata` table in a single query.
+ * Delete multiple keys from a key-value table in a single query.
  *
  * @param db - Database instance
  * @param keys - The metadata keys to delete
+ * @param table - `metadata` (the default) or `cache_metadata`
  *
  * @example
  * clearMetadata(db, ["install.method", "install.path", "install.version"]);
  */
-export function clearMetadata(db: QueryRunner, keys: string[]): void {
+export function clearMetadata(
+  db: QueryRunner,
+  keys: string[],
+  table: MetadataTable = "metadata",
+): void {
   if (keys.length === 0) {
     return;
   }
   const placeholders = keys.map(() => "?").join(", ");
-  db.query(`DELETE FROM metadata WHERE key IN (${placeholders})`).run(...keys);
+  db.query(`DELETE FROM ${table} WHERE key IN (${placeholders})`).run(...keys);
 }
 
 // ---------------------------------------------------------------------------

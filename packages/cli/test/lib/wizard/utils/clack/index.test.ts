@@ -784,6 +784,39 @@ describe("questions a flag answers", () => {
     },
   );
 
+  it.each([true, false])(
+    "--update-packages answers the update question of an installed package (%s)",
+    async (answer) => {
+      setWizardAnswers({ "update-packages": answer });
+      const spawn = vi.spyOn(ChildProcess, "spawn");
+
+      await installPackage({
+        alreadyInstalled: true,
+        packageName: "@sentry/react-native",
+        packageManager: NPM,
+      });
+
+      expect(clackMock.confirm).not.toHaveBeenCalled();
+      expect(spawn.mock.calls.map(([, args]) => args)).toEqual(
+        answer ? [["install", "@sentry/react-native"]] : [],
+      );
+    },
+  );
+
+  it("an installed package's update question is asked without --update-packages", async () => {
+    mockUserResponse(clack.confirm as Mock, false);
+    const spawn = vi.spyOn(ChildProcess, "spawn");
+
+    await installPackage({
+      alreadyInstalled: true,
+      packageName: "@sentry/react-native",
+      packageManager: NPM,
+    });
+
+    expect(clackMock.confirm).toHaveBeenCalledTimes(1);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it.each(WIZARD_ANSWER_FLAG_NAMES)(
     "--%s's help and prompt show the same question",
     (flag) => {

@@ -4,7 +4,9 @@
  * GitLab CI runs a job in the image, with the image's entrypoint and with
  * `entrypoint: [""]`. `release propose-version` reads the commit through the
  * git copied into the image from the checkout mounted at /work, the image's
- * working directory. Run it from the repository root:
+ * working directory. A v3 job script's `sentry-cli`, with v3 syntax, runs too
+ * (the sentry-cli compat layer, src/lib/sentry-cli-compat.ts). Run it from the
+ * repository root:
  *
  *   node scripts/cli-docker-smoke-test.mjs <image> <platform>[,<platform>...]
  */
@@ -32,29 +34,42 @@ export function smokeTestImage({ image, platforms, checkout, head, docker }) {
     if (!version) {
       throw new Error(`${platform}: sentry --version printed nothing`);
     }
+    // propose-version needs a token but makes no API call.
+    const mount = ["--volume", `${checkout}:/work`];
+    const scripts = [
+      { script: "sentry --version", expected: version },
+      // Delete these two with the sentry-cli compat layer.
+      { script: "sentry-cli --version", expected: version },
+      {
+        script: "sentry-cli releases propose-version --auth-token smoke-test",
+        expected: head,
+        args: mount,
+      },
+    ];
     for (const entrypoint of [[], ["--entrypoint", ""]]) {
-      const fromShell = docker([
-        ...run,
-        ...entrypoint,
-        image,
-        "sh",
-        "-c",
-        "sentry --version",
-      ]).trim();
-      if (fromShell !== version) {
-        const how = entrypoint.length ? ' with --entrypoint ""' : "";
-        throw new Error(
-          `${platform}: sh -c "sentry --version"${how} printed ${JSON.stringify(fromShell)}, expected ${version}`,
-        );
+      for (const { script, expected, args = [] } of scripts) {
+        const output = docker([
+          ...run,
+          ...entrypoint,
+          ...args,
+          image,
+          "sh",
+          "-c",
+          script,
+        ]).trim();
+        if (output !== expected) {
+          const how = entrypoint.length ? ' with --entrypoint ""' : "";
+          throw new Error(
+            `${platform}: sh -c ${JSON.stringify(script)}${how} printed ${JSON.stringify(output)}, expected ${expected}`,
+          );
+        }
       }
     }
-    // propose-version needs a token but makes no API call.
     const proposed = docker([
       ...run,
       "--env",
       "SENTRY_AUTH_TOKEN=smoke-test",
-      "--volume",
-      `${checkout}:/work`,
+      ...mount,
       image,
       "release",
       "propose-version",
@@ -95,6 +110,8 @@ if (
       }),
   });
   for (const [platform, version] of versions) {
-    console.log(`${platform}: sentry ${version}; propose-version reads /work`);
+    console.log(
+      `${platform}: sentry ${version}; sentry-cli runs; propose-version reads /work`,
+    );
   }
 }

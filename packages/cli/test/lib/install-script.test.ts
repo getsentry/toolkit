@@ -29,10 +29,7 @@ import {
   toolkitDownload,
 } from "./install-scenarios.js";
 import { CI_ENV_VARS } from "../../src/lib/ci.js";
-import {
-  SENTRY_CLI_RENAMED_EXIT_CODE,
-  SENTRY_CLI_RENAMED_MESSAGE,
-} from "../../src/lib/sentry-cli-rename.js";
+import { SENTRY_CLI_SHIM_ARG } from "../../src/lib/sentry-cli-compat.js";
 import { at } from "../helpers.js";
 
 const installScript = join(import.meta.dirname, "..", "..", "install");
@@ -709,7 +706,7 @@ exit 127
       expect(recorded("setup-args")).toEqual([]);
     });
 
-    test("does not write the sentry-cli that says it is now sentry", () => {
+    test("does not write the sentry-cli that runs sentry", () => {
       const result = install();
 
       expect(result.status, result.output).toBe(0);
@@ -726,6 +723,45 @@ exit 127
         "curl -sL https://sentry.io/get-cli/ | SENTRY_CLI_VERSION=3 sh",
       );
       expect(recorded("curl-urls")).toEqual([]);
+    });
+  });
+
+  // The macOS builds embed Node.js 24, which crashes at launch before macOS
+  // 13.5, so the installer stops before any download.
+  describe("on macOS", () => {
+    function fakeMacOS(version: string) {
+      fakePlatform("Darwin", "x86_64");
+      writeFileSync(join(binDir, "sw_vers"), `#!/bin/sh\necho '${version}'\n`, {
+        mode: 0o700,
+      });
+    }
+
+    test.each(["12.7.6", "13.4.1"])(
+      "points macOS %s to the npm package",
+      (version) => {
+        fakeMacOS(version);
+
+        const result = install();
+
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain(
+          `Sentry CLI v4 needs macOS 13.5 or later, and this Mac runs macOS ${version}. Install Node.js 22 and run: npm install -g sentry`,
+        );
+        expect(recorded("curl-urls")).toEqual([]);
+        expect(recorded("setup-args")).toEqual([]);
+      },
+    );
+
+    test("installs on macOS 13.5", () => {
+      fakeMacOS("13.5");
+      serve("sentry-darwin-x64");
+
+      const result = install();
+
+      expect(result.status, result.output).toBe(0);
+      expect(recorded("curl-urls").at(-1)).toBe(
+        toolkitDownload(LATEST_VERSION, "sentry-darwin-x64.gz"),
+      );
     });
   });
 
@@ -933,14 +969,42 @@ exec ${realCurl} "\${args[@]}"
   describe("sentry-cli", () => {
     const shim = () => join(installDir, "sentry-cli");
 
-    test("says sentry-cli is now sentry and fails, even for --version", () => {
+    /** Run the installed `sentry-cli`, and the arguments it ran `sentry` with. */
+    function runShim(args: string[]) {
+      rmSync(join(testDir, "post-args"), { force: true });
+      rmSync(join(testDir, "post-binary"), { force: true });
+      const run = spawnSync(shim(), args, { encoding: "utf8", env });
+      return {
+        status: run.status,
+        args: recorded("post-args"),
+        binary: recorded("post-binary"),
+      };
+    }
+
+    test("runs the sentry next to it as sentry-cli", () => {
       const result = install();
       expect(result.status, result.output).toBe(0);
 
-      const run = spawnSync(shim(), ["--version"], { encoding: "utf8" });
-      expect(run.status).toBe(SENTRY_CLI_RENAMED_EXIT_CODE);
-      expect(run.stderr).toBe(SENTRY_CLI_RENAMED_MESSAGE);
-      expect(run.stdout).toBe("");
+      expect(
+        runShim(["debug-files", "upload", "--include-sources", "my dSYMs"]),
+      ).toEqual({
+        status: 0,
+        args: [
+          SENTRY_CLI_SHIM_ARG,
+          "debug-files",
+          "upload",
+          "--include-sources",
+          "my dSYMs",
+        ],
+        binary: [join(installDir, "sentry")],
+      });
+    });
+
+    test("exits with the exit code of sentry", () => {
+      install();
+      env["SENTRY_TEST_POST_EXIT"] = "3";
+
+      expect(runShim(["--version"]).status).toBe(3);
     });
 
     test("replaces its own sentry-cli on a later install", () => {
@@ -948,17 +1012,15 @@ exec ${realCurl} "\${args[@]}"
       writeFileSync(
         shim(),
         readFileSync(shim(), "utf8").replace(
-          SENTRY_CLI_RENAMED_MESSAGE,
-          "An older message\n",
+          SENTRY_CLI_SHIM_ARG,
+          "an-older-argument",
         ),
       );
 
       const result = install();
 
       expect(result.status, result.output).toBe(0);
-      expect(spawnSync(shim(), { encoding: "utf8" }).stderr).toBe(
-        SENTRY_CLI_RENAMED_MESSAGE,
-      );
+      expect(runShim([]).args).toEqual([SENTRY_CLI_SHIM_ARG]);
     });
 
     test("keeps a sentry-cli in the install directory that it did not write", () => {

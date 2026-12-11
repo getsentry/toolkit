@@ -18,7 +18,11 @@ import { formatIssueDetails, muted } from "../../lib/formatters/index.js";
 import { filterFieldsIfSet } from "../../lib/formatters/json.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
-import { parseRelativeParts, UNIT_SECONDS } from "../../lib/time-range.js";
+import {
+  parseRelativeParts,
+  tryParseTimestamp,
+  UNIT_SECONDS,
+} from "../../lib/time-range.js";
 import type { SentryIssue } from "../../types/index.js";
 import type { IssueSubstatus } from "../../types/sentry.js";
 import { type IssuesArguments, issuesPositional } from "./positional.js";
@@ -26,6 +30,7 @@ import {
   formatIssueUpdates,
   type IssueStatusUpdates,
   jsonTransformIssueUpdates,
+  REASON_FLAG,
   updateIssues,
 } from "./status-update.js";
 
@@ -98,10 +103,13 @@ function tryVerboseDuration(raw: string): number | undefined {
   return secs !== undefined ? Math.ceil((num * secs) / 60) : undefined;
 }
 
-/** Try parsing as an absolute ISO date, returning delta in minutes from now. */
+/**
+ * Try parsing as an absolute timestamp, in any format `parseTimestamp`
+ * takes, returning delta in minutes from now.
+ */
 function tryAbsoluteDate(raw: string): number | undefined {
-  const ts = Date.parse(raw);
-  if (Number.isNaN(ts)) {
+  const ts = tryParseTimestamp(raw);
+  if (ts === undefined) {
     return;
   }
   const deltaMinutes = Math.ceil((ts - Date.now()) / 60_000);
@@ -117,7 +125,7 @@ function tryAbsoluteDate(raw: string): number | undefined {
  * Parse a duration string into minutes.
  *
  * Accepts short (`30m`, `1h`, `7d`), verbose (`30minutes`, `2hours`),
- * and ISO date strings resolved relative to now.
+ * and timestamps (ISO 8601, Unix, RFC 2822) resolved relative to now.
  */
 function parseDurationMinutes(raw: string): number | undefined {
   return (
@@ -283,6 +291,7 @@ export function parseUntilSpec(raw: string): UntilSpec {
 type ArchiveFlags = {
   readonly json: boolean;
   readonly fields?: string[];
+  readonly reason?: string;
   readonly until?: string;
 };
 
@@ -405,6 +414,10 @@ export const archiveCommand = buildCommand({
         description: "`ignore` is an alias for `archive`",
         run: "issue ignore CLI-G5 --until auto",
       },
+      {
+        description: "Archive and say why in a comment on the issue",
+        run: 'issue archive CLI-G5 --reason "Expected during the migration"',
+      },
     ],
   },
   output: {
@@ -429,6 +442,7 @@ export const archiveCommand = buildCommand({
           "Condition for unarchival: forever, auto (or escalating), 30m, 10x, 10u, 10x/5m, etc.",
         optional: true,
       },
+      reason: REASON_FLAG,
     },
     aliases: { u: "until" },
   },
@@ -460,6 +474,7 @@ export const archiveCommand = buildCommand({
         log.debug(`Archived ${updated.shortId}`);
         return updated;
       },
+      flags.reason,
     );
     yield new CommandOutput(result);
   },

@@ -427,12 +427,14 @@ export async function installPackage({
 }: InstallPackageOptions): Promise<{ packageManager?: PackageManager }> {
   return await traceStep("install-package", async () => {
     if (alreadyInstalled && askBeforeUpdating) {
-      const shouldUpdatePackage = await abortIfCancelled(
-        clack.confirm({
-          message: `The ${chalk.bold.cyan(
-            packageNameDisplayLabel ?? packageName,
-          )} package is already installed. Do you want to update it to the latest version?`,
-        }),
+      const shouldUpdatePackage = await answerOrAsk("update-packages", () =>
+        abortIfCancelled(
+          clack.confirm({
+            message: `The ${chalk.bold.cyan(
+              packageNameDisplayLabel ?? packageName,
+            )} package is already installed. Do you want to update it to the latest version?`,
+          }),
+        ),
       );
 
       if (!shouldUpdatePackage) {
@@ -969,6 +971,18 @@ function runFormatterCommand(
 }
 
 /**
+ * Ask whether to run the project's formatters, unless `--run-formatters` or
+ * `--no-run-formatters` already answered.
+ *
+ * @param message - The question, which names the formatters the project has
+ */
+async function confirmRunFormatters(message: string): Promise<boolean> {
+  return await answerOrAsk("run-formatters", () =>
+    abortIfCancelled(clack.confirm({ message })),
+  );
+}
+
+/**
  * Runs available formatters (Prettier and/or Biome) on the changed or untracked files in the project.
  * This function provides a unified interface for running multiple formatters with a single user prompt.
  *
@@ -1006,7 +1020,7 @@ export async function runFormatters(_opts: {
             " and ",
           )} in your project. Do you want to run them on your files?`;
 
-    const shouldRun = await abortIfCancelled(clack.confirm({ message }));
+    const shouldRun = await confirmRunFormatters(message);
 
     if (!shouldRun) {
       return;
@@ -1087,11 +1101,8 @@ export async function runPrettierIfInstalled(_opts: {
     }
 
     // prompt the user if they want to run prettier
-    const shouldRunPrettier = await abortIfCancelled(
-      clack.confirm({
-        message:
-          "Looks like you have Prettier in your project. Do you want to run it on your files?",
-      }),
+    const shouldRunPrettier = await confirmRunFormatters(
+      "Looks like you have Prettier in your project. Do you want to run it on your files?",
     );
 
     if (!shouldRunPrettier) {
@@ -1145,11 +1156,8 @@ export async function runBiomeIfInstalled(_opts: {
     }
 
     // prompt the user if they want to run biome
-    const shouldRunBiome = await abortIfCancelled(
-      clack.confirm({
-        message:
-          "Looks like you have Biome in your project. Do you want to run it on your files?",
-      }),
+    const shouldRunBiome = await confirmRunFormatters(
+      "Looks like you have Biome in your project. Do you want to run it on your files?",
     );
 
     if (!shouldRunBiome) {

@@ -6,6 +6,7 @@
  * pattern as api-client.seer.test.ts.
  */
 
+import { buffer } from "node:stream/consumers";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as Sentry from "@sentry/node";
 import { number, object, string } from "valibot";
@@ -20,9 +21,11 @@ import {
   createProject,
   createProjectWithAutoTeam,
   createTeam,
+  downloadEventAttachment,
   getCurrentUser,
   getDetailedTrace,
   getEvent,
+  getEventAttachment,
   findIssueInOrgs,
   getIssueByShortId,
   getIssueInOrg,
@@ -1143,6 +1146,55 @@ describe("events.ts", () => {
         "attachment-2",
       ]);
       expect(requestCount).toBe(2);
+    });
+  });
+
+  describe("event attachment download", () => {
+    const target = {
+      org: "test-org",
+      project: "test-project",
+      eventId: "evt-abc",
+      attachmentId: "42",
+    };
+    test("getEventAttachment reads metadata without download", async () => {
+      globalThis.fetch = mockFetch(async (input, init) => {
+        const url = new URL(new Request(input, init).url);
+        expect(url.pathname).toContain(
+          "/projects/test-org/test-project/events/evt-abc/attachments/42/",
+        );
+        expect(url.searchParams.has("download")).toBe(false);
+        return Response.json({ id: "42", name: "dump.dmp" });
+      });
+
+      const attachment = await getEventAttachment(target);
+
+      expect(attachment).toMatchObject({ id: "42", name: "dump.dmp" });
+    });
+
+    test("downloadEventAttachment streams the bytes", async () => {
+      const bytes = new Uint8Array([0, 1, 2, 255, 254]);
+      globalThis.fetch = mockFetch(async (input, init) => {
+        const url = new URL(new Request(input, init).url);
+        expect(url.pathname).toContain(
+          "/projects/test-org/test-project/events/evt-abc/attachments/42/",
+        );
+        expect(url.searchParams.get("download")).toBe("1");
+        return new Response(bytes, {
+          status: 200,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+      });
+      const body = await downloadEventAttachment(target);
+
+      expect(new Uint8Array(await buffer(body))).toEqual(bytes);
+    });
+
+    test("downloadEventAttachment throws on an API error", async () => {
+      globalThis.fetch = mockFetch(async () =>
+        Response.json({ detail: "Not found" }, { status: 404 }),
+      );
+
+      await expect(downloadEventAttachment(target)).rejects.toThrow(ApiError);
     });
   });
 

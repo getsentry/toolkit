@@ -204,7 +204,7 @@ Set the ${chalk.cyan(
     2. For production builds, run ${chalk.bold(
       `flutter build apk --obfuscate --split-debug-info=build/debug-info --extra-gen-snapshot-options=--save-obfuscation-map=${dartSymbolMapPath}`,
     )} (or ios/macos) then ${chalk.bold(
-      "flutter pub run sentry_dart_plugin",
+      "dart run sentry_dart_plugin",
     )} to upload debug symbols
     3. View your ${mainPatched ? "test error" : "errors"} and transaction data at ${issuesPageLink}
     

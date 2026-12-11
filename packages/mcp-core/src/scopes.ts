@@ -5,6 +5,6 @@ export const SCOPES = {
   "team:write": "Write team data",
   "event:write": "Write event data",
   "alerts:write": "Write alert rules",
-  "inbox:read": "Read your personal Inbox",
-  "inbox:write": "Mark and remove items in your personal Inbox",
+  "dashboard:read": "Read dashboards",
+  "dashboard:write": "Write dashboards",
 };

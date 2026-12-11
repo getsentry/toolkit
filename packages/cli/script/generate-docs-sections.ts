@@ -541,7 +541,11 @@ function generateSelfHostedEnvVarsTable(): string {
  * adding or removing build targets.
  */
 const PLATFORM_ROWS: readonly [string, string, string][] = [
-  ["macOS", "x64, arm64 (Apple Silicon)", ""],
+  [
+    "macOS",
+    "x64, arm64 (Apple Silicon)",
+    "macOS 13.5 or later. On older macOS, use <code>npm install -g sentry</code> with Node.js 22",
+  ],
   [
     "Linux (glibc)",
     "x64, arm64",

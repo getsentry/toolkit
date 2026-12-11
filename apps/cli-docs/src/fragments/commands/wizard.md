@@ -34,7 +34,11 @@ When it reaches a question that nothing answered and its input has ended
 there with exit code 1 instead of finishing as if it had succeeded. Changes
 it made before that question stay. Every wizard ends by asking whether to add
 a project-scoped MCP server configuration, after all its changes are made, so
-pass `--no-mcp` to let such a run finish with exit code 0. The React Native
+pass `--no-mcp` to let such a run finish with exit code 0. The JavaScript
+wizards also ask whether to update a Sentry package that is already installed
+and whether to run Prettier or Biome on the changed files, when the project
+has one. Answer those with `--update-packages` or `--no-update-packages`, and
+`--run-formatters` or `--no-run-formatters`. The React Native
 wizard's closing question, whether the test event arrived, only confirms the
 setup, so it is skipped when stdin is not a terminal.
 
