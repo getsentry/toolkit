@@ -6734,7 +6734,7 @@
   {
     "name": "get_dashboard_details",
     "title": "Get Dashboard Details",
-    "description": "Get one Sentry dashboard by numeric ID or exact title: its widgets with saved query definitions and transformations, projects, environments, filters, and layout. Returns saved queries, not live widget data. To find a dashboard, use find_dashboards.",
+    "description": "Get one Sentry dashboard by numeric ID or exact title: its widgets with saved query definitions and transformations, projects, environments, filters, and layout, plus material unintentional drops behind its charts. Returns saved queries, not live widget data. To find a dashboard, use find_dashboards.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -7040,6 +7040,36 @@
             "widgets"
           ],
           "additionalProperties": false
+        },
+        "droppedData": {
+          "description": "Datasets behind the dashboard's charts where Sentry dropped at least 5% of events unintentionally (quota, rate limits, abuse) over its projects, environments, and period. Omitted when none were.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "dataset": {
+                "type": "string",
+                "enum": ["spans", "logs", "metrics", "errors"]
+              },
+              "totalDropped": {
+                "type": "number",
+                "description": "Events Sentry dropped unintentionally over the period."
+              },
+              "share": {
+                "type": "number",
+                "description": "Dropped share of accepted plus dropped events, from 0 to 1."
+              },
+              "dominantReasons": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Up to three drop reasons, highest volume first."
+              }
+            },
+            "required": ["dataset", "totalDropped", "share", "dominantReasons"],
+            "additionalProperties": false
+          }
         }
       },
       "required": ["dashboard"],

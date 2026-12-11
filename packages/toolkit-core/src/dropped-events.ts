@@ -53,7 +53,6 @@ export function dashboardDroppedEventsDatasets(
 interface DroppedEventsBucket {
   outcome: string;
   reason: string;
-  start: number;
   count: number;
   tags?: readonly string[] | undefined;
 }
