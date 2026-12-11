@@ -273,8 +273,8 @@ export {
 } from "./api/traces.js";
 export {
   listTimeseriesAnnotations,
+  type TimeseriesAnnotation,
   type TimeseriesAnnotationListOptions,
-  type TimeseriesAnnotationSort,
 } from "./api/timeseries-annotations.js";
 export {
   getCustomerTrialInfo,

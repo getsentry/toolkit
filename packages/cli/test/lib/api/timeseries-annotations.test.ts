@@ -2,7 +2,8 @@
  * Tests for the timeseries annotation list request.
  *
  * The client calls the generated `@sentry/api` operation, sends the window and
- * filters, validates the returned rows, and follows the Link cursor.
+ * filters newest first, keeps the fields the overlay shows, and reports the
+ * Link cursor.
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -88,18 +89,14 @@ describe("listTimeseriesAnnotations", () => {
     globalThis.fetch = originalFetch;
   });
 
-  test("sends the window and filters, and returns the rows with releases", async () => {
-    const captured = captureRequest([STORED, RELEASE]);
+  test("asks for the newest rows in the window, and keeps the shown fields", async () => {
+    const captured = captureRequest([RELEASE, STORED]);
 
     const result = await listTimeseriesAnnotations("test-org", {
-      limit: 25,
+      limit: 100,
       projectId: 7,
       environment: ["prod", "canary"],
       scope: ["errors", "global"],
-      annotationType: ["inbound_filter_change"],
-      severity: ["high"],
-      sort: "-timestamp",
-      pin: true,
       statsPeriod: "90d",
     });
 
@@ -107,40 +104,38 @@ describe("listTimeseriesAnnotations", () => {
     expect(url.pathname).toContain(
       "/api/0/organizations/test-org/timeseries-annotations/",
     );
-    expect(url.searchParams.get("per_page")).toBe("25");
+    expect(url.searchParams.get("per_page")).toBe("100");
+    expect(url.searchParams.get("sort")).toBe("-timestamp");
     expect(url.searchParams.getAll("project")).toEqual(["7"]);
     expect(url.searchParams.getAll("environment")).toEqual(["prod", "canary"]);
     expect(url.searchParams.getAll("scope")).toEqual(["errors", "global"]);
-    expect(url.searchParams.getAll("annotationType")).toEqual([
-      "inbound_filter_change",
-    ]);
-    expect(url.searchParams.get("severity")).toBe("high");
-    expect(url.searchParams.get("sort")).toBe("-timestamp");
-    expect(url.searchParams.get("pin")).toBe("pinned");
     expect(url.searchParams.get("statsPeriod")).toBe("90d");
-    expect(result.data).toEqual([STORED, RELEASE]);
+    expect(url.searchParams.has("annotationType")).toBe(false);
+    expect(result.data).toEqual([
+      {
+        startTimestamp: RELEASE.startTimestamp,
+        annotationType: "releases",
+        title: "frontend@abc",
+        description: "Release frontend@abc",
+      },
+      {
+        startTimestamp: STORED.startTimestamp,
+        annotationType: "inbound_filter_change",
+        title: "Dropped legacy browsers",
+        description: "Inbound filter now drops legacy browsers.",
+      },
+    ]);
+    expect(result.nextCursor).toBeUndefined();
   });
 
-  test("follows the Link cursor", async () => {
-    const first = captureRequest([STORED], "1:1:0");
+  test("reports a next cursor when more rows overlap the window", async () => {
+    captureRequest([STORED], "1:1:0");
     const page = await listTimeseriesAnnotations("test-org", { limit: 1 });
     expect(page.nextCursor).toBe("1:1:0");
-    expect(new URL(first.urls()[0] ?? "").searchParams.has("cursor")).toBe(
-      false,
-    );
-
-    const resumed = captureRequest([RELEASE]);
-    await listTimeseriesAnnotations("test-org", {
-      limit: 1,
-      cursor: page.nextCursor,
-    });
-    expect(new URL(resumed.urls()[0] ?? "").searchParams.get("cursor")).toBe(
-      "1:1:0",
-    );
   });
 
-  test("rejects a row that is missing its id", async () => {
-    captureRequest([{ title: "no id" }]);
+  test("rejects a row that is missing its title", async () => {
+    captureRequest([{ ...STORED, title: undefined }]);
     await expect(
       listTimeseriesAnnotations("test-org", { limit: 25 }),
     ).rejects.toBeInstanceOf(ApiError);

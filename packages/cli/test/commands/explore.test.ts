@@ -171,6 +171,9 @@ let queryEventsTimeSeriesSpy: MockInstance<
   (typeof apiClient)["queryEventsTimeSeries"]
 >;
 let queryMetricsMetaSpy: MockInstance<(typeof apiClient)["queryMetricsMeta"]>;
+let listTimeseriesAnnotationsSpy: MockInstance<
+  (typeof apiClient)["listTimeseriesAnnotations"]
+>;
 let listReplaysSpy: MockInstance<(typeof apiClient)["listReplays"]>;
 let resolveTargetSpy: MockInstance<
   (typeof resolveTarget)["resolveOrgOptionalTarget"]
@@ -200,6 +203,11 @@ beforeEach(async () => {
   queryEventsTimeSeriesSpy.mockResolvedValue(MOCK_TIME_SERIES_RESPONSE);
   queryMetricsMetaSpy = vi.spyOn(apiClient, "queryMetricsMeta");
   queryMetricsMetaSpy.mockResolvedValue(MOCK_METRICS_META);
+  listTimeseriesAnnotationsSpy = vi.spyOn(
+    apiClient,
+    "listTimeseriesAnnotations",
+  );
+  listTimeseriesAnnotationsSpy.mockResolvedValue({ data: [] });
   listReplaysSpy = vi.spyOn(apiClient, "listReplays");
   listReplaysSpy.mockResolvedValue({
     data: MOCK_REPLAYS_RESPONSE,
@@ -228,6 +236,7 @@ afterEach(() => {
   queryEventsSpy.mockRestore();
   queryEventsTimeSeriesSpy.mockRestore();
   queryMetricsMetaSpy.mockRestore();
+  listTimeseriesAnnotationsSpy.mockRestore();
   listReplaysSpy.mockRestore();
   resolveTargetSpy.mockRestore();
   resolveProjectIdSpy.mockRestore();
@@ -804,6 +813,8 @@ describe("sentry explore", () => {
       expect(JSON.parse(result.getStdout())).toEqual({
         ...MOCK_TIME_SERIES_RESPONSE,
         dataset: "errors",
+        annotations: [],
+        annotationsTruncated: false,
       });
       expect(queryEventsSpy).not.toHaveBeenCalled();
       expect(resolveCursorSpy).not.toHaveBeenCalled();
@@ -872,6 +883,79 @@ describe("sentry explore", () => {
             "project:web environment:production is_transaction:true (is_transaction:true OR span.op:http.server)",
         }),
       );
+    });
+
+    test("fetches annotations for the chart window by default, oldest first", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "web" });
+      resolveProjectIdSpy.mockResolvedValue(42);
+      const newer = {
+        startTimestamp: "2025-01-01T00:02:00Z",
+        annotationType: "releases",
+        title: "web@2",
+        description: "Release web@2",
+      };
+      const older = {
+        startTimestamp: "2025-01-01T00:01:00Z",
+        annotationType: "feature_flag_change",
+        title: "checkout-v2 on",
+        description: "Flag checkout-v2 turned on",
+      };
+      listTimeseriesAnnotationsSpy.mockResolvedValue({
+        data: [newer, older],
+        nextCursor: "0:100:0",
+      });
+
+      const result = await runExploreArgs([
+        "test-org/web",
+        "--json",
+        "-b",
+        "-e",
+        "prod",
+        "--period",
+        "5m",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(listTimeseriesAnnotationsSpy).toHaveBeenCalledWith("test-org", {
+        projectId: 42,
+        environment: ["prod"],
+        scope: ["errors", "global"],
+        statsPeriod: "5m",
+        limit: 100,
+      });
+      expect(JSON.parse(result.getStdout())).toMatchObject({
+        annotations: [older, newer],
+        annotationsTruncated: true,
+      });
+    });
+
+    test("does not require --time-series for --no-annotations, and skips the request", async () => {
+      const series = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "-b",
+        "--no-annotations",
+      ]);
+      const table = await runExploreArgs(["test-org/", "--no-annotations"]);
+
+      expect(series.exitCode).toBe(0);
+      expect(table.exitCode).toBe(0);
+      expect(listTimeseriesAnnotationsSpy).not.toHaveBeenCalled();
+      expect(JSON.parse(series.getStdout())).not.toHaveProperty("annotations");
+    });
+
+    test("still returns the time series when the organization has no annotations feature", async () => {
+      listTimeseriesAnnotationsSpy.mockRejectedValue(
+        new ApiError("Not found", 404),
+      );
+
+      const result = await runExploreArgs(["test-org/", "--json", "-b"]);
+
+      expect(result.exitCode).toBe(0);
+      expect(JSON.parse(result.getStdout())).toEqual({
+        ...MOCK_TIME_SERIES_RESPONSE,
+        dataset: "errors",
+      });
     });
 
     test("explains a rejected temporal field without retrying or hiding the backend detail", async () => {
