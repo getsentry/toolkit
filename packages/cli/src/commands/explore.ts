@@ -16,6 +16,9 @@ import type { SentryContext } from "../context.js";
 import {
   isReplaySortValue,
   listReplays,
+  listTimeseriesAnnotations,
+  type TimeseriesAnnotation,
+  type TimeseriesAnnotationListOptions,
   REPLAY_SORT_FIELDS,
   queryEvents,
   queryEventsTimeSeries,
@@ -43,7 +46,11 @@ import {
   datasetDisplayName,
   isEventsDataset,
 } from "../lib/datasets.js";
-import { toSearchQueryError, ValidationError } from "../lib/errors.js";
+import {
+  ApiError,
+  toSearchQueryError,
+  ValidationError,
+} from "../lib/errors.js";
 import { toExploreFieldError } from "../lib/explore-errors.js";
 import {
   resolveTimeSeriesInterval,
@@ -120,6 +127,57 @@ const DEFAULT_PERIOD = "24h";
 /** Command key for pagination cursor storage */
 const PAGINATION_KEY = "explore";
 
+/**
+ * Annotation scopes to overlay for an explore dataset: the dataset's own scope
+ * plus `global`, which draws on every timeline. Omitting a dataset-specific
+ * scope would also pull in annotations meant for other charts.
+ */
+function annotationScopesForDataset(dataset: string): string[] {
+  const own: Record<string, string> = {
+    errors: "errors",
+    spans: "spans",
+    logs: "logs",
+    tracemetrics: "tracemetrics",
+  };
+  const scope = own[dataset];
+  return scope ? [scope, "global"] : ["global"];
+}
+
+/** Cap on overlaid annotations; a crowded window is still readable, not paged. */
+const ANNOTATION_OVERLAY_LIMIT = 100;
+
+/** Annotations for one chart, oldest first, and whether older ones were cut. */
+type AnnotationOverlay = {
+  annotations: TimeseriesAnnotation[];
+  annotationsTruncated: boolean;
+};
+
+/**
+ * Fetch the newest annotations in the chart window. Resolves to undefined when
+ * the endpoint 404s, as it does for an organization without the annotations
+ * feature or an older self-hosted install, so the chart still renders.
+ */
+async function fetchAnnotationOverlay(
+  org: string,
+  options: Omit<TimeseriesAnnotationListOptions, "limit">,
+): Promise<AnnotationOverlay | undefined> {
+  try {
+    const page = await listTimeseriesAnnotations(org, {
+      ...options,
+      limit: ANNOTATION_OVERLAY_LIMIT,
+    });
+    return {
+      annotations: page.data.toReversed(),
+      annotationsTruncated: page.nextCursor !== undefined,
+    };
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) {
+      return;
+    }
+    throw error;
+  }
+}
+
 const DATASETS = buildDatasetParser(
   ["errors", "spans", "tracemetrics", "logs", "replays"],
   [...LEGACY_TRANSACTION_DATASETS],
@@ -169,6 +227,7 @@ type ExploreFlags = {
   readonly limit?: number;
   /** Bucket duration or "auto"; omitted for tabular output. */
   readonly "time-series"?: string;
+  readonly "no-annotations": boolean;
   readonly cursor?: string;
   readonly json: boolean;
   readonly fresh: boolean;
@@ -892,6 +951,12 @@ export const exploreCommand = buildListCommand("explore", {
         optional: true,
       },
       "time-series": TIME_SERIES_FLAG,
+      "no-annotations": {
+        kind: "boolean",
+        brief:
+          "Skip the annotations (releases, outages, feature flags) drawn on time series",
+        default: false,
+      },
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -996,37 +1061,50 @@ export const exploreCommand = buildListCommand("explore", {
         timeParams,
         timeSeriesFlagInterval(flags["time-series"]),
       );
-      const response = await withProgress(
+      const [response, overlay] = await withProgress(
         {
           message: `Querying ${resolved.dataset} time series in ${project ? `${org}/${project}` : org}...`,
           json: flags.json,
         },
         () =>
-          queryEventsTimeSeries(org, {
-            fields: fieldList,
-            dataset: resolved.dataset,
-            query: resolved.query,
-            projectId,
-            interval,
-            ...timeParams,
-          }).catch((error: unknown): never => {
-            const fieldError = toExploreFieldError(error, {
-              dataset: datasetDisplayName(resolved.dataset),
+          Promise.all([
+            queryEventsTimeSeries(org, {
               fields: fieldList,
-              userFields: (flags.field ?? []).filter(
-                (field) => !flags.metric || !isAggregateFieldOrEquation(field),
-              ),
-              sort: undefined,
-              userSort: undefined,
-            });
-            throw toSearchQueryError(fieldError, flags.query);
-          }),
+              dataset: resolved.dataset,
+              query: resolved.query,
+              projectId,
+              interval,
+              ...timeParams,
+            }).catch((error: unknown): never => {
+              const fieldError = toExploreFieldError(error, {
+                dataset: datasetDisplayName(resolved.dataset),
+                fields: fieldList,
+                userFields: (flags.field ?? []).filter(
+                  (field) =>
+                    !flags.metric || !isAggregateFieldOrEquation(field),
+                ),
+                sort: undefined,
+                userSort: undefined,
+              });
+              throw toSearchQueryError(fieldError, flags.query);
+            }),
+            // The annotation request runs alongside the series query.
+            flags["no-annotations"]
+              ? undefined
+              : fetchAnnotationOverlay(org, {
+                  projectId,
+                  environment,
+                  scope: annotationScopesForDataset(resolved.dataset),
+                  ...timeParams,
+                }),
+          ]),
       );
       yield new CommandOutput({
         ...response,
         dataset: resolved.dataset,
         org,
         project,
+        ...overlay,
       });
       return;
     }

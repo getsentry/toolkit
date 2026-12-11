@@ -202,6 +202,79 @@ describe("formatExploreTimeSeriesHuman", () => {
       "No time series returned",
     );
   });
+
+  test("flags each annotation in the bucket it starts in when there is no chart", () => {
+    const data = makeData();
+    data.annotations = [
+      {
+        // A range that began before the window lands in the first bucket.
+        startTimestamp: "2025-12-31T23:00:00Z",
+        annotationType: "outage",
+        title: "Ingest degraded",
+        description: "Partial outage",
+      },
+      {
+        startTimestamp: "2026-01-01T00:07:00Z",
+        annotationType: "feature_flag_change",
+        title: "checkout-v2 on",
+        description: "Flag turned on",
+      },
+    ];
+    const lines = formatExploreTimeSeriesHuman(data).split("\n");
+    expect(lines.find((line) => line.includes("ANNOTATIONS"))).toBeDefined();
+    expect(
+      lines.find((line) => line.startsWith("│ 2026-01-01 00:00:00")),
+    ).toContain("outage Ingest degraded");
+    expect(
+      lines.find((line) => line.startsWith("│ 2026-01-01 00:05:00")),
+    ).toContain("feature_flag_change");
+    expect(
+      lines.find((line) => line.startsWith("│ 2026-01-01 00:10:00")),
+    ).not.toContain("checkout-v2");
+    // The table replaces the chart key, and identifiers stay whole.
+    expect(lines.join("\n")).not.toContain("**Annotations**");
+    expect(lines.join("\n")).not.toContain("Annotations\n");
+  });
+
+  test("adds no annotation column when the window has none", () => {
+    const data = makeData();
+    data.annotations = [];
+    expect(formatExploreTimeSeriesHuman(data)).not.toContain("ANNOTATIONS");
+  });
+
+  test("says when older annotations were left out", () => {
+    const data = makeData();
+    data.annotations = [
+      {
+        startTimestamp: "2026-01-01T00:07:00Z",
+        annotationType: "releases",
+        title: "web@2",
+        description: "Release web@2",
+      },
+    ];
+    data.annotationsTruncated = true;
+    expect(formatExploreTimeSeriesHuman(data)).toContain(
+      "Only the newest 1 annotations in this window are shown.",
+    );
+  });
+
+  test("JSON keeps the annotations and whether they were capped", () => {
+    const data = makeData();
+    const annotation = {
+      startTimestamp: "2026-01-01T00:07:00Z",
+      annotationType: "sdk_update",
+      title: "Upgraded SDK",
+      description: "Bumped to 8.2",
+    };
+    data.annotations = [annotation];
+    data.annotationsTruncated = false;
+    const json = jsonTransformExploreTimeSeries(data, ["value"]) as {
+      annotations: unknown[];
+      annotationsTruncated: boolean;
+    };
+    expect(json.annotations).toEqual([annotation]);
+    expect(json.annotationsTruncated).toBe(false);
+  });
 });
 
 /** Decode the emitted Kitty RGBA payload, including continuation chunks. */
@@ -357,6 +430,50 @@ describe("Explore time-series graphics", () => {
       }
     },
   );
+
+  test("marks each annotation on the chart at its bucket, with a numbered key", () => {
+    const data = makeData();
+    at(at(data.timeSeries, 0).values, 2).incomplete = false;
+    data.annotations = [
+      {
+        startTimestamp: "2026-01-01T00:07:00Z",
+        annotationType: "feature_flag_change",
+        title: "checkout-v2 on",
+        description: "Flag turned on",
+      },
+    ];
+
+    const output = formatExploreTimeSeriesHuman(data);
+    const image = at(kittyImages(output), 0);
+
+    // Columns that carry the marker color: one dashed line in the middle bucket.
+    const marker = [240, 54, 154, 255];
+    const columns = new Set<number>();
+    for (let y = 8; y < 40; y += 1) {
+      for (let x = 0; x < image.width; x += 1) {
+        const offset = (y * image.width + x) * 4;
+        if (
+          [...image.data.subarray(offset, offset + 4)].every(
+            (channel, index) => channel === marker[index],
+          )
+        ) {
+          columns.add(x);
+        }
+      }
+    }
+    expect(columns.size).toBe(1);
+    const lineX = must([...columns][0]);
+    expect(lineX).toBeGreaterThan(image.width / 3);
+    expect(lineX).toBeLessThan((image.width * 2) / 3);
+    expect(textPixels(image, lineX + 2, 0, 1)).toEqual(
+      labelPixels("1", [240, 54, 154]),
+    );
+    // The key under the chart names the numbered marker; no bucket table.
+    expect(output).toContain("Annotations");
+    expect(output).toContain("2026-01-01 00:07:00 UTC");
+    expect(output).toContain("checkout-v2 on");
+    expect(output).not.toContain("ANNOTATIONS");
+  });
 
   test.each([
     { background: [255, 255, 255] as Rgb, legend: [32, 32, 32] as Rgb },

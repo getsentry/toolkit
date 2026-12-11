@@ -20,7 +20,8 @@ below. Grouping columns, replays, `--sort`, `--limit`, and `--cursor` are not
 supported in temporal mode. Use a tabular query to break down a series by a field
 or inspect individual events.
 
-JSON output includes `timeSeries`, `meta`, and `dataset`. Each series retains its
+JSON output includes `timeSeries`, `meta`, `dataset`, `annotations`, and
+`annotationsTruncated`. Each series retains its
 bucket timestamps, values, and available sampling or completeness metadata.
 Null values remain null, and incomplete buckets remain marked as incomplete;
 recent buckets may still be waiting for ingestion or for the interval to end.
@@ -41,6 +42,27 @@ bucket spacing, too many buckets to draw individually, or too little room for
 readable axes. The CLI never averages buckets to fit an Explore chart. Use
 `SENTRY_NO_GRAPHICS=1` or the graphics default setting to keep table output.
 Graphics do not change `--json` or `--fields`.
+
+### Annotations
+
+Annotations mark moments when an external event could change the shape of the
+data, such as a release, an outage, a feature flag change, or an inbound filter
+change. Temporal queries fetch the annotations that overlap the window, scoped to
+the queried project and environment, the dataset, and the global scope that
+applies to every chart. Pass `--no-annotations` to skip them.
+
+On a chart, each annotation is a dashed vertical line at the bucket it starts in,
+numbered at the top, with a key under the chart that lists each number's time,
+type, and title. A range that started before the window is marked at the first
+bucket. In table output, an `ANNOTATIONS` column names the annotations that start
+in each bucket instead.
+
+`annotations` in JSON lists each annotation's `startTimestamp`, `annotationType`,
+`title`, and `description`, oldest first. The CLI fetches the newest 100; when
+more overlap the window, `annotationsTruncated` is `true` and the oldest are
+left out. Organizations without the annotations feature, and Sentry versions
+without the endpoint, get the chart with no annotations and no `annotations`
+field.
 
 ## Metrics
 

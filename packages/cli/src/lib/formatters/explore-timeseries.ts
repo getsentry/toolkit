@@ -3,9 +3,10 @@
  * Keeps response metadata and bucket values intact for machine consumers.
  */
 
-import { text } from "@sentry/toolkit-core/markdown";
+import { inlineCode, text } from "@sentry/toolkit-core/markdown";
 import type { EventsTimeSeriesResponse } from "../api/explore.js";
-import { formatLegendLabel } from "./chart-presentation.js";
+import type { TimeseriesAnnotation } from "../api/timeseries-annotations.js";
+import { type ChartMarker, formatLegendLabel } from "./chart-presentation.js";
 import { formatExploreTimeSeriesChart } from "./explore-timeseries-chart.js";
 import { filterFields } from "./json.js";
 import { renderMarkdown } from "./markdown.js";
@@ -25,6 +26,13 @@ export type ExploreTimeSeriesData = EventsTimeSeriesResponse & {
   org: string;
   /** Optional project slug, omitted from JSON output. */
   project?: string | undefined;
+  /**
+   * External events overlapping the window, oldest first. Omitted with
+   * --no-annotations, or when the organization has no annotations feature.
+   */
+  annotations?: readonly TimeseriesAnnotation[] | undefined;
+  /** More annotations overlap the window than were fetched; the oldest are left out. */
+  annotationsTruncated?: boolean | undefined;
 };
 
 type TimeSeries = EventsTimeSeriesResponse["timeSeries"][number];
@@ -47,10 +55,56 @@ function formatBucketStatus(bucket: Bucket): string {
   }
 }
 
+/**
+ * Index of the bucket each annotation starts in: the last bucket that starts
+ * at or before it. A range that began before the window lands in the first.
+ */
+function annotationBuckets(
+  series: TimeSeries,
+  annotations: readonly TimeseriesAnnotation[],
+): number[] {
+  return annotations.map((annotation) => {
+    const time = Date.parse(annotation.startTimestamp);
+    return Math.max(
+      0,
+      series.values.findLastIndex((bucket) => bucket.timestamp <= time),
+    );
+  });
+}
+
+/**
+ * One chart marker per bucket that has annotations, labeled with their key
+ * numbers. Annotations are oldest first, so a bucket's numbers are consecutive.
+ */
+function chartMarkers(buckets: readonly number[]): ChartMarker[] {
+  const markers: ChartMarker[] = [];
+  for (const [index, bucket] of buckets.entries()) {
+    const number = String(index + 1);
+    const last = markers.at(-1);
+    if (last?.bucket === bucket) {
+      last.label = `${last.label.split("-")[0]}-${number}`;
+    } else {
+      markers.push({ bucket, label: number });
+    }
+  }
+  return markers;
+}
+
+/** Inline text naming one annotation: its type and title. */
+function annotationLabel(annotation: TimeseriesAnnotation): string {
+  return `${inlineCode(annotation.annotationType)} ${text(annotation.title)}`;
+}
+
 /** Render one measure, retaining metadata and exact values for graph gaps. */
-function formatSeries(series: TimeSeries): string {
+function formatSeries(
+  series: TimeSeries,
+  annotations: readonly TimeseriesAnnotation[],
+): { output: string; charted: boolean } {
+  const buckets = annotationBuckets(series, annotations);
   const chart =
-    series.values.length > 0 ? formatExploreTimeSeriesChart(series) : undefined;
+    series.values.length > 0
+      ? formatExploreTimeSeriesChart(series, chartMarkers(buckets))
+      : undefined;
   const details: string[] = [];
   // Every admitted Explore chart has room for its single fitted legend label.
   // Keep the original expression when its fitted label omits more than syntax.
@@ -88,11 +142,27 @@ function formatSeries(series: TimeSeries): string {
 
   const caption = renderMarkdown(details.join(chart ? " · " : "\n\n"));
   if (series.values.length === 0) {
-    return `${caption}\n\nNo time buckets returned.`;
+    return {
+      output: `${caption}\n\nNo time buckets returned.`,
+      charted: false,
+    };
   }
 
   if (!chart) {
-    return `${caption}\n\n${formatBuckets(series, series.values)}`;
+    // The table flags each bucket's annotations in place of chart markers.
+    const cells = series.values.map(() => [] as string[]);
+    for (const [index, bucket] of buckets.entries()) {
+      const annotation = annotations[index];
+      if (annotation) {
+        cells[bucket]?.push(annotationLabel(annotation));
+      }
+    }
+    const table = formatBuckets(
+      series,
+      series.values,
+      annotations.length > 0 ? cells.map((cell) => cell.join("; ")) : undefined,
+    );
+    return { output: `${caption}\n\n${table}`, charted: false };
   }
   const gaps = series.values.filter(
     (bucket) => bucket.value === null || bucket.incomplete,
@@ -101,15 +171,23 @@ function formatSeries(series: TimeSeries): string {
     gaps.length > 0
       ? `\n\n${renderMarkdown("Missing or incomplete buckets:")}\n\n${formatBuckets(series, gaps)}`
       : "";
-  return `${chart}\n${caption}${gapDetails}`;
+  return { output: `${chart}\n${caption}${gapDetails}`, charted: true };
 }
 
-/** Use the same typed cells for the full fallback and the chart's gap details. */
-function formatBuckets(series: TimeSeries, buckets: Bucket[]): string {
-  const rows = buckets.map((bucket) => ({
+/**
+ * Use the same typed cells for the full fallback and the chart's gap details.
+ * `annotationCells`, aligned with `buckets`, adds an ANNOTATIONS column.
+ */
+function formatBuckets(
+  series: TimeSeries,
+  buckets: Bucket[],
+  annotationCells?: readonly string[],
+): string {
+  const rows = buckets.map((bucket, index) => ({
     time: formatUtcTimestamp(bucket.timestamp),
     value: bucket.value,
     status: formatBucketStatus(bucket),
+    annotations: annotationCells?.[index] ?? "",
   }));
   const columns = buildMetaColumns(
     ["time", "value"],
@@ -129,8 +207,25 @@ function formatBuckets(series: TimeSeries, buckets: Bucket[]): string {
   if (buckets.some((bucket) => bucket.incomplete)) {
     columns.push(...buildMetaColumns(["status"]));
   }
+  if (annotationCells) {
+    columns.push({
+      header: "ANNOTATIONS",
+      value: (row: Record<string, unknown>) => String(row["annotations"]),
+    });
+  }
 
   return formatTable(rows, columns);
+}
+
+/** The key under the charts: each marker number, with its time, type, and title. */
+function formatAnnotationKey(
+  annotations: readonly TimeseriesAnnotation[],
+): string {
+  const lines = annotations.map(
+    (annotation, index) =>
+      `${index + 1}. ${formatUtcTimestamp(Date.parse(annotation.startTimestamp))} UTC · ${annotationLabel(annotation)}`,
+  );
+  return renderMarkdown(`**Annotations**\n\n${lines.join("\n")}`);
 }
 
 /**
@@ -165,12 +260,24 @@ export function formatExploreTimeSeriesHuman(
     }
   }
 
+  const annotations = data.annotations ?? [];
+  const series = data.timeSeries.map((item) => formatSeries(item, annotations));
   const sections = [
     renderMarkdown(details.join(" · ")),
-    data.timeSeries.length === 0
+    series.length === 0
       ? "No time series returned."
-      : data.timeSeries.map(formatSeries).join("\n\n"),
+      : series.map((item) => item.output).join("\n\n"),
   ];
+  if (annotations.length > 0 && series.some((item) => item.charted)) {
+    sections.push(formatAnnotationKey(annotations));
+  }
+  if (data.annotationsTruncated) {
+    sections.push(
+      renderMarkdown(
+        `Only the newest ${annotations.length} annotations in this window are shown.`,
+      ),
+    );
+  }
   if (ingestionDetails.length > 0) {
     sections.push(renderMarkdown(ingestionDetails.join(" · ")));
   }
@@ -190,6 +297,7 @@ export function jsonTransformExploreTimeSeries(
   if (!fields?.length) {
     return response;
   }
+  // --fields projects bucket values only; annotations keep their fields.
   return {
     ...response,
     timeSeries: response.timeSeries.map((series) => ({

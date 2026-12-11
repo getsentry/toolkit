@@ -7,9 +7,11 @@
 
 import type { DecodedImage } from "../sixel-image.js";
 import {
+  bucketCenterX,
   type ChartModel,
   hexToRgb,
   rasterizeChart,
+  SERIES_PALETTE,
   seriesColor,
 } from "./chart-core.js";
 import {
@@ -23,6 +25,20 @@ import {
 
 /** Muted axes that remain visible on light and dark terminal backgrounds. */
 const FRAME_COLOR: Rgb = [128, 128, 128];
+
+/**
+ * Event markers use the second palette color, which a single-series chart
+ * never draws, so a marker is not mistaken for a bar.
+ */
+const MARKER_COLOR: Rgb = hexToRgb(SERIES_PALETTE[1]);
+
+/** A vertical marker at one time bucket, such as a deploy or flag change. */
+export type ChartMarker = {
+  /** Index of the bucket the event falls in, before any downsampling. */
+  bucket: number;
+  /** Short label drawn at the top of the line, such as its key number. */
+  label: string;
+};
 
 /** Aggregate function and its simple arguments in a raw query expression. */
 const AGGREGATE_LABEL_RE = /^([a-z][a-z0-9_]*)\(([^()]*)\)/i;
@@ -54,6 +70,8 @@ export type ChartPresentationOptions = {
    * terminal background. Default: `LIGHT_TEXT_COLOR`.
    */
   textColor?: Rgb | undefined;
+  /** Time-series events drawn as dashed vertical lines, oldest first. */
+  markers?: readonly ChartMarker[] | undefined;
 };
 
 /**
@@ -99,6 +117,16 @@ export function renderChartWithLabels(
 
   const image = createPixelCanvas({ width, height });
   blitPixelImage(image, chart, plotX, 0);
+  if (model.kind === "timeseries" && options.markers?.length) {
+    drawMarkers(image, options.markers, {
+      buckets: model.buckets,
+      x: plotX,
+      width: plotWidth,
+      height: plotHeight,
+      cellWidth,
+      cellHeight,
+    });
+  }
   drawPixelRect(image, {
     x: gutterWidth,
     y: plotHeight,
@@ -157,6 +185,58 @@ export function renderChartWithLabels(
     });
   }
   return image;
+}
+
+/**
+ * Draw each marker as a dashed line through the plot, with its label at the
+ * top. A label that would overlap the previous one is left out; the line stays.
+ */
+function drawMarkers(
+  image: DecodedImage,
+  markers: readonly ChartMarker[],
+  plot: {
+    buckets: number;
+    x: number;
+    width: number;
+    height: number;
+    cellWidth: number;
+    cellHeight: number;
+  },
+): void {
+  const { cellWidth, cellHeight } = plot;
+  const plotEnd = plot.x + plot.width;
+  let labelEnd = plot.x;
+  for (const marker of markers) {
+    const lineX =
+      plot.x + bucketCenterX(plot.width, plot.buckets, marker.bucket);
+    for (let y = 0; y < plot.height; y += 4) {
+      drawPixelRect(image, {
+        x: lineX,
+        y,
+        width: 1,
+        height: Math.min(2, plot.height - y),
+        color: MARKER_COLOR,
+      });
+    }
+    const labelWidth = marker.label.length * cellWidth;
+    // Right of the line, or left of it when the label would leave the plot.
+    const labelX =
+      lineX + 2 + labelWidth <= plotEnd
+        ? lineX + 2
+        : Math.max(plot.x, lineX - 1 - labelWidth);
+    if (labelX < labelEnd || labelX + labelWidth > plotEnd) {
+      continue;
+    }
+    drawPixelText(image, marker.label, {
+      x: labelX,
+      y: 0,
+      cellWidth,
+      cellHeight,
+      maxColumns: marker.label.length,
+      color: MARKER_COLOR,
+    });
+    labelEnd = labelX + labelWidth + cellWidth;
+  }
 }
 
 /** Draw concise first/last labels without interpreting the caller's data. */
