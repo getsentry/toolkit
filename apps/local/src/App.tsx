@@ -540,8 +540,10 @@ export default function App() {
   });
   const disconnectReceiver = () => {
     connectionGeneration.current += 1;
-    // A reconnect must not bring back a menu left open before disconnecting.
+    // A reconnect must not bring back a menu or drawer left open before
+    // disconnecting.
     setIsMobileNavigationOpen(false);
+    setIsDetailDrawerOpen(false);
     cancelReceiverAttempt();
     setIsConnectionEnabled(false);
     setIsConnecting(false);
