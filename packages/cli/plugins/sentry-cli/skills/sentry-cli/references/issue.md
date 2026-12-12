@@ -111,6 +111,8 @@ List events for a specific issue
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Internal event ID |
@@ -124,6 +126,9 @@ List events for a specific issue
 | `culprit` | string \| null | Function or module that caused the event |
 | `user` | object \| null | User context of the event |
 | `tags` | array | Tags attached to the event |
+| `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
+| `tags[].key` | string | Tag key |
+| `tags[].value` | string | Tag value |
 | `platform` | string \| null | Platform of the event, such as python or javascript |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
@@ -171,11 +176,20 @@ Show the top values of an issue tag
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `uniqueValues` | number \| null | Number of distinct values seen for the tag key |
 | `totalValues` | number \| null | Total retained events, including missing tag values; not a lifetime count |
 | `topValues` | array \| null | Up to 9 values ordered by count, with nullable counts and first/last seen timestamps |
+| `topValues[].query` | string \| null | Search query that matches events with the tag value. Only set for the user tag |
+| `topValues[].key` | string | Tag key, with the `sentry:` prefix removed from built-in keys |
+| `topValues[].name` | string \| null | Display label of the tag value. For the user tag, the `id:`, `email:`, `username:` or `ip:` prefix is removed |
+| `topValues[].value` | string \| null | Tag value |
+| `topValues[].count` | number \| null | Number of events with the tag value. Null for an empty value |
+| `topValues[].lastSeen` | string \| null | When the tag value was last seen (ISO 8601). Null for an empty value |
+| `topValues[].firstSeen` | string \| null | When the tag value was first seen (ISO 8601). Null for an empty value |
 | `key` | string | Tag key, with the `sentry:` prefix removed from built-in keys |
 | `name` | string | Display label of the tag key |
 
@@ -211,6 +225,8 @@ Show the activity feed and comments of an issue
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `org` | string | Organization slug |
@@ -218,6 +234,22 @@ Show the activity feed and comments of an issue
 | `shortId` | string | Issue short ID |
 | `permalink` | string \| null | Issue URL |
 | `activity` | array | Entries, newest first. Each has id, type, author, dateCreated, commentId, and text, plus the fields its type sets: assignee, version, ignore, commit, pullRequest, pullRequestUrls, unmerge, externalIssue, age, or afterDays. Only comments (type note) with --comments |
+| `activity[].id` | string | Activity ID |
+| `activity[].type` | string | Activity type, such as note, set_resolved, or assigned |
+| `activity[].author` | string | Who did it, with the channel such as (via Sentry CLI); system for Sentry itself |
+| `activity[].dateCreated` | string \| null | When it happened (ISO 8601) |
+| `activity[].commentId` | string \| null | Comment ID, when it differs from the activity ID |
+| `activity[].text` | string \| null | Comment text, or the reason, message, or summary of the activity |
+| `activity[].assignee` | object |  |
+| `activity[].version` | string | Release the issue was resolved or regressed in |
+| `activity[].ignore` | object | Archive condition |
+| `activity[].commit` | object \| null | Linked commit; null when it was deleted |
+| `activity[].pullRequest` | object \| null | Linked pull request; null when it was deleted |
+| `activity[].pullRequestUrls` | array | Pull requests Seer opened |
+| `activity[].unmerge` | object |  |
+| `activity[].externalIssue` | object | Issue created in an external tracker |
+| `activity[].age` | number | Hours without events before Sentry auto-resolved the issue |
+| `activity[].afterDays` | number | Days after which Sentry marked the issue ongoing |
 
 **Examples:**
 

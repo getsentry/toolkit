@@ -11,6 +11,15 @@
 import { type GenericSchema, getDescription } from "valibot";
 import type { SchemaFieldInfo } from "../../src/lib/formatters/output.js";
 
+/**
+ * A field with the fields of each item when it is an array of objects. Only
+ * the skill generator reads item fields; the CLI ships top-level fields only.
+ */
+export type DocFieldInfo = SchemaFieldInfo & {
+  /** Fields of each item, listed as `name[].field` rows */
+  readonly items?: readonly DocFieldInfo[];
+};
+
 /** Minimal structural view of a valibot schema's runtime shape. */
 type ValibotSchemaNode = {
   type: string;
@@ -145,26 +154,28 @@ function valibotTypeToString(input: ValibotSchemaNode): {
  * @param schema - A valibot schema (typically `object({...})`)
  */
 export function extractSchemaFields(schema: GenericSchema): SchemaFieldInfo[] {
-  const node = schema as unknown as ValibotSchemaNode;
+  return fieldsOfSchema(schema, false);
+}
 
+/**
+ * {@link extractSchemaFields}, plus the item fields of arrays of objects,
+ * for the skill references.
+ *
+ * @param schema - A valibot schema (typically `object({...})`)
+ */
+export function extractDocFields(schema: GenericSchema): DocFieldInfo[] {
+  return fieldsOfSchema(schema, true);
+}
+
+function fieldsOfSchema(
+  schema: GenericSchema,
+  withItems: boolean,
+): DocFieldInfo[] {
+  const node = schema as unknown as ValibotSchemaNode;
   if (node.type !== "object" && node.type !== "loose_object") {
     return [];
   }
-
-  const entries = node.entries;
-  if (!entries) {
-    return [];
-  }
-
-  return Object.entries(entries).map(([name, fieldSchema]) => {
-    const { type, optional } = valibotTypeToString(fieldSchema);
-    return {
-      name,
-      type,
-      description: findDescription(fieldSchema),
-      optional,
-    };
-  });
+  return fieldsOf([node], withItems);
 }
 
 /** Wrapper types {@link objectsOf} looks through to the schema they hold. */
@@ -185,6 +196,54 @@ function objectsOf(schema: ValibotSchemaNode): ValibotSchemaNode[] {
     return (node.options as ValibotSchemaNode[]).flatMap(objectsOf);
   }
   return node.entries ? [node] : [];
+}
+
+/**
+ * The fields of `objects`, once per name in first-seen order. With
+ * `withItems`, each also gets the item fields of an array of objects in
+ * {@link DocFieldInfo.items}.
+ */
+function fieldsOf(
+  objects: ValibotSchemaNode[],
+  withItems: boolean,
+): DocFieldInfo[] {
+  const fields = new Map<string, DocFieldInfo>();
+  for (const { entries = {} } of objects) {
+    for (const [name, fieldSchema] of Object.entries(entries)) {
+      if (fields.has(name)) {
+        continue;
+      }
+      const { type, optional } = valibotTypeToString(fieldSchema);
+      const items = withItems
+        ? fieldsOf(arrayItemsOf(fieldSchema).flatMap(objectsOf), true)
+        : [];
+      fields.set(name, {
+        name,
+        type,
+        description: findDescription(fieldSchema),
+        optional,
+        ...(items.length > 0 && { items }),
+      });
+    }
+  }
+  return [...fields.values()];
+}
+
+/**
+ * The item schemas of an array field, through pipes, wrappers and unions:
+ * one per array a union can hold, none when the field is no array.
+ */
+function arrayItemsOf(schema: ValibotSchemaNode): ValibotSchemaNode[] {
+  const node = unwrapPipe(schema);
+  if (node.type === "array") {
+    return node.item ? [node.item] : [];
+  }
+  if (node.type === "union" || node.type === "variant") {
+    return (node.options as ValibotSchemaNode[]).flatMap(arrayItemsOf);
+  }
+  return node.wrapped && WRAPPER_TYPES.has(node.type)
+    ? arrayItemsOf(node.wrapped)
+    : [];
 }
 
 /**

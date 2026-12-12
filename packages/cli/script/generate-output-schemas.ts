@@ -28,8 +28,13 @@ import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { GenericSchema } from "valibot";
-import type { OutputSchemaFields } from "../src/lib/formatters/output.js";
+import type {
+  OutputSchemaFields,
+  SchemaFieldInfo,
+} from "../src/lib/formatters/output.js";
 import {
+  type DocFieldInfo,
+  extractDocFields,
   extractSchemaFieldPaths,
   extractSchemaFields,
 } from "./lib/output-schema-fields.js";
@@ -76,17 +81,15 @@ function renderModule(
 }
 
 /** Write the field data of every output schema. */
-export async function emit(): Promise<void> {
+/** The output schemas of each `src/output-schemas/` module, by module name. */
+async function readSourceSchemas(): Promise<
+  [name: string, schemas: [string, GenericSchema][]][]
+> {
   const files = (await readdir(SOURCE_DIR))
     .filter((file) => file.endsWith(".ts"))
     .sort();
-
-  await rm(OUTPUT_DIR, { recursive: true, force: true });
-  await mkdir(OUTPUT_DIR, { recursive: true });
-
-  const counts = await Promise.all(
+  return await Promise.all(
     files.map(async (file) => {
-      const name = basename(file, ".ts");
       const exports: Record<string, unknown> = await import(
         pathToFileURL(resolve(SOURCE_DIR, file)).href
       );
@@ -94,16 +97,58 @@ export async function emit(): Promise<void> {
         (entry): entry is [string, GenericSchema] =>
           entry[0].endsWith("Schema") && isSchema(entry[1]),
       );
-      if (schemas.length > 0) {
-        await writeFile(
-          `${OUTPUT_DIR}/${name}.ts`,
-          renderModule(name, schemas),
-        );
-      }
-      return schemas.length;
+      return [basename(file, ".ts"), schemas];
     }),
   );
-  const count = counts.reduce((sum, n) => sum + n, 0);
+}
+
+/**
+ * The skill-reference form of every generated JSON field: the field with its
+ * array item fields, read from the source schema it was generated from. Keyed
+ * by the generated field object, which commands expose as
+ * `CommandInfo.jsonFields`. The item fields stay out of the generated
+ * modules, so the CLI doesn't ship them.
+ */
+export async function loadDocFields(): Promise<
+  Map<SchemaFieldInfo, DocFieldInfo>
+> {
+  const sources = (await readSourceSchemas()).filter(
+    ([, schemas]) => schemas.length > 0,
+  );
+  const modules = await Promise.all(
+    sources.map(
+      ([name]): Promise<Record<string, OutputSchemaFields>> =>
+        import(pathToFileURL(resolve(OUTPUT_DIR, `${name}.ts`)).href),
+    ),
+  );
+  const docFields = new Map<SchemaFieldInfo, DocFieldInfo>();
+  for (const [index, [, schemas]] of sources.entries()) {
+    const generated = modules[index] ?? {};
+    for (const [exportName, schema] of schemas) {
+      const docs = new Map(
+        extractDocFields(schema).map((field) => [field.name, field]),
+      );
+      for (const field of generated[exportName]?.fields ?? []) {
+        docFields.set(field, docs.get(field.name) ?? field);
+      }
+    }
+  }
+  return docFields;
+}
+
+export async function emit(): Promise<void> {
+  await rm(OUTPUT_DIR, { recursive: true, force: true });
+  await mkdir(OUTPUT_DIR, { recursive: true });
+
+  const sources = await readSourceSchemas();
+  await Promise.all(
+    sources
+      .filter(([, schemas]) => schemas.length > 0)
+      .map(([name, schemas]) =>
+        writeFile(`${OUTPUT_DIR}/${name}.ts`, renderModule(name, schemas)),
+      ),
+  );
+  const count = sources.reduce((sum, [, schemas]) => sum + schemas.length, 0);
 
   logger.success(`Generated ${OUTPUT_DIR}/ (${count} output schemas)`);
 }

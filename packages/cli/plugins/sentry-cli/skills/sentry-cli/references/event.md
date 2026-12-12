@@ -29,6 +29,8 @@ View details of one or more events
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | ID of the event |
@@ -50,10 +52,16 @@ View details of one or more events
 | `_meta` | object | Metadata about changes Sentry made to the event's fields, such as data scrubbing or trimming |
 | `user` | object \| null | User context of the event |
 | `tags` | array | Tags attached to the event |
+| `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
+| `tags[].key` | string | Tag key |
+| `tags[].value` | string | Tag value |
 | `contexts` | object \| null | Contexts of the event, such as device, os, browser and runtime, keyed by alias |
 | `sdk` | object \| null | SDK that sent the event |
 | `context` | object \| null | Additional data sent with the event in its extra field |
 | `errors` | array | Errors Sentry found while processing the event |
+| `errors[].type` | string | Type of the processing error, such as invalid_data or js_no_source |
+| `errors[].message` | string | Human-readable message of the error |
+| `errors[].data` | object | Details of the error, such as the name of the invalid field. Other keys depend on the error type |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
 | `culprit` | string \| null | Function or module that caused the event |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
@@ -72,7 +80,24 @@ View details of one or more events
 | `formatted` | object | Event rendered as Markdown, XML, or JSON; only returned for API requests with llmFormat |
 | `trace` | object \| null | Trace context, or null when unavailable |
 | `attachments` | array | Event attachments; each includes metadata and an absolute authenticated download URL |
+| `attachments[].id` | string | ID of the attachment |
+| `attachments[].event_id` | string | ID of the event the attachment belongs to |
+| `attachments[].type` | string | Type of the attachment, such as event.attachment or event.minidump |
+| `attachments[].name` | string | File name of the attachment |
+| `attachments[].mimetype` | string \| null | MIME type of the attachment |
+| `attachments[].dateCreated` | string | When the attachment was stored (ISO 8601) |
+| `attachments[].size` | number | Size of the attachment in bytes |
+| `attachments[].headers` | object | Legacy field. Only contains Content-Type, which matches mimetype |
+| `attachments[].sha1` | string \| null | Legacy field, always null |
+| `attachments[].download` | string | Absolute authenticated API URL for the attachment bytes |
 | `threads` | array | Sentry's default thread (the crashed thread, else the first with a stack trace), the --thread match, or every thread with --thread @all; empty when the event has no threads |
+| `threads[].id` | number \| string \| null | Thread ID |
+| `threads[].name` | string \| null | Thread name |
+| `threads[].state` | string \| null | Thread state, such as RUNNABLE |
+| `threads[].crashed` | boolean | Whether the thread crashed |
+| `threads[].current` | boolean | Whether the thread was current when the event was captured |
+| `threads[].frameCount` | number | Frames in the thread's stack trace |
+| `threads[].stacktrace` | object \| null | The thread's stack trace, or null when it has none |
 | `stacktrace` | object \| null | The event-level stack trace, when the event has no threads but has one, as on a captured message |
 
 **Examples:**
@@ -135,6 +160,8 @@ List events for an issue
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Internal event ID |
@@ -148,6 +175,9 @@ List events for an issue
 | `culprit` | string \| null | Function or module that caused the event |
 | `user` | object \| null | User context of the event |
 | `tags` | array | Tags attached to the event |
+| `tags[].query` | string | Search query that matches this tag's user, such as user.email:"user@example.com". Only set for user tags |
+| `tags[].key` | string | Tag key |
+| `tags[].value` | string | Tag value |
 | `platform` | string \| null | Platform of the event, such as python or javascript |
 | `dateCreated` | string | When the event occurred (ISO 8601) |
 | `crashFile` | string \| null | Crash report attachment of the event, if any |
@@ -269,6 +299,8 @@ Analytics for events Sentry accepted and dropped
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `outcome` | string | Outcome code: accepted, or a drop such as rate_limited or filtered |
@@ -279,6 +311,9 @@ Analytics for events Sentry accepted and dropped
 | `share` | number | Fraction of total volume (0-1), not a percentage string |
 | `tags` | array | Drop classification: intentional or unintentional; empty for accepted |
 | `series` | array | With --time-series: the slice's events per bucket over the whole range, oldest first; 0 when none |
+| `series[].start` | number | Start of the bucket, in milliseconds since the Unix epoch |
+| `series[].end` | number | End of the bucket, in milliseconds since the Unix epoch |
+| `series[].count` | number | Events in the bucket |
 
 **Examples:**
 

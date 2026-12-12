@@ -96,6 +96,8 @@ List projects
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Project ID |
@@ -112,6 +114,9 @@ List projects
 | `features` | array | Features enabled for the project |
 | `team` | object \| null | First team with access to the project; use teams instead |
 | `teams` | array | Teams with access to the project |
+| `teams[].id` | string | ID of the team |
+| `teams[].name` | string | Name of the team |
+| `teams[].slug` | string | Slug of the team |
 | `environments` | array | Environments seen in the project's events |
 | `latestRelease` | object \| null | Latest release of the project |
 | `organization` | object | Organization (detail responses only) |
@@ -167,6 +172,8 @@ View details of a project
 
 **JSON Fields** (use `--json --fields` to select specific fields):
 
+`name[].field` rows are fields of each item in the `name` array; select one with `--fields name.field`.
+
 | Field | Type | Description |
 |-------|------|-------------|
 | `id` | string | Project ID |
@@ -183,6 +190,9 @@ View details of a project
 | `features` | array | Features enabled for the project |
 | `team` | object \| null | First team with access to the project; use teams instead |
 | `teams` | array | Teams with access to the project |
+| `teams[].id` | string | ID of the team |
+| `teams[].name` | string | Name of the team |
+| `teams[].slug` | string | Slug of the team |
 | `environments` | array | Environments seen in the project's events |
 | `latestRelease` | object \| null | Latest release of the project |
 | `organization` | object | Organization (detail responses only) |
