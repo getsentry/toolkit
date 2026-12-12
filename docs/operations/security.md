@@ -74,6 +74,30 @@ We ask Sentry for this broader shared token because:
 This token is therefore a server-side capability token for talking to Sentry,
 not the final permission boundary presented to the MCP client.
 
+### Adding a Sentry Scope
+
+The scopes we ask Sentry for by default are one fixed set per surface:
+
+- Remote MCP: `SCOPES` in `packages/mcp-core/src/scopes.ts`.
+- CLI login: `OAUTH_SCOPES` and `OAUTH_OPTIONAL_SCOPES` in
+  `packages/cli/src/lib/oauth.ts`.
+
+A new scope in these sets costs users: Sentry shows its consent screen again
+the next time each user authorizes remote MCP, and a new `OAUTH_SCOPES` entry makes every CLI
+login stale, so it is re-authorized on upgrade (getsentry/toolkit#2567 undid
+that for `user_preference:*`). Older self-hosted Sentry also rejects a login
+that asks for a scope it doesn't know. So:
+
+1. When Sentry adds a scope, add it only to `SENTRY_SCOPES` in
+   `packages/cli/src/lib/api-scope.ts`, which mirrors Sentry's own list. That
+   is all a feature needs before launch: `sentry auth login --scope` and
+   `sentry auth refresh --scope` accept it, and `sentry mcp --experimental`
+   uses that login.
+2. Add it to a default set only when the feature that needs it launches.
+3. Do not add a second scope set, or pick scopes per connection from
+   experimental mode, the resource URL, or skills. `authorize.test.ts` checks
+   that the remote server asks for exactly `SCOPES` on every connection.
+
 ### Downstream MCP Restrictions
 
 The final token returned to the MCP client is more restrictive in practice. It

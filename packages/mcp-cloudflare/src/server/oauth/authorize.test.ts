@@ -1,6 +1,7 @@
 import { AuthorizationError } from "@cloudflare/workers-oauth-provider";
 import { Hono } from "hono";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { SCOPES } from "../../constants";
 import { SKILL_PREFERENCES_COOKIE_NAME } from "../lib/approval-dialog";
 import type { Env } from "../types";
 import oauthRoute from "./index";
@@ -661,6 +662,58 @@ describe("oauth authorize routes", () => {
       );
       expect((decodedState.req as any).scope).toEqual(["read", "write"]);
     });
+
+    // Sentry shows its consent screen for any scope a grant lacks, so a scope
+    // set that varies per connection (experimental mode, URL, skills) adds
+    // consent prompts and per-connection logic. A scope for an unreleased
+    // feature is opt-in through `sentry auth login --scope` until it launches.
+    // See "Adding a Sentry Scope" in docs/operations/security.md.
+    it.each([
+      [undefined, ["inspect"]],
+      ["http://localhost/mcp", ["inspect"]],
+      ["http://localhost/mcp?experimental=1", ["inspect"]],
+      ["http://localhost/mcp/sentry?experimental=1", ["triage"]],
+      ["http://localhost/mcp/sentry/backend?experimental=1", ["seer"]],
+      ["http://localhost/mcp", ["triage", "project-management"]],
+    ])(
+      "asks Sentry for exactly SCOPES for resource %s and skills %j",
+      async (resource, skills) => {
+        const formData = new FormData();
+        const signedState = await signState(
+          {
+            req: {
+              oauthReqInfo: {
+                clientId: "test-client",
+                redirectUri: "https://example.com/callback",
+                scope: ["read"],
+                state: "original-state",
+                resource,
+              },
+            },
+            iat: Date.now(),
+            exp: Date.now() + 10 * 60 * 1000,
+          },
+          testEnv.COOKIE_SECRET!,
+        );
+        formData.append("state", signedState);
+        for (const skill of skills) {
+          formData.append("skill", skill);
+        }
+        const response = await app.fetch(
+          new Request("http://localhost/oauth/authorize", {
+            method: "POST",
+            body: formData,
+          }),
+          testEnv,
+        );
+
+        expect(response.status).toBe(302);
+        const location = new URL(response.headers.get("location")!);
+        expect(location.searchParams.get("scope")).toBe(
+          Object.keys(SCOPES).join(" "),
+        );
+      },
+    );
 
     it("uses submitted skills rather than remembered skills for redirect state", async () => {
       mockOAuthProvider.lookupClient.mockResolvedValue({
