@@ -1039,10 +1039,6 @@ export default function App() {
     deleteTriggerRef.current = trigger;
     setIsDeleteConfirmationOpen(true);
   };
-  const canDeleteCapturedEvents =
-    currentEndpoint?.kind === "loopback" &&
-    isLoopbackHost(window.location.hostname) &&
-    !isClosedSession;
   // Only a live daemon stream waits for a session pick. While it connects or
   // after it drops, the header and status describe the connection instead.
   const isAwaitingSession = Boolean(
@@ -1051,6 +1047,12 @@ export default function App() {
     new URL(currentEndpoint.url).pathname === "/stream" &&
     (connection === "connected" || connection === "closed"),
   );
+  const canDeleteCapturedEvents =
+    currentEndpoint?.kind === "loopback" &&
+    isLoopbackHost(window.location.hostname) &&
+    !isClosedSession &&
+    // Nothing to delete until a capture is picked.
+    !isAwaitingSession;
   const remoteReason = "Not available for a remote receiver.";
   const pickReason = "Choose a capture first.";
   const deleteUnavailableReason = isClosedSession
