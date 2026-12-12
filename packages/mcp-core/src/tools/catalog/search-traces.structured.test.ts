@@ -94,6 +94,7 @@ describe("search_traces structured output", () => {
           "fields": [
             "id",
             "span.op",
+            "span.name",
             "span.description",
             "span.duration",
             "transaction",
@@ -144,9 +145,43 @@ describe("search_traces structured output", () => {
             "type": "tool_call",
           },
         ],
-        "url": "https://test-org.sentry.io/explore/traces/?query=span.op%3Ahttp.client&project=-1&field=id&field=span.op&field=span.description&field=span.duration&field=transaction&field=timestamp&field=project&field=trace&sort=-timestamp&statsPeriod=24h&table=span",
+        "url": "https://test-org.sentry.io/explore/traces/?query=span.op%3Ahttp.client&project=-1&field=id&field=span.op&field=span.name&field=span.description&field=span.duration&field=transaction&field=timestamp&field=project&field=trace&sort=-timestamp&statsPeriod=24h&table=span",
       }
     `);
+  });
+
+  it("requests span.name by default so spans without a description stay named", async () => {
+    let requestedFields: string[] = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events/",
+        ({ request }) => {
+          requestedFields = new URL(request.url).searchParams.getAll("field");
+          return HttpResponse.json({
+            data: [
+              {
+                id: "b1c2d3e4f5a60718",
+                "span.op": "function",
+                "span.name": "checkout.process",
+                "span.description": null,
+                "span.duration": 42,
+                transaction: "checkout",
+                timestamp: "2025-01-15T10:30:00+00:00",
+                project: "backend",
+                trace: "6a477f5b0f31ef7b6b9b5e1dea66c91d",
+              },
+            ],
+          });
+        },
+      ),
+    );
+
+    const structuredContent = await runSearch({ query: "span.op:function" });
+
+    expect(requestedFields).toContain("span.name");
+    expect(structuredContent.results[0]?.values["span.name"]).toBe(
+      "checkout.process",
+    );
   });
 
   it("returns aggregate rows", async () => {
