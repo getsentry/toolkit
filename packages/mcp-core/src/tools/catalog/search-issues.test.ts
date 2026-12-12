@@ -633,6 +633,40 @@ describe("search_issues", () => {
     );
   });
 
+  it("runs a quoted phrase with a colon as written, without the agent", async () => {
+    mockGenerateText.mockResolvedValue(
+      mockAIResponse("issue.category:error code:502", "date"),
+    );
+
+    const queries: Array<string | null> = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/",
+        ({ request }) => {
+          queries.push(new URL(request.url).searchParams.get("query"));
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    const result = await runSearch(
+      {
+        organizationSlug: "test-org",
+        query: '"error code: 502"',
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 10,
+        period: "30d",
+      },
+      mockContext,
+    );
+
+    expect(queries).toEqual(['"error code: 502"']);
+    expect(result.executedSearch.query).toBe('"error code: 502"');
+    expect(mockGenerateText).not.toHaveBeenCalled();
+  });
+
   it("rejects OR terms instead of letting the agent turn them into AND", async () => {
     mockGenerateText.mockResolvedValue(
       mockAIResponse("is:unresolved queue worker", "date"),
@@ -860,7 +894,7 @@ describe("search_issues", () => {
     [
       "top unresolved errors today",
       [
-        "`query` ran as written, so Sentry searched for its words as literal text and found nothing. Retry with Sentry search syntax, such as `is:unresolved level:error`, and use `period` for the time range.",
+        "`query` ran as written, so Sentry searched for the whole text as one case-insensitive phrase, not as separate words, and found nothing. Retry with fewer words or with Sentry search syntax, such as `is:unresolved level:error`, and use `period` for the time range.",
         EMPTY_NOTE,
       ],
     ],

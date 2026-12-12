@@ -382,7 +382,7 @@ export function formatLiteralTextQueryNote(
   ) {
     return null;
   }
-  return `\`query\` ran as written, so Sentry searched for its words as literal text and found nothing. Retry with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
+  return `\`query\` ran as written, so Sentry searched for the whole text as one case-insensitive phrase, not as separate words, and found nothing. Retry with fewer words or with Sentry search syntax, such as \`${syntaxExample}\`, and use \`period\` for the time range.`;
 }
 
 export function readRegexFilterValue(
