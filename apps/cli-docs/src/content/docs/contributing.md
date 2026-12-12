@@ -75,7 +75,7 @@ toolkit/
 │       │   │   ├── monitor/     # list, run
 │       │   │   ├── org/         # list, view
 │       │   │   ├── platform/    # list
-│       │   │   ├── project/     # create, delete, list, view
+│       │   │   ├── project/     # add, create, delete, list, remove, view
 │       │   │   ├── release/     # archive, create, delete, deploy, deploys, finalize, list, propose-version, restore, set-commits, view
 │       │   │   ├── replay/      # download, list, view
 │       │   │   ├── repo/        # list
@@ -83,7 +83,7 @@ toolkit/
 │       │   │   ├── sourcemap/   # gradle, inject, resolve, upload, xcode
 │       │   │   ├── span/        # list, view
 │       │   │   ├── status/      # show
-│       │   │   ├── team/        # list
+│       │   │   ├── team/        # create, list
 │       │   │   ├── token/       # create, delete, list
 │       │   │   ├── trace/       # list, logs, view
 │       │   │   ├── trial/       # list, start

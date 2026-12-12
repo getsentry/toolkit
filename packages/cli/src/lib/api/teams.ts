@@ -6,7 +6,9 @@
 
 import {
   addOrganizationMemberTeam,
+  addProjectTeam,
   createOrganizationTeam,
+  deleteProjectTeam,
   listOrganizationTeams,
   listProjectTeams as sdkListProjectTeams,
 } from "@sentry/api";
@@ -105,18 +107,21 @@ export async function listProjectTeams(
  * returned successfully.
  *
  * @param orgSlug - The organization slug
- * @param slug - Team slug (also used as display name)
+ * @param slug - Team slug
+ * @param name - Display name; Sentry uses the slug when omitted
  * @returns The created team
+ * @throws {ApiError} 409 if a team with the slug already exists
  */
 export async function createTeam(
   orgSlug: string,
   slug: string,
+  name?: string,
 ): Promise<SentryTeam> {
   const config = getOrgSdkConfig();
   const result = await createOrganizationTeam({
     ...config,
     path: { organization_id_or_slug: orgSlug },
-    body: { slug },
+    body: name === undefined ? { slug } : { slug, name },
   });
   const team = unwrapResult<SentryTeam>(result, "Failed to create team");
 
@@ -157,4 +162,57 @@ export async function addMemberToTeam(
     },
   });
   unwrapResult(result, "Failed to add member to team");
+}
+
+/**
+ * Give a team access to a project.
+ *
+ * @returns The teams with access to the project afterwards
+ * @throws {ApiError} 404 if the project or team doesn't exist
+ */
+export async function addTeamToProject(
+  orgSlug: string,
+  projectSlug: string,
+  teamSlug: string,
+): Promise<SentryTeam[]> {
+  const config = getOrgSdkConfig();
+  const result = await addProjectTeam({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+      team_id_or_slug: teamSlug,
+    },
+  });
+  return unwrapResult<{ teams: SentryTeam[] }>(
+    result,
+    "Failed to add team to project",
+  ).teams;
+}
+
+/**
+ * Revoke a team's access to a project. Sentry allows removing a project's
+ * last team; callers that must keep one check first.
+ *
+ * @returns The teams with access to the project afterwards
+ * @throws {ApiError} 403 if a Team Admin removes a team they don't administer
+ */
+export async function removeTeamFromProject(
+  orgSlug: string,
+  projectSlug: string,
+  teamSlug: string,
+): Promise<SentryTeam[]> {
+  const config = getOrgSdkConfig();
+  const result = await deleteProjectTeam({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      project_id_or_slug: projectSlug,
+      team_id_or_slug: teamSlug,
+    },
+  });
+  return unwrapResult<{ teams: SentryTeam[] }>(
+    result,
+    "Failed to remove team from project",
+  ).teams;
 }

@@ -11,6 +11,50 @@ requires:
 
 Work with Sentry teams
 
+### `sentry team create <org/slug>`
+
+Create a team
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/slug>` | [&lt;org&gt;/]&lt;slug&gt; - Slug of the new team |
+
+**Flags:**
+- `--name <value> - Display name (default: the slug)`
+- `-n, --dry-run - Show what would happen without making changes`
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | Team ID (absent with --dry-run) |
+| `slug` | string | Team slug |
+| `name` | string | Team name |
+| `dateCreated` | string \| null | When the team was created (ISO 8601) |
+| `isMember` | boolean | Whether the requesting user is a member of the team |
+| `teamRole` | string \| null | The requesting user's role in the team |
+| `memberCount` | number | Number of members in the team |
+| `orgSlug` | string | Organization slug |
+| `dryRun` | boolean | True when --dry-run made no change |
+
+**Examples:**
+
+```bash
+# Create a team (auto-detect org)
+sentry team create backend
+
+# Create a team in a specific org
+sentry team create my-org/backend
+
+# Give the team a display name
+sentry team create my-org/backend --name "Backend Team"
+
+# Preview without creating
+sentry team create my-org/backend --dry-run
+```
+
 ### `sentry team list [<org/project>]`
 
 List teams

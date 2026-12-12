@@ -140,6 +140,7 @@ const BOUND_TARGET_TYPES = new Set([
   "ReplayArguments",
   "SpanListArguments",
   "SpanViewArguments",
+  "TeamCreateTarget",
   "TokenArguments",
   "TokenCreateTarget",
   "TraceLogsArguments",

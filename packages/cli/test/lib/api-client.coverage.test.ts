@@ -16,6 +16,7 @@ import { unwrapResult } from "../../src/lib/api/infrastructure.js";
 import {
   API_MAX_PER_PAGE,
   addMemberToTeam,
+  addTeamToProject,
   apiRequest,
   apiRequestToRegion,
   createProject,
@@ -47,6 +48,7 @@ import {
   listTransactions,
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
   rawApiRequest,
+  removeTeamFromProject,
   tryGetPrimaryDsn,
   updateIssueStatus,
 } from "../../src/lib/api-client.js";
@@ -2454,5 +2456,60 @@ describe("infrastructure.ts (helpers)", () => {
         '<url>; rel="next"; results="true"; cursor="next-val"';
       expect(parseLinkHeader(header)).toEqual({ nextCursor: "next-val" });
     });
+  });
+});
+
+// =============================================================================
+// teams.ts: team create and project team access
+// =============================================================================
+
+describe("team create and project team access", () => {
+  /** Answer every request with `body`, recording each request. */
+  function respondWith(body: unknown, status = 200): Request[] {
+    const requests: Request[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      requests.push(new Request(input, init));
+      return new Response(JSON.stringify(body), {
+        status,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    return requests;
+  }
+
+  test("createTeam sends the name when given", async () => {
+    const requests = respondWith(mockTeam({ slug: "backend" }), 201);
+    await createTeam("test-org", "backend", "Backend Team");
+    const create = at(requests, 0);
+    expect(create.method).toBe("POST");
+    expect(await create.json()).toEqual({
+      slug: "backend",
+      name: "Backend Team",
+    });
+  });
+
+  test("addTeamToProject returns the project's teams", async () => {
+    const teams = [mockTeam(), mockTeam({ id: "2", slug: "other" })];
+    const requests = respondWith(mockProject({ teams }), 201);
+    const result = await addTeamToProject("test-org", "test-project", "other");
+    expect(at(requests, 0).method).toBe("POST");
+    expect(at(requests, 0).url).toContain(
+      "/projects/test-org/test-project/teams/other/",
+    );
+    expect(result.map((t) => t.slug)).toEqual(["test-team", "other"]);
+  });
+
+  test("removeTeamFromProject returns the remaining teams", async () => {
+    const requests = respondWith(mockProject({ teams: [mockTeam()] }));
+    const result = await removeTeamFromProject(
+      "test-org",
+      "test-project",
+      "other",
+    );
+    expect(at(requests, 0).method).toBe("DELETE");
+    expect(at(requests, 0).url).toContain(
+      "/projects/test-org/test-project/teams/other/",
+    );
+    expect(result.map((t) => t.slug)).toEqual(["test-team"]);
   });
 });
