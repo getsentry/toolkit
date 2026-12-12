@@ -5,6 +5,7 @@ import {
   UserInputError,
   ConfigurationError,
   LLMProviderError,
+  PreformattedToolError,
 } from "../errors";
 import { APICallError, RetryError } from "ai";
 import {
@@ -49,6 +50,20 @@ describe("isExpectedToolError", () => {
 describe("formatErrorForUser", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  describe("PreformattedToolError", () => {
+    const error = new PreformattedToolError(
+      "**No Event Available**\n\nRetrying won't change this.",
+    );
+
+    it("is treated as an expected tool error", () => {
+      expect(isExpectedToolError(error)).toBe(true);
+    });
+
+    it("returns the message unchanged", async () => {
+      expect(await formatErrorForUser(error)).toBe(error.message);
+    });
   });
 
   describe("ConfigurationError", () => {

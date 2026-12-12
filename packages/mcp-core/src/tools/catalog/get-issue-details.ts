@@ -1,3 +1,4 @@
+import { inlineCode } from "@sentry/toolkit-core/markdown";
 import { z } from "zod";
 import type { SentryApiService } from "../../api-client";
 import { ApiClientError, ApiNotFoundError } from "../../api-client";
@@ -19,7 +20,11 @@ import type {
   SourceMapDebug,
   Trace,
 } from "../../api-client/types";
-import { ConfigurationError, UserInputError } from "../../errors";
+import {
+  ConfigurationError,
+  PreformattedToolError,
+  UserInputError,
+} from "../../errors";
 import type { CodeLocation } from "../../internal/code-location";
 import { buildIssueSideQuests } from "../../internal/issue-side-quests";
 import { sideQuestsSchema } from "../../internal/side-quests";
@@ -822,6 +827,26 @@ export default defineTool({
         .getLatestEventForIssue({
           organizationSlug: orgSlug,
           issueId: String(issue.id),
+        })
+        .catch((error) => {
+          // Sentry's group_event_details.py uses this detail when no event exists for latest.
+          if (
+            error instanceof ApiNotFoundError &&
+            error.detail?.startsWith("No matching event found")
+          ) {
+            const lastSeen = issue.lastSeen
+              ? ` and was last seen ${inlineCode(issue.lastSeen)}`
+              : "";
+            throw new PreformattedToolError(
+              [
+                "**No Event Available**",
+                `Issue ${inlineCode(issue.shortId)} is ${inlineCode(issue.status)}${lastSeen}, but Sentry returned no latest event for it, so its details can't be shown. Its events may have aged out of retention.`,
+                "Retrying won't change this.",
+              ].join("\n\n"),
+              { cause: error },
+            );
+          }
+          throw error;
         })
         .then(async (event) => ({
           event,
