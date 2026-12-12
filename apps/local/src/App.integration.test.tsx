@@ -690,11 +690,16 @@ describe("local receiver to viewer integration", () => {
       await screen.findByText("Connected to local receiver");
       await sendEnvelope(port, "GET /dock");
       await screen.findByLabelText(/^View transaction:/);
+      // The capture state lives in the sidebar, above Switch receiver and
+      // Settings, and no longer in the capture header.
       const sidebar = screen.getByLabelText("Workspace navigation");
-      expect(sidebar.querySelector("output")).toBeNull();
-      expect(screen.getByLabelText("Capture context").textContent).toContain(
-        "Capturing",
-      );
+      expect(
+        within(sidebar).getByRole("status", { name: "Capture state" })
+          .textContent,
+      ).toBe("Capturing");
+      expect(
+        screen.getByLabelText("Capture context").textContent,
+      ).not.toContain("Capturing");
       expect(
         screen.getAllByRole("button", { name: "Search this session" }),
       ).not.toHaveLength(0);

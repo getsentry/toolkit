@@ -116,3 +116,29 @@ test("unavailable storage leaves a usable workspace", () => {
   expect(Number(separator.getAttribute("aria-valuenow"))).toBeGreaterThan(40);
   expect(screen.getByText("Inspector")).toBeDefined();
 });
+
+test("phones show the list and open details in a bottom drawer", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: media.includes("max-width"),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  render(
+    <ResizableWorkspace
+      list={
+        <button type="button" data-opens-detail>
+          Checkout failed
+        </button>
+      }
+      listLabel="Event list"
+      storageKey="test.width"
+    >
+      <p>Inspector</p>
+    </ResizableWorkspace>,
+  );
+  expect(screen.queryByText("Inspector")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Checkout failed" }));
+  const drawer = await screen.findByRole("dialog", { name: "Details" });
+  expect(drawer.textContent).toContain("Inspector");
+});

@@ -1,11 +1,18 @@
 import {
   type ReactNode,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { type LayoutStorage, useDefaultLayout } from "react-resizable-panels";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerTitle,
+} from "@/components/ui/drawer.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -24,6 +31,8 @@ const MAX_LIST_WIDTH = 640;
 const MIN_INSPECTOR_WIDTH = 320;
 /** Matches Tailwind's `md` breakpoint; narrower windows stack the list above the inspector. */
 const WIDE_QUERY = "(min-width: 48rem)";
+/** Below Tailwind's `sm` breakpoint the list fills the screen and details open in a bottom drawer. */
+const PHONE_QUERY = "(max-width: 39.99rem)";
 
 /** A browser storage policy must not break the workspace, so storage errors are ignored. */
 const layoutStorage: LayoutStorage = {
@@ -60,6 +69,22 @@ function isWide() {
   return wideQuery()?.matches ?? true;
 }
 
+function phoneQuery(): MediaQueryList | undefined {
+  return typeof window.matchMedia === "function"
+    ? window.matchMedia(PHONE_QUERY)
+    : undefined;
+}
+
+function subscribeToPhone(onChange: () => void) {
+  const query = phoneQuery();
+  query?.addEventListener("change", onChange);
+  return () => query?.removeEventListener("change", onChange);
+}
+
+function isPhone() {
+  return phoneQuery()?.matches ?? false;
+}
+
 /** Keep the inspector readable while allowing each list's width to follow the user. */
 export function ResizableWorkspace({
   list,
@@ -69,7 +94,10 @@ export function ResizableWorkspace({
 }: ResizableWorkspaceProps) {
   const container = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
+  const [detailOpen, setDetailOpen] = useState(false);
+  const phoneList = useRef<HTMLElement>(null);
   const wide = useSyncExternalStore(subscribeToWide, isWide);
+  const phone = useSyncExternalStore(subscribeToPhone, isPhone);
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: storageKey,
     onlySaveAfterUserInteractions: true,
@@ -91,6 +119,22 @@ export function ResizableWorkspace({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    // Picking a row opens its detail. Rows mark themselves with
+    // data-opens-detail; Enter and Space on a row button fire click too.
+    const element = phoneList.current;
+    if (!element) return;
+    const open = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-opens-detail]")
+      )
+        setDetailOpen(true);
+    };
+    element.addEventListener("click", open);
+    return () => element.removeEventListener("click", open);
+  }, [sideBySide, phone]);
 
   return (
     <div
@@ -125,6 +169,27 @@ export function ResizableWorkspace({
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
+      ) : phone ? (
+        <>
+          <aside
+            ref={phoneList}
+            aria-label={listLabel}
+            className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-muted/30"
+          >
+            {list}
+          </aside>
+          <Drawer open={detailOpen} onOpenChange={setDetailOpen}>
+            <DrawerContent aria-label="Details">
+              <DrawerTitle className="sr-only">Details</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Swipe down or press Escape to go back to the list.
+              </DrawerDescription>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+                {children}
+              </div>
+            </DrawerContent>
+          </Drawer>
+        </>
       ) : (
         <>
           <aside

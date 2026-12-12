@@ -1,11 +1,5 @@
 import { Folder, LoaderCircle, Radio, RefreshCw } from "lucide-react";
-import {
-  type ReactNode,
-  useCallback,
-  useEffect,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import {
   type ConnectionState,
   folderName,
@@ -13,7 +7,7 @@ import {
 } from "../lib/presentation.ts";
 import type { ViewerSession } from "../lib/session-directory.ts";
 import { parseStreamEndpoint } from "../lib/spotlight.ts";
-import { Badge } from "./ui/badge.tsx";
+import { useCaptureExpired, validDate } from "../lib/capture-status.ts";
 import { Button } from "./ui/button.tsx";
 import {
   Tooltip,
@@ -36,43 +30,6 @@ export type CaptureHeaderProps = {
   isReloading: boolean;
   isAwaitingSession?: boolean;
 };
-
-function validDate(timestamp: number | undefined): Date | undefined {
-  return typeof timestamp === "number" &&
-    Number.isSafeInteger(timestamp) &&
-    timestamp > 0 &&
-    timestamp <= 8.64e15
-    ? new Date(timestamp)
-    : undefined;
-}
-
-const MAX_TIMEOUT = 2_147_483_647;
-
-/** A frozen receiver deadline needs one wake-up, with long delays bounded safely. */
-function useCaptureExpired(deadline: number | undefined): boolean {
-  const subscribe = useCallback(
-    (notify: () => void) => {
-      if (deadline === undefined) return () => {};
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const check = () => {
-        const remaining = deadline - Date.now();
-        if (remaining <= 0) {
-          notify();
-          return;
-        }
-        timer = setTimeout(check, Math.min(remaining, MAX_TIMEOUT));
-      };
-      check();
-      return () => clearTimeout(timer);
-    },
-    [deadline],
-  );
-  const getSnapshot = useCallback(
-    () => deadline !== undefined && Date.now() >= deadline,
-    [deadline],
-  );
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-}
 
 /** The current time, refreshed often enough to keep "2 mins ago" honest. */
 function useNow(enabled: boolean): number {
@@ -120,17 +77,6 @@ export function CaptureHeader({
     ? validDate(expiresAt ?? currentSession?.expiresAt)
     : undefined;
   const expired = useCaptureExpired(savedUntil?.getTime());
-  const state = awaiting
-    ? "Choose a capture"
-    : saved
-      ? expired
-        ? "Saved capture expired"
-        : "Saved capture"
-      : connection === "connected"
-        ? "Capturing"
-        : connection === "connecting" || connection === "reconnecting"
-          ? "Connecting"
-          : "Connection lost";
   const receiverLabel = endpoint ? new URL(endpoint.url).origin : undefined;
   const canReload =
     !awaiting &&
@@ -139,14 +85,6 @@ export function CaptureHeader({
       connection === "failed" ||
       connection === "closed" ||
       isReloading);
-  const tone =
-    saved || awaiting
-      ? "default"
-      : connection === "connected"
-        ? "success"
-        : connection === "failed"
-          ? "warning"
-          : "default";
   const reloadIcon = isReloading ? (
     <LoaderCircle
       className="size-4 animate-spin motion-reduce:animate-none"
@@ -212,17 +150,11 @@ export function CaptureHeader({
                 </div>
               )}
             </div>
-            <Badge
-              variant={tone}
-              className="shrink-0 px-1.5 py-0 text-[11px] font-normal"
-            >
-              <output aria-label="Capture state">{state}</output>
-            </Badge>
           </div>
           <div className="order-last flex w-full min-w-0 items-center gap-x-3 overflow-hidden whitespace-nowrap text-xs text-muted-foreground md:order-none md:w-auto md:flex-1">
             {folder}
-            {/* The badge already says a capture is live or saved, so the
-                connection only shows when something is wrong. */}
+            {/* The sidebar status already says a capture is live or saved,
+                so the connection only shows when something is wrong. */}
             <span
               className={
                 connection === "connected" || connection === "closed"

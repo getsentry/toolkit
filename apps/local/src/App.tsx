@@ -61,6 +61,11 @@ import { logLevelTone } from "@/lib/log-level.ts";
 import { ResizableWorkspace } from "@/components/resizable-workspace.tsx";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar.tsx";
 import { CaptureHeader } from "@/components/capture-header.tsx";
+import { CaptureStatusDot } from "@/components/capture-status.tsx";
+import {
+  type CaptureStatusInput,
+  useCaptureStatus,
+} from "@/lib/capture-status.ts";
 import {
   Dialog,
   DialogContent,
@@ -190,6 +195,7 @@ function EventEntry({
       <button
         type="button"
         aria-label={`View ${item.type.replaceAll("_", " ")}: ${shortLabel(label.title)}`}
+        data-opens-detail
         aria-current={isSelected ? "true" : undefined}
         className={`relative flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
           isSelected ? "bg-muted text-foreground" : "hover:bg-muted/60"
@@ -1038,6 +1044,20 @@ export default function App() {
         !isSessionStreamPath(new URL(currentEndpoint.url).pathname)
       ? "Only captures started with --session can be stopped here."
       : "Only a viewer opened on this machine can stop capture.";
+  const isAwaitingSession = Boolean(
+    activeDirectoryUrl &&
+    currentEndpoint?.kind === "loopback" &&
+    new URL(currentEndpoint.url).pathname === "/stream",
+  );
+  const captureStatusInput: CaptureStatusInput = {
+    streamUrl,
+    connection,
+    isClosed: isClosedSession,
+    session:
+      currentSession?.streamUrl === streamUrl ? currentSession : undefined,
+    expiresAt: sessionExpiresAt ?? currentSession?.expiresAt,
+    isAwaitingSession,
+  };
   const captureLabel =
     currentSession?.streamUrl === streamUrl ? currentSession.label : undefined;
   const updateCurrentSession = useCallback(
@@ -1125,6 +1145,7 @@ export default function App() {
             canSearch={canSearch}
             collapsed={isSidebarCollapsed}
             snapshot={telemetry}
+            capture={captureStatusInput}
             traceCount={traces.length}
             onChangeReceiver={openReceiverDialog}
             onOpenSettings={openSettings}
@@ -1171,6 +1192,7 @@ export default function App() {
               >
                 <Menu className="size-4" />
               </button>
+              <MobileCaptureDot {...captureStatusInput} />
               {canSearch ? (
                 <button
                   type="button"
@@ -1323,11 +1345,7 @@ export default function App() {
                     if (!isClearing) connectToEndpoint(streamUrl);
                   }}
                   isReloading={isConnecting || isClearing}
-                  isAwaitingSession={Boolean(
-                    activeDirectoryUrl &&
-                    currentEndpoint?.kind === "loopback" &&
-                    new URL(currentEndpoint.url).pathname === "/stream",
-                  )}
+                  isAwaitingSession={isAwaitingSession}
                   sessionPicker={
                     // showConnectionLanding is false here, so the receiver is connected.
                     activeDirectoryUrl ? (
@@ -1601,5 +1619,21 @@ export default function App() {
         }}
       />
     </main>
+  );
+}
+
+/** On narrow screens the sidebar is hidden, so the capture state is a dot. */
+function MobileCaptureDot(input: CaptureStatusInput) {
+  const { label, tone } = useCaptureStatus(input);
+  return (
+    <span
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a CSS dot, not an image file
+      role="img"
+      aria-label={label}
+      title={label}
+      className="flex size-4 shrink-0 items-center justify-center"
+    >
+      <CaptureStatusDot tone={tone} />
+    </span>
   );
 }
