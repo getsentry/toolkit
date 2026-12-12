@@ -88,11 +88,12 @@ login stale, so it is re-authorized on upgrade (getsentry/toolkit#2567 undid
 that for `user_preference:*`). Older self-hosted Sentry also rejects a login
 that asks for a scope it doesn't know. So:
 
-1. When Sentry adds a scope, add it only to `SENTRY_SCOPES` in
-   `packages/cli/src/lib/api-scope.ts`, which mirrors Sentry's own list. That
-   is all a feature needs before launch: `sentry auth login --scope` and
-   `sentry auth refresh --scope` accept it, and `sentry mcp --experimental`
-   uses that login.
+1. A feature needs no toolkit change before launch. `sentry auth login
+   --scope` and `sentry auth refresh --scope` request any scope, with a
+   warning when the CLI doesn't know it, and `sentry mcp --experimental` uses
+   that login. Adding the scope to `SENTRY_SCOPES` in
+   `packages/cli/src/lib/api-scope.ts`, which mirrors Sentry's own list, only
+   adds completion, drops the warning, and lets 403 hints name it.
 2. Add it to a default set only when the feature that needs it launches.
 3. Do not add a second scope set, or pick scopes per connection from
    experimental mode, the resource URL, or skills. `authorize.test.ts` checks
