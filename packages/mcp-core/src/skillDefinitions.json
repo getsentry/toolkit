@@ -69,7 +69,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation), or of one trace's AI spans for agent runs without a conversation ID: user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -299,7 +299,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation), or of one trace's AI spans for agent runs without a conversation ID: user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {
@@ -465,7 +465,7 @@
       },
       {
         "name": "get_agent_conversation_details",
-        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation): user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
+        "description": "Get the transcript of one Sentry agent conversation (formerly AI conversation), or of one trace's AI spans for agent runs without a conversation ID: user and assistant messages and tool calls in order, with trace and span IDs for debugging. Long transcripts come in pages of about 25k characters with content previews; asking for one span returns its full content. To find conversations, use search_agent_conversations.",
         "requiredScopes": ["event:read", "project:read"]
       },
       {

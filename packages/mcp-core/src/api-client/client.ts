@@ -144,6 +144,8 @@ import {
   AgenticOnboardingRunSchema,
   AIConversationDetailsResponseSchema,
   AIConversationSummaryListSchema,
+  AITraceSpanListResponseSchema,
+  AITraceSpanSchema,
   AlertActionOptionSchema,
   AlertConditionOptionSchema,
   AlertRuleProjectScopeSchema,
@@ -220,6 +222,7 @@ import type {
   AIConversationDetails,
   AIConversationSpanList,
   AIConversationSummary,
+  AITraceSpan,
   AlertActionOption,
   AlertConditionOption,
   AlertRuleCreate,
@@ -5151,6 +5154,84 @@ export class SentryApiService {
       title,
       spans,
     };
+  }
+
+  /**
+   * Fetches the gen_ai spans of one trace from the spans events endpoint, in
+   * start order, with the attributes the conversation details endpoint
+   * returns. It reads every stored span (`HIGHEST_ACCURACY`), as that
+   * endpoint does, and says whether spans were left after `maxPages`.
+   */
+  async getAITraceSpans(
+    {
+      organizationSlug,
+      traceId,
+      project,
+      statsPeriod = "30d",
+      start,
+      end,
+      perPage = 1000,
+      maxPages = 10,
+    }: {
+      organizationSlug: string;
+      traceId: string;
+      project?: string | undefined;
+      statsPeriod?: string;
+      start?: string | undefined;
+      end?: string | undefined;
+      perPage?: number;
+      maxPages?: number;
+    },
+    opts?: RequestOptions,
+  ): Promise<{ spans: AITraceSpan[]; hasMore: boolean }> {
+    const spans: AITraceSpan[] = [];
+    let cursor: string | null = null;
+
+    for (let page = 0; page < maxPages; page++) {
+      const queryParams = new URLSearchParams();
+      queryParams.set("dataset", "spans");
+      queryParams.set(
+        "query",
+        `trace:${traceId.toLowerCase()} has:gen_ai.operation.type`,
+      );
+      queryParams.set("sampling", "HIGHEST_ACCURACY");
+      queryParams.set("sort", "precise.start_ts");
+      queryParams.set("per_page", String(perPage));
+      applyTimeParams(
+        queryParams,
+        start || end ? undefined : statsPeriod,
+        start,
+        end,
+      );
+      if (project) {
+        queryParams.set("project", project);
+      }
+      for (const field of Object.keys(AITraceSpanSchema.shape)) {
+        queryParams.append("field", field);
+      }
+      queryParams.set("referrer", SENTRY_MCP_SEARCH_EVENTS_REFERRER);
+      if (cursor) {
+        queryParams.set("cursor", cursor);
+      }
+
+      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
+      const response = await this.request(
+        apiPath`/organizations/${organizationSlug}/events/` +
+          `?${queryParams.toString()}`,
+        undefined,
+        opts,
+      );
+      // oxlint-disable-next-line no-await-in-loop -- cursor pagination: each page needs the previous page's cursor
+      const body = await readJsonResponse(response);
+      spans.push(...AITraceSpanListResponseSchema.parse(body).data);
+
+      cursor = nextPageCursor(response);
+      if (!cursor) {
+        return { spans, hasMore: false };
+      }
+    }
+
+    return { spans, hasMore: true };
   }
 
   /**

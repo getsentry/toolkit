@@ -1901,6 +1901,24 @@ export const AIConversationSpanSchema = z
 
 export const AIConversationSpanListSchema = z.array(AIConversationSpanSchema);
 
+/**
+ * A gen_ai span read from the spans events endpoint by trace. Unlike the
+ * conversation details endpoint, it can lack a conversation ID, which the
+ * events endpoint returns as an empty string.
+ */
+export const AITraceSpanSchema = AIConversationSpanSchema.extend({
+  "gen_ai.conversation.id": z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value || undefined),
+});
+
+/** A page of `getAITraceSpans` rows from the spans events endpoint. */
+export const AITraceSpanListResponseSchema = z
+  .object({ data: z.array(AITraceSpanSchema) })
+  .passthrough();
+
 /** Conversation details response envelope (`conversationId`, `title`, `spans`). */
 export const AIConversationDetailsResponseSchema = z
   .object({

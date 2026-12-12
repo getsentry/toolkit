@@ -49,6 +49,7 @@ import type {
   AIConversationSummaryListSchema,
   AIConversationSummarySchema,
   AIConversationUserSchema,
+  AITraceSpanSchema,
   AlertActionOptionSchema,
   AlertConditionOptionSchema,
   AlertRuleProjectScopeSchema,
@@ -294,6 +295,7 @@ export type TraceSpan = z.infer<typeof TraceSpanSchema>;
 export type TraceIssue = z.infer<typeof TraceIssueSchema>;
 export type Trace = z.infer<typeof TraceSchema>;
 export type AIConversationSpan = z.infer<typeof AIConversationSpanSchema>;
+export type AITraceSpan = z.infer<typeof AITraceSpanSchema>;
 export type AIConversationSpanList = z.infer<
   typeof AIConversationSpanListSchema
 >;

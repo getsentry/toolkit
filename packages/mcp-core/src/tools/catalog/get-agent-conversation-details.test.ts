@@ -232,6 +232,7 @@ describe("get_agent_conversation_details", () => {
         "conversationId": "conv-123",
         "endTimestamp": 1713805405000,
         "errors": 0,
+        "kind": "conversation",
         "lookupWindow": {
           "statsPeriod": "30d",
         },
@@ -1251,6 +1252,165 @@ describe("get_agent_conversation_details", () => {
             conversationId: "conv-long",
             ...paging,
           },
+          baseContext,
+        ),
+      ).rejects.toThrow(message);
+    });
+  });
+
+  describe("by trace ID", () => {
+    const TRACE = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const EVENTS_URL = "https://sentry.io/api/0/organizations/test-org/events/";
+
+    function mockTraceSpans(pages: Array<Array<Record<string, unknown>>>) {
+      const requests: URL[] = [];
+      mswServer.use(
+        http.get(EVENTS_URL, ({ request }) => {
+          const url = new URL(request.url);
+          requests.push(url);
+          const index = Number(url.searchParams.get("cursor") ?? 0);
+          const next = index + 1 < pages.length;
+          return HttpResponse.json(
+            { data: pages[index] ?? [], meta: {} },
+            next
+              ? {
+                  headers: {
+                    Link: `<${EVENTS_URL}?cursor=${index + 1}>; rel="next"; results="true"; cursor="${index + 1}"`,
+                  },
+                }
+              : undefined,
+          );
+        }),
+      );
+      return requests;
+    }
+
+    it("reads the transcript of a trace with no conversation ID", async () => {
+      // The spans events endpoint returns a missing conversation ID as "".
+      const requests = mockTraceSpans([
+        conversationSpans.map((span) => ({
+          ...span,
+          "gen_ai.conversation.id": "",
+        })),
+      ]);
+
+      const result = await getAIConversationDetails.handler(
+        { organizationSlug: "test-org", traceId: TRACE.toUpperCase() },
+        baseContext,
+      );
+
+      assertStructuredOnlyResult(result);
+      const request = requests[0];
+      expect(request?.searchParams.get("dataset")).toBe("spans");
+      expect(request?.searchParams.get("query")).toBe(
+        `trace:${TRACE} has:gen_ai.operation.type`,
+      );
+      expect(request?.searchParams.get("sampling")).toBe("HIGHEST_ACCURACY");
+      expect(request?.searchParams.get("sort")).toBe("precise.start_ts");
+      expect(request?.searchParams.get("statsPeriod")).toBe("30d");
+      expect(request?.searchParams.getAll("field")).toEqual(
+        expect.arrayContaining([
+          "span_id",
+          "parent_span",
+          "precise.start_ts",
+          "gen_ai.conversation.id",
+          "gen_ai.input.messages",
+          "gen_ai.tool.call.arguments",
+        ]),
+      );
+      const content = getStructuredContent<ConversationDetailsForTest>(result);
+      expect({
+        kind: content["kind"],
+        conversationId: content["conversationId"],
+        traceId: content["traceId"],
+        conversationIds: content["conversationIds"],
+        title: content["title"],
+        url: content["url"],
+        spanCount: content["spanCount"],
+        timeline: content.timeline.map((event) => event.type),
+        notes: content["notes"],
+      }).toMatchInlineSnapshot(`
+        {
+          "conversationId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "conversationIds": [],
+          "kind": "trace",
+          "notes": [
+            "This trace has no agent span (\`gen_ai.operation.type:agent\`), only LLM and tool calls.",
+            "No span in this trace has \`gen_ai.conversation.id\`, so agent conversation search does not list it.",
+          ],
+          "spanCount": 3,
+          "timeline": [
+            "message",
+            "message",
+            "tool_call",
+            "message",
+            "message",
+          ],
+          "title": null,
+          "traceId": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "url": "https://test-org.sentry.io/explore/traces/trace/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        }
+      `);
+    });
+
+    it("names the conversations a trace belongs to across span pages", async () => {
+      const [chat, tool, final] = conversationSpans;
+      const requests = mockTraceSpans([
+        [
+          {
+            ...chat,
+            span_id: "agent00000000000",
+            "span.name": "gen_ai.invoke_agent",
+            "gen_ai.operation.type": "agent",
+            "gen_ai.conversation.id": "conv-123",
+          },
+          { ...chat, "gen_ai.conversation.id": "conv-123" },
+        ],
+        [
+          { ...tool, "gen_ai.conversation.id": "" },
+          { ...final, "gen_ai.conversation.id": "conv-456" },
+        ],
+      ]);
+
+      const result = await getAIConversationDetails.handler(
+        { organizationSlug: "test-org", traceId: TRACE, project: "42" },
+        baseContext,
+      );
+
+      expect(requests).toHaveLength(2);
+      expect(requests[0]?.searchParams.get("project")).toBe("42");
+      expect(requests[1]?.searchParams.get("cursor")).toBe("1");
+      const content = getStructuredContent<ConversationDetailsForTest>(result);
+      expect(content["spanCount"]).toBe(4);
+      expect(content["conversationIds"]).toEqual(["conv-123", "conv-456"]);
+      expect(content["notes"]).toEqual([
+        "3 of 4 spans in this trace belong to conversations `conv-123`, `conv-456`. Pass one as `conversationId` for that whole conversation, which can cover other traces.",
+      ]);
+    });
+
+    it("explains a trace with no AI spans", async () => {
+      mockTraceSpans([[]]);
+
+      await expect(
+        getAIConversationDetails.handler(
+          { organizationSlug: "test-org", traceId: TRACE },
+          baseContext,
+        ),
+      ).rejects.toThrow(
+        `Trace ${TRACE} has no AI spans (\`has:gen_ai.operation.type\`) in the last 30d. Check the trace ID and \`project\`, or pass \`start\` and \`end\` around when it ran.`,
+      );
+    });
+
+    it.each([
+      [
+        { conversationId: "conv-123", traceId: TRACE },
+        "Pass either `conversationId` or `traceId`, not both.",
+      ],
+      [{}, "Pass `conversationId`, or `traceId` to read one trace."],
+    ])("rejects %o", async (ids, message) => {
+      await expect(
+        getAIConversationDetails.handler(
+          { organizationSlug: "test-org", ...ids },
           baseContext,
         ),
       ).rejects.toThrow(message);
