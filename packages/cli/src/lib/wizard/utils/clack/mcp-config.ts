@@ -1,6 +1,6 @@
 /**
  * Offer to add a project-scoped Sentry MCP server to the user's editors
- * (Cursor, VS Code, Claude Code) at the end of a wizard run.
+ * (Grok Build, VS Code, Claude Code) at the end of a wizard run.
  */
 
 import { mkdirSync, promises } from "node:fs";
@@ -469,7 +469,7 @@ async function explainMCP(): Promise<boolean> {
 
 /**
  * Offers to add a project-scoped MCP server configuration for the Sentry MCP.
- * Supports Cursor, VS Code, and Claude Code. `--mcp` and `--no-mcp` answer
+ * Supports Grok Build, VS Code, and Claude Code. `--mcp` and `--no-mcp` answer
  * the first question; the editor question after a yes has no flag.
  * @param orgSlug - Optional organization slug to include in the MCP URL
  * @param projectSlug - Optional project slug to include in the MCP URL
@@ -526,7 +526,7 @@ export async function offerProjectScopedMcpConfig(
     clack.multiselect({
       message: "Which editor(s) do you want to configure?",
       options: [
-        { value: "cursor", label: "Cursor (project .cursor/mcp.json)" },
+        { value: "cursor", label: "Grok Build (project .cursor/mcp.json)" },
         { value: "vscode", label: "VS Code (project .vscode/mcp.json)" },
         { value: "claudeCode", label: "Claude Code (project .mcp.json)" },
         { value: "openCode", label: "OpenCode (project opencode.json)" },
@@ -566,7 +566,7 @@ export async function offerProjectScopedMcpConfig(
         case "cursor":
           await addCursorMcpConfig(orgSlug, projectSlug);
           clack.log.success(
-            "Added project-scoped Sentry MCP configuration for Cursor.",
+            "Added project-scoped Sentry MCP configuration for Grok Build.",
           );
           clack.log.info(
             chalk.dim(

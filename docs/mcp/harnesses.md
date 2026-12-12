@@ -21,7 +21,8 @@ and a known tier 2 gap must be written down here before we ship.
 
 - Codex: the CLI/TUI and the desktop app (the ChatGPT desktop app's Codex mode)
 - Claude Code: the CLI/TUI and Claude Desktop's Code tab
-- Cursor: the IDE agent and the CLI (`cursor-agent` / `agent`)
+- Grok Build (formerly Cursor): the desktop app agent and the legacy Cursor
+  CLI (`cursor-agent` / `agent`)
 
 **Tier 2**
 
@@ -29,8 +30,9 @@ and a known tier 2 gap must be written down here before we ship.
 - Pi (`earendil-works/pi`, formerly `badlogic/pi-mono`)
 - VS Code with GitHub Copilot Chat agent mode
 
-Clients outside these tiers, such as Claude.ai connectors, Gemini CLI, and
-Windsurf, are best effort. They do not block a decision.
+Clients outside these tiers, such as Claude.ai connectors, Antigravity, the
+Grok Build TUI (`grok`), Gemini CLI, and Windsurf, are best effort. They do
+not block a decision.
 
 ## Native Tool Search
 
@@ -48,8 +50,8 @@ search/execute pattern.
 | Codex desktop          | Yes (inferred)  | Same `codex-rs` core as the CLI                                  | On                  | Same as the CLI; bundled core version not checked              |
 | Claude Code CLI        | Yes             | Built-in `ToolSearch` with `defer_loading` and `tool_reference`  | On, always defers   | Claude 4 and later; `ENABLE_TOOL_SEARCH`                       |
 | Claude Code desktop    | Yes (inferred)  | Same engine and configuration as the CLI                         | On                  | Same as the CLI                                                |
-| Cursor IDE             | Yes             | Dynamic context discovery: tool JSON files plus file search      | On                  | None documented                                                |
-| Cursor CLI             | Yes             | Lazy MCP loading, matching the IDE                               | On (since ~2026-09) | None documented; only a staff forum post                       |
+| Grok Build desktop     | Yes             | Dynamic context discovery: tool JSON files plus file search      | On                  | None documented                                                |
+| Legacy Cursor CLI      | Yes             | Lazy MCP loading, matching the IDE                               | On (since ~2026-09) | None documented; only a staff forum post                       |
 | OpenCode               | Yes, Code Mode  | One `execute` tool; `search()` and calls run inside a JS sandbox | On per server       | `mcp.servers.<name>.codemode: false` opts out                  |
 | Pi                     | Yes, Code Mode  | `codemode` exposure by default; `deferred` adds `tool_search`    | On per server       | Per-server `exposure`                                          |
 | VS Code + Copilot Chat | Partial         | "Tool search tool" with `defer_loading` or Responses API search  | On                  | Claude newer than 4.5 and GPT-5.4+ only; other models load all |
@@ -98,7 +100,9 @@ Only tool names and server instructions load at session start; the model calls
 - No fixed tool cap; the context window is the limit.
 - Desktop docs say it uses the same engine and configuration as the CLI.
 
-**Cursor (IDE and CLI).** The IDE has used dynamic context discovery since 2.4
+**Grok Build (desktop app and legacy Cursor CLI).** Cursor was renamed Grok
+Build on 2026-12-01; the research below predates the rename. The desktop app
+(then the Cursor IDE) has used dynamic context discovery since 2.4
 (2026-01-22). Tool definitions are synced to JSON files, the model sees only
 tool names, and it reads schemas on demand. Cursor no longer documents the old
 ~40-tool cap, though per-model provider caps still exist.
@@ -150,8 +154,10 @@ returns the top 5 matches.
 
 - Which `codex-rs` version the current Codex desktop app bundles.
 - Whether Claude Desktop connectors (in-process SDK servers) are deferred.
-- Whether the Cursor IDE pagination bug is fixed, and whether Cursor offers an
-  opt-out.
+- Whether the Grok Build desktop pagination bug is fixed, and whether Grok
+  Build offers an opt-out.
+- Whether the Grok Build TUI (`grok`), which now runs Cursor's agent harness,
+  defers MCP tool schemas like the desktop app.
 - How the Claude and Codex agent harnesses inside VS Code handle deferral.
 
 ## References
@@ -166,7 +172,8 @@ returns the top 5 matches.
 - Claude Code: [MCP tool search](https://code.claude.com/docs/en/mcp),
   [desktop](https://code.claude.com/docs/en/desktop),
   [changelog](https://github.com/anthropics/claude-code/blob/main/CHANGELOG.md)
-- Cursor: [dynamic context discovery](https://cursor.com/blog/dynamic-context-discovery),
+- Grok Build (formerly Cursor): [rename](https://grok.com/news/cursor-is-now-grok-build),
+  [dynamic context discovery](https://cursor.com/blog/dynamic-context-discovery),
   [changelog 2.4](https://cursor.com/changelog/2-4),
   [CLI MCP](https://cursor.com/docs/cli/mcp),
   [pagination bug](https://forum.cursor.com/t/171728),

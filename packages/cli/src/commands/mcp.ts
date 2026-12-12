@@ -71,7 +71,7 @@ export const mcpCommand = buildCommand({
   docs: {
     brief: topLevelBrief("mcp"),
     fullDescription:
-      "Serve the Sentry MCP tools over stdio, for MCP clients such as Claude Code, Cursor, or VS Code. " +
+      "Serve the Sentry MCP tools over stdio, for MCP clients such as Claude Code, Codex, or Grok Build. " +
       "Uses the current Sentry CLI login, refreshing it as needed, and stays on the account it started with. " +
       "Log in with 'auth login' first, or set SENTRY_AUTH_TOKEN. " +
       "SENTRY_AUTH_TOKEN, when set, wins over a stored login. " +
