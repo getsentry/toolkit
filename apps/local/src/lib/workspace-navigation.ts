@@ -7,6 +7,7 @@ import {
   Boxes,
   Bug,
   FileArchive,
+  Flame,
   Gauge,
   ListTree,
   MessageSquareText,
@@ -188,7 +189,7 @@ export const workspaceNavigation: WorkspaceNavigationItem[] = [
       title: "No profiles captured",
       description: "Profiling data from supported SDKs will appear here.",
     },
-    icon: Gauge,
+    icon: Flame,
     getItems: (snapshot) => snapshot.profiles,
   },
 ];

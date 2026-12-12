@@ -20,6 +20,8 @@ export type CaptureHeaderProps = {
   session?: ViewerSession | undefined;
   latestEventTime?: number | undefined;
   sessionPicker?: ReactNode;
+  /** Capture actions, shown from the md breakpoint; narrow screens use their menu. */
+  actions?: ReactNode;
   onReload: () => void;
   isReloading: boolean;
   isAwaitingSession?: boolean;
@@ -80,6 +82,7 @@ export function CaptureHeader({
   session,
   latestEventTime,
   sessionPicker,
+  actions,
   onReload,
   isReloading,
   isAwaitingSession = false,
@@ -120,6 +123,14 @@ export function CaptureHeader({
         : connection === "failed"
           ? "warning"
           : "default";
+  const reloadIcon = isReloading ? (
+    <LoaderCircle
+      className="size-4 animate-spin motion-reduce:animate-none"
+      aria-hidden="true"
+    />
+  ) : (
+    <RefreshCw className="size-4" aria-hidden="true" />
+  );
   return (
     <header
       aria-label="Capture context"
@@ -199,25 +210,52 @@ export function CaptureHeader({
               </time>
             </span>
           ) : null}
-          {canReload ? (
-            <Button
-              type="button"
-              variant="ghost"
-              className="ml-auto h-8 shrink-0 px-2 text-xs"
-              disabled={isReloading || expired}
-              aria-busy={isReloading}
-              onClick={onReload}
-            >
-              {isReloading ? (
-                <LoaderCircle
-                  className="size-3.5 animate-spin motion-reduce:animate-none"
-                  aria-hidden="true"
-                />
-              ) : (
-                <RefreshCw className="size-3.5" aria-hidden="true" />
-              )}
-              {connection === "failed" ? "Reconnect" : "Reload capture"}
-            </Button>
+          {canReload || actions ? (
+            <div className="ml-auto flex shrink-0 items-center gap-1">
+              {canReload ? (
+                connection === "failed" ? (
+                  // Reconnecting is the next step, so it keeps its label.
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-8 shrink-0 px-2 text-xs"
+                    disabled={isReloading || expired}
+                    aria-busy={isReloading}
+                    onClick={onReload}
+                  >
+                    {reloadIcon}
+                    Reconnect
+                  </Button>
+                ) : (
+                  <TooltipProvider delayDuration={300}>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label="Reload capture"
+                          className="size-8 shrink-0 text-muted-foreground"
+                          disabled={isReloading || expired}
+                          aria-busy={isReloading}
+                          onClick={onReload}
+                        >
+                          {reloadIcon}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent side="bottom">
+                        Reload capture
+                      </TooltipContent>
+                    </Tooltip>
+                  </TooltipProvider>
+                )
+              ) : null}
+              {actions ? (
+                <div className="hidden items-center border-l border-border pl-1 md:flex">
+                  {actions}
+                </div>
+              ) : null}
+            </div>
           ) : null}
         </div>
         {expired ? (

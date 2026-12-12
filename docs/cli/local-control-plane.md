@@ -241,7 +241,9 @@ accepts events; it does not indicate whether a wrapped app process is running.
 original expiry time, the header shows **Saved until** with that deadline. Older
 receivers do not imply a new three-hour countdown when the viewer opens.
 
-The **Capture actions** menu labels each action by its scope:
+Capture actions sit at the right of the capture header as icon buttons with
+tooltips. On narrow screens they are in the **Capture actions** menu. Each one
+is labeled by its scope:
 
 - **Clear view** removes displayed events, filters, and selection from this tab.
   It leaves receiver history and capture running. **Reload capture** restores

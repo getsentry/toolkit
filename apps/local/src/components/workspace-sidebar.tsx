@@ -9,7 +9,6 @@ import {
   SlidersHorizontal,
 } from "lucide-react";
 import { useId, useState } from "react";
-import type { ConnectionPresentation } from "../lib/presentation.ts";
 import type { LocalTelemetrySnapshot } from "../lib/telemetry-store.ts";
 import type { WorkspaceView } from "../lib/workspace.ts";
 import {
@@ -17,28 +16,19 @@ import {
   type WorkspaceNavigationItem,
 } from "../lib/workspace-navigation.ts";
 import { CliLogo } from "./cli-logo.tsx";
-import { ReceiverControls } from "./receiver-controls.tsx";
 import { Button } from "./ui/button.tsx";
 
 export type WorkspaceSidebarProps = {
   activeView: WorkspaceView;
   canSearch: boolean;
   collapsed: boolean;
-  connection: ConnectionPresentation;
-  retainedItemCount: number;
   snapshot: LocalTelemetrySnapshot;
   traceCount: number;
-  onClear: () => void;
-  onDisconnect: () => void;
-  isClearing: boolean;
-  onCloseSession?: (() => void) | undefined;
   onChangeReceiver: (trigger: HTMLButtonElement) => void;
-  isClosingSession: boolean;
   onOpenSettings: (trigger: HTMLButtonElement) => void;
   onOpenCommand: (trigger: HTMLButtonElement) => void;
   onSelect: (view: WorkspaceView) => void;
   onToggle: () => void;
-  onDeleteCapturedEvents?: ((trigger: HTMLButtonElement) => void) | undefined;
 };
 
 /** The main debugging views stay visible; secondary SDK data is discoverable. */
@@ -46,21 +36,13 @@ export function WorkspaceSidebar({
   activeView,
   canSearch,
   collapsed,
-  connection,
-  retainedItemCount,
   snapshot,
   traceCount,
-  onClear,
-  onDisconnect,
-  isClearing,
-  onCloseSession,
   onChangeReceiver,
-  isClosingSession,
   onOpenSettings,
   onOpenCommand,
   onSelect,
   onToggle,
-  onDeleteCapturedEvents,
 }: WorkspaceSidebarProps) {
   const diagnosticsId = useId();
   const activeDiagnostics = workspaceNavigation.some(
@@ -117,22 +99,7 @@ export function WorkspaceSidebar({
       className={`hidden shrink-0 border-r border-border bg-muted/20 transition-[width] duration-200 motion-reduce:transition-none md:flex md:flex-col ${collapsed ? "w-14" : "w-52"}`}
     >
       <div className="flex h-11 shrink-0 items-center border-b border-border px-3">
-        {!collapsed ? (
-          <>
-            <CliLogo />
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label="Settings"
-              title="Settings"
-              className="ml-auto size-8 text-muted-foreground"
-              onClick={(event) => onOpenSettings(event.currentTarget)}
-            >
-              <Settings className="size-4" aria-hidden="true" />
-            </Button>
-          </>
-        ) : null}
+        {!collapsed ? <CliLogo /> : null}
         <button
           type="button"
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
@@ -228,34 +195,25 @@ export function WorkspaceSidebar({
           </div>
         </div>
       </nav>
-      <div
-        className={`shrink-0 space-y-2 border-t border-border p-2 ${collapsed ? "[&_[data-slot=popover-trigger]]:size-9 [&_[data-slot=popover-trigger]]:px-0 [&_[data-slot=popover-trigger]>span]:sr-only" : "[&_[data-slot=popover-trigger]]:w-full"}`}
-      >
-        {!collapsed ? (
-          <Button
+      <div className="shrink-0 space-y-1 border-t border-border p-2">
+        {(
+          [
+            ["Switch receiver", Radio, onChangeReceiver],
+            ["Settings", Settings, onOpenSettings],
+          ] as const
+        ).map(([label, Icon, onOpen]) => (
+          <button
+            key={label}
             type="button"
-            variant="outline"
-            aria-label="Switch receiver"
-            className="h-9 w-full justify-start px-2 font-normal text-muted-foreground"
-            onClick={(event) => onChangeReceiver(event.currentTarget)}
+            aria-label={label}
+            title={collapsed ? label : undefined}
+            className={`flex h-8 w-full items-center rounded-md text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${collapsed ? "justify-center px-0" : "gap-2 px-2 text-left"}`}
+            onClick={(event) => onOpen(event.currentTarget)}
           >
-            <Radio className="size-4" aria-hidden="true" />
-            Switch receiver
-          </Button>
-        ) : null}
-        <ReceiverControls
-          connection={connection}
-          retainedItemCount={retainedItemCount}
-          onClear={onClear}
-          onDisconnect={onDisconnect}
-          isClearing={isClearing}
-          onCloseSession={onCloseSession}
-          isClosingSession={isClosingSession}
-          onAddReceiver={collapsed ? onChangeReceiver : undefined}
-          onOpenSettings={collapsed ? onOpenSettings : undefined}
-          onDeleteCapturedEvents={onDeleteCapturedEvents}
-          showStatusRole={false}
-        />
+            <Icon className="size-4 shrink-0" aria-hidden="true" />
+            {!collapsed ? <span>{label}</span> : null}
+          </button>
+        ))}
       </div>
     </aside>
   );
