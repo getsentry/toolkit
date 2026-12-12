@@ -742,6 +742,28 @@ describe("formatSearchSuggestion", () => {
       formatSearchSuggestion({ ran, suggestion, dataset: "spans" }),
     ).toBeNull();
   });
+
+  it("returns null when the suggestion cuts the end off a filter value", () => {
+    expect(
+      formatSearchSuggestion({
+        ran: { query: "server_name:runner-abc123 severity:error" },
+        suggestion: { query: "server.address:runner-abc12 severity:error" },
+        dataset: "logs",
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps a key rename that keeps the whole value", () => {
+    expect(
+      formatSearchSuggestion({
+        ran: { query: "server_name:runner-abc123 severity:error" },
+        suggestion: { query: "server.address:runner-abc123 severity:error" },
+        dataset: "logs",
+      }),
+    ).toBe(
+      "Suggested request, not run: query `server.address:runner-abc123 severity:error`. Check that it matches what you meant before you retry with it.",
+    );
+  });
 });
 
 describe("timeRangeFromTimestampFilters", () => {
