@@ -321,11 +321,6 @@ test("hosted viewer offers tab-local Clear view while delete and stop stay unava
     expect(window.location.origin).toBe("https://local.sentry.dev");
     const requests = vi.spyOn(globalThis, "fetch");
     restoreFetch = () => requests.mockRestore();
-    fireEvent.click(
-      screen.getAllByRole("button", {
-        name: "Capture actions",
-      })[0]!,
-    );
     expect(
       screen.queryByRole("button", {
         name: "Delete captured events",

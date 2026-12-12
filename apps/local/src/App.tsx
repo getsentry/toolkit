@@ -50,7 +50,10 @@ import {
   EventCommandDialog,
   type CommandNavigationItem,
 } from "@/components/event-command-dialog.tsx";
-import { ReceiverControls } from "@/components/receiver-controls.tsx";
+import {
+  CaptureActionBar,
+  ReceiverControls,
+} from "@/components/receiver-controls.tsx";
 import { TraceWorkspace } from "@/components/trace-workspace.tsx";
 import { EventDetail } from "@/components/event-detail.tsx";
 import { LogLevelBadge } from "@/components/log-level-badge.tsx";
@@ -1112,22 +1115,8 @@ export default function App() {
             activeView={workspaceView}
             canSearch={canSearch}
             collapsed={isSidebarCollapsed}
-            connection={presentation}
-            retainedItemCount={retainedItemCount}
             snapshot={telemetry}
             traceCount={traces.length}
-            onDeleteCapturedEvents={
-              canDeleteCapturedEvents ? requestDeleteCapturedEvents : undefined
-            }
-            onClear={clearItems}
-            onDisconnect={disconnectReceiver}
-            isClearing={isClearing}
-            onCloseSession={
-              hasScopedSession && !isClosedSession
-                ? closeScopedSession
-                : undefined
-            }
-            isClosingSession={isClosingSession}
             onChangeReceiver={openReceiverDialog}
             onOpenSettings={openSettings}
             onOpenCommand={openCommand}
@@ -1298,6 +1287,25 @@ export default function App() {
                   }
                   expiresAt={sessionExpiresAt ?? currentSession?.expiresAt}
                   latestEventTime={latestEventTime}
+                  actions={
+                    <CaptureActionBar
+                      retainedItemCount={retainedItemCount}
+                      onDeleteCapturedEvents={
+                        canDeleteCapturedEvents
+                          ? requestDeleteCapturedEvents
+                          : undefined
+                      }
+                      onClear={clearItems}
+                      onDisconnect={disconnectReceiver}
+                      isClearing={isClearing}
+                      onCloseSession={
+                        hasScopedSession && !isClosedSession
+                          ? closeScopedSession
+                          : undefined
+                      }
+                      isClosingSession={isClosingSession}
+                    />
+                  }
                   onReload={() => {
                     if (!isClearing) connectToEndpoint(streamUrl);
                   }}

@@ -7,7 +7,7 @@ import {
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { useRef, useState } from "react";
-import { ReceiverControls } from "./receiver-controls.tsx";
+import { CaptureActionBar, ReceiverControls } from "./receiver-controls.tsx";
 import { LocalSettings } from "./local-settings.tsx";
 import { ThemeProvider } from "./theme-provider.tsx";
 
@@ -175,4 +175,34 @@ test("capture deletion requires its own capability and receives the stable trigg
   expect(remove).toHaveBeenCalledWith(trigger);
   expect(trigger.isConnected).toBe(true);
   expect(clear).toHaveBeenCalledOnce();
+});
+
+test("header capture actions show only what this capture allows", () => {
+  const clear = vi.fn();
+  const remove = vi.fn();
+  const { rerender } = render(
+    <CaptureActionBar retainedItemCount={0} onClear={clear} />,
+  );
+  expect(
+    screen.getByRole("button", { name: "Clear view" }).hasAttribute("disabled"),
+  ).toBe(true);
+  expect(
+    screen.queryByRole("button", { name: "Delete captured events" }),
+  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Stop capture" })).toBeNull();
+  rerender(
+    <CaptureActionBar
+      retainedItemCount={2}
+      onClear={clear}
+      onDeleteCapturedEvents={remove}
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Clear view" }));
+  expect(clear).toHaveBeenCalledOnce();
+  const deleteButton = screen.getByRole("button", {
+    name: "Delete captured events",
+  });
+  fireEvent.click(deleteButton);
+  // The confirmation dialog returns focus to the button that opened it.
+  expect(remove).toHaveBeenCalledWith(deleteButton);
 });

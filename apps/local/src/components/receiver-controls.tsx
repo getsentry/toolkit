@@ -12,17 +12,26 @@ import { useRef, useState } from "react";
 import type { ConnectionPresentation } from "@/lib/presentation.ts";
 import { Button } from "./ui/button.tsx";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from "./ui/tooltip.tsx";
 
-type ReceiverControlsProps = {
-  connection: ConnectionPresentation;
+/** What can be done to the capture itself, from the header or the mobile menu. */
+export type CaptureActionProps = {
   retainedItemCount: number;
   onClear: () => void;
   onDeleteCapturedEvents?: ((trigger: HTMLButtonElement) => void) | undefined;
-  onDisconnect?: () => void;
+  onDisconnect?: (() => void) | undefined;
   isClearing?: boolean;
-  onOpenSettings?: ((trigger: HTMLButtonElement) => void) | undefined;
   onCloseSession?: (() => void) | undefined;
   isClosingSession?: boolean;
+};
+type ReceiverControlsProps = CaptureActionProps & {
+  connection: ConnectionPresentation;
+  onOpenSettings?: ((trigger: HTMLButtonElement) => void) | undefined;
   onAddReceiver?: ((trigger: HTMLButtonElement) => void) | undefined;
   showStatusRole?: boolean;
 };
@@ -35,42 +44,16 @@ type ReceiverAction = {
   destructive?: boolean;
 };
 
-/** Mobile receiver actions share the desktop dialogs and their focus behavior. */
-export function ReceiverControls({
-  connection,
+function captureActions({
   retainedItemCount,
   onClear,
   onDeleteCapturedEvents,
   onDisconnect,
   isClearing = false,
-  onOpenSettings,
   onCloseSession,
   isClosingSession = false,
-  onAddReceiver,
-  showStatusRole = true,
-}: ReceiverControlsProps) {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const openingDialog = useRef(false);
-  const actions: ReceiverAction[] = [
-    ...(onAddReceiver
-      ? [
-          {
-            label: "Switch receiver",
-            Icon: Radio,
-            onOpenDialog: onAddReceiver,
-          },
-        ]
-      : []),
-    ...(onOpenSettings
-      ? [
-          {
-            label: "Settings",
-            Icon: Settings,
-            onOpenDialog: onOpenSettings,
-          },
-        ]
-      : []),
+}: CaptureActionProps): ReceiverAction[] {
+  return [
     {
       label: "Clear view",
       Icon: Eraser,
@@ -102,6 +85,73 @@ export function ReceiverControls({
     ...(onDisconnect
       ? [{ label: "Disconnect viewer", Icon: Unplug, onClick: onDisconnect }]
       : []),
+  ];
+}
+
+/** Desktop capture actions sit in the capture header as labeled icon buttons. */
+export function CaptureActionBar(props: CaptureActionProps) {
+  return (
+    <TooltipProvider delayDuration={300}>
+      <div className="flex shrink-0 items-center gap-0.5">
+        {captureActions(props).map(
+          ({ label, Icon, onClick, disabled, destructive, onOpenDialog }) => (
+            <Tooltip key={label}>
+              <TooltipTrigger asChild>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  aria-label={label}
+                  disabled={disabled}
+                  className={`size-8 ${destructive ? "text-destructive hover:bg-destructive/10 hover:text-destructive" : "text-muted-foreground"}`}
+                  onClick={(event) => {
+                    if (onOpenDialog) onOpenDialog(event.currentTarget);
+                    else onClick?.();
+                  }}
+                >
+                  <Icon className="size-4" aria-hidden="true" />
+                </Button>
+              </TooltipTrigger>
+              <TooltipContent side="bottom">{label}</TooltipContent>
+            </Tooltip>
+          ),
+        )}
+      </div>
+    </TooltipProvider>
+  );
+}
+
+/** Mobile receiver actions share the desktop dialogs and their focus behavior. */
+export function ReceiverControls({
+  connection,
+  onOpenSettings,
+  onAddReceiver,
+  showStatusRole = true,
+  ...capture
+}: ReceiverControlsProps) {
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const openingDialog = useRef(false);
+  const actions: ReceiverAction[] = [
+    ...(onAddReceiver
+      ? [
+          {
+            label: "Switch receiver",
+            Icon: Radio,
+            onOpenDialog: onAddReceiver,
+          },
+        ]
+      : []),
+    ...(onOpenSettings
+      ? [
+          {
+            label: "Settings",
+            Icon: Settings,
+            onOpenDialog: onOpenSettings,
+          },
+        ]
+      : []),
+    ...captureActions(capture),
   ];
   const dotClass =
     connection.tone === "success"
