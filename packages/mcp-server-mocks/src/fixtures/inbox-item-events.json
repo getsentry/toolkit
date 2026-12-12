@@ -1,0 +1,38 @@
+[
+  {
+    "id": "9002",
+    "type": "issue.pr_ready_for_review",
+    "actor": {
+      "type": "system",
+      "id": null,
+      "name": "Sentry",
+      "avatar": null
+    },
+    "data": {
+      "activityId": "778",
+      "prUrls": [
+        "https://github.com/getsentry/sentry-mcp-evals/pull/42"
+      ],
+      "seerRunId": "31"
+    },
+    "summary": "Seer opened a pull request for review",
+    "isUnread": true,
+    "dateAdded": "2026-11-15T11:00:00Z"
+  },
+  {
+    "id": "9001",
+    "type": "issue.user_mentioned",
+    "actor": {
+      "type": "user",
+      "id": "1",
+      "name": "Jane Developer",
+      "avatar": null
+    },
+    "data": {
+      "commentId": "555"
+    },
+    "summary": "Jane Developer mentioned you in a comment",
+    "isUnread": false,
+    "dateAdded": "2026-11-15T10:00:00Z"
+  }
+]

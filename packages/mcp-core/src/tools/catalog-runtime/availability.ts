@@ -116,8 +116,13 @@ function isHiddenByConstraints({
 }): boolean {
   return (
     (key === "find_organizations" && !!context.constraints.organizationSlug) ||
-    (key === "find_projects" && !!context.constraints.projectSlug) ||
-    (key === "create_project" && !!context.constraints.projectSlug)
+    (!!context.constraints.projectSlug &&
+      [
+        "find_projects",
+        "create_project",
+        "get_inbox",
+        "update_inbox_items",
+      ].includes(key))
   );
 }
 

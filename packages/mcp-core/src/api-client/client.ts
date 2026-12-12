@@ -20,6 +20,7 @@ import { operations } from "@sentry/api/operations";
 import {
   API_BASE_PATH,
   ApiNotFoundError,
+  ApiPermissionError,
   apiPath,
   type ApiClientCore,
   type ApiTarget,
@@ -88,7 +89,7 @@ import {
 } from "@sentry/api/client/endpoints";
 import { z } from "zod";
 import { DEFAULT_SEARCH_ISSUES_PERIOD } from "../constants";
-import { ConfigurationError } from "../errors";
+import { ConfigurationError, UserInputError } from "../errors";
 import { isFreshRead } from "../internal/fresh-reads";
 import { omitUndefined } from "../internal/type-guards";
 import { logIssue, logWarn } from "../telem/logging";
@@ -164,6 +165,8 @@ import {
   ExternalIssueListSchema,
   ExternalIssueSchema,
   FlamegraphSchema,
+  InboxEventResponseSchema,
+  InboxItemSchema,
   IssueActivityListResponseSchema,
   IssueAlertRuleListSchema,
   IssueAlertRuleSchema,
@@ -4959,6 +4962,144 @@ export class SentryApiService {
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
     return DroppedEventsResponseSchema.parse(body);
+  }
+
+  private async requestInbox(
+    organizationSlug: string,
+    path: string,
+    query: URLSearchParams,
+    init?: RequestInit,
+  ) {
+    try {
+      return await this.request(query.size ? `${path}?${query}` : path, init);
+    } catch (error) {
+      if (error instanceof ApiNotFoundError) {
+        throw new ApiNotFoundError(
+          `Inbox is not enabled for '${organizationSlug}', or you cannot access it.`,
+          error.detail,
+          error.responseBody,
+        );
+      }
+      // Inbox checks its own inbox:read and inbox:write scopes and answers a
+      // token without them with DRF's generic 403.
+      if (
+        error instanceof ApiPermissionError &&
+        !error.isInsufficientScopeError()
+      ) {
+        const scope = init?.method ? "inbox:write" : "inbox:read";
+        error.message += `\n${init?.method ? "Changing" : "Reading"} your Inbox needs the ${scope} scope. Retrying with the same token will not help: reconnect Sentry with this scope.`;
+      }
+      throw error;
+    }
+  }
+
+  async listInboxItems({
+    organizationSlug,
+    subjectTypes,
+    excludeSubjectTypes,
+    subjectId,
+    eventTypes,
+    excludeEventTypes,
+    recipients,
+    excludeRecipients,
+    isRead,
+    cursor,
+    limit,
+  }: {
+    organizationSlug: string;
+    subjectTypes: string[] | null;
+    excludeSubjectTypes: string[] | null;
+    subjectId: string | null;
+    eventTypes: string[] | null;
+    excludeEventTypes: string[] | null;
+    recipients: ("team" | "user")[] | null;
+    excludeRecipients: ("team" | "user")[] | null;
+    isRead: boolean | null;
+    cursor: string | null;
+    limit: number;
+  }) {
+    const query = new URLSearchParams({ per_page: String(limit) });
+    if (cursor) query.set("cursor", cursor);
+    if (subjectId) query.set("subject_id", subjectId);
+    if (isRead !== null) query.set("is_read", String(isRead));
+    const listFilters = {
+      subject_type: subjectTypes,
+      exclude_subject_type: excludeSubjectTypes,
+      event_type: eventTypes,
+      exclude_event_type: excludeEventTypes,
+      recipient: recipients,
+      exclude_recipient: excludeRecipients,
+    };
+    for (const [key, values] of Object.entries(listFilters)) {
+      for (const value of values ?? []) query.append(key, value);
+    }
+    const response = await this.requestInbox(
+      organizationSlug,
+      apiPath`/organizations/${organizationSlug}/inbox/`,
+      query,
+    );
+    return {
+      items: InboxItemSchema.array().parse(await readJsonResponse(response)),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  async listInboxItemEvents({
+    organizationSlug,
+    itemId,
+    cursor,
+    limit,
+  }: {
+    organizationSlug: string;
+    itemId: string;
+    cursor: string | null;
+    limit: number;
+  }) {
+    const query = new URLSearchParams({ per_page: String(limit) });
+    if (cursor) query.set("cursor", cursor);
+    const response = await this.requestInbox(
+      organizationSlug,
+      apiPath`/organizations/${organizationSlug}/inbox/${itemId}/events/`,
+      query,
+    );
+    const events = serializedList(InboxEventResponseSchema).parse(
+      await readJsonResponse(response),
+    );
+    return {
+      events: events.map(({ data, ...event }) =>
+        data.prUrls?.length ? { ...event, prUrls: data.prUrls } : event,
+      ),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  async updateInboxItems(
+    organizationSlug: string,
+    selection: string[] | "all",
+    action: "mark_read" | "mark_unread" | "remove",
+  ) {
+    const path = apiPath`/organizations/${organizationSlug}/inbox/`;
+    const query = new URLSearchParams();
+    // A request without id filters changes every active item in the user's inbox.
+    if (selection !== "all") {
+      if (!selection.length || selection.some((id) => !/^\d+$/.test(id))) {
+        throw new UserInputError("Select at least one numeric inbox item ID.");
+      }
+      for (const id of selection) query.append("id", id);
+    }
+    if (action === "remove") {
+      await this.requestInbox(organizationSlug, path, query, {
+        method: "DELETE",
+      });
+      return;
+    }
+    const response = await this.requestInbox(organizationSlug, path, query, {
+      method: "PUT",
+      body: JSON.stringify({ isRead: action === "mark_read" }),
+    });
+    return z
+      .object({ updatedCount: z.number() })
+      .parse(await readJsonResponse(response)).updatedCount;
   }
 
   // POST https://us.sentry.io/api/0/issues/5485083130/autofix/

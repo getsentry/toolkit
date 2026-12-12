@@ -142,6 +142,117 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     expect(toolNames).toContain("create_project");
   });
 
+  describe("personal Inbox", () => {
+    const org = "sentry-mcp-evals";
+    const url = `https://sentry.io/api/0/organizations/${org}/inbox/`;
+    const context = getContext({ constraints: { organizationSlug: org } });
+
+    it.each([
+      [false, "triage", []],
+      [false, "inspect", []],
+      [true, "triage", ["update_inbox_items"]],
+      [true, "inspect", ["get_inbox"]],
+    ] as const)(
+      "lists the tools for experimental=%s and skill=%s",
+      async (experimental, skill, expected) => {
+        await withClient(
+          { ...context, grantedSkills: new Set([skill]) },
+          async (client) => {
+            const { tools } = await client.listTools();
+            expect(
+              tools.map((t) => t.name).filter((name) => name.includes("inbox")),
+            ).toEqual(expected);
+          },
+          experimental,
+        );
+      },
+    );
+
+    it.each(["get_inbox", "update_inbox_items"])(
+      "hides %s in project-scoped sessions",
+      async (name) => {
+        await withClient(
+          getContext({
+            constraints: { organizationSlug: org, projectSlug: "frontend" },
+          }),
+          async (client) => {
+            const { tools } = await client.listTools();
+            expect(tools.map((tool) => tool.name)).not.toContain(name);
+            await expect(
+              client.callTool({ name, arguments: {} }),
+            ).rejects.toThrow(`Tool ${name} not found`);
+          },
+          true,
+        );
+      },
+    );
+
+    it("sends each included and excluded Inbox filter value as a separate query parameter", async () => {
+      mswServer.use(
+        http.get(url, ({ request }) => {
+          const query = new URL(request.url).searchParams;
+          expect(query.getAll("subject_type")).toEqual(["issue", "notebook"]);
+          expect(query.getAll("exclude_subject_type")).toEqual([
+            "notebook",
+            "issue",
+          ]);
+          expect(query.getAll("event_type")).toEqual([
+            "issue.user_mentioned",
+            "issue.team_mentioned",
+          ]);
+          expect(query.getAll("exclude_event_type")).toEqual([
+            "issue.user_assigned",
+            "issue.team_assigned",
+          ]);
+          expect(query.getAll("recipient")).toEqual(["user", "team"]);
+          expect(query.getAll("exclude_recipient")).toEqual(["team", "user"]);
+          return HttpResponse.json([]);
+        }),
+      );
+      const result = await withClient(
+        context,
+        (client) =>
+          client.callTool({
+            name: "get_inbox",
+            arguments: {
+              subjectTypes: ["issue", "notebook"],
+              excludeSubjectTypes: ["notebook", "issue"],
+              eventTypes: ["issue.user_mentioned", "issue.team_mentioned"],
+              excludeEventTypes: ["issue.user_assigned", "issue.team_assigned"],
+              recipients: ["user", "team"],
+              excludeRecipients: ["team", "user"],
+            },
+          }),
+        true,
+      );
+      expect(result.structuredContent).toEqual({ items: [], nextCursor: null });
+    });
+
+    it("removes only the selected IDs from the session organization's Inbox", async () => {
+      mswServer.use(
+        http.delete(url, ({ request }) => {
+          expect(new URL(request.url).searchParams.getAll("id")).toEqual([
+            "102",
+          ]);
+          return new HttpResponse(null, { status: 204 });
+        }),
+      );
+      const result = await withClient(
+        context,
+        (client) =>
+          client.callTool({
+            name: "update_inbox_items",
+            arguments: { action: "remove", itemIds: ["102"] },
+          }),
+        true,
+      );
+      expect(result.structuredContent).toEqual({
+        action: "remove",
+        selection: ["102"],
+      });
+    });
+  });
+
   it("exports each tool's title in tools/list", async () => {
     const listed = await withClient(
       getContext(),

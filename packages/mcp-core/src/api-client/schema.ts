@@ -2711,3 +2711,46 @@ export const DroppedEventsResponseSchema = z
     acceptedEvents: z.array(DroppedEventsBucketSchema),
   })
   .passthrough();
+
+// Parse only the fields exposed by get_inbox. Subject metadata and actor
+// objects can contain additional upstream fields (for example, avatars).
+export const InboxEventSchema = z.object({
+  id: z.string(),
+  type: z.string(),
+  actor: z.object({
+    type: z.string(),
+    id: z.string().nullable(),
+    name: z.string(),
+  }),
+  summary: z.string(),
+  isUnread: z.boolean(),
+  dateAdded: z.string(),
+  // From the event's type-specific data. The rest of it holds internal IDs.
+  prUrls: z.array(z.string()).optional(),
+});
+
+export const InboxEventResponseSchema = InboxEventSchema.omit({
+  prUrls: true,
+}).extend({
+  data: z.object({ prUrls: z.array(z.string()).optional() }),
+});
+
+export const InboxItemSchema = z.object({
+  id: z.string(),
+  subject: z.object({
+    id: z.string(),
+    type: z.string(),
+    title: z.string(),
+    metadata: z.object({
+      shortId: z.string().optional(),
+      project: z.object({ id: z.string(), slug: z.string() }).optional(),
+    }),
+  }),
+  url: z.string(),
+  subtitle: z.string(),
+  eventTypes: z.array(z.string()),
+  eventCount: z.number(),
+  unreadEventCount: z.number(),
+  isUnread: z.boolean(),
+  lastActivityAt: z.string(),
+});

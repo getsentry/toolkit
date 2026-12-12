@@ -39,6 +39,8 @@ import eventsTraceMetricsFixture from "./fixtures/events-tracemetrics.json" with
 import eventsTraceMetricsAggregateFixture from "./fixtures/events-tracemetrics-aggregate.json" with { type: "json" };
 import eventsTraceMetricsEmptyFixture from "./fixtures/events-tracemetrics-empty.json" with { type: "json" };
 import flamegraphFixture from "./fixtures/flamegraph.json" with { type: "json" };
+import inboxItemEventsFixture from "./fixtures/inbox-item-events.json" with { type: "json" };
+import inboxItemsFixture from "./fixtures/inbox-items.json" with { type: "json" };
 import issueFixture from "./fixtures/issue.json" with { type: "json" };
 import issueActivityFixture from "./fixtures/issue-activity.json" with { type: "json" };
 import issueCommentsFixture from "./fixtures/issue-comments.json" with { type: "json" };
@@ -498,6 +500,50 @@ export const restHandlers: HttpHandler[] = buildHandlers([
         widgets: [],
         isFavorited: false,
       }),
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/inbox/",
+    fetch: ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const subjectTypes = query.getAll("subject_type");
+      const isRead = query.get("is_read");
+      return HttpResponse.json(
+        inboxItemsFixture.filter(
+          (item) =>
+            (!subjectTypes.length ||
+              subjectTypes.includes(item.subject.type)) &&
+            (isRead === null || item.isUnread === (isRead === "false")),
+        ),
+      );
+    },
+  },
+  {
+    method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/inbox/:itemId/events/",
+    fetch: ({ params }) =>
+      params["itemId"] === "101"
+        ? HttpResponse.json(inboxItemEventsFixture)
+        : HttpResponse.json(
+            { detail: "The requested resource does not exist" },
+            { status: 404 },
+          ),
+  },
+  {
+    method: "put",
+    path: "/api/0/organizations/sentry-mcp-evals/inbox/",
+    fetch: ({ request }) => {
+      const ids = new URL(request.url).searchParams.getAll("id");
+      const updatedCount = ids.length
+        ? inboxItemsFixture.filter((item) => ids.includes(item.id)).length
+        : inboxItemsFixture.length;
+      return HttpResponse.json({ updatedCount });
+    },
+  },
+  {
+    method: "delete",
+    path: "/api/0/organizations/sentry-mcp-evals/inbox/",
+    fetch: () => new HttpResponse(null, { status: 204 }),
   },
   {
     method: "post",

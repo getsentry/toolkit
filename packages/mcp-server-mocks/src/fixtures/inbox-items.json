@@ -1,0 +1,49 @@
+[
+  {
+    "id": "101",
+    "subject": {
+      "id": "6507376925",
+      "type": "issue",
+      "title": "Error: Tool list_organizations is already registered",
+      "metadata": {
+        "shortId": "CLOUDFLARE-MCP-41",
+        "project": {
+          "id": "4509062593708032",
+          "slug": "cloudflare-mcp"
+        }
+      }
+    },
+    "url": "https://sentry-mcp-evals.sentry.io/inbox/issue/6507376925/",
+    "subtitle": "Seer opened a pull request for review",
+    "eventTypes": [
+      "issue.pr_ready_for_review",
+      "issue.user_mentioned"
+    ],
+    "eventCount": 2,
+    "unreadEventCount": 1,
+    "isUnread": true,
+    "lastActivityAt": "2026-11-15T11:00:00Z",
+    "lastReadAt": "2026-11-14T09:00:00Z",
+    "latestEvent": null
+  },
+  {
+    "id": "102",
+    "subject": {
+      "id": "17",
+      "type": "notebook",
+      "title": "Why did checkout errors spike?",
+      "metadata": {}
+    },
+    "url": "https://sentry-mcp-evals.sentry.io/inbox/notebook/17/",
+    "subtitle": "Seer finished the investigation",
+    "eventTypes": [
+      "notebook.completed"
+    ],
+    "eventCount": 1,
+    "unreadEventCount": 0,
+    "isUnread": false,
+    "lastActivityAt": "2026-11-14T08:30:00Z",
+    "lastReadAt": "2026-11-14T09:00:00Z",
+    "latestEvent": null
+  }
+]
