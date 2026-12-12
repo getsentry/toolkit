@@ -51,6 +51,12 @@ async function initOptions(
   return options;
 }
 
+/** The tags the server set where every span and event reads them. */
+async function globalTags(): Promise<Record<string, unknown>> {
+  const { getGlobalScope } = await import("@sentry/node");
+  return getGlobalScope().getScopeData().tags;
+}
+
 beforeEach(() => {
   sentry.init.mockClear();
 });
@@ -93,15 +99,6 @@ async function openStore() {
   };
 }
 
-/** Store a logged-in account with `user`, the way `sentry auth login` does. */
-async function storeUser(user: { userId: string; email: string }) {
-  const { setAuthToken } = await import("../../../src/lib/db/auth.js");
-  const { setUserInfo } = await import("../../../src/lib/db/user.js");
-  await openStore();
-  setAuthToken("token");
-  setUserInfo(user);
-}
-
 /** The transport the server's `Sentry.init` options build for `url`. */
 function buildTransport(options: NodeOptions, url: string) {
   if (!options.transport) {
@@ -115,11 +112,9 @@ describe("initMcpTelemetry", () => {
     const options = await initOptions();
     expect(options.dsn).toBe(SENTRY_CLI_DSN);
     expect(options.enabled).toBe(true);
-    expect(options.initialScope).toMatchObject({
-      tags: {
-        "app.server.distribution": "cli",
-        "app.server.version": CLI_VERSION,
-      },
+    expect(await globalTags()).toMatchObject({
+      "app.server.distribution": "cli",
+      "app.server.version": CLI_VERSION,
     });
     expect(options.release).toBe(CLI_VERSION);
   });
@@ -150,28 +145,13 @@ describe("initMcpTelemetry", () => {
     expect(options.release).toBe(CLI_VERSION);
   });
 
-  test("reports the stored account's user", async () => {
-    await storeUser({ userId: "12345", email: "user@example.com" });
-    const options = await initOptions();
-    expect(options.initialScope).toMatchObject({
-      user: { id: "12345", email: "user@example.com" },
-    });
-  });
-
-  test("reports no user without a stored account", async () => {
-    const options = await initOptions();
-    expect(options.initialScope).not.toHaveProperty("user");
-  });
-
   test("tags @sentry/mcp-server installs", async () => {
     const { setAppIdentity } = await import("../../../src/lib/app-identity.js");
     setAppIdentity({ name: "sentry-mcp", packageName: "@sentry/mcp-server" });
     const options = await initOptions();
-    expect(options.initialScope).toMatchObject({
-      tags: {
-        "app.server.distribution": "stdio",
-        "app.server.version": CLI_VERSION,
-      },
+    expect(await globalTags()).toMatchObject({
+      "app.server.distribution": "stdio",
+      "app.server.version": CLI_VERSION,
     });
     expect(options.release).toBe(CLI_VERSION);
   });
