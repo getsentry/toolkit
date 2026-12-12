@@ -185,18 +185,28 @@ export function eventsTimeSeriesResponse(request: Request): Response {
     params.get("query")?.includes(`issue.id:${ISSUE_PLATFORM_ISSUE_ID}`);
 
   if (!groupBy) {
-    const timeSeries = yAxes.map((yAxis) => ({
-      yAxis,
-      values: Array.from({ length: bucketCount }, (_, index) => {
-        if (wrongDataset) return bucket(index, 0);
-        const wave = Math.sin((index / bucketCount) * Math.PI * 4);
-        const spike = index === Math.floor(bucketCount * 0.7) ? 2.5 : 1;
-        // An issue's affected users trail its events.
-        const base = isDuration(yAxis) ? 180 : isUsers(yAxis) ? 9 : 40;
-        return bucket(index, Math.round(base * (1.4 + wave) * spike));
-      }),
-      meta: meta(yAxis),
-    }));
+    const timeSeries = yAxes.map((yAxis, axisIndex) => {
+      // The evals score the search arguments. Keep the fixture values and
+      // return the flags that Sentry includes for each transformed axis.
+      const flags = params.has(`transformations[${axisIndex}]`)
+        ? { filled: false, smoothed: false }
+        : {};
+      return {
+        yAxis,
+        values: Array.from({ length: bucketCount }, (_, index) => {
+          if (wrongDataset) return bucket(index, 0);
+          const wave = Math.sin((index / bucketCount) * Math.PI * 4);
+          const spike = index === Math.floor(bucketCount * 0.7) ? 2.5 : 1;
+          // An issue's affected users trail its events.
+          const base = isDuration(yAxis) ? 180 : isUsers(yAxis) ? 9 : 40;
+          return {
+            ...bucket(index, Math.round(base * (1.4 + wave) * spike)),
+            ...flags,
+          };
+        }),
+        meta: meta(yAxis),
+      };
+    });
     return HttpResponse.json({
       timeSeries,
       meta: { start: rangeStart, end: rangeEnd },

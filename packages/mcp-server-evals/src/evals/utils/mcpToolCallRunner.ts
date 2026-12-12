@@ -3,7 +3,10 @@ import { Experimental_StdioMCPTransport } from "@ai-sdk/mcp/mcp-stdio";
 import { getOpenRouterModel } from "@sentry/mcp-core/internal/agents/openrouter-provider";
 import { generateText, stepCountIs, type LanguageModel } from "ai";
 
-function toToolCall(call: { toolName: string; input: unknown }) {
+function toToolCall(
+  call: { toolName: string; input: unknown },
+  output: unknown,
+) {
   const input =
     call.input && typeof call.input === "object" && !Array.isArray(call.input)
       ? (call.input as Record<string, unknown>)
@@ -12,6 +15,10 @@ function toToolCall(call: { toolName: string; input: unknown }) {
   return {
     name: call.toolName,
     arguments: input,
+    succeeded:
+      typeof output === "object" &&
+      output !== null &&
+      !("isError" in output && output.isError === true),
   };
 }
 
@@ -50,7 +57,12 @@ export function McpToolCallTaskRunner(
       return {
         result: result.text,
         toolCalls: result.steps.flatMap((step) =>
-          step.toolCalls.map(toToolCall),
+          step.toolCalls.map((call) => {
+            const result = step.toolResults.find(
+              (entry) => entry.toolCallId === call.toolCallId,
+            );
+            return toToolCall(call, result?.output);
+          }),
         ),
       };
     } finally {

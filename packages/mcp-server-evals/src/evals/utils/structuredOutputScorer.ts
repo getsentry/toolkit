@@ -295,7 +295,13 @@ function formatValue(value: unknown): string {
   if (value === null) return "null";
   if (value instanceof RegExp) return value.toString();
   if (typeof value === "string") return `"${value}"`;
-  if (typeof value === "object") return JSON.stringify(value);
+  if (typeof value === "object") {
+    return JSON.stringify(value, (_key, nested: unknown) =>
+      nested instanceof RegExp || typeof nested === "function"
+        ? formatValue(nested)
+        : nested,
+    );
+  }
   if (
     typeof value === "number" ||
     typeof value === "boolean" ||

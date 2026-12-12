@@ -668,6 +668,21 @@ export const restHandlers: HttpHandler[] = buildHandlers([
   },
   {
     method: "get",
+    path: "/api/0/organizations/sentry-mcp-evals/events-dropped/",
+    fetch: ({ request }) =>
+      HttpResponse.json({
+        meta: {
+          dataset: new URL(request.url).searchParams.get("dataset") ?? "logs",
+          start: 0,
+          end: 0,
+          interval: 0,
+        },
+        droppedEvents: [],
+        acceptedEvents: [],
+      }),
+  },
+  {
+    method: "get",
     path: "/api/0/organizations/sentry-mcp-evals/events/",
     fetch: async ({ request }) => {
       const url = new URL(request.url);
