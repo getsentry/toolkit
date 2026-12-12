@@ -65,6 +65,11 @@ export function buildServerInstructions(
       `${eventSearchTools.join(", ")} find individual events, counts, and aggregates.`,
     );
   }
+  if (toolNames.has("list_local_events")) {
+    rules.push(
+      "For errors, logs, or traces from an app running on this machine during development, use list_local_events and get_local_event (Sentry Local), not the Sentry search tools.",
+    );
+  }
   if (
     toolNames.has("search_sentry_tools") &&
     toolNames.has("execute_sentry_tool")

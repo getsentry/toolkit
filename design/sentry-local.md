@@ -28,6 +28,8 @@ account.
   session.
 - `sentry local daemon start|status|stop|restart`.
 - The browser viewer at <https://local.sentry.dev/>, opened with `--open`.
+- The `list_local_sessions`, `list_local_events`, and `get_local_event` MCP
+  tools of `sentry mcp`, which read the running daemon and never start one.
 
 ## Rules
 

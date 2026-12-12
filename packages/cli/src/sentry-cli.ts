@@ -15,4 +15,9 @@ export const SENTRY_CLI: CliEntry = {
     const { loadAppForArgs } = await import("./app-for-args.js");
     return await loadAppForArgs(args);
   },
+  loadMcpLocalTelemetry: async () => {
+    const { createLocalTelemetryReader } =
+      await import("./commands/local/mcp-reader.js");
+    return createLocalTelemetryReader();
+  },
 };

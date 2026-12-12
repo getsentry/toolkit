@@ -21,6 +21,7 @@ import { applyEnvProxy } from "./lib/env-proxy.js";
 import { CliError, formatError } from "./lib/errors.js";
 import { buildTopLevelFlags } from "./lib/global-flags.js";
 import { preloadProjectContext } from "./lib/project-context.js";
+import type { LocalTelemetryLoader } from "./lib/mcp/local-telemetry-host.js";
 import type { CliRoutes } from "./lib/route-registry.js";
 import { initTimezone } from "./lib/timezone.js";
 
@@ -34,6 +35,11 @@ export type CliEntry = {
     app: CliApplication;
     routes: CliRoutes;
   }>;
+  /**
+   * Load the `sentry local` reader that its MCP server's local tools use.
+   * Only `sentry` sets it, so the daemon client stays out of other bundles.
+   */
+  readonly loadMcpLocalTelemetry?: LocalTelemetryLoader;
 };
 
 /**
@@ -390,7 +396,11 @@ function dropLeadingOutputFlags(cliArgs: readonly string[]): string[] {
 async function runMcpServer(
   app: CliApplication,
   cliArgs: string[],
+  entry: CliEntry,
 ): Promise<void> {
+  const { setLocalTelemetryLoader } =
+    await import("./lib/mcp/local-telemetry-host.js");
+  setLocalTelemetryLoader(entry.loadMcpLocalTelemetry);
   const { run } = await import("@stricli/core");
   const { buildContext } = await import("./context.js");
   const { getExitCode } = await import("./lib/errors.js");
@@ -429,7 +439,7 @@ export async function runCli(
 ): Promise<void> {
   const { app, routes } = await entry.loadApp(cliArgs);
   if (isMcpInvocation(routes, cliArgs)) {
-    await runMcpServer(app, cliArgs);
+    await runMcpServer(app, cliArgs, entry);
     return;
   }
 

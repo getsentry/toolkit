@@ -9951,6 +9951,103 @@
     "surface": "direct"
   },
   {
+    "name": "get_local_event",
+    "title": "Get Local Event",
+    "description": "Get one event a locally running app sent to Sentry Local (`sentry local run`): the full error with its stack trace, breadcrumbs, and contexts, or the full transaction, log batch, or span batch. Find the ID with list_local_events. Not for production events in Sentry.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Session ID or name from list_local_sessions. A name reads its newest open session. Omit it for the newest open session."
+        },
+        "eventId": {
+          "type": "string",
+          "minLength": 8,
+          "description": "Event ID from list_local_events, or its first 8 or more characters."
+        }
+      },
+      "required": ["eventId"]
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The session that was read."
+        },
+        "event": {
+          "type": "object",
+          "properties": {
+            "eventId": {
+              "type": "string",
+              "description": "Pass to get_local_event. A replay segment is `<replay_id>:<segment_id>`."
+            },
+            "type": {
+              "description": "`error`, `message`, or the item type, such as `transaction`, `log`, or `span`.",
+              "type": "string"
+            },
+            "level": {
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            },
+            "timestamp": {
+              "type": "string"
+            },
+            "receivedAt": {
+              "type": "string"
+            },
+            "traceId": {
+              "type": "string"
+            },
+            "count": {
+              "description": "Logs or spans in a batch.",
+              "type": "number"
+            },
+            "itemTypes": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "required": ["eventId", "itemTypes"],
+          "additionalProperties": false
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string"
+              },
+              "payload": {
+                "type": "object",
+                "propertyNames": {
+                  "type": "string"
+                },
+                "additionalProperties": {},
+                "description": "The item as the SDK sent it, such as the event with its exception, stack trace, breadcrumbs, and contexts."
+              }
+            },
+            "required": ["type", "payload"],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["session", "event", "items"],
+      "additionalProperties": false
+    },
+    "requiredScopes": [],
+    "skills": ["inspect"],
+    "surface": "direct",
+    "distributions": ["cli"]
+  },
+  {
     "name": "get_metric_monitor_details",
     "title": "Get Metric Monitor Details",
     "description": "Get a Sentry Metric Monitor: its query, dataset, detection mode, thresholds, resolution conditions, and connected Alerts.\nCondition results: 75 critical, 50 warning, 0 resolved. Percent thresholds are absolute: 110 means 10% higher. Windows are in seconds.\nConnected Alerts: get_alert_rule. Cron jobs: find_monitors. URL checks: find_uptime_monitors.",
@@ -12976,6 +13073,152 @@
     "requiredScopes": ["event:write", "org:read"],
     "skills": ["triage"],
     "surface": "direct"
+  },
+  {
+    "name": "list_local_events",
+    "title": "List Local Events",
+    "description": "List the errors, logs, transactions, spans, and other events a locally running app sent to Sentry Local (`sentry local run`), newest first, as one-line summaries. Start here for errors or logs from an app on this machine; open one with get_local_event. Not for production data in Sentry.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Session ID or name from list_local_sessions. A name reads its newest open session. Omit it for the newest open session."
+        },
+        "type": {
+          "description": "Only entries of this type, such as error, message, transaction, log, or span.",
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "default": 50,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 500
+        }
+      }
+    },
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "session": {
+          "type": "string",
+          "description": "The session that was read."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "description": "Pass to get_local_event. A replay segment is `<replay_id>:<segment_id>`."
+              },
+              "type": {
+                "description": "`error`, `message`, or the item type, such as `transaction`, `log`, or `span`.",
+                "type": "string"
+              },
+              "level": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "timestamp": {
+                "type": "string"
+              },
+              "receivedAt": {
+                "type": "string"
+              },
+              "traceId": {
+                "type": "string"
+              },
+              "count": {
+                "description": "Logs or spans in a batch.",
+                "type": "number"
+              },
+              "itemTypes": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": ["eventId", "itemTypes"],
+            "additionalProperties": false
+          }
+        },
+        "total": {
+          "type": "number",
+          "description": "Matching entries before the limit."
+        }
+      },
+      "required": ["session", "events", "total"],
+      "additionalProperties": false
+    },
+    "requiredScopes": [],
+    "skills": ["inspect"],
+    "surface": "direct",
+    "distributions": ["cli"]
+  },
+  {
+    "name": "list_local_sessions",
+    "title": "List Local Sessions",
+    "description": "List the Sentry Local sessions on this machine: telemetry a locally running app sent during development, captured by `sentry local run` with no Sentry account. Returns each session's ID, name, directory, and state, newest first. Not for production data in Sentry.",
+    "inputSchema": {},
+    "outputSchema": {
+      "type": "object",
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Directory the captured command ran in."
+              },
+              "state": {
+                "type": "string",
+                "enum": ["open", "closed"]
+              },
+              "createdAt": {
+                "type": "string"
+              },
+              "lastActivityAt": {
+                "type": "string"
+              },
+              "expiresAt": {
+                "description": "When a closed session is dropped.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "cwd",
+              "state",
+              "createdAt",
+              "lastActivityAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": ["sessions"],
+      "additionalProperties": false
+    },
+    "requiredScopes": [],
+    "skills": ["inspect"],
+    "surface": "direct",
+    "distributions": ["cli"]
   },
   {
     "name": "onboarding_status_update",
