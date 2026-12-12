@@ -35,6 +35,7 @@ import {
   listEventAttachments,
   listIssuesAllPages,
   listLogs,
+  listProjectMembers,
   listProjects,
   listProjectsAllPages,
   listProjectsPaginated,
@@ -49,6 +50,7 @@ import {
   rawApiRequest,
   tryGetPrimaryDsn,
   updateIssueStatus,
+  updateProject,
 } from "../../src/lib/api-client.js";
 import { setAuthToken } from "../../src/lib/db/auth.js";
 import { getCachedCompletionEntities } from "../../src/lib/db/completion-cache.js";
@@ -2454,5 +2456,46 @@ describe("infrastructure.ts (helpers)", () => {
         '<url>; rel="next"; results="true"; cursor="next-val"';
       expect(parseLinkHeader(header)).toEqual({ nextCursor: "next-val" });
     });
+  });
+});
+
+// =============================================================================
+// projects.ts: edit and members
+// =============================================================================
+
+describe("project edit and members", () => {
+  /** Answer every request with `body`, recording each request. */
+  function respondWith(body: unknown): Request[] {
+    const requests: Request[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      requests.push(new Request(input, init));
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    return requests;
+  }
+
+  test("updateProject sends the changed fields", async () => {
+    const requests = respondWith(mockProject({ slug: "renamed" }));
+    const result = await updateProject("test-org", "test-project", {
+      slug: "renamed",
+    });
+    expect(at(requests, 0).method).toBe("PUT");
+    expect(at(requests, 0).url).toContain("/projects/test-org/test-project/");
+    expect(await at(requests, 0).json()).toEqual({ slug: "renamed" });
+    expect(result.slug).toBe("renamed");
+  });
+
+  test("listProjectMembers lists the project's members", async () => {
+    const requests = respondWith([
+      { id: "1", email: "jane@example.com", name: "Jane", user: { id: "7" } },
+    ]);
+    const result = await listProjectMembers("test-org", "test-project");
+    expect(at(requests, 0).url).toContain(
+      "/projects/test-org/test-project/members/",
+    );
+    expect(result).toHaveLength(1);
   });
 });

@@ -452,7 +452,9 @@ Work with Sentry projects
 
 - `sentry project create [<org>/]<name>:<platform>...` — Create one or more projects
 - `sentry project delete <org/project>` — Delete a project
+- `sentry project edit [<org/project>]` — Rename a project or change its slug or platform
 - `sentry project list [<org/project>]` — List projects
+- `sentry project members [<org/project>]` — List the users and teams that can be assigned a project's issues
 - `sentry project view [<org/project>]` — View details of a project
 
 → Full flags and examples: `references/project.md`
