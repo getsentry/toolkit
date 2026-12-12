@@ -145,7 +145,9 @@ export async function getConversationSpans(
       query: omitUndefined({
         per_page: options.perPage ?? 1000,
         statsPeriod: options.statsPeriod ?? "30d",
-        project: options.project ? [options.project] : undefined,
+        // Without a project, Sentry only searches the projects of the user's
+        // teams, so a conversation in any other project comes back empty.
+        project: [options.project ?? "-1"],
         cursor,
       }),
     });
