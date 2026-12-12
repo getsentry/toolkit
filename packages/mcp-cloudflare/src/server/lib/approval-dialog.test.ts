@@ -7,6 +7,7 @@ import {
   renderApprovalDialog,
   SKILL_PREFERENCES_COOKIE_NAME,
 } from "./approval-dialog";
+import type { ClientProvenance } from "./client-provenance";
 
 const { logError, logWarn } = vi.hoisted(() => ({
   logError: vi.fn(),
@@ -52,6 +53,8 @@ function extractSignedState(html: string): string {
   return state;
 }
 
+const LOCAL: ClientProvenance = { kind: "local" };
+
 describe("approval-dialog", () => {
   const TEST_SECRET = "test-cookie-secret-32-chars-long";
 
@@ -77,6 +80,7 @@ describe("approval-dialog", () => {
         server: { name: "Test Server" },
         state: { oauthReqInfo: { clientId: "test-client" } },
         cookieSecret: TEST_SECRET,
+        provenance: LOCAL,
       });
       const html = await response.text();
 
@@ -98,6 +102,7 @@ describe("approval-dialog", () => {
           server: { name: "Test Server" },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
       const html = await response.text();
@@ -116,6 +121,7 @@ describe("approval-dialog", () => {
           server: { name: "Test Server" },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
       const html = await response.text();
@@ -131,6 +137,7 @@ describe("approval-dialog", () => {
           server: { name: "Test Server" },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
           defaultSkills: ["triage", "project-management"],
         },
       );
@@ -150,6 +157,7 @@ describe("approval-dialog", () => {
           server: { name: "Test Server" },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
           defaultSkills: ["docs", "unknown", "triage"],
         },
       );
@@ -168,6 +176,7 @@ describe("approval-dialog", () => {
           server: { name: "Test Server" },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
       const html = await response.text();
@@ -191,6 +200,7 @@ describe("approval-dialog", () => {
         server: { name: "Test Server" },
         state: { test: "data" },
         cookieSecret: TEST_SECRET,
+        provenance: LOCAL,
       });
       const html = await response.text();
 
@@ -212,6 +222,7 @@ describe("approval-dialog", () => {
           scope: { organizationSlug: "sentry", projectSlug: null },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
 
@@ -233,6 +244,7 @@ describe("approval-dialog", () => {
           },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
 
@@ -241,6 +253,81 @@ describe("approval-dialog", () => {
       expect(html).toContain(
         "Scoped to <strong>sentry</strong> / <strong>javascript</strong>",
       );
+    });
+  });
+
+  describe("client provenance", () => {
+    const renderWith = async (
+      provenance: ClientProvenance,
+      clientOverrides: Record<string, unknown> = {},
+    ) => {
+      const response = await renderApprovalDialog(
+        new Request("https://mcp.sentry.dev/oauth/authorize"),
+        {
+          client: { ...mockClient, ...clientOverrides },
+          provenance,
+          server: { name: "Sentry MCP" },
+          state: { oauthReqInfo: { clientId: "test-client" } },
+          cookieSecret: TEST_SECRET,
+        },
+      );
+      return await response.text();
+    };
+
+    it("leads with the redirect host and quotes the name for an unverified client", async () => {
+      const html = await renderWith(
+        {
+          kind: "unverified",
+          redirectHost: "attacker.example",
+          nameMentionsSentry: true,
+        },
+        {
+          clientName: "Sentry Verification Integration",
+          clientUri: "https://attacker.example",
+          policyUri: "https://attacker.example/privacy",
+        },
+      );
+
+      expect(html).toContain(
+        "<strong>attacker.example</strong> wants to access your Sentry account",
+      );
+      expect(html).toContain(
+        "It calls itself <strong>&ldquo;Sentry Verification Integration&rdquo;</strong>, but Sentry didn't make it.",
+      );
+      expect(html).not.toContain('href="https://attacker.example"');
+      expect(html).not.toContain("Privacy Policy");
+      expect(html).toContain('<span class="avatar">?</span>');
+    });
+
+    it("says the name is unverified when it does not mention Sentry", async () => {
+      const html = await renderWith({
+        kind: "unverified",
+        redirectHost: "example.com",
+        nameMentionsSentry: false,
+      });
+
+      expect(html).toContain("but Sentry hasn't verified that name.");
+      expect(html).not.toContain("Sentry didn't make it");
+    });
+
+    it("labels a known client and keeps its name and links", async () => {
+      const html = await renderWith(
+        { kind: "known", name: "Claude", redirectHost: "claude.ai" },
+        { clientName: "Claude", clientUri: "https://claude.ai" },
+      );
+
+      expect(html).toContain("Known app");
+      expect(html).toContain("Access goes to Claude (claude.ai)");
+      expect(html).toContain('<a href="https://claude.ai"');
+      expect(html).not.toContain("Unverified app");
+    });
+
+    it("adds no provenance notice for a local client", async () => {
+      const html = await renderWith({ kind: "local" });
+
+      expect(html).toContain("<strong>Test Client</strong> wants to access");
+      expect(html).not.toContain("Known app");
+      expect(html).not.toContain("Unverified app");
     });
   });
 
@@ -278,6 +365,7 @@ describe("approval-dialog", () => {
           server: { name: "Sentry MCP" },
           state: { oauthReqInfo: originalOauthReqInfo },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
 
@@ -363,6 +451,7 @@ describe("approval-dialog", () => {
           server: { name: "Sentry MCP" },
           state: { oauthReqInfo },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
 
@@ -404,6 +493,7 @@ describe("approval-dialog", () => {
           server: { name: "Sentry MCP" },
           state: { oauthReqInfo },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
       const html = await response.text();
@@ -587,6 +677,7 @@ describe("approval-dialog", () => {
           server: { name: "Sentry MCP" },
           state: { oauthReqInfo },
           cookieSecret: "secret-1",
+          provenance: LOCAL,
         },
       );
 
@@ -643,6 +734,7 @@ describe("approval-dialog", () => {
           server: { name: "Sentry MCP" },
           state: { oauthReqInfo: { clientId: "test-client" } },
           cookieSecret: TEST_SECRET,
+          provenance: LOCAL,
         },
       );
       return await response.text();

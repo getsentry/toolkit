@@ -41,4 +41,16 @@ describe("getSentryConfig", () => {
 
     expect(config.release).toBeUndefined();
   });
+
+  it("propagates traces only to the Sentry host and its region subdomains", () => {
+    const targets = getSentryConfig(createEnv()).tracePropagationTargets ?? [];
+    const propagates = (url: string) =>
+      targets.some((target) => target instanceof RegExp && target.test(url));
+
+    expect(propagates("https://sentry.io/api/0/organizations/")).toBe(true);
+    expect(propagates("https://us.sentry.io/api/0/projects/")).toBe(true);
+    expect(propagates("https://attacker.example/client.json")).toBe(false);
+    expect(propagates("https://sentry.io.attacker.example/x")).toBe(false);
+    expect(propagates("https://notsentry.io/x")).toBe(false);
+  });
 });
