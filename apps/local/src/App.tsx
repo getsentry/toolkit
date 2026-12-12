@@ -61,6 +61,9 @@ import { logLevelTone } from "@/lib/log-level.ts";
 import { ResizableWorkspace } from "@/components/resizable-workspace.tsx";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar.tsx";
 import { CaptureHeader } from "@/components/capture-header.tsx";
+import { CaptureStatus } from "@/components/capture-status.tsx";
+import { DetailDrawerContext } from "@/lib/detail-drawer.ts";
+import type { CaptureStatusInput } from "@/lib/capture-status.ts";
 import {
   Dialog,
   DialogContent,
@@ -190,6 +193,7 @@ function EventEntry({
       <button
         type="button"
         aria-label={`View ${item.type.replaceAll("_", " ")}: ${shortLabel(label.title)}`}
+        data-opens-detail
         aria-current={isSelected ? "true" : undefined}
         className={`relative flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
           isSelected ? "bg-muted text-foreground" : "hover:bg-muted/60"
@@ -494,6 +498,11 @@ export default function App() {
     markItemsSeen(nextWorkspace);
   };
 
+  const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
+  const detailDrawer = useMemo(
+    () => ({ open: isDetailDrawerOpen, setOpen: setIsDetailDrawerOpen }),
+    [isDetailDrawerOpen],
+  );
   const selectCommandItem = (item: LocalFeedItem) => {
     setCommandSearchQuery("");
     // Explicit event links must reveal their destination, including within the
@@ -510,6 +519,8 @@ export default function App() {
       navigateToCommandEvent(nextWorkspace, item.id);
     }
     markItemsSeen(nextWorkspace);
+    // On phones the detail lives in a drawer; open it to show the pick.
+    setIsDetailDrawerOpen(true);
   };
 
   const clearDisplayedItems = (markViewCleared = false) => {
@@ -526,6 +537,10 @@ export default function App() {
   });
   const disconnectReceiver = () => {
     connectionGeneration.current += 1;
+    // A reconnect must not bring back a menu or drawer left open before
+    // disconnecting.
+    setIsMobileNavigationOpen(false);
+    setIsDetailDrawerOpen(false);
     cancelReceiverAttempt();
     setIsConnectionEnabled(false);
     setIsConnecting(false);
@@ -1029,6 +1044,38 @@ export default function App() {
     currentEndpoint?.kind === "loopback" &&
     isLoopbackHost(window.location.hostname) &&
     !isClosedSession;
+  const remoteReason = "Not available for a remote receiver.";
+  const deleteUnavailableReason = isClosedSession
+    ? "Saved captures keep their events until they expire."
+    : currentEndpoint?.kind === "remote"
+      ? remoteReason
+      : "Only a viewer opened on this machine can delete events.";
+  const stopUnavailableReason = isClosedSession
+    ? "This capture has already stopped."
+    : currentEndpoint?.kind === "remote"
+      ? remoteReason
+      : currentEndpoint &&
+          !isSessionStreamPath(new URL(currentEndpoint.url).pathname)
+        ? "Only captures started with --session can be stopped here."
+        : "Only a viewer opened on this machine can stop capture.";
+  // A lost daemon stream says so and offers Reconnect, even before a session
+  // is picked.
+  const isAwaitingSession = Boolean(
+    activeDirectoryUrl &&
+    currentEndpoint?.kind === "loopback" &&
+    new URL(currentEndpoint.url).pathname === "/stream" &&
+    connection !== "failed" &&
+    connection !== "missing",
+  );
+  const captureStatusInput: CaptureStatusInput = {
+    streamUrl,
+    connection,
+    isClosed: isClosedSession,
+    session:
+      currentSession?.streamUrl === streamUrl ? currentSession : undefined,
+    expiresAt: sessionExpiresAt ?? currentSession?.expiresAt,
+    isAwaitingSession,
+  };
   const captureLabel =
     currentSession?.streamUrl === streamUrl ? currentSession.label : undefined;
   const updateCurrentSession = useCallback(
@@ -1106,471 +1153,486 @@ export default function App() {
               : undefined
         }
       />
-      <div
-        data-testid="app-shell"
-        className="mx-auto flex h-full w-full max-w-none"
-      >
-        {!isReceiverUnavailable ? (
-          <WorkspaceSidebar
-            activeView={workspaceView}
-            canSearch={canSearch}
-            collapsed={isSidebarCollapsed}
-            snapshot={telemetry}
-            traceCount={traces.length}
-            onChangeReceiver={openReceiverDialog}
-            onOpenSettings={openSettings}
-            onOpenCommand={openCommand}
-            onSelect={selectWorkspace}
-            onToggle={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
-          />
-        ) : null}
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          {isReceiverUnavailable ? (
-            <header className="flex h-11 shrink-0 items-center px-3 sm:px-4">
-              <div
-                className="flex min-w-0 flex-1 items-center"
-                aria-label="Sentry CLI"
-              >
-                <CliLogo />
-              </div>
-              <TooltipProvider delayDuration={300}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Settings"
-                      className="text-muted-foreground"
-                      onClick={(event) => openSettings(event.currentTarget)}
-                    >
-                      <Settings className="size-4" aria-hidden="true" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Settings</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </header>
-          ) : (
-            <div className="flex h-11 shrink-0 items-center gap-2 px-3 md:hidden">
-              <button
-                type="button"
-                aria-label="Open navigation"
-                aria-expanded={isMobileNavigationOpen}
-                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setIsMobileNavigationOpen((open) => !open)}
-              >
-                <Menu className="size-4" />
-              </button>
-              {canSearch ? (
+      <DetailDrawerContext.Provider value={detailDrawer}>
+        <div
+          data-testid="app-shell"
+          className="mx-auto flex h-full w-full max-w-none"
+        >
+          {!isReceiverUnavailable ? (
+            <WorkspaceSidebar
+              activeView={workspaceView}
+              canSearch={canSearch}
+              collapsed={isSidebarCollapsed}
+              snapshot={telemetry}
+              capture={captureStatusInput}
+              traceCount={traces.length}
+              onChangeReceiver={openReceiverDialog}
+              onOpenSettings={openSettings}
+              onOpenCommand={openCommand}
+              onSelect={selectWorkspace}
+              onToggle={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
+            />
+          ) : null}
+          <div className="relative flex min-w-0 flex-1 flex-col">
+            {isReceiverUnavailable ? (
+              <header className="flex h-11 shrink-0 items-center px-3 sm:px-4">
+                <div
+                  className="flex min-w-0 flex-1 items-center"
+                  aria-label="Sentry CLI"
+                >
+                  <CliLogo />
+                </div>
+                <TooltipProvider delayDuration={300}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Settings"
+                        className="text-muted-foreground"
+                        onClick={(event) => openSettings(event.currentTarget)}
+                      >
+                        <Settings className="size-4" aria-hidden="true" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Settings</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </header>
+            ) : (
+              <div className="flex h-11 shrink-0 items-center gap-2 px-3 md:hidden">
                 <button
                   type="button"
-                  aria-label="Search this session"
-                  className="flex h-8 min-w-0 flex-1 items-center gap-2 border border-border bg-muted/30 px-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
-                  onClick={(event) => openCommand(event.currentTarget)}
+                  aria-label="Open navigation"
+                  aria-expanded={isMobileNavigationOpen}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => setIsMobileNavigationOpen((open) => !open)}
                 >
-                  <Search className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">
-                    Search this session
-                  </span>
+                  <Menu className="size-4" />
                 </button>
-              ) : (
-                <span className="flex-1" />
-              )}
-              <ReceiverControls
-                connection={presentation}
-                retainedItemCount={retainedItemCount}
-                onDeleteCapturedEvents={
-                  canDeleteCapturedEvents
-                    ? requestDeleteCapturedEvents
-                    : undefined
-                }
-                onClear={clearItems}
-                onDisconnect={disconnectReceiver}
-                isClearing={isClearing}
-                onCloseSession={
-                  hasScopedSession && !isClosedSession
-                    ? closeScopedSession
-                    : undefined
-                }
-                isClosingSession={isClosingSession}
-                onAddReceiver={openReceiverDialog}
-                onOpenSettings={openSettings}
-                showStatusRole={false}
-              />
-            </div>
-          )}
-
-          {!isReceiverUnavailable && isMobileNavigationOpen ? (
-            <div className="absolute top-11 z-20 w-full border-b border-border bg-background p-2 shadow-lg md:hidden">
-              <nav
-                aria-label="Workspace navigation"
-                className="grid grid-cols-2 gap-1"
-              >
-                {workspaceNavigation
-                  .filter((entry) => entry.section !== "Diagnostics")
-                  .map((entry) => {
-                    const Icon = entry.icon;
-                    const active = workspaceView === entry.id;
-                    return (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        aria-label={`Open ${entry.label.toLowerCase()} view`}
-                        aria-current={active ? "page" : undefined}
-                        className={`flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm ${
-                          active
-                            ? "bg-primary/10 font-medium text-primary"
-                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                        }`}
-                        onClick={() => selectWorkspace(entry.id)}
-                      >
-                        <Icon className="size-4" />
-                        {entry.label}
-                      </button>
-                    );
-                  })}
-                <details
-                  className="col-span-2"
-                  open={
-                    activeWorkspace.section === "Diagnostics" ? true : undefined
-                  }
-                >
-                  <summary className="cursor-pointer rounded-md px-2 py-2 text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    Diagnostics
-                  </summary>
-                  <div className="grid grid-cols-2 gap-1">
-                    {" "}
-                    {workspaceNavigation
-                      .filter((entry) => entry.section === "Diagnostics")
-                      .map((entry) => {
-                        const Icon = entry.icon;
-                        const active = workspaceView === entry.id;
-                        return (
-                          <button
-                            key={entry.id}
-                            type="button"
-                            aria-label={`Open ${entry.label.toLowerCase()} view`}
-                            aria-current={active ? "page" : undefined}
-                            className={`flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm ${
-                              active
-                                ? "bg-primary/10 font-medium text-primary"
-                                : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                            }`}
-                            onClick={() => selectWorkspace(entry.id)}
-                          >
-                            <Icon className="size-4" />
-                            {entry.label}
-                          </button>
-                        );
-                      })}
-                  </div>
-                </details>
-              </nav>
-            </div>
-          ) : null}
-
-          <div className="flex min-h-0 min-w-0 flex-1">
-            <section
-              className="flex min-h-0 min-w-0 flex-1 flex-col"
-              aria-label="Local Sentry events"
-            >
-              {!showConnectionLanding ? (
-                <CaptureHeader
-                  streamUrl={streamUrl}
-                  connection={connection}
-                  isClosed={isClosedSession}
-                  session={
-                    currentSession?.streamUrl === streamUrl
-                      ? currentSession
+                {canSearch ? (
+                  <button
+                    type="button"
+                    aria-label="Search this session"
+                    className="flex h-8 min-w-0 flex-1 items-center gap-2 border border-border bg-muted/30 px-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+                    onClick={(event) => openCommand(event.currentTarget)}
+                  >
+                    <Search className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">
+                      Search this session
+                    </span>
+                  </button>
+                ) : (
+                  <span className="flex-1" />
+                )}
+                <ReceiverControls
+                  connection={presentation}
+                  retainedItemCount={retainedItemCount}
+                  onDeleteCapturedEvents={
+                    canDeleteCapturedEvents
+                      ? requestDeleteCapturedEvents
                       : undefined
                   }
-                  expiresAt={sessionExpiresAt ?? currentSession?.expiresAt}
-                  latestEventTime={latestEventTime}
-                  actions={
-                    <CaptureActionBar
-                      retainedItemCount={retainedItemCount}
-                      onDeleteCapturedEvents={
-                        canDeleteCapturedEvents
-                          ? requestDeleteCapturedEvents
-                          : undefined
-                      }
-                      onClear={clearItems}
-                      onDisconnect={disconnectReceiver}
-                      isClearing={isClearing}
-                      onCloseSession={
-                        hasScopedSession && !isClosedSession
-                          ? closeScopedSession
-                          : undefined
-                      }
-                      isClosingSession={isClosingSession}
-                    />
+                  onClear={clearItems}
+                  onDisconnect={disconnectReceiver}
+                  isClearing={isClearing}
+                  onCloseSession={
+                    hasScopedSession && !isClosedSession
+                      ? closeScopedSession
+                      : undefined
                   }
-                  onReload={() => {
-                    if (!isClearing) connectToEndpoint(streamUrl);
-                  }}
-                  isReloading={isConnecting || isClearing}
-                  isAwaitingSession={Boolean(
-                    activeDirectoryUrl &&
-                    currentEndpoint?.kind === "loopback" &&
-                    new URL(currentEndpoint.url).pathname === "/stream",
-                  )}
-                  sessionPicker={
-                    // showConnectionLanding is false here, so the receiver is connected.
-                    activeDirectoryUrl ? (
-                      <SessionSwitcher
-                        key={activeDirectoryUrl}
-                        refreshKey={closedSessionUrl}
-                        onRetainedSession={setClosedSessionUrl}
-                        onCurrentSessionChange={updateCurrentSession}
-                        showState={false}
-                        directoryUrl={activeDirectoryUrl}
-                        streamUrl={streamUrl}
-                        selectInitialSession={canAutoSelectSession}
-                        preferredSessionId={linkedSessionId}
-                        onPreferredSessionMissing={onLinkedSessionMissing}
-                        notice={linkedSessionNotice}
-                        onSelect={connectToEndpoint}
-                      />
-                    ) : undefined
-                  }
+                  isClosingSession={isClosingSession}
+                  deleteUnavailableReason={deleteUnavailableReason}
+                  stopUnavailableReason={stopUnavailableReason}
+                  onAddReceiver={openReceiverDialog}
+                  onOpenSettings={openSettings}
+                  showStatusRole={false}
+                  // Like the desktop header, no capture actions until the
+                  // stream is up.
+                  hideCaptureActions={showConnectionLanding}
                 />
-              ) : activeDirectoryUrl && !isDisconnected ? (
-                <div className="border-b p-3">
-                  <SessionSwitcher
-                    key={activeDirectoryUrl}
-                    refreshKey={closedSessionUrl}
-                    onRetainedSession={setClosedSessionUrl}
-                    onCurrentSessionChange={updateCurrentSession}
-                    showState={false}
-                    directoryUrl={activeDirectoryUrl}
-                    streamUrl={streamUrl}
-                    selectInitialSession={canAutoSelectSession}
-                    preferredSessionId={linkedSessionId}
-                    onPreferredSessionMissing={onLinkedSessionMissing}
-                    notice={linkedSessionNotice}
-                    onSelect={connectToEndpoint}
-                  />
-                </div>
-              ) : null}
-              {!showConnectionLanding &&
-              connection === "failed" &&
-              connectionError ? (
-                <p
-                  role="alert"
-                  className="shrink-0 border-b px-4 py-2 text-xs text-destructive"
-                >
-                  {connectionError}
-                </p>
-              ) : null}
-              {!showConnectionLanding ? (
-                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-                  <div className="relative flex min-w-48 flex-1 items-center">
-                    <Search
-                      className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
-                      aria-hidden="true"
-                    />
-                    <input
-                      type="search"
-                      aria-label={`Filter ${activeWorkspace.label}`}
-                      value={searchQuery}
-                      onChange={(event) => {
-                        void workspaceQuery.setSearchQuery(event.target.value);
-                      }}
-                      placeholder={`Filter ${activeWorkspace.label.toLowerCase()}…`}
-                      className="h-8 w-full min-w-0 rounded-md border bg-background pr-2 pl-8 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                  </div>
-                  {searchQuery.trim() ? (
-                    <Button
-                      variant="ghost"
-                      className="h-8 shrink-0 px-2 text-xs"
-                      onClick={() => {
-                        void workspaceQuery.setSearchQuery("");
-                      }}
-                    >
-                      Clear filter
-                    </Button>
-                  ) : null}
-                  {supportsFacets && hasRetainedItems ? (
-                    <EventFilterControls
-                      items={workspaceItems}
-                      filters={eventFilters}
-                      showLogger={
-                        workspaceView === "logs" || workspaceView === "live"
-                      }
-                      onChange={(filters) =>
-                        setEventFilterState({ key: filterKey, filters })
-                      }
-                    />
-                  ) : null}
-                </div>
-              ) : null}
-              {message ? (
-                <div
-                  role="alert"
-                  className="shrink-0 border-b border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
-                >
-                  {message}
-                </div>
-              ) : null}
+              </div>
+            )}
 
-              {showConnectionLanding ? (
-                <ConnectionLanding
-                  {...connectionForm}
-                  phase={
-                    connection === "connecting"
-                      ? "probing"
-                      : connection === "failed"
-                        ? "failed"
-                        : "editing"
-                  }
-                />
-              ) : !hasRetainedItems ? (
-                <WorkspaceEmptyState {...workspaceEmptyState} />
-              ) : workspaceView === "queries" ||
-                workspaceView === "resources" ? (
-                <SpanAnalysis
-                  key={workspaceView}
-                  kind={workspaceView}
-                  traces={traces}
-                  query={searchQuery}
-                  onSelectSpan={selectSpan}
-                />
-              ) : workspaceView === "web-vitals" ? (
-                <WebVitalsWorkspace
-                  items={items}
-                  query={searchQuery}
-                  onSelectItem={selectCommandItem}
-                />
-              ) : workspaceView === "profiles" ? (
-                <ProfileWorkspace
-                  items={telemetry.profiles}
-                  traces={traces}
-                  query={searchQuery}
-                  selectedId={workspaceQuery.eventId ?? undefined}
-                  onSelect={selectItem}
-                  onSelectTrace={(id) => navigateToCommandTrace("traces", id)}
-                />
-              ) : workspaceView === "traces" ? (
-                <TraceWorkspace
-                  emptyState={workspaceEmptyState}
-                  traces={searchedTraces}
-                  profiles={telemetry.profiles}
-                  onSelectProfile={(id) =>
-                    navigateToCommandEvent("profiles", id)
-                  }
-                  selectedTraceId={workspaceQuery.traceId ?? undefined}
-                  selectedSpanId={workspaceQuery.spanId ?? undefined}
-                  onSelectSpan={selectSpan}
-                  onClearSpan={() => {
-                    void workspaceQuery.clearSpan();
-                  }}
-                  onSelectRelatedItem={selectCommandItem}
-                  onSelect={(traceId) => {
-                    void workspaceQuery.selectTrace(traceId);
-                  }}
-                />
-              ) : (
-                <>
-                  {workspaceView === "sdks" ? (
-                    <SdkInventory items={items} query={searchQuery} />
-                  ) : null}
-                  <ResizableWorkspace
-                    storageKey="sentry.local.events-width"
-                    listLabel="Events list"
-                    list={
-                      <>
-                        <div className="shrink-0 border-b border-border px-3 py-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <h1
-                              id="event-list-heading"
-                              className="text-sm font-semibold"
-                            >
-                              {activeWorkspace.label}
-                            </h1>
-                            <span className="text-xs tabular-nums text-muted-foreground">
-                              {pluralize(
-                                searchedItems.length,
-                                activeWorkspace.singularLabel,
-                              )}
-                            </span>
-                          </div>
-                          {newItemCount > 0 ? (
-                            <button
-                              type="button"
-                              className="mt-2 w-full border-t border-border pt-2 text-left text-xs font-medium text-primary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                              onClick={() => {
-                                const latestItem = newItems.at(-1);
-                                if (latestItem) {
-                                  selectItem(latestItem.id);
-                                }
-                              }}
-                            >
-                              View{" "}
-                              {pluralize(
-                                newItemCount,
-                                `new ${activeWorkspace.singularLabel}`,
-                              )}
-                            </button>
-                          ) : null}
-                        </div>
-                        <ol
-                          data-testid="event-list"
-                          className="min-h-0 flex-1 space-y-px overflow-y-auto"
+            {!isReceiverUnavailable && isMobileNavigationOpen ? (
+              <div className="absolute top-11 z-20 w-full border-b border-border bg-background p-2 shadow-lg md:hidden">
+                <nav
+                  aria-label="Workspace navigation"
+                  className="grid grid-cols-2 gap-1"
+                >
+                  {workspaceNavigation
+                    .filter((entry) => entry.section !== "Diagnostics")
+                    .map((entry) => {
+                      const Icon = entry.icon;
+                      const active = workspaceView === entry.id;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          aria-label={`Open ${entry.label.toLowerCase()} view`}
+                          aria-current={active ? "page" : undefined}
+                          className={`flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm ${
+                            active
+                              ? "bg-primary/10 font-medium text-primary"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                          }`}
+                          onClick={() => selectWorkspace(entry.id)}
                         >
-                          {searchedItems.map((item) => (
-                            <EventEntry
-                              key={item.id}
-                              item={item}
-                              isSelected={item.id === selectedItem?.id}
-                              reveal={item.id === autoSelectedItem?.id}
-                              showTypeBadge={workspaceView !== "envelopes"}
-                              columns={eventFilters.columns}
-                              onSelect={selectItem}
-                            />
-                          ))}
-                          {searchedItems.length === 0 ? (
-                            <li className="px-3 py-4 text-sm text-muted-foreground">
-                              {workspaceEmptyState.title}
-                            </li>
-                          ) : null}
-                        </ol>
-                      </>
+                          <Icon className="size-4" />
+                          {entry.label}
+                        </button>
+                      );
+                    })}
+                  <details
+                    className="col-span-2"
+                    open={
+                      activeWorkspace.section === "Diagnostics"
+                        ? true
+                        : undefined
                     }
                   >
-                    {searchedItems.length === 0 ? (
-                      <WorkspaceEmptyState {...workspaceEmptyState} />
-                    ) : selectedItem ? (
-                      // Using the detail of the viewer's own pick selects it,
-                      // so newer events can't replace what is being read.
-                      <div
-                        className="contents"
-                        onPointerDown={pinAutoSelection}
-                        onFocus={pinAutoSelection}
-                      >
-                        <EventDetail
-                          key={selectedItem.id}
-                          item={selectedItem}
-                          relatedItems={items}
-                          trace={selectedEventTrace}
-                          onSelectSpan={selectSpan}
-                          onSelectRelatedItem={selectCommandItem}
-                        />
-                      </div>
-                    ) : (
-                      <WorkspaceEmptyState
-                        title="Select an event"
-                        description="Pick one from the list to inspect it."
+                    <summary className="cursor-pointer rounded-md px-2 py-2 text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      Diagnostics
+                    </summary>
+                    <div className="grid grid-cols-2 gap-1">
+                      {" "}
+                      {workspaceNavigation
+                        .filter((entry) => entry.section === "Diagnostics")
+                        .map((entry) => {
+                          const Icon = entry.icon;
+                          const active = workspaceView === entry.id;
+                          return (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              aria-label={`Open ${entry.label.toLowerCase()} view`}
+                              aria-current={active ? "page" : undefined}
+                              className={`flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm ${
+                                active
+                                  ? "bg-primary/10 font-medium text-primary"
+                                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                              }`}
+                              onClick={() => selectWorkspace(entry.id)}
+                            >
+                              <Icon className="size-4" />
+                              {entry.label}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </details>
+                </nav>
+                {/* The phone stand-in for the sidebar's capture state. */}
+                <div className="mt-2 border-t border-border pt-2">
+                  <CaptureStatus {...captureStatusInput} />
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex min-h-0 min-w-0 flex-1">
+              <section
+                className="flex min-h-0 min-w-0 flex-1 flex-col"
+                aria-label="Local Sentry events"
+              >
+                {!showConnectionLanding ? (
+                  <CaptureHeader
+                    streamUrl={streamUrl}
+                    connection={connection}
+                    isClosed={isClosedSession}
+                    session={
+                      currentSession?.streamUrl === streamUrl
+                        ? currentSession
+                        : undefined
+                    }
+                    expiresAt={sessionExpiresAt ?? currentSession?.expiresAt}
+                    latestEventTime={latestEventTime}
+                    actions={
+                      <CaptureActionBar
+                        retainedItemCount={retainedItemCount}
+                        onDeleteCapturedEvents={
+                          canDeleteCapturedEvents
+                            ? requestDeleteCapturedEvents
+                            : undefined
+                        }
+                        onClear={clearItems}
+                        onDisconnect={disconnectReceiver}
+                        isClearing={isClearing}
+                        onCloseSession={
+                          hasScopedSession && !isClosedSession
+                            ? closeScopedSession
+                            : undefined
+                        }
+                        isClosingSession={isClosingSession}
+                        deleteUnavailableReason={deleteUnavailableReason}
+                        stopUnavailableReason={stopUnavailableReason}
                       />
-                    )}
-                  </ResizableWorkspace>
-                </>
-              )}
-            </section>
+                    }
+                    onReload={() => {
+                      if (!isClearing) connectToEndpoint(streamUrl);
+                    }}
+                    isReloading={isConnecting || isClearing}
+                    isAwaitingSession={isAwaitingSession}
+                    sessionPicker={
+                      // showConnectionLanding is false here, so the receiver is connected.
+                      activeDirectoryUrl ? (
+                        <SessionSwitcher
+                          key={activeDirectoryUrl}
+                          refreshKey={closedSessionUrl}
+                          onRetainedSession={setClosedSessionUrl}
+                          onCurrentSessionChange={updateCurrentSession}
+                          showState={false}
+                          directoryUrl={activeDirectoryUrl}
+                          streamUrl={streamUrl}
+                          selectInitialSession={canAutoSelectSession}
+                          preferredSessionId={linkedSessionId}
+                          onPreferredSessionMissing={onLinkedSessionMissing}
+                          notice={linkedSessionNotice}
+                          onSelect={connectToEndpoint}
+                        />
+                      ) : undefined
+                    }
+                  />
+                ) : activeDirectoryUrl && !isDisconnected ? (
+                  <div className="border-b p-3">
+                    <SessionSwitcher
+                      key={activeDirectoryUrl}
+                      refreshKey={closedSessionUrl}
+                      onRetainedSession={setClosedSessionUrl}
+                      onCurrentSessionChange={updateCurrentSession}
+                      showState={false}
+                      directoryUrl={activeDirectoryUrl}
+                      streamUrl={streamUrl}
+                      selectInitialSession={canAutoSelectSession}
+                      preferredSessionId={linkedSessionId}
+                      onPreferredSessionMissing={onLinkedSessionMissing}
+                      notice={linkedSessionNotice}
+                      onSelect={connectToEndpoint}
+                    />
+                  </div>
+                ) : null}
+                {!showConnectionLanding &&
+                connection === "failed" &&
+                connectionError ? (
+                  <p
+                    role="alert"
+                    className="shrink-0 border-b px-4 py-2 text-xs text-destructive"
+                  >
+                    {connectionError}
+                  </p>
+                ) : null}
+                {!showConnectionLanding ? (
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+                    <div className="relative flex min-w-48 flex-1 items-center">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        aria-label={`Filter ${activeWorkspace.label}`}
+                        value={searchQuery}
+                        onChange={(event) => {
+                          void workspaceQuery.setSearchQuery(
+                            event.target.value,
+                          );
+                        }}
+                        placeholder={`Filter ${activeWorkspace.label.toLowerCase()}…`}
+                        className="h-8 w-full min-w-0 rounded-md border bg-background pr-2 pl-8 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </div>
+                    {searchQuery.trim() ? (
+                      <Button
+                        variant="ghost"
+                        className="h-8 shrink-0 px-2 text-xs"
+                        onClick={() => {
+                          void workspaceQuery.setSearchQuery("");
+                        }}
+                      >
+                        Clear filter
+                      </Button>
+                    ) : null}
+                    {supportsFacets && hasRetainedItems ? (
+                      <EventFilterControls
+                        items={workspaceItems}
+                        filters={eventFilters}
+                        showLogger={
+                          workspaceView === "logs" || workspaceView === "live"
+                        }
+                        onChange={(filters) =>
+                          setEventFilterState({ key: filterKey, filters })
+                        }
+                      />
+                    ) : null}
+                  </div>
+                ) : null}
+                {message ? (
+                  <div
+                    role="alert"
+                    className="shrink-0 border-b border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+                  >
+                    {message}
+                  </div>
+                ) : null}
+
+                {showConnectionLanding ? (
+                  <ConnectionLanding
+                    {...connectionForm}
+                    phase={
+                      connection === "connecting"
+                        ? "probing"
+                        : connection === "failed"
+                          ? "failed"
+                          : "editing"
+                    }
+                  />
+                ) : !hasRetainedItems ? (
+                  <WorkspaceEmptyState {...workspaceEmptyState} />
+                ) : workspaceView === "queries" ||
+                  workspaceView === "resources" ? (
+                  <SpanAnalysis
+                    key={workspaceView}
+                    kind={workspaceView}
+                    traces={traces}
+                    query={searchQuery}
+                    onSelectSpan={selectSpan}
+                  />
+                ) : workspaceView === "web-vitals" ? (
+                  <WebVitalsWorkspace
+                    items={items}
+                    query={searchQuery}
+                    onSelectItem={selectCommandItem}
+                  />
+                ) : workspaceView === "profiles" ? (
+                  <ProfileWorkspace
+                    items={telemetry.profiles}
+                    traces={traces}
+                    query={searchQuery}
+                    selectedId={workspaceQuery.eventId ?? undefined}
+                    onSelect={selectItem}
+                    onSelectTrace={(id) => navigateToCommandTrace("traces", id)}
+                  />
+                ) : workspaceView === "traces" ? (
+                  <TraceWorkspace
+                    emptyState={workspaceEmptyState}
+                    traces={searchedTraces}
+                    profiles={telemetry.profiles}
+                    onSelectProfile={(id) =>
+                      navigateToCommandEvent("profiles", id)
+                    }
+                    selectedTraceId={workspaceQuery.traceId ?? undefined}
+                    selectedSpanId={workspaceQuery.spanId ?? undefined}
+                    onSelectSpan={selectSpan}
+                    onClearSpan={() => {
+                      void workspaceQuery.clearSpan();
+                    }}
+                    onSelectRelatedItem={selectCommandItem}
+                    onSelect={(traceId) => {
+                      void workspaceQuery.selectTrace(traceId);
+                    }}
+                  />
+                ) : (
+                  <>
+                    {workspaceView === "sdks" ? (
+                      <SdkInventory items={items} query={searchQuery} />
+                    ) : null}
+                    <ResizableWorkspace
+                      storageKey="sentry.local.events-width"
+                      listLabel="Events list"
+                      list={
+                        <>
+                          <div className="shrink-0 border-b border-border px-3 py-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <h1
+                                id="event-list-heading"
+                                className="text-sm font-semibold"
+                              >
+                                {activeWorkspace.label}
+                              </h1>
+                              <span className="text-xs tabular-nums text-muted-foreground">
+                                {pluralize(
+                                  searchedItems.length,
+                                  activeWorkspace.singularLabel,
+                                )}
+                              </span>
+                            </div>
+                            {newItemCount > 0 ? (
+                              <button
+                                type="button"
+                                data-opens-detail
+                                className="mt-2 w-full border-t border-border pt-2 text-left text-xs font-medium text-primary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                                onClick={() => {
+                                  const latestItem = newItems.at(-1);
+                                  if (latestItem) {
+                                    selectItem(latestItem.id);
+                                  }
+                                }}
+                              >
+                                View{" "}
+                                {pluralize(
+                                  newItemCount,
+                                  `new ${activeWorkspace.singularLabel}`,
+                                )}
+                              </button>
+                            ) : null}
+                          </div>
+                          <ol
+                            data-testid="event-list"
+                            className="min-h-0 flex-1 space-y-px overflow-y-auto"
+                          >
+                            {searchedItems.map((item) => (
+                              <EventEntry
+                                key={item.id}
+                                item={item}
+                                isSelected={item.id === selectedItem?.id}
+                                reveal={item.id === autoSelectedItem?.id}
+                                showTypeBadge={workspaceView !== "envelopes"}
+                                columns={eventFilters.columns}
+                                onSelect={selectItem}
+                              />
+                            ))}
+                            {searchedItems.length === 0 ? (
+                              <li className="px-3 py-4 text-sm text-muted-foreground">
+                                {workspaceEmptyState.title}
+                              </li>
+                            ) : null}
+                          </ol>
+                        </>
+                      }
+                    >
+                      {searchedItems.length === 0 ? (
+                        <WorkspaceEmptyState {...workspaceEmptyState} />
+                      ) : selectedItem ? (
+                        // Using the detail of the viewer's own pick selects it,
+                        // so newer events can't replace what is being read.
+                        <div
+                          className="contents"
+                          onPointerDown={pinAutoSelection}
+                          onFocus={pinAutoSelection}
+                        >
+                          <EventDetail
+                            key={selectedItem.id}
+                            item={selectedItem}
+                            relatedItems={items}
+                            trace={selectedEventTrace}
+                            onSelectSpan={selectSpan}
+                            onSelectRelatedItem={selectCommandItem}
+                          />
+                        </div>
+                      ) : (
+                        <WorkspaceEmptyState
+                          title="Select an event"
+                          description="Pick one from the list to inspect it."
+                        />
+                      )}
+                    </ResizableWorkspace>
+                  </>
+                )}
+              </section>
+            </div>
           </div>
         </div>
-      </div>
+      </DetailDrawerContext.Provider>
       <EventCommandDialog
         enabled={canSearch}
         items={items}

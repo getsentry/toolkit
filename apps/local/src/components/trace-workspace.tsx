@@ -138,6 +138,7 @@ export function TraceWorkspace({
                 <li key={trace.id}>
                   <button
                     type="button"
+                    data-opens-detail
                     aria-current={isSelected ? "true" : undefined}
                     aria-label={`View trace ${trace.title}`}
                     className={`flex w-full items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${

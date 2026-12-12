@@ -234,16 +234,23 @@ is blocked while Switch receiver or Settings is open. Both dialogs scroll within
 the viewport. Switching receivers checks its stream before replacing a healthy
 feed. A failed or cancelled attempt keeps the existing connection and events.
 
-The capture header keeps the selected session and project, capture state, receiver
-connectivity, and last received time together. **Capturing** means the receiver
+The capture header keeps the selected session and project, receiver, and last
+received time together. The capture state sits at the bottom of the sidebar,
+above Switch receiver and Settings, with a pulsing green dot while capturing; a
+collapsed sidebar shows only the dot. On phones it sits at the bottom of the
+navigation menu. Receiver
+connectivity shows in the header only when the connection has a problem.
+**Capturing** means the receiver
 accepts events; it does not indicate whether a wrapped app process is running.
 **Saved capture** means ingestion has stopped. When the receiver supplies its
 original expiry time, the header shows **Saved until** with that deadline. Older
 receivers do not imply a new three-hour countdown when the viewer opens.
 
 Capture actions sit at the right of the capture header as icon buttons with
-tooltips. On narrow screens they are in the **Capture actions** menu. Each one
-is labeled by its scope:
+tooltips. On narrow screens they are in the **Capture actions** (⋮) menu, and on
+phones an event's detail opens in a bottom drawer. Every
+capture shows the same actions in the same order; one that does not apply stays
+in place, greyed out, and says why. Each one is labeled by its scope:
 
 - **Clear view** removes displayed events, filters, and selection from this tab.
   It leaves receiver history and capture running. **Reload capture** restores

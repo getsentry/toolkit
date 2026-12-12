@@ -170,3 +170,19 @@ export function formatDateTime(
     ? time
     : `${date.toLocaleDateString()} ${time}`;
 }
+
+const TIME_AGO_UNITS = [
+  { ms: 86_400_000, unit: "day" },
+  { ms: 3_600_000, unit: "hour" },
+  { ms: 60_000, unit: "min" },
+] as const;
+
+/** How long ago a time was, such as "just now", "2 mins ago" or "1 hour ago". */
+export function formatTimeAgo(time: number, now: number): string {
+  const elapsed = Math.max(0, now - time);
+  for (const { ms, unit } of TIME_AGO_UNITS) {
+    if (elapsed >= ms)
+      return `${pluralize(Math.floor(elapsed / ms), unit)} ago`;
+  }
+  return "just now";
+}

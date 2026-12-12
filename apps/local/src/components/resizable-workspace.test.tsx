@@ -1,5 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
+import { DetailDrawerContext } from "@/lib/detail-drawer.ts";
 import { ResizableWorkspace } from "./resizable-workspace.tsx";
 
 afterEach(() => {
@@ -115,4 +116,65 @@ test("unavailable storage leaves a usable workspace", () => {
   fireEvent.keyDown(separator, { key: "ArrowRight" });
   expect(Number(separator.getAttribute("aria-valuenow"))).toBeGreaterThan(40);
   expect(screen.getByText("Inspector")).toBeDefined();
+});
+
+test("phones show the list and open details in a bottom drawer", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: media.includes("max-width"),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  render(
+    <ResizableWorkspace
+      list={
+        <button type="button" data-opens-detail>
+          Checkout failed
+        </button>
+      }
+      listLabel="Event list"
+      storageKey="test.width"
+    >
+      <p>Inspector</p>
+    </ResizableWorkspace>,
+  );
+  expect(screen.queryByText("Inspector")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Checkout failed" }));
+  const drawer = await screen.findByRole("dialog", { name: "Details" });
+  expect(drawer.textContent).toContain("Inspector");
+});
+
+test("a pick made outside the list, such as from search, opens the phone drawer", async () => {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: media.includes("max-width"),
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+  const setOpen = vi.fn();
+  const { rerender } = render(
+    <DetailDrawerContext.Provider value={{ open: false, setOpen }}>
+      <ResizableWorkspace
+        list={<p>Events</p>}
+        listLabel="Event list"
+        storageKey="test.width"
+      >
+        <p>Inspector</p>
+      </ResizableWorkspace>
+    </DetailDrawerContext.Provider>,
+  );
+  expect(screen.queryByText("Inspector")).toBeNull();
+  rerender(
+    <DetailDrawerContext.Provider value={{ open: true, setOpen }}>
+      <ResizableWorkspace
+        list={<p>Events</p>}
+        listLabel="Event list"
+        storageKey="test.width"
+      >
+        <p>Inspector</p>
+      </ResizableWorkspace>
+    </DetailDrawerContext.Provider>,
+  );
+  const drawer = await screen.findByRole("dialog", { name: "Details" });
+  expect(drawer.textContent).toContain("Inspector");
 });

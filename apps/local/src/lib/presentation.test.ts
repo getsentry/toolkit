@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   folderName,
   formatDateTime,
+  formatTimeAgo,
   formatTimestamp,
   getConnectionPresentation,
   getWorkspaceEmptyState,
@@ -174,4 +175,15 @@ test.each([
   ["/", "/"],
 ])("shortPath(%s) is %s", (path, short) => {
   expect(shortPath(path)).toBe(short);
+});
+
+test("formatTimeAgo says how long ago something arrived", () => {
+  const now = 1_000_000_000;
+  expect(formatTimeAgo(now - 5_000, now)).toBe("just now");
+  // A clock a little behind the event still reads as just now.
+  expect(formatTimeAgo(now + 2_000, now)).toBe("just now");
+  expect(formatTimeAgo(now - 60_000, now)).toBe("1 min ago");
+  expect(formatTimeAgo(now - 150_000, now)).toBe("2 mins ago");
+  expect(formatTimeAgo(now - 3_600_000, now)).toBe("1 hour ago");
+  expect(formatTimeAgo(now - 3 * 86_400_000, now)).toBe("3 days ago");
 });

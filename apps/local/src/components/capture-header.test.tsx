@@ -6,7 +6,18 @@ import {
   screen,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { CaptureHeader } from "./capture-header.tsx";
+import { CaptureHeader, type CaptureHeaderProps } from "./capture-header.tsx";
+import { CaptureStatus } from "./capture-status.tsx";
+
+/** The app shows the capture state in the sidebar, next to this header. */
+function Capture(props: CaptureHeaderProps) {
+  return (
+    <>
+      <CaptureHeader {...props} />
+      <CaptureStatus {...props} />
+    </>
+  );
+}
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -34,7 +45,7 @@ const props = {
 };
 
 test("unifies capture identity with receiver connectivity and the last received time", () => {
-  render(<CaptureHeader {...props} latestEventTime={1793010600000} />);
+  render(<Capture {...props} latestEventTime={1793010600000} />);
   expect(screen.getByRole("heading", { name: "Web app" })).not.toBeNull();
   expect(screen.getByText("web", { selector: "[aria-hidden]" })).not.toBeNull();
   expect(screen.getByText("Working directory /projects/web")).not.toBeNull();
@@ -54,7 +65,7 @@ test("unifies capture identity with receiver connectivity and the last received 
 
 test("shows a saved capture independently of a failed receiver and preserves the actual deadline", () => {
   render(
-    <CaptureHeader
+    <Capture
       {...props}
       isClosed
       connection="failed"
@@ -69,7 +80,7 @@ test("shows a saved capture independently of a failed receiver and preserves the
 
 test("does not invent expiry or repeat the picker identity", () => {
   render(
-    <CaptureHeader
+    <Capture
       {...props}
       isClosed
       sessionPicker={<button type="button">Web app picker</button>}
@@ -82,7 +93,7 @@ test("does not invent expiry or repeat the picker identity", () => {
 
 test("awaiting a daemon session asks for capture selection without implying capture is active", () => {
   render(
-    <CaptureHeader
+    <Capture
       {...props}
       streamUrl="http://127.0.0.1:8969/stream"
       session={undefined}
@@ -96,7 +107,7 @@ test("awaiting a daemon session asks for capture selection without implying capt
 
 test("never displays stale capture identity or URL credentials after changing receiver", () => {
   render(
-    <CaptureHeader
+    <Capture
       {...props}
       streamUrl="https://receiver.example/stream?token=HIDDEN"
       connection="failed"
@@ -112,7 +123,7 @@ test("never displays stale capture identity or URL credentials after changing re
 test("shows reconnecting state and prevents duplicate reload requests", () => {
   const onReload = vi.fn();
   render(
-    <CaptureHeader
+    <Capture
       {...props}
       connection="reconnecting"
       isReloading
@@ -131,18 +142,13 @@ test("expires at the frozen save deadline despite newer events and preserves cap
   const onReload = vi.fn();
   const expiresAt = Date.now() + 2000;
   const { rerender } = render(
-    <CaptureHeader
-      {...props}
-      isClosed
-      expiresAt={expiresAt}
-      onReload={onReload}
-    />,
+    <Capture {...props} isClosed expiresAt={expiresAt} onReload={onReload} />,
   );
   expect(screen.getByText("Saved capture")).not.toBeNull();
-  expect(vi.getTimerCount()).toBe(1);
+  expect(vi.getTimerCount()).toBe(2);
   await act(() => vi.advanceTimersByTime(1000));
   rerender(
-    <CaptureHeader
+    <Capture
       {...props}
       isClosed
       expiresAt={expiresAt}
@@ -150,7 +156,9 @@ test("expires at the frozen save deadline despite newer events and preserves cap
       onReload={onReload}
     />,
   );
-  expect(vi.getTimerCount()).toBe(1);
+  // The header and the status each keep their expiry timer; the third keeps
+  // "Last received … ago" fresh.
+  expect(vi.getTimerCount()).toBe(3);
   await act(() => vi.advanceTimersByTime(1000));
   expect(screen.getByText("Saved capture expired")).not.toBeNull();
   expect(screen.getByRole("heading", { name: "Web app" })).not.toBeNull();
@@ -161,16 +169,17 @@ test("expires at the frozen save deadline despite newer events and preserves cap
   expect(reload.hasAttribute("disabled")).toBe(true);
   fireEvent.click(reload);
   expect(onReload).not.toHaveBeenCalled();
-  expect(vi.getTimerCount()).toBe(0);
+  // Only the "ago" clock is left once the capture expires.
+  expect(vi.getTimerCount()).toBe(1);
 });
 
 test("never infers or carries forward expiry for an older receiver omitting metadata", async () => {
   const { rerender } = render(
-    <CaptureHeader {...props} isClosed expiresAt={Date.now() - 1} />,
+    <Capture {...props} isClosed expiresAt={Date.now() - 1} />,
   );
   expect(screen.getByText("Saved capture expired")).not.toBeNull();
   rerender(
-    <CaptureHeader
+    <Capture
       {...props}
       streamUrl="http://127.0.0.1:8970/stream"
       session={undefined}
@@ -193,29 +202,32 @@ test("caps expiry timer delays and cleans up the single pending timer on unmount
   const maxTimeout = 2_147_483_647;
   const expiresAt = Date.now() + maxTimeout + 1000;
   const { rerender, unmount } = render(
-    <CaptureHeader {...props} isClosed expiresAt={expiresAt} />,
+    <Capture {...props} isClosed expiresAt={expiresAt} />,
   );
-  expect(vi.getTimerCount()).toBe(1);
+  expect(vi.getTimerCount()).toBe(2);
   await act(() => vi.advanceTimersByTime(maxTimeout));
   expect(screen.getByText("Saved capture")).not.toBeNull();
-  expect(vi.getTimerCount()).toBe(1);
+  expect(vi.getTimerCount()).toBe(2);
   await act(() => vi.advanceTimersByTime(1000));
   expect(screen.getByText("Saved capture expired")).not.toBeNull();
   expect(vi.getTimerCount()).toBe(0);
-  rerender(<CaptureHeader {...props} isClosed expiresAt={Date.now() + 1000} />);
-  expect(vi.getTimerCount()).toBe(1);
+  rerender(<Capture {...props} isClosed expiresAt={Date.now() + 1000} />);
+  expect(vi.getTimerCount()).toBe(2);
   unmount();
   expect(vi.getTimerCount()).toBe(0);
 });
 
-test("keeps the single reload action with connectivity metadata so capture identity has full width", () => {
-  render(<CaptureHeader {...props} latestEventTime={1793010600000} />);
-  const metadataRow = screen.getByText(
-    "Connected to local receiver",
-  ).parentElement;
+test("keeps the name, details and single reload action in one slim row", () => {
+  render(<Capture {...props} latestEventTime={1793010600000} />);
+  const header = screen.getByRole("banner", { name: "Capture context" });
+  const row = header.firstElementChild;
   const reload = screen.getByRole("button", { name: "Reload capture" });
-  expect(metadataRow?.contains(reload)).toBe(true);
-  expect(metadataRow?.textContent).toContain("Last received");
+  expect(row?.contains(reload)).toBe(true);
+  expect(row?.textContent).toContain("Last received");
+  // A live capture says so in its badge; the connection text is for screen readers.
+  expect(screen.getByText("Connected to local receiver").className).toContain(
+    "sr-only",
+  );
   expect(
     screen.getAllByRole("button", { name: "Reload capture" }),
   ).toHaveLength(1);

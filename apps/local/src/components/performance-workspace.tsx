@@ -185,6 +185,7 @@ export function SpanAnalysis({
                   <button
                     type="button"
                     aria-label={group.name}
+                    data-opens-detail
                     aria-pressed={selected.id === group.id}
                     className="w-full space-y-2 px-3 py-3 text-left hover:bg-muted aria-pressed:bg-muted"
                     onClick={() => setSelectedId(group.id)}
@@ -305,6 +306,7 @@ export function WebVitalsWorkspace({
               <li key={page.name}>
                 <button
                   type="button"
+                  data-opens-detail
                   aria-current={
                     page.name === selected.name ? "true" : undefined
                   }

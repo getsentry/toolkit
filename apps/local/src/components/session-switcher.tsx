@@ -106,7 +106,7 @@ export function SessionSwitcher({
             role="combobox"
             aria-label="Session"
             aria-expanded={open}
-            className="h-9 min-w-0 flex-1 justify-between gap-2 px-2.5 sm:max-w-72"
+            className="h-8 w-full min-w-0 justify-between gap-2 px-2.5"
           >
             <Layers3
               className="size-4 shrink-0 text-muted-foreground"
@@ -195,23 +195,24 @@ export function SessionSwitcher({
               })}
             </CommandList>
           </Command>
-          <p className="border-t border-border px-3 py-2 text-[11px] text-muted-foreground">
-            {sessions.length} {sessions.length === 1 ? "session" : "sessions"}{" "}
-            on this receiver
-          </p>
+          <div className="flex items-center gap-2 border-t border-border py-1 pl-3 pr-1 text-[11px] text-muted-foreground">
+            <span className="flex-1">
+              {sessions.length} {sessions.length === 1 ? "session" : "sessions"}{" "}
+              on this receiver
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label="Refresh sessions"
+              className="h-7 gap-1.5 px-2 text-[11px] text-muted-foreground"
+              onClick={() => setRefresh((value) => value + 1)}
+            >
+              <RefreshCw className="size-3" aria-hidden="true" />
+              Refresh
+            </Button>
+          </div>
         </PopoverContent>
       </Popover>
-      <Button
-        type="button"
-        variant="ghost"
-        size="icon"
-        aria-label="Refresh sessions"
-        title="Refresh sessions"
-        className="size-8 text-muted-foreground"
-        onClick={() => setRefresh((value) => value + 1)}
-      >
-        <RefreshCw className="size-3.5" aria-hidden="true" />
-      </Button>
       {notice ? (
         <output className="block w-full text-xs text-muted-foreground">
           {notice}
