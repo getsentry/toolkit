@@ -201,7 +201,7 @@ export function CaptureHeader({
             ) : null}
             {expired ? (
               <span className="min-w-0 truncate">
-                Events already loaded in this tab remain available.
+                Expired. Events already loaded in this tab remain available.
               </span>
             ) : null}
           </div>

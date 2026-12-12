@@ -28,19 +28,9 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
-const connection = {
-  label: "Connected to local receiver",
-  tone: "success",
-} as const;
 
 test("mobile receiver actions open in a bottom sheet that dismisses with Escape and restores focus", async () => {
-  render(
-    <ReceiverControls
-      connection={connection}
-      retainedItemCount={2}
-      onClear={vi.fn()}
-    />,
-  );
+  render(<ReceiverControls retainedItemCount={2} onClear={vi.fn()} />);
   const trigger = screen.getByRole("button", { name: "Capture actions" });
   fireEvent.click(trigger);
   const dialog = await screen.findByRole("dialog", {
@@ -48,6 +38,9 @@ test("mobile receiver actions open in a bottom sheet that dismisses with Escape 
   });
   // It opens as a bottom sheet, like the phone detail drawer.
   expect(dialog.getAttribute("data-slot")).toBe("drawer-content");
+  await waitFor(() =>
+    expect(dialog.contains(document.activeElement)).toBe(true),
+  );
   fireEvent.keyDown(dialog, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -60,7 +53,6 @@ test("mobile Settings opens the shared modal without the closing sheet stealing 
     return (
       <ThemeProvider attribute="class" defaultTheme="light">
         <ReceiverControls
-          connection={connection}
           retainedItemCount={2}
           onClear={vi.fn()}
           onOpenSettings={(trigger) => {
@@ -103,7 +95,6 @@ test("mobile actions prevent empty clears and duplicate close requests", async (
   const add = vi.fn();
   render(
     <ReceiverControls
-      connection={connection}
       retainedItemCount={0}
       onClear={clear}
       onCloseSession={close}
@@ -134,7 +125,6 @@ test("mobile disconnect returns to connections without clearing or closing", asy
   const close = vi.fn();
   render(
     <ReceiverControls
-      connection={connection}
       retainedItemCount={2}
       onClear={clear}
       onCloseSession={close}
@@ -155,11 +145,7 @@ test("capture deletion requires its own capability and receives the stable trigg
   const clear = vi.fn();
   const remove = vi.fn();
   const { rerender } = render(
-    <ReceiverControls
-      connection={connection}
-      retainedItemCount={2}
-      onClear={clear}
-    />,
+    <ReceiverControls retainedItemCount={2} onClear={clear} />,
   );
   const trigger = screen.getByRole("button", { name: "Capture actions" });
   fireEvent.click(trigger);
@@ -171,7 +157,6 @@ test("capture deletion requires its own capability and receives the stable trigg
   expect(remove).not.toHaveBeenCalled();
   rerender(
     <ReceiverControls
-      connection={connection}
       retainedItemCount={2}
       onClear={clear}
       onDeleteCapturedEvents={remove}
@@ -232,7 +217,6 @@ test("the mobile menu leaves out capture actions while the viewer is connecting"
   const stop = vi.fn();
   render(
     <ReceiverControls
-      connection={connection}
       retainedItemCount={2}
       onClear={vi.fn()}
       onCloseSession={stop}

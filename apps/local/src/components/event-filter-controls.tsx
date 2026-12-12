@@ -142,15 +142,13 @@ export function EventFilterControls({
             </Button>
           }
         >
-          <div role="radiogroup" aria-label="Sort" className="flex flex-col">
+          <div className="flex flex-col">
             {SORT_OPTIONS.map((option) => (
               <Button
                 key={option.value}
                 type="button"
                 variant="ghost"
-                // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a list of one-tap choices that closes the sheet
-                role="radio"
-                aria-checked={option.value === filters.sort}
+                aria-pressed={option.value === filters.sort}
                 className="h-11 justify-start gap-3 px-3 text-sm"
                 onClick={() => {
                   onChange({ ...filters, sort: option.value });

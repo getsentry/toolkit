@@ -5,7 +5,12 @@ import { cn } from "@/lib/utils.ts";
 function Drawer({
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Root>) {
-  return <DrawerPrimitive.Root data-slot="drawer" {...props} />;
+  return (
+    // vaul leaves focus on the trigger by default; move it into the sheet like
+    // a dialog does, so keyboard and screen reader users land in it.
+    // oxlint-disable-next-line jsx-a11y/no-autofocus -- vaul's prop for moving focus into an opened sheet, not a page-load autofocus
+    <DrawerPrimitive.Root data-slot="drawer" autoFocus {...props} />
+  );
 }
 
 function DrawerTrigger({

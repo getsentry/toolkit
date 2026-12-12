@@ -4,42 +4,11 @@ import {
   formatDateTime,
   formatTimeAgo,
   formatTimestamp,
-  getConnectionPresentation,
   getWorkspaceEmptyState,
   pluralize,
   shortPath,
 } from "./presentation.ts";
 import { workspaceViews, type WorkspaceView } from "./workspace.ts";
-
-describe("getConnectionPresentation", () => {
-  test("describes an active local receiver as connected", () => {
-    expect(getConnectionPresentation("connected")).toEqual({
-      label: "Connected to local receiver",
-      tone: "success",
-    });
-  });
-
-  test("explains when no local stream has been provided", () => {
-    expect(getConnectionPresentation("missing")).toEqual({
-      label: "Waiting for a local stream",
-      tone: "neutral",
-    });
-  });
-
-  test("makes a failed receiver visible in the status control", () => {
-    expect(getConnectionPresentation("failed")).toEqual({
-      label: "Receiver unavailable",
-      tone: "warning",
-    });
-  });
-
-  test("describes a stopped capture without implying the receiver disconnected", () => {
-    expect(getConnectionPresentation("closed")).toEqual({
-      label: "Capture stopped",
-      tone: "neutral",
-    });
-  });
-});
 
 describe("getWorkspaceEmptyState", () => {
   const logs = {

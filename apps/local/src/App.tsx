@@ -81,7 +81,6 @@ import {
 } from "@/components/ui/tooltip.tsx";
 import {
   formatTimestamp,
-  getConnectionPresentation,
   getWorkspaceEmptyState,
   type ConnectionState,
   pluralize,
@@ -117,6 +116,7 @@ import {
   workspaceForItem,
 } from "@/lib/workspace.ts";
 import { useLocalWorkspaceRoute } from "@/routes/local-workspace-context.ts";
+import { usePhone } from "@/lib/use-phone.ts";
 
 type EventEntryProps = {
   item: LocalFeedItem;
@@ -362,9 +362,6 @@ export default function App() {
   const fallbackEventId = useRef(0);
   const commandTriggerRef = useRef<HTMLButtonElement>(null);
   const isClosedSession = closedSessionUrl === streamUrl;
-  const presentation = getConnectionPresentation(
-    isClosedSession ? "closed" : connection,
-  );
   const setReceiverDialogOpen = (open: boolean) => {
     if (!open) cancelReceiverAttempt();
     setReceiverError(undefined);
@@ -498,6 +495,7 @@ export default function App() {
     markItemsSeen(nextWorkspace);
   };
 
+  const phone = usePhone();
   const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
   const detailDrawer = useMemo(
     () => ({ open: isDetailDrawerOpen, setOpen: setIsDetailDrawerOpen }),
@@ -520,10 +518,11 @@ export default function App() {
     }
     markItemsSeen(nextWorkspace);
     // On phones the detail lives in a drawer; open it to show the pick.
-    setIsDetailDrawerOpen(true);
+    if (phone) setIsDetailDrawerOpen(true);
   };
 
   const clearDisplayedItems = (markViewCleared = false) => {
+    setIsDetailDrawerOpen(false);
     setCommandSearchQuery("");
     telemetryStore.clear();
     setIsViewCleared(markViewCleared);
@@ -1044,29 +1043,33 @@ export default function App() {
     currentEndpoint?.kind === "loopback" &&
     isLoopbackHost(window.location.hostname) &&
     !isClosedSession;
-  const remoteReason = "Not available for a remote receiver.";
-  const deleteUnavailableReason = isClosedSession
-    ? "Saved captures keep their events until they expire."
-    : currentEndpoint?.kind === "remote"
-      ? remoteReason
-      : "Only a viewer opened on this machine can delete events.";
-  const stopUnavailableReason = isClosedSession
-    ? "This capture has already stopped."
-    : currentEndpoint?.kind === "remote"
-      ? remoteReason
-      : currentEndpoint &&
-          !isSessionStreamPath(new URL(currentEndpoint.url).pathname)
-        ? "Only captures started with --session can be stopped here."
-        : "Only a viewer opened on this machine can stop capture.";
-  // A lost daemon stream says so and offers Reconnect, even before a session
-  // is picked.
+  // Only a live daemon stream waits for a session pick. While it connects or
+  // after it drops, the header and status describe the connection instead.
   const isAwaitingSession = Boolean(
     activeDirectoryUrl &&
     currentEndpoint?.kind === "loopback" &&
     new URL(currentEndpoint.url).pathname === "/stream" &&
-    connection !== "failed" &&
-    connection !== "missing",
+    (connection === "connected" || connection === "closed"),
   );
+  const remoteReason = "Not available for a remote receiver.";
+  const pickReason = "Choose a capture first.";
+  const deleteUnavailableReason = isClosedSession
+    ? "Saved captures keep their events until they expire."
+    : isAwaitingSession
+      ? pickReason
+      : currentEndpoint?.kind === "remote"
+        ? remoteReason
+        : "Only a viewer opened on this machine can delete events.";
+  const stopUnavailableReason = isClosedSession
+    ? "This capture has already stopped."
+    : isAwaitingSession
+      ? pickReason
+      : currentEndpoint?.kind === "remote"
+        ? remoteReason
+        : currentEndpoint &&
+            !isSessionStreamPath(new URL(currentEndpoint.url).pathname)
+          ? "Only captures started with --session can be stopped here."
+          : "Only a viewer opened on this machine can stop capture.";
   const captureStatusInput: CaptureStatusInput = {
     streamUrl,
     connection,
@@ -1227,7 +1230,6 @@ export default function App() {
                   <span className="flex-1" />
                 )}
                 <ReceiverControls
-                  connection={presentation}
                   retainedItemCount={retainedItemCount}
                   onDeleteCapturedEvents={
                     canDeleteCapturedEvents
@@ -1247,7 +1249,6 @@ export default function App() {
                   stopUnavailableReason={stopUnavailableReason}
                   onAddReceiver={openReceiverDialog}
                   onOpenSettings={openSettings}
-                  showStatusRole={false}
                   // Like the desktop header, no capture actions until the
                   // stream is up.
                   hideCaptureActions={showConnectionLanding}

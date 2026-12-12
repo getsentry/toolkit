@@ -9,7 +9,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useRef, useState } from "react";
-import type { ConnectionPresentation } from "@/lib/presentation.ts";
 import { Button } from "./ui/button.tsx";
 import {
   Drawer,
@@ -40,10 +39,8 @@ export type CaptureActionProps = {
   isClosingSession?: boolean;
 };
 type ReceiverControlsProps = CaptureActionProps & {
-  connection: ConnectionPresentation;
   onOpenSettings?: ((trigger: HTMLButtonElement) => void) | undefined;
   onAddReceiver?: ((trigger: HTMLButtonElement) => void) | undefined;
-  showStatusRole?: boolean;
   /** Hides the capture actions, such as while the viewer is still connecting. */
   hideCaptureActions?: boolean;
 };
@@ -168,10 +165,8 @@ export function CaptureActionBar(props: CaptureActionProps) {
  * actions share the desktop dialogs and their focus behavior.
  */
 export function ReceiverControls({
-  connection,
   onOpenSettings,
   onAddReceiver,
-  showStatusRole = true,
   hideCaptureActions = false,
   ...capture
 }: ReceiverControlsProps) {
@@ -202,12 +197,6 @@ export function ReceiverControls({
     hideCaptureActions ? [] : captureActions(capture),
     viewerActions,
   ].filter((group) => group.length > 0);
-  const dotClass =
-    connection.tone === "success"
-      ? "bg-emerald-500"
-      : connection.tone === "warning"
-        ? "bg-amber-500"
-        : "bg-muted-foreground";
   return (
     <Drawer open={open} onOpenChange={setOpen}>
       <DrawerTrigger asChild>
@@ -216,15 +205,8 @@ export function ReceiverControls({
           type="button"
           variant="outline"
           aria-label="Capture actions"
-          title={connection.label}
           className="h-8 gap-1.5 px-2"
         >
-          {showStatusRole ? (
-            <output
-              aria-label={connection.label}
-              className={`size-2 rounded-full ${dotClass}`}
-            />
-          ) : null}
           <EllipsisVertical className="size-4" aria-hidden="true" />
         </Button>
       </DrawerTrigger>

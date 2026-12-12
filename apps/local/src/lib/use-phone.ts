@@ -15,8 +15,14 @@ function phoneQuery(): MediaQueryList | undefined {
 
 function subscribe(onChange: () => void) {
   const query = phoneQuery();
-  query?.addEventListener("change", onChange);
-  return () => query?.removeEventListener("change", onChange);
+  if (!query) return () => undefined;
+  // Safari before 14 only has the older addListener API.
+  if (typeof query.addEventListener !== "function") {
+    query.addListener(onChange);
+    return () => query.removeListener(onChange);
+  }
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
 }
 
 function isPhone() {

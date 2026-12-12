@@ -212,8 +212,11 @@ changes; the dialog shows its resolved Light or Dark appearance. An explicit
 Light or Dark choice overrides it until System is selected again.
 Settings also remains accessible from the connection landing without an active receiver.
 
-On narrow screens, the event or trace list stacks above its inspector. Mobile
-capture actions open the same Settings and Switch receiver dialogs as the sidebar.
+On phones (under 640 pixels), the list fills the screen and an item's detail
+opens in a bottom drawer. From 640 to 767 pixels, the list stacks above its
+inspector. Below 768 pixels the sidebar is replaced by the ☰ navigation menu and
+the **Capture actions** (⋮) menu, which open the same Settings and Switch
+receiver dialogs as the sidebar.
 Desktop list panes start at 40% of the workspace and stay between 256 and 640
 pixels. They can be resized with a pointer or the separator’s arrow keys; Home
 and End choose the bounds. Widths persist in this browser. Narrow workspaces keep
@@ -237,9 +240,9 @@ feed. A failed or cancelled attempt keeps the existing connection and events.
 The capture header keeps the selected session and project, receiver, and last
 received time together. The capture state sits at the bottom of the sidebar,
 above Switch receiver and Settings, with a pulsing green dot while capturing; a
-collapsed sidebar shows only the dot. On phones it sits at the bottom of the
-navigation menu. Receiver
-connectivity shows in the header only when the connection has a problem.
+collapsed sidebar shows only the dot. Below 768 pixels it sits at the bottom of
+the ☰ navigation menu. Receiver connectivity shows in the header only while it
+connects, reconnects, or has a problem.
 **Capturing** means the receiver
 accepts events; it does not indicate whether a wrapped app process is running.
 **Saved capture** means ingestion has stopped. When the receiver supplies its

@@ -1,4 +1,11 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { DetailDrawerContext } from "@/lib/detail-drawer.ts";
 import { ResizableWorkspace } from "./resizable-workspace.tsx";
@@ -142,6 +149,10 @@ test("phones show the list and open details in a bottom drawer", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Checkout failed" }));
   const drawer = await screen.findByRole("dialog", { name: "Details" });
   expect(drawer.textContent).toContain("Inspector");
+  // Focus moves into the drawer, not left on the row behind the overlay.
+  await waitFor(() =>
+    expect(drawer.contains(document.activeElement)).toBe(true),
+  );
 });
 
 test("a pick made outside the list, such as from search, opens the phone drawer", async () => {
@@ -177,4 +188,37 @@ test("a pick made outside the list, such as from search, opens the phone drawer"
   );
   const drawer = await screen.findByRole("dialog", { name: "Details" });
   expect(drawer.textContent).toContain("Inspector");
+});
+
+test("leaving the phone layout closes the detail drawer", () => {
+  let phone = true;
+  const listeners = new Set<() => void>();
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    get matches() {
+      return media.includes("max-width") ? phone : !phone;
+    },
+    addEventListener: (_: string, listener: () => void) =>
+      listeners.add(listener),
+    removeEventListener: (_: string, listener: () => void) =>
+      listeners.delete(listener),
+  }));
+  const setOpen = vi.fn();
+  render(
+    <DetailDrawerContext.Provider value={{ open: true, setOpen }}>
+      <ResizableWorkspace
+        list={<p>Events</p>}
+        listLabel="Event list"
+        storageKey="test.width"
+      >
+        <p>Inspector</p>
+      </ResizableWorkspace>
+    </DetailDrawerContext.Provider>,
+  );
+  expect(setOpen).not.toHaveBeenCalledWith(false);
+  phone = false;
+  act(() => {
+    for (const listener of listeners) listener();
+  });
+  expect(setOpen).toHaveBeenCalledWith(false);
 });

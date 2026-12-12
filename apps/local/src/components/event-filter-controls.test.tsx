@@ -72,10 +72,10 @@ test("on phones, sort, filters, and columns open as bottom sheets", async () => 
     expect(sort.getAttribute("data-slot")).toBe("drawer-content");
     expect(
       screen
-        .getByRole("radio", { name: "Received order" })
-        .getAttribute("aria-checked"),
+        .getByRole("button", { name: "Received order" })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
-    fireEvent.click(screen.getByRole("radio", { name: "Newest first" }));
+    fireEvent.click(screen.getByRole("button", { name: "Newest first" }));
     expect(onChange).toHaveBeenCalledWith({
       ...defaultEventFilters,
       sort: "newest",

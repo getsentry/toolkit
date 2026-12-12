@@ -110,6 +110,12 @@ export function ResizableWorkspace({
   }, []);
 
   useEffect(() => {
+    // Leaving the phone layout, such as on rotation, closes the drawer so it
+    // doesn't reopen by itself later.
+    if (!phone) setDetailOpen(false);
+  }, [phone, setDetailOpen]);
+
+  useEffect(() => {
     // Picking a row opens its detail. Rows mark themselves with
     // data-opens-detail; Enter and Space on a row button fire click too.
     const element = phoneList.current;

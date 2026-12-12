@@ -163,7 +163,9 @@ test("expires at the frozen save deadline despite newer events and preserves cap
   expect(screen.getByText("Saved capture expired")).not.toBeNull();
   expect(screen.getByRole("heading", { name: "Web app" })).not.toBeNull();
   expect(
-    screen.getByText("Events already loaded in this tab remain available."),
+    screen.getByText(
+      "Expired. Events already loaded in this tab remain available.",
+    ),
   ).not.toBeNull();
   const reload = screen.getByRole("button", { name: "Reload capture" });
   expect(reload.hasAttribute("disabled")).toBe(true);
