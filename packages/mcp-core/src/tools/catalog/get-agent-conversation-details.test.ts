@@ -915,6 +915,56 @@ describe("get_agent_conversation_details", () => {
     );
   });
 
+  it("totals tokens from AI client spans, not agent rollups", async () => {
+    const agentSpan: Record<string, unknown> = {
+      "gen_ai.conversation.id": "conv-agent-rollup",
+      parent_span: null,
+      "precise.start_ts": 1713805399,
+      "precise.finish_ts": 1713805406,
+      project: "mcp-server",
+      "project.id": 4509109107622913,
+      "span.name": "gen_ai.invoke_agent",
+      "span.op": "gen_ai.invoke_agent",
+      "span.status": "ok",
+      span_id: "agent-rollup-1",
+      trace: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "gen_ai.agent.name": "triage-agent",
+      "gen_ai.usage.total_tokens": 100,
+      "gen_ai.cost.total_tokens": 42,
+    };
+    mockConversationEndpoint(
+      "test-org",
+      "conv-agent-rollup",
+      [agentSpan, ...conversationSpans].map((span) => ({
+        ...span,
+        "gen_ai.conversation.id": "conv-agent-rollup",
+      })),
+    );
+
+    const result = await getAIConversationDetails.handler(
+      {
+        organizationSlug: "test-org",
+        conversationId: "conv-agent-rollup",
+      },
+      baseContext,
+    );
+
+    const structuredContent =
+      getStructuredContent<ConversationDetailsForTest>(result);
+    expect(structuredContent["aiCallCount"]).toBe(2);
+    expect(structuredContent["totalTokens"]).toBe(100);
+    expect(
+      structuredContent.spanSummaries.find(
+        (summary) => summary.spanId === "agent-rollup-1",
+      )?.genAi,
+    ).toEqual(
+      expect.objectContaining({
+        operationType: "agent",
+        usageTotalTokens: 100,
+      }),
+    );
+  });
+
   it("marks steps whose content was not recorded", async () => {
     const metadataOnlySpans = [
       {

@@ -106,13 +106,16 @@ type SpanSummary = {
   genAi?: GenAIAttributes;
 };
 
+const AGENT_ROLLUP_NOTE =
+  "On an agent span, a rollup of its children, not extra spend.";
+
 const genAiAttributesSchema = z.object({
   operationType: z.string().optional(),
   agentName: z.string().optional(),
   requestModel: z.string().optional(),
   responseModel: z.string().optional(),
-  usageTotalTokens: z.number().optional(),
-  costTotalTokens: z.number().optional(),
+  usageTotalTokens: z.number().optional().describe(AGENT_ROLLUP_NOTE),
+  costTotalTokens: z.number().optional().describe(AGENT_ROLLUP_NOTE),
   systemInstructions: z.string().optional(),
   inputMessages: z.string().optional(),
   outputMessages: z.string().optional(),
@@ -225,7 +228,7 @@ export const aiConversationDetailsOutputSchema = z.object({
   aiCallCount: z.number(),
   messageCount: z.number(),
   toolCallCount: z.number(),
-  totalTokens: z.number(),
+  totalTokens: z.number().describe("Sum over AI client spans."),
   spanSummaries: z.array(spanSummarySchema),
   timeline: z.array(timelineEventSchema),
   page: transcriptPageSchema,
@@ -730,6 +733,17 @@ function countAICalls(spans: AIConversationSpan[]): number {
   return spans.filter((span) => getOperationType(span) === "ai_client").length;
 }
 
+/**
+ * Sums usage over AI client spans only, like the conversation list endpoint.
+ * Agent spans carry a rollup of their children's usage, so adding them would
+ * count the same tokens twice.
+ */
+function sumAIClientTokens(spans: AIConversationSpan[]): number {
+  return spans
+    .filter((span) => getOperationType(span) === "ai_client")
+    .reduce((sum, span) => sum + numeric(span["gen_ai.usage.total_tokens"]), 0);
+}
+
 /** Replaces the previews of one span on a page with its full content. */
 function showSpanInFull(
   paged: { events: TimelineEvent[]; summaries: SpanSummary[] },
@@ -841,10 +855,7 @@ function buildConversationArtifact({
     ).length,
     toolCallCount: timeline.filter((event) => event.type === "tool_call")
       .length,
-    totalTokens: spans.reduce(
-      (sum, span) => sum + numeric(span["gen_ai.usage.total_tokens"]),
-      0,
-    ),
+    totalTokens: sumAIClientTokens(spans),
     spanSummaries: page.summaries,
     timeline: page.events,
     page: paged.page,
