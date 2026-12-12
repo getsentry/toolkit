@@ -433,6 +433,10 @@ jobs:
     name: Build npm Package
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     environment: ${{ github.ref == 'refs/heads/main' && 'production' || startsWith(github.ref, 'refs/heads/release/cli/') && 'cli-release' || '' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -496,6 +500,26 @@ jobs:
         with:
           name: mcp-server-npm-package
           path: packages/mcp-server/*.tgz
+      # On CLI release branches, signs the published tarballs so their npm
+      # provenance points at this repository's build instead of
+      # getsentry/publish. Craft attaches each <tarball>.sigstore when it
+      # publishes. The same major version as release.yml's getsentry/craft@v3.
+      - name: Attest npm packages
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/cli/')
+        uses: getsentry/craft/attest-npm@v3
+        with:
+          tarballs: |
+            packages/cli/sentry-*.tgz
+            packages/mcp-server/*.tgz
+      - name: Upload provenance bundles
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/cli/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-provenance
+          path: |
+            packages/cli/*.tgz.sigstore
+            packages/mcp-server/*.tgz.sigstore
+          if-no-files-found: error
 
   test-npm:
     name: Test npm Package (Node ${{ matrix.node }})
@@ -529,38 +553,6 @@ jobs:
           RUNTIME_BIN: sentry
           RUNTIME_PACKAGE: sentry
         run: node scripts/validate-npm-runtime.mjs
-
-  # Signs the npm tarballs here, where they were built, so their npm
-  # provenance points at this repository and run instead of getsentry/publish.
-  # Craft attaches each <tarball>.sigstore when it publishes. Release branches
-  # only: other builds never reach npm.
-  npm-provenance:
-    name: Attest npm Packages
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/cli/')
-    needs: build-npm
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    steps:
-      - name: Download the published npm packages
-        uses: actions/download-artifact@v4
-        with:
-          pattern: "{npm-package,npm-package-sentry-cli,mcp-server-npm-package}"
-          merge-multiple: true
-          path: npm
-      # The same major version as release.yml's getsentry/craft@v3.
-      - uses: getsentry/craft/attest-npm@v3
-        with:
-          tarballs: npm/*.tgz
-      - name: Upload provenance bundles
-        uses: actions/upload-artifact@v4
-        with:
-          name: npm-provenance
-          path: npm/*.tgz.sigstore
-          if-no-files-found: error
 
   build-docs:
     name: Build Docs
