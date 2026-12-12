@@ -114,7 +114,7 @@
       },
       {
         "name": "get_issue_details",
-        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, replays, and the tool calls behind an agent's feedback. Can also return installed package versions for one event. Use search_issues to list issues.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -229,7 +229,7 @@
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -309,7 +309,7 @@
       },
       {
         "name": "get_issue_details",
-        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, replays, and the tool calls behind an agent's feedback. Can also return installed package versions for one event. Use search_issues to list issues.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -339,7 +339,7 @@
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -485,7 +485,7 @@
       },
       {
         "name": "get_issue_details",
-        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, and replays. Can also return installed package versions for one event. Use search_issues to list issues.",
+        "description": "Get the details of one Sentry issue, by issue ID, URL, or event ID: title, status, counts, the latest or a chosen event with its stacktrace, Seer root cause, suspect commit, linked tickets, replays, and the tool calls behind an agent's feedback. Can also return installed package versions for one event. Use search_issues to list issues.",
         "requiredScopes": ["event:read"]
       },
       {
@@ -530,7 +530,7 @@
       },
       {
         "name": "search_issues",
-        "description": "Search Sentry issues (grouped errors, crashes, and user feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
+        "description": "Search Sentry issues (grouped errors, crashes, and feedback) and list them with status, occurrences, users impacted, assignee, and first and last seen. The query uses Sentry issue search syntax (https://docs.sentry.io/concepts/search/), with no OR or parentheses, and runs as written; a rejected search suggests a fix. For individual events, counts, or aggregates, use search_errors, search_logs, or search_traces.",
         "requiredScopes": ["event:read"]
       },
       {

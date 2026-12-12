@@ -6,7 +6,7 @@ import { structuredResult } from "../../internal/tool-helpers/results";
 import { ALL_SKILLS } from "../../skills";
 import { scrubSensitiveText } from "../../telem/sentry";
 
-// Sentry rejects User Feedback messages longer than 4096 code points. Slicing
+// Sentry rejects Feedback messages longer than 4096 code points. Slicing
 // UTF-16 units keeps us at or under that.
 const MAX_FEEDBACK_MESSAGE_LENGTH = 4096;
 

@@ -43,8 +43,8 @@ BUILT-IN FIELDS:
   IMPORTANT: Almost NEVER use this field. Terms like "critical", "important", "severe" refer to IMPACT not level.
   Only use if user explicitly says "error level", "warning level", etc.
 - issue.category: Issue classification (error, feedback, outage, metric, db_query, http_client, frontend, mobile)
-  IMPORTANT: User feedback from the User Feedback Widget is stored as issues with issue.category:feedback
-  Use issue.category:feedback when users ask about "user feedback", "feedback submissions", "user reports", etc.
+  IMPORTANT: Feedback (from the Feedback widget, the feedback API, or agents) is stored as issues with issue.category:feedback
+  Use issue.category:feedback when users ask about "feedback", "user feedback", "feedback submissions", "user reports", etc.
   Never use API response property names such as issueCategory in search queries.
 - issue.type: Specific issue type slug, such as performance_n_plus_one_db_queries
 - issue.priority: Issue priority (high, medium, low)
@@ -88,7 +88,7 @@ ME REFERENCES:
 COMMON TRANSLATIONS:
 - unresolved issues -> query "is:unresolved", sort "date"
 - critical/important issues -> query "is:unresolved", sort "freq" or "user"
-- user feedback -> query "issue.category:feedback", sort "date"
+- feedback or user feedback -> query "issue.category:feedback", sort "date"
 - easy to fix or quick wins -> query "is:unresolved issue.seer_actionability:[high,super_high]", sort "date"
 
 TOOL RESPONSE HANDLING:

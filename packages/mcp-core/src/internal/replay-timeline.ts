@@ -241,7 +241,7 @@ function parseBreadcrumb(
       return {
         ...base,
         category: "other",
-        label: "user feedback",
+        label: "feedback",
         target: asString(data?.["feedbackId"]),
         notable: true,
       };
