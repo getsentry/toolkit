@@ -83,6 +83,9 @@ sentry explore my-org/my-agent --dataset spans -F gen_ai.agent.name -F "count()"
 # Daily calls to one agent tool
 sentry explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d
 
+# Events and users of one error issue over 14 days, as on its issue page (error issues only)
+sentry explore my-org/cli -q "issue:CLI-1A" -F "count()" -F "count_unique(user)" --period 14d --time-series 4h
+
 # Error counts in 15-minute buckets over the last hour
 sentry explore my-org/cli --time-series 15m --period 1h
 

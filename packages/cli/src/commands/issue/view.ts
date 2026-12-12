@@ -48,6 +48,23 @@ const log = logger.withTag("issue.view");
 /** Usage hint for a missing issue */
 const usageHint = () => sentry`issue view <issue> [<issue>...]`;
 
+/**
+ * The `explore` command that charts an error issue's events and users, or
+ * undefined for other issue types: their events are not in the errors
+ * dataset, so the chart would be all zeros.
+ */
+function issueChartCommand({ org, issue }: SingleIssueViewData) {
+  const project = issue.project?.slug;
+  if (!(org && project && issue.shortId)) {
+    return;
+  }
+  // Servers that predate issue categories only have error issues.
+  if ((issue.issueCategory ?? "error") !== "error") {
+    return;
+  }
+  return sentry`explore ${org}/${project} -q issue:${issue.shortId} -F "count()" -F "count_unique(user)" --period 14d --time-series 4h`;
+}
+
 /** Maximum browser tabs opened without an explicit safety override. */
 export const MAX_WEB_ISSUES = 5;
 
@@ -445,8 +462,14 @@ export const viewCommand = buildCommand({
       issues: views,
       requestedCount: issueArgs.length,
     });
-    return {
-      hint: `Tip: Use '${sentry`issue explain ${primaryArg}`}' for AI root cause analysis`,
-    };
+    const tips = [
+      `Tip: Use '${sentry`issue explain ${primaryArg}`}' for AI root cause analysis`,
+    ];
+    const [view] = views;
+    const chartCommand = views.length === 1 && view && issueChartCommand(view);
+    if (chartCommand) {
+      tips.push(`Tip: Chart its events and users with '${chartCommand}'`);
+    }
+    return { hint: tips.join("\n") };
   },
 });
