@@ -447,7 +447,7 @@ export const restHandlers: HttpHandler[] = buildHandlers([
         runStatus: "active",
         stages: [
           {
-            stage: "connect_mcp",
+            stage: "connect_agent",
             status: "completed",
             eventNote: null,
             extra: { method: "mcp" },

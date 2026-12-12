@@ -2454,7 +2454,7 @@ export const TransactionProfileResponseSchema = sampleOrSpeedscope(
 );
 
 export const AgenticOnboardingStageSchema = z.enum([
-  "connect_mcp",
+  "connect_agent",
   "analyze_project",
   "create_project",
   "instrument_app",
@@ -2486,6 +2486,8 @@ const AgenticOnboardingConnectExtraSchema = z
   .object({ method: z.enum(["cli", "mcp"]) })
   .strict();
 
+// connect_mcp is the older name for connect_agent. Agents may still send it to
+// the MCP tool, and Sentry returned it until it renamed the stage.
 export const AgenticOnboardingConnectStageInputSchema = z.enum([
   "connect_agent",
   "connect_mcp",
@@ -2505,7 +2507,7 @@ const AgenticOnboardingVerificationErrorExtraSchema = z
 
 const AgenticOnboardingStageWithoutExtraSchema =
   AgenticOnboardingStageSchema.exclude([
-    "connect_mcp",
+    "connect_agent",
     "create_project",
     "receive_verification_error",
   ]);
@@ -2517,7 +2519,7 @@ const AgenticOnboardingStageStateBaseSchema = z.object({
 
 export const AgenticOnboardingStageStateSchema = z.discriminatedUnion("stage", [
   AgenticOnboardingStageStateBaseSchema.extend({
-    stage: z.literal("connect_mcp"),
+    stage: AgenticOnboardingConnectStageInputSchema,
     extra: AgenticOnboardingConnectExtraSchema.nullable(),
   }),
   AgenticOnboardingStageStateBaseSchema.extend({
@@ -2562,7 +2564,7 @@ export const AgenticOnboardingStatusUpdateSchema = z.discriminatedUnion(
   "stage",
   [
     AgenticOnboardingStatusUpdateBaseSchema.extend({
-      stage: AgenticOnboardingConnectStageInputSchema,
+      stage: z.literal("connect_agent"),
       extra: AgenticOnboardingConnectExtraSchema.optional(),
     }),
     AgenticOnboardingStatusUpdateBaseSchema.extend({

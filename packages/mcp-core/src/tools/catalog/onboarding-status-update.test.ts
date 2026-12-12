@@ -115,7 +115,7 @@ describe("onboarding_status_update", () => {
   it("does not accept the backend-derived bypassed status as input", () => {
     expect(
       onboardingStatusUpdate.inputSchema.update.safeParse({
-        stage: "connect_mcp",
+        stage: "connect_agent",
         status: "bypassed",
       }).success,
     ).toBe(false);
@@ -148,7 +148,7 @@ describe("onboarding_status_update", () => {
     ).toBe(false);
     expect(
       onboardingStatusUpdate.inputSchema.update.safeParse({
-        stage: "connect_mcp",
+        stage: "connect_agent",
         status: "completed",
         extra: { issueIds: ["123"] },
       }).success,
@@ -169,7 +169,7 @@ describe("onboarding_status_update", () => {
         organizationSlug: "sentry-mcp-evals",
         regionUrl: null,
         runToken: "a1B2c3D4e5",
-        update: { stage: "connect_mcp", status: "completed" },
+        update: { stage: "connect_agent", status: "completed" },
       },
       context,
     );
@@ -202,7 +202,7 @@ describe("onboarding_status_update", () => {
         organizationSlug: "sentry-mcp-evals",
         regionUrl: "https://us.sentry.io",
         runToken: "a1B2c3D4e5",
-        update: { stage: "connect_mcp", status: "completed" },
+        update: { stage: "connect_agent", status: "completed" },
       },
       context,
     );
@@ -280,36 +280,39 @@ describe("onboarding_status_update", () => {
     },
   );
 
-  it("parses a reply where the connect stage was written by the CLI", async () => {
-    mswServer.use(
-      http.post(
-        "https://us.sentry.io/api/0/organizations/sentry-mcp-evals/onboarding/agent/status/",
-        () =>
-          HttpResponse.json({
-            ...BASE_RUN_RESPONSE,
-            stages: [
-              {
-                stage: "connect_mcp",
-                status: "completed",
-                eventNote: null,
-                extra: { method: "cli" },
-              },
-            ],
-          }),
-      ),
-    );
+  it.each(["connect_agent", "connect_mcp"] as const)(
+    "parses a reply where the %s stage was written by the CLI",
+    async (stageName) => {
+      mswServer.use(
+        http.post(
+          "https://us.sentry.io/api/0/organizations/sentry-mcp-evals/onboarding/agent/status/",
+          () =>
+            HttpResponse.json({
+              ...BASE_RUN_RESPONSE,
+              stages: [
+                {
+                  stage: stageName,
+                  status: "completed",
+                  eventNote: null,
+                  extra: { method: "cli" },
+                },
+              ],
+            }),
+        ),
+      );
 
-    const result = await onboardingStatusUpdate.handler(
-      {
-        organizationSlug: "sentry-mcp-evals",
-        regionUrl: "https://us.sentry.io",
-        runToken: "a1B2c3D4e5",
-        update: { stage: "analyze_project", status: "active" },
-      },
-      context,
-    );
-    expect(getOutput(result)).toEqual({ continueUpdates: true });
-  });
+      const result = await onboardingStatusUpdate.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: "https://us.sentry.io",
+          runToken: "a1B2c3D4e5",
+          update: { stage: "analyze_project", status: "active" },
+        },
+        context,
+      );
+      expect(getOutput(result)).toEqual({ continueUpdates: true });
+    },
+  );
 
   it("requires eventNote when a stage failed", () => {
     const inputSchema = z.object(onboardingStatusUpdate.inputSchema);
