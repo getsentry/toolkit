@@ -21,11 +21,21 @@ const IGNORED_CONCLUSIONS = new Set(["cancelled", "skipped"]);
 // the CLI. A run counts only when this job ran.
 const PUBLISH_JOB = "Publish Toolkit nightly to GHCR";
 
+// Build also packs the npm libraries, which the nightly doesn't need.
+const LIBRARIES_JOB = "Build npm Libraries";
+const PASSED_CONCLUSIONS = new Set(["success", "skipped", "neutral"]);
+
 /** Whether a Build run's jobs published, or tried to publish, the nightly. */
 export function ranPublish(jobs) {
   return jobs.some(
     (job) => job.name === PUBLISH_JOB && job.conclusion !== "skipped",
   );
+}
+
+/** Whether a failed Build run failed only in the npm libraries job. */
+export function onlyLibrariesFailed(jobs) {
+  const failed = jobs.filter((job) => !PASSED_CONCLUSIONS.has(job.conclusion));
+  return failed.length > 0 && failed.every((job) => job.name === LIBRARIES_JOB);
 }
 
 export function nightlyTimestamp(version) {
@@ -42,9 +52,16 @@ export function nightlyTimestamp(version) {
  * matter how old. `expected` is the newest run created before the staleness
  * grace period that ran the publish job, with the committer time the Build
  * stamps into its version; the nightly must be at least that new, however many
- * pushes came after it.
+ * pushes came after it. `libraryFailures` holds the IDs of runs that failed
+ * only in the npm libraries job, which say nothing about the nightly.
  */
-export function assessNightly({ now, runs, nightlyVersion, expected }) {
+export function assessNightly({
+  now,
+  runs,
+  nightlyVersion,
+  expected,
+  libraryFailures = new Set(),
+}) {
   const problems = [];
 
   for (const run of runs) {
@@ -58,7 +75,9 @@ export function assessNightly({ now, runs, nightlyVersion, expected }) {
 
   const finished = runs.find(
     (run) =>
-      run.status === "completed" && !IGNORED_CONCLUSIONS.has(run.conclusion),
+      run.status === "completed" &&
+      !IGNORED_CONCLUSIONS.has(run.conclusion) &&
+      !libraryFailures.has(run.id),
   );
   if (finished && finished.conclusion !== "success") {
     problems.push(
@@ -151,20 +170,26 @@ async function main() {
   );
 
   const cutoff = new Date(now - STALE_AFTER_MS).toISOString();
+  const listJobs = async (run) =>
+    (await getJson(`${api}/actions/runs/${run.id}/jobs?per_page=100`, headers))
+      .jobs;
+  const failedRuns = runs.filter(
+    (run) =>
+      run.status === "completed" &&
+      run.conclusion !== "success" &&
+      !IGNORED_CONCLUSIONS.has(run.conclusion),
+  );
+  const failedJobs = await Promise.all(failedRuns.map(listJobs));
+  const libraryFailures = new Set(
+    failedRuns
+      .filter((_, index) => onlyLibrariesFailed(failedJobs[index]))
+      .map((run) => run.id),
+  );
+
   const candidates = await listRuns(
     `created=${encodeURIComponent(`<${cutoff}`)}&per_page=20`,
   );
-  const candidateJobs = await Promise.all(
-    candidates.map(
-      async (run) =>
-        (
-          await getJson(
-            `${api}/actions/runs/${run.id}/jobs?per_page=100`,
-            headers,
-          )
-        ).jobs,
-    ),
-  );
+  const candidateJobs = await Promise.all(candidates.map(listJobs));
   const reference = candidates.find((_, index) =>
     ranPublish(candidateJobs[index]),
   );
@@ -181,7 +206,13 @@ async function main() {
   }
 
   const nightlyVersion = await readNightlyVersion(repository);
-  const problems = assessNightly({ now, runs, nightlyVersion, expected });
+  const problems = assessNightly({
+    now,
+    runs,
+    nightlyVersion,
+    expected,
+    libraryFailures,
+  });
 
   const report = [
     problems.length === 0
