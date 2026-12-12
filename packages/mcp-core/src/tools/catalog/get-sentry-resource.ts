@@ -10,6 +10,7 @@ import {
   parseSentryUrl,
 } from "../../internal/url-helpers";
 import {
+  assertUrlOnSentryHost,
   resolveScopedOrganizationSlug,
   resolveScopedProjectSlug,
 } from "../../internal/url-scope";
@@ -618,6 +619,9 @@ export default defineTool({
 
   async handler(params, context: ServerContext) {
     const url = params.url ?? params.issueUrl ?? params.resourceUrl;
+    if (url) {
+      assertUrlOnSentryHost(url, context.sentryHost ?? "sentry.io");
+    }
     const resolved = resolveResourceParams({
       url,
       resourceType:
