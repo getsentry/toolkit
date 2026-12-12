@@ -280,6 +280,59 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
     );
   });
 
+  it.each([
+    ["search_logs", "count()"],
+    ["search_traces", "count()"],
+    ["search_metrics", "sum(value,checkout.requests,counter,none)"],
+  ])("rejects a top-level interval for %s", async (name, yAxis) => {
+    const intervals: (string | null)[] = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events-timeseries/",
+        ({ request }) => {
+          intervals.push(new URL(request.url).searchParams.get("interval"));
+          return HttpResponse.json({ timeSeries: [] });
+        },
+      ),
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/events-dropped/",
+        ({ request }) =>
+          HttpResponse.json({
+            meta: {
+              dataset: new URL(request.url).searchParams.get("dataset"),
+              start: 0,
+              end: 3_600_000,
+              interval: 3_600_000,
+            },
+            droppedEvents: [],
+            acceptedEvents: [],
+          }),
+      ),
+    );
+
+    await withClient(getContext(), async (client) => {
+      const timeSeries = { axes: [{ yAxis }] };
+      const args = { organizationSlug: "test-org", period: "24h", timeSeries };
+      const invalid = await client.callTool({
+        name,
+        arguments: { ...args, interval: "1h" },
+      });
+      expect(invalid.isError).toBe(true);
+      expect(invalid.content).toContainEqual({
+        type: "text",
+        text: expect.stringContaining("timeSeries.interval"),
+      });
+      expect(intervals).toEqual([]);
+
+      const valid = await client.callTool({
+        name,
+        arguments: { ...args, timeSeries: { ...timeSeries, interval: "1h" } },
+      });
+      expect(valid.isError).toBeFalsy();
+      expect(intervals).toEqual(["1h"]);
+    });
+  });
+
   it("advertises transformed traces and returns a transformed series", async () => {
     const org = "test-org";
     const yAxis = "avg(span.duration)";

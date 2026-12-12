@@ -10,6 +10,7 @@ import {
   applyDefaultOrganization,
   isOrganizationSlugRequired,
 } from "../../internal/tool-helpers/default-organization";
+import { isPlainObject } from "../../internal/type-guards";
 import { type Skill, isEnabledBySkills } from "../../skills";
 import type { ProjectCapabilities, ServerContext } from "../../types";
 import {
@@ -154,6 +155,22 @@ export function getFilteredInputSchema(
   return schema;
 }
 
+export function getToolInputSchema(tool: ToolConfig, context: ServerContext) {
+  const schema = z.object(getFilteredInputSchema(tool, context));
+  const { validateRawInput } = tool;
+  if (!validateRawInput) return schema;
+
+  return z.preprocess((input, ctx) => {
+    if (isPlainObject(input)) {
+      const message = validateRawInput(input);
+      if (message !== undefined) {
+        ctx.addIssue({ code: "custom", message });
+      }
+    }
+    return input;
+  }, schema);
+}
+
 export function injectConstraintParams(
   params: Record<string, unknown>,
   tool: ToolConfig,
@@ -295,9 +312,7 @@ export function prepareToolParams({
   params: Record<string, unknown>;
   context: ServerContext;
 }): Record<string, unknown> {
-  const filteredInputSchema = getFilteredInputSchema(tool, context);
-  const schema = z.object(filteredInputSchema);
-  const parsed = schema.safeParse(params);
+  const parsed = getToolInputSchema(tool, context).safeParse(params);
 
   if (!parsed.success) {
     throw new UserInputError(
