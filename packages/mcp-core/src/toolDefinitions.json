@@ -15947,8 +15947,7 @@
           "maximum": 100
         },
         "period": {
-          "default": "30d",
-          "description": "Only issues with activity in this window.",
+          "description": "Only issues with activity in this window (default: 30d).",
           "type": "string",
           "enum": ["1h", "24h", "7d", "14d", "30d", "90d"]
         },

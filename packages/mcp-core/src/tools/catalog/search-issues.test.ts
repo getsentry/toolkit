@@ -1097,4 +1097,122 @@ describe("search_issues", () => {
       ),
     ).rejects.toThrow();
   });
+
+  describe("time window alignment with period", () => {
+    const issueResponse = () => [{ ...issueFixture, shortId: "SVC-1" }];
+
+    const recordStatsPeriods = () => {
+      const seen: Array<string | null> = [];
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/*/issues/",
+          ({ request }) => {
+            seen.push(new URL(request.url).searchParams.get("statsPeriod"));
+            return HttpResponse.json(issueResponse());
+          },
+        ),
+      );
+      return seen;
+    };
+
+    it("widens an omitted period to cover a wider query window", async () => {
+      const seen = recordStatsPeriods();
+      const params = prepareToolParams({
+        tool: searchIssues,
+        params: {
+          organizationSlug: "test-org",
+          query: "is:unresolved lastSeen:-90d",
+        },
+        context: mockContext,
+      }) as Parameters<typeof searchIssues.handler>[0];
+
+      const result = await runSearch(params, mockContext);
+
+      expect(seen).toEqual(["90d"]);
+      expect(result.executedSearch).toEqual({
+        query: "is:unresolved lastSeen:-90d",
+        sort: "date",
+        period: "90d",
+        projectSlugOrId: null,
+      });
+      expect(result.notes).toEqual([]);
+    });
+
+    it.each([
+      "is:unresolved firstSeen:-60d",
+      "is:unresolved timestamp:-45d",
+      "is:unresolved event.timestamp:-8w",
+      "is:unresolved activeSince:-60d",
+    ])("widens an omitted period for %s", async (query) => {
+      const seen = recordStatsPeriods();
+      const params = prepareToolParams({
+        tool: searchIssues,
+        params: { organizationSlug: "test-org", query },
+        context: mockContext,
+      }) as Parameters<typeof searchIssues.handler>[0];
+
+      const result = await runSearch(params, mockContext);
+
+      expect(seen).toEqual(["90d"]);
+      expect(result.executedSearch.period).toBe("90d");
+      expect(result.notes).toEqual([]);
+    });
+
+    it("keeps the 30d default for a shorter query window", async () => {
+      const seen = recordStatsPeriods();
+      const params = prepareToolParams({
+        tool: searchIssues,
+        params: {
+          organizationSlug: "test-org",
+          query: "is:unresolved lastSeen:-7d",
+        },
+        context: mockContext,
+      }) as Parameters<typeof searchIssues.handler>[0];
+
+      const result = await runSearch(params, mockContext);
+
+      expect(seen).toEqual(["30d"]);
+      expect(result.executedSearch.period).toBe("30d");
+      expect(result.notes).toEqual([]);
+    });
+
+    it("preserves an explicit period and explains the wider query window", async () => {
+      const seen = recordStatsPeriods();
+
+      const result = await runSearch(
+        {
+          organizationSlug: "test-org",
+          query: "is:unresolved lastSeen:-30d",
+          sort: "date",
+          projectSlugOrId: null,
+          regionUrl: null,
+          limit: 10,
+          period: "7d",
+        },
+        mockContext,
+      );
+
+      expect(seen).toEqual(["7d"]);
+      expect(result.executedSearch.period).toBe("7d");
+      expect(result.notes.join(" ")).toContain('Pass `period: "30d"`');
+    });
+
+    it("explains the 90d cap instead of silently narrowing a wider window", async () => {
+      const seen = recordStatsPeriods();
+      const params = prepareToolParams({
+        tool: searchIssues,
+        params: {
+          organizationSlug: "test-org",
+          query: "is:unresolved lastSeen:-180d",
+        },
+        context: mockContext,
+      }) as Parameters<typeof searchIssues.handler>[0];
+
+      const result = await runSearch(params, mockContext);
+
+      expect(seen).toEqual(["90d"]);
+      expect(result.executedSearch.period).toBe("90d");
+      expect(result.notes.join(" ")).toContain("capped the search at `90d`");
+    });
+  });
 });

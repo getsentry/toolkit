@@ -20,6 +20,7 @@ import {
 } from "../support/search-events/search-syntax";
 import { formatLiteralTextQueryNote } from "../support/search-events/utils";
 import { suggestSearchIssuesFix } from "../support/search-issues/agent";
+import { resolveIssueSearchPeriod } from "../support/search-issues/period";
 import {
   buildIssueResults,
   searchIssuesOutputSchema,
@@ -76,8 +77,8 @@ export default defineTool({
       .describe("Maximum issues to return."),
     period: z
       .enum(SEARCH_ISSUES_PERIOD_VALUES)
-      .default("30d")
-      .describe("Only issues with activity in this window."),
+      .optional()
+      .describe("Only issues with activity in this window (default: 30d)."),
   },
   outputSchema: searchIssuesOutputSchema,
   annotations: {
@@ -112,9 +113,14 @@ export default defineTool({
     // suggests a fix, which the caller can choose to run. An empty result
     // gets no agent call: a valid query that matches nothing usually has
     // nothing to fix.
-    const { sort, period } = params;
+    const { sort } = params;
     const rewritten = rewriteIssueQuery(params.query);
     const query = rewritten.query;
+
+    const { period, note: periodNote } = resolveIssueSearchPeriod({
+      explicitPeriod: params.period,
+      query,
+    });
 
     let issues: Awaited<ReturnType<typeof apiService.listIssues>>;
     try {
@@ -167,6 +173,7 @@ export default defineTool({
       period,
       projectSlugOrId: params.projectSlugOrId ?? undefined,
       notes: [
+        ...(periodNote ? [periodNote] : []),
         ...(rewritten.notes.length > 0
           ? [`Query rewritten: ${rewritten.notes.join(" ")} Ran \`${query}\`.`]
           : []),
