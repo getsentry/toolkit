@@ -168,15 +168,24 @@ GitHub cannot fill a choice from `.craft.yml`, so
 `scripts/workflow-policy.test.mjs` fails when the options and the `packages/`
 workspaces in `.craft.yml` differ.
 
-`build.yml` builds every package Craft releases, on `main` and on every
-release branch. The CLI ships platform binaries, a Homebrew formula, the docs
-site, and `@sentry/mcp-server` along with its npm package, and sets its own
-artifact provider, with named artifacts from this workflow. The `build-npm`
-job packs the CLI's npm packages and, with `scripts/pack-npm-libraries.mjs`,
-every Craft workspace that uses the default artifact provider. It uploads the libraries as the artifact named after the
-commit, where Craft reads them. On release branches, the same job signs every
-tarball with `getsentry/craft/attest-npm`, so its npm provenance points at
-this repository's build rather than getsentry/publish, and uploads each
+`build.yml` builds the packages Craft releases, on `main` and on every release
+branch. Its `changes` job runs `scripts/build-scope.mjs`, which picks the
+packages the commit changes and every workspace package that depends on them,
+the same way `scripts/ci-projects.mjs` picks projects for pull requests. A
+push compares against the branch's previous head, and a new release branch
+against `main`. A file outside every package, other than under `docs/`, a
+manual run, or a force push builds everything.
+
+The CLI ships platform binaries, a Homebrew formula, the docs site, and
+`@sentry/mcp-server` along with its npm package, and sets its own artifact
+provider, with named artifacts from this workflow. Its jobs run when
+`packages/cli` or one of its changelog's `includePaths` is picked. Every other
+Craft workspace is an npm library: `build-libraries` builds and packs the
+picked ones with `scripts/pack-npm-libraries.mjs` and uploads them as the
+artifact named after the commit, where Craft's default artifact provider reads
+them. On release branches, both npm jobs sign every tarball with
+`getsentry/craft/attest-npm`, so its npm provenance points at this
+repository's build rather than getsentry/publish, and upload each
 `<tarball>.sigstore` next to its tarball. `test.yml` runs the tests on the
 same commits.
 

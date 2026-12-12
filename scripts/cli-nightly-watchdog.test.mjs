@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { assessNightly, nightlyTimestamp } from "./cli-nightly-watchdog.mjs";
+import {
+  assessNightly,
+  nightlyTimestamp,
+  ranPublish,
+} from "./cli-nightly-watchdog.mjs";
 
 const HOUR = 60 * 60 * 1000;
 const now = Date.parse("2026-10-16T22:30:00Z");
@@ -100,6 +104,20 @@ test("treats an unreadable nightly manifest as a problem once the grace period p
   assert.match(problems[0], /Could not read the published nightly/);
 });
 
+test("counts only Build runs that ran the nightly publish job", () => {
+  const publish = (conclusion) => ({
+    name: "Publish Toolkit nightly to GHCR",
+    conclusion,
+  });
+  assert.equal(ranPublish([publish("success")]), true);
+  assert.equal(ranPublish([publish("failure")]), true);
+  assert.equal(ranPublish([publish("skipped")]), false);
+  assert.equal(
+    ranPublish([{ name: "Select packages", conclusion: "success" }]),
+    false,
+  );
+});
+
 test("Build jobs time out and the watchdog follows Build completions", () => {
   const build = readFileSync(
     new URL("../.github/workflows/build.yml", import.meta.url),
@@ -109,6 +127,8 @@ test("Build jobs time out and the watchdog follows Build completions", () => {
   for (const job of jobs.filter(Boolean)) {
     assert.match(job, /^ {4}timeout-minutes: \d+$/m, job.split("\n")[0]);
   }
+  // ranPublish looks the publish job up by this name.
+  assert.match(build, /^ {4}name: Publish Toolkit nightly to GHCR$/m);
 
   const watchdog = readFileSync(
     new URL("../.github/workflows/cli-nightly-watchdog.yml", import.meta.url),

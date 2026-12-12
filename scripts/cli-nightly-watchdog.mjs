@@ -17,6 +17,16 @@ const UNFINISHED = new Set([
   "pending",
 ]);
 const IGNORED_CONCLUSIONS = new Set(["cancelled", "skipped"]);
+// Build skips the CLI jobs, nightly included, for commits that don't change
+// the CLI. A run counts only when this job ran.
+const PUBLISH_JOB = "Publish Toolkit nightly to GHCR";
+
+/** Whether a Build run's jobs published, or tried to publish, the nightly. */
+export function ranPublish(jobs) {
+  return jobs.some(
+    (job) => job.name === PUBLISH_JOB && job.conclusion !== "skipped",
+  );
+}
 
 export function nightlyTimestamp(version) {
   const match = /-dev\.([1-9]\d*)$/.exec(version ?? "");
@@ -30,8 +40,9 @@ export function nightlyTimestamp(version) {
  * Returns human-readable problems with the nightly pipeline. `runs` are Build
  * workflow push runs on main, newest first, including every unfinished run no
  * matter how old. `expected` is the newest run created before the staleness
- * grace period, with the committer time the Build stamps into its version; the
- * nightly must be at least that new, however many pushes came after it.
+ * grace period that ran the publish job, with the committer time the Build
+ * stamps into its version; the nightly must be at least that new, however many
+ * pushes came after it.
  */
 export function assessNightly({ now, runs, nightlyVersion, expected }) {
   const problems = [];
@@ -140,8 +151,22 @@ async function main() {
   );
 
   const cutoff = new Date(now - STALE_AFTER_MS).toISOString();
-  const [reference] = await listRuns(
-    `created=${encodeURIComponent(`<${cutoff}`)}&per_page=1`,
+  const candidates = await listRuns(
+    `created=${encodeURIComponent(`<${cutoff}`)}&per_page=20`,
+  );
+  const candidateJobs = await Promise.all(
+    candidates.map(
+      async (run) =>
+        (
+          await getJson(
+            `${api}/actions/runs/${run.id}/jobs?per_page=100`,
+            headers,
+          )
+        ).jobs,
+    ),
+  );
+  const reference = candidates.find((_, index) =>
+    ranPublish(candidateJobs[index]),
   );
   let expected = null;
   if (reference) {

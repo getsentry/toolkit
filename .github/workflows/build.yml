@@ -21,8 +21,39 @@ env:
   NODE_VERSION_24: "24.22.1"
 
 jobs:
+  changes:
+    name: Select packages
+    # Picks the packages this commit changes, and the packages that depend on
+    # them. See scripts/build-scope.mjs.
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      cli: ${{ steps.scope.outputs.cli }}
+      libraries: ${{ steps.scope.outputs.libraries }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION_22 }}
+      # The same major version as release.yml's getsentry/craft@v3.
+      - name: Install Craft
+        run: npm install --global @sentry/craft@3 # zizmor: ignore[adhoc-packages]
+      - name: Select packages
+        id: scope
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node scripts/build-scope.mjs
+
+  # Every CLI job needs this one, so its condition gates them all.
   nightly-version:
     name: Compute nightly version
+    needs: changes
+    if: needs.changes.outputs.cli == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -431,7 +462,8 @@ jobs:
         run: node scripts/cli-docker-smoke-test.mjs "$IMAGE" "$PLATFORMS"
 
   build-npm:
-    name: Build npm Packages
+    name: Build npm Package
+    needs: nightly-version
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -446,18 +478,8 @@ jobs:
         with:
           node-version: ${{ env.NODE_VERSION_22 }}
           cache: pnpm
-      # The same major version as release.yml's getsentry/craft@v3.
-      - name: Install Craft
-        id: craft
-        background: true
-        run: npm install --global @sentry/craft@3 # zizmor: ignore[adhoc-packages]
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
-      - wait: craft
-      - name: Pack npm libraries
-        id: libraries
-        background: true
-        run: node scripts/pack-npm-libraries.mjs npm-libraries
       - name: Bundle
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -483,7 +505,6 @@ jobs:
       - name: Pack mcp-server
         working-directory: packages/mcp-server
         run: npm pack
-      - wait: libraries
       # On release branches, signs every tarball so its npm provenance points
       # at this repository's build instead of getsentry/publish. Craft
       # attaches each <tarball>.sigstore when it publishes. The same major
@@ -495,7 +516,6 @@ jobs:
           tarballs: |
             packages/cli/*.tgz
             packages/mcp-server/*.tgz
-            npm-libraries/*.tgz
       # Each artifact takes its tarball and, on release branches, its
       # .sigstore bundle.
       - parallel:
@@ -517,6 +537,39 @@ jobs:
               name: mcp-server-npm-package
               path: packages/mcp-server/*.tgz*
               if-no-files-found: error
+
+  build-libraries:
+    name: Build npm Libraries
+    needs: changes
+    if: needs.changes.outputs.libraries != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION_22 }}
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Pack
+        env:
+          LIBRARIES: ${{ needs.changes.outputs.libraries }}
+        run: node scripts/pack-npm-libraries.mjs npm-libraries
+      # Signs the tarballs on release branches, like build-npm.
+      - name: Attest npm packages
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')
+        uses: getsentry/craft/attest-npm@v3
+        with:
+          tarballs: npm-libraries/*.tgz
+      - parallel:
           # Craft's default artifact provider, which the libraries use, reads
           # the artifact named after the commit.
           - name: Upload npm libraries artifact
@@ -525,17 +578,18 @@ jobs:
               name: ${{ github.sha }}
               path: npm-libraries/*.tgz*
               if-no-files-found: error
-          # The CLI's optional WASM SQLite driver, for test-npm on Node.js 20.
+          # The CLI's optional WASM SQLite driver, for test-npm. Built whenever
+          # the CLI is.
           - name: Upload @sentry/cli-sqlite-wasm npm artifact
             uses: actions/upload-artifact@v4
             with:
               name: npm-package-cli-sqlite-wasm
               path: npm-libraries/sentry-cli-sqlite-wasm-*.tgz
-              if-no-files-found: error
+              if-no-files-found: ignore
 
   test-npm:
     name: Test npm Package (Node ${{ matrix.node }})
-    needs: build-npm
+    needs: [build-npm, build-libraries]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
