@@ -243,11 +243,15 @@ describe("buildServer", () => {
       expect(seenTokens).toEqual(["expired-token", "fresh-token"]);
     });
 
-    const callRejectedTool = async (context: ServerContext) => {
+    const callRejectedTool = async (
+      context: ServerContext,
+      args: Record<string, unknown> = {},
+    ) => {
       const server = buildServer({
         context,
         tools: {
           token_tool: createMockTool("token_tool", {
+            inputSchema: { regionUrl: z.string().nullable().default(null) },
             handler: async () => {
               throw new ApiAuthenticationError("Unauthorized");
             },
@@ -266,7 +270,7 @@ describe("buildServer", () => {
       try {
         const result = await client.callTool({
           name: "token_tool",
-          arguments: {},
+          arguments: args,
         });
         const [content] = result.content as Array<{ text: string }>;
         return content?.text;
@@ -283,6 +287,18 @@ describe("buildServer", () => {
       expect(text).toContain("**Access Token Rejected**");
       expect(text).toContain("Replace the token");
       expect(text).not.toContain("re-authorize");
+    });
+
+    it("tells a client that passed regionUrl to retry without it first", async () => {
+      // Org auth tokens exist only in their organization's region, so a
+      // valid token sent to another region's host also gets a 401.
+      const text = await callRejectedTool(baseContext, {
+        regionUrl: "https://us.sentry.io",
+      });
+
+      expect(text).toContain("**Access Token Rejected**");
+      expect(text).toContain("Retry once without `regionUrl`");
+      expect(text).not.toContain("retrying will fail the same way");
     });
 
     it("asks an OAuth session to re-authorize", async () => {

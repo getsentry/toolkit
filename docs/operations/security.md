@@ -151,7 +151,9 @@ Sentry token. The worker still enforces MCP tool exposure and passes URL
 constraints into tool context, but token lifetime, refresh, and revocation are
 owned by the caller and upstream Sentry API behavior. When Sentry rejects that
 token, tool calls answer "Access Token Rejected" and tell the caller to replace
-it, not to re-authorize.
+it, not to re-authorize. When the call passed `regionUrl`, they first tell the
+caller to retry without it: org auth tokens exist only in their organization's
+region, so another region's host rejects a valid token with `401`.
 
 ## OAuth Architecture
 
