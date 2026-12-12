@@ -39,10 +39,11 @@ type CommentArguments = {
   readonly text: string;
 };
 
-const usageHint = () => sentry`issue ${COMMAND} <issue> <text>`;
+const USAGE = "<issue> <text...>";
+const usageHint = () => sentry`issue ${COMMAND} ${USAGE}`;
 
 /**
- * Parse `<issue> <text>`: the first argument is the issue, and the words
+ * Parse `<issue> <text...>`: the first argument is the issue, and the words
  * after it are the comment, quoted or not.
  *
  * @throws {ContextError} When the issue or the comment is missing
@@ -88,6 +89,7 @@ export const commentCommand = buildCommand({
       "organization can see it, so never post secrets or credentials.\n\n" +
       "The words after the issue are the comment, so quoting is optional. " +
       "Quote a comment that holds shell characters such as # or *, or line breaks.",
+    customUsage: [USAGE],
     examples: [
       {
         description: "Record a finding on an issue",
