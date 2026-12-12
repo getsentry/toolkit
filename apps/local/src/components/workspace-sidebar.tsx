@@ -15,6 +15,8 @@ import {
   workspaceNavigation,
   type WorkspaceNavigationItem,
 } from "../lib/workspace-navigation.ts";
+import type { CaptureStatusInput } from "../lib/capture-status.ts";
+import { CaptureStatus } from "./capture-status.tsx";
 import { CliLogo } from "./cli-logo.tsx";
 import { Button } from "./ui/button.tsx";
 
@@ -23,6 +25,8 @@ export type WorkspaceSidebarProps = {
   canSearch: boolean;
   collapsed: boolean;
   snapshot: LocalTelemetrySnapshot;
+  /** The current capture, shown above Switch receiver and Settings. */
+  capture?: CaptureStatusInput | undefined;
   traceCount: number;
   onChangeReceiver: (trigger: HTMLButtonElement) => void;
   onOpenSettings: (trigger: HTMLButtonElement) => void;
@@ -37,6 +41,7 @@ export function WorkspaceSidebar({
   canSearch,
   collapsed,
   snapshot,
+  capture,
   traceCount,
   onChangeReceiver,
   onOpenSettings,
@@ -196,6 +201,7 @@ export function WorkspaceSidebar({
         </div>
       </nav>
       <div className="shrink-0 space-y-1 border-t border-border p-2">
+        {capture ? <CaptureStatus collapsed={collapsed} {...capture} /> : null}
         {(
           [
             ["Switch receiver", Radio, onChangeReceiver],
