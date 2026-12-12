@@ -41,6 +41,10 @@ jobs:
     strategy:
       matrix: ${{ fromJSON(needs.discover-packages.outputs.matrix) }}
     name: Package ${{ matrix.name }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
 
     steps:
       - name: Checkout
@@ -68,11 +72,23 @@ jobs:
         working-directory: ${{ matrix.workspace }}
         run: pnpm pack --pack-destination dist
 
+      # On this package's own release branch, signs the tarball so its npm
+      # provenance points at this repository's build instead of
+      # getsentry/publish. Craft attaches the <tarball>.sigstore when it
+      # publishes. The same major version as release.yml's getsentry/craft@v3.
+      - name: Attest tarball
+        if: github.event_name == 'push' && startsWith(github.ref, format('refs/heads/release/{0}/', matrix.name))
+        uses: getsentry/craft/attest-npm@v3
+        with:
+          tarballs: ${{ matrix.workspace }}/dist/*.tgz
+
       - name: Upload tarball
         uses: actions/upload-artifact@v4
         with:
           name: npm-${{ matrix.name }}
-          path: ${{ matrix.workspace }}/dist/*.tgz
+          path: |
+            ${{ matrix.workspace }}/dist/*.tgz
+            ${{ matrix.workspace }}/dist/*.tgz.sigstore
           if-no-files-found: error
 
   # Craft reads every tarball from one artifact named after the commit.
