@@ -38,6 +38,8 @@ type ReceiverControlsProps = CaptureActionProps & {
   onOpenSettings?: ((trigger: HTMLButtonElement) => void) | undefined;
   onAddReceiver?: ((trigger: HTMLButtonElement) => void) | undefined;
   showStatusRole?: boolean;
+  /** Hides the capture actions, such as while the viewer is still connecting. */
+  hideCaptureActions?: boolean;
 };
 type ReceiverAction = {
   label: string;
@@ -161,6 +163,7 @@ export function ReceiverControls({
   onOpenSettings,
   onAddReceiver,
   showStatusRole = true,
+  hideCaptureActions = false,
   ...capture
 }: ReceiverControlsProps) {
   const [open, setOpen] = useState(false);
@@ -185,7 +188,7 @@ export function ReceiverControls({
           },
         ]
       : []),
-    ...captureActions(capture),
+    ...(hideCaptureActions ? [] : captureActions(capture)),
   ];
   const dotClass =
     connection.tone === "success"

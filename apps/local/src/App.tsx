@@ -540,6 +540,8 @@ export default function App() {
   });
   const disconnectReceiver = () => {
     connectionGeneration.current += 1;
+    // A reconnect must not bring back a menu left open before disconnecting.
+    setIsMobileNavigationOpen(false);
     cancelReceiverAttempt();
     setIsConnectionEnabled(false);
     setIsConnecting(false);
@@ -1239,6 +1241,9 @@ export default function App() {
                   onAddReceiver={openReceiverDialog}
                   onOpenSettings={openSettings}
                   showStatusRole={false}
+                  // Like the desktop header, no capture actions until the
+                  // stream is up.
+                  hideCaptureActions={showConnectionLanding}
                 />
               </div>
             )}

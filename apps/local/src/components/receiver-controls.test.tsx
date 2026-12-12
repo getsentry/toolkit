@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { useRef, useState } from "react";
@@ -217,4 +218,29 @@ test("header capture actions keep their place and say why one is unavailable", (
   fireEvent.click(deleteButton);
   // The confirmation dialog returns focus to the button that opened it.
   expect(remove).toHaveBeenCalledWith(deleteButton);
+});
+
+test("the mobile menu leaves out capture actions while the viewer is connecting", async () => {
+  const stop = vi.fn();
+  render(
+    <ReceiverControls
+      connection={connection}
+      retainedItemCount={2}
+      onClear={vi.fn()}
+      onCloseSession={stop}
+      onAddReceiver={vi.fn()}
+      hideCaptureActions
+    />,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Capture actions" }));
+  const menu = await screen.findByRole("dialog", { name: "Capture actions" });
+  expect(
+    within(menu).getByRole("button", { name: "Switch receiver" }),
+  ).not.toBeNull();
+  expect(
+    within(menu).queryByRole("button", { name: "Stop capture" }),
+  ).toBeNull();
+  expect(
+    within(menu).queryByRole("button", { name: "Delete captured events" }),
+  ).toBeNull();
 });
