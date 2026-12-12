@@ -42,6 +42,7 @@ import type { UpdateOrganizationIssueData } from "@sentry/api";
 import type { z } from "zod";
 import type {
   AgenticOnboardingRunSchema,
+  ArtifactBundleSchema,
   AgenticOnboardingStatusUpdateSchema,
   AIConversationDetailsResponseSchema,
   AIConversationSpanListSchema,
@@ -228,6 +229,7 @@ export type IssueResolutionDetails =
 export type Monitor = z.infer<typeof MonitorSchema>;
 export type MonitorCheckIn = z.infer<typeof MonitorCheckInSchema>;
 export type MonitorStat = z.infer<typeof MonitorStatSchema>;
+export type ArtifactBundle = z.infer<typeof ArtifactBundleSchema>;
 export type UptimeMonitor = z.infer<typeof UptimeMonitorSchema>;
 export type UptimeCheck = z.infer<typeof UptimeCheckSchema>;
 

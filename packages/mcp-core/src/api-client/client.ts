@@ -147,6 +147,7 @@ import {
   AlertActionOptionSchema,
   AlertConditionOptionSchema,
   AlertRuleProjectScopeSchema,
+  ArtifactBundleSchema,
   AutofixRunSchema,
   AutofixRunStateSchema,
   ClientKeyListSchema,
@@ -225,6 +226,7 @@ import type {
   AlertRuleCreate,
   AlertRuleProjectScope,
   AlertRuleUpdate,
+  ArtifactBundle,
   AutofixRun,
   AutofixRunState,
   ClientKey,
@@ -3036,6 +3038,69 @@ export class SentryApiService {
     opts?: RequestOptions,
   ): Promise<void> {
     await deleteUptimeMonitor(this.target(opts?.host), params);
+  }
+
+  /**
+   * Lists a project's artifact bundles (source map uploads), newest upload
+   * first. `query` matches a release or dist name exactly, or a bundle or
+   * debug ID.
+   */
+  async listArtifactBundlesPage(
+    {
+      organizationSlug,
+      projectSlug,
+      query,
+      cursor,
+      limit = 25,
+    }: {
+      organizationSlug: string;
+      projectSlug: string;
+      query?: string | undefined;
+      cursor?: string | undefined;
+      limit?: number | undefined;
+    },
+    opts?: RequestOptions,
+  ): Promise<{ bundles: ArtifactBundle[]; nextCursor: string | null }> {
+    const search = new URLSearchParams({ per_page: String(limit) });
+    if (query) search.set("query", query);
+    if (cursor) search.set("cursor", cursor);
+    const response = await this.request(
+      `${apiPath`/projects/${organizationSlug}/${projectSlug}/files/artifact-bundles/`}?${search}`,
+      undefined,
+      opts,
+    );
+    return {
+      bundles: serializedList(ArtifactBundleSchema).parse(
+        await readJsonResponse(response),
+      ),
+      nextCursor: nextPageCursor(response),
+    };
+  }
+
+  /**
+   * Deletes an artifact bundle from a project. A bundle that other projects
+   * also use stays for them. Returns false on a 404: the bundle does not
+   * exist or is not connected to the project.
+   */
+  async deleteArtifactBundle(
+    {
+      organizationSlug,
+      projectSlug,
+      bundleId,
+    }: {
+      organizationSlug: string;
+      projectSlug: string;
+      bundleId: string;
+    },
+    opts?: RequestOptions,
+  ): Promise<boolean> {
+    const search = new URLSearchParams({ bundleId });
+    const response = await this.request(
+      `${apiPath`/projects/${organizationSlug}/${projectSlug}/files/artifact-bundles/`}?${search}`,
+      { method: "DELETE" },
+      { ...opts, allowStatuses: [404] },
+    );
+    return response.status !== 404;
   }
 
   /**

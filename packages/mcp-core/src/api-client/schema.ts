@@ -673,6 +673,26 @@ export const MonitorStatSchema = z
 export const MonitorStatsSchema = z.array(MonitorStatSchema);
 
 /**
+ * Artifact bundle: one upload of source maps and minified files.
+ *
+ * Verified against getsentry/sentry:
+ * - src/sentry/api/endpoints/artifact_bundles.py (ArtifactBundlesEndpoint)
+ * - src/sentry/api/serializers/models/artifactbundle.py (ArtifactBundlesSerializer)
+ */
+export const ArtifactBundleSchema = z.object({
+  bundleId: z.string(),
+  associations: z.array(
+    z.object({
+      release: z.string().nullable(),
+      dist: z.string().nullable(),
+    }),
+  ),
+  fileCount: z.number(),
+  dateModified: z.string().nullable(),
+  date: z.string().nullable(),
+});
+
+/**
  * Uptime monitor (detector) schemas.
  *
  * Verified against getsentry/sentry:

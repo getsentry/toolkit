@@ -26,6 +26,7 @@ allowedTools:
   - delete_dashboard
   - delete_metric_monitor
   - delete_monitor_environment
+  - delete_source_maps
   - delete_uptime_monitor
   - find_alert_rules
   - find_dashboards
@@ -38,6 +39,7 @@ allowedTools:
   - find_projects
   - find_related_issues
   - find_releases
+  - find_source_maps
   - find_teams
   - find_uptime_monitors
   - get_agent_conversation_details
