@@ -13,7 +13,7 @@ const DOT_COLORS: Record<CaptureTone, string> = {
 };
 
 /** A status dot that pulses while the capture is receiving events. */
-export function CaptureStatusDot({ tone }: { tone: CaptureTone }) {
+function CaptureStatusDot({ tone }: { tone: CaptureTone }) {
   return (
     <span className="relative flex size-2 shrink-0" aria-hidden="true">
       {tone === "live" ? (

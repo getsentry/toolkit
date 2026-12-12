@@ -237,7 +237,8 @@ feed. A failed or cancelled attempt keeps the existing connection and events.
 The capture header keeps the selected session and project, receiver, and last
 received time together. The capture state sits at the bottom of the sidebar,
 above Switch receiver and Settings, with a pulsing green dot while capturing; a
-collapsed sidebar, or the top bar on phones, shows only the dot. Receiver
+collapsed sidebar shows only the dot. On phones it sits at the bottom of the
+navigation menu. Receiver
 connectivity shows in the header only when the connection has a problem.
 **Capturing** means the receiver
 accepts events; it does not indicate whether a wrapped app process is running.

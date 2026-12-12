@@ -61,12 +61,9 @@ import { logLevelTone } from "@/lib/log-level.ts";
 import { ResizableWorkspace } from "@/components/resizable-workspace.tsx";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar.tsx";
 import { CaptureHeader } from "@/components/capture-header.tsx";
-import { CaptureStatusDot } from "@/components/capture-status.tsx";
+import { CaptureStatus } from "@/components/capture-status.tsx";
 import { DetailDrawerContext } from "@/lib/detail-drawer.ts";
-import {
-  type CaptureStatusInput,
-  useCaptureStatus,
-} from "@/lib/capture-status.ts";
+import type { CaptureStatusInput } from "@/lib/capture-status.ts";
 import {
   Dialog,
   DialogContent,
@@ -1205,7 +1202,6 @@ export default function App() {
                 >
                   <Menu className="size-4" />
                 </button>
-                <MobileCaptureDot {...captureStatusInput} />
                 {canSearch ? (
                   <button
                     type="button"
@@ -1318,6 +1314,10 @@ export default function App() {
                     </div>
                   </details>
                 </nav>
+                {/* The phone stand-in for the sidebar's capture state. */}
+                <div className="mt-2 border-t border-border pt-2">
+                  <CaptureStatus {...captureStatusInput} />
+                </div>
               </div>
             ) : null}
 
@@ -1641,21 +1641,5 @@ export default function App() {
         }}
       />
     </main>
-  );
-}
-
-/** On narrow screens the sidebar is hidden, so the capture state is a dot. */
-function MobileCaptureDot(input: CaptureStatusInput) {
-  const { label, tone } = useCaptureStatus(input);
-  return (
-    <span
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- a CSS dot, not an image file
-      role="img"
-      aria-label={label}
-      title={label}
-      className="flex size-4 shrink-0 items-center justify-center"
-    >
-      <CaptureStatusDot tone={tone} />
-    </span>
   );
 }
