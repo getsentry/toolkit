@@ -13,6 +13,7 @@ import {
   issueNullCulpritFixture,
   mswServer,
   relatedIssuesFixture,
+  replayDetailsFixture,
 } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -995,6 +996,7 @@ describe("get_issue_details", () => {
     const payload = parsePayload(result);
     expect(payload.replays).toEqual({
       attached: "7e07485f12f9416b8b1426260799b51f",
+      attachedNotFound: null,
       related: ["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
       relatedCount: 1,
     });
@@ -2548,8 +2550,7 @@ describe("structuredContent", () => {
     ]);
   });
 
-  it("keeps the attached replay, which lives on the event not the related list", async () => {
-    // an issue whose only replay is attached would otherwise report no replays at all
+  function mockLatestEventWithReplay(replayId: string) {
     mswServer.use(
       http.get(
         "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/latest/",
@@ -2557,12 +2558,27 @@ describe("structuredContent", () => {
           HttpResponse.json({
             ...createDefaultEvent(),
             contexts: {
-              replay: {
-                type: "default",
-                replay_id: "1234567890abcdef1234567890abcdef",
-              },
+              replay: { type: "default", replay_id: replayId },
             },
           }),
+      ),
+    );
+  }
+
+  it("keeps the attached replay, which lives on the event not the related list", async () => {
+    // an issue whose only replay is attached would otherwise report no replays at all
+    mockLatestEventWithReplay("1234567890abcdef1234567890abcdef");
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/replays/1234567890abcdef1234567890abcdef/",
+        () =>
+          HttpResponse.json({
+            data: {
+              ...replayDetailsFixture,
+              id: "1234567890abcdef1234567890abcdef",
+            },
+          }),
+        { once: true },
       ),
     );
 
@@ -2580,6 +2596,30 @@ describe("structuredContent", () => {
     expect(JSON.stringify(payload["event"])).not.toContain(
       "1234567890abcdef1234567890abcdef",
     );
+  });
+
+  it("reports an attached replay ID that Sentry has no replay for as not found", async () => {
+    // SDKs set the ID before the replay is sent, so a replay that was sampled out or never
+    // sent leaves an ID on the event that get_replay_details 404s on
+    mockLatestEventWithReplay("0123456789abcdef0123456789abcdef");
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/replays/0123456789abcdef0123456789abcdef/",
+        () => new HttpResponse(null, { status: 404 }),
+        { once: true },
+      ),
+    );
+
+    const result = await getIssueDetails.handler(params, experimentalContext);
+    const payload = (result as { structuredContent: Record<string, any> })
+      .structuredContent;
+
+    expect(payload["replays"]).toEqual({
+      attached: null,
+      attachedNotFound: "0123456789abcdef0123456789abcdef",
+      related: [],
+      relatedCount: 0,
+    });
   });
 
   it("reports no replays when there are none", async () => {

@@ -9364,6 +9364,10 @@
                 "attached": {
                   "type": ["string", "null"]
                 },
+                "attachedNotFound": {
+                  "description": "Event replay ID that Sentry never stored.",
+                  "type": ["string", "null"]
+                },
                 "related": {
                   "type": "array",
                   "items": {
@@ -9374,7 +9378,12 @@
                   "type": "number"
                 }
               },
-              "required": ["attached", "related", "relatedCount"],
+              "required": [
+                "attached",
+                "attachedNotFound",
+                "related",
+                "relatedCount"
+              ],
               "additionalProperties": false
             },
             {
