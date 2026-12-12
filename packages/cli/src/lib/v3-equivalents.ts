@@ -350,21 +350,30 @@ const ORG_RULE: FlagRule = {
   env: { name: "SENTRY_ORG", holds: "org" },
 };
 
-/** v3 `-o`/`-p` of commands that take no target argument in v4. */
-const ORG_PROJECT_RULES: readonly FlagRule[] = [
-  ORG_RULE,
-  {
-    from: ["-p"],
-    value: true,
-    env: { name: "SENTRY_PROJECT", holds: "project" },
-  },
-];
-
 /** `sentry-cli debug-files upload` flags that v4 renamed or dropped. */
 const DEBUG_FILES_UPLOAD_RULES: readonly FlagRule[] = [
-  ...ORG_PROJECT_RULES,
   { from: ["--wait-for"], value: true, to: "--wait", inline: true },
   { from: ["--force-foreground"], value: false },
+];
+
+/**
+ * v4 uploads that take `[<org>/<project>]` before their paths, by route
+ * path (the hidden `proguard` and `dart-symbol-map` groups too), and the v3
+ * flags each renamed or dropped besides `-o`/`-p`. `sourcemap upload` takes
+ * the target too, through {@link translateSourcemapUpload}.
+ */
+const TARGET_UPLOADS: readonly {
+  readonly path: readonly [string, ...string[]];
+  readonly rules: readonly FlagRule[];
+}[] = [
+  { path: ["debug-files", "upload"], rules: DEBUG_FILES_UPLOAD_RULES },
+  { path: ["debug-files", "proguard", "upload"], rules: [] },
+  { path: ["debug-files", "dart-symbol-map", "upload"], rules: [] },
+  { path: ["proguard", "upload"], rules: [] },
+  { path: ["dart-symbol-map", "upload"], rules: [] },
+  { path: ["build", "upload"], rules: [] },
+  { path: ["snapshots", "upload"], rules: [] },
+  { path: ["code-mappings", "upload"], rules: [] },
 ];
 
 /** `sentry-cli releases set-commits` flags that v4 renamed or dropped. */
@@ -607,15 +616,18 @@ function translateSourcemapCommand(
   changedBefore: boolean,
 ): Translation {
   const args = [...rest];
+  // inject reads no target: SOURCEMAP_INJECT_RULES drops its -o/-p
+  const target: ReturnType<typeof takeTarget> =
+    sub === "upload"
+      ? takeTarget(args)
+      : { notes: [], changed: false, env: {} };
   const positionals = () => {
     const index = firstPositional(args);
     return index === -1 ? [] : [args[index] ?? ""];
   };
   const flagRules = applyFlagRules(
     args,
-    sub === "upload"
-      ? [...ORG_PROJECT_RULES, ...SOURCEMAP_UPLOAD_RULES]
-      : SOURCEMAP_INJECT_RULES,
+    sub === "upload" ? SOURCEMAP_UPLOAD_RULES : SOURCEMAP_INJECT_RULES,
     positionals,
   );
   const paths: string[] = [];
@@ -623,20 +635,85 @@ function translateSourcemapCommand(
     paths.push(path);
     path = takePositional(args);
   }
-  const notes = [...flagRules.notes];
+  const notes = [...target.notes, ...flagRules.notes];
   if (paths.length > 1) {
     notes.push(
       `v4 ${sub === "upload" ? "uploads" : "injects"} one directory per run.`,
     );
   }
   const commands = (paths.length > 0 ? paths : [undefined]).map((path) =>
-    words("sourcemap", sub, path ?? placeholder("<directory>"), ...args),
+    words(
+      "sourcemap",
+      sub,
+      target.target,
+      path ?? placeholder("<directory>"),
+      ...args,
+    ),
   );
   return {
     commands,
     notes,
-    changed: changedBefore || flagRules.changed || paths.length > 1,
-    env: flagRules.env,
+    changed:
+      changedBefore || target.changed || flagRules.changed || paths.length > 1,
+    env: { ...target.env, ...flagRules.env },
+  };
+}
+
+/**
+ * Take v3's `-o`/`-p` from an upload's arguments. `-p` (with `-o`, if
+ * given) becomes the `[<org>/<project>]` first argument. `-o` alone stays
+ * `SENTRY_ORG`, since an upload's target names a project.
+ */
+function takeTarget(args: string[]): {
+  readonly target?: string;
+  readonly notes: readonly string[];
+  readonly changed: boolean;
+  readonly env: Readonly<Record<string, string>>;
+} {
+  const org = takeFlag(args, ["-o"], true).at(-1);
+  const project = takeFlag(args, ["-p"], true).at(-1);
+  const changed = org !== undefined || project !== undefined;
+  if (project) {
+    return {
+      target: org ? `${org}/${project}` : project,
+      notes: [
+        org
+          ? "v4 takes the org and project as an <org>/<project> first argument, not as -o and -p."
+          : "v4 takes the project as a <project> first argument, not as -p.",
+      ],
+      changed,
+      env: {},
+    };
+  }
+  return org === undefined
+    ? { notes: [], changed, env: {} }
+    : {
+        notes: ["v4 reads the org from SENTRY_ORG, not -o."],
+        changed,
+        env: { SENTRY_ORG: org },
+      };
+}
+
+/**
+ * `sentry-cli debug-files upload` and the other {@link TARGET_UPLOADS}, with
+ * v3's `-o`/`-p` as their target (see {@link takeTarget}).
+ */
+function translateTargetUpload(
+  rest: readonly string[],
+  upload: (typeof TARGET_UPLOADS)[number],
+): Translation {
+  const args = [...rest];
+  const target = takeTarget(args);
+  const [route, ...sub] = upload.path;
+  for (const _ of sub) {
+    takePositional(args);
+  }
+  const flagRules = applyFlagRules(args, upload.rules, () => []);
+  return {
+    commands: [words(route, ...sub, target.target, ...args)],
+    notes: [...target.notes, ...flagRules.notes],
+    changed: target.changed || flagRules.changed,
+    env: target.env,
   };
 }
 
@@ -671,12 +748,15 @@ function translateCommand(
         }
       : upload;
   }
+  const upload = TARGET_UPLOADS.find(
+    ({ path: [first, ...sub] }) =>
+      first === route && isPositionalPrefix(rest, sub),
+  );
+  if (upload) {
+    return translateTargetUpload(rest, upload);
+  }
   const args = [...rest];
-  const rules =
-    route === "debug-files" && sub === "upload"
-      ? DEBUG_FILES_UPLOAD_RULES
-      : [ORG_RULE];
-  const { notes, changed, env } = applyFlagRules(args, rules, () => []);
+  const { notes, changed, env } = applyFlagRules(args, [ORG_RULE], () => []);
   return {
     commands: [
       words(route, listAlias && sub !== "list" ? "list" : undefined, ...args),
@@ -723,6 +803,15 @@ function isSubcommand(route: string, word: string): boolean {
     "getRoutingTargetForInput" in target &&
     target.getRoutingTargetForInput(word) !== undefined
   );
+}
+
+/** Whether the first positionals of `words` are `prefix`. */
+function isPositionalPrefix(
+  words: readonly string[],
+  prefix: readonly string[],
+): boolean {
+  const rest = [...words];
+  return prefix.every((word) => takePositional(rest) === word);
 }
 
 /** How many positionals `words` holds. */

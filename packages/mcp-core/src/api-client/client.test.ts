@@ -557,6 +557,102 @@ describe("updateTraceItemAttributeContext", () => {
       }),
     ).rejects.toThrow(/was not found in logs/);
   });
+
+  /** Answers like Sentry: 204 whether or not there was context to delete. */
+  function captureDelete() {
+    const captured: { url?: URL; body?: string } = {};
+    mswServer.use(
+      http.delete(CONTEXT_URL, async ({ request }) => {
+        captured.url = new URL(request.url);
+        captured.body = await request.text();
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    return captured;
+  }
+
+  it("deletes the context from each dataset for the key and project", async () => {
+    const captured = captureDelete();
+
+    const result = await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "payment.provider",
+      datasets: ["spans", "logs"],
+      attributeType: "string",
+      project: "4505281256090153",
+      delete: true,
+    });
+
+    expect(captured.url?.pathname).toBe(
+      "/api/0/organizations/test-org/trace-items/attributes/payment.provider/context/",
+    );
+    expect(captured.url?.searchParams.get("project")).toBe("4505281256090153");
+    expect(captured.url?.searchParams.get("attributeType")).toBe("string");
+    expect(captured.url?.searchParams.getAll("dataset")).toEqual([
+      "spans",
+      "logs",
+    ]);
+    expect(captured.body).toBe("");
+    expect(result).toEqual([]);
+  });
+
+  it("deletes org-wide context", async () => {
+    const captured = captureDelete();
+
+    const result = await api().updateTraceItemAttributeContext({
+      organizationSlug: "test-org",
+      attributeKey: "checkout.retries",
+      datasets: ["tracemetrics"],
+      attributeType: "number",
+      project: "-1",
+      delete: true,
+    });
+
+    expect(captured.url?.searchParams.get("project")).toBe("-1");
+    expect(captured.url?.searchParams.get("attributeType")).toBe("number");
+    expect(captured.url?.searchParams.getAll("dataset")).toEqual([
+      "tracemetrics",
+    ]);
+    expect(result).toEqual([]);
+  });
+
+  it.each([
+    {
+      status: 400,
+      detail:
+        "Pass a single `project`, or all projects (`-1`/`$all`) for organization-wide context.",
+      errorClass: ApiValidationError,
+    },
+    {
+      status: 403,
+      detail: "You do not have permission to perform this action.",
+      errorClass: ApiPermissionError,
+    },
+    { status: 404, detail: "Not found", errorClass: ApiNotFoundError },
+  ])(
+    "passes on Sentry's $status error when the delete is rejected",
+    async ({ status, detail, errorClass }) => {
+      mswServer.use(
+        http.delete(CONTEXT_URL, () =>
+          HttpResponse.json({ detail }, { status }),
+        ),
+      );
+
+      const error = await api()
+        .updateTraceItemAttributeContext({
+          organizationSlug: "test-org",
+          attributeKey: "payment.provider",
+          datasets: ["spans"],
+          attributeType: "string",
+          project: "4505281256090153",
+          delete: true,
+        })
+        .catch((cause: unknown) => cause);
+
+      expect(error).toBeInstanceOf(errorClass);
+      expect(error).toMatchObject({ status, detail });
+    },
+  );
 });
 
 describe("getIssueUrl", () => {
@@ -2598,7 +2694,11 @@ describe("listIssues request", () => {
     expect(params.get("sort")).toBe("freq");
     expect(params.get("statsPeriod")).toBe(DEFAULT_SEARCH_ISSUES_PERIOD);
     expect(params.getAll("project")).toEqual(["123"]);
-    expect(params.getAll("collapse")).toEqual(["unhandled"]);
+    expect(params.getAll("collapse")).toEqual([
+      "unhandled",
+      "lifetime",
+      "filtered",
+    ]);
   });
 });
 

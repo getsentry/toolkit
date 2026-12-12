@@ -1291,6 +1291,48 @@ setInterval(() => {}, 1000);
     expect(serve.stderr).toContain("--session");
   }, 30_000);
 
+  test("rejects a non-loopback daemon --host as a bad argument", async () => {
+    for (const args of [
+      ["daemon", "start", "--host", "0.0.0.0"],
+      ["daemon", "start", "--foreground", "--host", "0.0.0.0"],
+      ["session", "create", "app", "--host", "0.0.0.0"],
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop -- one CLI process at a time
+      const result = await cli(...args);
+      // Stricli exits -4: 252 on POSIX, 4294967292 on Windows.
+      expect(result.exitCode % 256, result.stderr).toBe(252);
+      expect(result.stderr).toContain("listens only on loopback");
+    }
+  }, 30_000);
+
+  test("ignores a self-hosted .sentryclirc URL, which only local run passes on", async () => {
+    const project = join(getConfigDir(), "project");
+    await mkdir(project, { recursive: true });
+    await writeFile(
+      join(project, ".sentryclirc"),
+      "[defaults]\nurl=https://sentry.example.com\n",
+    );
+    const env = {
+      SENTRY_CONFIG_DIR: getConfigDir(),
+      SENTRY_CLI_NO_TELEMETRY: "1",
+      SENTRY_AUTH_TOKEN: "",
+      SENTRY_TOKEN: "",
+    };
+    const status = await runCli(["local", "daemon", "status", "--json"], {
+      cwd: project,
+      env,
+    });
+    expect(status.exitCode, status.stderr).toBe(0);
+    expect(JSON.parse(status.stdout)).toEqual({ daemon: null });
+    // `local run` hands its environment, with that URL, to the app.
+    const run = await runCli(["local", "run", "--port", "0", "--", "true"], {
+      cwd: project,
+      env,
+    });
+    expect(run.exitCode).not.toBe(0);
+    expect(run.stderr).toContain("sentry.example.com");
+  }, 30_000);
+
   test("stop names the sessions still capturing, and their run stops waiting for the daemon", async () => {
     const { spawn } = await import("node:child_process");
     const { getCliCommand } = await import("../fixture.js");
@@ -1782,6 +1824,8 @@ setInterval(() => {}, 1000);
       String(await availablePort()),
     );
     expect(rejected.exitCode).not.toBe(0);
+    expect(rejected.stderr).toContain("local daemon stop");
+    expect(rejected.stderr).not.toContain("Unexpected error");
     expect(
       await readFile(join(getConfigDir(), "local-control-plane.json"), "utf8"),
     ).toBe(before);

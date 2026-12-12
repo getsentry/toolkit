@@ -17,6 +17,7 @@ import {
 } from "../../../internal/tool-helpers/suggested-actions";
 import { structuredResult } from "../../../internal/tool-helpers/results";
 import { omitUndefined } from "../../../internal/type-guards";
+import { isLowConfidence } from "../confidence";
 import { logInfo } from "../../../telem/logging";
 import type { StructuredToolOutput } from "../../types";
 import type { PublicEventsDataset } from "../../../utils/events-datasets";
@@ -65,12 +66,16 @@ const timeSeriesSchema = z.object({
           time: z.string(),
           value: z.number(),
           derivedFromTransformedValues: z.boolean(),
+          lowConfidence: z.boolean(),
         })
         .nullable()
         .describe(
           "Highest numeric bucket that is no longer receiving data, across the whole range.",
         ),
       bucketCount: z.number(),
+      lowConfidenceBucketCount: z
+        .number()
+        .describe("Buckets with low confidence, out of `bucketCount`."),
       buckets: z.array(
         z.object({
           time: z.string(),
@@ -79,6 +84,11 @@ const timeSeriesSchema = z.object({
           incompleteReason: z.string().optional(),
           filled: z.boolean().optional(),
           smoothed: z.boolean().optional(),
+          lowConfidence: z
+            .boolean()
+            .describe(
+              "Sentry extrapolated the value from too few sampled events to be reliable.",
+            ),
         }),
       ),
     }),
@@ -483,7 +493,10 @@ export function buildStructuredTimeSeriesResult(params: {
     let maximumBucket: z.output<
       typeof timeSeriesSchema
     >["series"][number]["maximumBucket"] = null;
+    let lowConfidenceBucketCount = 0;
     for (const bucket of entry.values) {
+      const lowConfidence = isLowConfidence(bucket);
+      if (lowConfidence) lowConfidenceBucketCount++;
       if (
         transformed &&
         (bucket.filled === undefined || bucket.smoothed === undefined)
@@ -502,6 +515,7 @@ export function buildStructuredTimeSeriesResult(params: {
           time: new Date(bucket.timestamp).toISOString(),
           value: bucket.value,
           derivedFromTransformedValues: transformed,
+          lowConfidence,
         };
       }
     }
@@ -512,26 +526,18 @@ export function buildStructuredTimeSeriesResult(params: {
       valueUnit: entry.meta.valueUnit ?? null,
       maximumBucket,
       bucketCount: entry.values.length,
-      buckets: entry.values
-        .slice(-bucketLimit)
-        .map(
-          ({
-            timestamp,
-            value,
-            incomplete,
-            incompleteReason,
-            filled,
-            smoothed,
-          }) =>
-            omitUndefined({
-              time: new Date(timestamp).toISOString(),
-              value: value ?? null,
-              incomplete,
-              incompleteReason,
-              filled,
-              smoothed,
-            }),
-        ),
+      lowConfidenceBucketCount,
+      buckets: entry.values.slice(-bucketLimit).map((bucket) =>
+        omitUndefined({
+          time: new Date(bucket.timestamp).toISOString(),
+          value: bucket.value ?? null,
+          incomplete: bucket.incomplete,
+          incompleteReason: bucket.incompleteReason,
+          filled: bucket.filled,
+          smoothed: bucket.smoothed,
+          lowConfidence: isLowConfidence(bucket),
+        }),
+      ),
     };
   });
 
@@ -553,6 +559,16 @@ export function buildStructuredTimeSeriesResult(params: {
               `Axis ${index + 1} (${yAxis}) shows the most recent ${buckets.length} of ${bucketCount} buckets. Its maximum covers the whole range.`,
             ]
           : [],
+      ),
+      ...series.flatMap(
+        ({ bucketCount, lowConfidenceBucketCount, yAxis }, index) =>
+          lowConfidenceBucketCount === 0
+            ? []
+            : [
+                lowConfidenceBucketCount === bucketCount
+                  ? `Axis ${index + 1} (${yAxis}): all ${bucketCount} buckets have low confidence. Sentry extrapolated them from too few sampled events, so trends and spikes in this series may not be real. Say so when you describe them.`
+                  : `Axis ${index + 1} (${yAxis}): ${lowConfidenceBucketCount} of ${bucketCount} buckets have low confidence (see \`lowConfidence\`). Sentry extrapolated them from too few sampled events, so a spike or dip in them may not be real. Say so when you describe them.`,
+              ],
       ),
     ],
     resultType: "timeSeries",

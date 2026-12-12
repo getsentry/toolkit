@@ -1,17 +1,9 @@
 import { Prose } from "../ui/prose";
 import InstallTabs, { Tab } from "./install-tabs";
-import { AmpInstructions } from "./instructions/amp";
-import { AntigravityInstructions } from "./instructions/antigravity";
-// Import IDE instruction components
 import { ClaudeCodeInstructions } from "./instructions/claude-code";
 import { CodexCLIInstructions } from "./instructions/codex-cli";
-import { FxInstructions } from "./instructions/fx";
 import { GrokBuildInstructions } from "./instructions/grok-build";
-import { OpenCodeInstructions } from "./instructions/opencode";
-import { PiInstructions } from "./instructions/pi";
-import { VSCodeInstructions } from "./instructions/vscode";
-import { WarpInstructions } from "./instructions/warp";
-import { ZedInstructions } from "./instructions/zed";
+import { OtherInstructions } from "./instructions/other";
 
 export default function RemoteSetup() {
   return (
@@ -54,7 +46,7 @@ export function RemoteSetupTabs({
 }: RemoteSetupTabsProps) {
   return (
     <InstallTabs selectedTab={selectedIde} onTabChange={onIdeChange}>
-      {/* Most used clients first; the long tail alphabetized. */}
+      {/* Keep this short enough to fit without scrolling; "Other" covers the rest. */}
       <Tab id="claude-code" title="Claude Code">
         <ClaudeCodeInstructions transport="cloud" />
       </Tab>
@@ -67,36 +59,8 @@ export function RemoteSetupTabs({
         <GrokBuildInstructions transport="cloud" />
       </Tab>
 
-      <Tab id="opencode" title="OpenCode">
-        <OpenCodeInstructions transport="cloud" />
-      </Tab>
-
-      <Tab id="antigravity" title="Antigravity">
-        <AntigravityInstructions transport="cloud" />
-      </Tab>
-
-      <Tab id="zed" title="Zed">
-        <ZedInstructions transport="cloud" />
-      </Tab>
-
-      <Tab id="vscode" title="VSCode">
-        <VSCodeInstructions transport="cloud" />
-      </Tab>
-
-      <Tab id="pi" title="Pi">
-        <PiInstructions transport="cloud" />
-      </Tab>
-
-      <Tab id="amp" title="Amp">
-        <AmpInstructions transport="cloud" />
-      </Tab>
-
-      <Tab id="fx" title="fx">
-        <FxInstructions transport="cloud" />
-      </Tab>
-
-      <Tab id="warp" title="Warp">
-        <WarpInstructions transport="cloud" />
+      <Tab id="other" title="Other">
+        <OtherInstructions transport="cloud" />
       </Tab>
     </InstallTabs>
   );

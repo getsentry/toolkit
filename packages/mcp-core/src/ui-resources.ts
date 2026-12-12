@@ -57,13 +57,13 @@ export interface UiResource {
  * chart-app/ by generate-chart-app.
  */
 export const CHART_UI_RESOURCE: UiResource = {
-  uri: "ui://sentry/chart/v6.html",
+  uri: "ui://sentry/chart/v7.html",
   name: "sentry_chart",
   title: "Sentry Chart",
   description:
     "Interactive time series chart for render_sentry_chart and render_issue_chart results, with a range picker, fullscreen, and a link to Sentry.",
   htmlSha256:
-    "079fa3cb185c5fdf7ad4e5983657af34093d2a477963d10be7c6da909aeaeaf5",
+    "d1975eeb892829a1e36065d06dd7704ad0b2174c52d4031cd147152163892ffe",
   // About 1.5x the current view, so a new dependency cannot slip in.
   budgetBytes: 24 * 1024,
   loadHtml: async () =>

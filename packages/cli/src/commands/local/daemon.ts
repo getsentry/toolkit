@@ -296,8 +296,8 @@ export async function claimDaemonOwnership(
           validPid &&
           (await isOwnerLockLive(directory, owner, snapshot.mtimeMs))
         ) {
-          throw new Error(
-            "The Sentry Local control-plane daemon is already running.",
+          throw new CliError(
+            `The Sentry Local daemon is already running (PID ${owner}). Run '${sentry`local daemon stop`}' first to run it in the foreground.`,
           );
         }
         if (validPid || Date.now() - snapshot.mtimeMs > 5000) {

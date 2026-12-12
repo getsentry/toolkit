@@ -10,6 +10,9 @@ import findSourceMaps from "./find-source-maps";
 import deleteSourceMaps from "./delete-source-maps";
 import findDashboards from "./find-dashboards";
 import getDashboardDetails from "./get-dashboard-details";
+import createDashboard from "./create-dashboard";
+import updateDashboard from "./update-dashboard";
+import deleteDashboard from "./delete-dashboard";
 import findMonitors from "./find-monitors";
 import getMonitorDetails from "./get-monitor-details";
 import createMonitor from "./create-monitor";
@@ -146,6 +149,9 @@ const catalogTools = withFreshReadInputs({
   delete_source_maps: deleteSourceMaps,
   find_dashboards: findDashboards,
   get_dashboard_details: getDashboardDetails,
+  create_dashboard: createDashboard,
+  update_dashboard: updateDashboard,
+  delete_dashboard: deleteDashboard,
   find_monitors: findMonitors,
   get_monitor_details: getMonitorDetails,
   create_monitor: createMonitor,

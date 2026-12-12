@@ -16,6 +16,7 @@ import { buildCommand } from "../../lib/command.js";
 import { parseFilePath } from "../../lib/completion-target.js";
 import {
   downloadToStdout,
+  OVERWRITE_ALIASES,
   OVERWRITE_FLAG,
   STDOUT_OUTPUT,
   writeDownloadFile,
@@ -23,17 +24,13 @@ import {
 import { ApiError, ResolutionError } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { formatReplayDownloadResult } from "../../lib/formatters/replay.js";
-import {
-  applyFreshFlag,
-  FRESH_ALIASES,
-  FRESH_FLAG,
-} from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
 import {
   hasFullSnapshot,
   rrwebDurationMs,
   toRRWebEvents,
 } from "../../lib/replay-rrweb.js";
+import { disableResponseCache } from "../../lib/response-cache.js";
 import type { ReplayDetails } from "../../types/index.js";
 import {
   type ReplayArguments,
@@ -44,7 +41,6 @@ import {
 type DownloadFlags = {
   readonly output?: string;
   readonly force: boolean;
-  readonly fresh: boolean;
 };
 
 const usageHint = () =>
@@ -63,6 +59,9 @@ export const downloadCommand = buildCommand({
       "The file is <replay-id>.rrweb.json in the current directory unless " +
       "--output names another path, and --output - writes the JSON to " +
       "stdout. An existing file is replaced only with --force.\n\n" +
+      "The replay is always read from Sentry, never from the response " +
+      "cache, so a replay that is still recording comes with every segment " +
+      "sent so far.\n\n" +
       "ID formats:\n" +
       "  <id>                     - auto-detect org from config or DSN\n" +
       "  <org>/<id>               - explicit organization\n" +
@@ -102,16 +101,17 @@ export const downloadCommand = buildCommand({
         optional: true,
       },
       force: OVERWRITE_FLAG,
-      fresh: FRESH_FLAG,
     },
-    aliases: { ...FRESH_ALIASES, o: "output" },
+    aliases: { ...OVERWRITE_ALIASES, o: "output" },
   },
   async *func(
     this: SentryContext,
     flags: DownloadFlags,
     target: ReplayArguments,
   ) {
-    applyFreshFlag(flags);
+    // A replay still recording gains segments, and the replay record has no
+    // "finished" flag to tell, so read it fresh rather than from the cache.
+    disableResponseCache();
     const { cwd } = this;
 
     const resolved = await target.resolved;

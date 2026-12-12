@@ -172,10 +172,14 @@ workspaces in `.craft.yml` differ.
 Craft workspaces that use the default artifact provider with
 `scripts/npm-library-workspaces.mjs`, packs each one in a parallel matrix job,
 and merges the tarballs into the artifact named after the commit, where Craft
-reads them. `test.yml` runs the tests on the same commits. The CLI sets its own
+reads them. On a package's own release branch, its job also signs the tarball
+with `getsentry/craft/attest-npm`, so its npm provenance points at this
+repository's build rather than getsentry/publish. `test.yml` runs the tests on
+the same commits. The CLI sets its own
 artifact provider: it ships platform binaries, a Homebrew formula, the docs
 site, and `@sentry/mcp-server` along with its npm package, all built by
-`cli-build.yml`.
+`cli-build.yml`. On release branches, its `build-npm` job signs the npm
+tarballs the same way and uploads the bundles as `npm-provenance`.
 
 To publish another package from `packages/`, add its directory name to the
 `packages/{...}` workspace key in `.craft.yml` and to `release.yml`'s

@@ -12,6 +12,7 @@ import {
 import { sentry } from "../../lib/app-identity.js";
 import {
   CliError,
+  HOST_NOT_LOOPBACK_FIELD,
   ResolutionError,
   ValidationError,
 } from "../../lib/errors.js";
@@ -45,7 +46,7 @@ import {
   MAX_ENVELOPES_FLAG,
   OPTIONAL_MAX_ENVELOPES_FLAG,
 } from "./retention-buffer.js";
-import { LOOPBACK_HOSTS } from "./loopback.js";
+import { isLoopbackHost, LOOPBACK_HOSTS } from "./loopback.js";
 import {
   AMBIGUOUS_SESSION_CODE,
   type LocalSession,
@@ -74,15 +75,29 @@ function publicDaemonState({
   return { host, pid, port, version };
 }
 
+// These commands talk only to the loopback daemon, never to Sentry, so a
+// `.sentryclirc` URL is never used and refusing it protects nothing.
 const CONTROL_COMMAND_DEFAULTS = {
   auth: false,
+  skipRcUrlCheck: true,
   output: { human: formatLocalControlResult },
 } as const;
+
+/** Reject a non-loopback daemon --host as a bad argument, before startup. */
+function parseDaemonHost(host: string): string {
+  if (!isLoopbackHost(host)) {
+    throw new ValidationError(
+      "The Local daemon listens only on loopback. Use localhost, 127.0.0.1, or ::1.",
+      HOST_NOT_LOOPBACK_FIELD,
+    );
+  }
+  return host;
+}
 
 const DAEMON_CONNECTION_FLAGS = {
   host: {
     kind: "parsed",
-    parse: choiceParser(LOOPBACK_HOSTS),
+    parse: choiceParser(LOOPBACK_HOSTS, parseDaemonHost),
     brief: "Loopback host",
     default: "localhost",
   },
