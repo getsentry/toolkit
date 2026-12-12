@@ -15,6 +15,7 @@ import {
   tableCell,
   text,
 } from "@sentry/toolkit-core/markdown";
+import type { ProjectSetup } from "@sentry/toolkit-core/project-setup";
 import prettyMs from "pretty-ms";
 import type {
   DashboardWidget,
@@ -2184,7 +2185,31 @@ export type ProjectCreatedResult = {
   expectedSlug: string;
   /** When true, nothing was actually created — output uses tentative wording */
   dryRun?: boolean;
+  /** Repository from `--repo`, and whether its root code mapping was created */
+  repository?: { name: string; linked: boolean } | null;
+  /** Setup guide and supported signals of the project's platform */
+  setup?: ProjectSetup;
 };
+
+/**
+ * Render a platform's setup guide and the signals it supports, each with
+ * its docs link, as markdown lines.
+ */
+function formatProjectSetupLines(setup: NonNullable<ProjectSetup>): string[] {
+  const lines = [
+    `### Set up ${text(setup.platform)}`,
+    "",
+    `Guide: ${setup.docsUrl}`,
+    "",
+  ];
+  for (const signal of setup.signals) {
+    const recommended = signal.recommended ? " (recommended)" : "";
+    lines.push(
+      `- **${text(signal.name)}**${recommended}: ${text(signal.usefulFor)}. ${signal.docsUrl}`,
+    );
+  }
+  return lines;
+}
 
 /**
  * Format a successful project creation as rendered markdown.
@@ -2247,8 +2272,24 @@ export function formatProjectCreated(result: ProjectCreatedResult): string {
   if (result.url) {
     kvRows.push(["URL", result.url]);
   }
+  if (result.repository) {
+    let linkStatus = "not linked";
+    if (dry) {
+      linkStatus = "would link";
+    } else if (result.repository.linked) {
+      linkStatus = "linked";
+    }
+    kvRows.push([
+      "Repository",
+      `${inlineCode(result.repository.name)} (${linkStatus})`,
+    ]);
+  }
 
   lines.push(mdKvTable(kvRows));
+
+  if (result.setup) {
+    lines.push("", ...formatProjectSetupLines(result.setup));
+  }
 
   // Tip footer — only when a real project exists to view
   if (!dry && !tipsSuppressed()) {

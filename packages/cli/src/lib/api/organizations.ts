@@ -5,6 +5,7 @@
  */
 
 import {
+  type GetOrganizationData,
   getOrganization as sdkGetOrganization,
   listOrganizations as sdkListOrganizations,
 } from "@sentry/api";
@@ -272,4 +273,31 @@ export async function getOrganization(
   });
 
   return unwrapResult<SentryOrganization>(result, "Failed to get organization");
+}
+
+/**
+ * Get the feature flags an organization has on, such as `ourlogs-enabled`.
+ *
+ * Sentry leaves `features` out of the organization unless
+ * `include_feature_flags` asks for it; that query parameter isn't in the
+ * OpenAPI spec. `detailed=0` skips the projects and teams.
+ */
+export async function getOrganizationFeatures(
+  orgSlug: string,
+): Promise<string[]> {
+  const config = getOrgSdkConfig();
+
+  const result = await sdkGetOrganization({
+    ...config,
+    path: { organization_id_or_slug: orgSlug },
+    query: { detailed: "0", include_feature_flags: "1" } as NonNullable<
+      GetOrganizationData["query"]
+    >,
+  });
+
+  const org = unwrapResult<SentryOrganization>(
+    result,
+    "Failed to get organization features",
+  );
+  return org.features ?? [];
 }

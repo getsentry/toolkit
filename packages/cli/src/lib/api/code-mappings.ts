@@ -23,6 +23,7 @@ import {
 
 import { mapBounded } from "../fan-out.js";
 import { logger } from "../logger.js";
+import { omitUndefined } from "../omit-undefined.js";
 import {
   getOrgSdkConfig,
   ORG_FANOUT_CONCURRENCY,
@@ -75,7 +76,10 @@ export type CodeMappingsUploadOptions = {
   org: string;
   project: string;
   repository: string;
-  defaultBranch: string;
+  /** Branch the mappings point at. Sentry infers it from the integration when omitted. */
+  defaultBranch?: string | undefined;
+  /** Repository provider, such as `github`, to find the repository by. */
+  provider?: string | undefined;
   mappings: CodeMapping[];
 };
 
@@ -101,7 +105,8 @@ export type MergedCodeMappingsResponse = {
 export async function uploadCodeMappings(
   options: CodeMappingsUploadOptions,
 ): Promise<MergedCodeMappingsResponse> {
-  const { org, project, repository, defaultBranch, mappings } = options;
+  const { org, project, repository, defaultBranch, provider, mappings } =
+    options;
   const config = getOrgSdkConfig();
   const endpoint = `organizations/${org}/code-mappings/bulk/`;
 
@@ -122,9 +127,9 @@ export async function uploadCodeMappings(
         ...config,
         path: { organization_id_or_slug: org },
         body: {
+          ...omitUndefined({ provider, default_branch: defaultBranch }),
           project,
           repository,
-          default_branch: defaultBranch,
           mappings: batch.map((mapping) => ({
             stack_root: mapping.stackRoot,
             source_root: mapping.sourceRoot,

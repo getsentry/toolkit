@@ -205,6 +205,8 @@ export type ProjectWithOrg = SentryProject & {
 /** Request body for creating a new project */
 type CreateProjectBody = {
   name: string;
+  /** Project slug; Sentry derives one from the name when omitted. */
+  slug?: string;
   platform?: string;
   default_rules?: boolean;
 };

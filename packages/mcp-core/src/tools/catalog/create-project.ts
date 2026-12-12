@@ -1,3 +1,7 @@
+import {
+  buildProjectSetup,
+  type ProjectSetup,
+} from "@sentry/toolkit-core/project-setup";
 import { z } from "zod";
 import {
   ApiPermissionError,
@@ -22,10 +26,29 @@ import {
 import { logWarn } from "../../telem/logging";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
-import {
-  buildProjectSetup,
-  projectSetupSchema,
-} from "../support/project-setup/project-setup";
+
+const projectSetupSchema: z.ZodType<ProjectSetup> = z
+  .object({
+    platform: z.string().describe("Platform display name, such as `Next.js`."),
+    docsUrl: z.string().describe("Sentry setup guide for the platform."),
+    signals: z
+      .array(
+        z.object({
+          name: z.string(),
+          usefulFor: z.string(),
+          recommended: z
+            .literal(true)
+            .optional()
+            .describe("Set on signals the SDK's default setup turns on."),
+          docsUrl: z.string(),
+        }),
+      )
+      .describe(
+        "Core signals the platform supports and the organization has enabled.",
+      ),
+  })
+  .nullable()
+  .describe("Setup knowledge for the project's platform, or null without one.");
 
 export const createProjectOutputSchema = z.object({
   project: z.object({

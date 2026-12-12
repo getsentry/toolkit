@@ -31,6 +31,7 @@ import {
   getIssueInOrg,
   getLatestEvent,
   getLogs,
+  getOrganizationFeatures,
   getProjectKeys,
   listEventAttachments,
   listIssuesAllPages,
@@ -2454,5 +2455,32 @@ describe("infrastructure.ts (helpers)", () => {
         '<url>; rel="next"; results="true"; cursor="next-val"';
       expect(parseLinkHeader(header)).toEqual({ nextCursor: "next-val" });
     });
+  });
+});
+
+// =============================================================================
+// organizations.ts
+// =============================================================================
+
+describe("getOrganizationFeatures", () => {
+  test("asks for the feature flags without the detail", async () => {
+    let url: URL | undefined;
+    globalThis.fetch = mockFetch(async (input, init) => {
+      url = new URL(new Request(input, init).url);
+      return new Response(
+        JSON.stringify({
+          id: "1",
+          slug: "test-org",
+          name: "Test Org",
+          features: ["ourlogs-enabled"],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    });
+
+    const result = await getOrganizationFeatures("test-org");
+    expect(url?.searchParams.get("include_feature_flags")).toBe("1");
+    expect(url?.searchParams.get("detailed")).toBe("0");
+    expect(result).toEqual(["ourlogs-enabled"]);
   });
 });

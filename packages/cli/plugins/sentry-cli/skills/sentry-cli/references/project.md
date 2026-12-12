@@ -23,6 +23,8 @@ Create one or more projects
 
 **Flags:**
 - `-t, --team <value> - Team to create the project under`
+- `--slug <value> - Project slug, unique in the org (one project only; derived from the name by default)`
+- `--repo <value> - Repository to link, as owner/repo; must already be connected to the org`
 - `--default-rules - Create the default alert rule for the project (on by default)`
 - `-n, --dry-run - Show what would happen without making changes`
 
@@ -37,6 +39,12 @@ sentry project create web:javascript api:python-django worker:node
 
 # Create under a specific organization and team
 sentry project create my-org/my-new-app:python --team backend-team
+
+# Pick the slug instead of deriving it from the name
+sentry project create my-org/web:javascript-nextjs --slug web-frontend
+
+# Link a connected repository with a root code mapping
+sentry project create my-org/api:python-django --repo my-org/api
 
 # Create a project without the default alert rule
 sentry project create my-app:node --no-default-rules
