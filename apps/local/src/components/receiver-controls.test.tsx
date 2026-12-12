@@ -6,12 +6,24 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { useRef, useState } from "react";
 import { CaptureActionBar, ReceiverControls } from "./receiver-controls.tsx";
 import { LocalSettings } from "./local-settings.tsx";
 import { ThemeProvider } from "./theme-provider.tsx";
 
+// The bottom sheet (vaul) reads matchMedia, which jsdom lacks.
+function stubMatchMedia() {
+  vi.stubGlobal("matchMedia", (media: string) => ({
+    media,
+    matches: false,
+    addListener: () => undefined,
+    removeListener: () => undefined,
+    addEventListener: () => undefined,
+    removeEventListener: () => undefined,
+  }));
+}
+beforeEach(stubMatchMedia);
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -21,7 +33,7 @@ const connection = {
   tone: "success",
 } as const;
 
-test("mobile receiver actions dismiss with Escape and restore keyboard focus", async () => {
+test("mobile receiver actions open in a bottom sheet that dismisses with Escape and restores focus", async () => {
   render(
     <ReceiverControls
       connection={connection}
@@ -34,18 +46,14 @@ test("mobile receiver actions dismiss with Escape and restore keyboard focus", a
   const dialog = await screen.findByRole("dialog", {
     name: "Capture actions",
   });
+  // It opens as a bottom sheet, like the phone detail drawer.
+  expect(dialog.getAttribute("data-slot")).toBe("drawer-content");
   fireEvent.keyDown(dialog, { key: "Escape" });
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(trigger));
 });
 
-test("mobile Settings opens the shared modal without its closing popover stealing focus", async () => {
-  vi.stubGlobal("matchMedia", (media: string) => ({
-    media,
-    matches: false,
-    addListener: () => undefined,
-    removeListener: () => undefined,
-  }));
+test("mobile Settings opens the shared modal without the closing sheet stealing focus", async () => {
   function ViewerActions() {
     const [open, setOpen] = useState(false);
     const ref = useRef<HTMLButtonElement | null>(null);

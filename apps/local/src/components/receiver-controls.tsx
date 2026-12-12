@@ -11,7 +11,13 @@ import {
 import { useRef, useState } from "react";
 import type { ConnectionPresentation } from "@/lib/presentation.ts";
 import { Button } from "./ui/button.tsx";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerTitle,
+  DrawerTrigger,
+} from "./ui/drawer.tsx";
 import {
   Tooltip,
   TooltipContent,
@@ -157,7 +163,10 @@ export function CaptureActionBar(props: CaptureActionProps) {
   );
 }
 
-/** Mobile receiver actions share the desktop dialogs and their focus behavior. */
+/**
+ * The mobile ⋮ menu opens as a bottom sheet, like the detail drawer. Its
+ * actions share the desktop dialogs and their focus behavior.
+ */
 export function ReceiverControls({
   connection,
   onOpenSettings,
@@ -169,7 +178,7 @@ export function ReceiverControls({
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
-  const actions: ReceiverAction[] = [
+  const viewerActions: ReceiverAction[] = [
     ...(onAddReceiver
       ? [
           {
@@ -188,8 +197,11 @@ export function ReceiverControls({
           },
         ]
       : []),
-    ...(hideCaptureActions ? [] : captureActions(capture)),
   ];
+  const groups = [
+    hideCaptureActions ? [] : captureActions(capture),
+    viewerActions,
+  ].filter((group) => group.length > 0);
   const dotClass =
     connection.tone === "success"
       ? "bg-emerald-500"
@@ -197,8 +209,8 @@ export function ReceiverControls({
         ? "bg-amber-500"
         : "bg-muted-foreground";
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
+    <Drawer open={open} onOpenChange={setOpen}>
+      <DrawerTrigger asChild>
         <Button
           ref={triggerRef}
           type="button"
@@ -215,63 +227,74 @@ export function ReceiverControls({
           ) : null}
           <EllipsisVertical className="size-4" aria-hidden="true" />
         </Button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
+      </DrawerTrigger>
+      <DrawerContent
         aria-label="Capture actions"
-        collisionPadding={12}
-        className="w-56 max-w-[calc(100vw-1.5rem)] p-1"
+        className="pb-[max(0.5rem,env(safe-area-inset-bottom))]"
         onCloseAutoFocus={(event) => {
           // The destination dialog owns focus when an action opens one.
           if (openingDialog.current) event.preventDefault();
           openingDialog.current = false;
         }}
       >
-        {actions.map(
-          ({
-            label,
-            Icon,
-            onClick,
-            disabled,
-            unavailable,
-            destructive,
-            onOpenDialog,
-          }) => (
-            <Button
-              key={label}
-              type="button"
-              variant="ghost"
-              disabled={disabled || Boolean(unavailable)}
-              title={unavailable}
-              className={`${unavailable ? "h-auto py-1.5" : "h-9"} w-full justify-start px-2 text-sm ${destructive ? "text-destructive hover:bg-destructive/10" : ""}`}
-              onClick={() => {
-                openingDialog.current = Boolean(onOpenDialog);
-                setOpen(false);
-                if (onOpenDialog && triggerRef.current) {
-                  onOpenDialog(triggerRef.current);
-                } else {
-                  onClick?.();
-                }
-              }}
+        <DrawerTitle className="sr-only">Capture actions</DrawerTitle>
+        <DrawerDescription className="sr-only">
+          Swipe down or press Escape to close.
+        </DrawerDescription>
+        <div className="flex flex-col overflow-auto px-2 pt-1">
+          {groups.map((group, index) => (
+            <div
+              key={group[0]?.label}
+              className={`flex flex-col py-1 ${index > 0 ? "border-t border-border" : ""}`}
             >
-              <Icon
-                className={`size-4 ${unavailable ? "mt-0.5 self-start" : ""}`}
-                aria-hidden="true"
-              />
-              {unavailable ? (
-                <span className="flex min-w-0 flex-col items-start text-left">
-                  <span>{label}</span>
-                  <span className="whitespace-normal text-xs text-muted-foreground">
-                    {unavailable}
-                  </span>
-                </span>
-              ) : (
-                label
+              {group.map(
+                ({
+                  label,
+                  Icon,
+                  onClick,
+                  disabled,
+                  unavailable,
+                  destructive,
+                  onOpenDialog,
+                }) => (
+                  <Button
+                    key={label}
+                    type="button"
+                    variant="ghost"
+                    disabled={disabled || Boolean(unavailable)}
+                    title={unavailable}
+                    className={`${unavailable ? "h-auto py-2" : "h-11"} w-full justify-start gap-3 px-3 text-sm ${destructive ? "text-destructive hover:bg-destructive/10" : ""}`}
+                    onClick={() => {
+                      openingDialog.current = Boolean(onOpenDialog);
+                      setOpen(false);
+                      if (onOpenDialog && triggerRef.current) {
+                        onOpenDialog(triggerRef.current);
+                      } else {
+                        onClick?.();
+                      }
+                    }}
+                  >
+                    <Icon
+                      className={`size-4 ${unavailable ? "mt-0.5 self-start" : ""}`}
+                      aria-hidden="true"
+                    />
+                    {unavailable ? (
+                      <span className="flex min-w-0 flex-col items-start text-left">
+                        <span>{label}</span>
+                        <span className="whitespace-normal text-xs text-muted-foreground">
+                          {unavailable}
+                        </span>
+                      </span>
+                    ) : (
+                      label
+                    )}
+                  </Button>
+                ),
               )}
-            </Button>
-          ),
-        )}
-      </PopoverContent>
-    </Popover>
+            </div>
+          ))}
+        </div>
+      </DrawerContent>
+    </Drawer>
   );
 }

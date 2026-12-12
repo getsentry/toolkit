@@ -8,6 +8,12 @@ function Drawer({
   return <DrawerPrimitive.Root data-slot="drawer" {...props} />;
 }
 
+function DrawerTrigger({
+  ...props
+}: React.ComponentProps<typeof DrawerPrimitive.Trigger>) {
+  return <DrawerPrimitive.Trigger data-slot="drawer-trigger" {...props} />;
+}
+
 function DrawerPortal({
   ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Portal>) {
@@ -79,4 +85,4 @@ function DrawerDescription({
   );
 }
 
-export { Drawer, DrawerContent, DrawerDescription, DrawerTitle };
+export { Drawer, DrawerContent, DrawerDescription, DrawerTitle, DrawerTrigger };
