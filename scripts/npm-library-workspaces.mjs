@@ -1,11 +1,12 @@
 /**
- * Lists the Craft release workspaces that `merge-jobs.yml` packs.
+ * Lists the Craft release workspaces that `cli-build.yml` packs as npm
+ * libraries.
  *
  * Craft's default artifact provider reads the tarballs from the artifact
- * that `merge-jobs.yml` uploads for the release commit. A workspace that
- * sets its own `artifactProvider`, like the CLI, is built elsewhere. So the
- * packages to pack are the workspaces without one, and publishing another
- * package needs only its `.craft.yml` entry.
+ * that `cli-build.yml` uploads for the release commit. A workspace that
+ * sets its own `artifactProvider`, like the CLI, is built by the other jobs.
+ * So the packages to pack are the workspaces without one, and publishing
+ * another package needs only its `.craft.yml` entry.
  *
  * Writes `matrix={"include":[{"workspace":"packages/http","name":"http"}]}`
  * to `$GITHUB_OUTPUT`, or prints the matrix when that is unset.

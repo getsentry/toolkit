@@ -160,7 +160,7 @@ token pushes the branch and opens the PR, so `test.yml` runs on it.
   branch by hand are lost.
 - The PR is never merged automatically.
 
-### release.yml and merge-jobs.yml
+### release.yml and cli-build.yml
 
 `release.yml` prepares a release of one package with Craft. Its `product`
 choice is a directory under `packages/`, such as `cli`, `http`, or `logger`.
@@ -168,17 +168,18 @@ GitHub cannot fill a choice from `.craft.yml`, so
 `scripts/workflow-policy.test.mjs` fails when the options and the `packages/`
 workspaces in `.craft.yml` differ.
 
-`merge-jobs.yml` runs on `main` and on every release branch. It lists the
-Craft workspaces that use the default artifact provider with
-`scripts/npm-library-workspaces.mjs`, packs each one in a parallel matrix job,
-and merges the tarballs into the artifact named after the commit, where Craft
-reads them. On a package's own release branch, its job also signs the tarball
-with `getsentry/craft/attest-npm`, so its npm provenance points at this
-repository's build rather than getsentry/publish. `test.yml` runs the tests on
-the same commits. The CLI sets its own
-artifact provider: it ships platform binaries, a Homebrew formula, the docs
-site, and `@sentry/mcp-server` along with its npm package, all built by
-`cli-build.yml`. On release branches, its `build-npm` job signs the npm
+`cli-build.yml` builds every package Craft releases. It runs on `main` and on
+every release branch. Its library jobs list the Craft workspaces that use the
+default artifact provider with `scripts/npm-library-workspaces.mjs`, pack each
+one in a parallel matrix job, and merge the tarballs into the artifact named
+after the commit, where Craft reads them. They skip CLI release branches, and
+the CLI jobs skip library release branches. On a package's own release branch,
+its job also signs the tarball with `getsentry/craft/attest-npm`, so its npm
+provenance points at this repository's build rather than getsentry/publish.
+`test.yml` runs the tests on the same commits. The CLI sets its own artifact
+provider, with named artifacts from the same workflow: it ships platform
+binaries, a Homebrew formula, the docs site, and `@sentry/mcp-server` along
+with its npm package. On release branches, its `build-npm` job signs the npm
 tarballs the same way and uploads the bundles as `npm-provenance`.
 
 To publish another package from `packages/`, add its directory name to the

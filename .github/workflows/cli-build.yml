@@ -4,7 +4,9 @@ on:
   push:
     branches:
       - main
-      - release/cli/**
+      # CLI release branches build the CLI jobs; the others, such as
+      # release/http/*, build only their library package.
+      - release/**
   workflow_dispatch:
 
 concurrency:
@@ -23,6 +25,9 @@ env:
 jobs:
   nightly-version:
     name: Compute nightly version
+    # The CLI jobs start here or at build-npm, so these two skip the CLI on
+    # library release branches.
+    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/cli/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -431,6 +436,7 @@ jobs:
 
   build-npm:
     name: Build npm Package
+    if: ${{ !startsWith(github.ref, 'refs/heads/release/') || startsWith(github.ref, 'refs/heads/release/cli/') }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -624,3 +630,86 @@ jobs:
             apps/cli-docs/dist/install
             apps/cli-docs/dist/install.ps1
           if-no-files-found: error
+
+  # Every Craft workspace without its own artifact provider is an npm
+  # library whose tarball these jobs build.
+  discover-packages:
+    name: List npm libraries
+    if: ${{ !startsWith(github.ref, 'refs/heads/release/cli/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.packages.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: "package.json"
+      # The same major version as release.yml's getsentry/craft@v3.
+      - name: Install Craft
+        run: npm install --global @sentry/craft@3 # zizmor: ignore[adhoc-packages]
+      - name: List packages
+        id: packages
+        run: node scripts/npm-library-workspaces.mjs
+
+  package:
+    name: Package ${{ matrix.name }}
+    needs: discover-packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      matrix: ${{ fromJSON(needs.discover-packages.outputs.matrix) }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: "package.json"
+      - run: pnpm install
+      - name: Build
+        env:
+          WORKSPACE: ${{ matrix.workspace }}
+        run: pnpm --filter "{./$WORKSPACE}..." --if-present run build
+      - name: Package
+        working-directory: ${{ matrix.workspace }}
+        run: pnpm pack --pack-destination dist
+      # On this package's own release branch, signs the tarball so its npm
+      # provenance points at this repository's build instead of
+      # getsentry/publish. Craft attaches the <tarball>.sigstore when it
+      # publishes. The same major version as release.yml's getsentry/craft@v3.
+      - name: Attest tarball
+        if: github.event_name == 'push' && startsWith(github.ref, format('refs/heads/release/{0}/', matrix.name))
+        uses: getsentry/craft/attest-npm@v3
+        with:
+          tarballs: ${{ matrix.workspace }}/dist/*.tgz
+      - name: Upload tarball
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-library-${{ matrix.name }}
+          path: |
+            ${{ matrix.workspace }}/dist/*.tgz
+            ${{ matrix.workspace }}/dist/*.tgz.sigstore
+          if-no-files-found: error
+
+  # The libraries use Craft's default artifact provider, which reads every
+  # tarball from one artifact named after the commit. The npm-library- prefix
+  # keeps the CLI's npm-* artifacts out of it.
+  archive:
+    name: Archive npm libraries
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/upload-artifact/merge@v4
+        with:
+          name: ${{ github.sha }}
+          pattern: npm-library-*
+          delete-merged: true
