@@ -209,9 +209,7 @@ function normalizeExplicitScopes(scopes: readonly string[]): string {
       continue;
     }
     if (!KNOWN_SCOPE_SET.has(scope)) {
-      logger.warn(
-        `Unknown scope "${scope}". Requesting it anyway; Sentry rejects the login if it doesn't support it.`,
-      );
+      logger.warn(`Unknown scope "${scope}"`);
     }
     seen.add(scope);
     out.push(scope);
