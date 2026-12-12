@@ -2278,6 +2278,31 @@ describe("structuredContent", () => {
       ]);
     });
 
+    // get_sentry_resource passes the alias from an event URL such as
+    // /issues/123/events/recommended/; /related/ answers 400 for it
+    it.each(["latest", "oldest", "recommended"])(
+      "finds them from the event the %s alias selected",
+      async (alias) => {
+        const eventId = "7ca573c0f4814912aaa9bdc77d1a7d51";
+        mswServer.use(
+          http.get(
+            `https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/6507376925/events/${alias}/`,
+            () => HttpResponse.json(createDefaultEvent({ id: eventId })),
+          ),
+        );
+        const requests = captureRelatedRequest();
+
+        const result = await getIssueDetails.handler(
+          { ...params, eventId: alias },
+          baseContext,
+        );
+
+        expect(requests).toHaveLength(1);
+        expect(requests[0]?.searchParams.get("eventId")).toBe(eventId);
+        expect(parsePayload(result).relatedIssues?.issues).toHaveLength(2);
+      },
+    );
+
     it("lists same-supergroup issues and the investigations that linked this one", async () => {
       mockLatestEvent();
       captureRelatedRequest(() =>
