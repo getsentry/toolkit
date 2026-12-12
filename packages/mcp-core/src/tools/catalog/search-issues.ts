@@ -120,7 +120,10 @@ export default defineTool({
     try {
       issues = await apiService.listIssues({
         organizationSlug: params.organizationSlug,
-        projectId,
+        // Without a project, Sentry only searches projects whose teams the user
+        // belongs to, and returns no issues when there are none. `-1` searches
+        // every project the user can access, as the UI's "All Projects" does.
+        projectId: projectId ?? "-1",
         query,
         sortBy: sort,
         limit: params.limit,

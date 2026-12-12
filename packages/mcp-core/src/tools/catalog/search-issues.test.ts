@@ -743,6 +743,39 @@ describe("search_issues", () => {
     );
   });
 
+  it("searches every accessible project when no project is given", async () => {
+    // Without `project`, Sentry only searches the user's team projects and
+    // returns no issues when the user is on no team.
+    mockGenerateText.mockResolvedValue(mockAIResponse("is:unresolved", "date"));
+    const projectParams: string[][] = [];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/*/issues/",
+        ({ request }) => {
+          projectParams.push(
+            new URL(request.url).searchParams.getAll("project"),
+          );
+          return HttpResponse.json([]);
+        },
+      ),
+    );
+
+    await runSearch(
+      {
+        organizationSlug: "test-org",
+        query: "is:unresolved",
+        sort: "date",
+        projectSlugOrId: null,
+        regionUrl: null,
+        limit: 10,
+        period: "30d",
+      },
+      mockContext,
+    );
+
+    expect(projectParams).toEqual([["-1"]]);
+  });
+
   it("should pass sort parameter to API", async () => {
     mockGenerateText.mockResolvedValue(mockAIResponse("", "freq"));
 
