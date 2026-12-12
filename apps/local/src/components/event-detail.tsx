@@ -192,8 +192,8 @@ export function EventDetail({
       {/* A narrow inspector, such as the phone drawer, puts the time and
           actions on their own row under the title. */}
       <header className="@container shrink-0 border-b border-border px-3 py-2">
-        <div className="flex flex-col gap-1.5 @md:flex-row @md:items-start @md:justify-between @md:gap-2">
-          <div className="flex min-w-0 flex-1 items-start gap-2">
+        <div className="flex flex-col gap-1.5 @md:flex-row @md:items-center @md:justify-between @md:gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
             {item.type === "log" && metadata.level ? (
               <LogLevelBadge level={metadata.level} />
             ) : (

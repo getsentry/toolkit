@@ -127,7 +127,7 @@ export function CaptureHeader({
     <TooltipProvider delayDuration={300}>
       <header
         aria-label="Capture context"
-        className="shrink-0 border-b border-border bg-muted/10 px-3 py-2 sm:px-4"
+        className="shrink-0 border-b border-border bg-muted/10 px-3 py-2"
       >
         {/* One row on wide screens; on narrow ones the details wrap under the name. */}
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 md:flex-nowrap">
@@ -136,7 +136,7 @@ export function CaptureHeader({
               {sessionPicker ?? (
                 // Same box as the session switcher, so the name sits in one
                 // place whether or not the receiver has sessions.
-                <div className="flex h-8 w-fit min-w-0 max-w-full items-center gap-2 rounded-md border border-border px-2.5">
+                <div className="flex h-8 w-full min-w-0 max-w-full items-center gap-2 rounded-md border border-border px-2.5 md:w-fit">
                   <Radio
                     className="size-4 shrink-0 text-muted-foreground"
                     aria-hidden="true"

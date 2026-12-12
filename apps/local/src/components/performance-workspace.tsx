@@ -194,7 +194,7 @@ export function SpanAnalysis({
                       {group.name}
                     </span>
                     <span className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                      <span>{group.count} executions</span>
+                      <span>{pluralize(group.count, "execution")}</span>
                       <span>{ms(group.totalMs)} total</span>
                       <span>{ms(group.averageMs)} avg</span>
                       {kind === "resources" &&

@@ -23,6 +23,11 @@ function isPhone() {
   return phoneQuery()?.matches ?? false;
 }
 
+/** Server rendering has no screen, so it renders the wider layout. */
+function serverIsPhone() {
+  return false;
+}
+
 export function usePhone(): boolean {
-  return useSyncExternalStore(subscribe, isPhone);
+  return useSyncExternalStore(subscribe, isPhone, serverIsPhone);
 }
