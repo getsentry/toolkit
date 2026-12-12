@@ -98,21 +98,29 @@ function findArraysWithoutItemSchema(
   ];
 }
 
-/** Paths of nodes that list `additionalProperties: false`. */
-function findClosedObjects(schema: unknown, path: string[] = []): string[] {
+/**
+ * Paths of nodes that reject values a later deploy may add: objects with
+ * `additionalProperties: false`, enums, and `oneOf` unions.
+ */
+function findClosedNodes(schema: unknown, path: string[] = []): string[] {
   if (!schema || typeof schema !== "object") {
     return [];
   }
   const entries = Object.entries(schema);
-  const closed =
-    !Array.isArray(schema) &&
-    (schema as Record<string, unknown>)["additionalProperties"] === false
-      ? [path.join(".") || "(root)"]
-      : [];
+  const record = schema as Record<string, unknown>;
+  const closed = Array.isArray(schema)
+    ? []
+    : [
+        ...(record["additionalProperties"] === false
+          ? ["additionalProperties"]
+          : []),
+        ...("enum" in record ? ["enum"] : []),
+        ...("oneOf" in record ? ["oneOf"] : []),
+      ].map((keyword) => `${path.join(".") || "(root)"} (${keyword})`);
   return [
     ...closed,
     ...entries.flatMap(([key, value]) =>
-      findClosedObjects(value, [...path, key]),
+      findClosedNodes(value, [...path, key]),
     ),
   ];
 }
@@ -178,9 +186,10 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
   );
 
   // A client validates results against the tools/list it cached, so a closed
-  // object breaks it as soon as a later deploy adds a field (#2293).
+  // object or enum breaks it as soon as a later deploy adds a field or value
+  // (#2293).
   it.each([false, true])(
-    "lists output schemas with open objects (experimentalMode=%s)",
+    "lists output schemas with open objects and enums (experimentalMode=%s)",
     async (experimentalMode) => {
       const listed = await withClient(
         getContext(),
@@ -190,7 +199,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
 
       expect(listed.some((tool) => tool.outputSchema)).toBe(true);
       const violations = listed.flatMap((tool) =>
-        findClosedObjects(tool.outputSchema).map(
+        findClosedNodes(tool.outputSchema).map(
           (path) => `${tool.name}: ${path}`,
         ),
       );

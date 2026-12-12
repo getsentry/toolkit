@@ -1008,6 +1008,86 @@ describe("buildServer", () => {
         details: { count: 2, added: true },
       });
     });
+
+    // One tool across two deploys; the later one adds an enum value.
+    const createDeploy = (statuses: [string, ...string[]]) =>
+      buildServer({
+        context: baseContext,
+        tools: {
+          enum_tool: createMockTool("enum_tool", {
+            outputSchema: z.object({
+              entries: z.array(
+                z.discriminatedUnion("status", [
+                  z.object({ status: z.literal("found"), id: z.string() }),
+                  z.object({ status: z.enum(statuses), id: z.string() }),
+                ]),
+              ),
+            }),
+            handler: async () =>
+              structuredResult({
+                entries: [
+                  { status: "found", id: "a" },
+                  { status: statuses.at(-1) ?? "", id: "b" },
+                ],
+              }),
+          }),
+        },
+      });
+
+    it("list enum values as examples and discriminated unions as anyOf", async () => {
+      const [tool] = await listRegisteredTools(createDeploy(["missing"]));
+      expect(tool?.outputSchema).toMatchObject({
+        properties: {
+          entries: {
+            items: {
+              anyOf: [
+                { properties: { status: { const: "found" } } },
+                {
+                  properties: {
+                    status: { type: "string", examples: ["missing"] },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+      expect(JSON.stringify(tool?.outputSchema)).not.toMatch(/"enum"|"oneOf"/);
+    });
+
+    it("let a client accept enum values its listed schema lacks", async () => {
+      const client = new Client({ name: "cached-list", version: "1.0.0" });
+      const connect = async (server: ReturnType<typeof buildServer>) => {
+        const [clientTransport, serverTransport] =
+          InMemoryTransport.createLinkedPair();
+        await server.connect(serverTransport);
+        await client.connect(clientTransport);
+        return server;
+      };
+
+      // The client keeps the validators from its last tools/list across
+      // reconnects, as it does across a deploy.
+      const before = await connect(createDeploy(["missing"]));
+      await client.listTools();
+      await client.close();
+      await before.close();
+
+      const after = await connect(createDeploy(["missing", "added"]));
+      let result: Awaited<ReturnType<typeof client.callTool>>;
+      try {
+        result = await client.callTool({ name: "enum_tool" });
+      } finally {
+        await client.close();
+        await after.close();
+      }
+      // "found" also matches the opened enum arm, which oneOf would reject
+      expect(getStructuredContent(result)).toEqual({
+        entries: [
+          { status: "found", id: "a" },
+          { status: "added", id: "b" },
+        ],
+      });
+    });
   });
 
   describe("telemetry context", () => {
