@@ -673,7 +673,9 @@ export const runCommand = buildCommand({
       "  - Without a DSN, browser replays are dropped and browser-to-server\n" +
       "    traces do not link. Python also drops logs buffered at exit.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
-      "    errors still arrive through the Node.js server.\n\n" +
+      "    errors still arrive through the Node.js server.\n" +
+      "Full setup for each SDK:\n" +
+      "https://cli.sentry.dev/commands/local/#sdk-setup\n\n" +
       "With --capture-output, each line the app writes to stdout or stderr\n" +
       "also becomes a log (info for stdout, error for stderr) in the viewer\n" +
       "and the JSON tail, and the terminal still shows it. The app's output\n" +
