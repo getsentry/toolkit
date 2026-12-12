@@ -18,6 +18,7 @@ Guidelines for AI agents working in this codebase.
 
 - **DSN Auto-Detection** - Scans `.env` files and source code (any file type in `TEXT_EXTENSIONS`, `src/lib/scan/constants.ts`) to find Sentry DSNs
 - **Project Root Detection** - Walks up from CWD to find project boundaries using VCS, language, and build markers
+- **Linked Repository** - Fallback that uses the projects Sentry links to the git remote's repository
 - **Directory Name Inference** - Fallback project matching using bidirectional word boundary matching
 - **Multi-Region Support** - Automatic region detection with fan-out to regional APIs (us.sentry.io, de.sentry.io)
 - **Monorepo Support** - Generates short aliases for multiple projects

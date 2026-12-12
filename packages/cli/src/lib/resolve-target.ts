@@ -11,7 +11,8 @@
  * 3. `.sentryclirc` config file (walked up from CWD, merged with global)
  * 4. Config defaults (SQLite)
  * 5. DSN auto-detection (source code, .env files, environment variables)
- * 6. Directory name inference (matches project slugs with word boundaries)
+ * 6. Projects linked in Sentry to the git remote's repository
+ * 7. Directory name inference (matches project slugs with word boundaries)
  */
 
 import { basename } from "node:path";
@@ -25,6 +26,7 @@ import {
   findProjectByDsn,
   findProjectsByPattern,
   findProjectsBySlug,
+  findRepositoryProjects,
   getProject,
   listOrganizations,
   listOrganizationsUncached,
@@ -34,6 +36,7 @@ import {
   type ProjectWithOrg,
   resolveOrgDisplayName,
 } from "./api-client.js";
+import { pickProjectsForPath, sortByLinkStrength } from "./api/repositories.js";
 import { sentry } from "./app-identity.js";
 import {
   looksLikeIssueShortId,
@@ -48,6 +51,11 @@ import {
   setDefaultProject,
 } from "./db/defaults.js";
 import { getCachedDsn, setCachedDsn } from "./db/dsn-cache.js";
+import {
+  type CachedRepoProject,
+  getCachedRepoProjects,
+  setCachedRepoProjects,
+} from "./db/repo-project-cache.js";
 import {
   getCachedProject,
   getCachedProjectByDsnKey,
@@ -74,7 +82,9 @@ import {
   ValidationError,
   withAuthGuard,
 } from "./errors.js";
+import { mapBounded } from "./fan-out.js";
 import { fuzzyMatch } from "./fuzzy.js";
+import { getWorkTreePrefix, inferRepositoryName } from "./git.js";
 import { canShowSelectPrompt, selectWithFilter } from "./select-prompt.js";
 import { logger } from "./logger.js";
 import { resolveEffectiveOrg } from "./region.js";
@@ -721,6 +731,105 @@ async function inferFromDirectoryName(cwd: string): Promise<ResolvedTargets> {
     footer:
       matches.length > 1
         ? `Found ${matches.length} projects matching directory "${dirName}"`
+        : undefined,
+  };
+}
+
+/**
+ * Search every accessible organization for the projects linked to a
+ * repository, strongest link first, and cache the result.
+ *
+ * Like directory name inference, it finds nothing when the user is not
+ * logged in or the API fails, so detection falls through to the next step.
+ * A result is cached only when every organization answered, so a failed
+ * search is not remembered as "no linked project".
+ *
+ * @param repoName - Repository path from the git remote (`owner/repo`)
+ * @returns The linked projects with their organizations
+ */
+async function fetchRepositoryProjects(
+  repoName: string,
+): Promise<CachedRepoProject[]> {
+  let orgs: SentryOrganization[];
+  try {
+    orgs = await listOrganizations();
+  } catch (error) {
+    log.debug("Could not list organizations for repository lookup", error);
+    return [];
+  }
+
+  // `null` marks an organization whose search failed.
+  const perOrg = await mapBounded(
+    orgs,
+    async (org) => {
+      try {
+        const projects = await findRepositoryProjects(org.slug, repoName);
+        const orgName = resolveOrgDisplayName(org.slug, org.name);
+        return projects.map((p) => ({ ...p, orgSlug: org.slug, orgName }));
+      } catch (error) {
+        log.debug(`Could not look up "${repoName}" in '${org.slug}'`, error);
+        return null;
+      }
+    },
+    ORG_FANOUT_CONCURRENCY,
+  );
+
+  const linked = sortByLinkStrength(perOrg.flatMap((p) => p ?? []));
+  const complete = perOrg.every((p) => p !== null);
+  if (complete) {
+    try {
+      setCachedRepoProjects(repoName, linked);
+    } catch (error) {
+      log.debug(`Could not cache the projects linked to "${repoName}"`, error);
+    }
+  }
+  return linked;
+}
+
+/**
+ * Find the projects that Sentry links to the checkout's repository.
+ *
+ * Reads the repository from the `upstream` or `origin` remote, finds it in
+ * every accessible organization, and returns the projects linked to it,
+ * strongest link first across organizations. In a monorepo, only the
+ * projects whose code mappings cover the current directory are returned.
+ * The lookup is cached per repository for a day. Sentry makes these links during SCM-first project
+ * creation, when it derives code mappings, and in project settings.
+ *
+ * @param cwd - Current working directory
+ * @returns Resolved targets, or empty when there is no remote or no link
+ */
+async function inferFromRepository(cwd: string): Promise<ResolvedTargets> {
+  const { projectRoot } = await findProjectRoot(cwd);
+  const repo = inferRepositoryName(projectRoot);
+  if (!repo) {
+    return { targets: [] };
+  }
+
+  const linked =
+    getCachedRepoProjects(repo.name) ??
+    (await fetchRepositoryProjects(repo.name));
+
+  // In a monorepo, keep the projects whose code mappings cover this directory.
+  const prefix = getWorkTreePrefix(cwd);
+  const owners =
+    prefix === undefined ? linked : pickProjectsForPath(linked, prefix);
+
+  const detectedFrom = `repository "${repo.name}"`;
+  const targets: ResolvedTarget[] = owners.map((p) => ({
+    org: p.orgSlug,
+    project: p.slug,
+    projectId: toNumericId(p.id),
+    orgDisplay: p.orgName,
+    projectDisplay: p.slug,
+    detectedFrom,
+  }));
+
+  return {
+    targets,
+    footer:
+      targets.length > 1
+        ? `Found ${targets.length} projects linked to repository "${repo.name}"`
         : undefined,
   };
 }
@@ -1462,7 +1571,8 @@ async function resolveDsnsWithTimeout(
  * 3. `.sentryclirc` config file - returns single target
  * 4. Config defaults - returns single target
  * 5. DSN auto-detection - may return multiple targets
- * 6. Directory name inference - matches project slugs with word boundaries
+ * 6. Linked repository - projects Sentry links to the git remote's repository
+ * 7. Directory name inference - matches project slugs with word boundaries
  *
  * @param options - Resolution options with org, project, and cwd
  * @returns All resolved targets and optional footer message
@@ -1572,9 +1682,19 @@ export async function resolveAllTargets(
 
       if (detection.all.length === 0) {
         log.debug(
-          "No DSNs found in source code or env files, trying directory name inference",
+          "No DSNs found in source code or env files, trying the linked repository",
         );
-        // 6. Fallback: infer from directory name
+        // 6. Projects linked to the git remote's repository
+        const linked = await inferFromRepository(cwd);
+        if (linked.targets.length > 0) {
+          span.setAttribute("resolve.method", "repository");
+          setOrgProjectContext(
+            [...new Set(linked.targets.map((t) => t.org))],
+            [...new Set(linked.targets.map((t) => t.project))],
+          );
+          return linked;
+        }
+        // 7. Fallback: infer from directory name
         const result = await inferFromDirectoryName(cwd);
         if (result.targets.length === 0) {
           span.setAttribute("resolve.method", "none");
@@ -1686,7 +1806,8 @@ async function resolveDetectedDsns(
  * 3. `.sentryclirc` config file
  * 4. Config defaults
  * 5. DSN auto-detection
- * 6. Directory name inference - matches project slugs with word boundaries
+ * 6. Linked repository - projects Sentry links to the git remote's repository
+ * 7. Directory name inference - matches project slugs with word boundaries
  *
  * @param options - Resolution options with org, project, and cwd
  * @returns Resolved target, or null if resolution failed
@@ -1773,11 +1894,25 @@ export async function resolveOrgAndProject(
         // Fall through to directory inference
       }
 
-      // 6. Fallback: infer from directory name
+      // 6. Projects linked to the git remote's repository
+      const linked = await inferFromRepository(cwd);
+      const [strongest] = linked.targets;
+      if (strongest) {
+        span.setAttribute("resolve.method", "repository");
+        return withTelemetryContext({
+          ...strongest,
+          detectedFrom:
+            linked.targets.length > 1
+              ? `${strongest.detectedFrom} (1 of ${linked.targets.length} linked projects)`
+              : strongest.detectedFrom,
+        });
+      }
+
+      // 7. Fallback: infer from directory name
       const inferred = await inferFromDirectoryName(cwd);
       const [first] = inferred.targets;
       if (!first) {
-        // 7. Authenticated last resort: if the account has exactly one
+        // 8. Authenticated last resort: if the account has exactly one
         //    accessible org with exactly one project, that pair is the only
         //    possible target — use it instead of failing. This removes the
         //    "Could not auto-detect organization and project" dead-end for

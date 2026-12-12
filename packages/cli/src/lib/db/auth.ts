@@ -851,13 +851,16 @@ export function getAccountIdToReplace(host: string): string | undefined {
 
 /**
  * Clear caches whose entries are scoped to one identity's permissions but
- * not keyed by it (pagination cursors, issue-id → org mappings, completion
- * entities), plus the in-process trust extension.
+ * not keyed by it (pagination cursors, issue-id → org mappings, repository →
+ * project links, completion entities), plus the in-process trust extension.
  */
 function clearUnscopedIdentityCaches(): void {
   const db = getDatabase();
   db.query("DELETE FROM pagination_cursors").run();
   clearAllIssueOrgCache();
+  // Inline, not `clearRepoProjectCache()`: importing that module would load
+  // valibot on the shell completion fast path.
+  db.query("DELETE FROM repo_project_cache").run();
   clearCompletionCache();
   clearTrustedHostState();
 }
