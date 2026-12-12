@@ -3,7 +3,7 @@ import type { LanguageModel } from "ai";
 import { getUserAgent } from "../../version";
 
 // Default configuration constants
-const DEFAULT_OPENAI_MODEL = "gpt-5";
+const DEFAULT_OPENAI_MODEL = "gpt-6-luna";
 
 // Module-level state for baseURL (set only via explicit configuration, not env vars)
 let configuredBaseUrl: string | undefined;
@@ -25,7 +25,7 @@ export function setOpenAIBaseUrl(baseUrl: string | undefined): void {
  *
  * Configuration:
  * - OPENAI_API_KEY: API key for authentication (required)
- * - OPENAI_MODEL: Model to use (default: "gpt-5") - env var OK
+ * - OPENAI_MODEL: Model to use (default: "gpt-6-luna") - env var OK
  * - Base URL: Must be set via setOpenAIBaseUrl() - NOT from env vars (security risk)
  *
  * Note: Model name format depends on your provider:

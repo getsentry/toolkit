@@ -49,7 +49,7 @@ describe("openai-provider", () => {
       const model = getOpenAIModel() as LanguageModelV3;
 
       expect(model).toBeDefined();
-      expect(model.modelId).toBe("gpt-5");
+      expect(model.modelId).toBe("gpt-6-luna");
     });
 
     it("uses configured base URL", () => {
@@ -58,7 +58,7 @@ describe("openai-provider", () => {
       const model = getOpenAIModel() as LanguageModelV3;
 
       expect(model).toBeDefined();
-      expect(model.modelId).toBe("gpt-5");
+      expect(model.modelId).toBe("gpt-6-luna");
     });
 
     it("uses responses API for generic custom base URL requests", async () => {
@@ -201,7 +201,33 @@ describe("openai-provider", () => {
     it("uses default model when not specified", () => {
       const model = getOpenAIModel() as LanguageModelV3;
 
-      expect(model.modelId).toBe("gpt-5");
+      expect(model.modelId).toBe("gpt-6-luna");
+    });
+
+    it("sends the system prompt as a developer message for the default model", async () => {
+      process.env["OPENAI_API_KEY"] = "test-key";
+      let role: unknown;
+
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: Request | URL | string, init?: RequestInit) => {
+          const body = (await new Request(input, init).json()) as {
+            input: Array<{ role: string }>;
+          };
+          role = body.input[0]?.role;
+          return new Response("{}", { status: 400 });
+        }),
+      );
+
+      await expect(
+        generateText({
+          model: getOpenAIModel(),
+          system: "Translate the query",
+          prompt: "hello",
+        }),
+      ).rejects.toThrow();
+
+      expect(role).toBe("developer");
     });
 
     it("uses specified model when provided", () => {

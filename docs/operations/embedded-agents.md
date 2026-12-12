@@ -215,8 +215,11 @@ sentry mcp --openai-base-url=https://example.openai.azure.com/openai/deployments
 Override the default model for each provider:
 
 ```bash
-# OpenAI (default: gpt-5)
-export OPENAI_MODEL=gpt-4
+# OpenAI (default: gpt-6-luna)
+export OPENAI_MODEL=gpt-6.2-sol
+
+# Azure OpenAI reads the same variable (default: gpt-5)
+export OPENAI_MODEL=my-deployment
 
 # Anthropic (default: claude-sonnet-5-5)
 export ANTHROPIC_MODEL=claude-opus-5-5

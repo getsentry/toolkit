@@ -30,7 +30,7 @@ Start a local Sentry MCP server
 - `--experimental - Enable forward-looking tool variants and experimental features`
 - `--agent-provider <value> - LLM provider for AI-powered search: openai, azure-openai, anthropic, or openrouter`
 - `--openai-base-url <value> - OpenAI API base URL`
-- `--openai-model <value> - OpenAI model (default: gpt-5)`
+- `--openai-model <value> - OpenAI model (default: gpt-6-luna)`
 - `--anthropic-base-url <value> - Anthropic API base URL`
 - `--anthropic-model <value> - Anthropic model (default: claude-sonnet-5-5)`
 - `--mcp-url <value> - MCP server URL reported in telemetry`
