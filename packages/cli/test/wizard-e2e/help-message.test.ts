@@ -47,7 +47,7 @@ describe("sentry wizard --help", () => {
             --                                               All subsequent inputs should be interpreted as arguments
 
       ARGUMENTS
-        org/project-or-integration...  <org>/<project> to set up (skips the project picker), then the integration (skips the integration picker)
+        org/project integration...  <org>/<project> to set up (skips the project picker), then the integration (skips the integration picker)
       "
     `);
   });

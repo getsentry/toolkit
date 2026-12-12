@@ -31,8 +31,10 @@ import {
 import { logger as log } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { generateQRCode } from "../../lib/qrcode.js";
 import { buildBillingUrl } from "../../lib/sentry-web-urls.js";
@@ -62,8 +64,11 @@ function isValidTrialArg(name: string): boolean {
   return name === "plan" || isTrialName(name);
 }
 
-const USAGE = "<name> [<org>]";
-const usageHint = () => sentry`trial start ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "name" },
+  { name: "org", optional: true },
+];
+const usageHint = () => sentry`trial start ${formatArgs(ARGS)}`;
 
 /** Parsed `trial start` arguments. */
 export type TrialStartInput = {
@@ -156,7 +161,6 @@ export const startCommand = buildCommand({
   destructive: true,
   docs: {
     brief: "Start a product trial",
-    customUsage: [USAGE],
     fullDescription:
       "Start a product trial for an organization.\n\n" +
       `Valid trial names: ${NAMES_LIST}\n\n` +
@@ -180,7 +184,7 @@ export const startCommand = buildCommand({
   output: { human: formatStartResult },
   parameters: {
     positional: boundArguments({
-      placeholder: "name",
+      args: ARGS,
       brief: `Trial name (${NAMES_LIST}) and organization slug (auto-detected if omitted)`,
       kind: ORG_TARGET,
       parse: parseTrialStartArguments,

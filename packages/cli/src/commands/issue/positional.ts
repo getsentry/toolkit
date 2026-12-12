@@ -176,7 +176,7 @@ export function issuesPositional(options: {
 }) {
   const { brief, usageHint, distinct = false, optional = false } = options;
   return boundArguments({
-    placeholder: "issue",
+    args: [{ name: "issue", variadic: true }],
     brief,
     kind: ISSUE_TARGET,
     parse: (raw): readonly IssueArgument[] => {
@@ -213,24 +213,24 @@ export type IssuesWithValueArguments<V> = BoundArguments<
  * repeated issues are dropped. `func` declares the value's type, as
  * {@link IssuesWithValueArguments}.
  *
- * @param options.placeholder - Name of the arguments in usage lines
  * @param options.brief - The positional's help text
  * @param options.usageHint - Usage shown when an issue or the value is missing
+ * @param options.value.name - Name of the value in usage lines
  * @param options.value.label - What the value is, for the missing-value error
  * @param options.value.parse - Parses the value; may throw
  */
 export function issuesWithValuePositional(options: {
-  readonly placeholder: string;
   readonly brief: string;
   readonly usageHint: LazyCommand;
   readonly value: {
+    readonly name: string;
     readonly label: string;
     readonly parse: (raw: string) => unknown;
   };
 }) {
-  const { placeholder, brief, usageHint, value } = options;
+  const { brief, usageHint, value } = options;
   return boundArguments({
-    placeholder,
+    args: [{ name: "issue", variadic: true }, { name: value.name }],
     brief,
     kind: ISSUE_TARGET,
     parse: (raw): IssuesWithValue<unknown> => {

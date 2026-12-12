@@ -24,8 +24,10 @@ import {
   isConfirmationBypassed,
 } from "../../lib/mutate-command.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import {
   type OrgInput,
@@ -40,8 +42,10 @@ import {
   parseOrgScopedArg,
 } from "./shared.js";
 
-const USAGE = "[<org>/]<token-id-or-name>";
-const usageHint = () => sentry`token delete ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "token-id-or-name", prefix: "org" },
+];
+const usageHint = () => sentry`token delete ${formatArgs(ARGS)}`;
 const log = logger.withTag("token.delete");
 
 /** Sentry org (`sntrys_`) and user (`sntryu_`) auth token values. */
@@ -187,7 +191,6 @@ async function findToken(org: string, ref: TokenRef): Promise<OrgAuthToken> {
 export const deleteCommand = buildDeleteCommand({
   docs: {
     brief: "Revoke an org auth token",
-    customUsage: [USAGE],
     fullDescription:
       "Revoke an org auth token. Anything still using it (CI jobs, build " +
       "plugins) stops being able to upload right away.\n\n" +
@@ -223,7 +226,7 @@ export const deleteCommand = buildDeleteCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/token-id-or-name",
+      args: ARGS,
       brief:
         "[<org>/]<token-id-or-name> - ID or name from sentry token list (not the token value)",
       kind: ORG_TARGET,

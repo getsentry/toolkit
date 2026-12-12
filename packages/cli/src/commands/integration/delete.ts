@@ -23,8 +23,10 @@ import {
   isConfirmationBypassed,
 } from "../../lib/mutate-command.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../../lib/positional-parse.js";
 import { ensureScopesForAction } from "../../lib/scope-recovery.js";
 import {
@@ -34,8 +36,10 @@ import {
 } from "../../lib/target-positional.js";
 import { sentry } from "../../lib/app-identity.js";
 
-const USAGE = "[<org>/]<integration-id>";
-const usageHint = () => sentry`integration delete ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "integration-id", prefix: "org" },
+];
+const usageHint = () => sentry`integration delete ${formatArgs(ARGS)}`;
 
 const log = logger.withTag("integration.delete");
 
@@ -153,7 +157,6 @@ function enrichDeleteError(error: unknown, scopeMissing: boolean): unknown {
 export const deleteCommand = buildDeleteCommand({
   docs: {
     brief: "Remove an installed integration",
-    customUsage: [USAGE],
     fullDescription:
       "Uninstall an integration from an organization. Sentry also removes the " +
       "integration's linked issues and stops syncing with the provider.\n\n" +
@@ -182,7 +185,7 @@ export const deleteCommand = buildDeleteCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/integration-id",
+      args: ARGS,
       brief: "[<org>/]<integration-id> - Integration to remove",
       kind: ORG_TARGET,
       parse: parseIntegrationArguments,

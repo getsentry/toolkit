@@ -78,7 +78,6 @@ export const restoreCommand = buildCommand({
   },
   parameters: {
     positional: dashboardArguments({
-      placeholder: "org/dashboard",
       usageHint: () => sentry`dashboard restore <org>/ <id> --revision <rev>`,
     }),
     flags: {

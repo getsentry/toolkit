@@ -155,7 +155,7 @@ async function resolveLogListTarget(
  */
 export function logTargetArguments(commandName: LogCommandName) {
   return boundArguments({
-    placeholder: "org/project-or-trace-id",
+    args: [{ name: "target", optional: true }],
     brief: "[<org>/[<project>/]]<trace-id>, <org>/<project>, or <project>",
     kind: ORG_PROJECT_TARGET,
     parse: (args: readonly string[]) => parseLogListInput(args, commandName),

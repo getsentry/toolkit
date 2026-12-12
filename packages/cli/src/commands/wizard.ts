@@ -22,8 +22,10 @@ import { getEnv } from "../lib/env.js";
 import { ValidationError, WizardExitError } from "../lib/errors.js";
 import { parseBoolValue } from "../lib/parse-bool.js";
 import {
-  type BoundArguments,
   boundArguments,
+  type BoundArguments,
+  formatArgs,
+  type PositionalArg,
 } from "../lib/positional-parse.js";
 import { applySentryUrlContext } from "../lib/sentry-url-parser.js";
 import { isTelemetryEnabled } from "../lib/telemetry.js";
@@ -42,8 +44,11 @@ import {
 } from "../lib/wizard/utils/answers.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
-const USAGE = "[<org>/<project>] [<integration>]";
-const usageHint = () => sentry`wizard ${USAGE}`;
+const ARGS: readonly PositionalArg[] = [
+  { name: "org/project", optional: true },
+  { name: "integration", optional: true },
+];
+const usageHint = () => sentry`wizard ${formatArgs(ARGS)}`;
 
 type WizardFlags = {
   readonly force: boolean;
@@ -186,7 +191,6 @@ export const wizardCommand = buildCommand({
   auth: false,
   docs: {
     brief: topLevelBrief("wizard"),
-    customUsage: [USAGE],
     fullDescription:
       "Set up Sentry in the project in the current directory. The wizard " +
       "asks you a few questions, installs the Sentry SDK for your framework, " +
@@ -232,7 +236,7 @@ export const wizardCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project-or-integration",
+      args: ARGS,
       brief:
         "<org>/<project> to set up (skips the project picker), then the integration (skips the integration picker)",
       kind: ORG_PROJECT_TARGET,

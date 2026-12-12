@@ -489,7 +489,10 @@ export const viewCommand = buildCommand({
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/log-id",
+      args: [
+        { name: "org/project", optional: true },
+        { name: "log-id", variadic: true },
+      ],
       brief:
         "[<org>/<project>] <log-id> [<log-id>...] - Target (optional) and one or more log IDs",
       kind: ORG_PROJECT_TARGET,

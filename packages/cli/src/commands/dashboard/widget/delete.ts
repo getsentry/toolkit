@@ -64,7 +64,6 @@ export const deleteCommand = buildDeleteCommand(
     },
     parameters: {
       positional: dashboardArguments({
-        placeholder: "org/project/dashboard",
         usageHint: () =>
           sentry`dashboard widget delete <org>/ <id> (--index <n> | --title <name>)`,
       }),

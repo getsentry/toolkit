@@ -665,7 +665,7 @@ export const listCommand = buildListCommand("span", {
   },
   parameters: {
     positional: boundArguments({
-      placeholder: "org/project/trace-id",
+      args: [{ name: "trace-id", prefix: "org/project", optional: true }],
       brief: "[<org>/<project>] or [<org>/<project>/]<trace-id>",
       kind: ORG_PROJECT_TARGET,
       parse: parseSpanListInput,

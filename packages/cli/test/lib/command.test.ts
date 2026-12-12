@@ -48,6 +48,7 @@ import {
   clearLastCacheHitAge,
   setLastCacheHitAgeForTesting,
 } from "../../src/lib/response-cache.js";
+import { boundArguments } from "../../src/lib/positional-parse.js";
 import { buildRouteMap } from "../../src/lib/route-map.js";
 
 /** Minimal context for test commands */
@@ -197,18 +198,17 @@ describe("buildCommand", () => {
     expect(command).toBeDefined();
   });
 
-  test("retains the primary custom usage line for introspection", () => {
-    const command = buildCommand<Record<string, never>, string[]>({
+  test("takes the usage line of boundArguments from its args", () => {
+    const command = buildCommand({
       auth: false,
-      docs: {
-        brief: "Create things",
-        customUsage: ["<name>:<kind>..."],
-      },
+      docs: { brief: "Create things" },
       parameters: {
-        positional: {
-          kind: "array",
-          parameter: { brief: "Name and kind pairs", parse: String },
-        },
+        positional: boundArguments({
+          args: [{ name: "name:kind", prefix: "org", variadic: true }],
+          brief: "Name and kind pairs",
+          parse: (raw) => raw,
+          resolve: (raw) => Promise.resolve(raw),
+        }),
       },
       async *func() {
         // no-op
@@ -217,7 +217,7 @@ describe("buildCommand", () => {
 
     expect(
       (command as unknown as { __primaryUsage?: string }).__primaryUsage,
-    ).toBe("<name>:<kind>...");
+    ).toBe("[<org>/]<name>:<kind>...");
   });
 
   test("re-exports numberParser from Stricli", () => {
