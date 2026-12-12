@@ -360,6 +360,8 @@ View details of one or more issues
 **Flags:**
 - `-w, --web - Open in browser`
 - `--force - Allow --web to open more than 5 issues`
+- `--event <value> - Show this event of the issue instead of the latest one`
+- `--package <value>... - Show the version of this package on the event (repeatable)`
 - `--spans <value> - Span tree depth limit (number, "all" for unlimited, "no" to disable) - (default: "3")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 
@@ -390,6 +392,12 @@ View details of one or more issues
 | `org` | string \| null | Organization slug |
 | `replayIds` | array | Related Session Replay IDs |
 | `trace` | object \| null | Trace context from the latest event's span tree |
+| `seer` | object \| null | The issue's existing Seer analysis; null when it has none. Viewing never starts a run |
+| `suspectCommit` | object \| null | Commit Sentry suspects caused the event |
+| `codeLocation` | object \| null | Repository file of the event's most relevant in-app frame, from the project's code mappings |
+| `externalIssues` | array | Tickets linked through Sentry Apps |
+| `agentConversations` | array | AI agent conversations in the event's trace |
+| `packages` | object \| null | Versions of the packages named with --package, null for one the event did not record |
 
 **Examples:**
 
@@ -417,6 +425,15 @@ sentry issue view FRONT-ABC BACK-2 -w
 
 # Allow more than 5 browser tabs
 sentry issue view FRONT-ABC BACK-2 API-3 WEB-4 IOS-5 OPS-6 -w --force
+
+# View a specific event of the issue
+sentry issue view FRONT-ABC --event 4f1c3e3bd2a64ac8a9a1bd23e6d19a6a
+
+# Show which versions of two packages the event recorded
+sentry issue view FRONT-ABC --package react --package @sentry/react
+
+# Get the Seer root cause and suspect commit as JSON
+sentry issue view FRONT-ABC --json --fields shortId,seer,suspectCommit,codeLocation
 
 # Full JSON (issue fields + latest event + trace/replay context)
 sentry issue view FRONT-ABC --json

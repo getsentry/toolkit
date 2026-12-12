@@ -61,10 +61,16 @@ export {
 } from "./api/dropped-events.js";
 export { isNotFoundApiError } from "./api/error-guards.js";
 export {
+  type EventCommitters,
+  getEventCommitters,
+  getStacktraceLink,
+} from "./api/event-context.js";
+export {
   downloadEventAttachment,
   findEventAcrossOrgs,
   getEvent,
   getEventAttachment,
+  getIssueEvent,
   getLatestEvent,
   listEventAttachments,
   listIssueEvents,
@@ -108,6 +114,7 @@ export {
   prepareRawApiRequest,
   rawApiRequest,
 } from "./api/infrastructure.js";
+export { listAppIssueLinks } from "./api/issue-app-links.js";
 export {
   getIssueActivity,
   type IssueActivity,

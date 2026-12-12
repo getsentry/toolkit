@@ -19,6 +19,7 @@ import {
   partial,
   pick,
   pipe,
+  record,
   string,
   unknown,
 } from "valibot";
@@ -109,6 +110,80 @@ export const IssueViewOutputFields = object({
       }),
     ),
     description("Trace context from the latest event's span tree"),
+  ),
+  seer: pipe(
+    nullable(
+      object({
+        status: pipe(string(), description("Seer run status")),
+        rootCause: pipe(
+          nullable(string()),
+          description("Root cause Seer found, if any"),
+        ),
+        solution: pipe(
+          nullable(string()),
+          description("One-line summary of Seer's fix plan, if any"),
+        ),
+        failureReason: pipe(
+          nullable(string()),
+          description("Why the run failed, such as out_of_credits"),
+        ),
+      }),
+    ),
+    description(
+      "The issue's existing Seer analysis; null when it has none. Viewing never starts a run",
+    ),
+  ),
+  suspectCommit: pipe(
+    nullable(
+      object({
+        id: pipe(string(), description("Commit SHA")),
+        message: nullable(string()),
+        author: nullable(string()),
+        suspectCommitType: pipe(
+          nullable(string()),
+          description("How Sentry matched the commit"),
+        ),
+      }),
+    ),
+    description("Commit Sentry suspects caused the event"),
+  ),
+  codeLocation: pipe(
+    nullable(
+      object({
+        repository: nullable(string()),
+        path: nullable(string()),
+        line: nullable(number()),
+        url: pipe(string(), description("Link to the source file")),
+      }),
+    ),
+    description(
+      "Repository file of the event's most relevant in-app frame, from the project's code mappings",
+    ),
+  ),
+  externalIssues: pipe(
+    array(
+      object({
+        serviceType: pipe(string(), description("Sentry App slug")),
+        displayName: string(),
+        webUrl: string(),
+      }),
+    ),
+    description("Tickets linked through Sentry Apps"),
+  ),
+  agentConversations: pipe(
+    array(
+      object({
+        conversationId: string(),
+        spanId: nullable(string()),
+      }),
+    ),
+    description("AI agent conversations in the event's trace"),
+  ),
+  packages: pipe(
+    nullable(record(string(), nullable(string()))),
+    description(
+      "Versions of the packages named with --package, null for one the event did not record",
+    ),
   ),
 });
 
