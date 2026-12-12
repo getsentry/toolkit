@@ -21,7 +21,10 @@ import type {
 } from "../../api-client/types";
 import { ConfigurationError, UserInputError } from "../../errors";
 import type { CodeLocation } from "../../internal/code-location";
-import { buildIssueSideQuests } from "../../internal/issue-side-quests";
+import {
+  type AgentSpanSdk,
+  buildIssueSideQuests,
+} from "../../internal/issue-side-quests";
 import { sideQuestsSchema } from "../../internal/side-quests";
 import {
   dedupeReplayIds,
@@ -260,6 +263,7 @@ type IssueDetailsArgs = {
   relatedIssues?: RelatedIssues | undefined;
   projectSlug?: string | null | undefined;
   aiConversations?: AIConversationReference[] | undefined;
+  agentSpanWithoutConversation?: AgentSpanSdk | undefined;
   codeLocation?: CodeLocation | undefined;
   committers?: CommitterList | undefined;
   sourceMapDebug?: SourceMapDebug | undefined;
@@ -350,6 +354,7 @@ function buildIssueDetailsPayload({
   relatedIssues,
   projectSlug,
   aiConversations,
+  agentSpanWithoutConversation,
   codeLocation,
   committers,
   sourceMapDebug,
@@ -368,7 +373,10 @@ function buildIssueDetailsPayload({
     availableToolNames,
     directToolNames,
   };
-  const sideQuests = buildIssueSideQuests({ event, sourceMapDebug }, session);
+  const sideQuests = buildIssueSideQuests(
+    { event, sourceMapDebug, agentSpanWithoutConversation },
+    session,
+  );
   const eventPayload = buildIssueEventPayload({
     event,
     performanceTrace,
@@ -700,6 +708,7 @@ export default defineTool({
           event,
           performanceTrace,
           aiConversations,
+          agentSpanWithoutConversation,
           codeLocation,
           committers,
           sourceMapDebug,
@@ -755,6 +764,7 @@ export default defineTool({
         relatedIssues,
         projectSlug: context.constraints.projectSlug,
         aiConversations,
+        agentSpanWithoutConversation,
         codeLocation,
         committers,
         sourceMapDebug,
@@ -812,6 +822,7 @@ export default defineTool({
         event,
         performanceTrace,
         aiConversations,
+        agentSpanWithoutConversation,
         codeLocation,
         committers,
         sourceMapDebug,
@@ -852,6 +863,7 @@ export default defineTool({
       relatedIssues,
       projectSlug: context.constraints.projectSlug,
       aiConversations,
+      agentSpanWithoutConversation,
       codeLocation,
       committers,
       sourceMapDebug,
@@ -875,13 +887,14 @@ async function fetchEventEnrichment({
 }): Promise<{
   performanceTrace: Trace | undefined;
   aiConversations: AIConversationReference[];
+  agentSpanWithoutConversation: AgentSpanSdk | undefined;
   codeLocation: CodeLocation | undefined;
   committers: CommitterList | undefined;
   sourceMapDebug: SourceMapDebug | undefined;
 }> {
   const [
     performanceTrace,
-    aiConversations,
+    { aiConversations, agentSpanWithoutConversation },
     codeLocation,
     committers,
     sourceMapDebug,
@@ -919,6 +932,7 @@ async function fetchEventEnrichment({
   return {
     performanceTrace,
     aiConversations,
+    agentSpanWithoutConversation,
     codeLocation,
     committers,
     sourceMapDebug,
@@ -1117,23 +1131,70 @@ async function maybeFindAIConversationsForIssueEvent({
   apiService: SentryApiService;
   organizationSlug: string;
   event: Event;
-}): Promise<AIConversationReference[]> {
+}): Promise<{
+  aiConversations: AIConversationReference[];
+  agentSpanWithoutConversation: AgentSpanSdk | undefined;
+}> {
   const traceId = getEventTraceId(event);
   if (!traceId || !TRACE_ID_PATTERN.test(traceId)) {
-    return [];
+    return { aiConversations: [], agentSpanWithoutConversation: undefined };
   }
 
-  try {
-    return await findAIConversationsForTrace({
-      apiService,
-      organizationSlug,
-      traceId,
-      event,
-    });
-  } catch (error) {
-    logError(error);
-    return [];
+  const lookup = { apiService, organizationSlug, traceId, event };
+  // in parallel: most traces have no conversation, and then both lookups run
+  const [aiConversations, agentSpan] = await Promise.all([
+    findAIConversationsForTrace(lookup).catch((error: unknown) => {
+      logError(error);
+      return null;
+    }),
+    findAgentSpanForTrace(lookup).catch((error: unknown) => {
+      logError(error);
+      return undefined;
+    }),
+  ]);
+  return {
+    aiConversations: aiConversations ?? [],
+    // a failed conversation lookup can't show that the trace has none
+    agentSpanWithoutConversation:
+      aiConversations?.length === 0 ? agentSpan : undefined,
+  };
+}
+
+/**
+ * The SDK of one agent span in the trace, for the `missing_conversation_id`
+ * side quest. `gen_ai.operation.type` is derived by Relay; Sentry's Agents
+ * views filter agent runs with `gen_ai.operation.type:agent`.
+ */
+async function findAgentSpanForTrace({
+  apiService,
+  organizationSlug,
+  traceId,
+  event,
+}: {
+  apiService: SentryApiService;
+  organizationSlug: string;
+  traceId: string;
+  event: Event;
+}): Promise<AgentSpanSdk | undefined> {
+  const response = await apiService.searchEvents({
+    organizationSlug,
+    dataset: "spans",
+    query: `trace:${traceId} gen_ai.operation.type:agent`,
+    fields: ["span_id", "sdk.name", "sdk.version", "timestamp"],
+    limit: 1,
+    sort: "-timestamp",
+    ...buildConversationLookupTimeParams(event),
+  });
+  const data: unknown = (response as { data?: unknown } | null)?.data;
+  const row: unknown = Array.isArray(data) ? data.at(0) : undefined;
+  if (!row || typeof row !== "object") {
+    return undefined;
   }
+  const record = row as Record<string, unknown>;
+  return {
+    sdkName: getString(record["sdk.name"]),
+    sdkVersion: getString(record["sdk.version"]),
+  };
 }
 
 /**

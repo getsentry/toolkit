@@ -3633,6 +3633,105 @@ describe("side quests", () => {
     expect(await getSideQuestIds("MCP-SERVER-EQE")).toEqual([]);
   });
 
+  describe("missing conversation id", () => {
+    const traceId = "aaaa2222333344445555666677778888";
+
+    /**
+     * An event in a trace whose spans the two lookups find: `conversations`
+     * for `has:gen_ai.conversation.id`, `agentSpans` for agent spans.
+     */
+    function mockTrace({
+      conversations = [],
+      agentSpans = [],
+      conversationStatus = 200,
+    }: {
+      conversations?: Record<string, unknown>[];
+      agentSpans?: Record<string, unknown>[];
+      conversationStatus?: number;
+    }) {
+      const agentQueries: URLSearchParams[] = [];
+      mockLatestEvent({
+        ...eventFixture,
+        user: identifiedUser,
+        errors: [],
+        contexts: {
+          ...eventFixture.contexts,
+          trace: { type: "trace", trace_id: traceId, span_id: "error-span" },
+        },
+      });
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/events/",
+          ({ request }) => {
+            const { searchParams } = new URL(request.url);
+            const query = searchParams.get("query");
+            if (query === `trace:${traceId} has:gen_ai.conversation.id`) {
+              return conversationStatus === 200
+                ? HttpResponse.json({ data: conversations })
+                : HttpResponse.json({}, { status: conversationStatus });
+            }
+            if (query === `trace:${traceId} gen_ai.operation.type:agent`) {
+              agentQueries.push(searchParams);
+              return HttpResponse.json({ data: agentSpans });
+            }
+            return HttpResponse.json({ data: [] });
+          },
+        ),
+      );
+      return agentQueries;
+    }
+
+    const agentSpan = {
+      span_id: "agent-span",
+      "sdk.name": "sentry.javascript.node",
+      "sdk.version": "10.62.1",
+      timestamp: "2025-04-08T21:15:04+00:00",
+    };
+
+    it("suggests a conversation ID when agent spans have none", async () => {
+      const agentQueries = mockTrace({ agentSpans: [agentSpan] });
+
+      const result = await getIssueDetails.handler(params, experimentalContext);
+      const payload = getStructuredContent<SideQuests>(result);
+
+      const [quest] = payload.sideQuests ?? [];
+      expect(quest?.id).toBe("missing_conversation_id");
+      expect(quest?.tip).toContain("`Sentry.setConversationId(chatId)`");
+      const [query] = agentQueries;
+      expect(query?.get("dataset")).toBe("spans");
+      expect(query?.get("per_page")).toBe("1");
+      expect(query?.getAll("field")).toEqual([
+        "span_id",
+        "sdk.name",
+        "sdk.version",
+        "timestamp",
+      ]);
+    });
+
+    it("does not suggest one when the trace has a conversation ID", async () => {
+      mockTrace({
+        conversations: [
+          { "gen_ai.conversation.id": "conv-123", span_id: "span-123" },
+        ],
+        agentSpans: [agentSpan],
+      });
+
+      expect(await getSideQuestIds()).toEqual([]);
+    });
+
+    it("does not suggest one when the conversation lookup fails", async () => {
+      mockTrace({ agentSpans: [agentSpan], conversationStatus: 500 });
+
+      expect(await getSideQuestIds()).toEqual([]);
+    });
+
+    it("does not suggest one when the trace has no agent spans", async () => {
+      mockTrace({});
+
+      expect(await getSideQuestIds()).toEqual([]);
+    });
+  });
+
   describe("missing stack trace", () => {
     const defaultTags = createDefaultEvent().tags;
 

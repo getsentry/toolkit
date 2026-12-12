@@ -93,6 +93,69 @@ describe("buildIssueSideQuests", () => {
   });
 });
 
+describe("missing conversation id", () => {
+  // an identified user and no processing errors, so no other quest applies
+  const event = EventSchema.parse({
+    ...eventFixture,
+    user: { ...eventFixture.user, id: "8f3c2a" },
+    errors: [],
+  });
+
+  function getQuests(sdkName?: string, sdkVersion?: string) {
+    return buildIssueSideQuests(
+      { event, agentSpanWithoutConversation: { sdkName, sdkVersion } },
+      session,
+    );
+  }
+
+  it("suggests setting a conversation ID for a JavaScript agent", () => {
+    expect(getQuests("sentry.javascript.node", "10.62.1"))
+      .toMatchInlineSnapshot(`
+      [
+        {
+          "docs": "https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/#tracking-conversations",
+          "id": "missing_conversation_id",
+          "tip": "This trace's agent spans have no conversation ID, so they aren't grouped in Conversations. If the agent serves a chat, call \`Sentry.setConversationId(chatId)\` with the chat's ID at the start of each request that makes AI calls; use a short opaque ID.",
+        },
+      ]
+    `);
+  });
+
+  it("matches Python SDK names that carry the framework", () => {
+    const [quest] = getQuests("sentry.python.django", "2.64.0") ?? [];
+
+    expect(quest?.tip).toContain(
+      "`sentry_sdk.ai.set_conversation_id(chat_id)`",
+    );
+    expect(quest?.docs).toBe(
+      "https://docs.sentry.io/platforms/python/agent-tracing/#tracking-conversations",
+    );
+  });
+
+  it("asks for an upgrade when the SDK can't feed Conversations", () => {
+    const [quest] = getQuests("sentry.javascript.nextjs", "10.37.0") ?? [];
+
+    expect(quest?.tip).toContain(
+      "upgrade the SDK to 10.61.0 or later and call `Sentry.setConversationId(chatId)`",
+    );
+  });
+
+  it("omits the upgrade when the SDK version is unknown", () => {
+    const [quest] = getQuests("sentry.python") ?? [];
+
+    expect(quest?.tip).not.toContain("upgrade");
+  });
+
+  it("skips SDKs without a conversation ID API", () => {
+    expect(getQuests("sentry.ruby", "6.0.0")).toBeUndefined();
+    expect(getQuests(undefined, "10.62.1")).toBeUndefined();
+  });
+
+  it("skips traces without an agent span missing the ID", () => {
+    expect(buildIssueSideQuests({ event }, session)).toBeUndefined();
+  });
+});
+
 function setFrameDebugId(
   debug: SourceMapDebug,
   frameIndex: number,

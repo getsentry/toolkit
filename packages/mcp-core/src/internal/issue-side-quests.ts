@@ -23,6 +23,17 @@ export interface IssueSideQuestInput {
   event: Event;
   /** Optional; a detector works without it. */
   sourceMapDebug?: SourceMapDebug | undefined;
+  /**
+   * An agent span in the event's trace, set only when no span in the trace has
+   * a `gen_ai.conversation.id`.
+   */
+  agentSpanWithoutConversation?: AgentSpanSdk | undefined;
+}
+
+/** The SDK that sent an agent span, from the span's `sdk.*` attributes. */
+export interface AgentSpanSdk {
+  sdkName?: string | undefined;
+  sdkVersion?: string | undefined;
 }
 
 /**
@@ -33,6 +44,7 @@ export const ISSUE_SIDE_QUEST_IDS = {
   jsSourceMaps: "js_source_maps",
   missingStackTrace: "missing_stack_trace",
   missingUserIdentity: "missing_user_identity",
+  missingConversationId: "missing_conversation_id",
 } as const;
 
 const MAX_FILES = 3;
@@ -604,10 +616,92 @@ function detectMissingStackTrace({
   );
 }
 
+/**
+ * How to set a conversation ID, by the agent span's `sdk.name`. `minVersion`
+ * is the first release that sends `gen_ai` spans as standalone items, which
+ * Conversations needs; the APIs themselves are older (JavaScript 10.37.0,
+ * Python 2.51.0). Python SDK names carry the framework, as in
+ * `sentry.python.django`.
+ */
+const CONVERSATION_ID_BY_SDK: readonly {
+  matches: (sdkName: string) => boolean;
+  call: string;
+  minVersion: string;
+  docs: string;
+}[] = [
+  {
+    matches: (sdkName) => sdkName.startsWith("sentry.javascript."),
+    call: "Sentry.setConversationId(chatId)",
+    minVersion: "10.61.0",
+    docs: "https://docs.sentry.io/platforms/javascript/guides/node/agent-tracing/#tracking-conversations",
+  },
+  {
+    matches: (sdkName) =>
+      sdkName === "sentry.python" || sdkName.startsWith("sentry.python."),
+    call: "sentry_sdk.ai.set_conversation_id(chat_id)",
+    minVersion: "2.64.0",
+    docs: "https://docs.sentry.io/platforms/python/agent-tracing/#tracking-conversations",
+  },
+];
+
+function parseVersion(version: string): number[] | null {
+  const match = /^(\d+)\.(\d+)\.(\d+)/.exec(version);
+  return match ? match.slice(1).map(Number) : null;
+}
+
+/** Whether `version` is below `min`; false when either doesn't parse. */
+function isOlderThan(version: string | undefined, min: string): boolean {
+  const current = version ? parseVersion(version) : null;
+  const minimum = parseVersion(min);
+  if (!current || !minimum) {
+    return false;
+  }
+  for (const [index, part] of current.entries()) {
+    const other = minimum[index] ?? 0;
+    if (part !== other) {
+      return part < other;
+    }
+  }
+  return false;
+}
+
+/**
+ * Suggests setting a conversation ID when the event's trace has agent spans
+ * (`gen_ai.operation.type:agent`, which Relay derives and Sentry's Agents
+ * views filter on) and no span in the trace has `gen_ai.conversation.id`, so
+ * the agent's turns can't be grouped in Conversations. Only JavaScript and
+ * Python SDKs have the API, so other SDKs get no quest.
+ *
+ * Not every agent serves a chat, and Sentry's docs say to leave the ID out
+ * when there is none, so the tip says when it applies.
+ */
+function detectMissingConversationId({
+  agentSpanWithoutConversation: span,
+}: IssueSideQuestInput): SideQuestCandidate | null {
+  const sdkName = span?.sdkName;
+  const sdk = sdkName
+    ? CONVERSATION_ID_BY_SDK.find(({ matches }) => matches(sdkName))
+    : undefined;
+  if (!span || !sdk) {
+    return null;
+  }
+  const call = inlineCode(sdk.call);
+  const fix = isOlderThan(span.sdkVersion, sdk.minVersion)
+    ? `upgrade the SDK to ${sdk.minVersion} or later and call ${call}`
+    : `call ${call}`;
+  return {
+    rank: 15,
+    id: ISSUE_SIDE_QUEST_IDS.missingConversationId,
+    tip: `This trace's agent spans have no conversation ID, so they aren't grouped in Conversations. If the agent serves a chat, ${fix} with the chat's ID at the start of each request that makes AI calls; use a short opaque ID.`,
+    docs: sdk.docs,
+  };
+}
+
 const DETECTORS: readonly SideQuestDetector<IssueSideQuestInput>[] = [
   detectJsSourceMapFailure,
   detectMissingStackTrace,
   detectMissingUserIdentity,
+  detectMissingConversationId,
 ];
 
 /** The side quests an issue's event points to, most useful first. */
