@@ -79,6 +79,7 @@ describe("get_issue_breadcrumbs", () => {
           },
         ],
         "eventId": "7ca573c0f4814912aaa9bdc77d1a7d51",
+        "eventTimestamp": "2025-04-08T21:15:04.000Z",
         "issueId": "CLOUDFLARE-MCP-41",
       }
     `);
@@ -122,6 +123,48 @@ describe("get_issue_breadcrumbs", () => {
     );
   });
 
+  it("flags only breadcrumbs recorded after the event", async () => {
+    const timestamps = [
+      "2025-04-08T21:15:03Z",
+      "2025-04-08T21:15:04Z",
+      "2025-04-08T21:15:05Z",
+      "not-a-date",
+      "2025-04-08T21:15:06Z",
+    ];
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-41/events/latest/",
+        () =>
+          HttpResponse.json({
+            ...eventFixture,
+            dateCreated: "2025-04-08T21:15:04Z",
+            entries: [
+              {
+                type: "breadcrumbs",
+                data: {
+                  values: timestamps.map((timestamp) => ({ timestamp })),
+                },
+              },
+            ],
+          }),
+        { once: true },
+      ),
+    );
+    const result = await getIssueBreadcrumbs.handler(
+      {
+        organizationSlug: "sentry-mcp-evals",
+        regionUrl: null,
+        issueId: "CLOUDFLARE-MCP-41",
+        eventId: "latest",
+      },
+      context,
+    );
+    expect(getStructuredContent(result)).toMatchObject({
+      eventTimestamp: "2025-04-08T21:15:04.000Z",
+      timingNote: expect.stringContaining("2 breadcrumbs"),
+    });
+  });
+
   it("handles an event with no breadcrumbs", async () => {
     mswServer.use(
       http.get(
@@ -150,6 +193,7 @@ describe("get_issue_breadcrumbs", () => {
     expect(getStructuredContent(result)).toEqual({
       issueId: "CLOUDFLARE-MCP-41",
       eventId: "7ca573c0f4814912aaa9bdc77d1a7d51",
+      eventTimestamp: "2025-04-08T21:15:04.000Z",
       breadcrumbs: [],
     });
   });

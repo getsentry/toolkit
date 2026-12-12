@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SentryApiService } from "../../api-client/index";
+import { getEventTimestamp } from "../../tools/support/issue-event-payload";
 
 const MAX_MESSAGE_LENGTH = 120;
 const MAX_DATA_LENGTH = 200;
@@ -7,6 +8,14 @@ const MAX_DATA_LENGTH = 200;
 export const issueBreadcrumbsOutputSchema = z.object({
   issueId: z.string(),
   eventId: z.string(),
+  eventTimestamp: z
+    .string()
+    .nullable()
+    .describe("The event timestamp in UTC, when available."),
+  timingNote: z
+    .string()
+    .optional()
+    .describe("Timing caveat when breadcrumbs were recorded after the event."),
   breadcrumbs: z
     .array(
       z.object({
@@ -28,7 +37,7 @@ export const issueBreadcrumbsOutputSchema = z.object({
           ),
       }),
     )
-    .describe("The trail of events leading up to the error, oldest first."),
+    .describe("Breadcrumbs in the order recorded by the event."),
 });
 
 type BreadcrumbValue = {
@@ -61,10 +70,22 @@ export async function fetchIssueBreadcrumbs(
     | { values?: BreadcrumbValue[] }
     | undefined;
 
+  const eventTime = getEventTimestamp(event);
+  const breadcrumbs = (entryData?.values ?? []).map(mapBreadcrumb);
+  const lateCount = eventTime
+    ? breadcrumbs.filter(
+        ({ timestamp }) =>
+          timestamp !== null && Date.parse(timestamp) > eventTime.getTime(),
+      ).length
+    : 0;
   return {
     issueId,
     eventId: event.id,
-    breadcrumbs: (entryData?.values ?? []).map(mapBreadcrumb),
+    eventTimestamp: eventTime?.toISOString() ?? null,
+    ...(lateCount > 0 && {
+      timingNote: `${lateCount} ${lateCount === 1 ? "breadcrumb has" : "breadcrumbs have"} a timestamp after the event. The trail may include activity that happened later.`,
+    }),
+    breadcrumbs,
   };
 }
 
