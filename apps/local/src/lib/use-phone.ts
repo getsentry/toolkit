@@ -1,0 +1,28 @@
+import { useSyncExternalStore } from "react";
+
+/**
+ * Below Tailwind's `sm` breakpoint. Phones get bottom sheets instead of
+ * popovers, and details open in a bottom drawer.
+ */
+const PHONE_QUERY = "(max-width: 39.99rem)";
+
+/** jsdom has no matchMedia, so a missing one counts as a wider screen. */
+function phoneQuery(): MediaQueryList | undefined {
+  return typeof window.matchMedia === "function"
+    ? window.matchMedia(PHONE_QUERY)
+    : undefined;
+}
+
+function subscribe(onChange: () => void) {
+  const query = phoneQuery();
+  query?.addEventListener("change", onChange);
+  return () => query?.removeEventListener("change", onChange);
+}
+
+function isPhone() {
+  return phoneQuery()?.matches ?? false;
+}
+
+export function usePhone(): boolean {
+  return useSyncExternalStore(subscribe, isPhone);
+}

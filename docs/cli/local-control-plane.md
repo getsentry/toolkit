@@ -247,8 +247,9 @@ original expiry time, the header shows **Saved until** with that deadline. Older
 receivers do not imply a new three-hour countdown when the viewer opens.
 
 Capture actions sit at the right of the capture header as icon buttons with
-tooltips. On narrow screens they are in the **Capture actions** (⋮) menu, and on
-phones an event's detail opens in a bottom drawer. Every
+tooltips. On narrow screens they are in the **Capture actions** (⋮) menu, which
+opens from the bottom. On phones, an event's detail, the session picker,
+filters, sort, columns, and dialogs open from the bottom too. Every
 capture shows the same actions in the same order; one that does not apply stays
 in place, greyed out, and says why. Each one is labeled by its scope:
 

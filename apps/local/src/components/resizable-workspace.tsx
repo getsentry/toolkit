@@ -9,6 +9,7 @@ import {
 } from "react";
 import { type LayoutStorage, useDefaultLayout } from "react-resizable-panels";
 import { DetailDrawerContext } from "@/lib/detail-drawer.ts";
+import { usePhone } from "@/lib/use-phone.ts";
 import {
   Drawer,
   DrawerContent,
@@ -33,8 +34,6 @@ const MAX_LIST_WIDTH = 640;
 const MIN_INSPECTOR_WIDTH = 320;
 /** Matches Tailwind's `md` breakpoint; narrower windows stack the list above the inspector. */
 const WIDE_QUERY = "(min-width: 48rem)";
-/** Below Tailwind's `sm` breakpoint the list fills the screen and details open in a bottom drawer. */
-const PHONE_QUERY = "(max-width: 39.99rem)";
 
 /** A browser storage policy must not break the workspace, so storage errors are ignored. */
 const layoutStorage: LayoutStorage = {
@@ -71,22 +70,6 @@ function isWide() {
   return wideQuery()?.matches ?? true;
 }
 
-function phoneQuery(): MediaQueryList | undefined {
-  return typeof window.matchMedia === "function"
-    ? window.matchMedia(PHONE_QUERY)
-    : undefined;
-}
-
-function subscribeToPhone(onChange: () => void) {
-  const query = phoneQuery();
-  query?.addEventListener("change", onChange);
-  return () => query?.removeEventListener("change", onChange);
-}
-
-function isPhone() {
-  return phoneQuery()?.matches ?? false;
-}
-
 /** Keep the inspector readable while allowing each list's width to follow the user. */
 export function ResizableWorkspace({
   list,
@@ -102,7 +85,8 @@ export function ResizableWorkspace({
   const setDetailOpen = sharedDrawer?.setOpen ?? setLocalDetailOpen;
   const phoneList = useRef<HTMLElement>(null);
   const wide = useSyncExternalStore(subscribeToWide, isWide);
-  const phone = useSyncExternalStore(subscribeToPhone, isPhone);
+  // On phones the list fills the screen and details open in a bottom drawer.
+  const phone = usePhone();
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: storageKey,
     onlySaveAfterUserInteractions: true,
@@ -184,7 +168,11 @@ export function ResizableWorkspace({
             {list}
           </aside>
           <Drawer open={detailOpen} onOpenChange={setDetailOpen}>
-            <DrawerContent aria-label="Details">
+            <DrawerContent
+              aria-label="Details"
+              // Opens tall so the event is readable without dragging it up.
+              className="h-[85dvh] max-h-[85dvh]"
+            >
               <DrawerTitle className="sr-only">Details</DrawerTitle>
               <DrawerDescription className="sr-only">
                 Swipe down or press Escape to go back to the list.
