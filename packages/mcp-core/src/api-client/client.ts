@@ -109,6 +109,7 @@ import {
   getIssueUrl as getIssueUrlUtil,
   getLogUrl as getLogUrlUtil,
   getMonitorUrl as getMonitorUrlUtil,
+  getOrganizationSettingsUrl as getOrganizationSettingsUrlUtil,
   getPreprodSnapshotUrl as getPreprodSnapshotUrlUtil,
   getProfileUrl as getProfileUrlUtil,
   getProfilingExplorerUrl,
@@ -985,6 +986,15 @@ export class SentryApiService {
 
   getSeerAutoReloadUrl(organizationSlug: string): string {
     return getSeerAutoReloadUrlUtil(this.host, organizationSlug, this.protocol);
+  }
+
+  getOrganizationSettingsUrl(organizationSlug: string, path: string): string {
+    return getOrganizationSettingsUrlUtil(
+      this.host,
+      organizationSlug,
+      path,
+      this.protocol,
+    );
   }
 
   getInvestigationUrl(

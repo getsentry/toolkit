@@ -194,11 +194,77 @@ function matchesIntegration(url: URL, integration: IssueIntegration): boolean {
   }
 }
 
-async function nativeCandidates(
+const NATIVE_PROVIDERS = [
+  {
+    name: "GitHub",
+    slug: "github",
+    keys: ["github", "github_enterprise"],
+    owns: (url: URL) => url.hostname === "github.com",
+  },
+  {
+    name: "Jira",
+    slug: "jira",
+    keys: ["jira", "jira_server"],
+    owns: (url: URL) =>
+      url.hostname.endsWith(".atlassian.net") ||
+      /\/browse\/[a-z][a-z\d]*-\d+$/i.test(pathOf(url)),
+  },
+  {
+    name: "GitLab",
+    slug: "gitlab",
+    keys: ["gitlab"],
+    owns: (url: URL) =>
+      url.hostname === "gitlab.com" || pathOf(url).includes("/-/"),
+  },
+  {
+    name: "Bitbucket",
+    slug: "bitbucket",
+    keys: ["bitbucket"],
+    owns: (url: URL) => url.hostname === "bitbucket.org",
+  },
+  {
+    name: "Azure DevOps",
+    slug: "vsts",
+    keys: ["vsts"],
+    owns: (url: URL) => !!azureAccount(url),
+  },
+];
+
+/** Say which integration is missing, since retrying cannot fix an installation gap. */
+function noMatchingIntegrationError(
   apiService: SentryApiService,
   params: IssueLinkParams,
   url: URL,
-): Promise<IssueIntegration[]> {
+  integrations: IssueIntegration[],
+): UserInputError {
+  const provider = NATIVE_PROVIDERS.find(({ owns }) => owns(url));
+  if (!provider) {
+    return new UserInputError(
+      "No active issue integration matches this URL. Use a GitHub, Jira, GitLab, Bitbucket, or Azure DevOps issue or pull request URL, or provide appSlug for a Sentry App.",
+    );
+  }
+  const settingsUrl = apiService.getOrganizationSettingsUrl(
+    params.organizationSlug,
+    `integrations/${provider.slug}/`,
+  );
+  const installed = integrations.filter((integration) =>
+    provider.keys.includes(integration.provider.key),
+  );
+  if (!installed.length) {
+    return new UserInputError(
+      `Organization '${params.organizationSlug}' has no ${provider.name} integration that can link issues, so Sentry cannot link this URL. Someone who can manage integrations in the organization can install it at ${settingsUrl}. Retrying will fail until it is installed.`,
+    );
+  }
+  return new UserInputError(
+    `No active ${provider.name} integration covers this URL. The organization's ${provider.name} integrations: ${describeIntegrations(installed)}. Install or reconnect ${provider.name} for the account that owns this URL at ${settingsUrl}. Retrying will fail until one covers it.`,
+  );
+}
+
+async function nativeIntegration(
+  apiService: SentryApiService,
+  params: IssueLinkParams,
+  url: URL,
+): Promise<IssueIntegration> {
   const integrations = await apiService.listIssueIntegrations(params);
   const candidates = integrations.filter(
     (integration) =>
@@ -211,7 +277,16 @@ async function nativeCandidates(
       "The selected integration does not match the external issue URL or is not active.",
     );
   }
-  return candidates;
+  const [integration] = candidates;
+  if (!integration) {
+    throw noMatchingIntegrationError(apiService, params, url, integrations);
+  }
+  if (candidates.length > 1) {
+    throw new UserInputError(
+      `Multiple installed issue integrations match this URL. Provide integrationId to select one: ${describeIntegrations(candidates)}.`,
+    );
+  }
+  return integration;
 }
 
 function describeIntegrations(integrations: IssueIntegration[]): string {
@@ -251,18 +326,7 @@ export async function linkExternalIssue(
 ): Promise<IssueLinkResult> {
   const { params, url } = validatedParams(input);
   if (params.appSlug) return await linkAppIssue(apiService, params);
-  const candidates = await nativeCandidates(apiService, params, url);
-  const [integration] = candidates;
-  if (!integration) {
-    throw new UserInputError(
-      "No active issue integration matches this URL. Use a supported issue or pull request URL, or provide appSlug for a Sentry App.",
-    );
-  }
-  if (candidates.length > 1) {
-    throw new UserInputError(
-      `Multiple installed issue integrations match this URL. Provide integrationId to select one: ${describeIntegrations(candidates)}.`,
-    );
-  }
+  const integration = await nativeIntegration(apiService, params, url);
   const { issue, changed } = await apiService.linkNativeExternalIssue({
     ...params,
     integrationId: String(integration.id),
