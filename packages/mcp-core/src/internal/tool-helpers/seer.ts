@@ -10,7 +10,11 @@ import { isPlainObject, lookupKnownKey } from "../type-guards";
 type AutofixRun = NonNullable<AutofixRunState["autofix"]>;
 
 export const SEER_POLLING_INTERVAL = 5000; // 5 seconds
-export const SEER_TIMEOUT = 5 * 60 * 1000; // 5 minutes
+// MCP clients built on the TypeScript SDK drop a request after 60s by default
+// (error -32001). Stop polling well before that, leaving room for the last
+// poll, and let the agent call again, which resumes the same run instead of
+// starting a new one.
+export const SEER_TIMEOUT = 40 * 1000;
 export const SEER_MAX_RETRIES = 3; // Maximum retries for transient failures
 export const SEER_INITIAL_RETRY_DELAY = 1000; // 1 second initial retry delay
 
