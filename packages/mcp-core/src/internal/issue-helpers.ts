@@ -14,12 +14,13 @@ import { resolveScopedOrganizationSlug } from "./url-scope";
  * Extracts the Sentry issue ID and organization slug from a full URL
  *
  * @param url - A full Sentry issue URL
- * @returns Object containing the numeric issue ID and organization slug (if found)
+ * @returns Object containing the numeric issue ID and organization slug (if found).
+ *   URLs such as https://sentry.io/issues/123 name no organization.
  * @throws Error if the input is invalid
  */
 export function extractIssueId(url: string): {
   issueId: string;
-  organizationSlug: string;
+  organizationSlug: string | undefined;
 } {
   if (!url || typeof url !== "string") {
     throw new UserInputError(
@@ -67,12 +68,6 @@ export function extractIssueId(url: string): {
     if (hostParts.length > 2 && hostParts[0] !== "www") {
       organizationSlug = hostParts[0];
     }
-  }
-
-  if (!organizationSlug) {
-    throw new UserInputError(
-      "Invalid Sentry issue URL. Could not determine organization.",
-    );
   }
 
   return { issueId, organizationSlug };
@@ -136,6 +131,14 @@ export function parseIssueParams({
 } {
   if (issueUrl) {
     const resolved = extractIssueId(issueUrl);
+    if (!resolved.organizationSlug) {
+      if (!organizationSlug) {
+        throw new UserInputError(
+          `Issue URL ${issueUrl} does not name an organization. Pass \`organizationSlug\` with \`issueId\` ("${resolved.issueId}") instead, or use the organization's issue URL, such as https://<organization>.sentry.io/issues/${resolved.issueId}. Call find_organizations to list organization slugs.`,
+        );
+      }
+      return { organizationSlug, issueId: parseIssueId(resolved.issueId) };
+    }
     return {
       organizationSlug: resolveScopedOrganizationSlug({
         resourceLabel: "Issue",
