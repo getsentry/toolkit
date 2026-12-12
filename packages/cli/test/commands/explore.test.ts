@@ -956,6 +956,82 @@ describe("sentry explore", () => {
       expect(result.getStdout()).not.toContain("Next:");
     });
 
+    test("splits aggregates into their top groups by the non-aggregate fields", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--time-series",
+        "--dataset",
+        "spans",
+        "-F",
+        "span.op",
+        "-F",
+        "p95(span.duration)",
+        "--sort",
+        "-p95(span.duration)",
+        "-n",
+        "3",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["p95(span.duration)"],
+          dataset: "spans",
+          groupBy: ["span.op"],
+          sort: "-p95(span.duration)",
+          limit: 3,
+        }),
+      );
+    });
+
+    test("leaves the group count and ranking to the defaults", async () => {
+      const result = await runExploreArgs([
+        "test-org/",
+        "--json",
+        "--time-series",
+        "-F",
+        "release",
+        "-F",
+        "count()",
+      ]);
+
+      expect(result.exitCode).toBe(0);
+      const options = queryEventsTimeSeriesSpy.mock.calls[0]?.[1];
+      expect(options).toMatchObject({
+        fields: ["count()"],
+        groupBy: ["release"],
+      });
+      expect(options?.limit).toBeUndefined();
+      expect(options?.sort).toBeUndefined();
+    });
+
+    test("groups a resolved --metric by the other fields", async () => {
+      resolveTargetSpy.mockResolvedValue({ org: "test-org", project: "web" });
+      const { context } = createContext();
+
+      await func.call(
+        context,
+        {
+          ...TIME_SERIES_FLAGS,
+          metric: "cache.hit_rate",
+          agg: "avg",
+          field: ["cache.key"],
+        },
+        "test-org/web",
+      );
+
+      expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+        "test-org",
+        expect.objectContaining({
+          fields: ["avg(value,cache.hit_rate,distribution,none)"],
+          dataset: "tracemetrics",
+          groupBy: ["cache.key"],
+        }),
+      );
+    });
+
     test.each([
       {
         name: "removed interval flag",
@@ -963,9 +1039,9 @@ describe("sentry explore", () => {
         error: "No flag registered for --interval",
       },
       {
-        name: "non-aggregate fields",
-        args: ["--time-series", "auto", "-F", "project", "-F", "count()"],
-        error: "Grouping is not supported: project",
+        name: "grouping fields without an aggregate",
+        args: ["--time-series", "auto", "-F", "project"],
+        error: "Time series need an aggregate field to plot",
       },
       {
         name: "replays",
@@ -978,14 +1054,19 @@ describe("sentry explore", () => {
         error: "--cursor is only available for tables",
       },
       {
-        name: "sort",
+        name: "sort without grouping",
         args: ["--time-series", "auto", "--sort", "-count()"],
-        error: "--sort is only available for tables",
+        error: "--sort ranks the groups of a grouped time series",
       },
       {
-        name: "explicit limit",
-        args: ["--time-series", "auto", "--limit", "25"],
-        error: "--limit is only available for tables",
+        name: "limit without grouping",
+        args: ["--time-series", "auto", "--limit", "5"],
+        error: "--limit ranks the groups of a grouped time series",
+      },
+      {
+        name: "more groups than Sentry returns",
+        args: ["--time-series", "auto", "-F", "release", "-n", "11"],
+        error: "A grouped time series returns at most 10 groups",
       },
       {
         name: "unsupported time-series interval",
@@ -997,18 +1078,6 @@ describe("sentry explore", () => {
         args: ["--time-series", "auto", "--dataset", "metrics"],
         error:
           "The metrics dataset requires --metric or explicit --field flags",
-      },
-      {
-        name: "metric grouping fields",
-        args: [
-          "--time-series",
-          "auto",
-          "--metric",
-          "llm.token_usage",
-          "-F",
-          "project",
-        ],
-        error: "Grouping is not supported: project",
       },
     ])("rejects $name before querying the API", async ({ args, error }) => {
       const result = await runExploreArgs(["test-org/", ...args]);

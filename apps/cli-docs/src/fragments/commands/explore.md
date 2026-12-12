@@ -16,17 +16,23 @@ snapshot and exits; it does not follow live data.
 
 Temporal queries support errors, spans, logs, and metrics. Metrics require
 `--metric` or an explicit aggregate in the raw tracemetrics format described
-below. Grouping columns, replays, `--sort`, `--limit`, and `--cursor` are not
-supported in temporal mode. Use a tabular query to break down a series by a field
-or inspect individual events.
+below. Replays and `--cursor` are table-only.
+
+A non-aggregate `--field` splits each aggregate into one series per top group,
+such as `-F release -F "count()"`. The CLI asks for the top 9 groups, as the
+Explore page does; `--limit` (`-n`) picks 1 to 10. `--sort` ranks the groups,
+and without it they rank by the first aggregate, descending. Each aggregate also
+gets an "Other" series for the events outside the top groups. `--sort` and
+`--limit` need a grouping field in temporal mode.
 
 JSON output includes `timeSeries`, `meta`, and `dataset`. Each series retains its
-bucket timestamps, values, and available sampling or completeness metadata.
+bucket timestamps, values, and available sampling or completeness metadata. A
+grouped series names its group in `groupBy`, with `meta.order` and `meta.isOther`.
 Null values remain null, and incomplete buckets remain marked as incomplete;
 recent buckets may still be waiting for ingestion or for the interval to end.
 Temporal output has no pagination cursor.
 
-In terminals with Kitty or Sixel graphics support, each numeric aggregate gets
+In terminals with Kitty or Sixel graphics support, each numeric series gets
 its own chart with a value axis, UTC time labels, and a colored aggregate legend,
 using the same presentation as dashboard charts. Null and incomplete buckets leave
 gaps; a table below the chart retains their timestamps, original values, and
