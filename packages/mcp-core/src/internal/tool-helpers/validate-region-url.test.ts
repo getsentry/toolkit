@@ -52,6 +52,16 @@ describe("validateRegionUrl", () => {
       ).toThrow("The domain 'evil.sentry.io' is not allowed");
     });
 
+    it("tells callers how to recover when given an organization webUrl", () => {
+      expect(() =>
+        validateRegionUrl("https://my-org.sentry.io", "sentry.io"),
+      ).toThrow(
+        new UserInputError(
+          "Invalid regionUrl. The domain 'my-org.sentry.io' is not allowed. Allowed domains are: sentry.io, us.sentry.io, de.sentry.io. Pass the `regionUrl` from `find_organizations`, not the organization's `webUrl`, or omit `regionUrl`.",
+        ),
+      );
+    });
+
     it("rejects completely different domains", () => {
       expect(() => validateRegionUrl("https://evil.com", "sentry.io")).toThrow(
         UserInputError,
