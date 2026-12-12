@@ -7,26 +7,30 @@
 import type { SentryContext } from "../../../context.js";
 import { createMetricAlertRule } from "../../../lib/api-client.js";
 import { sentry } from "../../../lib/app-identity.js";
-import type { ParsedOrgProject } from "../../../lib/arg-parsing.js";
+import {
+  type ParsedOrgProject,
+  parseOrgProjectInput,
+} from "../../../lib/arg-parsing.js";
 import { buildCommand, numberParser } from "../../../lib/command.js";
 import {
   aggregateParser,
   choiceParser,
   parseEnvironment,
+  ORG_PROJECT_TARGET,
   parseOwner,
-  parseProjectList,
-  parseText,
   parseWorkflowList,
 } from "../../../lib/completion-target.js";
 import { stringifyUnknown, ValidationError } from "../../../lib/errors.js";
 import { warning } from "../../../lib/formatters/colors.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import { DRY_RUN_ALIASES, DRY_RUN_FLAG } from "../../../lib/mutate-command.js";
-import { resolveOrgOnlyTarget } from "../../../lib/resolve-target.js";
 import {
-  type OrgProjectTarget,
-  orgProjectTarget,
-} from "../../../lib/target-positional.js";
+  type BoundArguments,
+  boundArguments,
+} from "../../../lib/positional-parse.js";
+import { resolveEffectiveOrg } from "../../../lib/region.js";
+import { resolveOrgOptionalTarget } from "../../../lib/resolve-target.js";
+import { applySentryUrlContext } from "../../../lib/sentry-url-parser.js";
 import {
   METRIC_ALERT_DATASET_BRIEF,
   METRIC_ALERT_DATASET_NAMES,
@@ -35,7 +39,6 @@ import {
 import {
   METRIC_ALERT_FIELD_COMPLETION,
   METRIC_TIME_WINDOW_VALUES,
-  normalizeProjectList,
   parseJsonObjectList,
   parseWorkflowIds,
   resolveMetricDataset,
@@ -50,13 +53,9 @@ import type {
 import { MetricAlertCreateOutputSchema } from "../../../generated/output-schemas/alert.js";
 
 type CreateFlags = {
-  readonly name: string;
-  readonly query: string;
   readonly aggregate: string;
   readonly dataset: string;
   readonly "time-window": number;
-  readonly trigger?: string[];
-  readonly project?: string[];
   readonly environment?: string;
   readonly owner?: string;
   readonly workflow?: string[];
@@ -72,16 +71,91 @@ function formatCreated(result: MetricAlertCreateOutput): string {
   return `Created metric alert rule ${result.id ?? "(unknown id)"} in ${result.org}: ${result.name} (${result.status ?? "active"}).`;
 }
 
-function resolveMetricCreateOrg(
-  parsed: ParsedOrgProject,
-  cwd: string,
-): Promise<string> {
-  return resolveOrgOnlyTarget(
-    parsed,
-    cwd,
-    "alert metrics create",
-    sentry`alert metrics create <org>/`,
-  );
+const USAGE = "<org>/<project>[,<project>...] <name> <query> <trigger...>";
+const usageHint = () => sentry`alert metrics create ${USAGE}`;
+
+/** `alert metrics create` arguments, in the order they are passed. */
+type CreateInput = {
+  readonly target: ParsedOrgProject;
+  readonly name: string;
+  readonly query: string;
+  readonly triggers: readonly string[];
+};
+
+/** Where the rule goes: its organization and the projects it watches. */
+type CreateTarget = {
+  readonly org: string;
+  readonly projects: readonly string[];
+};
+
+/**
+ * Parse `<org>/<project>[,<project>...] <name> <query> <trigger...>`.
+ *
+ * @throws {ValidationError} When fewer than four arguments are given, or the
+ *   target is not a valid project target
+ */
+function parseCreateInput(args: readonly string[]): CreateInput {
+  const [target, name, query, ...triggers] = args;
+  if (
+    target === undefined ||
+    name === undefined ||
+    query === undefined ||
+    triggers.length === 0
+  ) {
+    throw new ValidationError(
+      "Pass the project target, the rule name, the query, then at least one trigger.\n\n" +
+        `Usage: ${usageHint()}`,
+    );
+  }
+  return {
+    target: parseOrgProjectInput(target, { multi: true }).parsed,
+    name,
+    query,
+    triggers,
+  };
+}
+
+/**
+ * Resolve the organization and the project slugs of the target. A bare
+ * `<project>` finds its organization; the slugs of `<org>/<p1>,<p2>` go to
+ * Sentry as typed.
+ *
+ * @throws {ValidationError} When the target names no project
+ */
+async function resolveCreateTarget(
+  input: CreateInput,
+  context: SentryContext,
+  raw: readonly string[],
+): Promise<CreateTarget> {
+  const { baseUrl } = parseOrgProjectInput(raw[0], { multi: true });
+  if (baseUrl) {
+    applySentryUrlContext(baseUrl);
+  }
+  const { target } = input;
+  if (target.type === "explicit") {
+    return {
+      org: await resolveEffectiveOrg(target.org),
+      projects: target.projects ?? [target.project],
+    };
+  }
+  // A bare slug may still be a project; anything else names none
+  const resolved =
+    target.type === "project-search"
+      ? await resolveOrgOptionalTarget(
+          target,
+          context.cwd,
+          "alert metrics create",
+          usageHint(),
+        )
+      : undefined;
+  if (!resolved?.project) {
+    throw new ValidationError(
+      "A metric alert rule needs at least one project.\n\n" +
+        `Usage: ${usageHint()}`,
+      "project",
+    );
+  }
+  return { org: resolved.org, projects: [resolved.project] };
 }
 
 export const createCommand = buildCommand({
@@ -89,25 +163,33 @@ export const createCommand = buildCommand({
     brief: "Create a metric alert rule",
     fullDescription:
       "Create a metric alert rule (a metric monitor in the detectors API).\n\n" +
-      "Required fields:\n" +
-      "  --name, --query, --aggregate, --dataset, --time-window, --trigger (>=1), --project\n\n" +
+      "Pass the project target (one or more comma-separated projects), the rule\n" +
+      "name, the query, then one or more triggers.\n\n" +
+      "Defaults:\n" +
+      "  --dataset spans, --aggregate count(), --time-window 60\n\n" +
       "Optional fields:\n" +
       "  --environment, --owner, --workflow\n\n" +
-      "Triggers:\n" +
+      "Triggers (a JSON object per argument, or one JSON array):\n" +
       '  {"alertThreshold":N, "label":"critical"|"warning", "resolveThreshold":N, "thresholdType":0|1}\n' +
       "  thresholdType 0 alerts above the threshold (default), 1 below. Without resolveThreshold\n" +
       "  the rule resolves at the critical threshold. Native detector conditions\n" +
       '  ({"type":"gt","comparison":N,"conditionResult":75}) are passed through as-is.\n' +
       "  Notifications are not part of triggers: pass --workflow with an existing alert id.",
+    customUsage: [USAGE],
     examples: [
       {
-        description: "Alert when P95 span duration goes above 500ms",
-        run: "alert metrics create my-org/ --name 'P95 latency' --project my-project --query 'environment:prod' --aggregate 'p95(span.duration)' --dataset spans --time-window 5 --trigger '{\"alertThreshold\":500}'",
+        description: "Alert when more than 100 spans match in an hour",
+        run: "alert metrics create my-org/my-project 'Checkout errors' 'span.status:internal_error' '{\"alertThreshold\":100}'",
+      },
+      {
+        description:
+          "Alert when P95 span duration goes above 500ms across two projects",
+        run: "alert metrics create my-org/web,api 'P95 latency' 'environment:prod' '{\"alertThreshold\":500}' --aggregate 'p95(span.duration)' --time-window 5",
       },
       {
         description:
           "Preview an alert on any matching log line that notifies through an existing alert",
-        run: "alert metrics create my-org/ --name 'AI chat failures' --project my-project --query 'action:ai.chat result:error' --aggregate 'count()' --dataset logs --time-window 5 --trigger '{\"alertThreshold\":0,\"resolveThreshold\":0}' --workflow 12345 --dry-run",
+        run: "alert metrics create my-org/my-project 'AI chat failures' 'action:ai.chat result:error' '{\"alertThreshold\":0,\"resolveThreshold\":0}' --dataset logs --time-window 5 --workflow 12345 --dry-run",
       },
     ],
   },
@@ -116,57 +198,32 @@ export const createCommand = buildCommand({
     schema: MetricAlertCreateOutputSchema,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          placeholder: "target",
-          brief: "Target project or organization",
-          parse: orgProjectTarget((parsed, { cwd }) =>
-            resolveMetricCreateOrg(parsed, cwd),
-          ),
-        },
-      ],
-    },
+    positional: boundArguments({
+      placeholder: "target/name/query/trigger",
+      brief:
+        "<org>/<project>[,<project>...], the rule name, the query, then trigger JSON",
+      kind: ORG_PROJECT_TARGET,
+      parse: parseCreateInput,
+      resolve: resolveCreateTarget,
+    }),
     flags: {
-      name: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Rule name",
-      },
-      query: {
-        kind: "parsed",
-        parse: parseText,
-        brief: "Metric query filter string",
-      },
       aggregate: {
         kind: "parsed",
         parse: aggregateParser(METRIC_ALERT_FIELD_COMPLETION),
         brief: "Aggregate expression (for example count(), p95(span.duration))",
+        default: "count()",
       },
       dataset: {
         kind: "parsed",
         parse: choiceParser(METRIC_ALERT_DATASET_NAMES),
         brief: METRIC_ALERT_DATASET_BRIEF,
+        default: "spans",
       },
       "time-window": {
         kind: "parsed",
         parse: choiceParser(METRIC_TIME_WINDOW_VALUES, numberParser),
         brief: "Evaluation window in minutes",
-      },
-      trigger: {
-        kind: "parsed",
-        parse: parseText,
-        variadic: true,
-        optional: true,
-        brief: "Trigger object JSON (repeatable, or pass one JSON array)",
-      },
-      project: {
-        kind: "parsed",
-        parse: parseProjectList,
-        variadic: true,
-        optional: true,
-        brief: "Project slug filter (repeatable or comma-separated)",
+        default: "60",
       },
       environment: {
         kind: "parsed",
@@ -189,17 +246,18 @@ export const createCommand = buildCommand({
       },
       "dry-run": DRY_RUN_FLAG,
     },
-    aliases: { ...DRY_RUN_ALIASES, t: "trigger", p: "project" },
+    aliases: DRY_RUN_ALIASES,
   },
   async *func(
     this: SentryContext,
     flags: CreateFlags,
-    target: OrgProjectTarget<string>,
+    target: BoundArguments<CreateInput, CreateTarget>,
   ) {
-    if (!flags.name.trim()) {
+    const { name, query: rawQuery, triggers: rawTriggers } = target.parsed;
+    if (!name.trim()) {
       throw new ValidationError("Rule name cannot be empty.", "name");
     }
-    if (!flags.query.trim()) {
+    if (!rawQuery.trim()) {
       throw new ValidationError("query cannot be empty.", "query");
     }
     if (!flags.aggregate.trim()) {
@@ -210,7 +268,7 @@ export const createCommand = buildCommand({
       dataset,
       query,
       notice: datasetNotice,
-    } = resolveMetricDataset(flags.dataset, flags.query);
+    } = resolveMetricDataset(flags.dataset, rawQuery);
     validateMetricDataset(dataset);
     validateMetricTimeWindow(flags["time-window"]);
     if (datasetNotice) {
@@ -218,26 +276,18 @@ export const createCommand = buildCommand({
     }
 
     const triggers = parseMetricTriggers(
-      parseJsonObjectList(flags.trigger, "trigger"),
+      parseJsonObjectList(rawTriggers, "trigger"),
     );
-    const projects = normalizeProjectList(flags.project);
-    if (!projects || projects.length === 0) {
-      throw new ValidationError(
-        "A project is required to create a metric alert rule (pass --project).",
-        "project",
-      );
-    }
-
-    const orgSlug = await target.resolved;
+    const { org: orgSlug, projects } = await target.resolved;
 
     const body: MetricAlertCreateBody = {
-      name: flags.name,
+      name,
       query,
       aggregate: flags.aggregate,
       dataset,
       timeWindow: flags["time-window"],
       triggers,
-      projects,
+      projects: [...projects],
     };
     if (flags.environment !== undefined) {
       body.environment = flags.environment;
@@ -253,7 +303,7 @@ export const createCommand = buildCommand({
     if (flags["dry-run"]) {
       yield new CommandOutput({
         org: orgSlug,
-        name: flags.name,
+        name,
         dryRun: true,
         body,
       } satisfies MetricAlertCreateOutput);
@@ -264,7 +314,7 @@ export const createCommand = buildCommand({
     yield new CommandOutput({
       org: orgSlug,
       id: stringifyUnknown(created["id"] ?? ""),
-      name: stringifyUnknown(created["name"] ?? flags.name),
+      name: stringifyUnknown(created["name"] ?? name),
       status: metricAlertStatusLabel(created["status"]),
     } satisfies MetricAlertCreateOutput);
     return;

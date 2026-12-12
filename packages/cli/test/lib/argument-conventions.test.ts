@@ -769,7 +769,12 @@ const DASHBOARD_VIEW: DashboardCommand = {
 
 const DASHBOARD_COMMANDS: readonly DashboardCommand[] = [
   DASHBOARD_VIEW,
-  { name: "dashboard restore", command: dashboardRestoreCommand },
+  // The last argument is the revision ID
+  {
+    name: "dashboard restore",
+    command: dashboardRestoreCommand,
+    trailing: ["3"],
+  },
   { name: "dashboard revisions", command: dashboardRevisionsCommand },
   { name: "dashboard widget edit", command: widgetEditCommand },
   { name: "dashboard widget delete", command: widgetDeleteCommand },
@@ -810,9 +815,12 @@ function parseDashboard(
 ): Record<string, unknown> {
   const [bound] = bind(entry.command, [...args, ...(entry.trailing ?? [])]);
   expect(bound).toBeInstanceOf(BoundPositional);
-  const { title: _title, ...input } = (
-    bound as BoundPositional<Record<string, unknown>, unknown>
-  ).parsed;
+  // Drop the trailing value (widget title, revision ID) a command reads
+  const {
+    title: _title,
+    revision: _revision,
+    ...input
+  } = (bound as BoundPositional<Record<string, unknown>, unknown>).parsed;
   return {
     ...input,
     // Warnings name the command's own usage
@@ -1218,7 +1226,7 @@ const METRIC_RULE_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["alert metrics edit", alertMetricsEditCommand],
 ];
 
-/** Alert commands that take only an `[<org>/][<project>]` target. */
+/** Alert commands whose first argument is an `[<org>/][<project>]` target. */
 const ALERT_TARGET_COMMANDS: readonly (readonly [string, unknown])[] = [
   ["alert issues create", alertIssuesCreateCommand],
   ["alert metrics create", alertMetricsCreateCommand],
@@ -1288,25 +1296,37 @@ describe.each(METRIC_RULE_COMMANDS)("%s", (_name, command) => {
   );
 });
 
+/** `alert metrics create` takes the rule name, query and a trigger next. */
+function alertTargetArgs(command: unknown, target: string): string[] {
+  return command === alertMetricsCreateCommand
+    ? [target, "Rule", "event.type:error", '{"alertThreshold":1}']
+    : [target];
+}
+
 describe.each(ALERT_TARGET_COMMANDS)("%s", (name, command) => {
   test.each([
     ["my-org/", { type: "org-all", org: "my-org" }],
     ["my-org/web", { type: "explicit", org: "my-org", project: "web" }],
     ["web", { type: "project-search", projectSlug: "web" }],
   ])("parses the target %s before the command runs", (input, expected) => {
-    const parsed = parsedOf(command, input);
-    // List targets wrap the parsed target with the name filter
+    const [bound] = bind(command, alertTargetArgs(command, input));
+    expect(bound).toBeInstanceOf(BoundPositional);
+    const parsed = (bound as BoundPositional<unknown, unknown>).parsed;
+    // List targets wrap the parsed target with the name filter, and
+    // `alert metrics create` reads it with the arguments after it
     const target =
       command === alertMetricsListCommand
         ? (parsed as { parsed: unknown }).parsed
-        : parsed;
+        : command === alertMetricsCreateCommand
+          ? (parsed as { target: unknown }).target
+          : parsed;
     expect(target).toEqual(expected);
   });
 
   test("applies a pasted URL's server on resolve, not parse", async () => {
     // Target resolvers name the running command in usage hints
     const [bound] = applyBoundPositionals(
-      [PROJECT_SETTINGS_URL],
+      alertTargetArgs(command, PROJECT_SETTINGS_URL),
       positionalOf(command),
       { ...CONTEXT, commandPrefix: ["sentry", ...name.split(" ")] },
     );

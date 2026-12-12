@@ -1,3 +1,4 @@
+import { ArgumentParseError } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { createCommand } from "../../../../src/commands/alert/metrics/create.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
@@ -13,17 +14,24 @@ const getConfigDir = useTestConfigDir("test-alert-metrics-create-", {
 });
 
 type CreateFlags = {
-  readonly name: string;
-  readonly query: string;
   readonly aggregate: string;
   readonly dataset: string;
   readonly "time-window": number;
-  readonly trigger?: string[];
-  readonly project?: string[];
   readonly environment?: string;
   readonly owner?: string;
   readonly "dry-run": boolean;
   readonly json: boolean;
+};
+
+const TRIGGER = '{"alertThreshold":100}';
+
+/** The flag values Stricli fills in from the defaults */
+const DEFAULT_FLAGS: CreateFlags = {
+  aggregate: "count()",
+  dataset: "spans",
+  "time-window": 60,
+  "dry-run": true,
+  json: true,
 };
 
 function createContext() {
@@ -35,6 +43,27 @@ function createContext() {
     commandPrefix: ["sentry", "alert", "metrics", "create"],
     stdoutWrite,
   };
+}
+
+type CreateFunc = (
+  this: unknown,
+  flags: CreateFlags,
+  ...args: string[]
+) => Promise<void>;
+
+async function run(
+  context: ReturnType<typeof createContext>,
+  flags: Partial<CreateFlags>,
+  ...args: string[]
+): Promise<void> {
+  const func = (await createCommand.loader()) as unknown as CreateFunc;
+  await func.call(context, { ...DEFAULT_FLAGS, ...flags }, ...args);
+}
+
+function jsonOutput(context: ReturnType<typeof createContext>): unknown {
+  return JSON.parse(
+    context.stdoutWrite.mock.calls.map((call) => call[0]).join(""),
+  );
 }
 
 describe("alert metrics create", () => {
@@ -60,27 +89,14 @@ describe("alert metrics create", () => {
   });
 
   test("rejects unsupported dataset", async () => {
-    const context = createContext();
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
-
     await expect(
-      func.call(
-        context,
-        {
-          name: "Metric Rule",
-          query: "event.type:error",
-          aggregate: "count()",
-          dataset: "unknown",
-          "time-window": 5,
-          trigger: ['{"alertThreshold":100}'],
-          "dry-run": true,
-          json: true,
-        },
-        "test-org",
+      run(
+        createContext(),
+        { dataset: "unknown" },
+        "test-org/backend",
+        "Metric Rule",
+        "event.type:error",
+        TRIGGER,
       ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
@@ -99,85 +115,67 @@ describe("alert metrics create", () => {
       { name: "Metric Rule", query: "event.type:error", aggregate: "   " },
     ],
   ])("rejects %s", async (_, overrides) => {
-    const context = createContext();
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
-
     await expect(
-      func.call(
-        context,
-        {
-          name: overrides.name,
-          query: overrides.query,
-          aggregate: overrides.aggregate,
-          dataset: "errors",
-          "time-window": 5,
-          trigger: ['{"alertThreshold":100}'],
-          "dry-run": true,
-          json: true,
-        },
-        "test-org",
+      run(
+        createContext(),
+        { aggregate: overrides.aggregate },
+        "test-org/backend",
+        overrides.name,
+        overrides.query,
+        TRIGGER,
       ),
     ).rejects.toBeInstanceOf(ValidationError);
   });
 
-  test("rejects create without a project", async () => {
-    const context = createContext();
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
+  test.each([
+    ["no trigger", ["test-org/backend", "Metric Rule", "event.type:error"]],
+    ["no query or trigger", ["test-org/backend", "Metric Rule"]],
+  ])("fails to parse with %s before any request", async (_, args) => {
+    const error = await run(createContext(), {}, ...args).catch(
+      (caught: unknown) => caught,
+    );
 
+    expect(error).toBeInstanceOf(ArgumentParseError);
+    const { exception } = error as ArgumentParseError;
+    expect(exception).toBeInstanceOf(ValidationError);
+    expect((exception as ValidationError).message).toContain(
+      "<org>/<project>[,<project>...] <name> <query> <trigger...>",
+    );
+    expect(findProjectsBySlugSpy).not.toHaveBeenCalled();
+    expect(createSpy).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ["an organization", "test-org/"],
+    ["a bare organization slug", "test-org"],
+  ])("rejects %s without a project", async (_, target) => {
     await expect(
-      func.call(
-        context,
-        {
-          name: "Metric Rule",
-          query: "event.type:error",
-          aggregate: "count()",
-          dataset: "errors",
-          "time-window": 5,
-          trigger: ['{"alertThreshold":100}'],
-          "dry-run": true,
-          json: true,
-        },
-        "test-org",
+      run(
+        createContext(),
+        {},
+        target,
+        "Metric Rule",
+        "event.type:error",
+        TRIGGER,
       ),
-    ).rejects.toBeInstanceOf(ValidationError);
+    ).rejects.toThrow("A metric alert rule needs at least one project.");
+    expect(createSpy).not.toHaveBeenCalled();
   });
 
   test("dry run does not call create API", async () => {
-    const context = createContext();
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
-
-    await func.call(
-      context,
-      {
-        name: "Metric Rule",
-        query: "event.type:error",
-        aggregate: "count()",
-        dataset: "errors",
-        "time-window": 5,
-        trigger: ['{"alertThreshold":100}'],
-        project: ["backend"],
-        "dry-run": true,
-        json: true,
-      },
-      "test-org",
+    await run(
+      createContext(),
+      {},
+      "test-org/backend",
+      "Metric Rule",
+      "event.type:error",
+      TRIGGER,
     );
 
     expect(createSpy).not.toHaveBeenCalled();
   });
 
-  test("prefers a project over an organization with the same bare slug", async () => {
+  test("finds the organization of a bare project slug", async () => {
     findProjectsBySlugSpy.mockResolvedValue({
       projects: [
         {
@@ -194,92 +192,36 @@ describe("alert metrics create", () => {
     });
     setOrgRegion("project-owner", DEFAULT_SENTRY_URL);
     const context = createContext();
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
 
-    await func.call(
+    await run(
       context,
-      {
-        name: "Metric Rule",
-        query: "event.type:error",
-        aggregate: "count()",
-        dataset: "errors",
-        "time-window": 5,
-        trigger: ['{"alertThreshold":100}'],
-        project: ["backend"],
-        "dry-run": true,
-        json: true,
-      },
+      {},
       "shared",
+      "Metric Rule",
+      "event.type:error",
+      TRIGGER,
     );
 
-    const output = JSON.parse(
-      context.stdoutWrite.mock.calls.map((call) => call[0]).join(""),
-    );
-    expect(output.org).toBe("project-owner");
+    expect(jsonOutput(context)).toMatchObject({
+      org: "project-owner",
+      body: { projects: ["shared"] },
+    });
   });
 
-  test("ignores the project part for metric create org/project targets", async () => {
+  test("dry run JSON includes the defaults, every project and optional fields", async () => {
     const context = createContext();
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
 
-    await func.call(
+    await run(
       context,
-      {
-        name: "Metric Rule",
-        query: "event.type:error",
-        aggregate: "count()",
-        dataset: "errors",
-        "time-window": 5,
-        trigger: ['{"alertThreshold":100}'],
-        project: ["backend"],
-        "dry-run": true,
-        json: true,
-      },
-      "my-org/frontend",
+      { environment: "prod", owner: "team:ops" },
+      "test-org/frontend,backend,api",
+      "Metric Rule",
+      "event.type:error",
+      TRIGGER,
     );
 
     expect(findProjectsBySlugSpy).not.toHaveBeenCalled();
-    expect(createSpy).not.toHaveBeenCalled();
-  });
-
-  test("dry run JSON includes normalized projects and optional fields", async () => {
-    const context = createContext();
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
-
-    await func.call(
-      context,
-      {
-        name: "Metric Rule",
-        query: "event.type:error",
-        aggregate: "count()",
-        dataset: "errors",
-        "time-window": 5,
-        trigger: ['{"alertThreshold":100}'],
-        project: ["frontend, backend", "api"],
-        environment: "prod",
-        owner: "team:ops",
-        "dry-run": true,
-        json: true,
-      },
-      "test-org",
-    );
-
-    const parsed = JSON.parse(
-      context.stdoutWrite.mock.calls.map((c) => c[0]).join(""),
-    );
-    expect(parsed).toEqual({
+    expect(jsonOutput(context)).toEqual({
       org: "test-org",
       name: "Metric Rule",
       dryRun: true,
@@ -287,8 +229,8 @@ describe("alert metrics create", () => {
         name: "Metric Rule",
         query: "event.type:error",
         aggregate: "count()",
-        dataset: "errors",
-        timeWindow: 5,
+        dataset: "spans",
+        timeWindow: 60,
         triggers: [{ alertThreshold: 100 }],
         projects: ["frontend", "backend", "api"],
         environment: "prod",
@@ -298,33 +240,42 @@ describe("alert metrics create", () => {
     expect(createSpy).not.toHaveBeenCalled();
   });
 
-  test("calls create API with parsed trigger payload", async () => {
+  test.each([
+    ["one argument each", [TRIGGER, '{"alertThreshold":50,"label":"warning"}']],
+    [
+      "one JSON array",
+      [`[${TRIGGER},{"alertThreshold":50,"label":"warning"}]`],
+    ],
+  ])("reads triggers passed as %s", async (_, triggers) => {
     const context = createContext();
+
+    await run(
+      context,
+      {},
+      "test-org/backend",
+      "Metric Rule",
+      "event.type:error",
+      ...triggers,
+    );
+
+    const output = jsonOutput(context) as { body: { triggers: unknown[] } };
+    expect(output.body.triggers).toHaveLength(2);
+  });
+
+  test("calls create API with parsed trigger payload", async () => {
     createSpy.mockResolvedValue({
       id: "77",
       name: "Metric Rule",
       status: 0,
     });
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
 
-    await func.call(
-      context,
-      {
-        name: "Metric Rule",
-        query: "event.type:error",
-        aggregate: "count()",
-        dataset: "errors",
-        "time-window": 5,
-        trigger: ['{"alertThreshold":100}'],
-        project: ["backend"],
-        "dry-run": false,
-        json: true,
-      },
-      "test-org",
+    await run(
+      createContext(),
+      { dataset: "errors", "time-window": 5, "dry-run": false },
+      "test-org/backend",
+      "Metric Rule",
+      "event.type:error",
+      TRIGGER,
     );
 
     expect(createSpy).toHaveBeenCalledWith("test-org", {
@@ -345,26 +296,19 @@ describe("alert metrics create", () => {
       name: "Metric Rule",
       status: 0,
     });
-    const func = (await createCommand.loader()) as unknown as (
-      this: unknown,
-      flags: CreateFlags,
-      arg: string,
-    ) => Promise<void>;
 
-    await func.call(
+    await run(
       context,
       {
-        name: "Metric Rule",
-        query: "environment:prod",
         aggregate: "p95(span.duration)",
         dataset: "transactions",
         "time-window": 5,
-        trigger: ['{"alertThreshold":100}'],
-        project: ["backend"],
         "dry-run": false,
-        json: true,
       },
-      "test-org",
+      "test-org/backend",
+      "Metric Rule",
+      "environment:prod",
+      TRIGGER,
     );
 
     expect(createSpy).toHaveBeenCalledWith("test-org", {

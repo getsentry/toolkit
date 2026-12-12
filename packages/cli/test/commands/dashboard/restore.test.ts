@@ -46,7 +46,6 @@ function createMockContext(cwd = "/tmp") {
 }
 
 type RestoreFlags = {
-  readonly revision: string;
   readonly json?: boolean;
   readonly fields?: string[];
 };
@@ -54,7 +53,6 @@ type RestoreFlags = {
 function defaultFlags(overrides: Partial<RestoreFlags> = {}): RestoreFlags {
   return {
     json: false,
-    revision: "1",
     ...overrides,
   };
 }
@@ -128,11 +126,7 @@ describe("dashboard restore command", () => {
   test("restores dashboard and outputs JSON", async () => {
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(restoreCommand);
-    await func.call(
-      context,
-      defaultFlags({ json: true, revision: "42" }),
-      "123",
-    );
+    await func.call(context, defaultFlags({ json: true }), "123", "42");
 
     expect(restoreDashboardRevisionSpy).toHaveBeenCalledWith(
       "test-org",
@@ -151,7 +145,7 @@ describe("dashboard restore command", () => {
   test("restores dashboard and outputs human-readable format", async () => {
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(restoreCommand);
-    await func.call(context, defaultFlags({ revision: "42" }), "123");
+    await func.call(context, defaultFlags(), "123", "42");
 
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
     expect(output).toContain("Restored dashboard");
@@ -162,7 +156,7 @@ describe("dashboard restore command", () => {
   test("human output includes dashboard details table", async () => {
     const { context, stdoutWrite } = createMockContext();
     const func = await loadCommand(restoreCommand);
-    await func.call(context, defaultFlags({ revision: "1" }), "123");
+    await func.call(context, defaultFlags(), "123", "1");
 
     const output = stdoutWrite.mock.calls.map((c) => c[0]).join("");
     expect(output).toContain("ID");
@@ -179,11 +173,7 @@ describe("dashboard restore command", () => {
   test("uses dashboard ID from positional argument", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(restoreCommand);
-    await func.call(
-      context,
-      defaultFlags({ json: true, revision: "5" }),
-      "456",
-    );
+    await func.call(context, defaultFlags({ json: true }), "456", "5");
 
     expect(resolveDashboardIdSpy).toHaveBeenCalledWith("test-org", "456");
     expect(restoreDashboardRevisionSpy).toHaveBeenCalledWith(
@@ -198,9 +188,10 @@ describe("dashboard restore command", () => {
     const func = await loadCommand(restoreCommand);
     await func.call(
       context,
-      defaultFlags({ json: true, revision: "10" }),
+      defaultFlags({ json: true }),
       "my-org/",
       "789",
+      "10",
     );
 
     expect(resolveDashboardIdSpy).toHaveBeenCalledWith("test-org", "789");
@@ -211,8 +202,9 @@ describe("dashboard restore command", () => {
     const func = await loadCommand(restoreCommand);
     await func.call(
       context,
-      defaultFlags({ json: true, revision: "3" }),
+      defaultFlags({ json: true }),
       "My Dashboard Title",
+      "3",
     );
 
     expect(resolveDashboardIdSpy).toHaveBeenCalledWith(
@@ -226,10 +218,11 @@ describe("dashboard restore command", () => {
     const func = await loadCommand(restoreCommand);
     await func.call(
       context,
-      defaultFlags({ json: true, revision: "3" }),
+      defaultFlags({ json: true }),
       "my-org/",
       "Backend",
       "Performance",
+      "3",
     );
 
     expect(resolveDashboardIdSpy).toHaveBeenCalledWith(
@@ -243,8 +236,9 @@ describe("dashboard restore command", () => {
     const func = await loadCommand(restoreCommand);
     await func.call(
       context,
-      defaultFlags({ json: true, revision: "3" }),
+      defaultFlags({ json: true }),
       "https://my-org.sentry.io/dashboard/4326879/",
+      "3",
     );
 
     expect(resolveOrgFromTargetSpy).toHaveBeenCalledWith(
@@ -255,19 +249,22 @@ describe("dashboard restore command", () => {
     expect(resolveDashboardIdSpy).toHaveBeenCalledWith("test-org", "4326879");
   });
 
-  test("fails to parse a missing dashboard before any request", async () => {
+  test.each([
+    ["a missing dashboard", ["3"]],
+    ["a blank revision", ["123", "  "]],
+  ])("fails to parse %s before any request", async (_case, args) => {
     const { context } = createMockContext();
     const func = await loadCommand(restoreCommand);
 
     const error = await func
-      .call(context, defaultFlags({ revision: "3" }))
+      .call(context, defaultFlags(), ...args)
       .catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(ArgumentParseError);
     const { exception } = error as ArgumentParseError;
     expect(exception).toBeInstanceOf(ValidationError);
     expect((exception as ValidationError).message).toContain(
-      "Dashboard ID or title is required",
+      "Pass the dashboard, then the revision ID to restore.",
     );
     expect(resolveOrgFromTargetSpy).not.toHaveBeenCalled();
     expect(restoreDashboardRevisionSpy).not.toHaveBeenCalled();
@@ -277,24 +274,6 @@ describe("dashboard restore command", () => {
   // Error handling
   // -------------------------------------------------------------------------
 
-  test("throws ValidationError for invalid revision ID (negative)", async () => {
-    // The command's flag parser validates revision, so we need to simulate
-    // what happens when an invalid value is passed. The parse function
-    // will throw ValidationError directly.
-    const { context } = createMockContext();
-    const func = await loadCommand(restoreCommand);
-
-    // We can't easily test the flag parsing directly, but we can verify
-    // the API is called with the correct revision when valid
-    await func.call(context, defaultFlags({ revision: "1" }), "123");
-
-    expect(restoreDashboardRevisionSpy).toHaveBeenCalledWith(
-      "test-org",
-      "123",
-      "1",
-    );
-  });
-
   test("propagates API errors with enriched context", async () => {
     const apiError = new Error("Not found");
     restoreDashboardRevisionSpy.mockRejectedValue(apiError);
@@ -303,7 +282,7 @@ describe("dashboard restore command", () => {
     const func = await loadCommand(restoreCommand);
 
     await expect(
-      func.call(context, defaultFlags({ revision: "999" }), "123"),
+      func.call(context, defaultFlags(), "123", "999"),
     ).rejects.toThrow();
   });
 
@@ -314,7 +293,7 @@ describe("dashboard restore command", () => {
   test("shows progress message during restore", async () => {
     const { context } = createMockContext();
     const func = await loadCommand(restoreCommand);
-    await func.call(context, defaultFlags({ revision: "42" }), "123");
+    await func.call(context, defaultFlags(), "123", "42");
 
     expect(withProgressSpy).toHaveBeenCalled();
     const [opts] = at(withProgressSpy.mock.calls, 0);

@@ -73,8 +73,8 @@ a terminal, with as little setup as the current project allows.
 
 ## Gaps
 
-- Some commands still require a flag, such as `sentry alert metrics create
-  --query` and `sentry dashboard restore --revision`. The debug-file and
+- Some commands still require a flag, such as `sentry alert issues create
+  --name` and `sentry dashboard widget add --display`. The debug-file and
   React Native commands keep the required flags of the sentry-cli v3
   commands they mirror.
 
