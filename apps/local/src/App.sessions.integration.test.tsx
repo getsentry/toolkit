@@ -451,6 +451,38 @@ test("an empty receiver discovers the first session when it starts without recon
   }
 }, 15_000);
 
+test("a lost daemon stream offers Reconnect before any session is picked", async () => {
+  let now = Date.now();
+  const daemon = await startDaemon(() => now);
+  let stopped = false;
+  try {
+    const reservation = await daemon.create("expired");
+    daemon.plane.sessionStore.close(reservation.id);
+    now += SESSION_RETENTION_MS + 1;
+    daemon.plane.sessionStore.pruneExpired();
+    renderSession({
+      streamUrl: new URL("/stream", reservation.streamUrl).toString(),
+    });
+    await screen.findByRole("combobox", { name: "Session" });
+    expect(
+      screen.getByRole("status", { name: "Capture state" }).textContent,
+    ).toBe("Choose a capture");
+    await daemon.stop();
+    stopped = true;
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole("status", { name: "Capture state" }).textContent,
+        ).toBe("Connection lost"),
+      { timeout: 7000 },
+    );
+    expect(screen.getByRole("button", { name: "Reconnect" })).not.toBeNull();
+  } finally {
+    cleanup();
+    if (!stopped) await daemon.stop();
+  }
+}, 15_000);
+
 test("reconnecting a plain receiver after daemon restart never selects a stale directory entry", async () => {
   const first = await startDaemon();
   let second: Awaited<ReturnType<typeof startDaemon>> | undefined;

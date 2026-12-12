@@ -1044,19 +1044,28 @@ export default function App() {
     currentEndpoint?.kind === "loopback" &&
     isLoopbackHost(window.location.hostname) &&
     !isClosedSession;
+  const remoteReason = "Not available for a remote receiver.";
   const deleteUnavailableReason = isClosedSession
     ? "Saved captures keep their events until they expire."
-    : "Only a viewer opened on this machine can delete events.";
+    : currentEndpoint?.kind === "remote"
+      ? remoteReason
+      : "Only a viewer opened on this machine can delete events.";
   const stopUnavailableReason = isClosedSession
     ? "This capture has already stopped."
-    : currentEndpoint &&
-        !isSessionStreamPath(new URL(currentEndpoint.url).pathname)
-      ? "Only captures started with --session can be stopped here."
-      : "Only a viewer opened on this machine can stop capture.";
+    : currentEndpoint?.kind === "remote"
+      ? remoteReason
+      : currentEndpoint &&
+          !isSessionStreamPath(new URL(currentEndpoint.url).pathname)
+        ? "Only captures started with --session can be stopped here."
+        : "Only a viewer opened on this machine can stop capture.";
+  // A lost daemon stream says so and offers Reconnect, even before a session
+  // is picked.
   const isAwaitingSession = Boolean(
     activeDirectoryUrl &&
     currentEndpoint?.kind === "loopback" &&
-    new URL(currentEndpoint.url).pathname === "/stream",
+    new URL(currentEndpoint.url).pathname === "/stream" &&
+    connection !== "failed" &&
+    connection !== "missing",
   );
   const captureStatusInput: CaptureStatusInput = {
     streamUrl,
