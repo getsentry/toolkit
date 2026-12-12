@@ -75,9 +75,45 @@ jobs:
           path: ${{ matrix.workspace }}/dist/*.tgz
           if-no-files-found: error
 
+  # Signs the library tarballs on their release branches, so their npm
+  # provenance points at this repository's build instead of getsentry/publish.
+  # Craft attaches each <tarball>.sigstore when it publishes. The CLI's release
+  # branches sign their own packages in cli-build.yml.
+  npm-provenance:
+    needs: package
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/') && !startsWith(github.ref, 'refs/heads/release/cli/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Download tarballs
+        uses: actions/download-artifact@v4
+        with:
+          pattern: npm-*
+          merge-multiple: true
+          path: npm
+
+      # The same major version as release.yml's getsentry/craft@v3.
+      - uses: getsentry/craft/attest-npm@v3
+        with:
+          tarballs: npm/*.tgz
+
+      # Named npm-* so the archive job merges it with the tarballs.
+      - name: Upload provenance bundles
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-provenance
+          path: npm/*.tgz.sigstore
+          if-no-files-found: error
+
   # Craft reads every tarball from one artifact named after the commit.
   archive:
-    needs: package
+    needs: [package, npm-provenance]
+    # npm-provenance is skipped outside library release branches.
+    if: ${{ !cancelled() && !failure() }}
     runs-on: ubuntu-latest
 
     steps:
