@@ -45,6 +45,35 @@ function rewriteIssueQuery(query: string): RewrittenSearchQuery {
   }
 }
 
+// Sentry's message when a typed built-in key, such as project.id, gets a value
+// of the wrong type (src/sentry/api/event_search.py).
+const TYPED_KEY_VALUE_ERROR_PATTERN =
+  /(?:^|\s)([A-Za-z_][\w.]*): Invalid (number|boolean): /;
+
+/**
+ * Hint for a filter that Sentry read as a typed built-in key while the caller
+ * likely meant a custom tag with the same name, such as a `project.id` tag
+ * holding a string. Only `tags[key]` reaches the tag. Null when the error is
+ * not that case.
+ */
+function formatBuiltInKeyTagHint(
+  query: string,
+  errorMessage: string,
+): string | null {
+  const match = TYPED_KEY_VALUE_ERROR_PATTERN.exec(errorMessage);
+  if (!match) {
+    return null;
+  }
+  const [, key, valueType] = match;
+  const writesBareKey = query
+    .split(/\s+/)
+    .some((token) => token.replace(/^!/, "").startsWith(`${key}:`));
+  if (!writesBareKey) {
+    return null;
+  }
+  return `\`${key}\` is a built-in Sentry search key that takes a ${valueType}. If \`${key}\` is a custom tag on your events, filter it with \`tags[${key}]:<value>\` instead.`;
+}
+
 export default defineTool({
   name: "search_issues",
   title: "Search Issues",
@@ -129,6 +158,12 @@ export default defineTool({
     } catch (error) {
       if (!(error instanceof ApiValidationError)) {
         throw error;
+      }
+      const tagHint = formatBuiltInKeyTagHint(query, error.toUserMessage());
+      if (tagHint) {
+        throw new UserInputError(`${error.toUserMessage()}\n\n${tagHint}`, {
+          cause: error,
+        });
       }
       const suggestion = await suggestSearchIssuesFix({
         query: params.query,
