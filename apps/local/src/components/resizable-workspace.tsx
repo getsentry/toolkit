@@ -1,5 +1,6 @@
 import {
   type ReactNode,
+  useContext,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -7,6 +8,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { type LayoutStorage, useDefaultLayout } from "react-resizable-panels";
+import { DetailDrawerContext } from "@/lib/detail-drawer.ts";
 import {
   Drawer,
   DrawerContent,
@@ -94,7 +96,10 @@ export function ResizableWorkspace({
 }: ResizableWorkspaceProps) {
   const container = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
-  const [detailOpen, setDetailOpen] = useState(false);
+  const sharedDrawer = useContext(DetailDrawerContext);
+  const [localDetailOpen, setLocalDetailOpen] = useState(false);
+  const detailOpen = sharedDrawer?.open ?? localDetailOpen;
+  const setDetailOpen = sharedDrawer?.setOpen ?? setLocalDetailOpen;
   const phoneList = useRef<HTMLElement>(null);
   const wide = useSyncExternalStore(subscribeToWide, isWide);
   const phone = useSyncExternalStore(subscribeToPhone, isPhone);
@@ -134,7 +139,7 @@ export function ResizableWorkspace({
     };
     element.addEventListener("click", open);
     return () => element.removeEventListener("click", open);
-  }, [sideBySide, phone]);
+  }, [sideBySide, phone, setDetailOpen]);
 
   return (
     <div
