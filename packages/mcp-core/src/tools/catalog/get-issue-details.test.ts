@@ -10,6 +10,7 @@ import {
   createUnknownEvent,
   createUnsupportedIssue,
   eventFixture,
+  issueFixture,
   issueNullCulpritFixture,
   mswServer,
   relatedIssuesFixture,
@@ -347,9 +348,11 @@ describe("get_issue_details", () => {
         "issue": {
           "assignedTo": "Jane Developer",
           "culprit": "Object.fetch(index)",
+          "firstRelease": "frontend@1.2.3",
           "firstSeen": "2025-04-03T22:51:19.403000Z",
           "issueCategory": "error",
           "issueType": "error",
+          "lastRelease": "frontend@1.4.0",
           "lastSeen": "2025-04-12T11:34:11Z",
           "location": null,
           "occurrences": 25,
@@ -2652,6 +2655,8 @@ describe("structuredContent", () => {
       "culprit",
       "firstSeen",
       "lastSeen",
+      "firstRelease",
+      "lastRelease",
       "occurrences",
       "usersImpacted",
       "status",
@@ -2665,6 +2670,62 @@ describe("structuredContent", () => {
     expect(payload["event"].occurredAt).toBe("2026-09-03T12:00:00.000Z");
     expect(payload["event"]).toHaveProperty("id");
     expect(payload["event"]).toHaveProperty("type");
+  });
+
+  it("maps release versions into the issue text and drops the rest of the release", async () => {
+    // firstRelease/lastRelease are release objects on the details response.
+    // A deleted release is only { version }. The text view is the JSON of this
+    // payload, so the version strings sit with firstSeen and lastSeen.
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-41/",
+        () =>
+          HttpResponse.json({
+            ...issueFixture,
+            firstRelease: {
+              id: 42,
+              version: "frontend@1.2.3",
+              shortVersion: "1.2.3",
+              projects: [{ slug: "must-not-leak-release-project" }],
+            },
+            lastRelease: { version: "backend@2.0.0" },
+          }),
+      ),
+    );
+
+    const result = await getIssueDetails.handler(params, experimentalContext);
+    const payload = parsePayload(result);
+    expect(payload.issue.firstRelease).toBe("frontend@1.2.3");
+    expect(payload.issue.lastRelease).toBe("backend@2.0.0");
+
+    const text = JSON.stringify(payload.issue);
+    expect(text).not.toContain("must-not-leak-release-project");
+    expect(text).not.toContain("shortVersion");
+    // compatibility text is this JSON, so the versions sit with the seen times
+    expect(
+      [
+        ...text.matchAll(/"(firstSeen|lastSeen|firstRelease|lastRelease)"/g),
+      ].map((match) => match[1]),
+    ).toEqual(["firstSeen", "lastSeen", "firstRelease", "lastRelease"]);
+  });
+
+  it("returns null releases when Sentry has none", async () => {
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-41/",
+        () =>
+          HttpResponse.json({
+            ...issueFixture,
+            firstRelease: null,
+            lastRelease: null,
+          }),
+      ),
+    );
+
+    const result = await getIssueDetails.handler(params, experimentalContext);
+    const payload = parsePayload(result);
+    expect(payload.issue.firstRelease).toBeNull();
+    expect(payload.issue.lastRelease).toBeNull();
   });
 
   it("does not label an error's exception message as a query pattern", async () => {
@@ -3096,9 +3157,11 @@ describe("selected event package versions", () => {
         "issue": {
           "assignedTo": "Jane Developer",
           "culprit": "Object.fetch(index)",
+          "firstRelease": "frontend@1.2.3",
           "firstSeen": "2025-04-03T22:51:19.403000Z",
           "issueCategory": "error",
           "issueType": "error",
+          "lastRelease": "frontend@1.4.0",
           "lastSeen": "2025-04-12T11:34:11Z",
           "location": null,
           "occurrences": 25,

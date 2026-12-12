@@ -1360,9 +1360,11 @@ describe("event package selection", () => {
             "issue": {
               "assignedTo": "Jane Developer",
               "culprit": "Object.fetch(index)",
+              "firstRelease": "frontend@1.2.3",
               "firstSeen": "2025-04-03T22:51:19.403000Z",
               "issueCategory": "error",
               "issueType": "error",
+              "lastRelease": "frontend@1.4.0",
               "lastSeen": "2025-04-12T11:34:11Z",
               "location": null,
               "occurrences": 25,

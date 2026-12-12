@@ -55,8 +55,16 @@
   "userCount": 1,
   "firstSeen": "2025-04-03T22:51:19.403000Z",
   "lastSeen": "2025-04-12T11:34:11Z",
-  "firstRelease": null,
-  "lastRelease": null,
+  "firstRelease": {
+    "id": 1001,
+    "version": "frontend@1.2.3",
+    "shortVersion": "frontend@1.2.3"
+  },
+  "lastRelease": {
+    "id": 1002,
+    "version": "frontend@1.4.0",
+    "shortVersion": "frontend@1.4.0"
+  },
   "activity": [
     {
       "id": "4633815464",
