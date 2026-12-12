@@ -56,6 +56,7 @@ import {
   createUploadProgressReporter,
   logFoundDebugFiles,
 } from "../../lib/dif/upload-progress.js";
+import { appendWasmSourceMap } from "../../lib/dif/wasm-sourcemap.js";
 import { choiceParser, parseText } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
 import {
@@ -279,36 +280,6 @@ function appendIl2cppMapping(difs: DebugFileUpload[], file: PreparedDif): void {
     debugId: result.debugId,
     content: Buffer.from(result.mapping),
   });
-}
-
-/**
- * Append the source map next to a WebAssembly module as a separate DIF
- * carrying the module's debug id.
- *
- * Emscripten (`-gsource-map`) and dart2wasm write the map as
- * `<module>.wasm.map`.
- * Sentry detects the format from the JSON content and pairs the map with the
- * module by debug id, so the map must carry the module's build id; the scanner
- * only prepares modules that have one. A module scanned from inside a `.zip`
- * has no file next to it, so no map is found. An unreadable map is skipped
- * with a warning so it never aborts the upload of the module itself.
- */
-function appendWasmSourceMap(difs: DebugFileUpload[], file: PreparedDif): void {
-  if (!file.objects.some((object) => object.fileFormat === "wasm")) {
-    return;
-  }
-  const mapPath = `${file.path}.map`;
-  if (!existsSync(mapPath)) {
-    return;
-  }
-  let content: Buffer<ArrayBuffer>;
-  try {
-    content = readFileSync(mapPath);
-  } catch (err) {
-    log.warn(`Could not read WebAssembly source map ${mapPath}, skipping`, err);
-    return;
-  }
-  difs.push({ name: basename(mapPath), debugId: file.debugId, content });
 }
 
 /**
