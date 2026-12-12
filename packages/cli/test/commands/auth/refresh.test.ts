@@ -330,18 +330,6 @@ describe("refreshCommand.func scope re-authentication (--scope / --read-only)", 
     expect(refreshTokenSpy).not.toHaveBeenCalled();
   });
 
-  test("invalid --scope value throws ValidationError", async () => {
-    const { context } = createContext();
-    await expect(
-      func.call(context, {
-        json: false,
-        force: false,
-        scope: ["not:valid"],
-      }),
-    ).rejects.toBeInstanceOf(ValidationError);
-    expect(runInteractiveLoginSpy).not.toHaveBeenCalled();
-  });
-
   test("env token + --scope still throws AuthError (can't re-scope env tokens)", async () => {
     isEnvTokenActiveSpy.mockReturnValue(true);
     getAuthConfigSpy.mockReturnValue({

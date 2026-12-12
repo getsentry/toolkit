@@ -17,6 +17,7 @@ import {
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { SENTRY_SCOPES } from "../../src/lib/api-scope.js";
 import { ValidationError } from "../../src/lib/errors.js";
+import { logger } from "../../src/lib/logger.js";
 import {
   OAUTH_SCOPES,
   exchangeSetupCode,
@@ -31,6 +32,7 @@ const knownScopeArb = constantFrom(...SENTRY_SCOPES);
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("performDeviceFlow polling", () => {
@@ -250,15 +252,15 @@ describe("resolveOAuthScopeString", () => {
     );
   });
 
-  test("throws ValidationError with field 'scope' for unknown scope", () => {
-    try {
-      resolveOAuthScopeString({ scopes: ["not:a:scope"] });
-      expect.unreachable("should have thrown");
-    } catch (error) {
-      expect(error).toBeInstanceOf(ValidationError);
-      expect((error as ValidationError).field).toBe("scope");
-      expect((error as ValidationError).message).toContain("not:a:scope");
-    }
+  test("requests an unknown scope, with one warning", () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => undefined);
+    expect(
+      resolveOAuthScopeString({
+        scopes: ["org:read", "Brand:New", "brand:new"],
+      }),
+    ).toBe("org:read brand:new");
+    expect(warn).toHaveBeenCalledOnce();
+    expect(warn.mock.calls[0]?.[0]).toContain('"brand:new"');
   });
 
   test("throws ValidationError when scopes resolve to empty", () => {

@@ -15,9 +15,9 @@
  * `src/sentry/conf/server.py` SENTRY_SCOPES. Excludes OIDC scopes
  * (`openid`/`profile`/`email`) and internal-only `org:superuser`.
  *
- * Exported so `auth login --scope` can validate user-supplied scope values
- * against the authoritative set rather than the narrower subset the CLI
- * requests by default ({@link OAUTH_SCOPES}).
+ * Exported so `auth login --scope` can complete scope values and warn about
+ * ones it doesn't know. It still requests an unknown scope, so a new Sentry
+ * scope works before it is added here.
  */
 export const SENTRY_SCOPES = [
   "org:read",

@@ -155,7 +155,7 @@ const OAUTH_SCOPES_READ_ONLY: readonly string[] = OAUTH_SCOPES.filter((scope) =>
   scope.endsWith(":read"),
 );
 
-/** Lookup set of all canonical Sentry scopes for `--scope` validation. */
+/** Scopes this CLI knows; `--scope` warns about any other. */
 const KNOWN_SCOPE_SET = new Set<string>(SENTRY_SCOPES);
 
 /**
@@ -166,7 +166,7 @@ const KNOWN_SCOPE_SET = new Set<string>(SENTRY_SCOPES);
 export type OAuthScopeSelection = {
   /** Request only the read-only subset of {@link OAUTH_SCOPES}. */
   readOnly?: boolean;
-  /** Explicit list of scopes to request. Validated against {@link SENTRY_SCOPES}. */
+  /** Explicit list of scopes to request. Unknown ones get a warning. */
   scopes?: readonly string[];
 };
 
@@ -174,12 +174,12 @@ export type OAuthScopeSelection = {
  * Resolve the space-joined OAuth scope string for a device-flow request.
  *
  * Precedence: explicit `scopes` → `readOnly` subset → full default
- * ({@link SCOPES}). Explicit scopes are validated against the canonical
- * {@link SENTRY_SCOPES} set and normalized to lowercase; duplicates are
- * collapsed while preserving first-seen order.
+ * ({@link SCOPES}). Explicit scopes are normalized to lowercase; duplicates
+ * are collapsed while preserving first-seen order. A scope missing from
+ * {@link SENTRY_SCOPES} gets a warning but is still requested: Sentry is the
+ * authority, and a newer server can know scopes this CLI release doesn't.
  *
- * @throws {ValidationError} when `scopes` is empty after normalization, or
- *   contains a value that is not a known Sentry scope.
+ * @throws {ValidationError} when `scopes` is empty after normalization.
  */
 export function resolveOAuthScopeString(
   selection: OAuthScopeSelection = {},
@@ -194,8 +194,8 @@ export function resolveOAuthScopeString(
 }
 
 /**
- * Validate, lowercase, and de-duplicate an explicit scope list into a
- * space-joined string. Order of first appearance is preserved.
+ * Lowercase and de-duplicate an explicit scope list into a space-joined
+ * string. Order of first appearance is preserved.
  */
 function normalizeExplicitScopes(scopes: readonly string[]): string {
   const seen = new Set<string>();
@@ -205,16 +205,14 @@ function normalizeExplicitScopes(scopes: readonly string[]): string {
     if (!scope) {
       continue;
     }
+    if (seen.has(scope)) {
+      continue;
+    }
     if (!KNOWN_SCOPE_SET.has(scope)) {
-      throw new ValidationError(
-        `Invalid scope "${raw}". Must be one of: ${SENTRY_SCOPES.join(", ")}`,
-        "scope",
-      );
+      logger.warn(`Unknown scope "${scope}"`);
     }
-    if (!seen.has(scope)) {
-      seen.add(scope);
-      out.push(scope);
-    }
+    seen.add(scope);
+    out.push(scope);
   }
   if (out.length === 0) {
     throw new ValidationError("No scopes provided to --scope", "scope");
