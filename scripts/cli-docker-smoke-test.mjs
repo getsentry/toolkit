@@ -1,5 +1,5 @@
 /**
- * Smoke-tests the CLI Docker image that cli-build.yml pushes. On each platform
+ * Smoke-tests the CLI Docker image that build.yml pushes. On each platform
  * the CLI starts, both directly and from a script run as `sh -c` the way
  * GitLab CI runs a job in the image, with the image's entrypoint and with
  * `entrypoint: [""]`. `release propose-version` reads the commit through the

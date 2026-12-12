@@ -8,7 +8,7 @@ export const STUCK_AFTER_MS = 2 * HOUR;
 // Grace period between a built main commit and its nightly on GHCR.
 export const STALE_AFTER_MS = 3 * HOUR;
 
-const BUILD_WORKFLOW = "cli-build.yml";
+const BUILD_WORKFLOW = "build.yml";
 const UNFINISHED = new Set([
   "queued",
   "in_progress",

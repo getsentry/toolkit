@@ -102,7 +102,7 @@ test("treats an unreadable nightly manifest as a problem once the grace period p
 
 test("Build jobs time out and the watchdog follows Build completions", () => {
   const build = readFileSync(
-    new URL("../.github/workflows/cli-build.yml", import.meta.url),
+    new URL("../.github/workflows/build.yml", import.meta.url),
     "utf8",
   );
   const jobs = build.split(/^jobs:\n/m)[1].split(/^ {2}(?=[a-z-]+:\n)/m);

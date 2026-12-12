@@ -1,5 +1,5 @@
 # The getsentry/sentry-cli image: the standalone Linux binary on distroless.
-# cli-build.yml builds it from this directory after copying in
+# build.yml builds it from this directory after copying in
 # dist-bin/sentry-linux-amd64 and dist-bin/sentry-linux-arm64 (the
 # `script/build.ts` outputs, renamed from x64 to Docker's amd64).
 
