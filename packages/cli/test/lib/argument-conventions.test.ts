@@ -30,6 +30,7 @@ import { deleteCommand as widgetDeleteCommand } from "../../src/commands/dashboa
 import { editCommand as widgetEditCommand } from "../../src/commands/dashboard/widget/edit.js";
 import { downloadCommand as eventAttachmentDownloadCommand } from "../../src/commands/event/attachment/download.js";
 import { listCommand as eventAttachmentListCommand } from "../../src/commands/event/attachment/list.js";
+import { viewCommand as eventAttachmentViewCommand } from "../../src/commands/event/attachment/view.js";
 import { listCommand as eventListCommand } from "../../src/commands/event/list.js";
 import { viewCommand as eventViewCommand } from "../../src/commands/event/view.js";
 import { resolveCommand as feedbackResolveCommand } from "../../src/commands/feedback/resolve.js";
@@ -174,7 +175,7 @@ function readReplay(input: {
   };
 }
 
-/** An event parsed by `event attachment list` and `download`. */
+/** An event parsed by `event attachment list`, `view` and `download`. */
 type EventInput = {
   readonly eventId: string;
   readonly target: ParsedTarget;
@@ -340,6 +341,20 @@ const ID_COMMANDS: readonly IdCommand[] = [
   {
     name: "event attachment download",
     command: eventAttachmentDownloadCommand,
+    read: (parsed) => {
+      const input = parsed as { event: EventInput; attachmentId: string };
+      return readEvent(input.event, [input.attachmentId]);
+    },
+    slashTarget: "project",
+    multiple: false,
+    optional: false,
+    url: EVENT_URL,
+    trailing: [ATTACHMENT_ID],
+    separateTarget: true,
+  },
+  {
+    name: "event attachment view",
+    command: eventAttachmentViewCommand,
     read: (parsed) => {
       const input = parsed as { event: EventInput; attachmentId: string };
       return readEvent(input.event, [input.attachmentId]);

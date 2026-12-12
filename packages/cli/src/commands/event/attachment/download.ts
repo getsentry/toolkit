@@ -26,9 +26,12 @@ import {
   writeDownloadFile,
 } from "../../../lib/download-output.js";
 import { ContextError, ValidationError } from "../../../lib/errors.js";
-import { withDownloadUrl } from "../../../lib/event-attachments.js";
+import {
+  attachmentDetailRows,
+  untrustedTableCell,
+  withDownloadUrl,
+} from "../../../lib/event-attachments.js";
 import { mdKvTable, renderMarkdown } from "../../../lib/formatters/markdown.js";
-import { formatBytes } from "../../../lib/formatters/numbers.js";
 import { CommandOutput } from "../../../lib/formatters/output.js";
 import {
   type BoundArguments,
@@ -46,12 +49,16 @@ import {
 const usageHint = () =>
   sentry`event attachment download [<org>/<project>/]<event-id> <attachment-id>`;
 
-type DownloadInput = {
+/** An event and one of its attachments, as `download` and `view` take them. */
+export type AttachmentInput = {
   readonly event: AttachmentEventInput;
   readonly attachmentId: string;
 };
 
-type ResolvedDownload = AttachmentEvent & { readonly attachmentId: string };
+/** {@link AttachmentInput} with the event resolved to its org and project. */
+export type ResolvedAttachment = AttachmentEvent & {
+  readonly attachmentId: string;
+};
 
 /** What was downloaded, and where it was written. */
 type DownloadResult = EventViewAttachment & { output: string };
@@ -61,14 +68,18 @@ type DownloadResult = EventViewAttachment & { output: string };
  * the attachment ID, and the ones before it name the event, as for
  * `event attachment list`.
  *
+ * @param usage - The command's usage, for errors
  * @throws {ContextError} When the event ID or the attachment ID is missing
  * @throws {ValidationError} When an ID or the target is invalid
  */
-export function parseDownloadInput(args: readonly string[]): DownloadInput {
+export function parseAttachmentInput(
+  args: readonly string[],
+  usage: string,
+): AttachmentInput {
   const eventArgs = args.slice(0, -1);
   const attachmentId = args.at(-1)?.trim();
   if (eventArgs.length === 0 || !attachmentId) {
-    throw new ContextError("Event ID and attachment ID", usageHint(), [
+    throw new ContextError("Event ID and attachment ID", usage, [
       `Use '${sentry`event attachment list <event-id>`}' to find attachment IDs`,
     ]);
   }
@@ -79,8 +90,20 @@ export function parseDownloadInput(args: readonly string[]): DownloadInput {
     );
   }
   return {
-    event: parseAttachmentEventInput(eventArgs, usageHint()),
+    event: parseAttachmentEventInput(eventArgs, usage),
     attachmentId,
+  };
+}
+
+/** Resolve the event of an {@link AttachmentInput}, keeping its attachment ID. */
+export async function resolveAttachment(
+  input: AttachmentInput,
+  cwd: string,
+  usage: string,
+): Promise<ResolvedAttachment> {
+  return {
+    ...(await resolveAttachmentEvent(input.event, cwd, usage)),
+    attachmentId: input.attachmentId,
   };
 }
 
@@ -100,11 +123,8 @@ export function defaultOutputName(attachment: {
 function formatDownloadResult(data: DownloadResult): string {
   return renderMarkdown(
     mdKvTable([
-      ["Attachment ID", data.id],
-      ["Name", data.name],
-      ["MIME Type", data.mimetype ?? "—"],
-      ["Size", formatBytes(data.size)],
-      ["Saved to", data.output],
+      ...attachmentDetailRows(data),
+      ["Saved to", untrustedTableCell(data.output)],
     ]),
   );
 }
@@ -147,15 +167,9 @@ export const downloadCommand = buildCommand({
       brief:
         "[<org>/<project>/]<event-id> <attachment-id> - The event and the attachment's numeric ID",
       kind: ORG_PROJECT_TARGET,
-      parse: parseDownloadInput,
-      resolve: async (input, context) => ({
-        ...(await resolveAttachmentEvent(
-          input.event,
-          context.cwd,
-          usageHint(),
-        )),
-        attachmentId: input.attachmentId,
-      }),
+      parse: (args) => parseAttachmentInput(args, usageHint()),
+      resolve: (input, context) =>
+        resolveAttachment(input, context.cwd, usageHint()),
     }),
     flags: {
       output: {
@@ -172,7 +186,7 @@ export const downloadCommand = buildCommand({
   async *func(
     this: SentryContext,
     flags: { readonly output?: string; readonly force: boolean },
-    args: BoundArguments<DownloadInput, ResolvedDownload>,
+    args: BoundArguments<AttachmentInput, ResolvedAttachment>,
   ) {
     const target = await args.resolved;
     const { org, project, eventId } = target;

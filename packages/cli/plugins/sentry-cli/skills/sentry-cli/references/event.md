@@ -343,6 +343,42 @@ sentry event attachment list abc123def456abc123def456abc12345
 sentry event attachment list abc123def456abc123def456abc12345 --json --fields id,name,download
 ```
 
+### `sentry event attachment view <org/project/event-id attachment-id...>`
+
+Show an event attachment in the terminal
+
+**Arguments:**
+
+| Argument | Description |
+|----------|-------------|
+| `<org/project/event-id attachment-id...>` | [&lt;org&gt;/&lt;project&gt;/]&lt;event-id&gt; &lt;attachment-id&gt; - The event and the attachment's numeric ID |
+
+**JSON Fields** (use `--json --fields` to select specific fields):
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `id` | string | ID of the attachment |
+| `event_id` | string | ID of the event the attachment belongs to |
+| `type` | string | Type of the attachment, such as event.attachment or event.minidump |
+| `name` | string | File name of the attachment |
+| `mimetype` | string \| null | MIME type of the attachment |
+| `dateCreated` | string | When the attachment was stored (ISO 8601) |
+| `size` | number | Size of the attachment in bytes |
+| `headers` | object | Legacy field. Only contains Content-Type, which matches mimetype |
+| `sha1` | string \| null | Legacy field, always null |
+| `download` | string | Absolute authenticated API URL for the attachment bytes |
+| `content` | string \| null | The attachment's text, when it is UTF-8 text; null for images and other binary files |
+
+**Examples:**
+
+```bash
+# Show an attachment
+sentry event attachment view my-org/my-project/abc123def456abc123def456abc12345 123456
+
+# Read a text attachment as JSON
+sentry event attachment view abc123def456abc123def456abc12345 123456 --json --fields name,content
+```
+
 ### `sentry event attachment download <org/project/event-id attachment-id...>`
 
 Download an event attachment

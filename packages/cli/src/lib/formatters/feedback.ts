@@ -19,7 +19,7 @@ import { getReplayIdFromEvent } from "../replay-search.js";
 import { formatEventDetails } from "./human.js";
 import { colorTag, mdKvTable, renderMarkdown } from "./markdown.js";
 import { formatBytes } from "./numbers.js";
-import { stripAnsi } from "./plain-detect.js";
+import { sanitizeTerminalText } from "./strip-ansi.js";
 import { type Column, formatTable } from "./table.js";
 import { formatRelativeTime } from "./time-utils.js";
 
@@ -27,10 +27,6 @@ const MAX_REPLAY_IDS_SHOWN = 3;
 const MAX_LIST_MESSAGE_LENGTH = 160;
 const COMPACT_LIST_BREAKPOINT = 100;
 const LINE_BREAK_RE = /\n/g;
-const C1_CSI_RE = /\u009b[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/g;
-const FEEDBACK_UNSAFE_TERMINAL_RE =
-  // oxlint-disable-next-line no-control-regex -- terminal sanitization requires matching control characters
-  /[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** Confirm resolution using the updated Feedback's terminal-safe identifier. */
 export function formatResolvedFeedback(feedback: SentryFeedback): string {
@@ -53,16 +49,8 @@ export function formatSpamFeedback(feedback: SentryFeedback): string {
   );
 }
 
-/** Remove terminal controls while preserving intentional message line breaks. */
-function sanitizeFeedbackText(value: string): string {
-  return stripAnsi(value)
-    .replace(C1_CSI_RE, "")
-    .replace(/\r\n?/g, "\n")
-    .replace(FEEDBACK_UNSAFE_TERMINAL_RE, "");
-}
-
 function sanitizeFeedbackInline(value: string): string {
-  return sanitizeFeedbackText(value).replace(/\n+/g, " ");
+  return sanitizeTerminalText(value).replace(/\n+/g, " ");
 }
 
 function escapeFeedbackInline(value: string): string {
@@ -80,7 +68,7 @@ function feedbackCodeSpan(value: string): string {
 /** Recursively sanitize event strings and keys before human rendering. */
 function sanitizeFeedbackEventValue(value: unknown): unknown {
   if (typeof value === "string") {
-    return sanitizeFeedbackText(value);
+    return sanitizeTerminalText(value);
   }
   if (Array.isArray(value)) {
     return value.map(sanitizeFeedbackEventValue);
@@ -115,7 +103,7 @@ function feedbackSender(feedback: SentryFeedback): string {
 }
 
 function feedbackMessage(feedback: SentryFeedback): string {
-  return sanitizeFeedbackText(
+  return sanitizeTerminalText(
     feedback.metadata.message ||
       feedback.metadata.value ||
       feedback.metadata.title ||

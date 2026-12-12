@@ -1,5 +1,5 @@
 /**
- * Tests for `sentry event attachment list` and `sentry event attachment download`.
+ * Tests for `sentry event attachment list`, `view` and `download`.
  *
  * Drives the commands through their wrapper `loader()`. The attachment API
  * calls are spied; the download writes a real file into a temp cwd.
@@ -15,6 +15,10 @@ import {
   downloadCommand,
 } from "../../../src/commands/event/attachment/download.js";
 import { listCommand } from "../../../src/commands/event/attachment/list.js";
+import {
+  attachmentText,
+  viewCommand,
+} from "../../../src/commands/event/attachment/view.js";
 
 vi.mock("../../../src/lib/api-client.js", async (importOriginal) => {
   const actual =
@@ -35,6 +39,16 @@ vi.mock("../../../src/lib/resolve-target.js", async (importOriginal) => {
 
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../src/lib/resolve-target.js";
+
+vi.mock("../../../src/lib/terminal-image.js", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../../../src/lib/terminal-image.js")>();
+  const { mockFunctionExports } = await import("../../mock-exports.js");
+  return mockFunctionExports(actual);
+});
+
+// oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
+import * as terminalImage from "../../../src/lib/terminal-image.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setOrgRegion } from "../../../src/lib/db/regions.js";
 import { ApiError } from "../../../src/lib/errors.js";
@@ -59,7 +73,7 @@ const downloadUrl = (id: string) =>
 
 let tmpDir: string;
 
-function createContext() {
+function createContext(isTTY = false) {
   const writes: string[] = [];
   const errors: string[] = [];
   const collect = (sink: string[]) => (data: string | Uint8Array) => {
@@ -68,7 +82,7 @@ function createContext() {
   };
   return {
     context: {
-      stdout: { write: collect(writes), isTTY: false },
+      stdout: { write: collect(writes), isTTY },
       stderr: { write: collect(errors) },
       cwd: tmpDir,
     },
@@ -250,6 +264,122 @@ describe("event attachment download", () => {
     await expect(
       func.call(createContext().context, {}, TARGET),
     ).rejects.toThrow(/Event ID and attachment ID are required/);
+  });
+});
+
+describe("event attachment view", () => {
+  const log = { ...attachment, name: "app.log", mimetype: "text/plain" };
+  let bytesSpy: ReturnType<typeof vi.spyOn>;
+  let imageSpy: ReturnType<typeof vi.spyOn>;
+
+  function serve(metadata: typeof attachment, body: string | Uint8Array) {
+    vi.spyOn(apiClient, "getEventAttachment").mockResolvedValue(metadata);
+    bytesSpy.mockResolvedValue(
+      typeof body === "string" ? new TextEncoder().encode(body) : body,
+    );
+  }
+
+  beforeEach(() => {
+    bytesSpy = vi.spyOn(apiClient, "getEventAttachmentBytes");
+    imageSpy = vi
+      .spyOn(terminalImage, "terminalImage")
+      .mockReturnValue(undefined);
+  });
+
+  test("prints a text attachment without terminal control sequences", async () => {
+    serve(log, "line 1\r\n\u001b]0;pwned\u0007line 2\u001b[31m\tred\u202e\n");
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, {}, TARGET, "42");
+
+    expect(output()).toContain("app.log");
+    expect(output()).toContain("line 1\nline 2    red\n");
+    for (const control of ["\u001b", "\u0007", "\u202e"]) {
+      expect(output()).not.toContain(control);
+    }
+  });
+
+  test("shows a sender-chosen name and MIME type as literal text", async () => {
+    serve(
+      {
+        ...log,
+        name: "[click](https://evil.example)\u001b[2J.log",
+        mimetype: "text/*plain*\u001b]0;x\u0007",
+      },
+      "hello\n",
+    );
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, {}, TARGET, "42");
+
+    expect(output()).toContain("[click](https://evil.example).log");
+    expect(output()).toContain("text/*plain*");
+    expect(output()).not.toContain("\u001b");
+  });
+
+  test("returns the raw text as content in JSON, without an image", async () => {
+    serve(log, "hello\n");
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, { json: true }, TARGET, "42");
+
+    expect(JSON.parse(output())).toEqual({
+      ...log,
+      download: downloadUrl("42"),
+      content: "hello\n",
+    });
+    expect(imageSpy).not.toHaveBeenCalled();
+  });
+
+  test("draws an image inline on a terminal with graphics", async () => {
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0, 0, 0]);
+    serve({ ...attachment, name: "shot.png", mimetype: "image/png" }, png);
+    imageSpy.mockReturnValue("<IMAGE>");
+    const { context, output } = createContext(true);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, {}, TARGET, "42");
+
+    expect(imageSpy).toHaveBeenCalledWith(png, "image/png");
+    expect(output()).toContain("shot.png");
+    expect(output()).toContain("<IMAGE>");
+  });
+
+  test("skips graphics when stdout is not a terminal", async () => {
+    serve(attachment, new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0, 0]));
+    const { context, errors } = createContext(false);
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, {}, TARGET, "42");
+
+    expect(imageSpy).not.toHaveBeenCalled();
+    expect(errors()).toContain("Binary file. Download it with");
+    expect(errors()).toContain(`event attachment download ${TARGET} 42`);
+  });
+
+  test("does not read an attachment over the size limit", async () => {
+    serve({ ...attachment, size: 64 * 1024 * 1024 }, "");
+    const { context, output, errors } = createContext();
+    const func = await loadCommand(viewCommand);
+
+    await func.call(context, {}, TARGET, "42");
+
+    expect(bytesSpy).not.toHaveBeenCalled();
+    expect(output()).toContain("crash.dmp");
+    expect(errors()).toContain("Too large to show here (64.0 MB)");
+  });
+});
+
+describe("attachmentText", () => {
+  test.each([
+    ["UTF-8 text", new TextEncoder().encode("héllo"), "héllo"],
+    ["a NUL byte", new Uint8Array([0x68, 0, 0x69]), null],
+    ["invalid UTF-8", new Uint8Array([0xff, 0xfe, 0x41]), null],
+  ])("%s", (_name, bytes, expected) => {
+    expect(attachmentText(bytes)).toBe(expected);
   });
 });
 

@@ -27,3 +27,20 @@ export function stripAnsi(text: string): string {
       .replace(/\x1b[@-~]/g, "")
   );
 }
+
+const C1_CSI_RE = /\u009b[\x30-\x3f]*[\x20-\x2f]*[\x40-\x7e]/g;
+const UNSAFE_TERMINAL_RE =
+  // oxlint-disable-next-line no-control-regex -- terminal sanitization requires matching control characters
+  /[\x00-\x09\x0b\x0c\x0e-\x1f\x7f-\x9f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+/**
+ * Make untrusted text safe to print: no escape sequences, no control
+ * characters but line breaks, and no BiDi overrides that could reorder what
+ * the terminal shows. Line breaks are kept and normalized to `\n`.
+ */
+export function sanitizeTerminalText(value: string): string {
+  return stripAnsi(value)
+    .replace(C1_CSI_RE, "")
+    .replace(/\r\n?/g, "\n")
+    .replace(UNSAFE_TERMINAL_RE, "");
+}

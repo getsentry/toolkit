@@ -47,6 +47,13 @@ chooses its attachment names, so the name is reduced to a plain file name (no
 directories, control characters or leading dots), and an existing file is
 replaced only with `--force`.
 
+`sentry event attachment view <event-id> <attachment-id>` shows one in the
+terminal instead. Text attachments, such as logs, are printed with terminal
+control characters removed. PNG and JPEG screenshots are drawn inline on
+terminals with kitty or sixel graphics, but not with `--json` or when stdout is
+not a terminal. Other files, and files over 10 MB, are shown as metadata with a
+hint to download them. With `--json`, the text is in `content`.
+
 ## Finding Event IDs
 
 Event IDs can be found:

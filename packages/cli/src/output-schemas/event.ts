@@ -124,6 +124,17 @@ export const EventAttachmentDownloadSchema = looseObject({
   ),
 });
 
+/** An attachment `event attachment view` showed, with its text if it has some. */
+export const EventAttachmentViewSchema = looseObject({
+  ...EventViewAttachmentSchema.entries,
+  content: pipe(
+    nullable(string()),
+    description(
+      "The attachment's text, when it is UTF-8 text; null for images and other binary files",
+    ),
+  ),
+});
+
 /**
  * Fields `event view` adds to the event in its JSON output. The command's
  * data type (`SingleEventViewData`) is derived from them.
