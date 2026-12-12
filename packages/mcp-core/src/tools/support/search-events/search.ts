@@ -49,6 +49,7 @@ import {
 import { buildDroppedEventsNote } from "./dropped-events-note";
 import { EVENT_QUERY_DESCRIPTION } from "./search-syntax";
 import { getFieldRecoveryHints } from "./field-hints";
+import { getUnknownAttributeHints } from "./unknown-attributes";
 import {
   formatErrorResults,
   formatLogResults,
@@ -932,19 +933,36 @@ export async function runSearchEvents(
 
   if (!lastValidation.valid) {
     const formatted = formatEventsValidationResults(lastValidation);
+    // Logs carry custom attributes that vary by project, so an unknown name
+    // is often a near miss of a key that exists.
+    const unknownAttributeHints =
+      formatted && dataset === "logs"
+        ? await getUnknownAttributeHints({
+            apiService,
+            organizationSlug,
+            projectId,
+            timeParams,
+            validation: lastValidation,
+            session: {
+              experimentalMode: context.experimentalMode ?? false,
+              availableToolNames: context.availableToolNames,
+              directToolNames: context.directToolNames,
+            },
+          })
+        : [];
     return await rejectWithSuggestion(
       formatted || "Search validation failed.",
       new UserInputError(
         formatted
-          ? appendHints(
-              `Search validation failed:\n${formatted}`,
-              getFieldRecoveryHints({
+          ? appendHints(`Search validation failed:\n${formatted}`, [
+              ...getFieldRecoveryHints({
                 dataset,
                 fields: requestFields,
                 sort: sortParam,
                 detail: formatted,
               }),
-            )
+              ...unknownAttributeHints,
+            ])
           : "Search validation failed.",
       ),
     );
