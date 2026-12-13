@@ -680,9 +680,13 @@ export async function runSearchEvents(
   // Flag any requested environment that doesn't exist (checking both the
   // separate field and `environment:` tokens in the query) so the caller can
   // retry with a valid name instead of silently getting zero results.
+  const requestedEnvironments = collectRequestedEnvironments(
+    environment,
+    sentryQuery,
+  );
   const unknownEnvironments =
     knownEnvironments.size > 0
-      ? collectRequestedEnvironments(environment, sentryQuery).filter(
+      ? requestedEnvironments.filter(
           (name) => !knownEnvironments.has(name.toLowerCase()),
         )
       : [];
@@ -691,11 +695,21 @@ export async function runSearchEvents(
       ? formatUnknownEnvironmentNote(unknownEnvironments, environmentNames)
       : "";
   const leadingNotes = environmentNote ? [environmentNote] : [];
+  // Sentry's environment list can miss environments that have data (logs, for
+  // one), so rows matching the only requested environment prove it exists.
+  // With several they don't say which matched, and an aggregate without a
+  // grouping returns a row even when nothing matched.
+  const rowsProveEnvironment = (): boolean =>
+    new Set(requestedEnvironments.map((name) => name.toLowerCase())).size ===
+      1 &&
+    (dataset === "replays" ||
+      explicitTimeSeries != null ||
+      !fields.every((field) => isAggregateQuery([field])));
   // Set when nothing matched and the agent suggested a fix.
   let emptySuggestionNote: string | null = null;
   const notesFor = (resultCount: number): string[] => {
     if (resultCount > 0) {
-      return leadingNotes;
+      return rowsProveEnvironment() ? [] : leadingNotes;
     }
     const emptyNote =
       emptySuggestionNote ??

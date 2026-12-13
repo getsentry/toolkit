@@ -358,7 +358,7 @@ describe("search_events", () => {
           ]),
       ),
       http.get("https://sentry.io/api/0/organizations/test-org/events/", () =>
-        HttpResponse.json({ data: [{ id: "1" }] }),
+        HttpResponse.json({ data: [{ "count()": 0 }] }),
       ),
     );
 
@@ -369,8 +369,8 @@ describe("search_events", () => {
         projectSlug: null,
         query,
         dataset: "spans",
-        fields: ["id", "timestamp"],
-        sort: "-timestamp",
+        fields: ["count()"],
+        sort: "-count()",
         period: "24h",
         limit: 10,
       },
@@ -390,6 +390,67 @@ describe("search_events", () => {
     expect(result).toContain("not found in this organization");
     expect(result).toContain("nonexistent-xyz");
     expect(result).toContain("`production`");
+  });
+
+  it.each([
+    {
+      name: "drops the warning when rows prove the environment exists",
+      query: "environment:production",
+      fields: ["id", "timestamp"],
+      data: [{ id: "log1" }],
+      warns: false,
+    },
+    {
+      name: "keeps the warning for an ungrouped aggregate",
+      query: "environment:nonexistent-xyz",
+      fields: ["count()"],
+      data: [{ "count()": 0 }],
+      warns: true,
+    },
+    {
+      name: "keeps the warning when rows may come from another environment",
+      query: "environment:[development, nonexistent-xyz]",
+      fields: ["id", "timestamp"],
+      data: [{ id: "log1" }],
+      warns: true,
+    },
+  ])("$name", async ({ query, fields, data, warns }) => {
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/test-org/environments/",
+        () => HttpResponse.json([{ id: "1", name: "development" }]),
+      ),
+      http.get("https://sentry.io/api/0/organizations/test-org/events/", () =>
+        HttpResponse.json({ data }),
+      ),
+    );
+
+    const result = await searchEvents.handler(
+      {
+        organizationSlug: "test-org",
+        regionUrl: null,
+        projectSlug: null,
+        query,
+        dataset: "logs",
+        fields,
+        sort: fields.includes("timestamp") ? "-timestamp" : "-count()",
+        period: "24h",
+        limit: 10,
+      },
+      {
+        constraints: {
+          organizationSlug: null,
+          regionUrl: null,
+          projectSlug: null,
+        },
+        accessToken: "test-token",
+        userId: "1",
+      },
+    );
+
+    expect(String(result).includes("not found in this organization")).toBe(
+      warns,
+    );
   });
 
   it("should link directly to AI conversation details for a single conversation id filter", async () => {
