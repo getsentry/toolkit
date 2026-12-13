@@ -697,11 +697,14 @@ export async function runSearchEvents(
   const leadingNotes = environmentNote ? [environmentNote] : [];
   // Sentry's environment list can miss environments that have data (logs, for
   // one), so rows matching the only requested environment prove it exists.
-  // With several they don't say which matched, and an aggregate without a
-  // grouping returns a row even when nothing matched.
+  // With several, or with an `OR`, they don't say which matched, and an
+  // aggregate without a grouping returns a row even when nothing matched.
   const rowsProveEnvironment = (): boolean =>
     new Set(requestedEnvironments.map((name) => name.toLowerCase())).size ===
       1 &&
+    !tokenizeSearchQuery(sentryQuery).some((token) =>
+      /^\)*or\(*$/i.test(token),
+    ) &&
     (dataset === "replays" ||
       explicitTimeSeries != null ||
       !fields.every((field) => isAggregateQuery([field])));

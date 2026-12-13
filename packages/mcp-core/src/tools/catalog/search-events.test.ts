@@ -414,6 +414,13 @@ describe("search_events", () => {
       data: [{ id: "log1" }],
       warns: true,
     },
+    {
+      name: "keeps the warning when rows may come from another OR branch",
+      query: "environment:nonexistent-xyz OR level:error",
+      fields: ["id", "timestamp"],
+      data: [{ id: "log1" }],
+      warns: true,
+    },
   ])("$name", async ({ query, fields, data, warns }) => {
     mswServer.use(
       http.get(
