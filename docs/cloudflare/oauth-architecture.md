@@ -195,6 +195,19 @@ runtime errors, are re-thrown and still reported. The classification in
 [`client-metadata-failure.ts`](../../packages/mcp-cloudflare/src/server/oauth/client-metadata-failure.ts)
 matches provider error messages, so check it when upgrading the provider.
 
+#### Client metadata that differs from the CIMD draft
+
+The provider accepts some metadata fetches that the CIMD draft forbids, such
+as a fetch that followed an HTTP redirect. A stricter authorization server may
+reject those clients. Our provider patch adds `onClientIdMetadataDocumentFetched`,
+which [`client-metadata-conformance.ts`](../../packages/mcp-cloudflare/src/server/oauth/client-metadata-conformance.ts)
+uses to log each difference with `logWarn` (`clientIdHost`,
+`app.client.cimd.nonconformance`) and count it in the
+`app.oauth.cimd.nonconformance` metric. The categories are listed in that file.
+Only documents fetched from their origin are checked: cached and
+operator-managed documents are not, and one authorization request can fetch a
+document more than once, so counts are per fetch, not per client.
+
 #### Operator-managed client metadata
 
 URL-based clients normally use Client ID Metadata Documents (CIMD). The provider

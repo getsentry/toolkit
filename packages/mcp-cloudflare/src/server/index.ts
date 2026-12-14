@@ -21,6 +21,7 @@ import {
 } from "./metrics";
 import { tokenExchangeCallback } from "./oauth";
 import { CLIENT_ID_METADATA_DOCUMENTS } from "./oauth/client-metadata";
+import { reportClientMetadataNonconformances } from "./oauth/client-metadata-conformance";
 import {
   ACCESS_METHOD_ATTRIBUTE,
   CLIENT_REGISTRATION_METHOD_ATTRIBUTE,
@@ -348,6 +349,9 @@ const wrappedOAuthProvider = {
       // handled in authorization-server-metadata.ts.
       clientIdMetadataDocumentEnabled: true,
       clientIdMetadataDocuments: CLIENT_ID_METADATA_DOCUMENTS,
+      // Log how fetched metadata documents differ from the CIMD draft.
+      // Provided by our workers-oauth-provider patch.
+      onClientIdMetadataDocumentFetched: reportClientMetadataNonconformances,
       // Our PRM echoes the query of the URL a client dials (`?utm_source=`,
       // `?codemode=`), and clients disagree about whether that query and a
       // trailing slash belong in the RFC 8707 resource. A login in one form

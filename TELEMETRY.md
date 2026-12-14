@@ -58,6 +58,7 @@ Read it alongside `validationIssues`; another field may have failed.
 | `app.client.family`                 | bucketed MCP client family                                         | metrics, spans        | client-specific OAuth behavior                       |
 | `app.access.method`                 | upstream access method                                             | spans                 | `mcp_grant` or `sentry_access`                       |
 | `app.client.registration.method`    | CIMD vs DCR client registration method                             | metrics, auth spans   | `cimd`, `dcr`, or `unknown` on auth paths only       |
+| `app.client.cimd.nonconformance`    | how a fetched CIMD document differs from the draft                 | metrics, logs         | clients a stricter server may reject                 |
 | `app.access.refresh.outcome`        | OAuth refresh outcome                                              | metrics               | token refresh diagnosis                              |
 | `app.access.grant.revoked_reason`   | wrapper grant revoke reason                                        | metrics               | sign-out diagnosis                                   |
 | `app.consent.skill`                 | skill granted during approval                                      | metrics               | per-skill adoption                                   |
@@ -259,6 +260,15 @@ CIMD clients whose metadata document cannot be fetched or validated at
 `clientIdHost`, `failureClass` (`transient` | `terminal`), `failureReason`, and
 `metadataStatus`, instead of creating issues. Group these logs by
 `clientIdHost` to spot a known client's metadata host blocking the Worker.
+
+CIMD documents that are fetched but differ from the draft log `OAuth client
+metadata does not conform to CIMD` with `clientIdHost` and
+`app.client.cimd.nonconformance` (`redirect_followed`, `root_path`,
+`query_component`, `jwks_and_jwks_uri`, `empty_capability_intersection`,
+`non_json_content_type`, `client_name_missing`), one log per category, and
+count `app.oauth.cimd.nonconformance` by category. Counts are per fetch.
+Group the logs by both attributes to see which clients a stricter server
+would affect.
 
 Diagnostic OAuth _attributes_ use the readable `app.access.*` namespace for
 the OAuth access lifecycle. This avoids scrubbed substrings (`auth`/`oauth`,
