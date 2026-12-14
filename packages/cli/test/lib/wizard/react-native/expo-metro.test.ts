@@ -6,6 +6,7 @@ import {
   addSentryToExpoMetroConfig,
   patchMetroInMemory,
 } from "../../../../src/lib/wizard/react-native/expo-metro.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -112,6 +113,7 @@ describe("addSentryToExpoMetroConfig", () => {
     vi.clearAllMocks();
     // Answers "Did you apply the snippet above?" when instructions are shown.
     mocks.select.mockResolvedValue(true);
+    vi.spyOn(terminal, "attached").mockReturnValue(true);
     vi.spyOn(process.stdout, "write").mockImplementation(() => true);
     dir = mkdtempSync(join(tmpdir(), "rn-wizard-expo-metro-"));
     process.chdir(dir);

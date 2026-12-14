@@ -3296,7 +3296,7 @@ export class SentryApiService {
       | { delete: true }
       | {
           delete?: false | undefined;
-          brief: string;
+          brief?: string;
           additionalContext?: string | null | undefined;
           examples?: string[] | undefined;
         }
@@ -3324,12 +3324,15 @@ export class SentryApiService {
     const updateData: {
       datasets: TraceItemType[];
       attributeType: string;
-      brief: string;
+      brief?: string;
       additionalContext?: string | null;
       examples?: string[];
-    } = { datasets, attributeType, brief };
+    } = { datasets, attributeType };
     if (additionalContext !== undefined) {
       updateData.additionalContext = additionalContext;
+    }
+    if (brief !== undefined) {
+      updateData.brief = brief;
     }
     if (examples !== undefined) updateData.examples = examples;
 

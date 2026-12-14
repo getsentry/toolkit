@@ -298,7 +298,8 @@ The wizard will import ${chalk.cyan(
       clack.rawOutput(getSimpleUnderscoreErrorCopyPasteSnippet());
 
       const shouldContinue = await abortIfCancelled(
-        clack.confirm({
+        clack.atTerminal.confirm({
+          followUp: `Change ${path.join(...pagesLocation, underscoreErrorPageFile)} as described above.`,
           message: `Did you modify your ${chalk.cyan(
             path.join(...pagesLocation, underscoreErrorPageFile),
           )} file as described above?`,
@@ -307,7 +308,7 @@ The wizard will import ${chalk.cyan(
         }),
       );
 
-      if (!shouldContinue) {
+      if (shouldContinue === false) {
         await abort();
       }
     } else {
@@ -324,7 +325,8 @@ The wizard will import ${chalk.cyan(
       );
 
       const shouldContinue = await abortIfCancelled(
-        clack.confirm({
+        clack.atTerminal.confirm({
+          followUp: `Add the code above to ${path.join(...pagesLocation, underscoreErrorPageFile)}.`,
           message: `Did you add the code to your ${chalk.cyan(
             path.join(...pagesLocation, underscoreErrorPageFile),
           )} file as described above?`,
@@ -333,7 +335,7 @@ The wizard will import ${chalk.cyan(
         }),
       );
 
-      if (!shouldContinue) {
+      if (shouldContinue === false) {
         await abort();
       }
     }
@@ -394,7 +396,8 @@ The wizard will import ${chalk.cyan(
       );
 
       const shouldContinue = await abortIfCancelled(
-        clack.confirm({
+        clack.atTerminal.confirm({
+          followUp: `Add the code above to ${path.join(...appDirLocation, globalErrorPageFile)}.`,
           message: `Did you add the code to your ${chalk.cyan(
             path.join(...appDirLocation, globalErrorPageFile),
           )} file as described above?`,
@@ -403,7 +406,7 @@ The wizard will import ${chalk.cyan(
         }),
       );
 
-      if (!shouldContinue) {
+      if (shouldContinue === false) {
         await abort();
       }
     }
@@ -435,7 +438,9 @@ The wizard will import ${chalk.cyan(
   const isLikelyUsingTurbopack = await checkIfLikelyIsUsingTurbopack();
   if (isLikelyUsingTurbopack || isLikelyUsingTurbopack === null) {
     await abortIfCancelled(
-      clack.select({
+      clack.atTerminal.select({
+        followUp:
+          "The Sentry SDK is only compatible with Turbopack on Next.js 15.4.1 or later.",
         message:
           "Warning: The Sentry SDK is only compatible with Turbopack on Next.js version 15.4.1 or later.",
         options: [
@@ -553,6 +558,7 @@ async function createOrMergeNextJsFiles(
 
         const overwriteExistingConfigs = await abortIfCancelled(
           clack.confirm({
+            id: "modify-config",
             message: `Found existing Sentry ${configVariant} config (${existingConfigs.join(
               ", ",
             )}). Overwrite ${existingConfigs.length > 1 ? "them" : "it"}?`,
@@ -898,6 +904,7 @@ async function createOrMergeNextJsFiles(
       if (probablyIncludesSdk) {
         const injectAnyhow = await abortIfCancelled(
           clack.confirm({
+            id: "modify-config",
             message: `${chalk.cyan(
               foundNextConfigFileFilename,
             )} already contains Sentry SDK configuration. Should the wizard modify it anyways?`,
@@ -942,6 +949,7 @@ async function createOrMergeNextJsFiles(
       if (probablyIncludesSdk) {
         const injectAnyhow = await abortIfCancelled(
           clack.confirm({
+            id: "modify-config",
             message: `${chalk.cyan(
               foundNextConfigFileFilename,
             )} already contains Sentry SDK configuration. Should the wizard modify it anyways?`,
@@ -1058,7 +1066,8 @@ async function createOrMergeNextJsFiles(
         );
 
         const shouldContinue = await abortIfCancelled(
-          clack.confirm({
+          clack.atTerminal.confirm({
+            followUp: `Add the snippet above to ${foundNextConfigFileFilename}.`,
             message: `Are you done putting the snippet above into ${chalk.cyan(
               foundNextConfigFileFilename,
             )}?`,
@@ -1067,7 +1076,7 @@ async function createOrMergeNextJsFiles(
           }),
         );
 
-        if (!shouldContinue) {
+        if (shouldContinue === false) {
           await abort();
         }
       }
@@ -1303,6 +1312,7 @@ async function askShouldSetTunnelRoute() {
   return await traceStep("ask-tunnelRoute-option", async (span) => {
     const shouldSetTunnelRoute = await abortIfCancelled(
       clack.select({
+        id: "tunnel-route",
         message:
           "Do you want to route Sentry requests in the browser through your Next.js server to avoid ad blockers?",
         options: [

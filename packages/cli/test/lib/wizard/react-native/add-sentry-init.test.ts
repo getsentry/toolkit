@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { reportCliError } from "../../../../src/lib/error-reporting.js";
 import { addSentryInit } from "../../../../src/lib/wizard/react-native/javascript.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 import { Sentry } from "../../../../src/lib/wizard/telemetry.js";
 
 const mocks = vi.hoisted(() => ({
@@ -35,9 +36,11 @@ describe("addSentryInit", () => {
     process.chdir(dir);
     appPath = join(dir, "App.js");
     mocks.select.mockResolvedValue(true);
+    vi.spyOn(terminal, "attached").mockReturnValue(true);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     process.chdir(originalCwd);
     rmSync(dir, { recursive: true, force: true });
   });

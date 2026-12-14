@@ -203,6 +203,7 @@ export async function selectAppFile(
     Sentry.setTag("custom-build-logic", true);
     const appFile = await abortIfCancelled(
       clack.text({
+        id: "gradle-build-file",
         message: `Unable to find your app's directory. 
         Please enter the relative path to your app's build.gradle file from the root project`,
         placeholder: "app/build.gradle.kts",
@@ -228,6 +229,7 @@ export async function selectAppFile(
       await askForItemSelection(
         appFiles,
         "Which project do you want to add Sentry to?",
+        "gradle-project",
       )
     ).value;
   }

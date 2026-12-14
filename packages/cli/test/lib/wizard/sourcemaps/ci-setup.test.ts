@@ -20,7 +20,11 @@ const { clackMocks } = vi.hoisted(() => ({
 
 vi.mock("@clack/prompts", () => clackMocks);
 
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { setupCI } from "../../../../src/lib/wizard/sourcemaps/ci.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 let stdout: string;
 
@@ -32,6 +36,8 @@ beforeEach(() => {
   });
   // Every select answers "yes": using CI, added the script, configured CI
   clackMocks.select.mockResolvedValue(true);
+  // The CI steps are asked only of a person at a terminal.
+  vi.spyOn(terminal, "attached").mockReturnValue(true);
 });
 
 afterEach(() => {
@@ -77,6 +83,38 @@ describe("setupCI", () => {
 
     expect(clackMocks.select).toHaveBeenCalledTimes(3);
     expect(stdout).toContain("SENTRY_ORG=my-org");
+  });
+
+  it("doesn't ask about CI when the project has a CI config", async () => {
+    const originalCwd = process.cwd();
+    const dir = mkdtempSync(join(tmpdir(), "ci-setup-"));
+    mkdirSync(join(dir, ".github", "workflows"), { recursive: true });
+    process.chdir(dir);
+    try {
+      await setupCI("wrangler", "sntrys_tok", uploadTarget);
+    } finally {
+      process.chdir(originalCwd);
+      rmSync(dir, { recursive: true, force: true });
+    }
+
+    // "Configured CI?" only
+    expect(clackMocks.select).toHaveBeenCalledTimes(1);
+    expect(clackMocks.log.info).toHaveBeenCalledWith(
+      expect.stringContaining("yes (found .github)"),
+    );
+    expect(stdout).toContain("SENTRY_AUTH_TOKEN=sntrys_tok");
+  });
+
+  it("logs the CI steps as follow-ups without a terminal", async () => {
+    vi.mocked(terminal.attached).mockReturnValue(false);
+
+    await setupCI("sentry-cli", "sntrys_tok", uploadTarget);
+
+    // "Using CI?" only
+    expect(clackMocks.select).toHaveBeenCalledTimes(1);
+    expect(clackMocks.log.warn).toHaveBeenCalledWith(
+      "Follow-up: Set the environment variables above in your CI.",
+    );
   });
 
   it("names only the auth token for bundler plugins, even on self-hosted Sentry", async () => {

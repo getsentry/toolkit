@@ -10,6 +10,7 @@ import {
   shouldSetUpReactNavigation,
   swapNavigationContainer,
 } from "../../../../src/lib/wizard/react-native/javascript.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 const mocks = vi.hoisted(() => ({
   select: vi.fn(),
@@ -255,6 +256,8 @@ describe("addSentryInit with React Navigation", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // A person at a terminal confirms the manual Sentry.init step.
+    vi.spyOn(terminal, "attached").mockReturnValue(true);
     output = [];
     vi.spyOn(process.stdout, "write").mockImplementation((chunk) => {
       output.push(String(chunk));
@@ -266,6 +269,7 @@ describe("addSentryInit with React Navigation", () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     process.chdir(originalCwd);
     rmSync(dir, { recursive: true, force: true });
   });

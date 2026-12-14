@@ -10,6 +10,7 @@ import { chmod, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { offerProjectScopedMcpConfig } from "../../../../../src/lib/wizard/utils/clack/mcp-config.js";
+import { terminal } from "../../../../../src/lib/wizard/utils/clack/prompts.js";
 import { TEST_TMP_DIR } from "../../../../constants.js";
 
 vi.mock("node:child_process", async () => ({
@@ -47,6 +48,8 @@ let tmpDir: string;
 
 beforeEach(async () => {
   tmpDir = await mkdtemp(join(TEST_TMP_DIR, "mcp-config-clipboard-"));
+  // Only a person at a terminal is asked whether to copy.
+  vi.spyOn(terminal, "attached").mockReturnValue(true);
 });
 
 afterEach(async () => {
