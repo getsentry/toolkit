@@ -173,6 +173,12 @@ type ExploreFlags = {
   readonly limit?: number;
   /** Bucket duration or "auto"; omitted for tabular output. */
   readonly "time-series"?: string;
+  /** `span`, `log`, and `metric explore` only. */
+  readonly "span-query"?: readonly string[];
+  /** `span`, `log`, and `metric explore` only. */
+  readonly "log-query"?: readonly string[];
+  /** `span`, `log`, and `metric explore` only. */
+  readonly "metric-query"?: readonly string[];
   readonly cursor?: string;
   readonly json: boolean;
   readonly fresh: boolean;
@@ -428,6 +434,7 @@ function appendFlagHints(
     | "metric"
     | "agg"
     | "time-series"
+    | TraceQueryFlag
   >,
 ): string {
   const parts: string[] = [];
@@ -442,6 +449,11 @@ function appendFlagHints(
   if (flags.environment && flags.environment.length > 0) {
     for (const environment of flags.environment) {
       parts.push(`-e "${environment}"`);
+    }
+  }
+  for (const flag of TRACE_QUERY_FLAG_NAMES) {
+    for (const query of flags[flag] ?? []) {
+      parts.push(`--${flag} ${shellQuote(query)}`);
     }
   }
   appendPeriodHint(parts, flags.period, DEFAULT_PERIOD);
@@ -573,13 +585,24 @@ function resolveEventsQuery(
 }
 
 /**
- * Reject `--time-series` on replays, which have no chart, before the target
- * resolves. Only the hidden `sentry explore` can pass both.
+ * Reject flags that `dataset` doesn't take, before the target resolves:
+ * `--time-series` on replays, which have no chart, and the trace queries on
+ * errors and replays, which Sentry doesn't filter by them. Only the hidden
+ * `sentry explore` can pass these.
  */
-function validateTimeSeriesFlags(flags: ExploreFlags, dataset: string): void {
+function validateDatasetFlags(flags: ExploreFlags, dataset: string): void {
   if (flags["time-series"] !== undefined && dataset === "replays") {
     throw new ValidationError(
       "Time series support errors, spans, logs, and metrics. The replays dataset is only available as a table.",
+      "dataset",
+    );
+  }
+  const traceQueryFlag = TRACE_QUERY_FLAG_NAMES.find(
+    (flag) => flags[flag]?.length,
+  );
+  if (traceQueryFlag && !TRACE_QUERY_DATASETS.has(dataset)) {
+    throw new ValidationError(
+      `--${traceQueryFlag} works with ${sentry`span explore`}, ${sentry`log explore`}, and ${sentry`metric explore`}. Sentry doesn't filter ${datasetDisplayName(dataset)} by trace.`,
       "dataset",
     );
   }
@@ -677,6 +700,15 @@ function resolveDatasetConfig(params: {
       sort,
       userSort: flags.sort,
     });
+  const traceQueries = TRACE_QUERY_FLAG_NAMES.some(
+    (flag) => flags[flag]?.length,
+  )
+    ? {
+        span: flags["span-query"],
+        log: flags["log-query"],
+        metric: flags["metric-query"],
+      }
+    : undefined;
   const aggregates = fieldList.filter(isAggregateFieldOrEquation);
   const groupBy = fieldList.filter(
     (field) => !isAggregateFieldOrEquation(field),
@@ -691,6 +723,7 @@ function resolveDatasetConfig(params: {
         query,
         projectId,
         interval,
+        traceQueries,
         ...timeRangeToApiParams(timeRange),
         // The table's sort ranks the groups, so they match its first rows.
         ...(groupBy.length > 0 && { groupBy, sort, limit }),
@@ -708,6 +741,7 @@ function resolveDatasetConfig(params: {
         sort,
         limit,
         cursor,
+        traceQueries,
         ...timeRangeToApiParams(timeRange),
       }).catch((error: unknown): never => {
         throw toFieldError(error);
@@ -737,7 +771,7 @@ function buildResultHint(rowCount: number, nav: string): string | undefined {
 
 /**
  * Run an explore query on `dataset`, for every `<noun> explore` command.
- * Callers run {@link validateTimeSeriesFlags} before resolving the target.
+ * Callers run {@link validateDatasetFlags} before resolving the target.
  */
 async function* runExplore(
   this: SentryContext,
@@ -830,6 +864,9 @@ async function* runExplore(
       env: environment?.join(","),
       fields: fieldList.join(","),
       q: flags.query,
+      spanQ: flags["span-query"]?.join("\n"),
+      logQ: flags["log-query"]?.join("\n"),
+      metricQ: flags["metric-query"]?.join("\n"),
       sort: config.sort,
       period: serializeTimeRange(timeRange),
     },
@@ -1003,6 +1040,10 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
         run: 'span explore my-org/cli -F transaction -F "count()" -q is_transaction:true',
       },
       {
+        description: "Slow endpoints whose traces also logged an error",
+        run: 'span explore my-org/cli -F transaction -F "p95(span.duration)" -q is_transaction:true --log-query severity:error',
+      },
+      {
         description: "Most used agent tools, with their failure rates",
         run: 'span explore my-org/my-agent -F gen_ai.tool.name -F "count()" -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d',
       },
@@ -1046,6 +1087,10 @@ const EXPLORE_NOUNS: Readonly<Record<ExploreDataset, ExploreNoun>> = {
       {
         description: "Error logs in 15-minute buckets over the last 6 hours",
         run: 'log explore my-org/cli -F "count()" -q severity:error --time-series 15m --period 6h',
+      },
+      {
+        description: "Error logs from traces with a slow database span",
+        run: 'log explore my-org/cli -F message -F "count()" -q severity:error --span-query "span.op:db span.duration:>1s"',
       },
     ],
   },
@@ -1148,6 +1193,36 @@ const METRIC_FLAGS = {
   },
 } as const;
 
+/** Datasets whose results Sentry filters by the trace query flags. */
+const TRACE_QUERY_DATASETS: ReadonlySet<string> = new Set([
+  "spans",
+  "logs",
+  "tracemetrics",
+]);
+
+/** A repeatable flag keeping only results whose trace has a matching `sample`. */
+function traceQueryFlag(sample: string) {
+  return {
+    kind: "parsed",
+    parse: parseText,
+    brief: `Only results from traces with ${sample} matching this query (repeatable)`,
+    variadic: true,
+    optional: true,
+  } as const;
+}
+
+const TRACE_QUERY_FLAGS = {
+  "span-query": traceQueryFlag("a span"),
+  "log-query": traceQueryFlag("a log"),
+  "metric-query": traceQueryFlag("a metric sample"),
+};
+
+type TraceQueryFlag = keyof typeof TRACE_QUERY_FLAGS;
+
+const TRACE_QUERY_FLAG_NAMES = Object.keys(
+  TRACE_QUERY_FLAGS,
+) as TraceQueryFlag[];
+
 /**
  * The flags of the `<noun> explore` command of `dataset`, or of the hidden
  * `sentry explore` (`undefined`), which takes them all plus `--dataset`.
@@ -1157,6 +1232,8 @@ function exploreParameters(dataset: ExploreDataset | undefined) {
     dataset ? { datasets: base.datasets, default: dataset } : base;
   const metrics = dataset === undefined || dataset === "tracemetrics";
   const timeSeries = dataset !== "replays";
+  const traceQueries =
+    dataset === undefined || TRACE_QUERY_DATASETS.has(dataset);
   return {
     positional: TARGET_POSITIONAL,
     flags: {
@@ -1211,6 +1288,7 @@ function exploreParameters(dataset: ExploreDataset | undefined) {
           brief: "Chart bucket size (default: auto, e.g., 15m)",
         },
       }),
+      ...(traceQueries && TRACE_QUERY_FLAGS),
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -1255,7 +1333,7 @@ export function buildExploreCommand(dataset: ExploreDataset) {
       flags: ExploreFlags,
       target: OrgOptionalTarget,
     ) {
-      validateTimeSeriesFlags(flags, dataset);
+      validateDatasetFlags(flags, dataset);
       const resolved = await target.resolved;
       return yield* runExplore.call(this, flags, resolved, dataset);
     },
@@ -1324,7 +1402,7 @@ export const exploreCommand = buildListCommand("explore", {
   ) {
     const translated = translateExploreFlags(flags);
     log.warn(`${sentry`explore`} is now ${translated.command}. Running it.`);
-    validateTimeSeriesFlags(translated.flags, translated.dataset);
+    validateDatasetFlags(translated.flags, translated.dataset);
     const resolved = await target.resolved;
     return yield* runExplore.call(
       this,

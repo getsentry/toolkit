@@ -88,6 +88,24 @@ auto-resolves the metric's type and unit, and `--agg` picks the aggregation (`su
 by default). You can also use the raw tracemetrics format in `--field`:
 `aggregation(value,metric_name,metric_type,unit)`.
 
+## Trace queries
+
+`sentry span explore`, `sentry log explore`, and `sentry metric explore` take
+`--span-query`, `--log-query`, and `--metric-query`. Each keeps only the results
+whose trace also has a span, log, or metric sample matching its query, in Sentry
+search syntax. Each flag is repeatable, and a trace must match every one. They
+filter the table and the chart, and aggregate conditions such as `count():>10`
+don't work in them. `sentry event explore` and `sentry replay explore` don't take
+them, because Sentry doesn't filter errors or replays by trace.
+
+```bash
+# Slow endpoints whose traces also logged an error
+sentry span explore my-org/cli -F transaction -F "p95(span.duration)" -q is_transaction:true --log-query severity:error
+
+# Error logs from traces with a slow database span
+sentry log explore my-org/cli -F message -F "count()" -q severity:error --span-query "span.op:db span.duration:>1s"
+```
+
 ## Rejected expressions
 
 Aggregate support depends on the dataset. When Sentry rejects a known

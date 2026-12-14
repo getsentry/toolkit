@@ -2409,9 +2409,79 @@ describe("sentry <noun> explore", () => {
       expect.arrayContaining(["metric", "agg", "time-series"]),
     );
     expect(flagsOf(replayExploreCommand)).not.toContain("time-series");
+    const traceQueryFlags = ["span-query", "log-query", "metric-query"];
+    for (const command of [
+      spanExploreCommand,
+      logExploreCommand,
+      metricExploreCommand,
+      exploreCommand,
+    ]) {
+      expect(flagsOf(command)).toEqual(expect.arrayContaining(traceQueryFlags));
+    }
+    for (const command of [eventExploreCommand, replayExploreCommand]) {
+      for (const flag of traceQueryFlags) {
+        expect(flagsOf(command)).not.toContain(flag);
+      }
+    }
     expect(flagsOf(exploreCommand)).toEqual(
       expect.arrayContaining(["dataset", "metric", "agg", "time-series"]),
     );
+  });
+
+  test("span explore filters the table and the chart by trace queries", async () => {
+    queryEventsSpy.mockResolvedValue({
+      data: MOCK_EVENTS_RESPONSE,
+      nextCursor: "page-2",
+    });
+
+    const result = await runNounArgs("span", spanExploreCommand, [
+      "test-org/",
+      "-F",
+      "span.op",
+      "-F",
+      "count()",
+      "--span-query",
+      "span.op:db",
+      "--span-query",
+      "span.duration:>1s",
+      "--log-query",
+      "severity:error",
+    ]);
+
+    expect(result.exitCode).toBe(0);
+    const traceQueries = {
+      span: ["span.op:db", "span.duration:>1s"],
+      log: ["severity:error"],
+      metric: undefined,
+    };
+    expect(queryEventsSpy).toHaveBeenCalledWith(
+      "test-org",
+      expect.objectContaining({ traceQueries }),
+    );
+    expect(queryEventsTimeSeriesSpy).toHaveBeenCalledWith(
+      "test-org",
+      expect.objectContaining({ traceQueries }),
+    );
+    expect(result.getStdout()).toMatch(
+      /Next: sentry span explore .*--span-query 'span\.op:db' --span-query 'span\.duration:>1s' --log-query 'severity:error'/,
+    );
+  });
+
+  test.each([
+    { flags: { dataset: "errors" }, name: "errors" },
+    { flags: { dataset: "replays" }, name: "replays" },
+  ])("sentry explore rejects trace queries on $name", async ({ flags }) => {
+    const { context } = createContext();
+
+    await expect(
+      func.call(
+        context,
+        { ...DEFAULT_FLAGS, ...flags, "span-query": ["span.op:db"] },
+        "test-org/",
+      ),
+    ).rejects.toThrow(/--span-query works with sentry span explore/);
+    expect(queryEventsSpy).not.toHaveBeenCalled();
+    expect(listReplaysSpy).not.toHaveBeenCalled();
   });
 
   test("span explore rejects --dataset", async () => {

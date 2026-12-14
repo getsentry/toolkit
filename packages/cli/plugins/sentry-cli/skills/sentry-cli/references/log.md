@@ -159,6 +159,9 @@ Query aggregate log data
 - `-e, --environment <value>... - Environment filter (repeatable, comma-separated)`
 - `-n, --limit <value> - Number of table rows (1-1000, default: 25); the chart shows up to 10 groups (default: 9)`
 - `-b, --time-series <value> - Chart bucket size (default: auto, e.g., 15m)`
+- `--span-query <value>... - Only results from traces with a span matching this query (repeatable)`
+- `--log-query <value>... - Only results from traces with a log matching this query (repeatable)`
+- `--metric-query <value>... - Only results from traces with a metric sample matching this query (repeatable)`
 - `-t, --period <value> - Time range: "7d", "2024-01-01..2024-02-01", ">=2024-01-01" - (default: "24h")`
 - `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
 - `-c, --cursor <value> - Navigate pages: "next", "prev", "first" (or raw cursor string)`
@@ -171,6 +174,9 @@ sentry log explore my-org/cli -F severity -F "count()" --period 1h
 
 # Error logs in 15-minute buckets over the last 6 hours
 sentry log explore my-org/cli -F "count()" -q severity:error --time-series 15m --period 6h
+
+# Error logs from traces with a slow database span
+sentry log explore my-org/cli -F message -F "count()" -q severity:error --span-query "span.op:db span.duration:>1s"
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.

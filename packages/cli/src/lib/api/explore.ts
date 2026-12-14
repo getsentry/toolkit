@@ -64,7 +64,31 @@ export type ExploreQueryOptions = {
   start?: string | undefined;
   /** Absolute end datetime (ISO-8601). Mutually exclusive with statsPeriod. */
   end?: string | undefined;
+  /** Keep only results from traces that also match these queries. */
+  traceQueries?: TraceQueries | undefined;
 };
+
+/**
+ * Queries on other datasets that a result's trace must also match, each
+ * repeatable: a trace matches every query. Sentry applies them to the RPC
+ * datasets (spans, logs, metrics) and ignores them on errors.
+ */
+export type TraceQueries = {
+  span?: readonly string[] | undefined;
+  log?: readonly string[] | undefined;
+  metric?: readonly string[] | undefined;
+};
+
+/** The `spanQuery`, `logQuery` and `metricQuery` params of `queries`. */
+function traceQueryParams(queries: TraceQueries | undefined) {
+  const list = (values: readonly string[] | undefined) =>
+    values?.length ? [...values] : undefined;
+  return {
+    spanQuery: list(queries?.span),
+    logQuery: list(queries?.log),
+    metricQuery: list(queries?.metric),
+  };
+}
 
 /**
  * Options for a time series, with environment filters in `query`. `fields`
@@ -80,6 +104,7 @@ export type ExploreTimeSeriesQueryOptions = Pick<
   | "statsPeriod"
   | "start"
   | "end"
+  | "traceQueries"
 > & {
   /** Bucket width as a duration, such as `5m`. Must be valid for the requested range. */
   interval: string;
@@ -179,6 +204,7 @@ export async function queryEventsTimeSeries(
           : (options.statsPeriod ?? "24h"),
       start: options.start,
       end: options.end,
+      ...traceQueryParams(options.traceQueries),
       ...(options.groupBy !== undefined &&
         options.groupBy.length > 0 &&
         buildTopEventsParams({
@@ -231,6 +257,7 @@ async function fetchEventsPage(
       start: options.start,
       end: options.end,
       cursor: options.cursor,
+      ...traceQueryParams(options.traceQueries),
     }),
   });
   const page = unwrapPaginatedResult<unknown>(result, "Failed to query events");
