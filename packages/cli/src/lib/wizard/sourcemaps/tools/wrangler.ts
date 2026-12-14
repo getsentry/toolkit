@@ -208,7 +208,7 @@ If things don't work yet, try overwriting the script and continue with the wizar
 
     const overwrite = await abortIfCancelled(
       clack.select({
-        id: "overwrite-sentry-script",
+        id: "modify-config",
         message: "Do you want to overwrite it?",
         options: [
           { label: "Yes", value: true, hint: "Overwrite the existing script" },
@@ -238,7 +238,7 @@ async function getDeployCommand(): Promise<string | undefined> {
     !!deployCommand &&
     (await abortIfCancelled(
       clack.confirm({
-        id: "deploy-command-confirmed",
+        id: "build-command-confirmed",
         message: `Is ${chalk.cyan(
           `${packageManager.runScriptCommand} ${deployCommand}`,
         )} your build and deploy command?`,

@@ -341,9 +341,8 @@ async function showJetBrainsMcpConfig(
   clack.rawOutput("\n" + chalk.green(configSnippet) + "\n");
 
   // Ask if user wants to copy to clipboard
-  const shouldCopy: boolean = await abortIfCancelled(
-    clack.select({
-      id: "copy-mcp-config",
+  const shouldCopy = await abortIfCancelled(
+    clack.atTerminal.select({
       message: "Copy configuration to clipboard?",
       options: [
         { label: "Yes", value: true },
@@ -366,7 +365,10 @@ async function showJetBrainsMcpConfig(
       Sentry.setTag("mcp-clipboard-copy", "failed");
     }
   } else {
-    Sentry.setTag("mcp-clipboard-copy", "declined");
+    Sentry.setTag(
+      "mcp-clipboard-copy",
+      shouldCopy === undefined ? "no-terminal" : "declined",
+    );
   }
 
   clack.log.info(
@@ -397,9 +399,8 @@ async function showGenericMcpConfig(
   clack.rawOutput("\n" + chalk.green(configSnippet) + "\n");
 
   // Ask if user wants to copy to clipboard
-  const shouldCopy: boolean = await abortIfCancelled(
-    clack.select({
-      id: "copy-mcp-config",
+  const shouldCopy = await abortIfCancelled(
+    clack.atTerminal.select({
       message: "Copy configuration to clipboard?",
       options: [
         { label: "Yes", value: true },
@@ -422,7 +423,10 @@ async function showGenericMcpConfig(
       Sentry.setTag("mcp-clipboard-copy", "failed");
     }
   } else {
-    Sentry.setTag("mcp-clipboard-copy", "declined");
+    Sentry.setTag(
+      "mcp-clipboard-copy",
+      shouldCopy === undefined ? "no-terminal" : "declined",
+    );
   }
 
   clack.log.info(
@@ -457,7 +461,7 @@ async function explainMCP(): Promise<boolean> {
   // Ask again after explanation
   const shouldAddAfterExplanation: boolean = await abortIfCancelled(
     clack.select({
-      id: "configure-mcp-now",
+      id: "mcp",
       message: "Would you like to configure MCP for your IDE now?",
       options: [
         { label: "Yes", value: true },

@@ -237,7 +237,7 @@ export async function createConfigFiles(
 
         const overwriteExistingConfigs = await abortIfCancelled(
           clack.confirm({
-            id: "overwrite-sentry-config",
+            id: "modify-config",
             message: `Found existing Sentry ${configVariant} config (${existingConfigs.join(
               ", ",
             )}). Overwrite ${existingConfigs.length > 1 ? "them" : "it"}?`,

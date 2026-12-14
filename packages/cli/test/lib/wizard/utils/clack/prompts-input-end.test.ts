@@ -35,7 +35,7 @@ describe("clack prompts when stdin ends", () => {
     mocks.confirm.mockReturnValue(new Promise(() => undefined));
 
     const answer = clack.confirm({
-      id: "continue-without-git",
+      id: "reduce-pii",
       message: "Continue?",
     });
     process.stdin.emit("end");
@@ -45,13 +45,11 @@ describe("clack prompts when stdin ends", () => {
     expect((error as WizardExitError).exitCode).toBe(1);
     expect(mocks.cancel).toHaveBeenCalledWith(
       expect.stringContaining(
-        'The wizard needs an answer to this question ("continue-without-git"), but its input ended.',
+        'The wizard needs an answer to this question ("reduce-pii"), but its input ended.',
       ),
     );
     expect(mocks.cancel).toHaveBeenCalledWith(
-      expect.stringContaining(
-        "pass --continue-without-git or --no-continue-without-git",
-      ),
+      expect.stringContaining("pass --reduce-pii or --no-reduce-pii"),
     );
     expect(mocks.setTag).toHaveBeenCalledWith("wizard.outcome", "no-input");
     expect(process.stdin.listenerCount("end")).toBe(endListeners);
@@ -61,7 +59,7 @@ describe("clack prompts when stdin ends", () => {
     mocks.confirm.mockResolvedValue(true);
 
     await expect(
-      clack.confirm({ id: "continue-without-git", message: "Continue?" }),
+      clack.confirm({ id: "reduce-pii", message: "Continue?" }),
     ).resolves.toBe(true);
 
     expect(mocks.cancel).not.toHaveBeenCalled();
@@ -84,7 +82,7 @@ describe("clack prompts when stdin ends", () => {
     });
 
     await expect(
-      clack.confirm({ id: "continue-without-git", message: "Continue?" }),
+      clack.confirm({ id: "reduce-pii", message: "Continue?" }),
     ).resolves.toBe(true);
     await new Promise((resolve) => setImmediate(resolve));
 

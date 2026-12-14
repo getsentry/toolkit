@@ -214,7 +214,7 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
 
       const continueWithoutGit = await abortIfCancelled(
         clack.confirm({
-          id: "continue-without-git",
+          id: "force",
           message:
             "You are not inside a git repository. The wizard will create and update files. Do you want to continue anyway?",
         }),
@@ -251,7 +251,7 @@ The wizard will create and update files.`,
 
       const continueWithDirtyRepo = await abortIfCancelled(
         clack.confirm({
-          id: "continue-with-uncommitted-changes",
+          id: "force",
           message: "Do you want to continue anyway?",
         }),
       );
@@ -268,7 +268,7 @@ The wizard will create and update files.`,
 export async function askToInstallSentryCLI(): Promise<boolean> {
   return await abortIfCancelled(
     clack.confirm({
-      id: "install-sentry-cli",
+      id: "install-package",
       message:
         "You don't have Sentry CLI installed. Do you want to install it?",
     }),
@@ -342,7 +342,7 @@ export async function confirmContinueIfPackageVersionNotSupported({
     );
     const continueWithUnsupportedVersion = await abortIfCancelled(
       clack.confirm({
-        id: "continue-unsupported-version",
+        id: "continue-unsupported",
         message: "Do you want to continue anyway?",
       }),
     );
@@ -1235,7 +1235,7 @@ export async function ensurePackageIsInstalled(
       Sentry.setTag(`${packageName.toLowerCase()}-installed`, false);
       const continueWithoutPackage = await abortIfCancelled(
         clack.confirm({
-          id: "continue-without-package",
+          id: "continue-unsupported",
           message: `${packageName} does not seem to be installed. Do you still want to continue?`,
           initialValue: false,
         }),
@@ -1469,8 +1469,11 @@ export async function showCopyPasteInstructions(
   clack.rawOutput(`\n${opts.codeSnippet}\n`);
 
   await abortIfCancelled(
-    clack.select({
-      id: "snippet-applied",
+    clack.atTerminal.select({
+      followUp:
+        "filename" in opts
+          ? `Add the code above to your ${basename(opts.filename)} file.`
+          : "Apply the code above.",
       message: "Did you apply the snippet above?",
       options: [{ label: "Yes, continue!", value: true }],
       initialValue: true,

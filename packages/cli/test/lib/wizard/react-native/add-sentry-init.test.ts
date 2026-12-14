@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { addSentryInit } from "../../../../src/lib/wizard/react-native/javascript.js";
+import { terminal } from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 const mocks = vi.hoisted(() => ({
   select: vi.fn(),
@@ -28,9 +29,11 @@ describe("addSentryInit", () => {
     process.chdir(dir);
     appPath = join(dir, "App.js");
     mocks.select.mockResolvedValue(true);
+    vi.spyOn(terminal, "attached").mockReturnValue(true);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     process.chdir(originalCwd);
     rmSync(dir, { recursive: true, force: true });
   });

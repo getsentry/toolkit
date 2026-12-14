@@ -20,6 +20,7 @@ import {
   setWizardAnswers,
 } from "../../../../../src/lib/wizard/utils/answers.js";
 import { Sentry } from "../../../../../src/lib/wizard/telemetry.js";
+import { terminal } from "../../../../../src/lib/wizard/utils/clack/prompts.js";
 
 /** The error `fs.promises.readFile` rejects with for a missing file. */
 function fileNotFound(): NodeJS.ErrnoException {
@@ -87,6 +88,8 @@ describe("mcp-config", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    // A person at a terminal, who is asked whether to copy to the clipboard.
+    vi.spyOn(terminal, "attached").mockReturnValue(true);
   });
 
   afterEach(() => {

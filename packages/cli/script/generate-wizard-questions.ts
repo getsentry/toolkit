@@ -6,18 +6,24 @@
  * builds a `--<id>`/`--no-<id>` flag for each yes/no question from it, and
  * checks an `--answers` file against it before a flow starts.
  *
+ * It also writes the JSON Schema of an `--answers` file, which the docs
+ * site serves.
+ *
  * Usage:   pnpm ts script/generate.ts wizard-questions
  * Output:  src/generated/wizard-questions.ts
+ *          ../../apps/cli-docs/public/schemas/wizard-answers.json
  */
 
 import { globSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
+import { wizardAnswersSchema } from "../src/lib/wizard/utils/answers-schema.js";
 import { collectWizardQuestions } from "./lib/wizard-questions.js";
 
 const WIZARD_SOURCES = "src/lib/wizard/**/*.ts";
 const OUT_PATH = "src/generated/wizard-questions.ts";
+const SCHEMA_PATH = "../../apps/cli-docs/public/schemas/wizard-answers.json";
 
-/** Write `src/generated/wizard-questions.ts` from the wizard prompts. */
+/** Write the list of wizard questions and the answers file's schema. */
 export async function emit(): Promise<void> {
   const sources = new Map(
     globSync(WIZARD_SOURCES)
@@ -36,5 +42,10 @@ export async function emit(): Promise<void> {
       `export const WIZARD_QUESTIONS = ${JSON.stringify(Object.fromEntries(questions), null, 2)} as const;`,
       "",
     ].join("\n"),
+  );
+  mkdirSync(dirname(SCHEMA_PATH), { recursive: true });
+  writeFileSync(
+    SCHEMA_PATH,
+    `${JSON.stringify(wizardAnswersSchema(Object.fromEntries(questions)), null, 2)}\n`,
   );
 }

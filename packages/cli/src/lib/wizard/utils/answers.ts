@@ -111,6 +111,31 @@ export const WIZARD_ANSWER_FLAGS = {
     question:
       "Do you want to add a project-scoped MCP server configuration for the Sentry MCP?",
   },
+  "continue-unsupported": {
+    label: "continue anyway",
+    question:
+      "Do you want to continue anyway when the setup isn't supported, such as an unsupported framework version or a missing package?",
+  },
+  "modify-config": {
+    label: "change existing Sentry configuration",
+    question:
+      "Should the wizard change existing Sentry configuration in your project files?",
+  },
+  "install-package": {
+    label: "install",
+    question:
+      "Do you want to install the packages the setup needs, such as the Sentry CLI?",
+  },
+  "build-command-confirmed": {
+    label: "build command",
+    question:
+      "Is the package.json script the wizard found your production build command (your build and deploy command, for Wrangler)?",
+  },
+  force: {
+    label: "continue",
+    question:
+      "Do you want to continue when the project isn't in a git repository or has uncommitted changes?",
+  },
 } as const satisfies Record<string, WizardAnswerFlagSpec>;
 
 /** The id of a question `WIZARD_ANSWER_FLAGS` words. */
@@ -134,9 +159,20 @@ export type WizardYesNoId = {
   ]: (typeof WIZARD_QUESTIONS)[K]["answer"] extends "boolean" ? K : never;
 }[WizardQuestionId];
 
-/** Every yes/no question, in the order `--help` lists their flags. */
+/**
+ * The yes/no question `sentry wizard --force` answers: whether to continue
+ * in a project that isn't a git repository or has uncommitted changes. That
+ * flag also skips the package manager's checks, so it isn't generated.
+ */
+const FORCE_QUESTION = "force";
+
+/** The id of a yes/no question with a generated flag. */
+export type WizardFlagId = Exclude<WizardYesNoId, typeof FORCE_QUESTION>;
+
+/** Every generated flag's question, in the order `--help` lists them. */
 export const WIZARD_YES_NO_IDS = Object.entries(WIZARD_QUESTIONS).flatMap(
-  ([id, { answer }]) => (answer === "boolean" ? [id as WizardYesNoId] : []),
+  ([id, { answer }]) =>
+    answer === "boolean" && id !== FORCE_QUESTION ? [id as WizardFlagId] : [],
 );
 
 /** The answers given for this run, by question id; unset means ask. */
@@ -201,6 +237,9 @@ export function answerFlagBrief(id: WizardYesNoId): string {
 
 /** How a run without a terminal answers question `id`. */
 export function howToAnswer(id: string): string {
+  if (id === FORCE_QUESTION) {
+    return "pass --force";
+  }
   return questionOf(id)?.answer === "boolean"
     ? `pass --${id} or --no-${id}`
     : `answer "${id}" in an --answers file`;
@@ -381,6 +420,10 @@ export function parseWizardAnswers(text: string): WizardAnswers {
     );
   }
   for (const [id, value] of Object.entries(parsed)) {
+    // Names the file's JSON Schema, for editors.
+    if (id === "$schema") {
+      continue;
+    }
     const question = questionOf(id);
     if (!question) {
       throw new ValidationError(
@@ -415,5 +458,6 @@ export function parseWizardAnswers(text: string): WizardAnswers {
       throw badAnswer(id, `must be ${expected}`);
     }
   }
-  return parsed;
+  const { $schema: _schema, ...answered } = parsed as Record<string, unknown>;
+  return answered;
 }

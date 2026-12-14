@@ -10,7 +10,6 @@ import chalk from "chalk";
 import { existsSync, readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import { isatty } from "node:tty";
 import { isRegularFile } from "../../fs-utils.js";
 
 import { Sentry } from "../telemetry.js";
@@ -226,7 +225,7 @@ Or setup using ${chalk.cyan(
   } else {
     const continueWithoutSdk = await abortIfCancelled(
       clack.confirm({
-        id: "continue-unknown-sdk-version",
+        id: "continue-unsupported",
         message:
           "Could not detect Sentry React Native SDK version. Do you want to continue anyway?",
       }),
@@ -436,16 +435,14 @@ ${chalk.cyan(issuesStreamUrl)}`);
 `),
   );
 
-  if (!isatty(0)) {
-    return "skipped";
-  }
-
-  return await abortIfCancelled(
-    clack.confirm({
-      id: "test-event-sent",
+  const sent = await abortIfCancelled(
+    clack.atTerminal.confirm({
+      followUp:
+        "Send a test event with the button above, then check your project's issues.",
       message: `Have you successfully sent a test event?`,
     }),
   );
+  return sent ?? "skipped";
 }
 
 /**

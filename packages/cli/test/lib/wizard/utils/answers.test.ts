@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   multiselect: vi.fn(),
   text: vi.fn(),
   info: vi.fn(),
+  warn: vi.fn(),
 }));
 
 vi.mock("@clack/prompts", () => ({
@@ -19,7 +20,7 @@ vi.mock("@clack/prompts", () => ({
   select: mocks.select,
   multiselect: mocks.multiselect,
   text: mocks.text,
-  log: { info: mocks.info },
+  log: { info: mocks.info, warn: mocks.warn },
 }));
 
 import { ValidationError } from "../../../../src/lib/errors.js";
@@ -28,7 +29,10 @@ import {
   parseWizardAnswers,
   setWizardAnswers,
 } from "../../../../src/lib/wizard/utils/answers.js";
-import { clack } from "../../../../src/lib/wizard/utils/clack/prompts.js";
+import {
+  clack,
+  terminal,
+} from "../../../../src/lib/wizard/utils/clack/prompts.js";
 
 const PACKAGE_MANAGERS = [
   { value: { name: "npm" }, label: "NPM" },
@@ -45,22 +49,20 @@ describe("a prompt whose question was answered", () => {
     mocks.confirm.mockResolvedValue(true);
 
     await expect(
-      clack.confirm({ id: "continue-without-git", message: "Continue?" }),
+      clack.confirm({ id: "reduce-pii", message: "Continue?" }),
     ).resolves.toBe(true);
     expect(mocks.confirm).toHaveBeenCalledWith({ message: "Continue?" });
   });
 
   it("returns a yes/no answer and logs the flag that gave it", async () => {
-    setWizardAnswers({ "continue-without-git": false });
+    setWizardAnswers({ "reduce-pii": false });
 
     await expect(
-      clack.confirm({ id: "continue-without-git", message: "Continue?" }),
+      clack.confirm({ id: "reduce-pii", message: "Continue?" }),
     ).resolves.toBe(false);
     expect(mocks.confirm).not.toHaveBeenCalled();
     expect(mocks.info).toHaveBeenCalledWith(
-      expect.stringMatching(
-        /^Continue\? .*no.* \(--no-continue-without-git\)$/,
-      ),
+      expect.stringMatching(/^Continue\? .*no.* \(--no-reduce-pii\)$/),
     );
   });
 
@@ -166,7 +168,83 @@ describe("a prompt whose question was answered", () => {
   });
 });
 
+describe("a prompt whose answer the wizard found", () => {
+  const ask = () =>
+    clack.confirm({
+      id: "uses-ci",
+      message: "Using CI?",
+      inferred: { value: true, because: "found .gitlab-ci.yml" },
+    });
+
+  afterEach(() => {
+    setWizardAnswers({});
+    vi.clearAllMocks();
+  });
+
+  it("returns it and logs why, instead of asking", async () => {
+    await expect(ask()).resolves.toBe(true);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.info).toHaveBeenCalledWith(
+      "Using CI? yes (found .gitlab-ci.yml)",
+    );
+  });
+
+  it("returns the given answer instead", async () => {
+    setWizardAnswers({ "uses-ci": false });
+
+    await expect(ask()).resolves.toBe(false);
+  });
+});
+
+describe("a step only a person at a terminal can do", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.clearAllMocks();
+  });
+
+  it("is asked at a terminal", async () => {
+    vi.spyOn(terminal, "attached").mockReturnValue(true);
+    mocks.select.mockResolvedValue(true);
+
+    await expect(
+      clack.atTerminal.select({
+        followUp: "Add the code above to vite.config.ts.",
+        message: "Did you copy the snippet above?",
+        options: [{ value: true, label: "Yes" }],
+      }),
+    ).resolves.toBe(true);
+    expect(mocks.select).toHaveBeenCalledWith({
+      message: "Did you copy the snippet above?",
+      options: [{ value: true, label: "Yes" }],
+    });
+  });
+
+  it("is logged as a follow-up without a terminal, instead of asking", async () => {
+    vi.spyOn(terminal, "attached").mockReturnValue(false);
+
+    await expect(
+      clack.atTerminal.select({
+        followUp: "Add the code above to vite.config.ts.",
+        message: "Did you copy the snippet above?",
+        options: [{ value: true, label: "Yes" }],
+      }),
+    ).resolves.toBeUndefined();
+    expect(mocks.select).not.toHaveBeenCalled();
+    expect(mocks.warn).toHaveBeenCalledWith(
+      "Follow-up: Add the code above to vite.config.ts.",
+    );
+  });
+});
+
 describe("parseWizardAnswers", () => {
+  it("skips the $schema key, which names the file's JSON Schema", () => {
+    expect(
+      parseWizardAnswers(
+        '{"$schema": "https://cli.sentry.dev/schemas/wizard-answers.json", "tracing": true}',
+      ),
+    ).toEqual({ tracing: true });
+  });
+
   it("accepts an option of a prompt whose options are computed, for the prompt to check", () => {
     expect(
       parseWizardAnswers('{"package-manager": "pnpm", "mcp-editors": []}'),
@@ -186,5 +264,9 @@ describe("howToAnswer", () => {
     expect(howToAnswer("package-manager")).toBe(
       'answer "package-manager" in an --answers file',
     );
+  });
+
+  it("names --force for the git questions, which have no flag of their own", () => {
+    expect(howToAnswer("force")).toBe("pass --force");
   });
 });

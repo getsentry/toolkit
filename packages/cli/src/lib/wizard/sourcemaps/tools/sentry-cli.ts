@@ -169,8 +169,8 @@ export async function setupNpmScriptInCI(): Promise<void> {
   }
 
   const addedToCI = await abortIfCancelled(
-    clack.select({
-      id: "ci-upload-step-added",
+    clack.atTerminal.select({
+      followUp: `Add a step to your CI pipeline that runs the ${SENTRY_NPM_SCRIPT_NAME} script right after building your application.`,
       message: `Add a step to your CI pipeline that runs the ${chalk.cyan(
         SENTRY_NPM_SCRIPT_NAME,
       )} script ${chalk.bold("right after")} building your application.`,
@@ -190,9 +190,9 @@ export async function setupNpmScriptInCI(): Promise<void> {
     }),
   );
 
-  Sentry.setTag("added-ci-script", addedToCI);
+  Sentry.setTag("added-ci-script", addedToCI ?? "no-terminal");
 
-  if (!addedToCI) {
+  if (addedToCI === false) {
     clack.log.info("Don't forget! :)");
   }
 }
@@ -495,8 +495,9 @@ Would have injected: ${chalk.dim(newCommand)}`,
 
 async function defaultConfigureSourcemapGenerationFlow(): Promise<void> {
   await abortIfCancelled(
-    clack.select({
-      id: "build-source-maps-verified",
+    clack.atTerminal.select({
+      followUp:
+        "Check that your build writes .js.map files to its output folder.",
       message: `Verify that your build tool is generating source maps. ${chalk.dim(
         "(Your build output folder should contain .js.map files after a build)",
       )}`,

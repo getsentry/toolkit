@@ -21,8 +21,15 @@
  * prompts stop the wizard with exit code 1 when stdin ends before they are
  * answered; see {@link withRequiredInput}. `script/generate.ts
  * wizard-questions` lists every question from these ids.
+ *
+ * A step only a person at a terminal can do, such as pasting a snippet or
+ * copying to the clipboard, is not a question: `clack.atTerminal` asks it
+ * without an id, so it has no flag or `--answers` key. Without a terminal,
+ * it isn't asked; its follow-up is logged instead. Clack's other prompts,
+ * such as `password`, are left off `clack`, so every question has an id.
  */
 
+import { isatty } from "node:tty";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- spread into `clack` so tests can mock only the prompts they use
 import * as clackPrompts from "@clack/prompts";
 import type {
@@ -50,16 +57,36 @@ type QuestionId = {
   id: WizardQuestionId;
 };
 
+/**
+ * An answer the wizard found in the project, such as CI config files for
+ * "Are you using CI?", used when no flag or `--answers` file answered the
+ * question, instead of asking.
+ */
+type Inferred<Answer> = {
+  inferred?: { value: Answer; because: string } | undefined;
+};
+
 /** The question prompts, each taking the id of its question. */
 type QuestionPrompts = {
-  confirm: (opts: ConfirmOptions & QuestionId) => Promise<boolean | symbol>;
+  confirm: (
+    opts: ConfirmOptions & QuestionId & Inferred<boolean>,
+  ) => Promise<boolean | symbol>;
   multiselect: <Value>(
     opts: MultiSelectOptions<Value> & QuestionId,
   ) => Promise<Value[] | symbol>;
   select: <Value>(
-    opts: SelectOptions<Value> & QuestionId,
+    opts: SelectOptions<Value> & QuestionId & Inferred<Value>,
   ) => Promise<Value | symbol>;
   text: (opts: TextOptions & QuestionId) => Promise<string | symbol>;
+};
+
+/** A step only a person at a terminal can do, asked without an id. */
+type AtTerminal = {
+  /**
+   * The step for the person to do after the run, logged instead of asking
+   * when nobody is at a terminal
+   */
+  followUp?: string;
 };
 
 /** Print `value` to stdout on its own lines, outside clack's gutter. */
@@ -81,7 +108,11 @@ function rawOutput(value: string): void {
 function withRequiredInput<K extends QuestionPrompt>(
   name: K,
 ): QuestionPrompts[K] {
-  const wrapped = ({ id, ...opts }: QuestionId): Promise<unknown> => {
+  const wrapped = ({
+    id,
+    inferred: _inferred,
+    ...opts
+  }: Partial<QuestionId> & Inferred<unknown>): Promise<unknown> => {
     const { stdin } = process;
     // A prompt mocked in a test may return a plain value.
     const prompt = clackPrompts[name] as (promptOpts: unknown) => unknown;
@@ -102,7 +133,9 @@ function withRequiredInput<K extends QuestionPrompt>(
           process.stdout.write(SHOW_CURSOR);
         }
         clackPrompts.cancel(
-          `The wizard needs an answer to this question (${JSON.stringify(id)}), but its input ended. Run ${sentry`wizard`} in an interactive terminal, or ${howToAnswer(id)}.`,
+          id === undefined
+            ? `The wizard needs an answer, but its input ended. Run ${sentry`wizard`} in an interactive terminal.`
+            : `The wizard needs an answer to this question (${JSON.stringify(id)}), but its input ended. Run ${sentry`wizard`} in an interactive terminal, or ${howToAnswer(id)}.`,
         );
         Sentry.setTag("wizard.outcome", "no-input");
         reject(new WizardExitError(1));
@@ -133,16 +166,34 @@ function withRequiredInput<K extends QuestionPrompt>(
  * `--answers` file answers them. A test that stands in for the person at
  * the terminal stubs these; a stub of `clack.select` would skip the answers.
  */
-export const terminal: QuestionPrompts = {
+export const terminal: QuestionPrompts & {
+  /** Whether a person can answer at a terminal: stdin is one */
+  attached: () => boolean;
+} = {
+  attached: () => isatty(0),
   confirm: withRequiredInput("confirm"),
   multiselect: withRequiredInput("multiselect"),
   select: withRequiredInput("select"),
   text: withRequiredInput("text"),
 };
 
+/** How the log line of an inferred answer shows `value`. */
+function shownInferred(
+  value: unknown,
+  options: readonly { value: unknown; label?: string }[] | undefined,
+): string {
+  if (typeof value === "boolean") {
+    return value ? "yes" : "no";
+  }
+  return (
+    options?.find((option) => option.value === value)?.label ?? String(value)
+  );
+}
+
 /**
- * Clack's `name` prompt that returns the given answer to its question,
- * logged so the run's output still shows it, instead of asking.
+ * Clack's `name` prompt that returns the given answer to its question, or
+ * else the inferred one, logged so the run's output still shows it, instead
+ * of asking.
  */
 function answeredOrAsked<K extends QuestionPrompt>(
   name: K,
@@ -151,6 +202,16 @@ function answeredOrAsked<K extends QuestionPrompt>(
     opts: Parameters<QuestionPrompts[K]>[0],
   ): Promise<unknown> => {
     const given = givenAnswer(name, opts);
+    const { inferred } = opts as Inferred<unknown>;
+    if (!given && inferred) {
+      const options = (
+        opts as { options?: { value: unknown; label?: string }[] }
+      ).options;
+      clackPrompts.log.info(
+        `${opts.message} ${shownInferred(inferred.value, options)} (${inferred.because})`,
+      );
+      return inferred.value;
+    }
     if (!given) {
       return await (terminal[name] as (o: typeof opts) => Promise<unknown>)(
         opts,
@@ -162,12 +223,46 @@ function answeredOrAsked<K extends QuestionPrompt>(
   return ask as QuestionPrompts[K];
 }
 
+/**
+ * Ask a step only a person at a terminal can do with clack's `confirm` or
+ * `select`, or resolve to `undefined` without asking, after logging its
+ * follow-up, when nobody is at a terminal.
+ */
+async function askAtTerminal<Options extends AtTerminal, Answer>(
+  opts: Options,
+  ask: (promptOpts: Omit<Options, "followUp">) => Promise<Answer>,
+): Promise<Answer | undefined> {
+  const { followUp, ...promptOpts } = opts;
+  if (!terminal.attached()) {
+    if (followUp) {
+      clackPrompts.log.warn(`Follow-up: ${followUp}`);
+    }
+    return;
+  }
+  return await ask(promptOpts);
+}
+
+/** Clack's prompts that would ask a question without an id. */
+type PromptsWithoutId = "group" | "groupMultiselect" | "password" | "selectKey";
+
 /** The clack prompts and log helpers the wizards call. */
 export const clack = {
-  ...clackPrompts,
+  ...(clackPrompts as Omit<typeof clackPrompts, PromptsWithoutId>),
   confirm: answeredOrAsked("confirm"),
   multiselect: answeredOrAsked("multiselect"),
   select: answeredOrAsked("select"),
   text: answeredOrAsked("text"),
+  /** Steps only a person at a terminal can do; see the module comment */
+  atTerminal: {
+    confirm: (opts: ConfirmOptions & AtTerminal) =>
+      askAtTerminal(opts, (promptOpts) =>
+        // Asked without an id, which only the input-ended message reads.
+        terminal.confirm(promptOpts as ConfirmOptions & QuestionId),
+      ),
+    select: <Value>(opts: SelectOptions<Value> & AtTerminal) =>
+      askAtTerminal(opts, (promptOpts) =>
+        terminal.select<Value>(promptOpts as SelectOptions<Value> & QuestionId),
+      ),
+  },
   rawOutput,
 };

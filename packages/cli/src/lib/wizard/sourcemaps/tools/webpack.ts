@@ -185,7 +185,7 @@ async function shouldModifyWebpackConfig(
   if (hasSentryContent(program)) {
     const shouldContinue = await abortIfCancelled(
       clack.select({
-        id: "modify-webpack-config",
+        id: "modify-config",
         message: `Seems like ${prettyConfigFilename} already contains Sentry-related code. Should the wizard modify it anyway?`,
         options: [
           {

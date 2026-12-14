@@ -54,8 +54,8 @@ export const configureRollupPlugin: SourceMapUploadToolConfigurationFunction =
     clack.rawOutput(getRollupCodeSnippet(options, importPath));
 
     await abortIfCancelled(
-      clack.select({
-        id: "rollup-snippet-copied",
+      clack.atTerminal.select({
+        followUp: "Add the code above to your rollup config.",
         message: "Did you copy the snippet above?",
         options: [{ label: "Yes, continue!", value: true }],
         initialValue: true,

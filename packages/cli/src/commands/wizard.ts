@@ -45,7 +45,7 @@ import {
   setWizardAnswers,
   WIZARD_YES_NO_IDS,
   type WizardAnswers,
-  type WizardYesNoId,
+  type WizardFlagId,
 } from "../lib/wizard/utils/answers.js";
 import { topLevelBrief } from "../top-level-briefs.js";
 
@@ -57,7 +57,7 @@ type WizardFlags = {
   readonly "app-target"?: string;
   readonly "hosted-test-target"?: string;
   readonly answers?: string;
-} & Readonly<Partial<Record<WizardYesNoId, boolean>>>;
+} & Readonly<Partial<Record<WizardFlagId, boolean>>>;
 
 /**
  * One optional boolean flag per yes/no question the wizards ask, generated
@@ -74,7 +74,7 @@ const answerFlags = Object.fromEntries(
     } as const,
   ]),
 ) as Record<
-  WizardYesNoId,
+  WizardFlagId,
   {
     readonly kind: "boolean";
     readonly brief: string;

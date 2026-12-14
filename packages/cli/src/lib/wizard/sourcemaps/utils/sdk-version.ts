@@ -148,8 +148,8 @@ https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md#upgradi
 `);
 
   const didUpdate = await abortIfCancelled(
-    clack.select({
-      id: "sdk-updated-manually",
+    clack.atTerminal.select({
+      followUp: `Update your Sentry SDK to at least ${MINIMUM_DEBUG_ID_SDK_VERSION}.`,
       message: "Did you update your SDK to the latest version?",
       options: [
         {
@@ -170,7 +170,11 @@ https://github.com/getsentry/sentry-javascript/blob/develop/MIGRATION.md#upgradi
 
   Sentry.setTag(
     "resolved-sdk-status",
-    didUpdate ? "updated-manually" : "update-later",
+    didUpdate === undefined
+      ? "no-terminal"
+      : didUpdate
+        ? "updated-manually"
+        : "update-later",
   );
 }
 
@@ -229,8 +233,8 @@ https://docs.sentry.io/`)}`,
   );
 
   const installedSDK = await abortIfCancelled(
-    clack.select({
-      id: "sdk-set-up",
+    clack.atTerminal.select({
+      followUp: "Set up a Sentry SDK in your project: https://docs.sentry.io/",
       message: "Did you set up your Sentry SDK?",
       options: [
         { label: "Yes, continue!", value: true },
@@ -248,7 +252,11 @@ https://docs.sentry.io/`)}`,
 
   Sentry.setTag(
     "resolved-sdk-status",
-    installedSDK ? "installed-manually" : "install-later",
+    installedSDK === undefined
+      ? "no-terminal"
+      : installedSDK
+        ? "installed-manually"
+        : "install-later",
   );
 }
 

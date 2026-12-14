@@ -161,7 +161,10 @@ function wizardQuestionFiles(): StepFiles {
       "script/generate-wizard-questions.ts",
       "script/lib/wizard-questions.ts",
     ],
-    outputs: ["src/generated/wizard-questions.ts"],
+    outputs: [
+      "src/generated/wizard-questions.ts",
+      "../../apps/cli-docs/public/schemas/wizard-answers.json",
+    ],
   };
 }
 

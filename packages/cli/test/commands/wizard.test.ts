@@ -385,6 +385,11 @@ describe("sentry wizard", () => {
       "update-packages": "asked",
       "run-formatters": "asked",
       mcp: "asked",
+      "continue-unsupported": "asked",
+      "modify-config": "asked",
+      "install-package": "asked",
+      "build-command-confirmed": "asked",
+      force: "asked",
     });
   });
 

@@ -72,7 +72,15 @@ a terminal, with as little setup as the current project allows.
   list kept by hand. A yes/no question's flag is named after its id, the same
   in every wizard: `--replay` answers yes, `--no-replay` answers no, and an
   unset flag leaves the question to the prompt. `--answers` answers any
-  question from a JSON object keyed by id.
+  question from a JSON object keyed by id, whose JSON Schema
+  `sentry schema wizard answers` and the docs site publish. Questions that
+  mean the same in several wizards share one id, such as
+  `--continue-unsupported` and `--modify-config`, and the set of yes/no
+  flags only grows by an explicit exception.
+- A wizard asks only what it can't find out: an answer it can read from the
+  project, such as CI config files, isn't asked. A step only a person at a
+  terminal can do, such as pasting a snippet, isn't a question; without a
+  terminal, the wizard prints it as a follow-up instead of stopping.
 
 ## Gaps
 
@@ -80,10 +88,6 @@ a terminal, with as little setup as the current project allows.
   --query` and `sentry dashboard restore --revision`. The debug-file and
   React Native commands keep the required flags of the sentry-cli v3
   commands they mirror.
-
-- `sentry wizard --help` lists a flag for every yes/no question, over 50,
-  including ones that only confirm a manual step, such as "Did you add the
-  code to your … file as described above?".
 
 - `sentry dashboard view --refresh` keeps redrawing through a flag instead of
   its own command.
