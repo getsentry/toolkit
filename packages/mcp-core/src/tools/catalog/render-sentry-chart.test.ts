@@ -17,6 +17,8 @@ const context = {
 
 const TIMESERIES_URL =
   "https://sentry.io/api/0/organizations/sentry-mcp-evals/events-timeseries/";
+const ANNOTATIONS_URL =
+  "https://sentry.io/api/0/organizations/sentry-mcp-evals/timeseries-annotations/";
 
 const baseParams = {
   organizationSlug: "sentry-mcp-evals",
@@ -31,6 +33,7 @@ const baseParams = {
   end: null,
   interval: "15m",
   title: null,
+  includeAnnotations: true,
 };
 
 describe("render_sentry_chart", () => {
@@ -42,6 +45,15 @@ describe("render_sentry_chart", () => {
     assertStructuredOnlyResult(result);
     expect(getStructuredContent<ChartResult>(result)).toMatchInlineSnapshot(`
       {
+        "annotations": [
+          {
+            "description": "Rolled out to 100% of organizations.",
+            "time": "2025-09-10T23:41:00.000Z",
+            "title": "checkout-v2 enabled",
+            "type": "feature_flag_change",
+          },
+        ],
+        "annotationsTruncated": false,
         "dataset": "errors",
         "groupBy": null,
         "incomplete": [
@@ -422,5 +434,119 @@ describe("render_sentry_chart", () => {
         context,
       ),
     ).rejects.toBeInstanceOf(UserInputError);
+  });
+
+  describe("annotations", () => {
+    it("asks for the newest 100 in the chart's dataset scope, range, and projects", async () => {
+      let captured: URLSearchParams | undefined;
+      mswServer.use(
+        http.get(ANNOTATIONS_URL, ({ request }) => {
+          captured = new URL(request.url).searchParams;
+          return HttpResponse.json([]);
+        }),
+      );
+
+      await renderSentryChart.handler(
+        { ...baseParams, dataset: "metrics", yAxis: "count(value,a,b,c)" },
+        context,
+      );
+
+      expect([...(captured ?? [])]).toEqual([
+        ["per_page", "100"],
+        ["project", "-1"],
+        ["scope", "tracemetrics"],
+        ["scope", "global"],
+        ["sort", "-timestamp"],
+        ["statsPeriod", "1h"],
+      ]);
+    });
+
+    it("says when the range has more annotations than it lists", async () => {
+      mswServer.use(
+        http.get(ANNOTATIONS_URL, () =>
+          HttpResponse.json(
+            [
+              {
+                id: "2",
+                organizationId: "1",
+                startTimestamp: "2025-09-10T23:40:00.000Z",
+                endTimestamp: null,
+                intervalType: "point",
+                annotationType: "custom",
+                pinned: false,
+                title: "Newer",
+                description: "d".repeat(300),
+                dateAdded: "2025-09-10T23:40:00.000Z",
+              },
+              {
+                id: "1",
+                organizationId: "1",
+                startTimestamp: "2025-09-10T23:10:00.000Z",
+                endTimestamp: null,
+                intervalType: "point",
+                annotationType: "custom",
+                pinned: false,
+                title: "Older",
+                description: "",
+                dateAdded: "2025-09-10T23:10:00.000Z",
+              },
+            ],
+            {
+              headers: {
+                Link: '<https://sentry.io/api/0/organizations/sentry-mcp-evals/timeseries-annotations/?cursor=0:2:0>; rel="next"; results="true"; cursor="0:2:0"',
+              },
+            },
+          ),
+        ),
+      );
+
+      const chart = getStructuredContent<ChartResult>(
+        await renderSentryChart.handler(baseParams, context),
+      );
+
+      expect(chart.annotationsTruncated).toBe(true);
+      expect(chart.annotations.map((a) => a.title)).toEqual(["Older", "Newer"]);
+      expect(chart.annotations[1]?.description).toHaveLength(201);
+    });
+
+    it.each([
+      ["the organization does not have annotations", 404],
+      ["the token cannot read them", 403],
+      ["Sentry fails", 500],
+    ])("still draws the chart when %s", async (_, status) => {
+      mswServer.use(
+        http.get(ANNOTATIONS_URL, () =>
+          HttpResponse.json({ detail: "nope" }, { status }),
+        ),
+      );
+
+      const chart = getStructuredContent<ChartResult>(
+        await renderSentryChart.handler(baseParams, context),
+      );
+
+      expect(chart.series[0]?.total).toBe(308);
+      expect(chart.annotations).toEqual([]);
+      expect(chart.annotationsTruncated).toBe(false);
+    });
+
+    it("does not ask for annotations when they are turned off", async () => {
+      let requested = false;
+      mswServer.use(
+        http.get(ANNOTATIONS_URL, () => {
+          requested = true;
+          return HttpResponse.json([]);
+        }),
+      );
+
+      const chart = getStructuredContent<ChartResult>(
+        await renderSentryChart.handler(
+          { ...baseParams, includeAnnotations: false },
+          context,
+        ),
+      );
+
+      expect(requested).toBe(false);
+      expect(chart.annotations).toEqual([]);
+    });
   });
 });

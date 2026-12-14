@@ -24,7 +24,9 @@ client gets the same answer as text.
   Open in Sentry buttons. `render_sentry_chart` charts a query, and
   `render_issue_chart` charts one issue's events and users, as the issue
   page does, or its events split by an attribute such as release. Both
-  share one view, and the range picker calls the tool that drew the chart.
+  share one view, which marks the range's annotations, such as releases and
+  feature flag changes, and the range picker calls the tool that drew the
+  chart.
 - `ui://` resources in `resources/list` and `resources/read`, named by a
   tool's `_meta.ui.resourceUri` (and `openai/outputTemplate` for ChatGPT).
 

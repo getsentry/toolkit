@@ -13,6 +13,7 @@ import {
   listOrganizationIssueExternalIssues,
   listOrganizationIssueIntegrations,
   listOrganizationIssues,
+  listOrganizationTimeseriesAnnotations,
   listProjectEventAttachments,
   listProjectMembers,
 } from "@sentry/api";
@@ -205,6 +206,7 @@ import {
   TeamListSchema,
   ProjectMemberListSchema,
   TeamSchema,
+  TimeseriesAnnotationListSchema,
   TraceMetaSchema,
   TraceSchema,
   TransactionProfileResponseSchema,
@@ -4911,6 +4913,62 @@ export class SentryApiService {
       `?${queryParams.toString()}`;
     const body = await this.requestJSON(apiUrl, undefined, opts);
     return EventsTimeSeriesResponseSchema.parse(body);
+  }
+
+  /**
+   * Lists the newest timeseries annotations that overlap a window, such as
+   * releases, feature flag changes, and incidents, newest first. Sentry 404s
+   * when the organization does not have the annotations feature.
+   *
+   * @param params.projectId Numeric project ID; `-1` for every project the
+   *   user can access. Org-wide and global annotations come back either way.
+   * @param params.scopes Annotation scopes to include, such as `errors` and
+   *   `global`
+   * @param params.limit Maximum rows (Sentry allows 1-100)
+   * @returns The rows, and a cursor when older rows exist
+   * @see https://github.com/getsentry/sentry/blob/master/src/sentry/timeseries_annotations/endpoints/organization_timeseries_annotation_endpoint.py
+   */
+  async listTimeseriesAnnotations(
+    {
+      organizationSlug,
+      projectId,
+      scopes,
+      limit,
+      statsPeriod,
+      start,
+      end,
+    }: {
+      organizationSlug: string;
+      projectId: number;
+      scopes: readonly string[];
+      limit: number;
+      statsPeriod?: string | undefined;
+      start?: string | undefined;
+      end?: string | undefined;
+    },
+    opts?: RequestOptions,
+  ) {
+    const { data, response } = await listOrganizationTimeseriesAnnotations({
+      client: this.sdkClient(
+        apiPath`/organizations/${organizationSlug}/timeseries-annotations/`,
+        opts?.host,
+      ),
+      path: { organization_id_or_slug: organizationSlug },
+      query: omitUndefined({
+        per_page: limit,
+        project: [projectId],
+        scope: [...scopes],
+        statsPeriod,
+        start,
+        end,
+        sort: "-timestamp" as const,
+      }),
+      throwOnError: true,
+    });
+    return {
+      annotations: TimeseriesAnnotationListSchema.parse(data),
+      nextCursor: nextPageCursor(response),
+    };
   }
 
   async getDroppedEvents(

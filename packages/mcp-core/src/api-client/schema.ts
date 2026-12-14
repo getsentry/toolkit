@@ -2685,6 +2685,22 @@ export type EventsTimeSeriesResponse = z.infer<
   typeof EventsTimeSeriesResponseSchema
 >;
 
+/**
+ * One row of the timeseries-annotations list, such as a release, a feature
+ * flag change, or an incident, with only the fields a chart shows. A range
+ * annotation starts at `startTimestamp`.
+ */
+export const TimeseriesAnnotationSchema = z.object({
+  startTimestamp: z.string(),
+  annotationType: z.string(),
+  title: z.string(),
+  description: z.string(),
+});
+
+export const TimeseriesAnnotationListSchema = z.array(
+  TimeseriesAnnotationSchema,
+);
+
 export const DroppedEventsBucketSchema = z
   .object({
     type: z.string(),

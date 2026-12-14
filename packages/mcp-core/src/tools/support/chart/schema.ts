@@ -77,6 +77,29 @@ export const chartOutputSchema = z.object({
       "Highest bucket that is no longer receiving data; null for grouped charts.",
     ),
   ingestion: ingestionSchema,
+  annotations: z
+    .array(
+      z.object({
+        time: z
+          .string()
+          .describe(
+            "When it happened, or when a range began; can be before the first bucket.",
+          ),
+        type: z
+          .string()
+          .describe("Such as releases, feature_flag_change, or custom."),
+        title: z.string(),
+        description: z.string(),
+      }),
+    )
+    .describe(
+      "Annotations in the range that can explain a change, such as releases and feature flag changes, oldest first. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false.",
+    ),
+  annotationsTruncated: z
+    .boolean()
+    .describe(
+      "True when the range has more annotations than listed; `annotations` holds the newest.",
+    ),
 });
 
 export type ChartResult = z.output<typeof chartOutputSchema>;
