@@ -18,8 +18,8 @@
  * deployed, which is why `sourcemap inject` stamps too.
  */
 
-import { readFile, writeFile } from "node:fs/promises";
-import { basename, resolve as resolvePath } from "node:path";
+import { readFile } from "node:fs/promises";
+import { resolve as resolvePath } from "node:path";
 import type ignore from "ignore";
 import {
   type DebugFileUpload,
@@ -28,12 +28,9 @@ import {
 } from "../api/debug-files.js";
 import { sentry } from "../app-identity.js";
 import { buildDifFilters, prepareDifs } from "../dif/scan.js";
-import {
-  appendWasmSourceMap,
-  wasmSourceMapPath,
-} from "../dif/wasm-sourcemap.js";
+import { appendDebugFile, wasmSourceMapPath } from "../dif/wasm-sourcemap.js";
 import { mapBounded } from "../fan-out.js";
-import { isRegularFile } from "../fs-utils.js";
+import { isRegularFile, replaceFileContents } from "../fs-utils.js";
 import { logger } from "../logger.js";
 import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 import { walkFiles } from "../scan/index.js";
@@ -179,7 +176,7 @@ async function ensureBuildId(
       return { path, stamped: false, skipped: reason };
     }
     if (split.moduleChanged && !dryRun) {
-      await writeFile(path, split.module);
+      await replaceFileContents(path, split.module);
     }
     return { path, stamped: split.moduleChanged };
   } catch (error) {
@@ -227,12 +224,7 @@ export async function prepareWasmUploads(
   );
   const difs: DebugFileUpload[] = [];
   for (const file of prepared) {
-    difs.push({
-      name: basename(file.path),
-      debugId: file.debugId,
-      content: file.content,
-    });
-    appendWasmSourceMap(difs, file);
+    appendDebugFile(difs, file);
   }
   return { difs, prepared: new Set(prepared.map((file) => file.path)) };
 }

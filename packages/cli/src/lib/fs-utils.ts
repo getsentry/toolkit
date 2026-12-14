@@ -5,7 +5,9 @@
  * DSN detection, the scanner, and the wizards.
  */
 
-import { stat } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { chmod, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import { reportCliError } from "./error-reporting.js";
 import { logger } from "./logger.js";
 
@@ -153,4 +155,38 @@ export async function findFile(
     }
   }
   return undefined;
+}
+
+/**
+ * Replace the contents of an existing file without ever leaving it half
+ * written.
+ *
+ * Writes a temp file next to the real file, gives it the original
+ * permissions, then renames it over the original. A failed write (a full
+ * disk, for example) leaves the original untouched instead of truncated.
+ * A symlinked path updates the file the link points to, so the link itself
+ * stays in place.
+ *
+ * @param path - The file to replace; it must exist
+ * @param content - Its new contents
+ * @throws The write or rename error, after removing the temp file
+ */
+export async function replaceFileContents(
+  path: string,
+  content: Uint8Array,
+): Promise<void> {
+  const target = await realpath(path);
+  const { mode } = await stat(target);
+  const tempPath = join(
+    dirname(target),
+    `.${basename(target)}.${process.pid}.${randomBytes(4).toString("hex")}.tmp`,
+  );
+  try {
+    await writeFile(tempPath, content);
+    await chmod(tempPath, mode);
+    await rename(tempPath, target);
+  } catch (error) {
+    await rm(tempPath, { force: true });
+    throw error;
+  }
 }

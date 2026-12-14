@@ -27,6 +27,30 @@ export function wasmSourceMapPath(modulePath: string): string {
 }
 
 /**
+ * Append a prepared debug file to the upload list, followed by its source map
+ * when it is a WebAssembly module.
+ *
+ * Both `debug-files upload` and `sourcemap upload` build their lists with
+ * this, so a module is sent the same way by either command.
+ *
+ * @param difs - Upload list to append to
+ * @param file - A prepared debug file
+ */
+export function appendDebugFile(
+  difs: DebugFileUpload[],
+  file: PreparedDif,
+): void {
+  difs.push({
+    name: basename(file.path),
+    debugId: file.debugId,
+    ...(file.codeId ? { codeId: file.codeId } : {}),
+    ...(file.shaderGroup ? { shaderGroup: file.shaderGroup } : {}),
+    content: file.content,
+  });
+  appendWasmSourceMap(difs, file);
+}
+
+/**
  * Append the source map next to a WebAssembly module as a separate DIF
  * carrying the module's debug id.
  *
@@ -43,10 +67,7 @@ export function wasmSourceMapPath(modulePath: string): string {
  * @param difs - Upload list to append to
  * @param file - A prepared debug file; anything but a wasm module is ignored
  */
-export function appendWasmSourceMap(
-  difs: DebugFileUpload[],
-  file: PreparedDif,
-): void {
+function appendWasmSourceMap(difs: DebugFileUpload[], file: PreparedDif): void {
   if (!file.objects.some((object) => object.fileFormat === "wasm")) {
     return;
   }
