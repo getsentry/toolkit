@@ -24,6 +24,12 @@ export default defineTool({
     projectSlug: ParamProjectSlugOrAll.describe(
       "The project to set the context in, or lowercase `all` for the whole organization.",
     ),
+    delete: z
+      .boolean()
+      .default(false)
+      .describe(
+        "Whether the context should be deleted (or all fields empty) or not",
+      ),
     // NOTE for future: remember to map `metrics` to `tracemetrics` when passing to endpoint
     datasets: z
       .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))

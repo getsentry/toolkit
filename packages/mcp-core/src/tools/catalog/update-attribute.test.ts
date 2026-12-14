@@ -21,6 +21,7 @@ describe("update_attribute", () => {
           attributeKey: "checkout.payment_processor",
           attributeType: "string",
           brief: "The payment processor that handled the checkout.",
+          delete: false,
         },
         getServerContext(),
       )
