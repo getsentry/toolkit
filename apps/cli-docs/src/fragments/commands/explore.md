@@ -45,8 +45,9 @@ Graphics do not change `--json` or `--fields`.
 
 ### Annotations
 
-Annotations mark moments when an external event could change the shape of the
-data, such as a release, an outage, a feature flag change, or an inbound filter
+An annotation is an external event, not telemetry, that could change how much
+data Sentry receives, such as a release, an outage, a feature flag change, or an
+inbound filter change. It records that the event happened, not that it caused a
 change. Temporal queries fetch the annotations that overlap the window, scoped to
 the queried project and environment, the dataset, and the global scope that
 applies to every chart. Pass `--no-annotations` to skip them.

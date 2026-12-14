@@ -27,7 +27,8 @@ export type ExploreTimeSeriesData = EventsTimeSeriesResponse & {
   /** Optional project slug, omitted from JSON output. */
   project?: string | undefined;
   /**
-   * External events overlapping the window, oldest first. Omitted with
+   * Annotations overlapping the window, oldest first: external, non-telemetry
+   * events that could change how much data Sentry receives. Omitted with
    * --no-annotations, or when the organization has no annotations feature.
    */
   annotations?: readonly TimeseriesAnnotation[] | undefined;

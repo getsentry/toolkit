@@ -954,7 +954,7 @@ export const exploreCommand = buildListCommand("explore", {
       "no-annotations": {
         kind: "boolean",
         brief:
-          "Skip the annotations (releases, outages, feature flags) drawn on time series",
+          "Skip the annotations drawn on time series: external, non-telemetry events (releases, outages, feature flags) that could change how much data Sentry receives",
         default: false,
       },
       period: {
