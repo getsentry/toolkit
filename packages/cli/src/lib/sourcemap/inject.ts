@@ -12,6 +12,7 @@ import picomatch from "picomatch";
 import { NODE_MODULES_DIRNAME } from "../constants.js";
 import { ValidationError } from "../errors.js";
 import { mapBounded } from "../fan-out.js";
+import { isRegularFile } from "../fs-utils.js";
 import { logger } from "../logger.js";
 import { isLikelyBinary } from "../scan/binary.js";
 import { CONCURRENCY_LIMIT } from "../scan/constants.js";
@@ -846,16 +847,18 @@ export async function assertDirectoryReadable(dir: string): Promise<void> {
 }
 
 /**
- * Counts of JS and `.map` files in a directory, used by
+ * Counts of JS, `.map` and `.wasm` files in a directory, used by
  * {@link buildEmptyDiscoveryError} to tailor the zero-pairs error.
  */
 export type DiscoveryDiagnostic = {
   jsFiles: number;
   mapFiles: number;
+  /** WebAssembly modules with no `.wasm.map` next to them. */
+  wasmFiles: number;
 };
 
 /**
- * Count JS and `.map` files in a single walker pass. Only called on
+ * Count JS, `.map` and `.wasm` files in a single walker pass. Only called on
  * the zero-pairs error path.
  */
 export async function diagnoseEmptyDiscovery(
@@ -868,10 +871,12 @@ export async function diagnoseEmptyDiscovery(
     ? new Set(options.extensions.map((e) => (e.startsWith(".") ? e : `.${e}`)))
     : new Set(DEFAULT_EXTENSIONS);
   extensions.add(".map");
+  extensions.add(".wasm");
 
   const absDir = resolvePath(dir);
   let jsFiles = 0;
   let mapFiles = 0;
+  let wasmFiles = 0;
   for await (const entry of walkFiles({
     cwd: absDir,
     extensions,
@@ -892,11 +897,21 @@ export async function diagnoseEmptyDiscovery(
     }
     if (isMap) {
       mapFiles += 1;
+    } else if (entry.absolutePath.endsWith(".wasm")) {
+      // A module with its map was ignored, not forgotten: don't blame it.
+      if (
+        !(await isRegularFile(
+          `${entry.absolutePath}.map`,
+          "diagnoseEmptyDiscovery",
+        ))
+      ) {
+        wasmFiles += 1;
+      }
     } else {
       jsFiles += 1;
     }
   }
-  return { jsFiles, mapFiles };
+  return { jsFiles, mapFiles, wasmFiles };
 }
 
 /**
@@ -1073,7 +1088,18 @@ export function buildEmptyDiscoveryError(
   dir: string,
   diag: DiscoveryDiagnostic,
 ): ValidationError {
-  const { jsFiles, mapFiles } = diag;
+  const { jsFiles, mapFiles, wasmFiles } = diag;
+  const wasmMissingMaps =
+    `Found ${wasmFiles} .wasm file(s) in '${dir}' but no ` +
+    "`<name>.wasm.map` next to them. Build them with a source map " +
+    "(Emscripten: `-gsource-map`).";
+  if (jsFiles === 0 && wasmFiles > 0) {
+    return new ValidationError(
+      `${wasmMissingMaps} Pass --allow-empty to suppress.`,
+      "directory",
+    );
+  }
+  const wasmHint = wasmFiles > 0 ? ` ${wasmMissingMaps}` : "";
   if (jsFiles === 0 && mapFiles === 0) {
     return new ValidationError(
       `Directory '${dir}' contains no JS or sourcemap files. ` +
@@ -1086,7 +1112,7 @@ export function buildEmptyDiscoveryError(
     return new ValidationError(
       `Found ${jsFiles} JS file(s) in '${dir}' but no companion .map ` +
         "files. Your bundler is not emitting sourcemaps. " +
-        `${sourcemapSettingHint(dir)} Pass --allow-empty to suppress.`,
+        `${sourcemapSettingHint(dir)}${wasmHint} Pass --allow-empty to suppress.`,
       "directory",
     );
   }
@@ -1102,8 +1128,8 @@ export function buildEmptyDiscoveryError(
     `Found ${jsFiles} JS and ${mapFiles} .map file(s) in '${dir}' but ` +
       "no JS file has a sourcemap: none has a sibling `<name>.map` or a " +
       "`//# sourceMappingURL=` comment pointing at a map in this " +
-      `directory. ${sourcemapSettingHint(dir)} Pass --allow-empty to ` +
-      "suppress.",
+      `directory. ${sourcemapSettingHint(dir)}${wasmHint} Pass ` +
+      "--allow-empty to suppress.",
     "directory",
   );
 }

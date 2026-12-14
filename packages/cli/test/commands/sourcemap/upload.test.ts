@@ -40,6 +40,7 @@ import {
 
 type InjectFuncArgs = {
   ext?: string[];
+  ignore?: string[];
   "dry-run"?: boolean;
   "allow-empty"?: boolean;
 };
@@ -78,8 +79,8 @@ describe("buildEmptyDiscoveryError — bundler hint", () => {
     ["/app/not.next/static", /vite.*webpack/i],
   ])("%s", (dir, hint) => {
     for (const diag of [
-      { jsFiles: 3, mapFiles: 0 },
-      { jsFiles: 3, mapFiles: 1 },
+      { jsFiles: 3, mapFiles: 0, wasmFiles: 0 },
+      { jsFiles: 3, mapFiles: 1, wasmFiles: 0 },
     ]) {
       const msg = buildEmptyDiscoveryError(dir, diag).message;
       expect(msg).toMatch(hint);
@@ -142,6 +143,25 @@ describe("sourcemap inject command — --allow-empty behavior", () => {
       expect(msg).toContain("2 JS file(s)");
       expect(msg).toMatch(/vite|webpack/i);
       expect(msg).toContain("sourcemap");
+    }
+  });
+
+  test(".wasm without a .wasm.map: names the missing map", async () => {
+    // A module whose map is present but ignored is not blamed.
+    await writeFile(join(dir, "app.wasm"), "\0asm\x01\0\0\0");
+    await writeFile(join(dir, "ignored.wasm"), "\0asm\x01\0\0\0");
+    await writeFile(join(dir, "ignored.wasm.map"), '{"version":3}\n');
+    const ctx = makeContext();
+    try {
+      await func.call(ctx, { ignore: ["ignored.wasm"] }, dir);
+      expect.unreachable("should have thrown");
+    } catch (err) {
+      expect(err).toBeInstanceOf(ValidationError);
+      const msg = (err as Error).message;
+      expect(msg).toContain("1 .wasm file(s) in");
+      expect(msg).toContain("but no `<name>.wasm.map`");
+      expect(msg).not.toContain("JS");
+      expect(msg).toContain("--allow-empty");
     }
   });
 
