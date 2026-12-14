@@ -281,6 +281,7 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
   });
 
   it.each([
+    ["search_errors", "count()"],
     ["search_logs", "count()"],
     ["search_traces", "count()"],
     ["search_metrics", "sum(value,checkout.requests,counter,none)"],

@@ -286,8 +286,7 @@ Sentry runs fill and smooth only on the spans, logs, and metrics datasets.
 
 Sentry applies each axis's transformations in list order. Repeated aggregates
 remain separate series. Set `timeSeries.interval` to choose a bucket size, or
-omit it to let Sentry choose. `search_logs`, `search_traces`, and
-`search_metrics` reject a top-level `interval`.
+omit it to let Sentry choose. All four tools reject a top-level `interval`.
 For metrics, use a single aggregate per axis and include the metric name, type,
 and unit so the Explore link can identify the metric. Supported metric types are
 `counter`, `gauge`, and `distribution`. For example, use

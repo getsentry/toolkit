@@ -425,27 +425,34 @@ export function buildDatasetSearchInputSchema() {
   };
 }
 
+function validateTimeSeriesSearchInput(
+  params: Readonly<Record<string, unknown>>,
+) {
+  return Object.hasOwn(params, "interval")
+    ? "Set the bucket size with timeSeries.interval. Remove the top-level interval."
+    : undefined;
+}
+
 export function buildTraceItemSearchInput(yAxisDescription?: string) {
   return {
     inputSchema: {
       ...buildDatasetSearchInputSchema(),
       timeSeries: buildTransformedTimeSeriesParam(yAxisDescription),
     },
-    validateRawInput(params: Readonly<Record<string, unknown>>) {
-      return Object.hasOwn(params, "interval")
-        ? "Set the bucket size with timeSeries.interval. Remove the top-level interval."
-        : undefined;
-    },
+    validateRawInput: validateTimeSeriesSearchInput,
   };
 }
 
-/** Input schema for search_errors: no transformations on the errors dataset. */
-export function buildErrorSearchInputSchema() {
+/** Input for search_errors, where the dataset does not support transformations. */
+export function buildErrorSearchInput() {
   return {
-    ...buildDatasetSearchInputSchema(),
-    timeSeries: buildTimeSeriesParam(
-      "Aggregate such as count() or count_unique(user).",
-    ),
+    inputSchema: {
+      ...buildDatasetSearchInputSchema(),
+      timeSeries: buildTimeSeriesParam(
+        "Aggregate such as count() or count_unique(user).",
+      ),
+    },
+    validateRawInput: validateTimeSeriesSearchInput,
   };
 }
 
