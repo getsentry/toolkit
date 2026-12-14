@@ -2686,7 +2686,8 @@ export type EventsTimeSeriesResponse = z.infer<
 >;
 
 /**
- * One row of the timeseries-annotations list: an external event, such as a
+ * One row of the timeseries-annotations list: an external event, not
+ * telemetry, that could change how much data Sentry receives, such as a
  * release, a feature flag change, or an outage, with only the fields a chart
  * shows. A range annotation starts at `startTimestamp`.
  */

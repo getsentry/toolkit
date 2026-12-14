@@ -93,7 +93,7 @@ export const chartOutputSchema = z.object({
       }),
     )
     .describe(
-      "External events in the range that could change the shape of the data, such as releases, feature flag changes, inbound filter changes, and outages, oldest first. Each records that the event happened, not that it caused a change. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false.",
+      "Annotations in the range, oldest first. An annotation is an external event, not telemetry, that could change how much data Sentry receives, such as a release, feature flag change, inbound filter change, or outage. It records that the event happened, not that it caused a change in the chart. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false.",
     ),
   annotationsTruncated: z
     .boolean()

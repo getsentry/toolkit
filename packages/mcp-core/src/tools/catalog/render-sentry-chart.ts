@@ -76,7 +76,7 @@ export default defineTool({
   skills: ["inspect", "triage", "seer"],
   requiredScopes: ["event:read"],
   description:
-    "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and annotations for external events in the range that could change the data, such as releases, and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
+    "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),

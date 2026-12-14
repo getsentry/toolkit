@@ -13284,7 +13284,7 @@
   {
     "name": "render_issue_chart",
     "title": "Render Issue Chart",
-    "description": "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series and annotations for external events in the range that could change the data, such as releases, and MCP Apps hosts show it as an interactive chart.",
+    "description": "Chart a Sentry issue's events and affected users over time, like the graph on the issue page, or its events split by one attribute such as release into the 5 values with the most events. Returns every bucket of each series and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13352,7 +13352,7 @@
         },
         "includeAnnotations": {
           "default": true,
-          "description": "Mark annotations on the chart: external events in the range, such as releases or feature flag changes, that could change the shape of the data.",
+          "description": "Mark annotations on the chart: external events, not telemetry, that could change how much data Sentry receives, such as releases or feature flag changes.",
           "type": "boolean"
         },
         "fresh": {
@@ -13552,7 +13552,7 @@
             "required": ["time", "type", "title", "description"],
             "additionalProperties": false
           },
-          "description": "External events in the range that could change the shape of the data, such as releases, feature flag changes, inbound filter changes, and outages, oldest first. Each records that the event happened, not that it caused a change. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false."
+          "description": "Annotations in the range, oldest first. An annotation is an external event, not telemetry, that could change how much data Sentry receives, such as a release, feature flag change, inbound filter change, or outage. It records that the event happened, not that it caused a change in the chart. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false."
         },
         "annotationsTruncated": {
           "type": "boolean",
@@ -13589,7 +13589,7 @@
   {
     "name": "render_sentry_chart",
     "title": "Render Sentry Chart",
-    "description": "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and annotations for external events in the range that could change the data, such as releases, and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
+    "description": "Chart a count, rate, duration, or other aggregate of Sentry errors, logs, spans, metrics, or profiles over time, optionally split by one attribute into the 5 values with the most events. Returns every bucket of each series, with each group's event count when split, and annotations in the range (external events, not telemetry, that could change how much data Sentry receives, such as releases), and MCP Apps hosts show it as an interactive chart. To find individual events, use the dataset search tools.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -13701,7 +13701,7 @@
         },
         "includeAnnotations": {
           "default": true,
-          "description": "Mark annotations on the chart: external events in the range, such as releases or feature flag changes, that could change the shape of the data.",
+          "description": "Mark annotations on the chart: external events, not telemetry, that could change how much data Sentry receives, such as releases or feature flag changes.",
           "type": "boolean"
         },
         "fresh": {
@@ -13902,7 +13902,7 @@
             "required": ["time", "type", "title", "description"],
             "additionalProperties": false
           },
-          "description": "External events in the range that could change the shape of the data, such as releases, feature flag changes, inbound filter changes, and outages, oldest first. Each records that the event happened, not that it caused a change. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false."
+          "description": "Annotations in the range, oldest first. An annotation is an external event, not telemetry, that could change how much data Sentry receives, such as a release, feature flag change, inbound filter change, or outage. It records that the event happened, not that it caused a change in the chart. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false."
         },
         "annotationsTruncated": {
           "type": "boolean",
