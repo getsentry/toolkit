@@ -51,6 +51,10 @@ each session reaches only the Sentry data and tools that they chose.
   exception: they are looked up across the org, so a project-scoped session
   can get spans from other projects the user can access.
 - Refreshing access never widens it.
+- Every remote sign-in asks Sentry for the same permissions. Experimental
+  mode, the URL, and skills never change what Sentry's consent screen asks
+  for. A permission that only an unreleased feature needs is something a user
+  asks for at `sentry auth login`, not something every sign-in asks for.
 - A sign-in hint never skips the Sentry MCP approval screen or Sentry's
   consent screen. A hinted connection always shows Sentry's consent screen,
   even when the user approved Sentry MCP before.

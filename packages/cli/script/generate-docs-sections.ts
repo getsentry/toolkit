@@ -20,6 +20,8 @@
  *     (from the `@form` lines in grammar/issue-argument.pegjs)
  *   - library-usage.md: `sdk.run()` sample (translated from command
  *     `docs.examples`)
+ *   - commands/wizard.md fragment: every wizard question, by id (from
+ *     `src/generated/wizard-questions.ts`)
  *
  * Unlike generate-command-docs.ts (which produces gitignored files from scratch),
  * this script edits committed files in-place between marker pairs.
@@ -40,6 +42,7 @@ import { parse as parseIssueSyntax } from "../src/generated/issue-argument-gramm
 import { buildOrgAwareAliases } from "../src/lib/alias.js";
 import { parseSelector } from "../src/lib/arg-parsing.js";
 import { exampleSteps } from "../src/lib/command-example.js";
+import { WIZARD_QUESTIONS } from "../src/generated/wizard-questions.js";
 import { AGENT_DISPLAY_NAMES } from "../src/lib/detect-agent.js";
 import { ENV_VAR_REGISTRY, type EnvVarEntry } from "../src/lib/env-registry.js";
 import {
@@ -541,7 +544,11 @@ function generateSelfHostedEnvVarsTable(): string {
  * adding or removing build targets.
  */
 const PLATFORM_ROWS: readonly [string, string, string][] = [
-  ["macOS", "x64, arm64 (Apple Silicon)", ""],
+  [
+    "macOS",
+    "x64, arm64 (Apple Silicon)",
+    "macOS 13.5 or later. On older macOS, use <code>npm install -g sentry</code> with Node.js 22",
+  ],
   [
     "Linux (glibc)",
     "x64, arm64",
@@ -615,6 +622,40 @@ function generateDetectedAgents(): string {
   const names: string[] = Object.values(AGENT_DISPLAY_NAMES);
   const last = names.pop();
   return `The CLI detects ${names.join(", ")}, and ${last}.`;
+}
+
+// ---------------------------------------------------------------------------
+// Section: Wizard Questions (commands/wizard.md fragment)
+// ---------------------------------------------------------------------------
+
+/** What an answer of each kind looks like in `--answers`. */
+const WIZARD_ANSWER_LABELS = {
+  boolean: "`true` or `false`",
+  choice: "one option",
+  choices: "a list of options",
+  text: "text",
+} as const;
+
+/**
+ * Generate the table of every question the wizards ask, by id, with the
+ * answer `--answers` takes, from the prompts' ids.
+ */
+function generateWizardQuestions(): string {
+  const cell = (text: string) => text.replaceAll("|", "\\|");
+  const rows = Object.entries(WIZARD_QUESTIONS).map(([id, spec]) => {
+    const question: {
+      answer: keyof typeof WIZARD_ANSWER_LABELS;
+      question: string;
+      values?: readonly (string | number | boolean)[];
+    } = spec;
+    const answer = question.values
+      ? `${WIZARD_ANSWER_LABELS[question.answer]}: ${question.values.map((value) => `\`${JSON.stringify(value)}\``).join(", ")}`
+      : WIZARD_ANSWER_LABELS[question.answer];
+    return `| \`${id}\` | ${answer} | ${cell(question.question)} |`;
+  });
+  return ["| Id | Answer | Question |", "| --- | --- | --- |", ...rows].join(
+    "\n",
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -1076,6 +1117,11 @@ export async function emit({ check }: { check: boolean }): Promise<void> {
       filePath: `${DOCS_FRAGMENTS}/commands/index.md`,
       sectionName: "target-syntax",
       generate: generateTargetSyntax,
+    },
+    {
+      filePath: `${DOCS_FRAGMENTS}/commands/wizard.md`,
+      sectionName: "wizard-questions",
+      generate: generateWizardQuestions,
     },
     {
       filePath: "CONTRIBUTING.md",

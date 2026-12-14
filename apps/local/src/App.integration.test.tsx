@@ -521,7 +521,7 @@ describe("local receiver to viewer integration", () => {
       expect(detail.textContent).toContain("/app/gateway.ts:15:8");
       expect(detail.textContent).not.toContain("No additional event details.");
       const frames = screen.getAllByRole("list", { name: "Stack frames" });
-      expect(frames[0]?.textContent?.indexOf("submitOrder")).toBeLessThan(
+      expect(frames[0]?.textContent.indexOf("submitOrder")).toBeLessThan(
         frames[0]!.textContent.indexOf("runMain"),
       );
       fireEvent.click(screen.getByRole("tab", { name: "JSON" }));
@@ -690,11 +690,16 @@ describe("local receiver to viewer integration", () => {
       await screen.findByText("Connected to local receiver");
       await sendEnvelope(port, "GET /dock");
       await screen.findByLabelText(/^View transaction:/);
+      // The capture state lives in the sidebar, above Switch receiver and
+      // Settings, and no longer in the capture header.
       const sidebar = screen.getByLabelText("Workspace navigation");
-      expect(sidebar.querySelector("output")).toBeNull();
-      expect(screen.getByLabelText("Capture context").textContent).toContain(
-        "Capturing",
-      );
+      expect(
+        within(sidebar).getByRole("status", { name: "Capture state" })
+          .textContent,
+      ).toBe("Capturing");
+      expect(
+        screen.getByLabelText("Capture context").textContent,
+      ).not.toContain("Capturing");
       expect(
         screen.getAllByRole("button", { name: "Search this session" }),
       ).not.toHaveLength(0);
@@ -752,8 +757,9 @@ describe("local receiver to viewer integration", () => {
 
   test("replays bundled envelopes through the receiver into every investigation view", async () => {
     const { server, port } = await startReceiver();
-    const originalCreate = URL.createObjectURL?.bind(URL);
-    const originalRevoke = URL.revokeObjectURL?.bind(URL);
+    const urlStatics: Partial<typeof URL> = URL;
+    const originalCreate = urlStatics.createObjectURL?.bind(URL);
+    const originalRevoke = urlStatics.revokeObjectURL?.bind(URL);
     URL.createObjectURL = () => "blob:fixture";
     URL.revokeObjectURL = () => {};
     try {
@@ -823,8 +829,10 @@ describe("local receiver to viewer integration", () => {
       expect(await screen.findByText("sentry.javascript.node")).toBeDefined();
     } finally {
       cleanup();
-      URL.createObjectURL = originalCreate;
-      URL.revokeObjectURL = originalRevoke;
+      Object.assign(URL, {
+        createObjectURL: originalCreate,
+        revokeObjectURL: originalRevoke,
+      });
       await stopReceiver(server);
     }
   }, 15_000);
@@ -1756,7 +1764,7 @@ describe("local receiver to viewer integration", () => {
       ),
     );
     const clearButton = captureAction("Clear view");
-    fireEvent.focus(clearButton);
+    clearButton.focus();
     expect(document.activeElement).toBe(clearButton);
     fireEvent.blur(clearButton);
     expect(
@@ -2076,7 +2084,7 @@ describe("local receiver to viewer integration", () => {
 
       const scopedSource = await openLatestReceiver();
       await act(async () => {
-        scopedSource?.dispatchEvent(
+        scopedSource.dispatchEvent(
           new MessageEvent(SENTRY_CONTENT_TYPE, {
             data: JSON.stringify([{}, []]),
             lastEventId: "scoped-envelope",
@@ -2119,7 +2127,7 @@ describe("local receiver to viewer integration", () => {
           signal: expect.any(AbortSignal),
         }),
       );
-      await waitFor(() => expect(scopedSource?.closed).toBe(true));
+      await waitFor(() => expect(scopedSource.closed).toBe(true));
       await screen.findByText("Saved capture", { exact: true });
       expect(
         screen.queryByText(
@@ -2209,7 +2217,7 @@ describe("local receiver to viewer integration", () => {
       const source = await openLatestReceiver();
       await act(async () => {
         for (const transaction of ["GET /alpha", "GET /beta"]) {
-          source?.dispatchEvent(
+          source.dispatchEvent(
             new MessageEvent(SENTRY_CONTENT_TYPE, {
               data: JSON.stringify([
                 {},
@@ -2236,12 +2244,15 @@ describe("local receiver to viewer integration", () => {
       );
       if (state === "closed") {
         fireEvent.click(captureAction("Stop capture"));
-        await waitFor(() => expect(source?.closed).toBe(true));
+        await waitFor(() => expect(source.closed).toBe(true));
         await screen.findByText("Saved capture", { exact: true });
         expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(1);
+        // A saved capture keeps Stop in place, marked unavailable.
         expect(
-          screen.queryByRole("button", { name: "Stop capture" }),
-        ).toBeNull();
+          screen
+            .getByRole("button", { name: "Stop capture" })
+            .getAttribute("aria-disabled"),
+        ).toBe("true");
         fireEvent.click(
           screen.getByRole("button", {
             name: "Reload capture",
@@ -2254,7 +2265,7 @@ describe("local receiver to viewer integration", () => {
         );
         expect(screen.getAllByLabelText(/^View transaction:/)).toHaveLength(1);
       } else {
-        await act(async () => source?.onerror?.(new Event("error")));
+        await act(async () => source.onerror?.(new Event("error")));
       }
       fireEvent.change(
         screen.getByRole("searchbox", { name: "Filter Events" }),

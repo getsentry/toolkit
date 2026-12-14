@@ -7,6 +7,7 @@ import {
   type TraceSpan,
 } from "@/lib/trace-model.ts";
 import { pluralize } from "@/lib/presentation.ts";
+import { usePhone } from "@/lib/use-phone.ts";
 
 type TraceWaterfallProps = {
   compact?: boolean;
@@ -299,7 +300,9 @@ export function TraceWaterfall({
     if (owner && !shownSamples.has(owner))
       setShownSamples(new Set(shownSamples).add(owner));
   }
-  const [treeWidth, setTreeWidth] = useState(40);
+  const phone = usePhone();
+  // A phone's narrow drawer needs more room for span names than the timeline.
+  const [treeWidth, setTreeWidth] = useState(() => (phone ? 55 : 40));
   const sampleCounts = useMemo(() => {
     const counts = new Map<string, number>();
     for (const { owner } of allSpans)

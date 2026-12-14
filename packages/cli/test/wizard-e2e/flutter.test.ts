@@ -31,7 +31,7 @@ async function runFlutterWizard(projectDir: string): Promise<number> {
       "Next, the wizard will patch your main.dart file with the SDK init and a test error snippet.",
     )
     .expectOutput(
-      "Session Replay will be enabled with default settings (replaysSessionSampleRate: 0.1, replaysOnErrorSampleRate: 1).",
+      "Session Replay will be enabled with default settings (options.replay.sessionSampleRate: 0.1, options.replay.onErrorSampleRate: 1.0).",
     )
     .expectOutput(
       "Patched main.dart with the Sentry setup and test error snippet.",
@@ -183,19 +183,12 @@ function describeFlutterWizard(
   });
 
   if (options.crlf) {
-    test.each(["pubspec.yaml", ".gitignore"])(
+    test.each(["pubspec.yaml", "lib/main.dart", ".gitignore"])(
       "%s keeps its CRLF line endings",
       (file) => {
         checkCrlfLineEndings(join(projectDir, file));
       },
     );
-
-    // Known wizard bug: getLastImportLineLocation() inserts the new imports
-    // after the CR of the last import line, before its LF, which leaves a
-    // lone CR. Change this to `test` once the wizard is fixed.
-    test.fails("lib/main.dart keeps its CRLF line endings", () => {
-      checkCrlfLineEndings(join(projectDir, "lib/main.dart"));
-    });
   }
 
   if (options.web) {

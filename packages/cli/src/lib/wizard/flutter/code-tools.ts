@@ -24,6 +24,7 @@ import {
   initSnippet,
   sessionReplaySampleRate,
   sessionReplayOnErrorSampleRate,
+  dartDouble,
 } from "./templates.js";
 import { featureSelectionPrompt } from "../utils/clack/index.js";
 import { gitignoreHasEntry } from "../../git.js";
@@ -202,7 +203,7 @@ export async function patchMain(
 
     if (selectedFeatures.replay) {
       clack.log.info(
-        `Session Replay will be enabled with default settings (replaysSessionSampleRate: ${sessionReplaySampleRate}, replaysOnErrorSampleRate: ${sessionReplayOnErrorSampleRate}).`,
+        `Session Replay will be enabled with default settings (options.replay.sessionSampleRate: ${dartDouble(sessionReplaySampleRate)}, options.replay.onErrorSampleRate: ${dartDouble(sessionReplayOnErrorSampleRate)}).`,
       );
       clack.log.message(
         "By default, all text content, images, and webviews will be masked for privacy. You can customize this in your code later.",
@@ -424,6 +425,10 @@ function endOfString(source: string, start: number): number {
   return source.length;
 }
 
+/**
+ * Offset of the line after the last import, past its LF or CRLF, where new
+ * imports go.
+ */
 export function getLastImportLineLocation(sourceCode: string): number {
   const importRegex = /import\s+['"].*['"].*;/gim;
   let importIndex = 0;
@@ -433,7 +438,8 @@ export function getLastImportLineLocation(sourceCode: string): number {
     match = importRegex.exec(sourceCode)
   ) {
     if (isCode(sourceCode, match.index)) {
-      importIndex = match.index + match[0].length + 1;
+      const end = match.index + match[0].length;
+      importIndex = end + (sourceCode.startsWith("\r\n", end) ? 2 : 1);
     }
   }
   return importIndex;

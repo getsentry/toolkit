@@ -116,6 +116,14 @@ export {
 } from "./api/infrastructure.js";
 export { listAppIssueLinks } from "./api/issue-app-links.js";
 export {
+  getIssueActivity,
+  type IssueActivity,
+  type IssueActivityData,
+  listIssueComments,
+  listIssueUserReports,
+  type UserReport,
+} from "./api/issue-activity.js";
+export {
   createIssueNote,
   type IssueNote,
   isDuplicateNoteError,
@@ -229,6 +237,7 @@ export {
   listOrgAuthTokens,
 } from "./api/org-auth-tokens.js";
 export {
+  findRepositoryProjects,
   listAllRepositories,
   listRepositories,
   listRepositoriesCached,

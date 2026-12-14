@@ -19,10 +19,12 @@ import {
   spawnSync,
 } from "node:child_process";
 import {
+  closeSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   rmSync,
 } from "node:fs";
@@ -79,6 +81,21 @@ export function getWizardCommand(integration: WizardIntegration): string[] {
     integration,
   ];
 }
+
+/**
+ * Answers to every question the React Native wizard asks, except the package
+ * manager and, on macOS, `pod install`. It skips `pod install` off macOS, and
+ * "Have you successfully sent a test event?" because stdin isn't a terminal.
+ */
+export const REACT_NATIVE_ANSWER_FLAGS = [
+  "--tracing",
+  "--profiling",
+  "--logs",
+  "--replay",
+  "--feedback",
+  "--run-formatters",
+  "--no-mcp",
+] as const;
 
 /**
  * This process's environment without Sentry and npm script variables, for
@@ -217,11 +234,20 @@ class Interaction {
   readonly #cwd: string;
   readonly #env: NodeJS.ProcessEnv;
   readonly #debug: boolean;
+  #stdout = "";
 
   constructor(cwd: string, env: NodeJS.ProcessEnv, debug: boolean) {
     this.#cwd = cwd;
     this.#env = env;
     this.#debug = debug;
+  }
+
+  /**
+   * The output of the last {@link run}, such as to check that the wizard
+   * didn't print a warning.
+   */
+  get stdout(): string {
+    return this.#stdout;
   }
 
   /** Wait for the prompt `output`, then answer it with `respondWith`. */
@@ -261,10 +287,10 @@ class Interaction {
       env: this.#env,
       stdio: "pipe",
     });
-    let stdout = "";
+    this.#stdout = "";
     let stderr = "";
     child.stdout.on("data", (chunk: Buffer) => {
-      stdout += chunk.toString();
+      this.#stdout += chunk.toString();
     });
     child.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString();
@@ -282,11 +308,16 @@ class Interaction {
       );
     });
 
+    // With no prompt to answer, the input ends at once, so a question the
+    // wizard asks anyway fails the run instead of waiting for an answer.
+    if (!this.#steps.some((step) => step.response)) {
+      child.stdin.end();
+    }
     try {
       let cursor = 0;
       for (const step of this.#steps) {
         // oxlint-disable-next-line no-await-in-loop -- answers the wizard's prompts in the order it asks them
-        cursor = await waitForOutput(() => stdout, cursor, step, exited);
+        cursor = await waitForOutput(() => this.#stdout, cursor, step, exited);
         for (const key of step.response ?? []) {
           child.stdin.write(key);
         }
@@ -299,14 +330,14 @@ class Interaction {
       );
       if (exitCode !== 0) {
         log.error(
-          `Wizard exited with ${exitCode}.\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+          `Wizard exited with ${exitCode}.\nstdout:\n${this.#stdout}\nstderr:\n${stderr}`,
         );
       }
       return exitCode;
     } catch (error) {
       child.kill("SIGKILL");
       throw new Error(
-        `${error instanceof Error ? error.message : String(error)}\n\nstdout:\n${stdout}\nstderr:\n${stderr}`,
+        `${error instanceof Error ? error.message : String(error)}\n\nstdout:\n${this.#stdout}\nstderr:\n${stderr}`,
       );
     }
   }
@@ -603,6 +634,101 @@ export async function checkIfAndroidBuilds(projectDir: string): Promise<void> {
   expect(await runner.waitForStatusCode(0, { timeout: 600_000 })).toBe(true);
 }
 
+/** What {@link checkIfIosBuilds} built. */
+export type IosBuild = {
+  /** `xcodebuild`'s output, including the output of the build phases. */
+  log: string;
+  /** The built `.app`. */
+  appPath: string;
+};
+
+/** How many lines of a failed `xcodebuild` log {@link checkIfIosBuilds} prints. */
+const XCODEBUILD_LOG_TAIL_LINES = 150;
+
+/**
+ * Time for the Release build: below the suite's 15-minute test timeout, so a
+ * build that hangs still prints the end of its log.
+ */
+const XCODEBUILD_TIMEOUT = 840_000;
+
+/**
+ * Check that `xcodebuild` builds the React Native app in `projectDir` in
+ * Release for the iOS Simulator, and return its log and the built app. Run
+ * `pod install` first.
+ *
+ * It builds only this machine's architecture, without code signing, and sets
+ * `SENTRY_DISABLE_AUTO_UPLOAD=true`, so the Sentry build phases upload
+ * nothing. DerivedData and the log go to `ios/build/`, which the app's
+ * `.gitignore` ignores. When the build fails, it logs the end of the log.
+ */
+export async function checkIfIosBuilds(projectDir: string): Promise<IosBuild> {
+  const iosDir = join(projectDir, "ios");
+  const buildDir = join(iosDir, "build");
+  mkdirSync(buildDir, { recursive: true });
+  const logPath = join(buildDir, "xcodebuild.log");
+  const logFd = openSync(logPath, "w");
+  const child = spawn(
+    "xcodebuild",
+    [
+      "-workspace",
+      "ReactNativeTestApp.xcworkspace",
+      "-scheme",
+      "ReactNativeTestApp",
+      "-configuration",
+      "Release",
+      "-destination",
+      "generic/platform=iOS Simulator",
+      "-derivedDataPath",
+      join(buildDir, "DerivedData"),
+      `ARCHS=${process.arch === "arm64" ? "arm64" : "x86_64"}`,
+      "CODE_SIGNING_ALLOWED=NO",
+      "build",
+    ],
+    {
+      cwd: iosDir,
+      env: { ...cleanEnv(), SENTRY_DISABLE_AUTO_UPLOAD: "true" },
+      stdio: ["ignore", logFd, logFd],
+    },
+  );
+  closeSync(logFd);
+  const exited = new Promise<string>((resolveExit, rejectExit) => {
+    child.once("error", rejectExit);
+    child.once("exit", (code, signal) =>
+      resolveExit(code === null ? `killed by ${signal}` : `exit code ${code}`),
+    );
+  });
+  let result: string;
+  try {
+    result = await withTimeout(
+      exited,
+      XCODEBUILD_TIMEOUT,
+      `did not finish in ${XCODEBUILD_TIMEOUT} ms`,
+    );
+  } catch (error) {
+    result = error instanceof Error ? error.message : String(error);
+  } finally {
+    child.kill("SIGKILL");
+  }
+  const output = readFileSync(logPath, "utf-8");
+  if (result !== "exit code 0") {
+    const tail = output
+      .split("\n")
+      .slice(-XCODEBUILD_LOG_TAIL_LINES)
+      .join("\n");
+    log.error(
+      `xcodebuild: ${result}. Last ${XCODEBUILD_LOG_TAIL_LINES} lines of its log:\n${tail}`,
+    );
+  }
+  expect(result, "xcodebuild").toBe("exit code 0");
+  return {
+    log: output,
+    appPath: join(
+      buildDir,
+      "DerivedData/Build/Products/Release-iphonesimulator/ReactNativeTestApp.app",
+    ),
+  };
+}
+
 /**
  * Check that `flutter build web` builds the Flutter app in `projectDir`. It
  * runs `flutter pub get` first, so it also resolves the packages the wizard
@@ -613,6 +739,21 @@ export async function checkIfFlutterBuilds(projectDir: string): Promise<void> {
     cwd: projectDir,
   });
   expect(await runner.waitForStatusCode(0, { timeout: 300_000 })).toBe(true);
+}
+
+/**
+ * Check that `npx tsc --noEmit` type-checks the app in `projectDir`, with
+ * `args` added, such as `--types` when its tsconfig names type packages the
+ * app doesn't install.
+ */
+export async function checkIfTypeChecks(
+  projectDir: string,
+  args: readonly string[] = [],
+): Promise<void> {
+  const runner = new ProcessRunner("npx", ["tsc", "--noEmit", ...args], {
+    cwd: projectDir,
+  });
+  expect(await runner.waitForStatusCode(0, { timeout: 120_000 })).toBe(true);
 }
 
 /** Check that `npm run lint` succeeds. */

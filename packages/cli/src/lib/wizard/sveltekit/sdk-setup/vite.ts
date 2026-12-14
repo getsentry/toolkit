@@ -118,7 +118,8 @@ It may not seem like it but sometimes our magical powers are limited ;)`)}`,
   clack.rawOutput(codeSnippet);
 
   await abortIfCancelled(
-    clack.select({
+    clack.atTerminal.select({
+      followUp: `Add the code above to your ${viteConfigFilename}.`,
       message: "Did you copy the snippet above?",
       options: [
         { label: "Yes!", value: true, hint: "Great, that's already it!" },

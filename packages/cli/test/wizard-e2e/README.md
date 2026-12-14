@@ -29,6 +29,11 @@ The Android test also needs JDK 17 or later and an Android SDK in
 `ANDROID_HOME`.
 The Flutter test also needs `flutter` on the `PATH`, at the version
 `wizard-e2e.yml` installs.
+The React Native iOS test (`react-native-ios.test.ts`) runs only on macOS and
+skips elsewhere. It needs CocoaPods (`pod`) and Xcode 16.1 or later, the
+oldest React Native 0.89 supports. It runs the wizard with `pod install`, then
+builds the app in Release for the iOS Simulator with
+`SENTRY_DISABLE_AUTO_UPLOAD=true`, so nothing is uploaded.
 
 - `SENTRY_WIZARD_E2E_DEBUG=true` streams the wizard's output.
 - `SENTRY_WIZARD_E2E_KEEP_TEMP=true` keeps the temporary app directories.
@@ -36,6 +41,13 @@ The Flutter test also needs `flutter` on the `PATH`, at the version
 `test:unit` and `test:e2e` don't run these. In CI, `wizard-e2e.yml` runs one
 job per test file on pull requests that change the wizard or these tests, and
 on manual dispatch. Add a new test file to its matrix.
+
+`react-native-ios.test.ts` has its own macOS job instead, pinned to one Xcode
+version. macOS runners are slow and expensive, so on pull requests and pushes
+it runs only when the React Native wizard, the wizard's shared code, that test,
+`utils.ts`, `react-native-test-app/`, or `wizard-e2e.yml` changes; a manual
+dispatch always runs it. `scripts/wizard-e2e-ios-changed.mjs` lists those
+paths.
 
 ## Writing tests
 

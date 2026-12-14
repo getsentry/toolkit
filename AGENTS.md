@@ -14,6 +14,7 @@ Toolkit contains the Sentry CLI, the Sentry MCP server, and shared code. Product
 - **Quality gate**: `pnpm run typecheck && pnpm run lint && pnpm run test` must pass before committing.
 - **Dependency direction**: `sentry` (cli) → `@sentry/mcp-core` → `@sentry/toolkit-core`, and `@sentry/mcp-cloudflare` → `@sentry/mcp-core`; never the reverse. mcp-core and toolkit-core never import the CLI. Inject CLI-only capabilities (SQLite cache, local-file DSN detection, file uploads) through interfaces defined in mcp-core or toolkit-core. `pnpm run lint` enforces this; see docs/architecture/overview.md#package-dependency-direction.
 - **Lint rules**: Write new lint rules for Oxlint: a built-in rule in `.oxlintrc.json`, or a custom rule in `packages/cli/lint-rules/cli-oxlint-plugin.js`. Do not add ast-grep rules. See docs/contributing/coding-guidelines.md#formatting-and-linting.
+- **Sentry scopes**: A scope for an unreleased feature needs no toolkit change: `sentry auth login --scope` requests unknown scopes with a warning. Add it to the default remote MCP or CLI login scopes only when the feature launches, and never add a second scope set or per-connection scopes (experimental mode, URL, skills). See docs/operations/security.md#adding-a-sentry-scope.
 - **Package CI**: Put checks for one workspace package in its `package.json` scripts and `sentryCi`, which `test.yml` runs per project. Do not add a workflow for them. See docs/operations/github-actions.md#package-ci-checks.
 
 ## Enforced Rules
@@ -21,6 +22,7 @@ Toolkit contains the Sentry CLI, the Sentry MCP server, and shared code. Product
 | Rule                                                                                                                                            | Enforced by                                                      |
 | ----------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- |
 | Move Cloudflare traffic only with `deployVersions()`, never `wrangler versions deploy`; Cloudflare 404s (100146) on a fresh version for seconds | `scripts/deploy-workflow.test.mjs` (`pnpm run test:ci-projects`) |
+| Remote MCP asks Sentry for exactly `SCOPES` on every connection, whatever its experimental mode, URL, or skills                                 | `packages/mcp-cloudflare/src/server/oauth/authorize.test.ts`     |
 
 ## Repository Structure
 

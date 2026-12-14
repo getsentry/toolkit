@@ -28,6 +28,7 @@ import {
 } from "@modelcontextprotocol/server";
 import {
   getActiveSpan,
+  type Span,
   type SpanAttributeValue,
   setUser,
   setAttributes,
@@ -59,7 +60,7 @@ import {
 } from "./tools/catalog-runtime/availability";
 import tools from "./tools/index";
 import { isCatalogInfrastructureToolName } from "./tools/surfaces";
-import type { StructuredToolOutput } from "./tools/types";
+import type { StructuredToolOutput, ToolOutput } from "./tools/types";
 import type { ServerContext } from "./types";
 import { registerUiResources } from "./ui-resources";
 import { getServerVersion } from "./version";
@@ -265,6 +266,55 @@ function toWellFormedOutput<T>(value: T): T {
     index++;
   }
   return (entries ? Object.fromEntries(entries) : value) as T;
+}
+
+/**
+ * Converts handler output into the MCP CallToolResult sent to the client.
+ */
+function toCallToolResult(output: ToolOutput): CallToolResult {
+  // if the tool returns a string, assume it's a message
+  if (typeof output === "string") {
+    return { content: [{ type: "text" as const, text: output }] };
+  }
+  // if the tool returns a list, assume it's a content list
+  if (Array.isArray(output)) {
+    return { content: output };
+  }
+  // Some tools return a full MCP CallToolResult for custom content
+  // payloads such as images or resources.
+  if (isCallToolResult(output)) {
+    return output;
+  }
+  if (isStructuredToolOutput(output)) {
+    return structuredOutputToCallToolResult(output);
+  }
+  throw new Error(
+    `Invalid tool output: ${typeof output === "object" ? JSON.stringify(output) : String(output)}`,
+  );
+}
+
+/**
+ * Sets `gen_ai.tool.call.result.size` to the UTF-8 byte length of the
+ * result's text content, which clients hand to the model. Clients cap tool
+ * output by tokens, so this finds the tools whose results they cut or reject.
+ *
+ * `Buffer.byteLength` counts without encoding a copy, which matters for
+ * multi-megabyte results in a Worker's memory limit.
+ */
+function recordResultSize(
+  span: Span | undefined,
+  result: CallToolResult,
+): CallToolResult {
+  if (span) {
+    let size = 0;
+    for (const item of result.content) {
+      if (item.type === "text") {
+        size += Buffer.byteLength(item.text, "utf8");
+      }
+    }
+    span.setAttribute("gen_ai.tool.call.result.size", size);
+  }
+  return result;
 }
 
 /**
@@ -511,34 +561,7 @@ function configureServer({
           });
         }
 
-        // if the tool returns a string, assume it's a message
-        if (typeof output === "string") {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: output,
-              },
-            ],
-          };
-        }
-        // if the tool returns a list, assume it's a content list
-        if (Array.isArray(output)) {
-          return {
-            content: output,
-          };
-        }
-        // Some tools return a full MCP CallToolResult for custom content
-        // payloads such as images or resources.
-        if (isCallToolResult(output)) {
-          return output;
-        }
-        if (isStructuredToolOutput(output)) {
-          return structuredOutputToCallToolResult(output);
-        }
-        throw new Error(
-          `Invalid tool output: ${typeof output === "object" ? JSON.stringify(output) : String(output)}`,
-        );
+        return recordResultSize(activeSpan, toCallToolResult(output));
       } catch (error) {
         // The SDK drops the response of a cancelled call, and the error is
         // only the abort reason (which MCP clients may send as a string), so
@@ -597,7 +620,7 @@ function configureServer({
         // - System errors: Sentry event IDs for debugging
         //
         // DO NOT change this to throw error - it breaks error handling!
-        return {
+        return recordResultSize(activeSpan, {
           content: [
             {
               type: "text" as const,
@@ -610,7 +633,7 @@ function configureServer({
             },
           ],
           isError: true,
-        };
+        });
       }
     };
 

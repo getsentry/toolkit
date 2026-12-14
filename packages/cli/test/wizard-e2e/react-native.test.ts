@@ -1,33 +1,21 @@
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, inject, test } from "vitest";
 import {
   checkEnvBuildPlugin,
   checkFileContents,
   checkIfReactNativeBundles,
+  checkIfTypeChecks,
   checkPackageJson,
   commitAll,
   createIsolatedTestEnv,
   getWizardCommand,
   KEYS,
+  REACT_NATIVE_ANSWER_FLAGS,
   withEnv,
 } from "./utils.js";
 import { TEST_ARGS } from "./constants.js";
-
-/**
- * Answers to every question the wizard asks on Linux, except the package
- * manager. It skips `pod install` off macOS, and "Have you successfully sent
- * a test event?" because stdin isn't a terminal.
- */
-const ANSWER_FLAGS = [
-  "--tracing",
-  "--profiling",
-  "--logs",
-  "--replay",
-  "--feedback",
-  "--run-formatters",
-  "--no-mcp",
-];
 
 const PBXPROJ = "ios/ReactNativeTestApp.xcodeproj/project.pbxproj";
 
@@ -58,13 +46,16 @@ describe("React Native", () => {
       .expectOutput("Patched Build phase Bundle React Native code and images")
       .expectOutput("Added Build phase Upload Debug Symbols to Sentry")
       .expectOutput(`Xcode project ${PBXPROJ} changes saved`)
+      .expectOutput(
+        "Added default org and project to android/sentry.properties for you to test uploading source maps locally.",
+      )
       .expectOutput("Added Sentry RN Gradle Plugin to app/build.gradle")
       .expectOutput(
         "The wizard put the auth token in .env.sentry-build-plugin, which is gitignored.",
       )
       .expectOutput("formatters: yes (--run-formatters)")
       .expectOutput("Sentry is set up!")
-      .run([...getWizardCommand("react-native"), ...ANSWER_FLAGS]);
+      .run([...getWizardCommand("react-native"), ...REACT_NATIVE_ANSWER_FLAGS]);
   });
 
   afterAll(() => {
@@ -162,10 +153,11 @@ android {`,
 
   describe("second run", () => {
     let secondRunExitCode: number;
+    let secondRunOutput: string;
 
     beforeAll(async () => {
       commitAll(projectDir);
-      secondRunExitCode = await withEnv({ cwd: projectDir })
+      const interaction = withEnv({ cwd: projectDir })
         .defineInteraction()
         .expectOutput("update: no (--no-update-packages)")
         .expectOutput("App.tsx already includes Sentry. We won't add it again.")
@@ -173,23 +165,30 @@ android {`,
           "App.tsx already includes Sentry.wrap. We won't add it again.",
         )
         .expectOutput("metro.config.js already has the Sentry Metro plugin.")
-        // No check for the bundle phase: `findBundlePhase()` looks for
-        // `react-native-xcode.sh`, which the first run replaced, so this run
-        // warns that it can't find the phase.
+        .expectOutput(
+          "Build phase Bundle React Native code and images already includes Sentry.",
+        )
         .expectOutput(
           "Build phase Upload Debug Symbols to Sentry already exists.",
         )
         .expectOutput("Android app/build.gradle file already includes Sentry.")
-        .expectOutput("Sentry is set up!")
-        .run([
-          ...getWizardCommand("react-native"),
-          ...ANSWER_FLAGS,
-          "--no-update-packages",
-        ]);
+        .expectOutput("Sentry is set up!");
+      secondRunExitCode = await interaction.run([
+        ...getWizardCommand("react-native"),
+        ...REACT_NATIVE_ANSWER_FLAGS,
+        "--no-update-packages",
+      ]);
+      secondRunOutput = interaction.stdout;
     });
 
     test("exits with exit code 0", () => {
       expect(secondRunExitCode).toBe(0);
+    });
+
+    test("finds the bundle phase the first run patched", () => {
+      expect(secondRunOutput).not.toContain(
+        "Could not find Bundle React Native code and images build phase.",
+      );
     });
 
     test("changes no files", () => {
@@ -218,5 +217,133 @@ android {`,
       ).toBe(1);
       expect(countIn(projectDir, PBXPROJ, "sentry-xcode.sh")).toBe(1);
     });
+  });
+});
+
+/**
+ * `react-native-test-app`'s `App.tsx`, wrapped in React Navigation's
+ * `NavigationContainer` with the props apps pass most often.
+ */
+const APP_WITH_NAVIGATION = `import { NewAppScreen } from '@react-native/new-app-screen';
+import {
+  createNavigationContainerRef,
+  DefaultTheme,
+  NavigationContainer,
+} from '@react-navigation/native';
+import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
+import {
+  SafeAreaProvider,
+  useSafeAreaInsets,
+} from 'react-native-safe-area-context';
+
+const navigationRef = createNavigationContainerRef();
+const linking = { prefixes: ['reactnativetestapp://'] };
+
+function App() {
+  const isDarkMode = useColorScheme() === 'dark';
+
+  return (
+    <NavigationContainer
+      ref={navigationRef}
+      theme={DefaultTheme}
+      linking={linking}
+      onReady={() => console.log('Navigation is ready')}
+    >
+      <SafeAreaProvider>
+        <StatusBar barStyle={isDarkMode ? 'light-content' : 'dark-content'} />
+        <AppContent />
+      </SafeAreaProvider>
+    </NavigationContainer>
+  );
+}
+
+function AppContent() {
+  const safeAreaInsets = useSafeAreaInsets();
+
+  return (
+    <View style={styles.container}>
+      <NewAppScreen
+        templateFileName="App.tsx"
+        safeAreaInsets={safeAreaInsets}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+});
+
+export default App;
+`;
+
+describe("React Native with React Navigation", () => {
+  let wizardExitCode: number;
+
+  const { projectDir, cleanup } = createIsolatedTestEnv(
+    "react-native-test-app",
+  );
+
+  beforeAll(async () => {
+    const packageJsonPath = join(projectDir, "package.json");
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, "utf-8")) as {
+      dependencies: Record<string, string>;
+    };
+    packageJson.dependencies["@react-navigation/native"] = "^7.1.0";
+    writeFileSync(packageJsonPath, `${JSON.stringify(packageJson, null, 2)}\n`);
+    writeFileSync(join(projectDir, "App.tsx"), APP_WITH_NAVIGATION);
+    commitAll(projectDir);
+
+    wizardExitCode = await withEnv({ cwd: projectDir })
+      .defineInteraction()
+      .whenAsked("Please select your package manager.")
+      .respondWith(KEYS.ENTER) // npm
+      .expectOutput("Installed @sentry/react-native", {
+        timeout: 300_000, // installs the whole app, which can take a while in CI
+      })
+      .expectOutput("Added Sentry.init to App.tsx")
+      .expectOutput(
+        "Replaced NavigationContainer with Sentry.NavigationContainer in App.tsx.",
+      )
+      .expectOutput("Sentry is set up!")
+      .run([...getWizardCommand("react-native"), ...REACT_NATIVE_ANSWER_FLAGS]);
+  });
+
+  afterAll(() => {
+    cleanup();
+  });
+
+  test("exits with exit code 0", () => {
+    expect(wizardExitCode).toBe(0);
+  });
+
+  test("App.tsx adds the integration and swaps the container, keeping its props", () => {
+    const appPath = `${projectDir}/App.tsx`;
+    checkFileContents(appPath, [
+      // Prettier (--run-formatters) breaks the line the wizard writes.
+      `integrations: [
+    Sentry.mobileReplayIntegration(),
+    Sentry.feedbackIntegration(),
+    Sentry.reactNavigationIntegration(),
+  ],`,
+      `    <Sentry.NavigationContainer
+      ref={navigationRef}
+      theme={DefaultTheme}
+      linking={linking}
+      onReady={() => console.log('Navigation is ready')}
+    >`,
+      "    </Sentry.NavigationContainer>",
+    ]);
+    expect(readFileSync(appPath, "utf-8")).not.toMatch(
+      /<\/?NavigationContainer/,
+    );
+  });
+
+  test("type-checks", async () => {
+    // The app's tsconfig extends @react-native/typescript-config, which
+    // lists Jest's types, and the app doesn't install them.
+    await checkIfTypeChecks(projectDir, ["--types", "react-native"]);
   });
 });

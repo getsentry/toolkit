@@ -12,6 +12,11 @@ export const dartSymbolMapPath = "build/app/obfuscation.map.json";
 export const sessionReplaySampleRate = 0.1;
 export const sessionReplayOnErrorSampleRate = 1.0;
 
+/** `value` as a Dart `double` literal, such as `1.0` for 1. */
+export function dartDouble(value: number): string {
+  return Number.isInteger(value) ? `${value}.0` : `${value}`;
+}
+
 /**
  * The `sentry:` block of `pubspec.yaml` that configures `sentry_dart_plugin`.
  * Source maps only exist for Flutter web, so `uploadSourceMaps` is set only
@@ -65,16 +70,8 @@ export function initSnippet(
   if (selectedFeaturesMap.replay) {
     snippet += `
       // Configure Session Replay
-      options.replay.sessionSampleRate = ${
-        sessionReplaySampleRate % 1 === 0
-          ? `${sessionReplaySampleRate}.0`
-          : sessionReplaySampleRate
-      };
-      options.replay.onErrorSampleRate = ${
-        sessionReplayOnErrorSampleRate % 1 === 0
-          ? `${sessionReplayOnErrorSampleRate}.0`
-          : sessionReplayOnErrorSampleRate
-      };`;
+      options.replay.sessionSampleRate = ${dartDouble(sessionReplaySampleRate)};
+      options.replay.onErrorSampleRate = ${dartDouble(sessionReplayOnErrorSampleRate)};`;
   }
 
   snippet += `
