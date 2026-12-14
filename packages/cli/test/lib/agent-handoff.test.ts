@@ -6,7 +6,12 @@ import {
 import { markPersistedDefaultUrl } from "../../src/lib/constants.js";
 import { getAuthConfig, setAuthToken } from "../../src/lib/db/auth.js";
 import { setDefaultUrl } from "../../src/lib/db/defaults.js";
-import { formatError } from "../../src/lib/errors.js";
+import { classifySilenced } from "../../src/lib/error-reporting.js";
+import {
+  formatError,
+  HANDOFF_CODE_FIELD,
+  ValidationError,
+} from "../../src/lib/errors.js";
 import { setEnv } from "../../src/lib/env.js";
 import {
   registerLoginTrustAnchor,
@@ -191,6 +196,33 @@ describe("agent handoff exchange", () => {
 
     expect(formatError(caught)).toContain(detail);
     expect(formatError(caught)).not.toContain(handoffCode);
+  });
+
+  test("throws a silenced ValidationError for a malformed code (CLI-66E)", async () => {
+    setEnv({});
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(
+        Response.json(
+          {
+            detail:
+              "The handoff code is malformed. Check that the full code was copied.",
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+
+    const caught = await exchangeAgentHandoff(handoffCode).catch(
+      (error: unknown) => error,
+    );
+
+    expect(caught).toBeInstanceOf(ValidationError);
+    expect((caught as ValidationError).field).toBe(HANDOFF_CODE_FIELD);
+    expect(formatError(caught)).toContain(
+      "Check that the full code was copied.",
+    );
+    expect(classifySilenced(caught)).toBe("user_validation");
   });
 
   test("surfaces structured error detail from the backend", async () => {

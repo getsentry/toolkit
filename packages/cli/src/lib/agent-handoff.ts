@@ -19,6 +19,7 @@ import { customFetch, warnIfSaasWithEnvCa } from "./custom-ca.js";
 import { applyCustomHeaders } from "./custom-headers.js";
 import {
   ApiError,
+  HANDOFF_CODE_FIELD,
   HANDOFF_SIGN_IN_FIELD,
   HostScopeError,
   RateLimitError,
@@ -108,6 +109,14 @@ export async function exchangeAgentHandoff(
     }
 
     const detail = responseDetail(result.error);
+    // Sentry answers 400 only when the code doesn't match the handoff code
+    // format, so the user has to copy the prompt again.
+    if (response.status === 400) {
+      throw new ValidationError(
+        `Sentry agent handoff failed. ${detail ?? "The handoff code is malformed. Ask the user to copy a new handoff prompt from Sentry."}`,
+        HANDOFF_CODE_FIELD,
+      );
+    }
     if (response.status === 429) {
       throw new RateLimitError(
         response.url,
