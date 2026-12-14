@@ -4916,9 +4916,10 @@ export class SentryApiService {
   }
 
   /**
-   * Lists the newest timeseries annotations that overlap a window, such as
-   * releases, feature flag changes, and incidents, newest first. Sentry 404s
-   * when the organization does not have the annotations feature.
+   * Lists the newest timeseries annotations that overlap a window, newest
+   * first. An annotation marks an external event, such as a release, a feature
+   * flag change, or an outage, that could change the shape of the data. Sentry
+   * 404s when the organization does not have the annotations feature.
    *
    * @param params.projectId Numeric project ID; `-1` for every project the
    *   user can access. Org-wide and global annotations come back either way.

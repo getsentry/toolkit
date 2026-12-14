@@ -83,7 +83,7 @@ export const chartOutputSchema = z.object({
         time: z
           .string()
           .describe(
-            "When it happened, or when a range began; can be before the first bucket.",
+            "When the event happened, or when it began for a range; can be before the first bucket.",
           ),
         type: z
           .string()
@@ -93,7 +93,7 @@ export const chartOutputSchema = z.object({
       }),
     )
     .describe(
-      "Annotations in the range that can explain a change, such as releases and feature flag changes, oldest first. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false.",
+      "External events in the range that could change the shape of the data, such as releases, feature flag changes, inbound filter changes, and outages, oldest first. Each records that the event happened, not that it caused a change. Empty when there are none, the organization does not have annotations, or `includeAnnotations` is false.",
     ),
   annotationsTruncated: z
     .boolean()

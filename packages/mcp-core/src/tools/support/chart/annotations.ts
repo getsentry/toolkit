@@ -1,6 +1,8 @@
 /**
- * Timeseries annotations drawn on a chart, such as releases and feature flag
- * changes, so a change in the line can be read against what happened then.
+ * Timeseries annotations drawn on a chart: external events, such as releases,
+ * feature flag changes, inbound filter changes, and outages, that could change
+ * the shape of the data. An annotation records that the event happened, not
+ * that it caused a change.
  */
 import { z } from "zod";
 import { ApiClientError, type SentryApiService } from "../../../api-client";
@@ -13,7 +15,7 @@ export const ParamIncludeAnnotations = z
   .boolean()
   .default(true)
   .describe(
-    "Mark annotations in the range, such as releases and feature flag changes, on the chart.",
+    "Mark annotations on the chart: external events in the range, such as releases or feature flag changes, that could change the shape of the data.",
   );
 
 /** Most annotations listed; a crowded range keeps the newest. */
