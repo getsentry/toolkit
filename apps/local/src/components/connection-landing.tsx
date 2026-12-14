@@ -1,7 +1,6 @@
 import {
   Check,
   Copy,
-  History,
   LoaderCircle,
   Radio,
   RotateCw,
@@ -109,36 +108,28 @@ export function RecentReceivers({
   const titleId = useId();
   return (
     <section aria-labelledby={titleId} className="min-w-0 space-y-2">
-      <h3
-        id={titleId}
-        className="flex items-center gap-1.5 text-sm font-medium"
-      >
-        <History className="size-4 text-muted-foreground" aria-hidden="true" />
+      <h3 id={titleId} className="text-sm font-medium">
         Recent receivers
       </h3>
-      <ul className="divide-y overflow-hidden rounded-md border bg-background">
+      <ul className="space-y-1.5">
         {recentReceivers.map((url) => {
           const { host, pathname, protocol } = new URL(url);
-          const scheme = protocol.slice(0, -1);
           return (
-            <li key={url} className="flex min-w-0 items-center">
+            <li
+              key={url}
+              className="group relative flex min-w-0 items-center rounded-lg border bg-background transition-colors hover:border-primary/40 hover:bg-muted/40 has-focus-visible:border-primary/40"
+            >
               <button
                 type="button"
                 disabled={disabled}
                 title={url}
                 aria-label={`Connect to ${url}`}
                 onClick={() => onSelectRecent(url)}
-                className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
+                className="flex min-h-14 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-lg py-2 pr-1 pl-3.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50"
               >
-                <Radio
-                  className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-hidden="true"
-                />
-                <span className="flex min-w-0 flex-col">
-                  <span className="truncate text-sm font-medium">{host}</span>
-                  <span className="truncate font-mono text-xs text-muted-foreground">
-                    {scheme} · {pathname}
-                  </span>
+                <span className="truncate text-sm font-medium">{host}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {protocol.slice(0, -1)} · {pathname}
                 </span>
               </button>
               <Button
@@ -148,9 +139,9 @@ export function RecentReceivers({
                 title="Forget receiver"
                 aria-label={`Forget ${url}`}
                 onClick={() => onForgetRecent(url)}
-                className="size-11 shrink-0 rounded-none text-muted-foreground sm:size-9"
+                className="mr-1.5 size-10 shrink-0 text-muted-foreground hover:text-foreground sm:size-8 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:focus-visible:opacity-100"
               >
-                <X className="size-3.5" aria-hidden="true" />
+                <X className="size-4" aria-hidden="true" />
               </Button>
             </li>
           );
@@ -317,7 +308,7 @@ export function ConnectionLanding({
           </LandingStep>
         </div>
         {hasRecent ? (
-          <aside className="border-t bg-muted/30 p-5 sm:p-7 lg:w-80 lg:shrink-0 lg:border-t-0 lg:border-l">
+          <aside className="border-t bg-muted/30 p-5 sm:p-7 lg:w-84 lg:shrink-0 lg:border-t-0 lg:border-l">
             <RecentReceivers
               recentReceivers={recentReceivers}
               onSelectRecent={onSelectRecent}
