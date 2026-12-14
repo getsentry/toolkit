@@ -8,9 +8,9 @@
  * and other Sentry features use the link. Guesses, such as a project found
  * from the directory name, are never saved.
  *
- * Each project and repository pair is checked at most once a week, and every
- * failure is skipped quietly, so a command never fails or slows down for
- * long because of it.
+ * Callers don't await it, so it runs alongside the command. Each project and
+ * repository pair is checked at most once a week, and every failure is
+ * skipped quietly, so a command never fails or waits because of it.
  *
  * @module
  */
@@ -51,6 +51,8 @@ type DsnProject = {
  * Only sentry.io is supported: an older self-hosted server would ignore the
  * `cli` source and save the link as one a person made.
  *
+ * Never rejects, so callers can start it without awaiting it.
+ *
  * @param cwd - Directory of the checkout
  * @param projects - Projects found from DSNs in that checkout
  */
@@ -58,19 +60,19 @@ export async function saveRepositoryLinks(
   cwd: string,
   projects: DsnProject[],
 ): Promise<void> {
-  if (
-    projects.length === 0 ||
-    isPersistenceDisabled() ||
-    !isSentrySaasUrl(getApiBaseUrl())
-  ) {
-    return;
-  }
-  const repo = inferRepositoryName(cwd);
-  if (!repo) {
-    return;
-  }
-
   try {
+    if (
+      projects.length === 0 ||
+      isPersistenceDisabled() ||
+      !isSentrySaasUrl(getApiBaseUrl())
+    ) {
+      return;
+    }
+    const repo = inferRepositoryName(cwd);
+    if (!repo) {
+      return;
+    }
+
     const db = getDatabase();
     const keyOf = (p: DsnProject) =>
       `repo_link.${repo.name.toLowerCase()}.${p.org}/${p.projectId ?? p.project}`;
@@ -89,7 +91,7 @@ export async function saveRepositoryLinks(
       }),
     );
   } catch (error) {
-    log.debug(`Could not save repository links for "${repo.name}"`, error);
+    log.debug(`Could not save repository links for "${cwd}"`, error);
   }
 }
 
