@@ -4,7 +4,7 @@
  * Functions for listing Sentry repositories in an organization.
  */
 
-import { listOrganizationRepos } from "@sentry/api";
+import { linkProjectRepository, listOrganizationRepos } from "@sentry/api";
 import {
   array,
   type InferOutput,
@@ -269,6 +269,30 @@ export async function findRepositoryProjects(
 }
 
 /**
+ * Link a project to a repository as one the Sentry CLI found. An existing
+ * link keeps its source when that source is stronger than `cli`.
+ *
+ * @param orgSlug - Organization slug or ID
+ * @param project - Project slug or ID
+ * @param repositoryId - Sentry repository ID
+ * @throws {ApiError} When the request fails, such as without `project:write`
+ */
+export async function linkProjectToRepository(
+  orgSlug: string,
+  project: string,
+  repositoryId: string,
+): Promise<void> {
+  // A variable, not a literal: the generated request type predates `source`.
+  const body = { repositoryId: Number(repositoryId), source: "cli" };
+  const result = await linkProjectRepository({
+    ...getOrgSdkConfig(),
+    path: { organization_id_or_slug: orgSlug, project_id_or_slug: project },
+    body,
+  });
+  unwrapResult(result, "Failed to link the repository to the project");
+}
+
+/**
  * How strong each kind of link is, from Sentry's `SOURCE_PRIORITY`. The
  * server sorts the projects of one organization by it; this sorts the
  * projects of several organizations together.
@@ -277,6 +301,7 @@ const LINK_PRIORITY: Record<string, number> = {
   manual: 500,
   scm_onboarding: 500,
   seer_preference: 500,
+  cli: 300,
   auto_event: 200,
   auto_name_match: 100,
 };
