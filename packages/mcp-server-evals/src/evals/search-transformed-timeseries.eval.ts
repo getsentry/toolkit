@@ -93,7 +93,9 @@ describeEval("search-transformed-timeseries", {
     const tool = cases.find(
       ({ request }) => promptFor(request) === input,
     )?.tool;
-    const call = toolCalls.find(({ name }) => name === tool);
+    const call =
+      toolCalls.findLast(({ name, succeeded }) => name === tool && succeeded) ??
+      toolCalls.findLast(({ name }) => name === tool);
     const { timeSeries, organizationSlug, query, period, fields, sort } =
       call?.arguments ?? {};
     const series =
