@@ -10,7 +10,9 @@
 
 import type { DsnComponents, Event } from "@sentry/core";
 import { createEventEnvelope, makeDsn, serializeEnvelope } from "@sentry/core";
+import pLimit from "p-limit";
 import type { SentryContext } from "../../context.js";
+import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { buildCommand } from "../../lib/command.js";
 import {
@@ -34,6 +36,7 @@ import {
   parseRelease,
   parseText,
 } from "../../lib/completion-target.js";
+import { parseTimestamp } from "../../lib/time-range.js";
 import { ConfigError, ValidationError } from "../../lib/errors.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
 import { logger } from "../../lib/logger.js";
@@ -122,7 +125,7 @@ a DSN from the current project.
 \`\`\`
 sentry event send -m "Something went wrong" -l error --tag env:prod
 sentry event send sentry/cli -m "Something went wrong"
-sentry event send "https://key@o123.ingest.us.sentry.io/456" -m "Test"
+sentry event send "https://examplePublicKey@o0.ingest.sentry.io/0" -m "Test"
 \`\`\`
 
 ## Sending from a JSON file
@@ -189,7 +192,7 @@ built entirely from the file contents.
       },
       {
         description: "Send with an explicit DSN",
-        run: 'event send "https://key@o123.ingest.us.sentry.io/456" -m "Test"',
+        run: 'event send "https://examplePublicKey@o0.ingest.sentry.io/0" -m "Test"',
       },
       {
         description:
@@ -294,7 +297,7 @@ built entirely from the file contents.
       },
       timestamp: {
         kind: "parsed",
-        parse: parseText,
+        parse: parseTimestamp,
         brief: "Event timestamp (Unix epoch, ISO 8601, or RFC 2822)",
         optional: true,
       },
@@ -360,14 +363,27 @@ built entirely from the file contents.
     }
 
     if (eventFiles.length > 0) {
-      for (const file of eventFiles) {
-        const { body, eventId } = await buildFilePayload(
-          file,
-          flags.raw ?? false,
-          dsnComponents,
-        );
-        await sendEnvelopeRequest(dsn, body);
-        yield new CommandOutput({ eventId, file });
+      const components = dsnComponents;
+      const limit = pLimit(ORG_FANOUT_CONCURRENCY);
+      const sends = eventFiles.map((file) =>
+        limit(async () => {
+          const { body, eventId } = await buildFilePayload(
+            file,
+            flags.raw ?? false,
+            components,
+          );
+          await sendEnvelopeRequest(dsn, body);
+          return new CommandOutput({ eventId, file });
+        }),
+      );
+      // The loop below rethrows the first failure in file order; mark the
+      // rest handled so a later failure is not reported as unhandled.
+      for (const send of sends) {
+        send.catch(() => undefined);
+      }
+      for (const send of sends) {
+        // oxlint-disable-next-line no-await-in-loop -- the sends already run concurrently; this yields their results in file order
+        yield await send;
       }
     } else {
       if (flags.raw) {

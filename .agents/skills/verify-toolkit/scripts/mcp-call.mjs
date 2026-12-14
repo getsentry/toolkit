@@ -113,6 +113,7 @@ try {
   );
   for (const [n, [name, toolArgs]] of opts.calls.entries()) {
     const file = `call-${n + 1}-${name}.json`;
+    // oxlint-disable-next-line no-await-in-loop -- calls run in the order given, since a later call can depend on an earlier one's side effects
     const result = await client.callTool({ name, arguments: toolArgs });
     write(file, { request: { name, arguments: toolArgs }, result });
     const shape = result.structuredContent

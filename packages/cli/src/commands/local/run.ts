@@ -17,8 +17,10 @@
  */
 
 import type { ChildProcess, StdioOptions } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import type { Server } from "node:http";
-import { basename, resolve } from "node:path";
+import { basename, join, resolve, win32 } from "node:path";
+import { isatty } from "node:tty";
 import type { Hono } from "hono";
 import type { SentryContext } from "../../context.js";
 import { sentry } from "../../lib/app-identity.js";
@@ -35,7 +37,6 @@ import {
   parseText,
   textParser,
 } from "../../lib/completion-target.js";
-import { redactCredentialText } from "../../lib/credential-redaction.js";
 import { detectDevCommand } from "../../lib/dev-script.js";
 import {
   CliError,
@@ -69,7 +70,10 @@ import {
 } from "../../lib/wrangler.js";
 import {
   createLocalDaemonSession,
-  retainLocalDaemonSession,
+  type LocalDaemonSession,
+  leasedStreamUrl,
+  releaseLocalDaemonSession,
+  warnMaxEnvelopesIgnoredOnJoin,
 } from "./daemon.js";
 import {
   buildApp,
@@ -84,15 +88,28 @@ import {
   tryListen,
 } from "./server.js";
 import {
+  ALLOWED_ORIGIN_FLAG,
+  validateAllowedOriginsScope,
+  warnAllowedOriginsIgnored,
+} from "./allowed-origins.js";
+import {
   formatLocalServerUrl,
   openLocalUiIfRequested,
   validateOpenHost,
+  validateSessionHost,
 } from "./ui.js";
 
 import {
   createLocalRetentionBuffer,
   OPTIONAL_MAX_ENVELOPES_FLAG,
 } from "./retention-buffer.js";
+import {
+  createOutputCapture,
+  insideOutputCapture,
+  type OutputCapture,
+  outputCaptureEnv,
+  tailShowsContainer,
+} from "./output-capture.js";
 
 type RunFlags = {
   /** Omitted unless the user passed `--port`; plain runs then use {@link DEFAULT_PORT}. */
@@ -106,6 +123,8 @@ type RunFlags = {
   readonly open: boolean;
   readonly session?: string;
   readonly "max-envelopes"?: number;
+  readonly "capture-output": boolean;
+  readonly "allowed-origin"?: readonly string[];
 };
 
 /**
@@ -128,6 +147,83 @@ export const CLIENT_SPOTLIGHT_PREFIXES = [
   "VUE_APP_", // Vue CLI
   "GATSBY_", // Gatsby
 ] as const;
+
+/**
+ * Programs whose Sentry SDKs reach a session only through SENTRY_DSN: Go,
+ * Rust, and Elixir have no Spotlight support, and Ruby keeps only the host and
+ * port of SENTRY_SPOTLIGHT, which loses the session path.
+ */
+const SESSION_DSN_PROGRAMS = new Set([
+  "go",
+  "cargo",
+  "mix",
+  "iex",
+  "elixir",
+  "ruby",
+  "bundle",
+  "rails",
+  "rake",
+  "rackup",
+  "puma",
+  "sidekiq",
+  "rspec",
+]);
+
+/** Process managers that a Ruby project, one with a Gemfile, starts through. */
+const RUBY_PROJECT_RUNNERS = new Set(["foreman", "overmind"]);
+
+/** A script in the project's `bin/`, such as Rails' `bin/dev`. */
+const BIN_SCRIPT_RE = /^(?:\.[\\/])?bin[\\/]/;
+
+/**
+ * Whether a session run should hand the app its DSN: the detected app takes
+ * only a DSN, the program is one whose SDK does, or a Ruby project starts
+ * through a process manager or a `bin/` script. Not for SDKs that reach the
+ * session through SENTRY_SPOTLIGHT (Node.js, Python): they also read
+ * SENTRY_DSN and would send every event twice.
+ */
+export function needsSessionDsn(
+  args: readonly string[],
+  { dsnOnlyApp = false, rubyProject = false } = {},
+): boolean {
+  if (dsnOnlyApp) {
+    return true;
+  }
+  const command = args[0] ?? "";
+  const program = win32
+    .basename(command)
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, "");
+  if (SESSION_DSN_PROGRAMS.has(program)) {
+    return true;
+  }
+  return (
+    rubyProject &&
+    (RUBY_PROJECT_RUNNERS.has(program) || BIN_SCRIPT_RE.test(command))
+  );
+}
+
+/** Dotenv files whose SENTRY_DSN an app may load over the session DSN. */
+const DOTENV_FILES = [".env", ".env.local", ".env.development"];
+
+/** Matches a `SENTRY_DSN=` line in a dotenv file. */
+const DOTENV_DSN_RE = /^\s*(?:export\s+)?SENTRY_DSN\s*=/m;
+
+/** The first dotenv file in `cwd` that sets SENTRY_DSN, if any. */
+function dotenvWithDsn(cwd: string): string | undefined {
+  return DOTENV_FILES.find((name) => {
+    const path = join(cwd, name);
+    if (!existsSync(path)) {
+      return false;
+    }
+    try {
+      return DOTENV_DSN_RE.test(readFileSync(path, "utf-8"));
+    } catch (error) {
+      logger.debug(`Could not read ${name}`, error);
+      return false;
+    }
+  });
+}
 
 /**
  * Shut down a background server, closing all connections so keep-alive
@@ -185,11 +281,16 @@ type EventTailOptions = {
   useJson: boolean;
   showAttributes: boolean;
   maxEnvelopes?: number | undefined;
+  /** `--allowed-origin` values, for a receiver this run starts. */
+  allowedOrigins?: readonly string[] | undefined;
 };
 
-/** Keep stdout exclusively for NDJSON when an agent requests JSON output. */
-function childStdio(useJson: boolean): StdioOptions {
-  return useJson ? ["inherit", "pipe", "pipe"] : "inherit";
+/**
+ * Pipe the app's output when this run reads it: to record it, or to keep
+ * stdout exclusively for NDJSON when an agent requests JSON output.
+ */
+function childStdio(piped: boolean): StdioOptions {
+  return piped ? ["inherit", "pipe", "pipe"] : "inherit";
 }
 
 /** Forward the wrapped app's console output without contaminating NDJSON. */
@@ -259,16 +360,24 @@ async function startBackgroundServer({
   useJson,
   showAttributes,
   maxEnvelopes,
+  allowedOrigins,
 }: EventTailOptions): Promise<EventTail> {
   const retention = createLocalRetentionBuffer(maxEnvelopes);
   const buffer = retention.buffer;
-  const app = buildApp(buffer, { uiActions: isLoopbackHost(host), retention });
+  const app = buildApp(buffer, {
+    uiActions: isLoopbackHost(host),
+    retention,
+    allowedOrigins,
+  });
   const { server, port: boundPort } = await tryListen(app, port, host);
   const url = formatLocalServerUrl(host, boundPort);
 
   const replays = createReplayTracker();
   const subscriptionId = buffer.subscribe((container) => {
     try {
+      if (!tailShowsContainer(container, useJson)) {
+        return;
+      }
       const formatLines = useJson
         ? formatEnvelopeLinesJson(container, activeFilters, showAttributes)
         : formatEnvelopeLines(
@@ -309,6 +418,9 @@ async function startBackgroundServer({
  *
  * @param reason - Why the default port is taken, e.g. "is held by another process"
  */
+/** How long a JSON tail waits for the last captured lines to come back. */
+const JSON_TAIL_SETTLE_MS = 300;
+
 function freePortNotice(
   defaultPort: number,
   boundPort: number,
@@ -333,6 +445,7 @@ async function openEventTail({
   useJson,
   showAttributes,
   maxEnvelopes,
+  allowedOrigins,
 }: EventTailOptions): Promise<EventTail> {
   const url = formatLocalServerUrl(host, port);
 
@@ -353,8 +466,17 @@ async function openEventTail({
         // while it retains sessions, so a plain run gets its own receiver.
         return {
           running: false,
-          heldNotice: (bound) =>
-            `${freePortNotice(port, bound, "is held by the Local daemon")} Add --session <name> to capture into the daemon instead.`,
+          heldNotice: (bound) => {
+            const notice = freePortNotice(
+              port,
+              bound,
+              "is held by the Local daemon",
+            );
+            // --session can't be combined with --allowed-origin.
+            return allowedOrigins?.length
+              ? notice
+              : `${notice} Add --session <name> to capture into the daemon instead.`;
+          },
         };
       }
       if (err.field === PORT_IN_USE_FIELD) {
@@ -371,6 +493,7 @@ async function openEventTail({
 
   const attach = async (): Promise<EventTail> => {
     await configureExistingRetention(url, maxEnvelopes);
+    warnAllowedOriginsIgnored(allowedOrigins, url);
     return attachToExistingServer({
       activeFilters,
       showAttributes,
@@ -389,6 +512,7 @@ async function openEventTail({
       activeFilters,
       useJson,
       showAttributes,
+      allowedOrigins,
     });
     if (heldNotice) {
       logger.info(heldNotice(Number(new URL(bg.url).port)));
@@ -501,9 +625,9 @@ function buildChildEnv(
 async function resolveArgs(
   stripped: string[],
   cwd: string,
-): Promise<{ args: string[]; commandSource: string }> {
+): Promise<{ args: string[]; commandSource: string; dsnOnlyApp: boolean }> {
   if (stripped.length > 0) {
-    return { args: stripped, commandSource: "" };
+    return { args: stripped, commandSource: "", dsnOnlyApp: false };
   }
   const detected = await detectDevCommand(cwd);
   if (!detected) {
@@ -513,7 +637,11 @@ async function resolveArgs(
   if (detected.hint) {
     logger.warn(detected.hint);
   }
-  return { args: detected.args, commandSource: detected.source };
+  return {
+    args: detected.args,
+    commandSource: detected.source,
+    dsnOnlyApp: detected.dsnOnly === true,
+  };
 }
 
 export const runCommand = buildCommand({
@@ -530,8 +658,14 @@ export const runCommand = buildCommand({
       "What your SDK needs:\n" +
       "  - Node.js, Python, and Ruby servers read SENTRY_SPOTLIGHT on their own.\n" +
       "  - PHP needs 'spotlight' => getenv('SENTRY_SPOTLIGHT') in its options.\n" +
-      "  - Go and Rust have no Spotlight support. Set\n" +
-      "    SENTRY_DSN=http://key@localhost:<port>/0 and pin that --port.\n" +
+      "  - Go, Rust, Deno, and Elixir have no Spotlight support. Without\n" +
+      "    --session, set SENTRY_DSN=http://key@localhost:<port>/0 and pin\n" +
+      "    that --port.\n" +
+      "  - With --session, Go, Rust, Elixir, and Ruby commands and detected\n" +
+      "    apps, and bin/ scripts or foreman in a project with a Gemfile, get\n" +
+      "    the session's DSN as SENTRY_DSN unless it is already set. Other\n" +
+      "    commands, such as compiled binaries, can take the dsn from\n" +
+      "    'local session view <session> --json'.\n" +
       "  - Browser SDKs ignore the prefixed variables. Add\n" +
       "    spotlightBrowserIntegration({ sidecarUrl: <the variable> }).\n" +
       "  - Cloudflare Workers (wrangler dev) need\n" +
@@ -540,8 +674,16 @@ export const runCommand = buildCommand({
       "    traces do not link. Python also drops logs buffered at exit.\n" +
       "  - The Next.js edge runtime sends no messages or logs here; its\n" +
       "    errors still arrive through the Node.js server.\n\n" +
+      "With --capture-output, each line the app writes to stdout or stderr\n" +
+      "also becomes a log (info for stdout, error for stderr) in the viewer\n" +
+      "and the JSON tail, and the terminal still shows it. The app's output\n" +
+      "then goes through a pipe, so the app loses its terminal; the run sets\n" +
+      "PYTHONUNBUFFERED=1 and, on a terminal, FORCE_COLOR=1 unless they are\n" +
+      "set.\n\n" +
       "Use --format json to stream versioned NDJSON observations to stdout\n" +
-      "for agents. Use --open to launch the Sentry Local UI.",
+      "for agents. Use -A <origin> to let a browser app on a custom dev\n" +
+      "origin, such as https://myapp.local, send to the server. Use --open\n" +
+      "to launch the Sentry Local UI.",
     examples: [
       {
         description: "Run a Node.js dev server with the local server enabled",
@@ -572,6 +714,10 @@ export const runCommand = buildCommand({
       {
         description: "Run your app and open the Sentry Local UI",
         run: "local run --open -- npm run dev",
+      },
+      {
+        description: "Let a browser app on a custom dev origin send events",
+        run: "local run -A https://myapp.local -- npm run dev",
       },
       {
         description:
@@ -641,10 +787,18 @@ export const runCommand = buildCommand({
         default: false,
       },
       "max-envelopes": OPTIONAL_MAX_ENVELOPES_FLAG,
+      "capture-output": {
+        kind: "boolean",
+        brief:
+          "Record the app's stdout and stderr as logs (the app loses its terminal)",
+        default: false,
+      },
+      "allowed-origin": ALLOWED_ORIGIN_FLAG,
       session: {
         kind: "parsed",
         parse: parseText,
-        brief: "Create a daemon-owned telemetry session with this label",
+        brief:
+          "Capture into the open daemon session with this label, or create one",
         optional: true,
       },
     },
@@ -655,6 +809,8 @@ export const runCommand = buildCommand({
       t: "timeout",
       F: "format",
       a: "attributes",
+      o: "open",
+      A: "allowed-origin",
     },
   },
   auth: false,
@@ -668,10 +824,15 @@ export const runCommand = buildCommand({
         "session",
       );
     }
+    validateAllowedOriginsScope(flags["allowed-origin"], flags.session);
     validateOpenHost(flags.open, flags.host);
+    validateSessionHost(flags.session, flags.host);
 
     const stripped = rawArgs[0] === "--" ? rawArgs.slice(1) : rawArgs;
-    const { args, commandSource } = await resolveArgs(stripped, this.cwd);
+    const { args, commandSource, dsnOnlyApp } = await resolveArgs(
+      stripped,
+      this.cwd,
+    );
 
     if (flags.verify) {
       yield* runWithVerify(args, flags, this.cwd, commandSource);
@@ -680,13 +841,28 @@ export const runCommand = buildCommand({
 
     const port = flags.port ?? DEFAULT_PORT;
     let url = formatLocalServerUrl(flags.host, port);
+    let daemonSession: LocalDaemonSession | undefined;
     let daemonSessionId: string | undefined;
     let daemonIngestUrl: string | undefined;
     let daemonStreamUrl: string | undefined;
-    let daemonDirectoryUrl: string | undefined;
+    let daemonDsn: string | undefined;
 
     const useJson = flags.format === "json";
     const activeFilters = new Set(flags.filter);
+    // Gives back the run's lease. With discardIfEmpty, an empty session that
+    // this run created is removed instead of retained. A failure here must not
+    // hide why the run stopped; the daemon also drops the lease when the
+    // run's stream closes.
+    const releaseSession = async (discardIfEmpty: boolean) => {
+      if (!daemonSession) {
+        return;
+      }
+      try {
+        await releaseLocalDaemonSession(daemonSession, { discardIfEmpty });
+      } catch (error) {
+        logger.debug("Could not release the Local session", error);
+      }
+    };
     const tail = flags.session
       ? await (async () => {
           const session = await createLocalDaemonSession({
@@ -695,18 +871,31 @@ export const runCommand = buildCommand({
             host: flags.host,
             label: flags.session || basename(this.cwd),
             port,
+            reuse: true,
           });
+          if (session.reused) {
+            logger.info(
+              `Joining open session ${bold(session.label)} (${session.id})`,
+            );
+          }
+          warnMaxEnvelopesIgnoredOnJoin(session, flags["max-envelopes"]);
+          daemonSession = session;
           daemonSessionId = session.id;
+          daemonDsn = session.dsn;
           daemonIngestUrl = session.ingestUrl;
           daemonStreamUrl = session.streamUrl;
-          daemonDirectoryUrl = session.directoryUrl;
-          return attachToExistingServer({
-            activeFilters,
-            showAttributes: flags.attributes,
-            streamUrl: session.streamUrl,
-            url: new URL(session.streamUrl).origin,
-            useJson,
-          });
+          try {
+            return attachToExistingServer({
+              activeFilters,
+              showAttributes: flags.attributes,
+              streamUrl: leasedStreamUrl(session),
+              url: new URL(session.streamUrl).origin,
+              useJson,
+            });
+          } catch (err) {
+            await releaseSession(true);
+            throw err;
+          }
         })()
       : await openEventTail({
           maxEnvelopes: flags["max-envelopes"],
@@ -716,54 +905,98 @@ export const runCommand = buildCommand({
           activeFilters,
           useJson,
           showAttributes: flags.attributes,
+          allowedOrigins: flags["allowed-origin"],
         });
-    url = tail.url;
-    printLocalViewerHint(url, useJson);
+    let wrangler: Awaited<ReturnType<typeof injectWranglerSpotlightBinding>>;
+    let childEnv: ReturnType<typeof buildChildEnv>;
+    let spotlightUrl: string;
+    // A run inside a capturing run leaves the output to the outer one.
+    const captureOutput = flags["capture-output"] && !insideOutputCapture();
+    try {
+      url = tail.url;
+      const viewerStreamUrl = daemonStreamUrl ?? url;
+      printLocalViewerHint(viewerStreamUrl, useJson);
 
-    await openLocalUiIfRequested(
-      flags.open,
-      daemonStreamUrl ?? url,
-      daemonDirectoryUrl,
-    );
+      await openLocalUiIfRequested(flags.open, viewerStreamUrl);
 
-    const spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
-    const wrangler = await injectWranglerSpotlightBinding(
-      args,
-      spotlightUrl,
-      this.cwd,
-    );
-    if (wrangler.injected) {
-      logger.info(wranglerInjectedMessage());
+      spotlightUrl = daemonIngestUrl ?? `${url}/stream`;
+      wrangler = await injectWranglerSpotlightBinding(
+        args,
+        spotlightUrl,
+        this.cwd,
+      );
+      if (wrangler.injected) {
+        logger.info(wranglerInjectedMessage());
+      }
+      logger.info(`Starting: ${bold(wrangler.args.join(" "))}`);
+      // Only when the user set no DSN and the app reaches sessions only that way.
+      const childDsn =
+        daemonDsn &&
+        !process.env["SENTRY_DSN"] &&
+        needsSessionDsn(args, {
+          dsnOnlyApp,
+          rubyProject: existsSync(join(this.cwd, "Gemfile")),
+        })
+          ? daemonDsn
+          : undefined;
+      const dotenv = childDsn ? dotenvWithDsn(this.cwd) : undefined;
+      if (dotenv) {
+        logger.warn(
+          `${dotenv} also sets SENTRY_DSN. Dotenv loaders that keep existing variables will use the session DSN instead.`,
+        );
+      }
+      logger.info(
+        daemonSessionId
+          ? `${childDsn ? "SENTRY_SPOTLIGHT and SENTRY_DSN" : "SENTRY_SPOTLIGHT"} configured for session ${daemonSessionId}. Use ${sentry`local session view ${daemonSessionId} --json`} for its URL and DSN.`
+          : `SENTRY_SPOTLIGHT=${spotlightUrl}`,
+      );
+
+      childEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
+      if (childDsn) {
+        childEnv["SENTRY_DSN"] = childDsn;
+      }
+      if (captureOutput) {
+        // In JSON mode the app's stdout goes to stderr, which an agent reads.
+        Object.assign(
+          childEnv,
+          outputCaptureEnv(childEnv, !useJson && isatty(1)),
+        );
+      }
+    } catch (err) {
+      await tail.cleanup();
+      await releaseSession(true);
+      throw err;
     }
-    // A session's Wrangler binding carries its ingest capability.
-    logger.info(
-      `Starting: ${bold(redactCredentialText(wrangler.args.join(" ")))}`,
-    );
-    logger.info(
-      daemonSessionId
-        ? `SENTRY_SPOTLIGHT configured for session ${daemonSessionId}. Use ${sentry`local session view ${daemonSessionId} --json`} for its ingest URL.`
-        : `SENTRY_SPOTLIGHT=${spotlightUrl}`,
-    );
-
-    const childEnv = buildChildEnv(spotlightUrl, commandSource, this.cwd);
 
     const ownGroup = startsOwnProcessGroup();
     let child: ChildProcess;
+    let capture: OutputCapture | undefined;
     try {
       const [cmd = "", ...cmdArgs] = wrangler.args;
       child = spawnUserCommand(cmd, cmdArgs, {
         cwd: this.cwd,
         resolveCwd: this.cwd,
         env: childEnv,
-        stdio: childStdio(useJson),
+        stdio: childStdio(useJson || captureOutput),
         detached: ownGroup,
       });
-      forwardChildOutput(child, useJson);
+      if (captureOutput) {
+        capture = createOutputCapture({
+          ingestUrl: spotlightUrl,
+          commandLine: args.join(" "),
+        });
+        capture.attach(child, {
+          // Where `stdio: "inherit"` would have sent it; not command output.
+          // oxlint-disable-next-line sentry-cli/no-process-stdout-in-commands -- the app's own stdout, passed through
+          stdout: useJson ? process.stderr : process.stdout,
+          stderr: process.stderr,
+        });
+      } else {
+        forwardChildOutput(child, useJson);
+      }
     } catch (err) {
       await tail.cleanup();
-      if (daemonSessionId) {
-        await retainLocalDaemonSession(daemonSessionId);
-      }
+      await releaseSession(true);
       throw spawnFailureError(wrangler.args[0] ?? "", err, this.cwd);
     }
 
@@ -806,6 +1039,8 @@ export const runCommand = buildCommand({
     }
 
     let exit: ChildExit;
+    // An app that never started leaves no telemetry worth keeping.
+    let spawnFailed = false;
     try {
       exit = await new Promise<ChildExit>((done, fail) => {
         let settled = false;
@@ -819,6 +1054,7 @@ export const runCommand = buildCommand({
           logger.debug(`Child process error: ${err.message}`);
           if (!settled) {
             settled = true;
+            spawnFailed = true;
             fail(spawnFailureError(wrangler.args[0] ?? "", err, this.cwd));
           }
         });
@@ -838,10 +1074,17 @@ export const runCommand = buildCommand({
       process.removeListener("SIGINT", onSigint);
       process.removeListener("SIGTERM", onSigterm);
       process.removeListener("SIGHUP", onSighup);
-      await tail.cleanup();
-      if (daemonSessionId) {
-        await retainLocalDaemonSession(daemonSessionId);
+      // The receiver must still be up to take the last lines.
+      await capture?.close();
+      if (capture && useJson) {
+        // An attached or session tail gets the last batch back over the
+        // network; give it a moment before the stream is closed.
+        await new Promise((resolve) =>
+          setTimeout(resolve, JSON_TAIL_SETTLE_MS),
+        );
       }
+      await tail.cleanup();
+      await releaseSession(spawnFailed);
     }
 
     // How the app ends once --timeout stops it depends on the app (0, 143,
@@ -1011,6 +1254,7 @@ async function waitForAppExit(pid: number, ms: number): Promise<boolean> {
     if (Date.now() >= deadline) {
       return false;
     }
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, GROUP_POLL_MS));
   }
   return true;
@@ -1070,6 +1314,7 @@ async function* runWithVerify(
   const app = buildApp(buffer, {
     uiActions: isLoopbackHost(flags.host),
     retention,
+    allowedOrigins: flags["allowed-origin"],
   });
   const {
     server,

@@ -160,7 +160,8 @@ export const deleteCommand = buildDeleteCommand({
       "Find the integration ID with `sentry integration list`.\n\n" +
       "Needs the org:integrations permission (org owners and managers). If your " +
       "login predates that scope, the CLI asks you to re-authorize first " +
-      "(interactive runs only; skipped with --yes or --json).",
+      "(interactive runs only; skipped with --yes or --json). A coding agent " +
+      "gets an approval URL to pass on to its user instead.",
     examples: [
       {
         description: "Remove an integration (auto-detect org)",

@@ -24,12 +24,22 @@ function parseTransport(value: string | null): Transport {
   return value === "cli" || value === "stdio" ? "cli" : "cloud";
 }
 
+const IDES = new Set(["claude-code", "codex-cli", "grok-build", "other"]);
+
+// Cursor was renamed to Grok Build. Old ?ide= links for clients that no
+// longer have a tab land on the generic "Other" instructions.
+function parseIde(value: string | null): string {
+  if (!value) return "claude-code";
+  if (value === "cursor") return "grok-build";
+  return IDES.has(value) ? value : "other";
+}
+
 export default function Integration() {
   const [searchParams, setSearchParams] = useSearchParams();
 
   // Derive state from query params with defaults
   const transport = parseTransport(searchParams.get("transport"));
-  const selectedIde = searchParams.get("ide") || "claude-code";
+  const selectedIde = parseIde(searchParams.get("ide"));
 
   const updateParams = (updates: { transport?: Transport; ide?: string }) => {
     const newParams = new URLSearchParams(searchParams);

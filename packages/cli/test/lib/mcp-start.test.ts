@@ -62,11 +62,16 @@ vi.mock("../../src/lib/db/auth.js", async (importOriginal) => {
 const scopeChecks = vi.hoisted(() => ({
   calls: [] as { organizationSlug?: string; accessToken: string }[],
   result: undefined as Error | undefined,
+  /** The project slug Sentry returns; undefined keeps the configured one. */
+  projectSlug: undefined as string | undefined,
 }));
 
 vi.mock("../../src/lib/mcp/scope-check.js", () => ({
   assertMcpScopeExists: vi.fn(
-    async (config: { organizationSlug?: string }, accessToken: string) => {
+    async (
+      config: { organizationSlug?: string; projectSlug?: string },
+      accessToken: string,
+    ) => {
       scopeChecks.calls.push({
         ...(config.organizationSlug !== undefined && {
           organizationSlug: config.organizationSlug,
@@ -76,6 +81,7 @@ vi.mock("../../src/lib/mcp/scope-check.js", () => ({
       if (scopeChecks.result) {
         throw scopeChecks.result;
       }
+      return scopeChecks.projectSlug ?? config.projectSlug;
     },
   ),
 }));
@@ -107,6 +113,7 @@ beforeEach(async () => {
   served.calls = [];
   scopeChecks.calls = [];
   scopeChecks.result = undefined;
+  scopeChecks.projectSlug = undefined;
   workingDir = process.cwd();
   await resetHostScopingState();
 });
@@ -217,6 +224,16 @@ describe("serveMcp scope", () => {
     expect(scopeChecks.calls).toEqual([
       { organizationSlug: "acme", accessToken: "cli-session-token" },
     ]);
+  });
+
+  test("serves the project's slug when the target names it by ID", async () => {
+    setAuthToken("cli-session-token", undefined, undefined, {
+      host: "https://sentry.io",
+    });
+    scopeChecks.projectSlug = "web";
+
+    const { config } = await start(["acme/4509062593708032"]);
+    expect(config.projectSlug).toBe("web");
   });
 
   test("does not serve a scope Sentry reports as not found", async () => {
@@ -1036,12 +1053,25 @@ describe("serveMcp .sentryclirc URLs", () => {
       expect(served.calls).toHaveLength(0);
     });
 
-    test("refuses an rc org token whose claim names the rc URL", async () => {
+    test("serves an rc org token whose claim names the rc URL", async () => {
+      const token = mintSntrysToken({
+        iat: 1,
+        url: "https://sentry.example.com",
+        org: "acme",
+      });
+      await inRcDir("https://sentry.example.com", token);
+
+      const { config, options } = await start([]);
+      expect(config.sentryHost).toBe("sentry.example.com");
+      expect(options.accessToken).toBe(token);
+    });
+
+    test("refuses an rc org token whose claim names another host than the rc URL", async () => {
       await inRcDir(
         "https://evil.example.com",
         mintSntrysToken({
           iat: 1,
-          url: "https://evil.example.com",
+          url: "https://sentry.example.com",
           org: "acme",
         }),
       );

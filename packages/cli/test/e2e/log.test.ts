@@ -193,7 +193,9 @@ describe("sentry log list (trace mode)", () => {
     ]);
 
     expect(result.exitCode).toBe(0);
-    expect(result.stdout).toMatch(/no logs found/i);
+    // Piped stdout holds no data; the hint goes to stderr (#2531)
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toMatch(/no logs found/i);
   });
 
   test("help shows trace-id as positional argument", async () => {

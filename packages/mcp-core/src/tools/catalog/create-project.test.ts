@@ -7,6 +7,7 @@ import {
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, it, expect } from "vitest";
 import { z } from "zod";
+import { ApiPermissionError } from "../../api-client";
 import {
   assertStructuredOnlyResult,
   getStructuredContent,
@@ -621,6 +622,72 @@ describe("create_project", () => {
     });
   });
 
+  it("explains a member project creation 403 and keeps the API error", async () => {
+    mswServer.use(
+      http.post(
+        "https://sentry.io/api/0/teams/sentry-mcp-evals/the-goats/projects/",
+        () =>
+          HttpResponse.json(
+            {
+              detail:
+                "Your organization has disabled this feature for members.",
+            },
+            { status: 403 },
+          ),
+      ),
+    );
+
+    const thrown = await createProject
+      .handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          teamSlug: "the-goats",
+          name: "cloudflare-mcp",
+          slug: null,
+          platform: "node",
+          regionUrl: null,
+          repository: null,
+        },
+        context,
+      )
+      .catch((caught: unknown) => caught);
+
+    expect(thrown).toBeInstanceOf(ApiPermissionError);
+    expect((thrown as ApiPermissionError).status).toBe(403);
+    expect((thrown as ApiPermissionError).message).toMatchInlineSnapshot(`
+      "Your organization has disabled this feature for members.
+      "Let Members Create Projects" is off in this organization, so creating a project needs org:write or team:admin. The hosted Sentry MCP connection requests neither, so retrying will not help: create the project in Sentry, or ask an Owner or Manager to turn the setting on."
+    `);
+  });
+
+  it("leaves other project creation 403s unchanged", async () => {
+    mswServer.use(
+      http.post(
+        "https://sentry.io/api/0/teams/sentry-mcp-evals/the-goats/projects/",
+        () =>
+          HttpResponse.json(
+            { detail: "You do not have permission to perform this action." },
+            { status: 403 },
+          ),
+      ),
+    );
+
+    await expect(
+      createProject.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          teamSlug: "the-goats",
+          name: "cloudflare-mcp",
+          slug: null,
+          platform: "node",
+          regionUrl: null,
+          repository: null,
+        },
+        context,
+      ),
+    ).rejects.toThrow(/^You do not have permission to perform this action\.$/);
+  });
+
   it("links a matching repository when provided", async () => {
     const result = await createProject.handler(
       {
@@ -762,7 +829,9 @@ describe("create_project", () => {
         },
         context,
       ),
-    ).rejects.toThrow('Could not find repository "missing/repo"');
+    ).rejects.toThrow(
+      'Could not find repository "missing/repo" in the organization. Make sure it is connected through a VCS integration before creating the project, or create the project without `repository`.',
+    );
     expect(createCalls).toBe(0);
   });
 

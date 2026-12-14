@@ -197,7 +197,8 @@ export const deleteCommand = buildDeleteCommand({
       "the ID.\n\n" +
       "Needs the org:write permission (org owners and managers). The first run " +
       "asks you to re-authorize so your CLI login can manage org auth tokens " +
-      "(interactive runs only; skipped with --yes, --json, or --dry-run).",
+      "(interactive runs only; skipped with --yes, --json, or --dry-run). A " +
+      "coding agent gets an approval URL to pass on to its user instead.",
     examples: [
       {
         description: "Revoke token ID 12345 (auto-detect org)",

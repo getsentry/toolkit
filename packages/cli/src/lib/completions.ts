@@ -16,6 +16,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { isPermissionError } from "./fs-utils.js";
 import { isRouteMap } from "./introspect.js";
 import { getRoutes } from "./route-registry.js";
 import type { ShellType } from "./shell.js";
@@ -438,21 +439,4 @@ export async function installCompletions(
     }
     throw error;
   }
-}
-
-/** Filesystem error codes that indicate a permission problem */
-const PERMISSION_ERROR_CODES = new Set(["EPERM", "EACCES", "EROFS"]);
-
-/**
- * Check whether an error is a filesystem permission error.
- *
- * Matches EPERM (operation not permitted), EACCES (permission denied),
- * and EROFS (read-only filesystem).
- */
-function isPermissionError(error: unknown): boolean {
-  if (!(error instanceof Error && "code" in error)) {
-    return false;
-  }
-  const code = (error as NodeJS.ErrnoException).code;
-  return typeof code === "string" && PERMISSION_ERROR_CODES.has(code);
 }

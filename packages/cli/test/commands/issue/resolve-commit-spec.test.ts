@@ -163,6 +163,58 @@ describe("resolveCommitSpec — auto-detect mode", () => {
       listSpy.mockRestore();
     }
   });
+
+  test("matches local origin case-insensitively while returning canonical Sentry repo name", async () => {
+    const gitSpy = vi
+      .spyOn(gitLib, "isInsideGitWorkTree")
+      .mockReturnValue(true);
+    const headSpy = vi
+      .spyOn(gitLib, "getHeadCommit")
+      .mockReturnValue("deadbeef01");
+    const parseSpy = vi
+      .spyOn(gitLib, "parseRemoteUrl")
+      .mockReturnValue("GetSentry/CLI");
+    const listSpy = vi
+      .spyOn(apiClient, "listRepositoriesCached")
+      .mockResolvedValue([
+        makeRepo({ name: "getsentry/cli", externalSlug: "getsentry/cli" }),
+      ]);
+
+    try {
+      const result = await resolveCommitSpec(
+        { kind: "auto" },
+        "sentry",
+        process.cwd(),
+      );
+      expect(result).toEqual({
+        commit: "deadbeef01",
+        repository: "getsentry/cli",
+      });
+    } finally {
+      gitSpy.mockRestore();
+      headSpy.mockRestore();
+      parseSpy.mockRestore();
+      listSpy.mockRestore();
+    }
+  });
+
+  test("throws ValidationError when origin remote is missing", async () => {
+    const gitSpy = vi
+      .spyOn(gitLib, "isInsideGitWorkTree")
+      .mockReturnValue(true);
+    const headSpy = vi
+      .spyOn(gitLib, "getHeadCommit")
+      .mockReturnValue("deadbeef01");
+
+    try {
+      await expect(
+        resolveCommitSpec({ kind: "auto" }, "sentry", "/tmp"),
+      ).rejects.toThrow(/could not determine the git 'origin' remote/);
+    } finally {
+      gitSpy.mockRestore();
+      headSpy.mockRestore();
+    }
+  });
 });
 
 describe("resolveCommitSpec — error messages are actionable", () => {

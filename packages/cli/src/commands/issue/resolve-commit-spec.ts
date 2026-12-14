@@ -26,18 +26,21 @@ import {
   isInsideGitWorkTree,
   parseRemoteUrl,
 } from "../../lib/git.js";
+import { logger } from "../../lib/logger.js";
 import type { SentryRepository } from "../../types/index.js";
+
+const log = logger.withTag("issue.resolve-commit-spec");
 
 /** Fetch the git origin URL without throwing when it's missing. */
 function getGitOriginUrl(cwd: string): string | undefined {
-  // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
   try {
     return execFileSync("git", ["remote", "get-url", "origin"], {
       cwd,
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     }).trim();
-  } catch {
+  } catch (error) {
+    log.debug("Failed to read git origin remote URL", { cwd, error });
     return;
   }
 }
@@ -46,6 +49,8 @@ function getGitOriginUrl(cwd: string): string | undefined {
  * Find the Sentry repo whose `externalSlug` or `name` matches the local
  * `owner/repo` derived from `git remote get-url origin`.
  *
+ * Prefers exact matches and falls back to case-insensitive matching because
+ * Git hosting providers treat `owner/repo` slugs case-insensitively.
  * Returns `null` when no match is found — the caller surfaces this as
  * a user-facing error with an available-repos list.
  */
@@ -53,11 +58,14 @@ function findSentryRepoMatchingOrigin(
   originOwnerRepo: string,
   sentryRepos: SentryRepository[],
 ): SentryRepository | null {
+  const lower = originOwnerRepo.toLowerCase();
   // Prefer externalSlug (canonical `owner/repo` from the integration)
   // then fall back to `name` for repos without that field populated.
   const match =
     sentryRepos.find((r) => r.externalSlug === originOwnerRepo) ??
-    sentryRepos.find((r) => r.name === originOwnerRepo);
+    sentryRepos.find((r) => r.name === originOwnerRepo) ??
+    sentryRepos.find((r) => r.externalSlug?.toLowerCase() === lower) ??
+    sentryRepos.find((r) => r.name.toLowerCase() === lower);
   return match ?? null;
 }
 

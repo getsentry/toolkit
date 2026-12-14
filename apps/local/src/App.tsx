@@ -15,26 +15,18 @@ import { SdkInventory } from "./components/sdk-inventory.tsx";
 import { CliLogo } from "./components/cli-logo.tsx";
 import { useReceiverProbe } from "./lib/use-receiver-probe.ts";
 import { ReceiverDialog } from "./components/receiver-dialog.tsx";
-import {
-  readConnectionHistory,
-  rememberConnection,
-  saveConnectionHistory,
-  receiverAddress,
-  getInitialDisconnected,
-  saveDisconnected,
-} from "./lib/connection-history.ts";
+import { receiverAddress, hasStartupConnectionLink } from "./lib/connection.ts";
 import { SessionSwitcher } from "./components/session-switcher.tsx";
 import {
   type ViewerSession,
   getInitialSessionDirectory,
   parseSessionDirectoryUrl,
-  saveSessionDirectory,
 } from "./lib/session-directory.ts";
 import { LocalSettings } from "./components/local-settings.tsx";
 import {
   isHostedUiOrigin,
-  LOCAL_DIRECTORY_EVENT,
   LOCAL_SESSION_EVENT,
+  LOCAL_SESSIONS_EVENT,
   envelopeReceivedAt,
 } from "../../../packages/cli/src/commands/local/viewer-protocol.ts";
 import {
@@ -58,12 +50,20 @@ import {
   EventCommandDialog,
   type CommandNavigationItem,
 } from "@/components/event-command-dialog.tsx";
-import { ReceiverControls } from "@/components/receiver-controls.tsx";
+import {
+  CaptureActionBar,
+  ReceiverControls,
+} from "@/components/receiver-controls.tsx";
 import { TraceWorkspace } from "@/components/trace-workspace.tsx";
 import { EventDetail } from "@/components/event-detail.tsx";
+import { LogLevelBadge } from "@/components/log-level-badge.tsx";
+import { logLevelTone } from "@/lib/log-level.ts";
 import { ResizableWorkspace } from "@/components/resizable-workspace.tsx";
 import { WorkspaceSidebar } from "@/components/workspace-sidebar.tsx";
 import { CaptureHeader } from "@/components/capture-header.tsx";
+import { CaptureStatus } from "@/components/capture-status.tsx";
+import { DetailDrawerContext } from "@/lib/detail-drawer.ts";
+import type { CaptureStatusInput } from "@/lib/capture-status.ts";
 import {
   Dialog,
   DialogContent,
@@ -81,7 +81,6 @@ import {
 } from "@/components/ui/tooltip.tsx";
 import {
   formatTimestamp,
-  getConnectionPresentation,
   getWorkspaceEmptyState,
   type ConnectionState,
   pluralize,
@@ -89,15 +88,16 @@ import {
 import {
   DEFAULT_STREAM_URL,
   decodeEnvelope,
+  getSessionIdFromQuery,
   getStreamUrlFromHash,
   itemTime,
   readConnectionLink,
   parseStreamEndpoint,
   isLoopbackHost,
-  REMOTE_STREAM_STORAGE_KEY,
+  isSessionStreamPath,
   resolveInitialStreamUrl,
+  sessionActionUrl,
   SENTRY_ENVELOPE_EVENT,
-  STREAM_STORAGE_KEY,
   type EventMetadata,
   type LocalFeedItem,
 } from "@/lib/spotlight.ts";
@@ -111,14 +111,18 @@ import {
   eventListLabel,
   isErrorEvent,
   matchesSearch,
+  pickDefaultSelection,
   type WorkspaceView,
   workspaceForItem,
 } from "@/lib/workspace.ts";
 import { useLocalWorkspaceRoute } from "@/routes/local-workspace-context.ts";
+import { usePhone } from "@/lib/use-phone.ts";
 
 type EventEntryProps = {
   item: LocalFeedItem;
   isSelected: boolean;
+  /** Scroll this row into view, for selections the viewer made itself. */
+  reveal?: boolean;
   showTypeBadge: boolean;
   columns?: EventColumn[];
   onSelect: (id: string) => void;
@@ -126,12 +130,6 @@ type EventEntryProps = {
 
 const CONNECTION_TIMEOUT_MS = 10_000;
 const SIDEBAR_COLLAPSED_STORAGE_KEY = "sentry.local.sidebar-collapsed";
-const SCOPED_SESSION_STREAM_PATH_RE = /^\/_local\/v1\/sessions\/[^/]+\/stream$/;
-
-function isScopedSessionStream(pathname: string): boolean {
-  return SCOPED_SESSION_STREAM_PATH_RE.test(pathname);
-}
-
 function formatDuration(durationMs: number | undefined): string | undefined {
   if (durationMs === undefined) {
     return undefined;
@@ -156,43 +154,6 @@ function getStatusClass(statusCode: number | undefined): string {
   return "text-emerald-600 dark:text-emerald-400";
 }
 
-function getSavedStream(): string | null {
-  try {
-    return window.localStorage.getItem(STREAM_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function getSavedRemoteStream(): string | null {
-  try {
-    return window.sessionStorage.getItem(REMOTE_STREAM_STORAGE_KEY);
-  } catch {
-    return null;
-  }
-}
-
-function saveStreamUrl(streamUrl: string): void {
-  try {
-    window.localStorage.setItem(STREAM_STORAGE_KEY, streamUrl);
-  } catch {
-    // Private browsing or browser policy can disable storage; the current tab still works.
-  }
-  try {
-    window.sessionStorage.removeItem(REMOTE_STREAM_STORAGE_KEY);
-  } catch {
-    // A successful local choice must supersede this tab's older remote preference when possible.
-  }
-}
-
-function saveRemoteStreamUrl(streamUrl: string): void {
-  try {
-    window.sessionStorage.setItem(REMOTE_STREAM_STORAGE_KEY, streamUrl);
-  } catch {
-    // Browser policies can disable storage; the active tab still works.
-  }
-}
-
 const MAX_LABEL_TITLE = 100;
 
 /** Keep row labels short; the full title stays visible in the row. */
@@ -205,34 +166,54 @@ function shortLabel(title: string): string {
 function EventEntry({
   item,
   isSelected,
+  reveal = false,
   showTypeBadge,
   columns = defaultEventFilters.columns,
   onSelect,
 }: EventEntryProps) {
+  const rowRef = useRef<HTMLLIElement>(null);
+  useEffect(() => {
+    if (reveal) rowRef.current?.scrollIntoView({ block: "nearest" });
+  }, [reveal]);
   const metadata = getMetadata(item);
   const duration = formatDuration(metadata.durationMs);
   const isError = isErrorEvent(item);
   const label = eventListLabel(item);
+  const logLevel = item.type === "log" ? metadata.level : undefined;
+  const levelTone = logLevelTone(logLevel);
+  const accent =
+    levelTone === "danger"
+      ? "before:bg-destructive"
+      : levelTone === "warning"
+        ? "before:bg-amber-500"
+        : "";
 
   return (
-    <li>
+    <li ref={rowRef}>
       <button
         type="button"
         aria-label={`View ${item.type.replaceAll("_", " ")}: ${shortLabel(label.title)}`}
+        data-opens-detail
         aria-current={isSelected ? "true" : undefined}
-        className={`flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
+        className={`relative flex w-full cursor-pointer items-center justify-between gap-3 px-2 py-2 text-left outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset ${
           isSelected ? "bg-muted text-foreground" : "hover:bg-muted/60"
-        }`}
+        } ${accent ? `before:absolute before:inset-y-0 before:left-0 before:w-0.5 ${accent}` : ""}`}
         onClick={() => onSelect(item.id)}
       >
         <div className="min-w-0 space-y-1">
           <div className="flex min-w-0 items-center gap-2">
-            {showTypeBadge && columns.includes("type") ? (
+            {logLevel && columns.includes("level") ? (
+              <LogLevelBadge level={logLevel} />
+            ) : showTypeBadge && columns.includes("type") ? (
               <Badge variant={isError ? "destructive" : "default"}>
                 {label.badge}
               </Badge>
             ) : null}
-            <span className="line-clamp-2 min-w-0 break-words text-sm [overflow-wrap:anywhere]">
+            <span
+              className={`line-clamp-2 min-w-0 break-words text-sm [overflow-wrap:anywhere] ${
+                levelTone === "muted" ? "text-muted-foreground" : ""
+              }`}
+            >
               {label.title}
             </span>
           </div>
@@ -247,11 +228,6 @@ function EventEntry({
             ) : null}
             {isError && item.type === "transaction" ? (
               <span className="font-sans text-destructive">Failed request</span>
-            ) : null}
-            {item.type === "log" &&
-            metadata.level &&
-            columns.includes("level") ? (
-              <span className="font-sans">{metadata.level}</span>
             ) : null}
           </div>
         </div>
@@ -301,14 +277,11 @@ export default function App() {
   } = useLocalWorkspaceRoute();
   const [commandSearchQuery, setCommandSearchQuery] = useState("");
   const [streamUrl, setStreamUrl] = useState(() =>
-    resolveInitialStreamUrl(
-      window.location.hash,
-      getSavedStream(),
-      getSavedRemoteStream(),
-      window.location.search,
-    ),
+    resolveInitialStreamUrl(window.location.hash, window.location.search),
   );
-  const [isDisconnected, setIsDisconnected] = useState(getInitialDisconnected);
+  const [isDisconnected, setIsDisconnected] = useState(
+    () => !hasStartupConnectionLink(),
+  );
   const [hasEstablishedConnection, setHasEstablishedConnection] =
     useState(false);
   const [isClearing, setIsClearing] = useState(false);
@@ -318,12 +291,25 @@ export default function App() {
   const [currentSession, setCurrentSession] = useState<ViewerSession>();
   const [sessionExpiresAt, setSessionExpiresAt] = useState<number>();
   const [latestEventTime, setLatestEventTime] = useState<number>();
+  // When the current stream connected. Envelopes received before it are replays.
+  const [streamOpenedAt, setStreamOpenedAt] = useState<number>();
   const [isViewCleared, setIsViewCleared] = useState(false);
   const clearingGeneration = useRef<number | undefined>(undefined);
   const [directoryUrl, setDirectoryUrl] = useState(() =>
     getInitialSessionDirectory(streamUrl),
   );
   const activeDirectoryUrl = parseSessionDirectoryUrl(directoryUrl, streamUrl);
+  // A viewer link can name the session to open first. Selecting a session uses
+  // it up, so later visits to /stream pick as before.
+  const [linkedSessionId, setLinkedSessionId] = useState(() =>
+    getSessionIdFromQuery(window.location.search),
+  );
+  const [linkedSessionNotice, setLinkedSessionNotice] = useState<string>();
+  const onLinkedSessionMissing = useCallback(
+    (fallback: ViewerSession) =>
+      setLinkedSessionNotice(`Session not found, showing ${fallback.label}`),
+    [],
+  );
   const connectionGeneration = useRef(0);
   const [connectionAttempt, setConnectionAttempt] = useState(0);
   const [connection, setConnection] = useState<ConnectionState>(
@@ -333,9 +319,6 @@ export default function App() {
     receiverAddress(streamUrl),
   );
   const receiverEndpointEdited = useRef(false);
-  const [recentConnections, setRecentConnections] = useState(
-    readConnectionHistory,
-  );
   const [receiverError, setReceiverError] = useState<string>();
   const {
     isPending: isAddingReceiver,
@@ -379,9 +362,6 @@ export default function App() {
   const fallbackEventId = useRef(0);
   const commandTriggerRef = useRef<HTMLButtonElement>(null);
   const isClosedSession = closedSessionUrl === streamUrl;
-  const presentation = getConnectionPresentation(
-    isClosedSession ? "closed" : connection,
-  );
   const setReceiverDialogOpen = (open: boolean) => {
     if (!open) cancelReceiverAttempt();
     setReceiverError(undefined);
@@ -393,10 +373,6 @@ export default function App() {
     receiverEndpointEdited.current = false;
     setReceiverDialogOpen(true);
   };
-  useEffect(
-    () => saveConnectionHistory(recentConnections),
-    [recentConnections],
-  );
   const traces = useMemo(() => buildTraceGroups(items), [items]);
   const searchQuery = workspaceQuery.query;
   const filterKey = `${workspaceView}:${streamUrl}`;
@@ -444,9 +420,40 @@ export default function App() {
             ? "saved"
             : "capturing",
   });
+  const visibleItemIds = new Set(searchedItems.map((item) => item.id));
+  const linkedItem = searchedItems.find(
+    (item) => item.id === workspaceQuery.eventId,
+  );
+  // With no selection in the URL, Events opens the newest error, else the
+  // newest request or log, and keeps that pick as more events stream in.
+  const [autoSelection, setAutoSelection] = useState<{
+    key: string;
+    id: string | undefined;
+  }>({ key: "", id: undefined });
+  let autoSelectedItem: LocalFeedItem | undefined;
+  if (workspaceView === "live" && !linkedItem) {
+    const pinned =
+      autoSelection.key === filterKey
+        ? searchedItems.find((item) => item.id === autoSelection.id)
+        : undefined;
+    autoSelectedItem = pickDefaultSelection(
+      workspaceItems.filter((item) => visibleItemIds.has(item.id)),
+      pinned,
+      streamOpenedAt,
+    );
+    if (
+      autoSelection.key !== filterKey ||
+      autoSelection.id !== autoSelectedItem?.id
+    ) {
+      setAutoSelection({ key: filterKey, id: autoSelectedItem?.id });
+    }
+  } else if (autoSelection.id !== undefined) {
+    // Outside the pick, forget it, so coming back opens the newest again.
+    setAutoSelection({ key: "", id: undefined });
+  }
   const selectedItem =
-    searchedItems.find((item) => item.id === workspaceQuery.eventId) ??
-    searchedItems[0];
+    linkedItem ??
+    (workspaceView === "live" ? autoSelectedItem : searchedItems[0]);
   const selectedEventTrace = selectedItem?.metadata?.traceId
     ? traces.find((trace) => trace.id === selectedItem.metadata?.traceId)
     : undefined;
@@ -460,7 +467,6 @@ export default function App() {
       : lastViewedIndex === -1
         ? workspaceItems
         : workspaceItems.slice(lastViewedIndex + 1);
-  const visibleItemIds = new Set(searchedItems.map((item) => item.id));
   const newItems = unseenItems.filter((item) => visibleItemIds.has(item.id));
   const newItemCount = newItems.length;
 
@@ -477,6 +483,11 @@ export default function App() {
     markItemsSeen();
   };
 
+  const autoSelectedId = autoSelectedItem?.id;
+  const pinAutoSelection = autoSelectedId
+    ? () => selectItem(autoSelectedId)
+    : undefined;
+
   const selectWorkspace = (nextWorkspace: WorkspaceView) => {
     navigateToWorkspace(nextWorkspace);
     void workspaceQuery.resetWorkspace();
@@ -484,6 +495,12 @@ export default function App() {
     markItemsSeen(nextWorkspace);
   };
 
+  const phone = usePhone();
+  const [isDetailDrawerOpen, setIsDetailDrawerOpen] = useState(false);
+  const detailDrawer = useMemo(
+    () => ({ open: isDetailDrawerOpen, setOpen: setIsDetailDrawerOpen }),
+    [isDetailDrawerOpen],
+  );
   const selectCommandItem = (item: LocalFeedItem) => {
     setCommandSearchQuery("");
     // Explicit event links must reveal their destination, including within the
@@ -500,9 +517,12 @@ export default function App() {
       navigateToCommandEvent(nextWorkspace, item.id);
     }
     markItemsSeen(nextWorkspace);
+    // On phones the detail lives in a drawer; open it to show the pick.
+    if (phone) setIsDetailDrawerOpen(true);
   };
 
   const clearDisplayedItems = (markViewCleared = false) => {
+    setIsDetailDrawerOpen(false);
     setCommandSearchQuery("");
     telemetryStore.clear();
     setIsViewCleared(markViewCleared);
@@ -516,12 +536,15 @@ export default function App() {
   });
   const disconnectReceiver = () => {
     connectionGeneration.current += 1;
+    // A reconnect must not bring back a menu or drawer left open before
+    // disconnecting.
+    setIsMobileNavigationOpen(false);
+    setIsDetailDrawerOpen(false);
     cancelReceiverAttempt();
     setIsConnectionEnabled(false);
     setIsConnecting(false);
     setHasEstablishedConnection(false);
     setIsDisconnected(true);
-    saveDisconnected(true);
     setConnection("missing");
     setClosedSessionUrl(undefined);
     setConnectionError(undefined);
@@ -558,14 +581,10 @@ export default function App() {
     setIsClearing(true);
     setIsConnectionEnabled(false);
     setIsConnecting(false);
-    const clearUrl = new URL(endpoint.url);
-    const scopedSession = isScopedSessionStream(clearUrl.pathname);
-    if (scopedSession) {
-      clearUrl.pathname = clearUrl.pathname.replace(/\/stream$/, "/ui/reset");
-    } else {
-      clearUrl.pathname = "/clear";
-      clearUrl.search = "";
-    }
+    const scopedSession = isSessionStreamPath(new URL(endpoint.url).pathname);
+    const clearUrl = scopedSession
+      ? sessionActionUrl(endpoint.url, "reset")
+      : new URL("/clear", endpoint.url);
     void fetch(clearUrl, {
       method: scopedSession ? "POST" : "DELETE",
       signal: AbortSignal.timeout(5000),
@@ -602,11 +621,10 @@ export default function App() {
     ) {
       return;
     }
-    const closeUrl = new URL(endpoint.url);
-    if (!isScopedSessionStream(closeUrl.pathname)) {
+    if (!isSessionStreamPath(new URL(endpoint.url).pathname)) {
       return;
     }
-    closeUrl.pathname = closeUrl.pathname.replace(/\/stream$/, "/ui/close");
+    const closeUrl = sessionActionUrl(endpoint.url, "close");
     const generation = connectionGeneration.current;
     if (closingGeneration.current === generation) return;
     closingGeneration.current = generation;
@@ -643,7 +661,7 @@ export default function App() {
   const hasScopedSession =
     currentEndpoint?.kind === "loopback" &&
     isLoopbackHost(window.location.hostname) &&
-    isScopedSessionStream(new URL(currentEndpoint.url).pathname);
+    isSessionStreamPath(new URL(currentEndpoint.url).pathname);
 
   const connectToEndpoint = (nextStreamUrl: string) => {
     const endpoint = parseStreamEndpoint(nextStreamUrl);
@@ -658,9 +676,16 @@ export default function App() {
       return;
     }
     cancelReceiverAttempt();
+    // A retry of the daemon's /stream keeps the link's session; any other
+    // target, such as the session itself, uses it up.
+    if (
+      endpoint.kind !== "loopback" ||
+      new URL(endpoint.url).pathname !== "/stream"
+    )
+      setLinkedSessionId(undefined);
+    setLinkedSessionNotice(undefined);
     setIsViewCleared(false);
     setIsDisconnected(false);
-    saveDisconnected(false);
     setIsClearing(false);
     clearingGeneration.current = undefined;
     connectionGeneration.current += 1;
@@ -722,13 +747,10 @@ export default function App() {
           link.directory,
           linkedStreamUrl,
         );
-        if (directory) {
-          saveSessionDirectory(directory);
-          setDirectoryUrl(directory);
-        }
+        if (directory) setDirectoryUrl(directory);
       }
-      // The link carries capabilities, even a refused one; keep them out of
-      // the address bar.
+      // Older CLIs put keys in this link, even a refused one; keep them out
+      // of the address bar.
       void navigate(
         { pathname: window.location.pathname, search: window.location.search },
         { replace: true },
@@ -783,19 +805,13 @@ export default function App() {
     },
     onConnect: () =>
       connectReceiver(
-        // The form hides local session capabilities. Retrying its unchanged
-        // address must keep the selected run rather than rediscovering one.
+        // The form shows the daemon address, not the session stream. Retrying
+        // its unchanged address must keep the selected run, not rediscover one.
         // An explicitly edited address can re-pair after a daemon restart.
         !receiverEndpointEdited.current &&
           draftEndpoint === receiverAddress(streamUrl)
           ? streamUrl
           : draftEndpoint,
-      ),
-    recentConnections,
-    onReconnect: connectReceiver,
-    onForget: (url: string) =>
-      setRecentConnections((history) =>
-        history.filter((entry) => entry !== url),
       ),
   };
 
@@ -833,36 +849,14 @@ export default function App() {
         /* Ignore malformed optional metadata from external receivers. */
       }
     };
-    const onDirectory = (event: Event) => {
+    // The daemon's /stream sends its session list; the picker then follows
+    // that list on its own connection.
+    const onSessions = () => {
       if (!isActiveConnection()) return;
-      const endpoint = parseStreamEndpoint(streamUrl);
-      if (
-        endpoint?.kind !== "loopback" ||
-        new URL(endpoint.url).pathname !== "/stream"
-      )
-        return;
-      try {
-        const value: unknown = JSON.parse((event as MessageEvent<string>).data);
-        if (
-          value &&
-          typeof value === "object" &&
-          "directoryUrl" in value &&
-          typeof value.directoryUrl === "string"
-        ) {
-          const directory = parseSessionDirectoryUrl(
-            value.directoryUrl,
-            streamUrl,
-          );
-          if (directory) {
-            saveSessionDirectory(directory);
-            setDirectoryUrl(directory);
-          }
-        }
-      } catch {
-        /* Optional metadata from legacy/external receivers may be malformed. */
-      }
+      const directory = parseSessionDirectoryUrl(streamUrl, streamUrl);
+      if (directory) setDirectoryUrl(directory);
     };
-    source.addEventListener(LOCAL_DIRECTORY_EVENT, onDirectory);
+    source.addEventListener(LOCAL_SESSIONS_EVENT, onSessions);
     source.addEventListener(LOCAL_RETENTION_EVENT, onRetention);
     const timeoutId = window.setTimeout(() => {
       if (!isActiveConnection()) {
@@ -971,18 +965,9 @@ export default function App() {
         return;
       }
       window.clearTimeout(timeoutId);
+      setStreamOpenedAt(Date.now());
       setIsConnecting(false);
       setHasEstablishedConnection(true);
-      // A successfully opened explicit CLI link also replaces the tab's prior
-      // Disconnect choice after its URL fragment has been removed.
-      saveDisconnected(false);
-      const endpoint = parseStreamEndpoint(streamUrl);
-      if (endpoint?.kind === "loopback") {
-        saveStreamUrl(endpoint.url);
-      } else if (endpoint?.kind === "remote") {
-        saveRemoteStreamUrl(endpoint.url);
-      }
-      setRecentConnections((history) => rememberConnection(history, streamUrl));
       setConnection("connected");
       setConnectionError(undefined);
       setMessage(undefined);
@@ -999,7 +984,7 @@ export default function App() {
       setConnection("failed");
       setConnectionError(
         streamUrl === DEFAULT_STREAM_URL
-          ? "Could not connect to the default receiver. Start it with the command below or enter another endpoint."
+          ? "Could not connect to localhost:8969. Make sure sentry local is running, then try again."
           : "Could not connect to this receiver. Check the endpoint and try again.",
       );
     };
@@ -1010,7 +995,7 @@ export default function App() {
       source.removeEventListener(SENTRY_ENVELOPE_EVENT, onEnvelope);
       source.removeEventListener(LOCAL_SESSION_EVENT, onSession);
       source.removeEventListener(LOCAL_RETENTION_EVENT, onRetention);
-      source.removeEventListener(LOCAL_DIRECTORY_EVENT, onDirectory);
+      source.removeEventListener(LOCAL_SESSIONS_EVENT, onSessions);
       source.close();
     };
   }, [connectionAttempt, isConnectionEnabled, streamUrl, telemetryStore]);
@@ -1054,10 +1039,48 @@ export default function App() {
     deleteTriggerRef.current = trigger;
     setIsDeleteConfirmationOpen(true);
   };
+  // Only a live daemon stream waits for a session pick. While it connects or
+  // after it drops, the header and status describe the connection instead.
+  const isAwaitingSession = Boolean(
+    activeDirectoryUrl &&
+    currentEndpoint?.kind === "loopback" &&
+    new URL(currentEndpoint.url).pathname === "/stream" &&
+    (connection === "connected" || connection === "closed"),
+  );
   const canDeleteCapturedEvents =
     currentEndpoint?.kind === "loopback" &&
     isLoopbackHost(window.location.hostname) &&
-    !isClosedSession;
+    !isClosedSession &&
+    // Nothing to delete until a capture is picked.
+    !isAwaitingSession;
+  const remoteReason = "Not available for a remote receiver.";
+  const pickReason = "Choose a capture first.";
+  const deleteUnavailableReason = isClosedSession
+    ? "Saved captures keep their events until they expire."
+    : isAwaitingSession
+      ? pickReason
+      : currentEndpoint?.kind === "remote"
+        ? remoteReason
+        : "Only a viewer opened on this machine can delete events.";
+  const stopUnavailableReason = isClosedSession
+    ? "This capture has already stopped."
+    : isAwaitingSession
+      ? pickReason
+      : currentEndpoint?.kind === "remote"
+        ? remoteReason
+        : currentEndpoint &&
+            !isSessionStreamPath(new URL(currentEndpoint.url).pathname)
+          ? "Only captures started with --session can be stopped here."
+          : "Only a viewer opened on this machine can stop capture.";
+  const captureStatusInput: CaptureStatusInput = {
+    streamUrl,
+    connection,
+    isClosed: isClosedSession,
+    session:
+      currentSession?.streamUrl === streamUrl ? currentSession : undefined,
+    expiresAt: sessionExpiresAt ?? currentSession?.expiresAt,
+    isAwaitingSession,
+  };
   const captureLabel =
     currentSession?.streamUrl === streamUrl ? currentSession.label : undefined;
   const updateCurrentSession = useCallback(
@@ -1135,446 +1158,484 @@ export default function App() {
               : undefined
         }
       />
-      <div
-        data-testid="app-shell"
-        className="mx-auto flex h-full w-full max-w-none"
-      >
-        {!isReceiverUnavailable ? (
-          <WorkspaceSidebar
-            activeView={workspaceView}
-            canSearch={canSearch}
-            collapsed={isSidebarCollapsed}
-            connection={presentation}
-            retainedItemCount={retainedItemCount}
-            snapshot={telemetry}
-            traceCount={traces.length}
-            onDeleteCapturedEvents={
-              canDeleteCapturedEvents ? requestDeleteCapturedEvents : undefined
-            }
-            onClear={clearItems}
-            onDisconnect={disconnectReceiver}
-            isClearing={isClearing}
-            onCloseSession={
-              hasScopedSession && !isClosedSession
-                ? closeScopedSession
-                : undefined
-            }
-            isClosingSession={isClosingSession}
-            onChangeReceiver={openReceiverDialog}
-            onOpenSettings={openSettings}
-            onOpenCommand={openCommand}
-            onSelect={selectWorkspace}
-            onToggle={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
-          />
-        ) : null}
-        <div className="relative flex min-w-0 flex-1 flex-col">
-          {isReceiverUnavailable ? (
-            <header className="flex h-11 shrink-0 items-center px-3 sm:px-4">
-              <div
-                className="flex min-w-0 flex-1 items-center"
-                aria-label="Sentry CLI"
-              >
-                <CliLogo />
-              </div>
-              <TooltipProvider delayDuration={300}>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Settings"
-                      className="text-muted-foreground"
-                      onClick={(event) => openSettings(event.currentTarget)}
-                    >
-                      <Settings className="size-4" aria-hidden="true" />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>Settings</TooltipContent>
-                </Tooltip>
-              </TooltipProvider>
-            </header>
-          ) : (
-            <div className="flex h-11 shrink-0 items-center gap-2 px-3 md:hidden">
-              <button
-                type="button"
-                aria-label="Open navigation"
-                aria-expanded={isMobileNavigationOpen}
-                className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                onClick={() => setIsMobileNavigationOpen((open) => !open)}
-              >
-                <Menu className="size-4" />
-              </button>
-              {canSearch ? (
+      <DetailDrawerContext.Provider value={detailDrawer}>
+        <div
+          data-testid="app-shell"
+          className="mx-auto flex h-full w-full max-w-none"
+        >
+          {!isReceiverUnavailable ? (
+            <WorkspaceSidebar
+              activeView={workspaceView}
+              canSearch={canSearch}
+              collapsed={isSidebarCollapsed}
+              snapshot={telemetry}
+              capture={captureStatusInput}
+              traceCount={traces.length}
+              onChangeReceiver={openReceiverDialog}
+              onOpenSettings={openSettings}
+              onOpenCommand={openCommand}
+              onSelect={selectWorkspace}
+              onToggle={() => setIsSidebarCollapsed((collapsed) => !collapsed)}
+            />
+          ) : null}
+          <div className="relative flex min-w-0 flex-1 flex-col">
+            {isReceiverUnavailable ? (
+              <header className="flex h-11 shrink-0 items-center px-3 sm:px-4">
+                <div
+                  className="flex min-w-0 flex-1 items-center"
+                  aria-label="Sentry CLI"
+                >
+                  <CliLogo />
+                </div>
+                <TooltipProvider delayDuration={300}>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Settings"
+                        className="text-muted-foreground"
+                        onClick={(event) => openSettings(event.currentTarget)}
+                      >
+                        <Settings className="size-4" aria-hidden="true" />
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent>Settings</TooltipContent>
+                  </Tooltip>
+                </TooltipProvider>
+              </header>
+            ) : (
+              <div className="flex h-11 shrink-0 items-center gap-2 px-3 md:hidden">
                 <button
                   type="button"
-                  aria-label="Search this session"
-                  className="flex h-8 min-w-0 flex-1 items-center gap-2 border border-border bg-muted/30 px-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
-                  onClick={(event) => openCommand(event.currentTarget)}
+                  aria-label="Open navigation"
+                  aria-expanded={isMobileNavigationOpen}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  onClick={() => setIsMobileNavigationOpen((open) => !open)}
                 >
-                  <Search className="size-3.5 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate">
-                    Search this session
-                  </span>
+                  <Menu className="size-4" />
                 </button>
-              ) : (
-                <span className="flex-1" />
-              )}
-              <ReceiverControls
-                connection={presentation}
-                retainedItemCount={retainedItemCount}
-                onDeleteCapturedEvents={
-                  canDeleteCapturedEvents
-                    ? requestDeleteCapturedEvents
-                    : undefined
-                }
-                onClear={clearItems}
-                onDisconnect={disconnectReceiver}
-                isClearing={isClearing}
-                onCloseSession={
-                  hasScopedSession && !isClosedSession
-                    ? closeScopedSession
-                    : undefined
-                }
-                isClosingSession={isClosingSession}
-                onAddReceiver={openReceiverDialog}
-                onOpenSettings={openSettings}
-                showStatusRole={false}
-              />
-            </div>
-          )}
-
-          {!isReceiverUnavailable && isMobileNavigationOpen ? (
-            <div className="absolute top-11 z-20 w-full border-b border-border bg-background p-2 shadow-lg md:hidden">
-              <nav
-                aria-label="Workspace navigation"
-                className="grid grid-cols-2 gap-1"
-              >
-                {workspaceNavigation
-                  .filter((entry) => entry.section !== "Diagnostics")
-                  .map((entry) => {
-                    const Icon = entry.icon;
-                    const active = workspaceView === entry.id;
-                    return (
-                      <button
-                        key={entry.id}
-                        type="button"
-                        aria-label={`Open ${entry.label.toLowerCase()} view`}
-                        aria-current={active ? "page" : undefined}
-                        className={`flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm ${
-                          active
-                            ? "bg-primary/10 font-medium text-primary"
-                            : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                        }`}
-                        onClick={() => selectWorkspace(entry.id)}
-                      >
-                        <Icon className="size-4" />
-                        {entry.label}
-                      </button>
-                    );
-                  })}
-                <details
-                  className="col-span-2"
-                  open={
-                    activeWorkspace.section === "Diagnostics" ? true : undefined
-                  }
-                >
-                  <summary className="cursor-pointer rounded-md px-2 py-2 text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-                    Diagnostics
-                  </summary>
-                  <div className="grid grid-cols-2 gap-1">
-                    {" "}
-                    {workspaceNavigation
-                      .filter((entry) => entry.section === "Diagnostics")
-                      .map((entry) => {
-                        const Icon = entry.icon;
-                        const active = workspaceView === entry.id;
-                        return (
-                          <button
-                            key={entry.id}
-                            type="button"
-                            aria-label={`Open ${entry.label.toLowerCase()} view`}
-                            aria-current={active ? "page" : undefined}
-                            className={`flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm ${
-                              active
-                                ? "bg-primary/10 font-medium text-primary"
-                                : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                            }`}
-                            onClick={() => selectWorkspace(entry.id)}
-                          >
-                            <Icon className="size-4" />
-                            {entry.label}
-                          </button>
-                        );
-                      })}
-                  </div>
-                </details>
-              </nav>
-            </div>
-          ) : null}
-
-          <div className="flex min-h-0 min-w-0 flex-1">
-            <section
-              className="flex min-h-0 min-w-0 flex-1 flex-col"
-              aria-label="Local Sentry events"
-            >
-              {!showConnectionLanding ? (
-                <CaptureHeader
-                  streamUrl={streamUrl}
-                  connection={connection}
-                  isClosed={isClosedSession}
-                  session={
-                    currentSession?.streamUrl === streamUrl
-                      ? currentSession
+                {canSearch ? (
+                  <button
+                    type="button"
+                    aria-label="Search this session"
+                    className="flex h-8 min-w-0 flex-1 items-center gap-2 border border-border bg-muted/30 px-2.5 text-left text-sm text-muted-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/20"
+                    onClick={(event) => openCommand(event.currentTarget)}
+                  >
+                    <Search className="size-3.5 shrink-0" aria-hidden="true" />
+                    <span className="min-w-0 flex-1 truncate">
+                      Search this session
+                    </span>
+                  </button>
+                ) : (
+                  <span className="flex-1" />
+                )}
+                <ReceiverControls
+                  retainedItemCount={retainedItemCount}
+                  onDeleteCapturedEvents={
+                    canDeleteCapturedEvents
+                      ? requestDeleteCapturedEvents
                       : undefined
                   }
-                  expiresAt={sessionExpiresAt ?? currentSession?.expiresAt}
-                  latestEventTime={latestEventTime}
-                  onReload={() => {
-                    if (!isClearing) connectToEndpoint(streamUrl);
-                  }}
-                  isReloading={isConnecting || isClearing}
-                  isAwaitingSession={Boolean(
-                    activeDirectoryUrl &&
-                    currentEndpoint?.kind === "loopback" &&
-                    new URL(currentEndpoint.url).pathname === "/stream",
-                  )}
-                  sessionPicker={
-                    // showConnectionLanding is false here, so the receiver is connected.
-                    activeDirectoryUrl ? (
-                      <SessionSwitcher
-                        key={activeDirectoryUrl}
-                        refreshKey={closedSessionUrl}
-                        onRetainedSession={setClosedSessionUrl}
-                        onCurrentSessionChange={updateCurrentSession}
-                        showState={false}
-                        directoryUrl={activeDirectoryUrl}
-                        streamUrl={streamUrl}
-                        selectInitialSession={canAutoSelectSession}
-                        onSelect={connectToEndpoint}
-                      />
-                    ) : undefined
+                  onClear={clearItems}
+                  onDisconnect={disconnectReceiver}
+                  isClearing={isClearing}
+                  onCloseSession={
+                    hasScopedSession && !isClosedSession
+                      ? closeScopedSession
+                      : undefined
                   }
+                  isClosingSession={isClosingSession}
+                  deleteUnavailableReason={deleteUnavailableReason}
+                  stopUnavailableReason={stopUnavailableReason}
+                  onAddReceiver={openReceiverDialog}
+                  onOpenSettings={openSettings}
+                  // Like the desktop header, no capture actions until the
+                  // stream is up.
+                  hideCaptureActions={showConnectionLanding}
                 />
-              ) : activeDirectoryUrl && !isDisconnected ? (
-                <div className="border-b p-3">
-                  <SessionSwitcher
-                    key={activeDirectoryUrl}
-                    refreshKey={closedSessionUrl}
-                    onRetainedSession={setClosedSessionUrl}
-                    onCurrentSessionChange={updateCurrentSession}
-                    showState={false}
-                    directoryUrl={activeDirectoryUrl}
-                    streamUrl={streamUrl}
-                    selectInitialSession={canAutoSelectSession}
-                    onSelect={connectToEndpoint}
-                  />
-                </div>
-              ) : null}
-              {!showConnectionLanding &&
-              connection === "failed" &&
-              connectionError ? (
-                <p
-                  role="alert"
-                  className="shrink-0 border-b px-4 py-2 text-xs text-destructive"
-                >
-                  {connectionError}
-                </p>
-              ) : null}
-              {!showConnectionLanding ? (
-                <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
-                  <label className="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
-                    <Search className="size-3.5 shrink-0" aria-hidden="true" />
-                    <span className="shrink-0">
-                      Filter {activeWorkspace.label}
-                    </span>
-                    <input
-                      type="search"
-                      aria-label={`Filter ${activeWorkspace.label}`}
-                      value={searchQuery}
-                      onChange={(event) => {
-                        void workspaceQuery.setSearchQuery(event.target.value);
-                      }}
-                      placeholder={`Within ${activeWorkspace.label.toLowerCase()}`}
-                      className="h-8 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    />
-                  </label>
-                  {searchQuery.trim() ? (
-                    <Button
-                      variant="ghost"
-                      className="h-8 shrink-0 text-xs"
-                      onClick={() => {
-                        void workspaceQuery.setSearchQuery("");
-                      }}
-                    >
-                      Clear filter
-                    </Button>
-                  ) : null}
-                </div>
-              ) : null}
-              {!showConnectionLanding && supportsFacets && hasRetainedItems ? (
-                <EventFilterControls
-                  items={workspaceItems}
-                  filters={eventFilters}
-                  showLogger={
-                    workspaceView === "logs" || workspaceView === "live"
-                  }
-                  onChange={(filters) =>
-                    setEventFilterState({ key: filterKey, filters })
-                  }
-                />
-              ) : null}
-              {message ? (
-                <div
-                  role="alert"
-                  className="shrink-0 border-b border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
-                >
-                  {message}
-                </div>
-              ) : null}
+              </div>
+            )}
 
-              {showConnectionLanding ? (
-                <ConnectionLanding
-                  {...connectionForm}
-                  phase={
-                    connection === "connecting"
-                      ? "probing"
-                      : connection === "failed"
-                        ? "failed"
-                        : "editing"
-                  }
-                />
-              ) : !hasRetainedItems ? (
-                <WorkspaceEmptyState {...workspaceEmptyState} />
-              ) : workspaceView === "queries" ||
-                workspaceView === "resources" ? (
-                <SpanAnalysis
-                  key={workspaceView}
-                  kind={workspaceView}
-                  traces={traces}
-                  query={searchQuery}
-                  onSelectSpan={selectSpan}
-                />
-              ) : workspaceView === "web-vitals" ? (
-                <WebVitalsWorkspace
-                  items={items}
-                  query={searchQuery}
-                  onSelectItem={selectCommandItem}
-                />
-              ) : workspaceView === "profiles" ? (
-                <ProfileWorkspace
-                  items={telemetry.profiles}
-                  traces={traces}
-                  query={searchQuery}
-                  selectedId={workspaceQuery.eventId ?? undefined}
-                  onSelect={selectItem}
-                  onSelectTrace={(id) => navigateToCommandTrace("traces", id)}
-                />
-              ) : workspaceView === "traces" ? (
-                <TraceWorkspace
-                  emptyState={workspaceEmptyState}
-                  traces={searchedTraces}
-                  profiles={telemetry.profiles}
-                  onSelectProfile={(id) =>
-                    navigateToCommandEvent("profiles", id)
-                  }
-                  selectedTraceId={workspaceQuery.traceId ?? undefined}
-                  selectedSpanId={workspaceQuery.spanId ?? undefined}
-                  onSelectSpan={selectSpan}
-                  onClearSpan={() => {
-                    void workspaceQuery.clearSpan();
-                  }}
-                  onSelectRelatedItem={selectCommandItem}
-                  onSelect={(traceId) => {
-                    void workspaceQuery.selectTrace(traceId);
-                  }}
-                />
-              ) : (
-                <>
-                  {workspaceView === "sdks" ? (
-                    <SdkInventory items={items} query={searchQuery} />
-                  ) : null}
-                  <ResizableWorkspace
-                    storageKey="sentry.local.events-width"
-                    listLabel="Events list"
-                    list={
-                      <>
-                        <div className="shrink-0 border-b border-border px-3 py-2">
-                          <div className="flex items-center justify-between gap-2">
-                            <h1
-                              id="event-list-heading"
-                              className="text-sm font-semibold"
-                            >
-                              {activeWorkspace.label}
-                            </h1>
-                            <span className="text-xs tabular-nums text-muted-foreground">
-                              {pluralize(
-                                searchedItems.length,
-                                activeWorkspace.singularLabel,
-                              )}
-                            </span>
-                          </div>
-                          {newItemCount > 0 ? (
-                            <button
-                              type="button"
-                              className="mt-2 w-full border-t border-border pt-2 text-left text-xs font-medium text-primary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-                              onClick={() => {
-                                const latestItem = newItems.at(-1);
-                                if (latestItem) {
-                                  selectItem(latestItem.id);
-                                }
-                              }}
-                            >
-                              View{" "}
-                              {pluralize(
-                                newItemCount,
-                                `new ${activeWorkspace.singularLabel}`,
-                              )}
-                            </button>
-                          ) : null}
-                        </div>
-                        <ol
-                          data-testid="event-list"
-                          className="min-h-0 flex-1 space-y-px overflow-y-auto"
+            {!isReceiverUnavailable && isMobileNavigationOpen ? (
+              <div className="absolute top-11 z-20 w-full border-b border-border bg-background p-2 shadow-lg md:hidden">
+                <nav
+                  aria-label="Workspace navigation"
+                  className="grid grid-cols-2 gap-1"
+                >
+                  {workspaceNavigation
+                    .filter((entry) => entry.section !== "Diagnostics")
+                    .map((entry) => {
+                      const Icon = entry.icon;
+                      const active = workspaceView === entry.id;
+                      return (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          aria-label={`Open ${entry.label.toLowerCase()} view`}
+                          aria-current={active ? "page" : undefined}
+                          className={`flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm ${
+                            active
+                              ? "bg-primary/10 font-medium text-primary"
+                              : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                          }`}
+                          onClick={() => selectWorkspace(entry.id)}
                         >
-                          {searchedItems.map((item) => (
-                            <EventEntry
-                              key={item.id}
-                              item={item}
-                              isSelected={item.id === selectedItem?.id}
-                              showTypeBadge={workspaceView !== "envelopes"}
-                              columns={eventFilters.columns}
-                              onSelect={selectItem}
-                            />
-                          ))}
-                          {searchedItems.length === 0 ? (
-                            <li className="px-3 py-4 text-sm text-muted-foreground">
-                              {workspaceEmptyState.title}
-                            </li>
-                          ) : null}
-                        </ol>
-                      </>
+                          <Icon className="size-4" />
+                          {entry.label}
+                        </button>
+                      );
+                    })}
+                  <details
+                    className="col-span-2"
+                    open={
+                      activeWorkspace.section === "Diagnostics"
+                        ? true
+                        : undefined
                     }
                   >
-                    {searchedItems.length === 0 ? (
-                      <WorkspaceEmptyState {...workspaceEmptyState} />
-                    ) : selectedItem ? (
-                      <EventDetail
-                        key={selectedItem.id}
-                        item={selectedItem}
-                        relatedItems={items}
-                        trace={selectedEventTrace}
-                        onSelectSpan={selectSpan}
-                        onSelectRelatedItem={selectCommandItem}
+                    <summary className="cursor-pointer rounded-md px-2 py-2 text-xs font-medium text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                      Diagnostics
+                    </summary>
+                    <div className="grid grid-cols-2 gap-1">
+                      {" "}
+                      {workspaceNavigation
+                        .filter((entry) => entry.section === "Diagnostics")
+                        .map((entry) => {
+                          const Icon = entry.icon;
+                          const active = workspaceView === entry.id;
+                          return (
+                            <button
+                              key={entry.id}
+                              type="button"
+                              aria-label={`Open ${entry.label.toLowerCase()} view`}
+                              aria-current={active ? "page" : undefined}
+                              className={`flex h-9 items-center gap-2 rounded-md px-2 text-left text-sm ${
+                                active
+                                  ? "bg-primary/10 font-medium text-primary"
+                                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                              }`}
+                              onClick={() => selectWorkspace(entry.id)}
+                            >
+                              <Icon className="size-4" />
+                              {entry.label}
+                            </button>
+                          );
+                        })}
+                    </div>
+                  </details>
+                </nav>
+                {/* The phone stand-in for the sidebar's capture state. */}
+                <div className="mt-2 border-t border-border pt-2">
+                  <CaptureStatus {...captureStatusInput} />
+                </div>
+              </div>
+            ) : null}
+
+            <div className="flex min-h-0 min-w-0 flex-1">
+              <section
+                className="flex min-h-0 min-w-0 flex-1 flex-col"
+                aria-label="Local Sentry events"
+              >
+                {!showConnectionLanding ? (
+                  <CaptureHeader
+                    streamUrl={streamUrl}
+                    connection={connection}
+                    isClosed={isClosedSession}
+                    session={
+                      currentSession?.streamUrl === streamUrl
+                        ? currentSession
+                        : undefined
+                    }
+                    expiresAt={sessionExpiresAt ?? currentSession?.expiresAt}
+                    latestEventTime={latestEventTime}
+                    actions={
+                      <CaptureActionBar
+                        retainedItemCount={retainedItemCount}
+                        onDeleteCapturedEvents={
+                          canDeleteCapturedEvents
+                            ? requestDeleteCapturedEvents
+                            : undefined
+                        }
+                        onClear={clearItems}
+                        onDisconnect={disconnectReceiver}
+                        isClearing={isClearing}
+                        onCloseSession={
+                          hasScopedSession && !isClosedSession
+                            ? closeScopedSession
+                            : undefined
+                        }
+                        isClosingSession={isClosingSession}
+                        deleteUnavailableReason={deleteUnavailableReason}
+                        stopUnavailableReason={stopUnavailableReason}
+                      />
+                    }
+                    onReload={() => {
+                      if (!isClearing) connectToEndpoint(streamUrl);
+                    }}
+                    isReloading={isConnecting || isClearing}
+                    isAwaitingSession={isAwaitingSession}
+                    sessionPicker={
+                      // showConnectionLanding is false here, so the receiver is connected.
+                      activeDirectoryUrl ? (
+                        <SessionSwitcher
+                          key={activeDirectoryUrl}
+                          refreshKey={closedSessionUrl}
+                          onRetainedSession={setClosedSessionUrl}
+                          onCurrentSessionChange={updateCurrentSession}
+                          showState={false}
+                          directoryUrl={activeDirectoryUrl}
+                          streamUrl={streamUrl}
+                          selectInitialSession={canAutoSelectSession}
+                          preferredSessionId={linkedSessionId}
+                          onPreferredSessionMissing={onLinkedSessionMissing}
+                          notice={linkedSessionNotice}
+                          onSelect={connectToEndpoint}
+                        />
+                      ) : undefined
+                    }
+                  />
+                ) : activeDirectoryUrl && !isDisconnected ? (
+                  <div className="border-b p-3">
+                    <SessionSwitcher
+                      key={activeDirectoryUrl}
+                      refreshKey={closedSessionUrl}
+                      onRetainedSession={setClosedSessionUrl}
+                      onCurrentSessionChange={updateCurrentSession}
+                      showState={false}
+                      directoryUrl={activeDirectoryUrl}
+                      streamUrl={streamUrl}
+                      selectInitialSession={canAutoSelectSession}
+                      preferredSessionId={linkedSessionId}
+                      onPreferredSessionMissing={onLinkedSessionMissing}
+                      notice={linkedSessionNotice}
+                      onSelect={connectToEndpoint}
+                    />
+                  </div>
+                ) : null}
+                {!showConnectionLanding &&
+                connection === "failed" &&
+                connectionError ? (
+                  <p
+                    role="alert"
+                    className="shrink-0 border-b px-4 py-2 text-xs text-destructive"
+                  >
+                    {connectionError}
+                  </p>
+                ) : null}
+                {!showConnectionLanding ? (
+                  <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-2">
+                    <div className="relative flex min-w-48 flex-1 items-center">
+                      <Search
+                        className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground"
+                        aria-hidden="true"
+                      />
+                      <input
+                        type="search"
+                        aria-label={`Filter ${activeWorkspace.label}`}
+                        value={searchQuery}
+                        onChange={(event) => {
+                          void workspaceQuery.setSearchQuery(
+                            event.target.value,
+                          );
+                        }}
+                        placeholder={`Filter ${activeWorkspace.label.toLowerCase()}…`}
+                        className="h-8 w-full min-w-0 rounded-md border bg-background pr-2 pl-8 text-sm text-foreground outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                      />
+                    </div>
+                    {searchQuery.trim() ? (
+                      <Button
+                        variant="ghost"
+                        className="h-8 shrink-0 px-2 text-xs"
+                        onClick={() => {
+                          void workspaceQuery.setSearchQuery("");
+                        }}
+                      >
+                        Clear filter
+                      </Button>
+                    ) : null}
+                    {supportsFacets && hasRetainedItems ? (
+                      <EventFilterControls
+                        items={workspaceItems}
+                        filters={eventFilters}
+                        showLogger={
+                          workspaceView === "logs" || workspaceView === "live"
+                        }
+                        onChange={(filters) =>
+                          setEventFilterState({ key: filterKey, filters })
+                        }
                       />
                     ) : null}
-                  </ResizableWorkspace>
-                </>
-              )}
-            </section>
+                  </div>
+                ) : null}
+                {message ? (
+                  <div
+                    role="alert"
+                    className="shrink-0 border-b border-amber-500/25 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200"
+                  >
+                    {message}
+                  </div>
+                ) : null}
+
+                {showConnectionLanding ? (
+                  <ConnectionLanding
+                    {...connectionForm}
+                    phase={
+                      connection === "connecting"
+                        ? "probing"
+                        : connection === "failed"
+                          ? "failed"
+                          : "editing"
+                    }
+                  />
+                ) : !hasRetainedItems ? (
+                  <WorkspaceEmptyState {...workspaceEmptyState} />
+                ) : workspaceView === "queries" ||
+                  workspaceView === "resources" ? (
+                  <SpanAnalysis
+                    key={workspaceView}
+                    kind={workspaceView}
+                    traces={traces}
+                    query={searchQuery}
+                    onSelectSpan={selectSpan}
+                  />
+                ) : workspaceView === "web-vitals" ? (
+                  <WebVitalsWorkspace
+                    items={items}
+                    query={searchQuery}
+                    onSelectItem={selectCommandItem}
+                  />
+                ) : workspaceView === "profiles" ? (
+                  <ProfileWorkspace
+                    items={telemetry.profiles}
+                    traces={traces}
+                    query={searchQuery}
+                    selectedId={workspaceQuery.eventId ?? undefined}
+                    onSelect={selectItem}
+                    onSelectTrace={(id) => navigateToCommandTrace("traces", id)}
+                  />
+                ) : workspaceView === "traces" ? (
+                  <TraceWorkspace
+                    emptyState={workspaceEmptyState}
+                    traces={searchedTraces}
+                    profiles={telemetry.profiles}
+                    onSelectProfile={(id) =>
+                      navigateToCommandEvent("profiles", id)
+                    }
+                    selectedTraceId={workspaceQuery.traceId ?? undefined}
+                    selectedSpanId={workspaceQuery.spanId ?? undefined}
+                    onSelectSpan={selectSpan}
+                    onClearSpan={() => {
+                      void workspaceQuery.clearSpan();
+                    }}
+                    onSelectRelatedItem={selectCommandItem}
+                    onSelect={(traceId) => {
+                      void workspaceQuery.selectTrace(traceId);
+                    }}
+                  />
+                ) : (
+                  <>
+                    {workspaceView === "sdks" ? (
+                      <SdkInventory items={items} query={searchQuery} />
+                    ) : null}
+                    <ResizableWorkspace
+                      storageKey="sentry.local.events-width"
+                      listLabel="Events list"
+                      list={
+                        <>
+                          <div className="shrink-0 border-b border-border px-3 py-2">
+                            <div className="flex items-center justify-between gap-2">
+                              <h1
+                                id="event-list-heading"
+                                className="text-sm font-semibold"
+                              >
+                                {activeWorkspace.label}
+                              </h1>
+                              <span className="text-xs tabular-nums text-muted-foreground">
+                                {pluralize(
+                                  searchedItems.length,
+                                  activeWorkspace.singularLabel,
+                                )}
+                              </span>
+                            </div>
+                            {newItemCount > 0 ? (
+                              <button
+                                type="button"
+                                data-opens-detail
+                                className="mt-2 w-full border-t border-border pt-2 text-left text-xs font-medium text-primary transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+                                onClick={() => {
+                                  const latestItem = newItems.at(-1);
+                                  if (latestItem) {
+                                    selectItem(latestItem.id);
+                                  }
+                                }}
+                              >
+                                View{" "}
+                                {pluralize(
+                                  newItemCount,
+                                  `new ${activeWorkspace.singularLabel}`,
+                                )}
+                              </button>
+                            ) : null}
+                          </div>
+                          <ol
+                            data-testid="event-list"
+                            className="min-h-0 flex-1 space-y-px overflow-y-auto"
+                          >
+                            {searchedItems.map((item) => (
+                              <EventEntry
+                                key={item.id}
+                                item={item}
+                                isSelected={item.id === selectedItem?.id}
+                                reveal={item.id === autoSelectedItem?.id}
+                                showTypeBadge={workspaceView !== "envelopes"}
+                                columns={eventFilters.columns}
+                                onSelect={selectItem}
+                              />
+                            ))}
+                            {searchedItems.length === 0 ? (
+                              <li className="px-3 py-4 text-sm text-muted-foreground">
+                                {workspaceEmptyState.title}
+                              </li>
+                            ) : null}
+                          </ol>
+                        </>
+                      }
+                    >
+                      {searchedItems.length === 0 ? (
+                        <WorkspaceEmptyState {...workspaceEmptyState} />
+                      ) : selectedItem ? (
+                        // Using the detail of the viewer's own pick selects it,
+                        // so newer events can't replace what is being read.
+                        <div
+                          className="contents"
+                          onPointerDown={pinAutoSelection}
+                          onFocus={pinAutoSelection}
+                        >
+                          <EventDetail
+                            key={selectedItem.id}
+                            item={selectedItem}
+                            relatedItems={items}
+                            trace={selectedEventTrace}
+                            onSelectSpan={selectSpan}
+                            onSelectRelatedItem={selectCommandItem}
+                          />
+                        </div>
+                      ) : (
+                        <WorkspaceEmptyState
+                          title="Select an event"
+                          description="Pick one from the list to inspect it."
+                        />
+                      )}
+                    </ResizableWorkspace>
+                  </>
+                )}
+              </section>
+            </div>
           </div>
         </div>
-      </div>
+      </DetailDrawerContext.Provider>
       <EventCommandDialog
         enabled={canSearch}
         items={items}

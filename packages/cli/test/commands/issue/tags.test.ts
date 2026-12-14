@@ -114,6 +114,7 @@ function captureContext() {
       stdout.push(String(value));
       return true;
     },
+    isTTY: true,
   };
   const stderrWriter = {
     write(value: string | Uint8Array) {

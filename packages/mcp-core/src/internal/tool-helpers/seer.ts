@@ -5,7 +5,7 @@ import type {
 import { z } from "zod";
 import type { AutofixRunState } from "../../api-client/index";
 import type { Issue } from "../../api-client/types";
-import { isPlainObject } from "../type-guards";
+import { isPlainObject, lookupKnownKey } from "../type-guards";
 
 type AutofixRun = NonNullable<AutofixRunState["autofix"]>;
 
@@ -90,13 +90,13 @@ export function getHumanInterventionGuidance(status: string): string {
   return "";
 }
 
-export const SEER_START_OUT_OF_CREDITS_MESSAGE =
+const SEER_START_OUT_OF_CREDITS_MESSAGE =
   "Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.";
 
-export const SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE =
+const SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE =
   "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.";
 
-const SEER_START_DAILY_CAP_MESSAGE =
+const SEER_DAILY_CAP_MESSAGE =
   "Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.";
 
 const SEER_NO_QUOTA_MESSAGE =
@@ -115,13 +115,31 @@ const SEER_OUT_OF_CREDITS_CODES: Record<
   seer_out_of_quota: false,
 };
 
-/** The out-of-credits message for each 402 `denialReason` in the API schema. */
-const SEER_DENIAL_MESSAGES: Record<
+/** The credit denial reasons in the API schema that the auto-reload link can carry. */
+const SEER_OUT_OF_CREDITS_DENIAL_REASONS: Record<
+  NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
+  true
+> = {
+  daily_cap_exceeded: true,
+  not_enough_credits: true,
+};
+
+/** The out-of-credits message for each 402 `denialReason` in the API schema, for runs not yet started. */
+const SEER_START_DENIAL_MESSAGES: Record<
   NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
   string
 > = {
-  daily_cap_exceeded: SEER_START_DAILY_CAP_MESSAGE,
+  daily_cap_exceeded: SEER_DAILY_CAP_MESSAGE,
   not_enough_credits: SEER_START_OUT_OF_CREDITS_MESSAGE,
+};
+
+/** The out-of-credits message for each run state `credit_denial_reason`, for runs stopped partway. */
+const SEER_CONTINUE_DENIAL_MESSAGES: Record<
+  NonNullable<AutofixPaymentRequiredResponse["denialReason"]>,
+  string
+> = {
+  daily_cap_exceeded: SEER_DAILY_CAP_MESSAGE,
+  not_enough_credits: SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE,
 };
 
 /**
@@ -138,34 +156,39 @@ const SEER_SETUP_REQUIRED_CODES: Record<
 };
 
 /**
- * `values[key]` when `key` is one of the record's own keys, so an untrusted
- * value such as `constructor` from an error body matches nothing.
- */
-function lookupKnownKey<K extends string, V>(
-  values: Record<K, V>,
-  key: unknown,
-): V | undefined {
-  return typeof key === "string" && Object.hasOwn(values, key)
-    ? values[key as K]
-    : undefined;
-}
-
-/**
  * Explain a 402 from starting a run. Sentry tags the 402 with a `code`. Older
  * Sentry versions send the out-of-quota 402 as a bare string with no code, so
  * anything that isn't out of credits is treated as out of quota.
  */
-export function getSeerPaymentRequiredMessage(responseBody: unknown): string {
+export function getSeerPaymentRequiredMessage(
+  responseBody: unknown,
+  autoReloadUrl: string,
+): string {
   if (
     !isPlainObject(responseBody) ||
     !lookupKnownKey(SEER_OUT_OF_CREDITS_CODES, responseBody["code"])
   ) {
     return SEER_NO_QUOTA_MESSAGE;
   }
-  return (
-    lookupKnownKey(SEER_DENIAL_MESSAGES, responseBody["denialReason"]) ??
-    SEER_START_OUT_OF_CREDITS_MESSAGE
-  );
+  const denialReason = responseBody["denialReason"];
+  const message =
+    lookupKnownKey(SEER_START_DENIAL_MESSAGES, denialReason) ??
+    SEER_START_OUT_OF_CREDITS_MESSAGE;
+  return `${message}${formatAutoReloadLink(autoReloadUrl, denialReason)}`;
+}
+
+/**
+ * The auto-reload link, with the denial reason after a colon when it's one
+ * Sentry's billing page knows.
+ */
+function formatAutoReloadLink(
+  autoReloadUrl: string,
+  denialReason: unknown,
+): string {
+  const url = lookupKnownKey(SEER_OUT_OF_CREDITS_DENIAL_REASONS, denialReason)
+    ? `${autoReloadUrl}:${denialReason as string}`
+    : autoReloadUrl;
+  return `\n\n**Configure auto-reload**: ${url}`;
 }
 
 /**
@@ -194,9 +217,14 @@ export function getSeerSetupRequiredMessage(
  */
 export function getFailureReasonGuidance(
   failureReason: string | null | undefined,
+  creditDenialReason: string | null | undefined,
+  autoReloadUrl: string,
 ): string {
   if (failureReason === "out_of_credits") {
-    return `\n${SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE}\n`;
+    const message =
+      lookupKnownKey(SEER_CONTINUE_DENIAL_MESSAGES, creditDenialReason) ??
+      SEER_CONTINUE_OUT_OF_CREDITS_MESSAGE;
+    return `\n${message}${formatAutoReloadLink(autoReloadUrl, creditDenialReason)}\n`;
   }
   return "";
 }

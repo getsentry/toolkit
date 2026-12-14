@@ -32,6 +32,9 @@ import type {
   SentryOrganization,
   SentryProject,
   StackFrame,
+  Stacktrace,
+  StacktraceEntry,
+  ThreadsEntry,
   TraceSpan,
   Writer,
 } from "../../types/index.js";
@@ -163,13 +166,15 @@ type EntryTypeMap = {
   exception: ExceptionEntry;
   breadcrumbs: BreadcrumbsEntry;
   request: RequestEntry;
+  threads: ThreadsEntry;
+  stacktrace: StacktraceEntry;
 };
 
 /**
  * Extract a typed entry from event entries by type
  * @returns The entry if found, null otherwise
  */
-function extractEntry<T extends keyof EntryTypeMap>(
+export function extractEntry<T extends keyof EntryTypeMap>(
   event: SentryEvent,
   type: T,
 ): EntryTypeMap[T] | null {
@@ -1113,13 +1118,31 @@ function formatExceptionValueMarkdown(
   }
   lines.push("");
 
-  const frames = exception.stacktrace?.frames ?? [];
+  const stacktrace = exception.stacktrace
+    ? formatStacktraceMarkdown(exception.stacktrace, eventPlatform)
+    : "";
+  if (stacktrace) {
+    lines.push(stacktrace);
+  }
+
+  return lines.join("\n");
+}
+
+/**
+ * Format a stack trace as markdown: frames innermost first, then registers.
+ */
+export function formatStacktraceMarkdown(
+  stacktrace: Stacktrace,
+  eventPlatform?: string,
+): string {
+  const lines: string[] = [];
+  const frames = stacktrace.frames ?? [];
   const reversedFrames = [...frames].reverse();
   for (const frame of reversedFrames) {
     lines.push(formatStackFrameMarkdown(frame, eventPlatform));
   }
 
-  const registers = exception.stacktrace?.registers;
+  const registers = stacktrace.registers;
   if (registers) {
     const registersSection = formatRegistersMarkdown(registers);
     if (registersSection) {
@@ -1286,7 +1309,7 @@ function formatSpanSimple(span: TraceSpan, opts: FormatSpanOptions): void {
   if (currentDepth < maxDepth) {
     const children = span.children ?? [];
     const childCount = children.length;
-    children.forEach((child, i) => {
+    for (const [i, child] of children.entries()) {
       formatSpanSimple(child, {
         lines,
         prefix: childPrefix,
@@ -1294,7 +1317,7 @@ function formatSpanSimple(span: TraceSpan, opts: FormatSpanOptions): void {
         currentDepth: currentDepth + 1,
         maxDepth,
       });
-    });
+    }
   }
 }
 
@@ -1367,7 +1390,7 @@ export function formatSimpleSpanTree(
     const displaySpans = truncated ? spans.slice(0, MAX_ROOT_SPANS) : spans;
     const displayCount = displaySpans.length;
 
-    displaySpans.forEach((span, i) => {
+    for (const [i, span] of displaySpans.entries()) {
       formatSpanSimple(span, {
         lines,
         prefix: "",
@@ -1375,7 +1398,7 @@ export function formatSimpleSpanTree(
         currentDepth: 1,
         maxDepth: effectiveMaxDepth,
       });
-    });
+    }
 
     if (truncated) {
       const remaining = totalRootSpans - MAX_ROOT_SPANS;
@@ -1711,14 +1734,10 @@ export function formatProjectDetails(
     kvRows.push(["Created", formatLocalDateTime(project.dateCreated)]);
   }
   if (project.organization) {
-    const orgName = resolveOrgDisplayName(
-      project.organization.slug,
-      project.organization.name,
-    );
-    kvRows.push([
-      "Organization",
-      `${text(orgName)} (${inlineCode(project.organization.slug)})`,
-    ]);
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Sentry-compatible servers can omit it
+    const orgSlug = project.organization.slug ?? "—";
+    const orgName = resolveOrgDisplayName(orgSlug, project.organization.name);
+    kvRows.push(["Organization", `${text(orgName)} (${inlineCode(orgSlug)})`]);
   }
   if (project.firstEvent) {
     kvRows.push(["First Event", formatLocalDateTime(project.firstEvent)]);
@@ -2462,6 +2481,10 @@ function getMaxChangelogLines(): number {
   );
 }
 
+/** GitHub releases page filtered to CLI releases (tags `cli@<version>`). */
+const CLI_RELEASES_URL =
+  "https://github.com/getsentry/toolkit/releases?q=cli%40";
+
 /**
  * Format the changelog section as markdown for rendering.
  *
@@ -2488,7 +2511,7 @@ function formatChangelog(data: UpgradeResult): string {
   if (changelog.truncated) {
     const more = changelog.originalCount - changelog.totalItems;
     lines.push(
-      `<muted>...and ${more} more changes — https://github.com/getsentry/cli/releases</muted>`,
+      `<muted>...and ${more} more changes — ${CLI_RELEASES_URL}</muted>`,
     );
   }
 
@@ -2506,8 +2529,8 @@ function formatChangelog(data: UpgradeResult): string {
   const remaining = changelog.originalCount - changelog.totalItems;
   const moreText =
     remaining > 0
-      ? "...and more — https://github.com/getsentry/cli/releases"
-      : "...truncated — https://github.com/getsentry/cli/releases";
+      ? `...and more — ${CLI_RELEASES_URL}`
+      : `...truncated — ${CLI_RELEASES_URL}`;
   clamped.push(isPlainOutput() ? moreText : muted(moreText));
   return clamped.join("\n");
 }

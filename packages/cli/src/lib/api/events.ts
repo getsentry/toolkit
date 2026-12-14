@@ -4,10 +4,13 @@
  * Functions for retrieving, listing, and resolving Sentry events.
  */
 
+import { Readable } from "node:stream";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import {
   type EventAttachmentDetailsResponse,
   getOrganizationIssueEvent,
   getProjectEvent,
+  getProjectEventAttachment,
   listOrganizationIssueEvents,
   listProjectEventAttachments,
   resolveOrganizationEventId as sdkResolveAnEventId,
@@ -118,6 +121,76 @@ export async function listEventAttachments(
     API_MAX_PER_PAGE * MAX_PAGINATION_PAGES + 1,
   );
   return data;
+}
+
+/** Path of one event attachment, for the attachment endpoints. */
+type EventAttachmentPath = {
+  org: string;
+  project: string;
+  eventId: string;
+  attachmentId: string;
+};
+
+function attachmentPath(target: EventAttachmentPath) {
+  return {
+    organization_id_or_slug: target.org,
+    project_id_or_slug: target.project,
+    event_id: target.eventId,
+    attachment_id: target.attachmentId,
+  };
+}
+
+/**
+ * Get one event attachment's metadata.
+ *
+ * @throws {ApiError} On API errors, such as 404 for an unknown attachment
+ */
+export async function getEventAttachment(
+  target: EventAttachmentPath,
+): Promise<EventAttachmentDetailsResponse> {
+  const result = await getProjectEventAttachment({
+    ...getOrgSdkConfig(),
+    path: attachmentPath(target),
+  });
+  return unwrapResult<EventAttachmentDetailsResponse>(
+    result,
+    "Failed to get event attachment",
+  );
+}
+
+/**
+ * Open an event attachment's bytes as a stream, without buffering them.
+ *
+ * Sentry redirects an attachment kept in Objectstore to its region's
+ * Objectstore proxy, which the transport follows like any trusted redirect.
+ *
+ * @throws {ApiError} On API errors, or when the response has no body
+ */
+export async function downloadEventAttachment(
+  target: EventAttachmentPath,
+): Promise<Readable> {
+  const result = await getProjectEventAttachment({
+    ...getOrgSdkConfig(),
+    path: attachmentPath(target),
+    // Any value asks for the bytes instead of the metadata
+    query: { download: "1" },
+    parseAs: "stream",
+  });
+  // With parseAs "stream", data is the response body, not parsed JSON.
+  // lib DOM's ReadableStream is not node:stream/web's, though Node's fetch
+  // returns one.
+  const body = unwrapResult<NodeReadableStream<Uint8Array> | null>(
+    result,
+    "Failed to download event attachment",
+  );
+  if (!body) {
+    throw new ApiError(
+      "Failed to download event attachment",
+      result.response?.status ?? 0,
+      "The response had no body",
+    );
+  }
+  return Readable.fromWeb(body);
 }
 
 /**

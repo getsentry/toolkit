@@ -9,8 +9,17 @@
 // Must stay the first import: later imports can load node:sqlite.
 import "./lib/suppress-sqlite-warning.js";
 import { wrapCall } from "./lib/react-native/wrap-call.js";
+import { warnWhenRunAsSentryCli } from "./lib/sentry-cli-compat.js";
 import { installStreamErrorHandlers } from "./lib/stream-errors.js";
 import { SENTRY_CLI } from "./sentry-cli.js";
+
+/**
+ * `true` in the npm package and the standalone binary. Their main script
+ * (`chunk-main.ts`) runs `__complete` from a bundle of its own,
+ * `complete.cjs`, so the CLI's chunks need no second copy of the
+ * completion engine.
+ */
+declare const SENTRY_CLI_SEPARATE_COMPLETION: boolean | undefined;
 
 // React Native Xcode build wrapper: when the RN build script invokes us in
 // place of NODE_BINARY/HERMES_CLI_PATH (see `react-native xcode`), forward to
@@ -21,9 +30,17 @@ if (process.env["__SENTRY_RN_WRAP_XCODE_CALL"] === "1") {
   process.exit(wrapCall());
 }
 
-// Shell completion runs on every TAB press: load only the completion engine,
-// never the full CLI (`@sentry/node`, the command tree).
-if (process.argv[2] === "__complete") {
+warnWhenRunAsSentryCli(process);
+
+if (
+  process.argv[2] === "__complete" &&
+  !(
+    typeof SENTRY_CLI_SEPARATE_COMPLETION !== "undefined" &&
+    SENTRY_CLI_SEPARATE_COMPLETION
+  )
+) {
+  // Shell completion runs on every TAB press: load only the completion
+  // engine, never the full CLI (`@sentry/node`, the command tree).
   import("./complete-bin.js").catch(() => {
     // Completions should never crash — silently return no results
     process.exitCode = 0;

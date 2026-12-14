@@ -186,6 +186,7 @@ export async function* mapFilesConcurrentStream<TIn, TOut>(
       if (producerDone) {
         break;
       }
+      // oxlint-disable-next-line no-await-in-loop -- the coordinator waits for the next wake-up before it drains the queue again
       await awake;
       resetAwake();
     }

@@ -18,7 +18,7 @@ import {
 } from "../../lib/db/pagination.js";
 import { filterFields } from "../../lib/formatters/json.js";
 import { colorTag } from "../../lib/formatters/markdown.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { type Column, writeTable } from "../../lib/formatters/table.js";
 import { formatRelativeTime } from "../../lib/formatters/time-utils.js";
 import {
@@ -141,7 +141,7 @@ export const revisionsCommand = buildCommand({
   output: {
     human: formatRevisionsHuman,
     jsonTransform: jsonTransformRevisions,
-    schema: DashboardRevisionSchema,
+    schema: listOf(DashboardRevisionSchema),
   },
   parameters: {
     positional: dashboardArguments({

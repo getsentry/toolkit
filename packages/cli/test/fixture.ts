@@ -64,24 +64,29 @@ export function getCliCommand(): [string, ...string[]] {
     }
     return [binaryPath];
   }
+  // Absolute, so a test can run the CLI in a directory of its own
+  const cliDir = join(import.meta.dirname, "..");
   return [
     "node",
     "--experimental-strip-types",
     "--import",
-    "./script/require-shim.mjs",
-    "src/bin.ts",
+    join(cliDir, "script/require-shim.mjs"),
+    join(cliDir, "src/bin.ts"),
   ];
 }
+
+/** Where to run the CLI and what to add to its environment. */
+type RunOptions = {
+  cwd?: string;
+  env?: Record<string, string>;
+};
 
 /**
  * Run CLI command and capture output.
  */
 export async function runCli(
   args: string[],
-  options?: {
-    cwd?: string;
-    env?: Record<string, string>;
-  },
+  options?: RunOptions,
 ): Promise<CliResult> {
   const cliDir = join(import.meta.dirname, "..");
   const [cmdBin, ...cmdArgs] = getCliCommand();
@@ -114,7 +119,7 @@ export async function runCli(
 }
 
 export type E2EContext = {
-  run: (args: string[]) => Promise<CliResult>;
+  run: (args: string[], options?: RunOptions) => Promise<CliResult>;
   /** Write auth token directly to this context's config directory (race-safe) */
   setAuthToken: (token: string) => Promise<void>;
   configDir: string;
@@ -139,14 +144,16 @@ export function createE2EContext(
   return {
     configDir,
     serverUrl,
-    run: (args: string[]) =>
+    run: (args: string[], options?: RunOptions) =>
       runCli(args, {
+        ...options,
         env: {
           SENTRY_AUTH_TOKEN: "",
           SENTRY_TOKEN: "",
           [CONFIG_DIR_ENV_VAR]: configDir,
           SENTRY_URL: serverUrl,
           SENTRY_CLI_NO_TELEMETRY: "1",
+          ...options?.env,
         },
       }),
     /**

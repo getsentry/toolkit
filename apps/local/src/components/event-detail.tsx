@@ -23,9 +23,11 @@ import { formatTimestamp } from "@/lib/presentation.ts";
 import { getEventExceptions } from "@/lib/exceptions.ts";
 import type { TraceGroup } from "@/lib/trace-model.ts";
 import { Badge } from "./ui/badge.tsx";
+import { LogLevelBadge } from "./log-level-badge.tsx";
 import { ExceptionOverview } from "./exception-overview.tsx";
 import { TraceWaterfall } from "./trace-waterfall.tsx";
 import {
+  AttributeSection,
   DetailFields,
   InspectorTabs,
   RelatedTelemetry,
@@ -187,34 +189,44 @@ export function EventDetail({
       }
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <header className="flex shrink-0 flex-wrap items-start justify-between gap-2 border-b border-border px-3 py-2">
-        <div className="flex min-w-0 flex-1 items-start gap-2">
-          <Badge>
-            {item.type === "envelope"
-              ? "Envelope"
-              : item.type === "event"
-                ? kind
-                : (metadata.operation ?? item.type)}
-          </Badge>
-          <h2 className="min-w-0 whitespace-pre-wrap break-words text-sm font-medium">
-            {item.type === "envelope" ? "Raw envelope" : metadata.title}
-          </h2>
+      {/* A narrow inspector, such as the phone drawer, puts the time and
+          actions on their own row under the title. */}
+      <header className="@container shrink-0 border-b border-border px-3 py-2">
+        <div className="flex flex-col gap-1.5 @md:flex-row @md:items-center @md:justify-between @md:gap-2">
+          <div className="flex min-w-0 flex-1 items-center gap-2">
+            {item.type === "log" && metadata.level ? (
+              <LogLevelBadge level={metadata.level} />
+            ) : (
+              <Badge>
+                {item.type === "envelope"
+                  ? "Envelope"
+                  : item.type === "event"
+                    ? kind
+                    : (metadata.operation ?? item.type)}
+              </Badge>
+            )}
+            <h2 className="min-w-0 whitespace-pre-wrap break-words text-sm font-medium">
+              {item.type === "envelope" ? "Raw envelope" : metadata.title}
+            </h2>
+          </div>
+          <div className="flex shrink-0 items-center justify-between gap-2">
+            {item.type === "event" ? (
+              <Button
+                variant="ghost"
+                className="order-last h-7 px-2 text-xs @md:order-none"
+                onClick={() => {
+                  void copyForAi(errorMarkdown(item));
+                  setCopiedForAi(true);
+                }}
+              >
+                {copiedForAi ? "Copied for AI" : "Copy for AI"}
+              </Button>
+            ) : null}
+            <time className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
+              {formatTimestamp(itemTime(item))}
+            </time>
+          </div>
         </div>
-        {item.type === "event" ? (
-          <Button
-            variant="ghost"
-            className="h-7 px-2 text-xs"
-            onClick={() => {
-              void copyForAi(errorMarkdown(item));
-              setCopiedForAi(true);
-            }}
-          >
-            {copiedForAi ? "Copied for AI" : "Copy for AI"}
-          </Button>
-        ) : null}
-        <time className="shrink-0 font-mono text-xs tabular-nums text-muted-foreground">
-          {formatTimestamp(itemTime(item))}
-        </time>
       </header>
       <InspectorTabs
         key={`${item.id}:${item.type}`}
@@ -267,17 +279,12 @@ export function EventDetail({
               label="Event details"
               fields={detailFields}
             />
-            {attributes.length ? (
-              <section className="space-y-2">
-                <h3 className="text-sm font-medium">Attributes</h3>
-                <DetailFields
-                  label={
-                    item.type === "log" ? "Log attributes" : "Event attributes"
-                  }
-                  fields={attributes}
-                />
-              </section>
-            ) : null}
+            <AttributeSection
+              kind={item.type === "log" ? "Log" : "Event"}
+              fields={attributes}
+              // Log SDKs fill server.address with the host name on their own.
+              sdkKeys={item.type === "log" ? ["server.address"] : []}
+            />
             {item.type === "event" && attachments.length ? (
               <section className="space-y-2">
                 <h3 className="text-sm font-medium">Attachments</h3>

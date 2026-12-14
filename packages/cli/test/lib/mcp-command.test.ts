@@ -198,6 +198,7 @@ describe("running `mcp`", () => {
       mocks.serveMcp.mockClear();
       process.exitCode = originalExitCode;
 
+      // oxlint-disable-next-line no-await-in-loop -- each case clears the shared serveMcp mock and exit code
       await runCli(
         [...leading, "mcp", "--host=sentry.example.com"],
         SENTRY_CLI,

@@ -105,12 +105,13 @@ export async function chunkBuild(
   entries: MainChunkBuild["entries"],
 ): Promise<MainChunkBuild> {
   const sorted = [...files].sort();
+  const contents = await Promise.all(sorted.map((file) => readFile(file)));
   const hash = createHash("sha256");
-  for (const file of sorted) {
+  for (const [index, file] of sorted.entries()) {
     hash
       .update(basename(file))
       .update("\0")
-      .update(await readFile(file));
+      .update(contents[index] ?? "");
   }
   return {
     id: hash.digest("hex").slice(0, 16),

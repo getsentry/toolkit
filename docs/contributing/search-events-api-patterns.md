@@ -123,7 +123,7 @@ https://us.sentry.io/api/0/organizations/sentry/events/?dataset=spans&field=ai.m
 - Does NOT support timestamp filters in query (use `statsPeriod` instead)
 - Severity levels: fatal, error, warning, info, debug, trace
 - Common aggregate functions: `count()`, `epm()`
-- Regex filters on string attributes: `message://timeout after \d+ms//` (RE2, unquoted, max 64 characters); prefer wildcards for plain substrings, prefixes, and suffixes
+- Regex filters on string attributes: `message://timeout after \d+ms//` (RE2, unquoted, max 256 characters); prefer wildcards for plain substrings, prefixes, and suffixes
 
 #### Metrics Dataset
 
@@ -255,6 +255,59 @@ Query: has:request.url
 Fields: ["id", "span.op", "span.description", "span.duration", "transaction", "timestamp", "project", "trace", "request.url", "request.method"]
 Sort: -timestamp
 Dataset: spans
+```
+
+## Explicit time series
+
+`search_errors`, `search_traces`, `search_logs`, and `search_metrics` accept
+`timeSeries` for ungrouped searches. Pass filters in Sentry search syntax as
+`query`. The tools send the query directly to Sentry and work without an AI
+provider. Put the aggregates in `timeSeries.axes` and omit `fields` and `sort`.
+Transformations are optional, and the errors dataset doesn't accept them:
+Sentry runs fill and smooth only on the spans, logs, and metrics datasets.
+
+```json
+{
+  "organizationSlug": "my-org",
+  "query": "span.op:http.server",
+  "period": "24h",
+  "timeSeries": {
+    "interval": "1h",
+    "axes": [
+      { "yAxis": "avg(span.duration)" },
+      {
+        "yAxis": "avg(span.duration)",
+        "transformations": ["fill(locf)", "smooth(sma,5)"]
+      }
+    ]
+  }
+}
+```
+
+Sentry applies each axis's transformations in list order. Repeated aggregates
+remain separate series. Omit `interval` to let Sentry choose the bucket size.
+For metrics, use a single aggregate per axis and include the metric name, type,
+and unit so the Explore link can identify the metric. Supported metric types are
+`counter`, `gauge`, and `distribution`. For example, use
+`sum(value,request.count,counter,none)`.
+
+The structured `timeSeries` result contains the bucket values, unit, and
+transformation flags for each series.
+The maximum bucket identifies whether its value came from a transformed series.
+
+## Cross-event filters
+
+`search_traces` accepts `crossEventQueries` to keep only spans whose trace also
+has a matching span, log, or metric. Each of `spanQuery`, `logQuery`, and
+`metricQuery` uses that dataset's search syntax and runs as written. They apply
+to row searches and to `timeSeries`.
+
+```json
+{
+  "organizationSlug": "my-org",
+  "query": "span.op:http.server",
+  "crossEventQueries": { "logQuery": "severity:error" }
+}
 ```
 
 ## Common Pitfalls
@@ -529,9 +582,16 @@ This graceful degradation ensures queries still work even if custom attributes c
 
 The search_events tool handles the complexity of multiple API patterns:
 
-1. **AI Translation Layer**
-   - Uses OpenAI GPT-5 to translate natural language to Sentry query syntax
-   - Maintains dataset-specific system prompts with examples
+1. **Run as written**
+   - The query, fields, and sort run exactly as the caller wrote them; nothing
+     translates them first
+   - The tool descriptions link the search syntax docs
+     (https://docs.sentry.io/concepts/search/) instead of teaching the syntax
+     inline. `tools/support/search-events/search-syntax.ts` holds that pointer
+     and the syntax text the suggestion agent prompt uses
+   - When Sentry rejects the query or it matches nothing, the search agent
+     suggests a fix that the result shows as a hint and never runs;
+     `search_issues` asks only on a rejection
    - Aggregate functions and groupBy fields are derived from the fields array
 
 2. **Field Handling**

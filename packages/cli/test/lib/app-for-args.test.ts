@@ -25,6 +25,7 @@ describe("routesForArgs", () => {
       ["sourcemaps", "upload"],
       ["help", "sourcemaps"],
     ],
+    [["organizations"], ["help", "organizations", "org"]],
     // Global flags before the route name, with and without values
     [
       ["--verbose", "--log-level", "debug", "issue", "list"],
@@ -124,6 +125,19 @@ describe("loadAppForArgs", () => {
     ]);
     expect(loaded.routes.getRoutingTargetForInput("project")).toBe(
       routes.getRoutingTargetForInput("project"),
+    );
+  });
+
+  test("`organizations` is a hidden alias of `orgs`", async () => {
+    const loaded = await loadAppForArgs(["organizations"]);
+
+    expect(
+      loaded.routes
+        .getAllEntries()
+        .map((entry) => [entry.name.original, entry.hidden]),
+    ).toContainEqual(["organizations", true]);
+    expect(loaded.routes.getRoutingTargetForInput("organizations")).toBe(
+      routes.getRoutingTargetForInput("orgs"),
     );
   });
 

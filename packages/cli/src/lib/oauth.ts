@@ -11,7 +11,7 @@ import {
 } from "@sentry/toolkit-core/oauth-device";
 import { advanceDevicePoll } from "@sentry/toolkit-core/oauth-poll";
 import { safeParse } from "valibot";
-import type { TokenResponse } from "../types/index.js";
+import type { DeviceCodeResponse, TokenResponse } from "../types/index.js";
 import {
   DeviceCodeResponseSchema,
   TokenErrorResponseSchema,
@@ -75,7 +75,7 @@ const DEFAULT_OAUTH_CLIENT_ID =
  * @see script/build.ts
  */
 declare const SENTRY_CLIENT_ID_BUILD: string | undefined;
-function getClientId(): string {
+export function getClientId(): string {
   return (
     getEnv()["SENTRY_CLIENT_ID"] ??
     (typeof SENTRY_CLIENT_ID_BUILD !== "undefined"
@@ -89,6 +89,7 @@ export const OAUTH_SCOPES: readonly string[] = [
   "project:read",
   "project:write",
   "project:admin",
+  "project:releases",
   "org:read",
   "org:integrations",
   "event:read",
@@ -101,8 +102,45 @@ export const OAUTH_SCOPES: readonly string[] = [
   "alerts:write",
 ];
 
+/**
+ * Opt-in scopes the default login also requests, so `sentry token` commands
+ * work without re-authorizing. They stay out of {@link OAUTH_SCOPES}, so a
+ * login without them isn't stale and isn't re-authorized on upgrade. Servers
+ * that don't know one (older self-hosted) reject the whole device-flow
+ * request, so {@link requestDeviceCode} drops it and asks again.
+ */
+const OAUTH_OPTIONAL_SCOPES: ReadonlySet<string> = new Set([
+  "org:tokens",
+  "org:ci",
+]);
+
 /** Space-joined scope string for OAuth requests (full default set). */
-const SCOPES = OAUTH_SCOPES.join(" ");
+const SCOPES = [...OAUTH_SCOPES, ...OAUTH_OPTIONAL_SCOPES].join(" ");
+
+const UNKNOWN_SCOPE_RE = /^Unknown scope: (\S+)$/;
+
+/**
+ * The opt-in scope a device-code error rejects as unknown, if any.
+ *
+ * @param errorText - Body of the failed device-code response
+ */
+function unknownOptionalScope(errorText: string): string | undefined {
+  let body: unknown;
+  try {
+    body = JSON.parse(errorText);
+  } catch (error) {
+    logger.debug("Non-JSON error from device code endpoint", error);
+    return;
+  }
+  const parsed = safeParse(TokenErrorResponseSchema, body);
+  if (!parsed.success || parsed.output.error !== "invalid_scope") {
+    return;
+  }
+  const scope = UNKNOWN_SCOPE_RE.exec(
+    parsed.output.error_description ?? "",
+  )?.[1];
+  return scope && OAUTH_OPTIONAL_SCOPES.has(scope) ? scope : undefined;
+}
 
 /**
  * Read-only subset of {@link OAUTH_SCOPES}.
@@ -117,7 +155,7 @@ const OAUTH_SCOPES_READ_ONLY: readonly string[] = OAUTH_SCOPES.filter((scope) =>
   scope.endsWith(":read"),
 );
 
-/** Lookup set of all canonical Sentry scopes for `--scope` validation. */
+/** Scopes this CLI knows; `--scope` warns about any other. */
 const KNOWN_SCOPE_SET = new Set<string>(SENTRY_SCOPES);
 
 /**
@@ -128,7 +166,7 @@ const KNOWN_SCOPE_SET = new Set<string>(SENTRY_SCOPES);
 export type OAuthScopeSelection = {
   /** Request only the read-only subset of {@link OAUTH_SCOPES}. */
   readOnly?: boolean;
-  /** Explicit list of scopes to request. Validated against {@link SENTRY_SCOPES}. */
+  /** Explicit list of scopes to request. Unknown ones get a warning. */
   scopes?: readonly string[];
 };
 
@@ -136,12 +174,12 @@ export type OAuthScopeSelection = {
  * Resolve the space-joined OAuth scope string for a device-flow request.
  *
  * Precedence: explicit `scopes` → `readOnly` subset → full default
- * ({@link SCOPES}). Explicit scopes are validated against the canonical
- * {@link SENTRY_SCOPES} set and normalized to lowercase; duplicates are
- * collapsed while preserving first-seen order.
+ * ({@link SCOPES}). Explicit scopes are normalized to lowercase; duplicates
+ * are collapsed while preserving first-seen order. A scope missing from
+ * {@link SENTRY_SCOPES} gets a warning but is still requested: Sentry is the
+ * authority, and a newer server can know scopes this CLI release doesn't.
  *
- * @throws {ValidationError} when `scopes` is empty after normalization, or
- *   contains a value that is not a known Sentry scope.
+ * @throws {ValidationError} when `scopes` is empty after normalization.
  */
 export function resolveOAuthScopeString(
   selection: OAuthScopeSelection = {},
@@ -156,8 +194,8 @@ export function resolveOAuthScopeString(
 }
 
 /**
- * Validate, lowercase, and de-duplicate an explicit scope list into a
- * space-joined string. Order of first appearance is preserved.
+ * Lowercase and de-duplicate an explicit scope list into a space-joined
+ * string. Order of first appearance is preserved.
  */
 function normalizeExplicitScopes(scopes: readonly string[]): string {
   const seen = new Set<string>();
@@ -167,16 +205,14 @@ function normalizeExplicitScopes(scopes: readonly string[]): string {
     if (!scope) {
       continue;
     }
+    if (seen.has(scope)) {
+      continue;
+    }
     if (!KNOWN_SCOPE_SET.has(scope)) {
-      throw new ValidationError(
-        `Invalid scope "${raw}". Must be one of: ${SENTRY_SCOPES.join(", ")}`,
-        "scope",
-      );
+      logger.warn(`Unknown scope "${scope}"`);
     }
-    if (!seen.has(scope)) {
-      seen.add(scope);
-      out.push(scope);
-    }
+    seen.add(scope);
+    out.push(scope);
   }
   if (out.length === 0) {
     throw new ValidationError("No scopes provided to --scope", "scope");
@@ -269,23 +305,53 @@ function assertRefreshHostTrusted(refreshUrl: string): string {
 /**
  * Request a device code from Sentry's device authorization endpoint.
  *
- * @param scope - Space-joined scope string to request. Defaults to the full
- *   {@link SCOPES} set. Use {@link resolveOAuthScopeString} to build it.
+ * @param scope - Space-joined scope string to request. Omit it for the default
+ *   login: the full {@link SCOPES} set, minus any opt-in scope the server
+ *   doesn't know. An explicit string is requested as is, even when it equals
+ *   the defaults, because its caller needs every scope in it.
  * @param loginHint - Email of the account expected to approve the request
  */
-async function requestDeviceCode(scope: string = SCOPES, loginHint?: string) {
+async function requestDeviceCode(
+  scope: string | undefined,
+  loginHint?: string,
+): Promise<DeviceCodeResponse> {
+  return await requestDeviceCodeFor(scope ?? SCOPES, loginHint, !scope);
+}
+
+async function requestDeviceCodeFor(
+  scope: string,
+  loginHint: string | undefined,
+  dropUnknownOptional: boolean,
+): Promise<DeviceCodeResponse> {
   const clientId = getClientId();
+  const host = getSentryUrl();
   const response = await fetchWithConnectionError(
-    `${getSentryUrl()}/oauth/device/code/`,
+    `${host}/oauth/device/code/`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      redirect: "error",
       body: deviceCodeRequestBody(clientId, scope, loginHint),
     },
+    isLoginTrustAnchorFor(host) || undefined,
   );
 
   if (!response.ok) {
     const errorText = await response.text();
+    const requested = scope.split(" ");
+    const unknown = dropUnknownOptional
+      ? unknownOptionalScope(errorText)
+      : undefined;
+    if (unknown && requested.includes(unknown)) {
+      logger.debug(
+        `Sentry doesn't know the ${unknown} scope; requesting the login without it`,
+      );
+      return await requestDeviceCodeFor(
+        requested.filter((s) => s !== unknown).join(" "),
+        loginHint,
+        true,
+      );
+    }
     throw new ApiError(
       "Failed to initiate device flow",
       response.status,
@@ -324,13 +390,16 @@ async function requestDeviceCode(scope: string = SCOPES, loginHint?: string) {
  * Poll Sentry's token endpoint for the access token
  */
 async function pollForToken(deviceCode: string): Promise<TokenResponse> {
+  const host = getSentryUrl();
   const response = await fetchWithConnectionError(
-    `${getSentryUrl()}/oauth/token/`,
+    `${host}/oauth/token/`,
     {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      redirect: "error",
       body: deviceTokenRequestBody(getClientId(), deviceCode),
     },
+    isLoginTrustAnchorFor(host) || undefined,
   );
 
   let data: unknown;
@@ -418,8 +487,9 @@ async function attemptPoll(
  *
  * @param callbacks - Callbacks for UI updates during the flow
  * @param timeout - Maximum time to wait for authorization in ms (default: 10 minutes)
- * @param scope - Space-joined scope string to request. Defaults to the full
- *   {@link SCOPES} set. Build it via {@link resolveOAuthScopeString}.
+ * @param scope - Space-joined scope string to request. Omit it for the default
+ *   login (see {@link requestDeviceCode}). Build it via
+ *   {@link resolveOAuthScopeString}.
  * @param loginHint - Email of the account expected to approve the request.
  *   Sentry refuses approval from any other signed-in user.
  * @returns The token response containing access_token and metadata
@@ -429,7 +499,7 @@ async function attemptPoll(
 export async function performDeviceFlow(
   callbacks: DeviceFlowCallbacks,
   timeout = 600_000, // 10 minutes default (matches Sentry's expires_in)
-  scope: string = SCOPES,
+  scope?: string,
   loginHint?: string,
 ): Promise<TokenResponse> {
   // Step 1: Request device code
@@ -457,8 +527,10 @@ export async function performDeviceFlow(
 
   // Step 2: Poll for token
   while (Date.now() < timeoutAt) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await sleep(pollInterval * 1000);
 
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const result = await attemptPoll(device_code, pollInterval);
 
     switch (result.status) {
@@ -496,6 +568,10 @@ export type StoreTokenOptions = {
    * (scope recovery for an account picked for the target org).
    */
   accountId?: string | undefined;
+  /**
+   * OAuth client ID that issued the token. Defaults to {@link getClientId}.
+   */
+  clientId?: string | undefined;
 };
 
 /**
@@ -516,6 +592,7 @@ export async function completeOAuthFlow(
     tokenResponse.refresh_token,
     {
       host: getSentryUrl(),
+      clientId: options.clientId ?? getClientId(),
       newAccount: options.newAccount,
       accountId: options.accountId,
     },
@@ -543,9 +620,9 @@ export async function setApiToken(
 /** Refresh an access token using a refresh token. */
 export async function refreshAccessToken(
   refreshToken: string,
-  options: { credentialHost: string },
+  options: { credentialHost: string; clientId?: string | undefined },
 ): Promise<TokenResponse> {
-  const clientId = getClientId();
+  const clientId = options.clientId || getClientId();
   const credentialHost = assertRefreshHostTrusted(options.credentialHost);
 
   const response = await fetchWithConnectionError(

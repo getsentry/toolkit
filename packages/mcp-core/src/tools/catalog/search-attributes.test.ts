@@ -1,4 +1,4 @@
-import { mswServer } from "@sentry/mcp-server-mocks";
+import { mswServer, organizationFixture } from "@sentry/mcp-server-mocks";
 import { APICallError, generateText } from "ai";
 import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,7 +6,13 @@ import { z } from "zod";
 import { ApiNotFoundError } from "../../api-client";
 import * as logging from "../../telem/logging";
 import { getServerContext } from "../../test-setup.js";
+import {
+  assertStructuredOnlyResult,
+  getStructuredContent,
+} from "../../test-utils/structured-content.js";
+import type { SearchAttributesOutput } from "../support/search-attributes/format";
 import searchAttributes from "./search-attributes.js";
+import { KEY_CAP_NOTE } from "../support/search-attributes/format";
 
 vi.mock("@ai-sdk/openai", () => {
   const mockModel = vi.fn(() => "mocked-model");
@@ -27,6 +33,9 @@ vi.mock("ai", async (importOriginal) => {
 
 const ATTRIBUTES_URL =
   "https://sentry.io/api/0/organizations/sentry-mcp-evals/trace-items/attributes/";
+const DETAILS_URL = `${ATTRIBUTES_URL}details/`;
+const ORGANIZATION_URL =
+  "https://sentry.io/api/0/organizations/sentry-mcp-evals/";
 
 const mockGenerateText = vi.mocked(generateText);
 
@@ -90,9 +99,35 @@ function manyAttributes(
 /** A full page of string keys, so the list looks cut off. */
 const FULL_PAGE = manyAttributes(1000);
 
-/** The keys in the output's attribute table, in order. */
-function tableKeys(output: string): string[] {
-  return [...output.matchAll(/^\| `([^`]+)` \|/gm)].map(([, key]) => key!);
+/**
+ * One attribute for each kind of detail the output shows: aliases and
+ * examples, a deprecation with its replacement, and a custom key with none.
+ */
+const HTTP_ATTRIBUTES: AttributeFixture[] = [
+  {
+    key: "http.request.method",
+    name: "http.request.method",
+    attributeType: "string",
+    attributeSource: { source_type: "sentry" },
+    secondaryAliases: ["method"],
+    context: { brief: "The HTTP request method.", examples: ["GET", "POST"] },
+  },
+  {
+    key: "http.method",
+    name: "http.method",
+    attributeType: "string",
+    attributeSource: { source_type: "sentry" },
+    context: {
+      brief: "The HTTP method used.",
+      isDeprecated: true,
+      replacementAttribute: "http.request.method",
+    },
+  },
+  userAttribute("app.tier"),
+];
+
+function keys(attributes: { key: string }[]): string[] {
+  return attributes.map(({ key }) => key);
 }
 
 /** Serve attributes per `substringMatch` and record each one requested. */
@@ -111,14 +146,62 @@ function serveAttributes(
   return substrings;
 }
 
-function search(params: Record<string, unknown>) {
-  return searchAttributes.handler(
+/** Details with nothing beyond what the attributes list already has. */
+function bareDetails(name: string, attributeType: string): AttributeFixture {
+  return {
+    name,
+    attributeType,
+    attributeSource: { source_type: "user" },
+    datasets: ["spans"],
+    stats: {
+      spans: { lastSeen: null, cardinality: null, modifiedCount: null },
+    },
+    lastSeen: null,
+  };
+}
+
+/** Serve each attribute's details and record each request's query params. */
+function serveAttributeDetails(
+  respond: (name: string, attributeType: string) => AttributeFixture | Response,
+) {
+  const requests: Record<string, string>[] = [];
+  mswServer.use(
+    http.get(DETAILS_URL, ({ request }) => {
+      const params = new URL(request.url).searchParams;
+      requests.push(Object.fromEntries(params));
+      const body = respond(
+        params.get("attributeName") ?? "",
+        params.get("attributeType") ?? "",
+      );
+      return body instanceof Response ? body : HttpResponse.json(body);
+    }),
+  );
+  return requests;
+}
+
+/** Serve the organization with these features and record each request's query params. */
+function serveOrganizationFeatures(features: string[]) {
+  const requests: Record<string, string>[] = [];
+  mswServer.use(
+    http.get(ORGANIZATION_URL, ({ request }) => {
+      requests.push(Object.fromEntries(new URL(request.url).searchParams));
+      return HttpResponse.json({ ...organizationFixture, features });
+    }),
+  );
+  return requests;
+}
+
+async function search(params: Record<string, unknown>) {
+  const result = await searchAttributes.handler(
     z.object(searchAttributes.inputSchema).parse({
       organizationSlug: "sentry-mcp-evals",
+      projectSlug: "sentry-mcp-evals",
       ...params,
     }),
     getServerContext(),
   );
+  assertStructuredOnlyResult(result);
+  return getStructuredContent<SearchAttributesOutput>(result);
 }
 
 describe("search_attributes", () => {
@@ -132,6 +215,8 @@ describe("search_attributes", () => {
     vi.stubEnv("OPENAI_API_KEY", "test-key");
     vi.stubEnv("ANTHROPIC_API_KEY", "");
     vi.stubEnv("OPENROUTER_API_KEY", "");
+    // The details requests need this feature. Tests that check it override it.
+    serveOrganizationFeatures(["attribute-management"]);
   });
 
   afterEach(() => {
@@ -141,14 +226,19 @@ describe("search_attributes", () => {
   });
 
   describe("requests", () => {
-    it("requires a spans, logs, or metrics dataset", async () => {
-      await expect(search({})).rejects.toThrowErrorMatchingInlineSnapshot(
-        `[UserInputError: Choose a dataset: \`spans\` (requests, latency, database and AI calls), \`logs\` (log lines), or \`metrics\` (counters, gauges, distributions).]`,
-      );
+    it("requires a spans, logs, or metrics dataset", () => {
       expect(() =>
-        z
-          .object(searchAttributes.inputSchema)
-          .parse({ organizationSlug: "sentry-mcp-evals", dataset: "errors" }),
+        z.object(searchAttributes.inputSchema).parse({
+          organizationSlug: "sentry-mcp-evals",
+          projectSlug: "sentry-mcp-evals",
+        }),
+      ).toThrow();
+      expect(() =>
+        z.object(searchAttributes.inputSchema).parse({
+          organizationSlug: "sentry-mcp-evals",
+          projectSlug: "sentry-mcp-evals",
+          dataset: "errors",
+        }),
       ).toThrow();
     });
 
@@ -174,11 +264,209 @@ describe("search_attributes", () => {
         statsPeriod: "7d",
         expand: "context",
       });
-      expect(output).toContain(
+      expect(output.attributes).toEqual([]);
+      expect(output.notes).toContain(
         "No metric attributes were seen in the last 7d.",
       );
       // Nothing to match, so the agent isn't called.
       expect(mockGenerateText).not.toHaveBeenCalled();
+    });
+
+    it("fetches only the best match's details, with its name, type, project, and period", async () => {
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      const requests = serveAttributeDetails(bareDetails);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({
+          best: "http.request.method",
+          candidates: ["http.method"],
+        }),
+      );
+
+      await search({
+        projectSlug: "cloudflare-mcp",
+        query: "HTTP method",
+        dataset: "spans",
+        period: "7d",
+      });
+
+      // The endpoint searches every dataset, so none is sent.
+      expect(requests).toEqual([
+        {
+          attributeName: "http.request.method",
+          attributeType: "string",
+          attributeSource: "sentry",
+          project: "4509109104082945",
+          statsPeriod: "7d",
+        },
+      ]);
+    });
+
+    it("skips the feature check and the details without a best match", async () => {
+      const organizationRequests = serveOrganizationFeatures([
+        "attribute-management",
+      ]);
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      const detailsRequests = serveAttributeDetails(bareDetails);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({
+          best: null,
+          candidates: ["http.request.method", "http.method"],
+        }),
+      );
+
+      const output = await search({
+        projectSlug: null,
+        query: "HTTP method",
+        dataset: "spans",
+      });
+
+      expect(organizationRequests).toEqual([]);
+      expect(detailsRequests).toEqual([]);
+      // Nothing to look up, so there's no note asking for a project.
+      expect(output.notes).toEqual([
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("reports details requests that fail with a server error", async () => {
+      const logIssue = vi.spyOn(logging, "logIssue").mockReturnValue(undefined);
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      // 501 isn't retried, which keeps the test fast.
+      serveAttributeDetails(() =>
+        HttpResponse.json({ detail: "Server error" }, { status: 501 }),
+      );
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ best: "http.request.method", candidates: [] }),
+      );
+
+      const output = await search({ query: "HTTP method", dataset: "spans" });
+
+      expect(output.best).toMatchObject({
+        key: "http.request.method",
+        lastSeen: null,
+      });
+      expect(output.notes).toEqual([
+        "Use a key with `search_traces` to query its values.",
+        "Some additional attribute details are unavailable.",
+      ]);
+      expect(logIssue).toHaveBeenCalledExactlyOnceWith(
+        expect.any(Error),
+        expect.objectContaining({
+          loggerScope: ["tools", "search-attributes", "attribute-details"],
+          contexts: {
+            request: expect.objectContaining({
+              attributeName: "http.request.method",
+            }),
+          },
+        }),
+      );
+    });
+
+    it("keeps the matches when the details API returns 404", async () => {
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      serveAttributeDetails(() =>
+        HttpResponse.json({ detail: "Attribute not found." }, { status: 404 }),
+      );
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ best: "http.request.method", candidates: [] }),
+      );
+
+      const output = await search({ query: "HTTP method", dataset: "spans" });
+
+      expect(output.best).toMatchObject({
+        key: "http.request.method",
+        description: "The HTTP request method.",
+        changelog: [],
+        lastSeen: null,
+      });
+      expect(output.notes).toEqual([
+        "Use a key with `search_traces` to query its values.",
+        "Some additional attribute details are unavailable.",
+      ]);
+    });
+
+    it("skips the details requests when the org lacks attribute management", async () => {
+      const organizationRequests = serveOrganizationFeatures([]);
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      const detailsRequests = serveAttributeDetails(bareDetails);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ best: "http.request.method", candidates: [] }),
+      );
+
+      const output = await search({ query: "HTTP method", dataset: "spans" });
+
+      // Sentry only lists features when asked for them.
+      expect(organizationRequests).toMatchObject([
+        { include_feature_flags: "1" },
+      ]);
+      expect(detailsRequests).toEqual([]);
+      expect(output.best).toMatchObject({
+        key: "http.request.method",
+        lastSeen: null,
+      });
+      expect(output.notes).toEqual([
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("skips the details requests when the feature check fails", async () => {
+      const logIssue = vi.spyOn(logging, "logIssue").mockReturnValue(undefined);
+      mswServer.use(
+        http.get(ORGANIZATION_URL, () =>
+          HttpResponse.json({ detail: "Forbidden" }, { status: 403 }),
+        ),
+      );
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      const detailsRequests = serveAttributeDetails(bareDetails);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ best: "http.request.method", candidates: [] }),
+      );
+
+      const output = await search({ query: "HTTP method", dataset: "spans" });
+
+      expect(detailsRequests).toEqual([]);
+      expect(output.best).toMatchObject({ key: "http.request.method" });
+      expect(output.notes).not.toContain(
+        "Some additional attribute details are unavailable.",
+      );
+      expect(logIssue).not.toHaveBeenCalled();
+    });
+
+    it("searches every project and skips the details without a project", async () => {
+      const organizationRequests = serveOrganizationFeatures([
+        "attribute-management",
+      ]);
+      let attributesParams: Record<string, string> | undefined;
+      mswServer.use(
+        http.get(ATTRIBUTES_URL, ({ request }) => {
+          attributesParams = Object.fromEntries(
+            new URL(request.url).searchParams,
+          );
+          return HttpResponse.json(HTTP_ATTRIBUTES);
+        }),
+      );
+      const detailsRequests = serveAttributeDetails(bareDetails);
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ best: "http.request.method", candidates: [] }),
+      );
+
+      const output = await search({
+        projectSlug: null,
+        query: "HTTP method",
+        dataset: "spans",
+      });
+
+      expect(attributesParams).not.toHaveProperty("project");
+      expect(organizationRequests).toHaveLength(1);
+      expect(detailsRequests).toEqual([]);
+      expect(output.best).toMatchObject({
+        key: "http.request.method",
+        lastSeen: null,
+      });
+      expect(output.notes).toEqual([
+        "Use a key with `search_traces` to query its values.",
+        "Pass `projectSlug` to also look up additional details for the best match.",
+      ]);
     });
 
     it("surfaces a 404 from the attributes API", async () => {
@@ -196,36 +484,107 @@ describe("search_attributes", () => {
 
   describe("without a query", () => {
     it("lists the dataset's attributes", async () => {
-      expect(await search({ dataset: "metrics" })).toMatchInlineSnapshot(`
-        "# Metric Attributes in **sentry-mcp-evals** (last 14d)
+      const output = await search({ dataset: "metrics" });
 
-        **Suggested presentation:** A table works well here, with each attribute's type, description, deprecation status, replacement attributes, and whether it's added by Sentry.
-
-        Please tell the user each attribute's type, description, examples, whether they were added by sentry, and which attributes are deprecated and what replaces them.
-
-        | Attribute | Type | Description | Added by Sentry | Deprecated | Replacement Attribute |
-        | --- | --- | --- | --- | --- | --- |
-        | \`environment\` | string | The sentry environment. EXAMPLE VALUES: production | yes | yes | sentry.environment |
-        | \`metric.name\` | string | The name of the metric. EXAMPLE VALUES: http.request.duration | yes |  |  |
-        | \`metric.type\` | string | The type of the metric (counter, gauge, distribution). EXAMPLE VALUES: distribution | yes |  |  |
-        | \`metric.unit\` | string | The unit of the metric value. EXAMPLE VALUES: millisecond | yes |  |  |
-        | \`observed_timestamp\` | number | When Sentry received the metric sample.  | yes |  |  |
-        | \`project\` | string | The name of the project. In some pages of sentry.io, you can also filter on project using a dropdown.  | yes |  |  |
-        | \`timestamp_precise\` | number | When the metric sample was recorded, with nanosecond precision.  | yes |  |  |
-        | \`value\` | number | The recorded value of the metric sample.  | yes |  |  |
-        | \`fleet.deployment_region\` | string | The region the server is scheduled to move to in the next fleet deployment. It is not where the server runs now. EXAMPLE VALUES: eu-west-1 | yes |  |  |
-        | \`fleet.region\` | string | The region the server is currently running in. EXAMPLE VALUES: us-east-1 | yes |  |  |
-        | \`http.method\` | string | The HTTP method used. EXAMPLE VALUES: GET | yes | yes | http.request.method |
-        | \`payload_size\` | number |  | yes |  |  |
-        | \`transaction\` | string | The sentry transaction (segment name). EXAMPLE VALUES: GET / | yes | yes | sentry.segment.name |
-
-        ## Response Notes
-
-        - There is no pagination. Input a \`query\` to narrow down your search.
-        - Use a key with \`search_metrics\` to query its values."
-      `);
+      expect(output).toMatchObject({
+        dataset: "metrics",
+        period: "14d",
+        query: null,
+        resultType: "list",
+        best: null,
+        totalAttributes: 15,
+        notes: [
+          "There is no pagination. Input a `query` to narrow down your search.",
+          "Use a key with `search_metrics` to query its values.",
+        ],
+      });
+      expect(output.attributes).toHaveLength(15);
+      // A deprecated attribute, with its replacement and examples.
+      expect(
+        output.attributes.find(({ key }) => key === "environment"),
+      ).toMatchObject({
+        type: "string",
+        source: "sentry",
+        description: "The sentry environment.",
+        examples: ["production"],
+        deprecated: true,
+        replacementKey: "sentry.environment",
+      });
+      // One with no description or examples.
+      expect(
+        output.attributes.find(({ key }) => key === "retry.count"),
+      ).toMatchObject({
+        source: "sentry",
+        aliases: [],
+        deprecated: false,
+        description: null,
+        examples: [],
+        key: "retry.count",
+        replacementKey: null,
+        type: "number",
+      });
 
       expect(mockGenerateText).not.toHaveBeenCalled();
+    });
+
+    it("returns the whole list as structured content", async () => {
+      serveAttributes(() => HTTP_ATTRIBUTES);
+
+      expect(await search({ dataset: "spans" })).toMatchInlineSnapshot(`
+        {
+          "attributes": [
+            {
+              "aliases": [],
+              "deprecated": true,
+              "description": "The HTTP method used.",
+              "examples": [],
+              "key": "http.method",
+              "name": "http.method",
+              "replacementKey": "http.request.method",
+              "source": "sentry",
+              "type": "string",
+            },
+            {
+              "aliases": [],
+              "deprecated": false,
+              "description": null,
+              "examples": [],
+              "key": "app.tier",
+              "name": "app.tier",
+              "replacementKey": null,
+              "source": "user",
+              "type": "string",
+            },
+            {
+              "aliases": [
+                "method",
+              ],
+              "deprecated": false,
+              "description": "The HTTP request method.",
+              "examples": [
+                "GET",
+                "POST",
+              ],
+              "key": "http.request.method",
+              "name": "http.request.method",
+              "replacementKey": null,
+              "source": "sentry",
+              "type": "string",
+            },
+          ],
+          "best": null,
+          "dataset": "spans",
+          "notes": [
+            "There is no pagination. Input a \`query\` to narrow down your search.",
+            "Use a key with \`search_traces\` to query its values.",
+          ],
+          "period": "14d",
+          "presentationHint": "A table works well here, with each attribute's type, description, examples, whether it's added by Sentry, and, for deprecated attributes, what replaces them.",
+          "query": null,
+          "resultType": "list",
+          "totalAttributes": 3,
+        }
+      `);
     });
 
     it("lists recommended keys first", async () => {
@@ -242,7 +601,7 @@ describe("search_attributes", () => {
 
       const output = await search({ dataset: "spans" });
 
-      expect(tableKeys(output)).toEqual([
+      expect(keys(output.attributes)).toEqual([
         // Search events' fields: environment is a common field, http.method a
         // span field, and project and span.op are recommended.
         "environment",
@@ -255,16 +614,17 @@ describe("search_attributes", () => {
       ]);
     });
 
-    it("says how many are shown when the limit cuts the list", async () => {
+    it("says how many there are when the limit cuts the list", async () => {
       const output = await search({ dataset: "spans", limit: 5 });
 
-      expect(output).toContain("- Showing 5 of 37.");
+      expect(output.attributes).toHaveLength(5);
+      expect(output.totalAttributes).toBe(37);
     });
 
     it("treats a blank query as no query", async () => {
       const output = await search({ query: "   ", dataset: "logs" });
 
-      expect(output).toMatch(/^# Log Attributes in \*\*sentry-mcp-evals\*\*/);
+      expect(output).toMatchObject({ resultType: "list", query: null });
       expect(mockGenerateText).not.toHaveBeenCalled();
     });
   });
@@ -278,33 +638,155 @@ describe("search_attributes", () => {
         }),
       );
 
-      expect(await search({ query: "HTTP status code", dataset: "spans" }))
-        .toMatchInlineSnapshot(`
-        "# Span Attributes Matching "HTTP status code" in **sentry-mcp-evals** (last 14d)
+      const output = await search({
+        query: "HTTP status code",
+        dataset: "spans",
+      });
 
-        ## Best Match: \`http.status_code\`
-
-        **Type**: number
-        **Added by Sentry**
-        **Description**: The status code of the HTTP response.
-        **Examples**: 404
-        **Deprecated**: use \`http.response.status_code\` instead
-
-        ## Other Candidates
-
-        | Attribute | Type | Description | Added by Sentry | Deprecated | Replacement Attribute |
-        | --- | --- | --- | --- | --- | --- |
-        | \`span.status\` | string | The span's status (either "ok" or "error"). Older SDKs may set this to a more specific error, but this behaviour is deprecated. EXAMPLE VALUES: ok | yes |  |  |
-        | \`transaction.status\` | string |  | yes |  |  |
-
-        ## Response Notes
-
-        - Use a key with \`search_traces\` to query its values."
-      `);
+      expect(output).toMatchObject({
+        query: "HTTP status code",
+        resultType: "matches",
+        best: {
+          key: "http.status_code",
+          type: "number",
+          source: "sentry",
+          description: "The status code of the HTTP response.",
+          examples: [404],
+          deprecated: true,
+          replacementKey: "http.response.status_code",
+        },
+        totalAttributes: 37,
+        notes: ["Use a key with `search_traces` to query its values."],
+      });
+      expect(keys(output.attributes)).toEqual([
+        "span.status",
+        "transaction.status",
+      ]);
       // With a query, the limit defaults to 10.
       expect(mockGenerateText.mock.calls[0]?.[0].prompt).toContain(
         "Return at most 10 keys",
       );
+    });
+
+    it("fills in the best match's details from the details API", async () => {
+      // Uses the shared mock. It looks attributes up by name, and
+      // http.status_code's name is "HTTP Status Code".
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({
+          best: "http.status_code",
+          candidates: ["span.status"],
+        }),
+      );
+
+      const output = await search({
+        query: "HTTP status code",
+        dataset: "spans",
+      });
+
+      expect(output.best).toMatchObject({
+        key: "http.status_code",
+        lastSeen: "2025-07-15T09:30:00+00:00",
+        changelog: [
+          {
+            version: "0.1.0",
+            prs: [101],
+            description: "Deprecated in favor of http.response.status_code.",
+          },
+        ],
+      });
+      // Candidates leave out the fields only the best match gets.
+      expect(keys(output.attributes)).toEqual(["span.status"]);
+      expect(output.attributes[0]).not.toHaveProperty("lastSeen");
+      expect(output.attributes[0]).not.toHaveProperty("changelog");
+      expect(output.notes).toEqual([
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("returns the whole shortlist as structured content", async () => {
+      serveAttributes(() => HTTP_ATTRIBUTES);
+      // The best match's details add to the list's fields and replace its context.
+      serveAttributeDetails((name, attributeType) =>
+        name === "http.request.method"
+          ? {
+              ...bareDetails(name, attributeType),
+              context: {
+                brief: "HTTP request method.",
+                examples: ["GET"],
+                isInOtel: true,
+              },
+              lastSeen: "2026-11-30T10:00:00+00:00",
+              changelog: [
+                { version: "0.1.0", prs: [42], description: "Added." },
+              ],
+            }
+          : bareDetails(name, attributeType),
+      );
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({
+          best: "http.request.method",
+          candidates: ["http.method"],
+        }),
+      );
+
+      expect(await search({ query: "HTTP method", dataset: "spans" }))
+        .toMatchInlineSnapshot(`
+          {
+            "attributes": [
+              {
+                "aliases": [],
+                "deprecated": true,
+                "description": "The HTTP method used.",
+                "examples": [],
+                "key": "http.method",
+                "name": "http.method",
+                "replacementKey": "http.request.method",
+                "source": "sentry",
+                "type": "string",
+              },
+            ],
+            "best": {
+              "aliases": [
+                "method",
+              ],
+              "changelog": [
+                {
+                  "description": "Added.",
+                  "prs": [
+                    42,
+                  ],
+                  "version": "0.1.0",
+                },
+              ],
+              "datasets": [
+                "spans",
+              ],
+              "deprecated": false,
+              "description": "HTTP request method.",
+              "examples": [
+                "GET",
+              ],
+              "hasCustomDescription": null,
+              "isInOtel": true,
+              "key": "http.request.method",
+              "lastSeen": "2026-11-30T10:00:00+00:00",
+              "name": "http.request.method",
+              "replacementKey": null,
+              "source": "sentry",
+              "type": "string",
+              "unit": null,
+            },
+            "dataset": "spans",
+            "notes": [
+              "Use a key with \`search_traces\` to query its values.",
+            ],
+            "period": "14d",
+            "presentationHint": "Separate the best result from the rest of the candidates for clarity.",
+            "query": "HTTP method",
+            "resultType": "matches",
+            "totalAttributes": 3,
+          }
+        `);
     });
 
     it("lists possible matches in the agent's order, up to the limit", async () => {
@@ -321,9 +803,9 @@ describe("search_attributes", () => {
         limit: 2,
       });
 
-      expect(output).toContain("## Possible Matches");
-      expect(output).not.toContain("## Best Match");
-      expect(tableKeys(output)).toEqual(["user.username", "user.id"]);
+      expect(output.resultType).toBe("matches");
+      expect(output.best).toBeNull();
+      expect(keys(output.attributes)).toEqual(["user.username", "user.id"]);
     });
 
     it("says so when nothing matches", async () => {
@@ -331,16 +813,17 @@ describe("search_attributes", () => {
         mockAgentResponse({ best: null, candidates: [] }),
       );
 
-      expect(await search({ query: "shopping cart size", dataset: "spans" }))
-        .toMatchInlineSnapshot(`
-        "# Span Attributes Matching "shopping cart size" in **sentry-mcp-evals** (last 14d)
-
-        None of the span attributes searched match this query.
-
-        ## Response Notes
-
-        - Try another \`query\`, or omit \`query\` to list every attribute."
-      `);
+      expect(
+        await search({ query: "shopping cart size", dataset: "spans" }),
+      ).toMatchObject({
+        resultType: "matches",
+        best: null,
+        attributes: [],
+        notes: [
+          "None of the span attributes searched match this query.",
+          "Try another `query`, or omit `query` to list every attribute.",
+        ],
+      });
     });
 
     it.each([
@@ -369,8 +852,13 @@ describe("search_attributes", () => {
           dataset: "spans",
         });
 
-        expect(output.split("\n")[0]).toBe(note);
-        expect(output).toContain("# Span Attributes in **sentry-mcp-evals**");
+        expect(output.resultType).toBe("list");
+        // Matching never ran, so nothing says the query matched nothing.
+        expect(output.notes).toEqual([
+          note,
+          "Use a key with `search_traces` to query its values.",
+        ]);
+        expect(output.attributes.length).toBeGreaterThan(0);
       },
     );
   });
@@ -410,7 +898,9 @@ describe("search_attributes", () => {
       expect(shortlistPrompt.match(/^- payment\.processor \(/gm)).toHaveLength(
         1,
       );
-      expect(output).toContain("## Best Match: `payment.processor`");
+      expect(output.best?.key).toBe("payment.processor");
+      // The hint searches looked through every key, so nothing is missing.
+      expect(output.notes).not.toContain(KEY_CAP_NOTE);
     });
 
     it.each([
@@ -443,9 +933,98 @@ describe("search_attributes", () => {
         const output = await search({ query: "app key", dataset: "spans" });
 
         expect(substrings).toEqual([null]);
-        expect(output).toContain("## Best Match: `app.string_0001`");
+        expect(output.best?.key).toBe("app.string_0001");
+        // Only the cut-off list was searched.
+        expect(output.notes).toContain(KEY_CAP_NOTE);
       },
     );
+
+    it("keeps the note when every hint search fails", async () => {
+      vi.spyOn(logging, "logIssue").mockReturnValue(undefined);
+      // 501 isn't retried, which keeps the test fast.
+      serveAttributes((substring) =>
+        substring === null
+          ? FULL_PAGE
+          : HttpResponse.json({ detail: "Server error" }, { status: 501 }),
+      );
+      mockGenerateText
+        .mockResolvedValueOnce(mockAgentResponse({ hints: ["payment"] }))
+        .mockResolvedValueOnce(
+          mockAgentResponse({ best: null, candidates: [] }),
+        );
+
+      const output = await search({
+        query: "payment provider",
+        dataset: "spans",
+      });
+
+      // Only the cut-off list was searched, so a miss may not be real.
+      expect(output.notes).toContain(KEY_CAP_NOTE);
+    });
+
+    it("keeps the note when only some hint searches fail", async () => {
+      vi.spyOn(logging, "logIssue").mockReturnValue(undefined);
+      // 501 isn't retried, which keeps the test fast.
+      serveAttributes((substring) => {
+        if (substring === null) return FULL_PAGE;
+        if (substring === "processor") {
+          return HttpResponse.json({ detail: "Server error" }, { status: 501 });
+        }
+        return [userAttribute("payment.processor")];
+      });
+      mockGenerateText
+        .mockResolvedValueOnce(
+          mockAgentResponse({ hints: ["payment", "processor"] }),
+        )
+        .mockResolvedValueOnce(
+          mockAgentResponse({ best: "payment.processor", candidates: [] }),
+        );
+
+      const output = await search({
+        query: "payment provider",
+        dataset: "spans",
+      });
+
+      expect(output.best?.key).toBe("payment.processor");
+      // Keys only the failed hint would have found may be missing.
+      expect(output.notes).toContain(KEY_CAP_NOTE);
+    });
+
+    it("keeps the note when a hint search reaches the limit too", async () => {
+      serveAttributes((substring) =>
+        substring === null ? FULL_PAGE : manyAttributes(1000),
+      );
+      mockGenerateText
+        .mockResolvedValueOnce(mockAgentResponse({ hints: ["app"] }))
+        .mockResolvedValueOnce(
+          mockAgentResponse({ best: null, candidates: [] }),
+        );
+
+      const output = await search({ query: "app setting", dataset: "spans" });
+
+      expect(output.notes).toContain(KEY_CAP_NOTE);
+    });
+
+    it("leaves the note out when the hint searches find nothing", async () => {
+      // The hint search looked through every key, so a miss is a real miss.
+      const substrings = serveAttributes((substring) =>
+        substring === null ? FULL_PAGE : [],
+      );
+      mockGenerateText
+        .mockResolvedValueOnce(mockAgentResponse({ hints: ["payment"] }))
+        .mockResolvedValueOnce(
+          mockAgentResponse({ best: null, candidates: [] }),
+        );
+
+      const output = await search({
+        query: "payment provider",
+        dataset: "spans",
+      });
+
+      expect(substrings).toEqual([null, "payment"]);
+      expect(output.resultType).toBe("matches");
+      expect(output.notes).not.toContain(KEY_CAP_NOTE);
+    });
 
     it("lists the narrowed attributes with a note when the shortlist agent fails", async () => {
       serveAttributes((substring) =>
@@ -462,11 +1041,13 @@ describe("search_attributes", () => {
         dataset: "spans",
       });
 
-      expect(output.split("\n")[0]).toBe(
+      expect(output.resultType).toBe("list");
+      expect(output.notes[0]).toBe(
         "The AI provider couldn't match `query` right now, so these are the attributes with names related to it, plus Sentry's common search fields.",
       );
       // Only the recommended key and the hint match are left, recommended first.
-      expect(tableKeys(output)).toEqual(["span.op", "payment.processor"]);
+      expect(keys(output.attributes)).toEqual(["span.op", "payment.processor"]);
+      expect(output.notes).toContain(KEY_CAP_NOTE);
     });
 
     it("skips hint searches that fail and reports only server errors", async () => {
@@ -495,7 +1076,7 @@ describe("search_attributes", () => {
         dataset: "spans",
       });
 
-      expect(output).toContain("## Best Match: `payment.processor`");
+      expect(output.best?.key).toBe("payment.processor");
       expect(logIssue).toHaveBeenCalledExactlyOnceWith(
         expect.any(Error),
         expect.objectContaining({
@@ -505,6 +1086,59 @@ describe("search_attributes", () => {
           },
         }),
       );
+    });
+
+    it("passes the call's cancel signal to both agents", async () => {
+      const controller = new AbortController();
+      serveAttributes((substring) =>
+        substring === null ? FULL_PAGE : [userAttribute("payment.processor")],
+      );
+      mockGenerateText
+        .mockResolvedValueOnce(mockAgentResponse({ hints: ["payment"] }))
+        .mockResolvedValueOnce(
+          mockAgentResponse({ best: "payment.processor", candidates: [] }),
+        );
+
+      await searchAttributes.handler(
+        z.object(searchAttributes.inputSchema).parse({
+          organizationSlug: "sentry-mcp-evals",
+          projectSlug: "sentry-mcp-evals",
+          query: "payment provider",
+          dataset: "spans",
+        }),
+        { ...getServerContext(), signal: controller.signal },
+      );
+
+      expect(
+        mockGenerateText.mock.calls.map(([options]) => options.abortSignal),
+      ).toEqual([controller.signal, controller.signal]);
+    });
+
+    it("stops without reporting hint searches when the call is cancelled", async () => {
+      const logIssue = vi.spyOn(logging, "logIssue").mockReturnValue(undefined);
+      const controller = new AbortController();
+      serveAttributes((substring) => {
+        if (substring === null) return FULL_PAGE;
+        // The client cancels while the hint search is in flight.
+        controller.abort();
+        return HttpResponse.json({ detail: "Server error" }, { status: 501 });
+      });
+      mockGenerateText.mockResolvedValueOnce(
+        mockAgentResponse({ hints: ["payment"] }),
+      );
+
+      await expect(
+        searchAttributes.handler(
+          z.object(searchAttributes.inputSchema).parse({
+            organizationSlug: "sentry-mcp-evals",
+            projectSlug: "sentry-mcp-evals",
+            query: "payment provider",
+            dataset: "spans",
+          }),
+          { ...getServerContext(), signal: controller.signal },
+        ),
+      ).rejects.toThrow();
+      expect(logIssue).not.toHaveBeenCalled();
     });
 
     it("counts the cap per type, not across types", async () => {
@@ -517,10 +1151,14 @@ describe("search_attributes", () => {
         mockAgentResponse({ best: null, candidates: [] }),
       );
 
-      await search({ query: "payment provider", dataset: "spans" });
+      const output = await search({
+        query: "payment provider",
+        dataset: "spans",
+      });
 
       expect(substrings).toEqual([null]);
       expect(mockGenerateText).toHaveBeenCalledTimes(1);
+      expect(output.notes).not.toContain(KEY_CAP_NOTE);
     });
 
     it("doesn't make hints when listing", async () => {
@@ -530,6 +1168,31 @@ describe("search_attributes", () => {
 
       expect(substrings).toEqual([null]);
       expect(mockGenerateText).not.toHaveBeenCalled();
+    });
+
+    it("says the list may be missing keys when a type reaches the cap", async () => {
+      serveAttributes(() => FULL_PAGE);
+
+      const output = await search({ dataset: "spans" });
+
+      expect(output.notes).toEqual([
+        "There is no pagination. Input a `query` to narrow down your search.",
+        KEY_CAP_NOTE,
+        "Use a key with `search_traces` to query its values.",
+      ]);
+    });
+
+    it("says the fallback list may be missing keys when there's no AI provider", async () => {
+      vi.stubEnv("OPENAI_API_KEY", "");
+      serveAttributes(() => FULL_PAGE);
+
+      const output = await search({
+        query: "payment provider",
+        dataset: "spans",
+      });
+
+      expect(output.resultType).toBe("list");
+      expect(output.notes).toContain(KEY_CAP_NOTE);
     });
   });
 });
