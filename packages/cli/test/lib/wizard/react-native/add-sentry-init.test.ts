@@ -2,6 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { reportCliError } from "../../../../src/lib/error-reporting.js";
 import { addSentryInit } from "../../../../src/lib/wizard/react-native/javascript.js";
 
 const mocks = vi.hoisted(() => ({
@@ -14,6 +15,10 @@ vi.mock("@clack/prompts", () => ({
   select: mocks.select,
   isCancel: () => false,
   log: { step: vi.fn(), success: mocks.success, warn: mocks.warn },
+}));
+
+vi.mock("../../../../src/lib/error-reporting.js", () => ({
+  reportCliError: vi.fn(),
 }));
 
 describe("addSentryInit", () => {
@@ -44,5 +49,15 @@ describe("addSentryInit", () => {
     expect(readFileSync(appPath, "utf-8")).toBe(source);
     expect(mocks.select).toHaveBeenCalledOnce();
     expect(mocks.success).not.toHaveBeenCalled();
+  });
+
+  it("shows manual instructions without reporting an error when there is no app file", async () => {
+    await addSentryInit({ dsn: "dsn" });
+
+    expect(mocks.warn).toHaveBeenCalledWith(
+      expect.stringContaining("Could not find main App file."),
+    );
+    expect(mocks.select).toHaveBeenCalledOnce();
+    expect(reportCliError).not.toHaveBeenCalled();
   });
 });

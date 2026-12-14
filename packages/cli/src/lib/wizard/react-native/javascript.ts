@@ -48,7 +48,6 @@ export async function addSentryInit(options: SentryInitOptions) {
     clack.log.warn(
       `Could not find main App file. Place the following code snippet close to the Apps Root component.`,
     );
-    reportCliError(new Error("Could not find main App file."));
     await showCopyPasteInstructions({
       filename: "App.js or _layout.tsx",
       codeSnippet: getSentryInitColoredCodeSnippet(options),
