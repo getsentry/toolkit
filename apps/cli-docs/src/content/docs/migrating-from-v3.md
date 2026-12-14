@@ -618,6 +618,23 @@ Two behavioral differences to be aware of:
   `--wait-for` (use `--wait=<seconds>`), `--no-sourcemap-reference`, `--debug-id-reference`,
   `--bundle`, `--bundle-sourcemap`, `--strict`. `sourcemap inject` also drops
   `--release`. Run `sentry sourcemap upload --help` for the current set.
+- **`.jsbundle` and `.bundle` are no longer uploaded by default:** v3's
+  `sourcemaps upload` also picked up these React Native bundles. v4 looks only
+  for `.js`, `.cjs`, and `.mjs` files with a sourcemap, and skips the others
+  without a warning if it finds any of those. The defaults of `sourcemap inject`
+  didn't change. The React Native SDK's iOS, Android, and Expo uploads aren't
+  affected. If you upload a directory of bundles yourself, pass the extensions:
+
+  ```bash
+  sentry sourcemap upload ./dist --ext .js,.cjs,.mjs,.jsbundle,.bundle
+  ```
+
+  Hermes bundles need a debug ID in their sourcemap first: the Sentry Metro
+  plugin adds one, and `copy-debugid.js` copies it to the Hermes sourcemap.
+  Without one, `upload` and `inject` write a JavaScript snippet into the
+  bytecode, and the app
+  [crashes on launch](https://github.com/getsentry/toolkit/issues/3212). Pass
+  `--no-rewrite` to `upload` to leave the bundles unchanged.
 - **Strip flags also rename uploaded files:** as in v3, `--strip-prefix` and
   `--strip-common-prefix` strip the `sources` paths inside each uploaded
   sourcemap (the files on disk are left as they are), for example
