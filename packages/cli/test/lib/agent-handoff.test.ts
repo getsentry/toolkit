@@ -8,6 +8,7 @@ import { getAuthConfig, setAuthToken } from "../../src/lib/db/auth.js";
 import { setDefaultUrl } from "../../src/lib/db/defaults.js";
 import { classifySilenced } from "../../src/lib/error-reporting.js";
 import {
+  ApiError,
   formatError,
   HANDOFF_CODE_FIELD,
   ValidationError,
@@ -205,8 +206,12 @@ describe("agent handoff exchange", () => {
       vi.fn().mockResolvedValue(
         Response.json(
           {
-            detail:
-              "The handoff code is malformed. Check that the full code was copied.",
+            detail: {
+              code: "agent-handoff-malformed",
+              message:
+                "The handoff code is malformed. Check that the full code was copied.",
+              extra: {},
+            },
           },
           { status: 400 },
         ),
@@ -223,6 +228,31 @@ describe("agent handoff exchange", () => {
       "Check that the full code was copied.",
     );
     expect(classifySilenced(caught)).toBe("user_validation");
+  });
+
+  test.each([
+    [
+      "a body Sentry couldn't parse",
+      Response.json(
+        { detail: "JSON parse error - Expecting value" },
+        { status: 400 },
+      ),
+    ],
+    [
+      "a proxy error page",
+      new Response("<html>Bad Request</html>", { status: 400 }),
+    ],
+  ])("keeps reporting any other 400, such as %s", async (_name, response) => {
+    setEnv({});
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(response));
+
+    const caught = await exchangeAgentHandoff(handoffCode).catch(
+      (error: unknown) => error,
+    );
+
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).status).toBe(400);
+    expect(classifySilenced(caught)).toBeNull();
   });
 
   test("surfaces structured error detail from the backend", async () => {
