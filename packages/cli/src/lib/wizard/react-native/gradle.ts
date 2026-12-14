@@ -37,7 +37,13 @@ export function writeAppBuildGradle(
     return "written";
   } catch (error) {
     clack.log.error(`Error while writing ${path}`);
-    reportCliError(new Error("Error while writing app/build.gradle"));
+    reportCliError(new Error("Error while writing app/build.gradle"), {
+      tags: {
+        "error-code": String(
+          (error as NodeJS.ErrnoException).code ?? "unknown",
+        ),
+      },
+    });
     return "failed";
   }
 }

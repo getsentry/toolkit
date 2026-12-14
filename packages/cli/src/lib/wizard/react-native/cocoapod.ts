@@ -145,10 +145,12 @@ export async function podInstall(dir = ".") {
   const installSpinner = clack.spinner();
   installSpinner.start("Running 'pod install'. This may take a few minutes...");
 
+  let podArgs = ["repo", "update"];
   try {
     // No shell, so `dir` is only ever a working directory.
-    await execFileAsync("pod", ["repo", "update"], { cwd: dir });
-    await execFileAsync("pod", ["install", "--silent"], { cwd: dir });
+    await execFileAsync("pod", podArgs, { cwd: dir });
+    podArgs = ["install", "--silent"];
+    await execFileAsync("pod", podArgs, { cwd: dir });
     installSpinner.stop("Pods installed.");
     Sentry.setTag("pods-installed", true);
   } catch (e) {
@@ -161,6 +163,13 @@ export async function podInstall(dir = ".") {
         "If you think this issue is caused by the Sentry wizard, let us know here:\nhttps://github.com/getsentry/toolkit/issues",
       )}`,
     );
-    reportCliError(new Error("Sentry pod install failed."));
+    // The exit code, or `ENOENT` when `pod` is not on PATH. pod's output can
+    // hold local paths, so it stays on the terminal.
+    reportCliError(new Error("Sentry pod install failed."), {
+      tags: {
+        "pod-command": `pod ${podArgs.join(" ")}`,
+        "exit-code": String((e as NodeJS.ErrnoException).code ?? "unknown"),
+      },
+    });
   }
 }

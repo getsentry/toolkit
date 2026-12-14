@@ -281,6 +281,12 @@ export function writeXcodeProject(
     clack.log.error(
       `Error while writing Xcode project ${chalk.cyan(xcodeProjectPath)}`,
     );
-    reportCliError(new Error("Error while writing Xcode project"));
+    reportCliError(new Error("Error while writing Xcode project"), {
+      tags: {
+        "error-code": String(
+          (error as NodeJS.ErrnoException).code ?? "unknown",
+        ),
+      },
+    });
   }
 }

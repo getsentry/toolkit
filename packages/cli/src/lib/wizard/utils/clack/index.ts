@@ -478,11 +478,18 @@ export async function installPackage({
           " ",
         )}`;
 
+        // A command that fails to start emits `error` and then `close`, so
+        // report only the first failure.
+        let failed = false;
         function handleErrorAndReject(
           code: number | null,
           cause: Error | string,
           type: "spawn_error" | "process_error",
         ) {
+          if (failed) {
+            return;
+          }
+          failed = true;
           const output = [stdout, stderr].filter(Boolean).join("\n");
           // Write a log file so we can better troubleshoot issues
           writeFileSync(
@@ -500,6 +507,8 @@ export async function installPackage({
               "package-manager": pkgManager.name,
               "package-name": packageName,
               "error-type": type,
+              "exit-code": String(code ?? "none"),
+              "install-error-code": getInstallErrorCode(output, cause),
             },
           });
 
@@ -573,6 +582,24 @@ export async function installPackage({
 
     return { packageManager: pkgManager };
   });
+}
+
+/** `npm error code ERESOLVE` (`npm ERR! code` before npm 10), or `ERR_PNPM_*`. */
+const INSTALL_ERROR_CODE_RE =
+  /npm (?:error|ERR!) code (E[A-Z0-9]+)|\b(ERR_PNPM_[A-Z0-9_]+)\b/;
+
+/**
+ * The package manager's error code for a failed install, such as `ERESOLVE`
+ * from npm or `ERR_PNPM_PEER_DEP_ISSUES` from pnpm, or the system error code
+ * when the package manager could not start, such as `ENOENT`. The install
+ * output stays in the local log file; only this code goes to Sentry.
+ */
+function getInstallErrorCode(output: string, cause: Error | string): string {
+  if (cause instanceof Error) {
+    return String((cause as NodeJS.ErrnoException).code ?? "unknown");
+  }
+  const match = INSTALL_ERROR_CODE_RE.exec(output);
+  return match?.[1] ?? match?.[2] ?? "unknown";
 }
 
 export async function addSentryCliConfig(
