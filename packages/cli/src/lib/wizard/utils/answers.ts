@@ -80,16 +80,10 @@ export const WIZARD_ANSWER_FLAGS = {
       "Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware?",
     only: "react-router",
   },
-  "example-page": {
-    label: "example page",
+  example: {
+    label: "example page or component",
     question:
-      "Do you want to create an example page to test your Sentry setup?",
-  },
-  "example-component": {
-    label: "example component",
-    question:
-      "Do you want to create an example component to test your Sentry setup?",
-    only: "angular, nuxt",
+      "Do you want to create an example page or component to test your Sentry setup?",
   },
   "pod-install": {
     label: "pod install",

@@ -771,15 +771,12 @@ describe("questions a flag answers", () => {
   });
 
   it.each([true, false])(
-    "--example-page and --example-component answer the example questions (%s)",
+    "--example answers both example questions (%s)",
     async (answer) => {
-      setWizardAnswers({
-        "example-page": answer,
-        "example-component": !answer,
-      });
+      setWizardAnswers({ example: answer });
 
       expect(await askShouldCreateExamplePage()).toBe(answer);
-      expect(await askShouldCreateExampleComponent()).toBe(!answer);
+      expect(await askShouldCreateExampleComponent()).toBe(answer);
       expect(clackMock.select).not.toHaveBeenCalled();
     },
   );

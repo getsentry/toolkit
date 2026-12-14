@@ -2,10 +2,12 @@
  * The JSON Schema of a `sentry wizard --answers` file, built from the list
  * of wizard questions. `sentry schema wizard answers --json` prints it, and the
  * docs site serves it at {@link WIZARD_ANSWERS_SCHEMA_URL}, so an answers
- * file can name it in `$schema` for editor completion and checks.
+ * file can name it in `$schema` for editor completion and checks. The
+ * wizard never fetches it: `parseWizardAnswers` checks a file against the
+ * questions built into this version.
  */
 
-/** Where the docs site serves the schema. */
+/** Where the docs site serves the schema of the latest release. */
 export const WIZARD_ANSWERS_SCHEMA_URL =
   "https://cli.sentry.dev/schemas/wizard-answers.json";
 

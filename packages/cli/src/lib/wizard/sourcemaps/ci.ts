@@ -8,6 +8,7 @@
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import chalk from "chalk";
+import { CI_MARKERS } from "../../dsn/project-root.js";
 import { Sentry, traceStep } from "../telemetry.js";
 import {
   abortIfCancelled,
@@ -26,32 +27,9 @@ const CLI_BASED_FLOW_TOOLS: readonly string[] = [
   "wrangler",
 ];
 
-/**
- * Files and directories, relative to the project root, that a CI or
- * deployment platform reads to build the project.
- */
-const CI_CONFIG_PATHS: readonly string[] = [
-  ".github/workflows",
-  ".gitlab-ci.yml",
-  ".circleci",
-  "Jenkinsfile",
-  "azure-pipelines.yml",
-  "bitbucket-pipelines.yml",
-  ".travis.yml",
-  ".buildkite",
-  ".drone.yml",
-  "bitrise.yml",
-  "codemagic.yaml",
-  "vercel.json",
-  "netlify.toml",
-];
-
-/** The CI or deployment platform config the project has, if any. */
+/** The CI config the project has, if any. */
 function foundCI(): string | undefined {
-  const config = CI_CONFIG_PATHS.find((path) =>
-    existsSync(join(process.cwd(), path)),
-  );
-  return config;
+  return CI_MARKERS.find((path) => existsSync(join(process.cwd(), path)));
 }
 
 /**

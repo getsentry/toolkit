@@ -369,7 +369,7 @@ describe("sentry wizard", () => {
       "nextjs",
       "--replay",
       "--no-logs",
-      "--no-example-page",
+      "--no-example",
     ]);
 
     expect(seen).toEqual({
@@ -379,8 +379,7 @@ describe("sentry wizard", () => {
       profiling: "asked",
       feedback: "asked",
       "instrumentation-api": "asked",
-      "example-page": false,
-      "example-component": "asked",
+      example: false,
       "pod-install": "asked",
       "update-packages": "asked",
       "run-formatters": "asked",

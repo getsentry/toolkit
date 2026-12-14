@@ -100,7 +100,7 @@ describe("setupCI", () => {
     // "Configured CI?" only
     expect(clackMocks.select).toHaveBeenCalledTimes(1);
     expect(clackMocks.log.info).toHaveBeenCalledWith(
-      expect.stringContaining("yes (found .github/workflows)"),
+      expect.stringContaining("yes (found .github)"),
     );
     expect(stdout).toContain("SENTRY_AUTH_TOKEN=sntrys_tok");
   });

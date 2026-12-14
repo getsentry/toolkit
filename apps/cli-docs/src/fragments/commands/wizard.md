@@ -44,8 +44,8 @@ no flag or `--answers` key. Without a terminal, the wizard doesn't stop at
 them; it prints each as a `Follow-up:` line to do after the run.
 
 A few answers the wizard finds in the project instead of asking, such as
-whether it builds in CI, from a CI or deployment platform's config
-(`.github/workflows`, `.gitlab-ci.yml`, `vercel.json`, …). A flag or the
+whether it builds in CI, from a CI config (`.github`, `.gitlab-ci.yml`,
+`Jenkinsfile`, …). A flag or the
 `--answers` file still wins.
 
 It logs in with your `sentry auth login` account, or starts a login when you
@@ -92,9 +92,10 @@ out. A yes/no flag wins over the file.
 
 The file is checked before the wizard changes anything, except for options
 worked out during the run, which are checked when the question comes up.
-Its JSON Schema, which `"$schema"` above names for editors, is at
-<https://cli.sentry.dev/schemas/wizard-answers.json>, and
-`sentry schema wizard answers --json` prints it.
+The wizard checks the file with its own list of questions and never fetches
+`"$schema"`, which is only for editors. That URL serves the JSON Schema of the
+latest release; `sentry schema wizard answers --json` prints the one for the
+installed version.
 `…` in a question stands for a part filled in during the run, such as a file
 or package name.
 
@@ -107,8 +108,7 @@ or package name.
 | `profiling` | `true` or `false` | Do you want to enable Profiling to track application performance in detail? |
 | `feedback` | `true` or `false` | Do you want to enable the User Feedback Widget to collect feedback from your users? |
 | `instrumentation-api` | `true` or `false` | Do you want to use the Instrumentation API for automatic tracing of loaders, actions, and middleware? |
-| `example-page` | `true` or `false` | Do you want to create an example page to test your Sentry setup? |
-| `example-component` | `true` or `false` | Do you want to create an example component to test your Sentry setup? |
+| `example` | `true` or `false` | Do you want to create an example page or component to test your Sentry setup? |
 | `pod-install` | `true` or `false` | Do you want to run pod install now? |
 | `update-packages` | `true` or `false` | Do you want to update Sentry packages that are already installed to the latest version? |
 | `run-formatters` | `true` or `false` | Do you want to run your project's formatters (Prettier, Biome) on the changed files? |

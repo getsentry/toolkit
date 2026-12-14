@@ -1651,7 +1651,7 @@ export async function askShouldCreateExamplePage(
   const route = chalk.cyan(customRoute ?? "/sentry-example-page");
 
   const createExamplePage = await traceStep("ask-create-example-page", () =>
-    askFlagQuestion("example-page", {
+    askFlagQuestion("example", {
       enabledHint: `Creates ${route}. ${EXAMPLE_HINT}`,
     }),
   );
@@ -1662,7 +1662,7 @@ export async function askShouldCreateExamplePage(
 
 export async function askShouldCreateExampleComponent(): Promise<boolean> {
   return await traceStep("ask-create-example-component", () =>
-    askFlagQuestion("example-component", { enabledHint: EXAMPLE_HINT }),
+    askFlagQuestion("example", { enabledHint: EXAMPLE_HINT }),
   );
 }
 
