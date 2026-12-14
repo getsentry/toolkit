@@ -98,6 +98,7 @@ export async function runSvelteKitWizardWithTelemetry(
     );
     const shouldContinue = await abortIfCancelled(
       clack.select({
+        id: "continue-unsupported",
         message: "Do you want to continue anyway?",
         options: [
           {
@@ -136,6 +137,7 @@ without SvelteKit's builtin observability.`,
 
     const decision = await abortIfCancelled(
       clack.select({
+        id: "sveltekit-tracing",
         message: "Do you want to continue anyway?",
         options: [
           {

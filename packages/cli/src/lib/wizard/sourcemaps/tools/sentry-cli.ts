@@ -80,6 +80,7 @@ export async function configureSentryCLI(
     // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const rawArtifactPath = await abortIfCancelled(
       clack.text({
+        id: "build-artifacts-path",
         message: "Where are your build artifacts located?",
         placeholder:
           relativeArtifactPath ??
@@ -168,7 +169,8 @@ export async function setupNpmScriptInCI(): Promise<void> {
   }
 
   const addedToCI = await abortIfCancelled(
-    clack.select({
+    clack.atTerminal.select({
+      followUp: `Add a step to your CI pipeline that runs the ${SENTRY_NPM_SCRIPT_NAME} script right after building your application.`,
       message: `Add a step to your CI pipeline that runs the ${chalk.cyan(
         SENTRY_NPM_SCRIPT_NAME,
       )} script ${chalk.bold("right after")} building your application.`,
@@ -188,9 +190,9 @@ export async function setupNpmScriptInCI(): Promise<void> {
     }),
   );
 
-  Sentry.setTag("added-ci-script", addedToCI);
+  Sentry.setTag("added-ci-script", addedToCI ?? "no-terminal");
 
-  if (!addedToCI) {
+  if (addedToCI === false) {
     clack.log.info("Don't forget! :)");
   }
 }
@@ -361,6 +363,7 @@ async function createAndAddNpmScript(
 async function askShouldAddToBuildCommand(): Promise<boolean> {
   const shouldAddToBuildCommand = await abortIfCancelled(
     clack.select({
+      id: "upload-after-build",
       message: `Do you want to automatically run the ${chalk.cyan(
         SENTRY_NPM_SCRIPT_NAME,
       )} script after each production build?`,
@@ -412,6 +415,7 @@ export async function addSentryCommandToBuildCommand(): Promise<void> {
     !!buildCommand &&
     (await abortIfCancelled(
       clack.confirm({
+        id: "build-command-confirmed",
         message: `Is ${chalk.cyan(
           `${packageManager.runScriptCommand} ${buildCommand}`,
         )} your production build command?`,
@@ -421,6 +425,7 @@ export async function addSentryCommandToBuildCommand(): Promise<void> {
   if (allNpmScripts.length && (!buildCommand || !isProdBuildCommand)) {
     buildCommand = await abortIfCancelled(
       clack.select({
+        id: "build-command",
         message: `Which ${packageManager.name} command in your ${chalk.cyan(
           "package.json",
         )} builds your application for production?`,
@@ -490,7 +495,9 @@ Would have injected: ${chalk.dim(newCommand)}`,
 
 async function defaultConfigureSourcemapGenerationFlow(): Promise<void> {
   await abortIfCancelled(
-    clack.select({
+    clack.atTerminal.select({
+      followUp:
+        "Check that your build writes .js.map files to its output folder.",
       message: `Verify that your build tool is generating source maps. ${chalk.dim(
         "(Your build output folder should contain .js.map files after a build)",
       )}`,

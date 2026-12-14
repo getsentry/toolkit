@@ -63,6 +63,9 @@ sentry schema 'monitor*'
 
 # Flat list of every endpoint
 sentry schema --all
+
+# Show the questions a sentry wizard --answers file answers, or its JSON Schema with --json
+sentry schema wizard answers
 ```
 
 All commands also support `--json`, `--fields`, `--help`, `--log-level`, and `--verbose` flags.
