@@ -1,10 +1,12 @@
 import {
   Check,
   Copy,
+  History,
   LoaderCircle,
   Radio,
   RotateCw,
   ShieldAlert,
+  X,
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId } from "react";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
@@ -21,15 +23,21 @@ export type ConnectionFormProps = {
   isConnecting: boolean;
   onConnect: () => void;
   onEndpointChange: (value: string) => void;
+  recentReceivers: string[];
+  onSelectRecent: (url: string) => void;
+  onForgetRecent: (url: string) => void;
 };
 
-/** Shared receiver entry for the landing and modal. */
+/** Shared receiver entry and recent receivers for the landing and modal. */
 export function ConnectionForm({
   endpoint,
   error,
   isConnecting,
   onConnect,
   onEndpointChange,
+  recentReceivers,
+  onSelectRecent,
+  onForgetRecent,
 }: ConnectionFormProps) {
   const inputId = useId();
   const errorId = useId();
@@ -38,7 +46,7 @@ export function ConnectionForm({
     if (!isConnecting) onConnect();
   };
   return (
-    <div className="space-y-4">
+    <div className="min-w-0 space-y-4">
       <form onSubmit={submit} className="space-y-2">
         <label htmlFor={inputId} className="sr-only">
           Receiver endpoint
@@ -81,7 +89,71 @@ export function ConnectionForm({
           </p>
         ) : null}
       </form>
+      {recentReceivers.length ? (
+        <RecentReceivers
+          receivers={recentReceivers}
+          disabled={isConnecting}
+          onSelect={onSelectRecent}
+          onForget={onForgetRecent}
+        />
+      ) : null}
     </div>
+  );
+}
+
+function RecentReceivers({
+  receivers,
+  disabled,
+  onSelect,
+  onForget,
+}: {
+  receivers: string[];
+  disabled: boolean;
+  onSelect: (url: string) => void;
+  onForget: (url: string) => void;
+}) {
+  const titleId = useId();
+  return (
+    <section aria-labelledby={titleId} className="space-y-1.5">
+      <h3
+        id={titleId}
+        className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+      >
+        <History className="size-3.5" aria-hidden="true" />
+        Recent receivers
+      </h3>
+      <ul className="divide-y overflow-hidden rounded-md border">
+        {receivers.map((url) => (
+          <li key={url} className="flex min-w-0 items-center">
+            <button
+              type="button"
+              disabled={disabled}
+              title={url}
+              aria-label={`Connect to ${url}`}
+              onClick={() => onSelect(url)}
+              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-3 text-left font-mono text-xs outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50 sm:min-h-9"
+            >
+              <Radio
+                className="size-3.5 shrink-0 text-muted-foreground"
+                aria-hidden="true"
+              />
+              <span className="truncate">{url}</span>
+            </button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              title="Forget receiver"
+              aria-label={`Forget ${url}`}
+              onClick={() => onForget(url)}
+              className="size-11 shrink-0 rounded-none text-muted-foreground sm:size-9"
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </Button>
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 

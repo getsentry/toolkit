@@ -923,24 +923,27 @@ describe("local receiver to viewer integration", () => {
     }
   });
 
-  test("connects a bare viewer to a custom loopback receiver and saves nothing", async () => {
+  test("a custom receiver shows under Recent receivers after a reload and reconnects from there", async () => {
     const { server, port } = await startReceiver();
+    const receiver = `http://127.0.0.1:${port}/stream`;
 
     try {
       renderBareViewer();
       fireEvent.change(screen.getByLabelText("Receiver endpoint"), {
-        target: { value: `http://127.0.0.1:${port}/stream` },
+        target: { value: receiver },
       });
       fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-
       await screen.findByText("Connected to local receiver");
-      const stored = [window.localStorage, window.sessionStorage].flatMap(
-        (storage) =>
-          Array.from({ length: storage.length }, (_, index) =>
-            storage.getItem(storage.key(index)!),
-          ),
+      cleanup();
+
+      renderBareViewer();
+      expect(
+        screen.getByLabelText<HTMLInputElement>("Receiver endpoint").value,
+      ).toBe("http://localhost:8969/stream");
+      fireEvent.click(
+        screen.getByRole("button", { name: `Connect to ${receiver}` }),
       );
-      expect(stored.join("\n")).not.toContain(`127.0.0.1:${port}`);
+      await screen.findByText("Connected to local receiver");
     } finally {
       cleanup();
       await stopReceiver(server);
