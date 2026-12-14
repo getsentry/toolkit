@@ -629,12 +629,9 @@ Two behavioral differences to be aware of:
   sentry sourcemap upload ./dist --ext .js,.cjs,.mjs,.jsbundle,.bundle
   ```
 
-  Hermes bundles need a debug ID in their sourcemap first: the Sentry Metro
-  plugin adds one, and `copy-debugid.js` copies it to the Hermes sourcemap.
-  Without one, `upload` and `inject` write a JavaScript snippet into the
-  bytecode, and the app
-  [crashes on launch](https://github.com/getsentry/toolkit/issues/3212). Pass
-  `--no-rewrite` to `upload` to leave the bundles unchanged.
+  For Hermes bundles, also pass `--no-rewrite`. Bytecode can't hold a debug ID,
+  so the CLI uses the one in the sourcemap, which the Sentry Metro plugin adds
+  and `copy-debugid.js` copies to the Hermes sourcemap.
 - **Strip flags also rename uploaded files:** as in v3, `--strip-prefix` and
   `--strip-common-prefix` strip the `sources` paths inside each uploaded
   sourcemap (the files on disk are left as they are), for example
