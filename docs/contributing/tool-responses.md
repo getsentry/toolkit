@@ -327,14 +327,13 @@ Avoid implementation jargon:
 
 When a result likely means a Sentry MCP bug or gap, add a response note that
 points the agent at `submit_feedback_to_sentry_team`. Build it with
-`formatFeedbackSuggestion` from
-`packages/mcp-core/src/internal/tool-helpers/feedback-suggestion.ts`. It returns
-null when the session cannot call the tool, for example when Sentry has no DSN.
+`feedbackHint(condition)` from `@sentry/mcp`. It returns an empty string when
+Sentry has no DSN, which is also when the tool is hidden.
 
 This is a note, not a `suggestedActions` entry: the agent has to write the task
 and description, so the call is never complete. The note only names the tool.
-Do not prefill arguments or event IDs; the feedback event already carries the
-user and client tags and the trace that Sentry MCP sets on every tool call.
+Do not prefill arguments or event IDs; the feedback event is already linked to
+the trace of the tool call.
 
 Suggest feedback only for:
 

@@ -20,6 +20,14 @@ vi.mock("../telem/logging", () => ({
 
 import { logIssue, logWarn } from "../telem/logging";
 
+vi.mock("@sentry/mcp", () => ({
+  feedbackHint: vi.fn(
+    (condition: string) =>
+      `${condition}, report it to the Sentry MCP team with \`submit_feedback_to_sentry_team\`.`,
+  ),
+}));
+import { feedbackHint } from "@sentry/mcp";
+
 describe("isExpectedToolError", () => {
   it("treats AI provider and user-facing failures as expected", () => {
     expect(isExpectedToolError(new LLMProviderError("budget exceeded"))).toBe(
@@ -326,12 +334,8 @@ describe("formatErrorForUser", () => {
   });
 
   describe("feedback suggestion", () => {
-    const session = {
-      availableToolNames: new Set(["submit_feedback_to_sentry_team"]),
-    };
-
     it("suggests reporting an unexpected error", async () => {
-      const result = await formatErrorForUser(new Error("boom"), { session });
+      const result = await formatErrorForUser(new Error("boom"));
 
       expect(result).toContain(
         "If this keeps failing, report it to the Sentry MCP team with `submit_feedback_to_sentry_team`.",
@@ -341,7 +345,6 @@ describe("formatErrorForUser", () => {
     it("suggests reporting a Sentry API server error", async () => {
       const result = await formatErrorForUser(
         createApiError("Internal Error", 500),
-        { session },
       );
 
       expect(result).toContain("`submit_feedback_to_sentry_team`");
@@ -350,7 +353,6 @@ describe("formatErrorForUser", () => {
     it("suggests reporting an embedded agent failure", async () => {
       const result = await formatErrorForUser(
         new AgentExecutionError("agent failed", { eventId: "evt-1" }),
-        { session },
       );
 
       expect(result).toContain(
@@ -359,14 +361,14 @@ describe("formatErrorForUser", () => {
     });
 
     it("does not suggest reporting input errors", async () => {
-      const result = await formatErrorForUser(new UserInputError("bad input"), {
-        session,
-      });
+      const result = await formatErrorForUser(new UserInputError("bad input"));
 
       expect(result).not.toContain("submit_feedback_to_sentry_team");
     });
 
-    it("does not suggest reporting without the session tool surface", async () => {
+    it("does not suggest reporting when feedback is unavailable", async () => {
+      vi.mocked(feedbackHint).mockReturnValueOnce("");
+
       const result = await formatErrorForUser(new Error("boom"));
 
       expect(result).not.toContain("submit_feedback_to_sentry_team");

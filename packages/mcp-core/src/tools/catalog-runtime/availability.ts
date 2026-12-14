@@ -1,4 +1,3 @@
-import { getClient } from "@sentry/core";
 import { z } from "zod";
 import { UserInputError } from "../../errors";
 import {
@@ -121,12 +120,6 @@ function isHiddenByConstraints({
   );
 }
 
-// submit_feedback_to_sentry_team can only deliver reports when Sentry telemetry has a DSN
-// (e.g. stdio without SENTRY_DSN has none), so hide it otherwise.
-function isMissingFeedbackDsn(key: string): boolean {
-  return key === "submit_feedback_to_sentry_team" && !getClient()?.getDsn();
-}
-
 /**
  * The input schema a session exposes: constrained keys are removed, and a
  * required `organizationSlug` becomes optional because
@@ -204,10 +197,6 @@ export function getAvailableTools({
     }
 
     if (!hasRequiredCapabilities({ tool, context })) {
-      continue;
-    }
-
-    if (isMissingFeedbackDsn(key)) {
       continue;
     }
 

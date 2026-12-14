@@ -1,6 +1,9 @@
 import type { CloudflareOptions } from "@sentry/cloudflare";
 import * as Sentry from "@sentry/cloudflare";
-import { mcpServerBeforeSend } from "@sentry/mcp-core/telem/sentry";
+import {
+  mcpServerBeforeSend,
+  sentryMcpFeedbackIntegration,
+} from "@sentry/mcp-core/telem/sentry";
 import { LIB_VERSION } from "@sentry/mcp-core/version";
 import type { Env } from "./types";
 
@@ -24,6 +27,9 @@ export default function getSentryConfig(env: Env): CloudflareOptions {
     environment:
       env.SENTRY_ENVIRONMENT ??
       (process.env["NODE_ENV"] !== "production" ? "development" : "production"),
-    integrations: [Sentry.zodErrorsIntegration()],
+    integrations: [
+      Sentry.zodErrorsIntegration(),
+      sentryMcpFeedbackIntegration(),
+    ],
   };
 }

@@ -43,6 +43,11 @@ import { LIB_VERSION } from "./version";
 // surface. server.all-tools.test.ts covers the default EXPOSE_ALL_TOOLS surface.
 vi.mock("./tools/exposure", () => ({ EXPOSE_ALL_TOOLS: false }));
 
+vi.mock("@sentry/mcp", () => ({
+  feedbackHint: (condition: string) =>
+    `${condition}, report it to the Sentry MCP team with \`submit_feedback_to_sentry_team\`.`,
+}));
+
 // Mock the Sentry core module
 vi.mock("@sentry/core", () => ({
   setTag: vi.fn(),
@@ -157,7 +162,6 @@ const DEFAULT_DIRECT_TOOL_NAMES = [
 describe("buildServer", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    // No DSN by default, so submit_feedback_to_sentry_team stays hidden.
     vi.mocked(getClient).mockReturnValue(undefined);
     vi.mocked(getActiveSpan).mockReturnValue(undefined);
     startedSpans = [];
@@ -2010,9 +2014,6 @@ describe("buildServer", () => {
     });
 
     it("search_sentry_tools suggests feedback when no tool matches", async () => {
-      vi.mocked(getClient).mockReturnValue({
-        getDsn: () => ({ host: "o1.ingest.sentry.io" }),
-      } as unknown as ReturnType<typeof getClient>);
       const server = buildServer({ context: baseContext });
 
       const result = await callRegisteredTool(server, "search_sentry_tools", {
@@ -2034,18 +2035,6 @@ describe("buildServer", () => {
         query: "server version",
       });
       expect(getStructuredContent<{ notes: string[] }>(matched).notes).toEqual(
-        [],
-      );
-    });
-
-    it("search_sentry_tools omits the feedback note without a Sentry DSN", async () => {
-      const server = buildServer({ context: baseContext });
-
-      const result = await callRegisteredTool(server, "search_sentry_tools", {
-        query: "zzzz qqqq",
-      });
-
-      expect(getStructuredContent<{ notes: string[] }>(result).notes).toEqual(
         [],
       );
     });
