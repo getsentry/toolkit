@@ -5,6 +5,7 @@
  */
 
 import {
+  deleteOrganizationTraceItemAttributeContext,
   getOrganizationTrace,
   getOrganizationTraceMeta,
   type ListOrganizationTraceItemAttributesData,
@@ -14,9 +15,14 @@ import {
   listOrganizationEvents,
   listOrganizationTraceItemAttributes,
   retrieveProjectTraceItem,
+  type UpdateOrganizationTraceItemAttributeContextData,
+  updateOrganizationTraceItemAttributeContext,
 } from "@sentry/api";
 import pLimit from "p-limit";
-import { vListOrganizationTraceItemAttributesResponse } from "@sentry/api/valibot";
+import {
+  vListOrganizationTraceItemAttributesResponse,
+  vUpdateOrganizationTraceItemAttributeContextResponse,
+} from "@sentry/api/valibot";
 import { type InferOutput, safeParse } from "valibot";
 
 import {
@@ -451,6 +457,137 @@ export async function getTraceItemAttributeDetails(
     return;
   }
   return parsed.output;
+}
+
+// ---------------------------------------------------------------------------
+// Trace item attribute context (authored brief, details, and examples)
+// ---------------------------------------------------------------------------
+
+type AttributeContextBody =
+  UpdateOrganizationTraceItemAttributeContextData["body"];
+
+/** Dataset that attribute context can be saved in or deleted from. */
+export type AttributeContextDataset = NonNullable<
+  AttributeContextBody["datasets"]
+>[number];
+
+/** One or more datasets, as the context endpoint requires. */
+export type AttributeContextDatasets = [
+  AttributeContextDataset,
+  ...AttributeContextDataset[],
+];
+
+/** Attribute type that Sentry stores context for (never `array`). */
+export type AttributeContextType = AttributeContextBody["attributeType"];
+
+/** One dataset's saved context, as the context endpoint returns it. */
+export type SavedAttributeContext = Extract<
+  InferOutput<typeof vUpdateOrganizationTraceItemAttributeContextResponse>,
+  { contexts: unknown }
+>["contexts"][number];
+
+/** Where an attribute's context lives: which attribute, datasets, and scope. */
+type AttributeContextTarget = {
+  /** Attribute key, sent in the path */
+  attributeKey: string;
+  /** The attribute's stored type */
+  attributeType: AttributeContextType;
+  /** Datasets to save in or delete from, all at once */
+  datasets: AttributeContextDatasets;
+  /** Project ID or slug, or `"-1"` for organization-wide context */
+  project: string;
+};
+
+/** Options for {@link saveAttributeContext}. Omit a field to keep its stored value. */
+export type SaveAttributeContextOptions = AttributeContextTarget & {
+  /** Short description, at most 280 characters. Required to create context */
+  brief?: string | undefined;
+  /** Longer notes, sent as `additionalContext` */
+  additionalContext?: string | undefined;
+  /** Example values; replaces the stored list */
+  examples?: string[] | undefined;
+};
+
+function attributeContextPath(orgSlug: string, attributeKey: string): string {
+  return `/organizations/${encodeURIComponent(orgSlug)}/trace-items/attributes/${encodeURIComponent(attributeKey)}/context/`;
+}
+
+/**
+ * Create or update an attribute's context via
+ * `PUT /organizations/{org}/trace-items/attributes/{key}/context/`.
+ *
+ * Always sends `datasets`, so Sentry always answers with a `contexts` list,
+ * and sends only the fields given: Sentry keeps the stored value of any it
+ * doesn't receive. Sentry saves every dataset or none.
+ *
+ * @returns The saved context for each dataset, in the order sent
+ * @throws {ApiError} 404 when the organization doesn't have the feature, and
+ * 400 for a Sentry-defined attribute, one not in stored data, or a new
+ * context without a brief
+ */
+export async function saveAttributeContext(
+  orgSlug: string,
+  options: SaveAttributeContextOptions,
+): Promise<SavedAttributeContext[]> {
+  // Sending the same context again leaves the same stored context.
+  const config = getOrgSdkConfig({ idempotent: true });
+  const result = await updateOrganizationTraceItemAttributeContext({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      key: options.attributeKey,
+    },
+    query: { project: options.project },
+    body: omitUndefined({
+      attributeType: options.attributeType,
+      datasets: options.datasets,
+      brief: options.brief,
+      additionalContext: options.additionalContext,
+      examples: options.examples,
+    }),
+  });
+  const data = unwrapValidatedResult(
+    result,
+    `Failed to save context for attribute '${options.attributeKey}'`,
+    vUpdateOrganizationTraceItemAttributeContextResponse,
+    attributeContextPath(orgSlug, options.attributeKey),
+  );
+  return "contexts" in data ? data.contexts : [data];
+}
+
+/**
+ * Delete an attribute's context via
+ * `DELETE /organizations/{org}/trace-items/attributes/{key}/context/`.
+ *
+ * Sentry succeeds even when there is no context to delete. Deleting a
+ * project's context makes the attribute fall back to any organization-wide
+ * context.
+ *
+ * @throws {ApiError} 404 when the organization doesn't have the feature, and
+ * 400 for a Sentry-defined attribute
+ */
+export async function deleteAttributeContext(
+  orgSlug: string,
+  options: AttributeContextTarget,
+): Promise<void> {
+  // Deleting context that is already gone succeeds, so a retry is safe.
+  const config = getOrgSdkConfig({ idempotent: true });
+  const result = await deleteOrganizationTraceItemAttributeContext({
+    ...config,
+    path: {
+      organization_id_or_slug: orgSlug,
+      key: options.attributeKey,
+    },
+    query: {
+      dataset: options.datasets,
+      attributeType: options.attributeType,
+      project: options.project,
+    },
+  });
+  unwrapResult(
+    result,
+    `Failed to delete context for attribute '${options.attributeKey}'`,
+  );
 }
 
 /**

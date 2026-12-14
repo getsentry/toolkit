@@ -125,6 +125,8 @@ const BOUND_TARGET_TYPES = new Set([
   "ProjectBoundTarget",
   "ReleaseTarget",
   "AlertRuleArgument",
+  "AttributeContextDeleteArguments",
+  "AttributeContextEditArguments",
   "AttributeViewArguments",
   "BoundArguments",
   "ConversationArguments",

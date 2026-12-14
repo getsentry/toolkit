@@ -1,6 +1,9 @@
 /**
- * Tests for listTraceItemAttributes (trace-items attribute key discovery)
- * and getTraceItemAttributeDetails (single-attribute details).
+ * Tests for listTraceItemAttributes (trace-items attribute key discovery),
+ * getTraceItemAttributeDetails (single-attribute details), and
+ * saveAttributeContext (authored attribute context). The request each
+ * context function sends is also checked by the `attribute context edit`
+ * and `delete` command tests, which run against this layer.
  *
  * Verifies URL construction, query parameter encoding (including repeated
  * array params and omission of empty filters), "has more" detection,
@@ -11,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   getTraceItemAttributeDetails,
   listTraceItemAttributes,
+  saveAttributeContext,
 } from "../../../src/lib/api/traces.js";
 import { DEFAULT_SENTRY_URL } from "../../../src/lib/constants.js";
 import { setAuthToken } from "../../../src/lib/db/auth.js";
@@ -247,5 +251,94 @@ describe("getTraceItemAttributeDetails", () => {
         project: "backend",
       }),
     ).resolves.toBeUndefined();
+  });
+});
+
+const SAVED_CONTEXT = {
+  id: "1",
+  attributeKey: "cart.total",
+  dataset: "spans",
+  attributeType: "number",
+  project: "42",
+  brief: "Cart total in USD",
+  additionalContext: null,
+  examples: ["10", "25"],
+  dateCreated: "2026-12-14T12:00:00Z",
+  dateUpdated: "2026-12-14T12:00:00Z",
+};
+
+let capturedRequest: Request | undefined;
+
+function mockContextResponse(status: number, body?: unknown) {
+  globalThis.fetch = mockFetch(async (input, init) => {
+    capturedRequest = new Request(input, init);
+    capturedUrl = new URL(capturedRequest.url);
+    return body === undefined
+      ? new Response(null, { status })
+      : Response.json(body, { status });
+  });
+}
+
+describe("saveAttributeContext", () => {
+  test("PUTs the given fields for every dataset to the project's context", async () => {
+    mockContextResponse(201, {
+      contexts: [SAVED_CONTEXT, { ...SAVED_CONTEXT, id: "2", dataset: "logs" }],
+    });
+
+    const saved = await saveAttributeContext("test-org", {
+      attributeKey: "cart.total",
+      attributeType: "number",
+      datasets: ["spans", "logs"],
+      project: "backend",
+      brief: "Cart total in USD",
+      additionalContext: "Includes tax.",
+      examples: ["10", "25"],
+    });
+
+    expect(capturedRequest!.method).toBe("PUT");
+    expect(capturedUrl!.pathname).toBe(
+      "/api/0/organizations/test-org/trace-items/attributes/cart.total/context/",
+    );
+    expect([...capturedUrl!.searchParams]).toEqual([["project", "backend"]]);
+    expect(await capturedRequest!.json()).toEqual({
+      attributeType: "number",
+      datasets: ["spans", "logs"],
+      brief: "Cart total in USD",
+      additionalContext: "Includes tax.",
+      examples: ["10", "25"],
+    });
+    expect(saved.map((context) => context.dataset)).toEqual(["spans", "logs"]);
+  });
+
+  test("returns a single-object response as a one-item list", async () => {
+    mockContextResponse(200, SAVED_CONTEXT);
+
+    const saved = await saveAttributeContext("test-org", {
+      attributeKey: "cart.total",
+      attributeType: "number",
+      datasets: ["spans"],
+      project: "backend",
+      brief: "Cart total in USD",
+    });
+
+    expect(saved).toEqual([SAVED_CONTEXT]);
+  });
+
+  test("throws ApiError naming the attribute when Sentry rejects the save", async () => {
+    mockContextResponse(400, {
+      brief: ["A brief is required to create context for spans."],
+    });
+
+    const promise = saveAttributeContext("test-org", {
+      attributeKey: "cart.total",
+      attributeType: "number",
+      datasets: ["spans"],
+      project: "backend",
+      examples: ["10"],
+    });
+
+    await expect(promise).rejects.toBeInstanceOf(ApiError);
+    await expect(promise).rejects.toMatchObject({ status: 400 });
+    await expect(promise).rejects.toThrow(/attribute 'cart\.total'/);
   });
 });

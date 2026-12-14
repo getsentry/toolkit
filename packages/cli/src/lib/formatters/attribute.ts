@@ -6,6 +6,8 @@
 
 import { inlineCode, tableCell, text } from "@sentry/toolkit-core/markdown";
 import type {
+  AttributeContextDeleteOutput,
+  AttributeContextEditOutput,
   AttributeListItem,
   AttributeViewOutput,
 } from "../../output-schemas/attribute.js";
@@ -15,6 +17,7 @@ import type {
 } from "../api/traces.js";
 import type { AttributeView } from "../attribute-details.js";
 import { buildAttributeKey } from "../attribute-search.js";
+import { datasetDisplayName } from "../datasets.js";
 import type { ListResult } from "../org-list.js";
 import { mdKvTable, mdRow, mdTableHeader, renderMarkdown } from "./markdown.js";
 import { type Column, formatTable } from "./table.js";
@@ -239,4 +242,63 @@ export function formatAttributeDetails(output: AttributeViewOutput): string {
     }
   }
   return renderMarkdown(lines.join("\n"));
+}
+
+/** Which attribute and where its context lives, as context output names them. */
+type ContextTargetOutput = {
+  readonly org: string;
+  readonly project: string | null;
+  readonly attribute: string;
+  readonly type: string;
+};
+
+/** `` `cart.total` (number) in **my-org/web** ``, or `in **my-org** (all projects)`. */
+function describeContextTarget(output: ContextTargetOutput): string {
+  const scope = output.project
+    ? `**${text(output.org)}/${text(output.project)}**`
+    : `**${text(output.org)}** (all projects)`;
+  return `${inlineCode(output.attribute)} (${output.type}) in ${scope}`;
+}
+
+/** Render `attribute context edit` output: the context saved in each dataset. */
+export function formatAttributeContextSaved(
+  output: AttributeContextEditOutput,
+): string {
+  const lines = [`Saved context for ${describeContextTarget(output)}.`];
+  for (const context of output.contexts) {
+    const rows: [string, string][] = [
+      ["Brief", text(context.brief ?? "")],
+      [
+        "Details",
+        context.additionalContext ? text(context.additionalContext) : "—",
+      ],
+      [
+        "Examples",
+        context.examples.length > 0 ? text(context.examples.join(", ")) : "—",
+      ],
+    ];
+    lines.push(
+      "",
+      mdKvTable(rows, text(datasetDisplayName(context.dataset ?? ""))),
+    );
+  }
+  return renderMarkdown(lines.join("\n"));
+}
+
+/** Render `attribute context delete` output. */
+export function formatAttributeContextDeleted(
+  output: AttributeContextDeleteOutput,
+): string {
+  const datasets = output.datasets.map(datasetDisplayName).join(", ");
+  if (output.dryRun) {
+    return renderMarkdown(
+      `Would delete the context for ${describeContextTarget(output)} from ${text(datasets)}. (dry run)`,
+    );
+  }
+  if (!output.deleted) {
+    return "Cancelled.";
+  }
+  return renderMarkdown(
+    `Deleted the context for ${describeContextTarget(output)} from ${text(datasets)}.`,
+  );
 }

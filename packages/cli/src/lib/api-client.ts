@@ -248,8 +248,13 @@ export {
   listTeamsPaginated,
 } from "./api/teams.js";
 export type {
+  AttributeContextDataset,
+  AttributeContextDatasets,
+  AttributeContextType,
   FetchMultiSpanDetailsOptions,
   ListTraceItemAttributesOptions,
+  SavedAttributeContext,
+  SaveAttributeContextOptions,
   TraceItemAttribute,
   TraceItemAttributeContext,
   TraceItemAttributeDataset,
@@ -259,6 +264,7 @@ export type {
 } from "./api/traces.js";
 export {
   attributesToDict,
+  deleteAttributeContext,
   fetchMultiSpanDetails,
   getDetailedTrace,
   getSpanDetails,
@@ -269,6 +275,7 @@ export {
   listTransactions,
   normalizeTraceSpan,
   REDUNDANT_DETAIL_ATTRS,
+  saveAttributeContext,
 } from "./api/traces.js";
 export {
   getCustomerTrialInfo,

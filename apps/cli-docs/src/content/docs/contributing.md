@@ -57,7 +57,7 @@ toolkit/
 │       │   ├── commands/       # CLI commands
 │       │   │   ├── agent-conversation/# list, view
 │       │   │   ├── alert/       # create, delete, edit, list, view
-│       │   │   ├── attribute/   # list, view
+│       │   │   ├── attribute/   # delete, edit, list, view
 │       │   │   ├── auth/        # bootstrap, list, login, logout, refresh, status, switch, token, whoami
 │       │   │   ├── build/       # download, upload
 │       │   │   ├── cli/         # completion, defaults, feedback, fix, import, setup, uninstall, upgrade
