@@ -46,7 +46,8 @@ describe.runIf(process.platform === "darwin")("React Native on iOS", () => {
       .expectOutput("Installed @sentry/react-native", {
         timeout: 300_000, // installs the whole app, which can take a while in CI
       })
-      .expectOutput("Pods installed.", { timeout: POD_INSTALL_TIMEOUT })
+      // The spinner drops the trailing period of "Pods installed.".
+      .expectOutput("Pods installed", { timeout: POD_INSTALL_TIMEOUT })
       .expectOutput("Sentry is set up!", { timeout: 60_000 })
       .run([
         ...getWizardCommand("react-native"),
