@@ -17,7 +17,7 @@ export default defineTool({
   experimental: true,
   includeInSkillDefinitions: false,
   description:
-    "Set the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Find the attribute's exact key, type and source with search_attributes first.",
+    "Set or delete the description, notes, and example values Sentry shows for a custom span, log, or metric attribute, for one project or the whole organization. Sentry-defined attributes can't be changed. Tags or attributes in other datasets cannot be changed using this tool. Find the attribute's exact key, type and source with search_attributes first.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -47,6 +47,7 @@ export default defineTool({
       .trim()
       .min(1)
       .max(280)
+      .optional()
       .describe("A short description of what the attribute holds."),
     additionalContext: z
       .string()
