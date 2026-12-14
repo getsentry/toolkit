@@ -12,24 +12,10 @@ import {
   createIsolatedTestEnv,
   getWizardCommand,
   KEYS,
+  REACT_NATIVE_ANSWER_FLAGS,
   withEnv,
 } from "./utils.js";
 import { TEST_ARGS } from "./constants.js";
-
-/**
- * Answers to every question the wizard asks on Linux, except the package
- * manager. It skips `pod install` off macOS, and "Have you successfully sent
- * a test event?" because stdin isn't a terminal.
- */
-const ANSWER_FLAGS = [
-  "--tracing",
-  "--profiling",
-  "--logs",
-  "--replay",
-  "--feedback",
-  "--run-formatters",
-  "--no-mcp",
-];
 
 const PBXPROJ = "ios/ReactNativeTestApp.xcodeproj/project.pbxproj";
 
@@ -69,7 +55,7 @@ describe("React Native", () => {
       )
       .expectOutput("formatters: yes (--run-formatters)")
       .expectOutput("Sentry is set up!")
-      .run([...getWizardCommand("react-native"), ...ANSWER_FLAGS]);
+      .run([...getWizardCommand("react-native"), ...REACT_NATIVE_ANSWER_FLAGS]);
   });
 
   afterAll(() => {
@@ -189,7 +175,7 @@ android {`,
         .expectOutput("Sentry is set up!");
       secondRunExitCode = await interaction.run([
         ...getWizardCommand("react-native"),
-        ...ANSWER_FLAGS,
+        ...REACT_NATIVE_ANSWER_FLAGS,
         "--no-update-packages",
       ]);
       secondRunOutput = interaction.stdout;
@@ -322,7 +308,7 @@ describe("React Native with React Navigation", () => {
         "Replaced NavigationContainer with Sentry.NavigationContainer in App.tsx.",
       )
       .expectOutput("Sentry is set up!")
-      .run([...getWizardCommand("react-native"), ...ANSWER_FLAGS]);
+      .run([...getWizardCommand("react-native"), ...REACT_NATIVE_ANSWER_FLAGS]);
   });
 
   afterAll(() => {
