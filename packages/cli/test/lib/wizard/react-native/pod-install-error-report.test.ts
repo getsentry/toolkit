@@ -1,6 +1,7 @@
 /**
  * A failed `pod install` reports which pod command failed and its exit code,
- * or `ENOENT` when `pod` is not on PATH. pod's output stays on the terminal.
+ * or the `ENOENT` error code when `pod` is not on PATH. pod's output stays on
+ * the terminal.
  */
 
 import { chmod, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -48,7 +49,12 @@ describe.skipIf(process.platform === "win32")(
       await podInstall(tmpDir);
 
       expect(reportCliError).toHaveBeenCalledWith(expect.any(Error), {
-        tags: { "pod-command": "pod install --silent", "exit-code": "1" },
+        tags: {
+          "pod-command": "pod install --silent",
+          "exit-code": "1",
+          "error-code": "none",
+          signal: "none",
+        },
       });
     });
 
@@ -58,7 +64,12 @@ describe.skipIf(process.platform === "win32")(
       await podInstall(tmpDir);
 
       expect(reportCliError).toHaveBeenCalledWith(expect.any(Error), {
-        tags: { "pod-command": "pod repo update", "exit-code": "ENOENT" },
+        tags: {
+          "pod-command": "pod repo update",
+          "exit-code": "none",
+          "error-code": "ENOENT",
+          signal: "none",
+        },
       });
     });
   },

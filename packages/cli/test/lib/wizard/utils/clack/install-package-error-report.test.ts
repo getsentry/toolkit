@@ -99,6 +99,40 @@ describe.skipIf(process.platform === "win32")(
       });
     });
 
+    test.each([
+      ["npm error code EAI_AGAIN\n", "EAI_AGAIN"],
+      [
+        "npm ERR! code SELF_SIGNED_CERT_IN_CHAIN\n",
+        "SELF_SIGNED_CERT_IN_CHAIN",
+      ],
+      ["npm error code ERR_SOCKET_TIMEOUT\n", "ERR_SOCKET_TIMEOUT"],
+      [
+        "\u001b[31mnpm error\u001b[39m code \u001b[1mEAI_AGAIN\u001b[22m\n",
+        "EAI_AGAIN",
+      ],
+    ])("tags the whole npm code from %j", async (output, code) => {
+      await fakeFailingPackageManager("npm", output);
+
+      expect(await reportedTags(NPM)).toMatchObject({
+        "install-error-code": code,
+      });
+    });
+
+    test("tags the signal when the install is killed", async () => {
+      const bin = join(tmpDir, "npm");
+      await writeFile(
+        bin,
+        `#!/usr/bin/env node\nprocess.kill(process.pid, "SIGTERM");\n`,
+      );
+      await chmod(bin, 0o755);
+      vi.stubEnv("PATH", `${tmpDir}${delimiter}${process.env["PATH"] ?? ""}`);
+
+      expect(await reportedTags(NPM)).toMatchObject({
+        "exit-code": "none",
+        signal: "SIGTERM",
+      });
+    });
+
     test("tags pnpm's error code", async () => {
       await fakeFailingPackageManager(
         "pnpm",

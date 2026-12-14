@@ -31,6 +31,7 @@ import {
 } from "../../../git.js";
 import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
+import { stripAnsi } from "../../../formatters/strip-ansi.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
 import {
@@ -485,6 +486,7 @@ export async function installPackage({
           code: number | null,
           cause: Error | string,
           type: "spawn_error" | "process_error",
+          signal: NodeJS.Signals | null = null,
         ) {
           if (failed) {
             return;
@@ -509,6 +511,7 @@ export async function installPackage({
               "error-type": type,
               "exit-code": String(code ?? "none"),
               "install-error-code": getInstallErrorCode(output, cause),
+              signal: signal ?? "none",
             },
           });
 
@@ -554,9 +557,9 @@ export async function installPackage({
           handleErrorAndReject(null, err, "spawn_error");
         });
 
-        installProcess.on("close", (code) => {
+        installProcess.on("close", (code, signal) => {
           if (code !== 0) {
-            handleErrorAndReject(code, stderr, "process_error");
+            handleErrorAndReject(code, stderr, "process_error", signal);
           } else {
             resolve();
           }
@@ -584,21 +587,25 @@ export async function installPackage({
   });
 }
 
-/** `npm error code ERESOLVE` (`npm ERR! code` before npm 10), or `ERR_PNPM_*`. */
+/**
+ * `npm error code EAI_AGAIN` (`npm ERR! code` before npm 10), or `ERR_PNPM_*`.
+ * Each match is one uppercase token, never free text.
+ */
 const INSTALL_ERROR_CODE_RE =
-  /npm (?:error|ERR!) code (E[A-Z0-9]+)|\b(ERR_PNPM_[A-Z0-9_]+)\b/;
+  /npm (?:error|ERR!) code ([A-Z][A-Z0-9_]{0,63})\b|\b(ERR_PNPM_[A-Z0-9_]{1,64})\b/;
 
 /**
  * The package manager's error code for a failed install, such as `ERESOLVE`
  * from npm or `ERR_PNPM_PEER_DEP_ISSUES` from pnpm, or the system error code
- * when the package manager could not start, such as `ENOENT`. The install
- * output stays in the local log file; only this code goes to Sentry.
+ * when the package manager could not start, such as `ENOENT`. Only npm and
+ * pnpm print a code line; yarn and bun get `unknown`. The install output
+ * stays in the local log file; only this code goes to Sentry.
  */
 function getInstallErrorCode(output: string, cause: Error | string): string {
   if (cause instanceof Error) {
     return String((cause as NodeJS.ErrnoException).code ?? "unknown");
   }
-  const match = INSTALL_ERROR_CODE_RE.exec(output);
+  const match = INSTALL_ERROR_CODE_RE.exec(stripAnsi(output));
   return match?.[1] ?? match?.[2] ?? "unknown";
 }
 

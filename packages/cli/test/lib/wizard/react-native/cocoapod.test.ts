@@ -392,7 +392,12 @@ describe("cocoapod", () => {
         expect(reportCliError).toHaveBeenCalledWith(
           new Error("Sentry pod install failed."),
           {
-            tags: { "pod-command": "pod repo update", "exit-code": "unknown" },
+            tags: {
+              "pod-command": "pod repo update",
+              "exit-code": "none",
+              "error-code": "none",
+              signal: "none",
+            },
           },
         );
       });

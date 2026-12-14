@@ -32,7 +32,7 @@ afterEach(async () => {
 });
 
 describe("React Native wizard write failure report", () => {
-  test("tags the error code when app/build.gradle can't be read", () => {
+  test("tags the error code when app/build.gradle can't be read or written", () => {
     const result = writeAppBuildGradle(join(tmpDir, "build.gradle"), "x");
 
     expect(result).toBe("failed");
@@ -41,7 +41,7 @@ describe("React Native wizard write failure report", () => {
     });
   });
 
-  test("tags the error code when the Xcode project can't be read", () => {
+  test("tags the error code when the Xcode project can't be read or written", () => {
     const project = { writeSync: () => "x" } as unknown as Project;
 
     writeXcodeProject(join(tmpDir, "project.pbxproj"), project);

@@ -281,6 +281,7 @@ export function writeXcodeProject(
     clack.log.error(
       `Error while writing Xcode project ${chalk.cyan(xcodeProjectPath)}`,
     );
+    debug(error);
     reportCliError(new Error("Error while writing Xcode project"), {
       tags: {
         "error-code": String(
