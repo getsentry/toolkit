@@ -1,11 +1,21 @@
 import {
   type ReactNode,
+  useContext,
+  useEffect,
   useLayoutEffect,
   useRef,
   useState,
   useSyncExternalStore,
 } from "react";
 import { type LayoutStorage, useDefaultLayout } from "react-resizable-panels";
+import { DetailDrawerContext } from "@/lib/detail-drawer.ts";
+import { usePhone } from "@/lib/use-phone.ts";
+import {
+  Drawer,
+  DrawerContent,
+  DrawerDescription,
+  DrawerTitle,
+} from "@/components/ui/drawer.tsx";
 import {
   ResizableHandle,
   ResizablePanel,
@@ -69,7 +79,14 @@ export function ResizableWorkspace({
 }: ResizableWorkspaceProps) {
   const container = useRef<HTMLDivElement>(null);
   const [containerWidth, setContainerWidth] = useState(0);
+  const sharedDrawer = useContext(DetailDrawerContext);
+  const [localDetailOpen, setLocalDetailOpen] = useState(false);
+  const detailOpen = sharedDrawer?.open ?? localDetailOpen;
+  const setDetailOpen = sharedDrawer?.setOpen ?? setLocalDetailOpen;
+  const phoneList = useRef<HTMLElement>(null);
   const wide = useSyncExternalStore(subscribeToWide, isWide);
+  // On phones the list fills the screen and details open in a bottom drawer.
+  const phone = usePhone();
   const { defaultLayout, onLayoutChanged } = useDefaultLayout({
     id: storageKey,
     onlySaveAfterUserInteractions: true,
@@ -91,6 +108,28 @@ export function ResizableWorkspace({
     observer.observe(element);
     return () => observer.disconnect();
   }, []);
+
+  useEffect(() => {
+    // Leaving the phone layout, such as on rotation, closes the drawer so it
+    // doesn't reopen by itself later.
+    if (!phone) setDetailOpen(false);
+  }, [phone, setDetailOpen]);
+
+  useEffect(() => {
+    // Picking a row opens its detail. Rows mark themselves with
+    // data-opens-detail; Enter and Space on a row button fire click too.
+    const element = phoneList.current;
+    if (!element) return;
+    const open = (event: MouseEvent) => {
+      if (
+        event.target instanceof Element &&
+        event.target.closest("[data-opens-detail]")
+      )
+        setDetailOpen(true);
+    };
+    element.addEventListener("click", open);
+    return () => element.removeEventListener("click", open);
+  }, [sideBySide, phone, setDetailOpen]);
 
   return (
     <div
@@ -125,11 +164,36 @@ export function ResizableWorkspace({
             </div>
           </ResizablePanel>
         </ResizablePanelGroup>
+      ) : phone ? (
+        <>
+          <aside
+            ref={phoneList}
+            aria-label={listLabel}
+            className="flex min-h-0 w-full flex-1 flex-col overflow-hidden bg-muted/30"
+          >
+            {list}
+          </aside>
+          <Drawer open={detailOpen} onOpenChange={setDetailOpen}>
+            <DrawerContent
+              aria-label="Details"
+              // Opens tall so the event is readable without dragging it up.
+              className="h-[85dvh] max-h-[85dvh]"
+            >
+              <DrawerTitle className="sr-only">Details</DrawerTitle>
+              <DrawerDescription className="sr-only">
+                Swipe down or press Escape to go back to the list.
+              </DrawerDescription>
+              <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-auto">
+                {children}
+              </div>
+            </DrawerContent>
+          </Drawer>
+        </>
       ) : (
         <>
           <aside
             aria-label={listLabel}
-            className="flex h-44 min-h-0 w-full shrink-0 flex-col overflow-hidden border-b border-border bg-muted/30"
+            className="flex h-[45%] min-h-44 w-full shrink-0 flex-col overflow-hidden border-b border-border bg-muted/30"
           >
             {list}
           </aside>

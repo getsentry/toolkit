@@ -70,7 +70,7 @@ workflow with `product: cli`.
   for the next `-dev` version, which `postReleaseBump` writes and pushes after
   publishing.
   The bundle script fails if the two versions differ.
-- `.github/workflows/cli-build.yml` bundles, tests, and packs the package next
+- `.github/workflows/build.yml` bundles, tests, and packs the package next
   to the CLI's npm package and uploads it as `mcp-server-npm-package`.
 - Craft publishes it to npm with the CLI and attaches the tarball to the
   `cli@<version>` GitHub release.
