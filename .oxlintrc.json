@@ -33,7 +33,6 @@
     "no-case-declarations": "error",
     "no-fallthrough": "error",
     "no-prototype-builtins": "error",
-    "no-redeclare": "error",
     "no-self-compare": "error",
     "no-sequences": "error",
     "no-useless-constructor": "error",
@@ -49,7 +48,10 @@
     "prefer-rest-params": "error",
     "typescript/ban-ts-comment": ["error", { "minimumDescriptionLength": 10 }],
     "typescript/consistent-type-exports": "error",
-    "typescript/dot-notation": "error",
+    "typescript/dot-notation": [
+      "error",
+      { "allowIndexSignaturePropertyAccess": true }
+    ],
     "typescript/prefer-for-of": "error",
     "typescript/prefer-function-type": "error",
     "typescript/no-unsafe-function-type": "error",
