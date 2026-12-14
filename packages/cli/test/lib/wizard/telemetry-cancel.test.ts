@@ -15,7 +15,8 @@ beforeAll(() => {
     dsn: "https://public@example.invalid/1",
     tracesSampleRate: 1,
     defaultIntegrations: false,
-    beforeSendTransaction: () => null,
+    // Same trace mode as the CLI; the DSN's host never resolves.
+    traceLifecycle: "static",
   });
 });
 
@@ -88,15 +89,24 @@ describe("wizard span status", () => {
     expect(statusOf(step)).toBe("cancelled");
   });
 
-  test("leaves a step that finished ok", async () => {
+  test("leaves a step that finished ok and passes its value through", async () => {
     let step: Span | undefined;
-    await startSpan({ name: "sentry.wizard" }, () =>
+    const result = await startSpan({ name: "sentry.wizard" }, () =>
       traceStep("ok-step", async (span) => {
         step = span;
         return 1;
       }),
     );
 
+    expect(result).toBe(1);
     expect(statusOf(step)).toBe("ok");
+  });
+
+  test("passes a synchronous step's value through", () => {
+    const result = startSpan({ name: "sentry.wizard" }, () =>
+      traceStep("sync-ok-step", () => 42),
+    );
+
+    expect(result).toBe(42);
   });
 });

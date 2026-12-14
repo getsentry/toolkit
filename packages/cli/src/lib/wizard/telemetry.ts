@@ -72,9 +72,10 @@ export function traceStep<T>(
 }
 
 /**
- * Run `callback`, and mark `span` `cancelled` when the user stopped the
- * wizard (a {@link WizardExitError} with exit code 0), such as declining to
- * continue with uncommitted changes or pressing Ctrl+C. `startSpan` marks
+ * Run `callback`, and mark `span` `cancelled` when the wizard stopped with
+ * exit code 0 (a {@link WizardExitError}): the user declined to continue,
+ * pressed Ctrl+C, or the wizard doesn't apply, such as an unsupported Angular
+ * version. This matches `abort()`'s `wizard.outcome=cancelled`. `startSpan` marks
  * any other thrown error `internal_error`, but leaves `cancelled` alone, and
  * Sentry's failure rate doesn't count it.
  */
