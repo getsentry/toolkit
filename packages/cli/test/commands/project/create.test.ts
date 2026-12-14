@@ -12,6 +12,7 @@ import { app } from "../../../src/app.js";
 import { createCommand } from "../../../src/commands/project/create.js";
 import type { SentryContext } from "../../../src/context.js";
 import type { CreatedProjectDetails } from "../../../src/lib/api-client.js";
+import { ORG_FANOUT_CONCURRENCY } from "../../../src/lib/api/infrastructure.js";
 
 // Auto-mock at the definition site so internal calls (e.g. createProjectWithDsn
 // calling createProject within projects.js) are intercepted. All exports become
@@ -608,6 +609,83 @@ describe("project create", () => {
     });
   });
 
+  test("sends default_rules: false when --no-default-rules is set", async () => {
+    const { context } = createMockContext();
+    await run(
+      app,
+      ["project", "create", "my-app:node", "--no-default-rules"],
+      context,
+    );
+
+    expect(createProjectWithDsnSpy).toHaveBeenCalledWith(
+      "acme-corp",
+      "engineering",
+      {
+        name: "my-app",
+        platform: "node",
+        default_rules: false,
+      },
+    );
+  });
+
+  test("sends default_rules: false for every project in a batch", async () => {
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    await func.call(
+      context,
+      { json: false, "default-rules": false },
+      "web:javascript",
+      "api:node",
+    );
+
+    expect(createProjectWithDsnSpy).toHaveBeenNthCalledWith(
+      1,
+      "acme-corp",
+      "engineering",
+      {
+        name: "web",
+        platform: "javascript",
+        default_rules: false,
+      },
+    );
+    expect(createProjectWithDsnSpy).toHaveBeenNthCalledWith(
+      2,
+      "acme-corp",
+      "engineering",
+      {
+        name: "api",
+        platform: "node",
+        default_rules: false,
+      },
+    );
+  });
+
+  test("sends default_rules: false on the org-scoped fallback when --no-default-rules is set", async () => {
+    createProjectWithDsnSpy.mockRejectedValue(
+      new ApiError("Forbidden", 403, "You do not have permission"),
+    );
+    createProjectWithAutoTeamSpy.mockResolvedValue({
+      project: sampleProject,
+      dsn: "https://abc@o123.ingest.us.sentry.io/999",
+      url: "https://sentry.io/organizations/acme-corp/projects/my-app/",
+      team_slug: "team-testuser",
+    });
+
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    await func.call(
+      context,
+      { json: false, "default-rules": false },
+      "my-app:node",
+    );
+
+    expect(createProjectWithAutoTeamSpy).toHaveBeenCalledWith("acme-corp", {
+      name: "my-app",
+      platform: "node",
+      default_rules: false,
+    });
+  });
+
   test("preserves unrelated API 400 errors for project names", async () => {
     createProjectWithDsnSpy.mockRejectedValue(
       new ApiError(
@@ -1028,6 +1106,46 @@ describe("project create", () => {
     const output = stdoutWrite.mock.calls.map((call) => call[0]).join("");
     expect(output).toContain("Created project 'web'");
     expect(output).not.toContain("Created project 'api'");
+  });
+
+  test("creates the first project before starting the rest", async () => {
+    let releaseFirst: () => void = () => undefined;
+    createProjectWithDsnSpy.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          releaseFirst = () => resolve(createdProjectDetails("web"));
+        }),
+    );
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    const run = func.call(context, { json: false }, "web:node", "api:node");
+
+    await vi.waitFor(() => {
+      expect(createProjectWithDsnSpy).toHaveBeenCalledTimes(1);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(createProjectWithDsnSpy).toHaveBeenCalledTimes(1);
+    releaseFirst();
+    await run;
+    expect(createProjectWithDsnSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test("starts no new creation after one fails", async () => {
+    createProjectWithDsnSpy
+      .mockResolvedValueOnce(createdProjectDetails("p0"))
+      .mockRejectedValueOnce(new ApiError("Server Error", 500));
+    const specs = Array.from({ length: 20 }, (_, index) => `p${index}:node`);
+    const { context } = createMockContext();
+    const func = await loadCommand(createCommand);
+    const error = await rejection(
+      func.call(context, { json: false }, ...specs),
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    // The first project, then at most one full window of concurrent creates.
+    expect(createProjectWithDsnSpy.mock.calls.length).toBeLessThanOrEqual(
+      1 + ORG_FANOUT_CONCURRENCY,
+    );
   });
 
   test("keeps partial batch JSON parseable when a later creation fails", async () => {

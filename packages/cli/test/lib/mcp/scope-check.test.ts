@@ -90,7 +90,7 @@ describe("assertMcpScopeExists", () => {
     mockSentry((path) =>
       Response.json(path.startsWith("/api/0/projects/") ? PROJECT : ORG),
     );
-    await expect(check("acme", "web")).resolves.toBeUndefined();
+    await expect(check("acme", "web")).resolves.toBe("web");
     expect(requested).toEqual([
       "sentry.io/api/0/organizations/acme/",
       "sentry.io/api/0/projects/acme/web/",
@@ -105,7 +105,7 @@ describe("assertMcpScopeExists", () => {
       }
       return host === "de.sentry.io" ? Response.json(PROJECT) : notFound();
     });
-    await expect(check("acme", "web")).resolves.toBeUndefined();
+    await expect(check("acme", "web")).resolves.toBe("web");
     expect(requested).toEqual([
       "sentry.io/api/0/organizations/acme/",
       "de.sentry.io/api/0/projects/acme/web/",
@@ -118,10 +118,21 @@ describe("assertMcpScopeExists", () => {
         ? Response.json(orgInRegion("https://evil.example.com"))
         : Response.json(PROJECT),
     );
-    await expect(check("acme", "web")).resolves.toBeUndefined();
+    await expect(check("acme", "web")).resolves.toBe("web");
     expect(requested).toEqual([
       "sentry.io/api/0/organizations/acme/",
       "sentry.io/api/0/projects/acme/web/",
+    ]);
+  });
+
+  test("resolves a project named by ID to its slug", async () => {
+    mockSentry((path) =>
+      Response.json(path.startsWith("/api/0/projects/") ? PROJECT : ORG),
+    );
+    await expect(check("acme", PROJECT.id)).resolves.toBe("web");
+    expect(requested).toEqual([
+      "sentry.io/api/0/organizations/acme/",
+      "sentry.io/api/0/projects/acme/2/",
     ]);
   });
 
@@ -155,7 +166,7 @@ describe("assertMcpScopeExists", () => {
         ? Response.json({ detail: "forbidden" }, { status: 403 })
         : notFound(),
     );
-    await expect(check("acme", "web")).resolves.toBeUndefined();
+    await expect(check("acme", "web")).resolves.toBe("web");
     expect(requested).toEqual(["sentry.io/api/0/organizations/acme/"]);
   });
 
@@ -165,7 +176,7 @@ describe("assertMcpScopeExists", () => {
     ["500", 500],
   ])("starts anyway on a %s", async (_name, status) => {
     mockSentry(() => Response.json({ detail: "nope" }, { status }));
-    await expect(check("acme", "web")).resolves.toBeUndefined();
+    await expect(check("acme", "web")).resolves.toBe("web");
   });
 
   test("starts anyway when the network is down", async () => {

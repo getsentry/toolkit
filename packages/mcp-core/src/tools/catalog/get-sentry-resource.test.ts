@@ -685,6 +685,48 @@ describe("get_sentry_resource", () => {
     });
   });
 
+  // ─── URL mode: alert URLs ──────────────────────────────────────────────────
+  describe("URL mode — alert URLs", () => {
+    it("dispatches an alert notification URL to get_alert_rule by Alert ID", async () => {
+      const reads: string[] = [];
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/workflows/:id/project-scope/",
+          () =>
+            HttpResponse.json({ projectIds: [], includesAllProjects: true }),
+        ),
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/workflows/:id/",
+          ({ params }) => {
+            reads.push(`workflow:${String(params["id"])}`);
+            return HttpResponse.json({
+              id: "852660",
+              name: "Noisy errors",
+              enabled: true,
+              config: { frequency: 30 },
+              environment: null,
+              detectorIds: [],
+              owner: null,
+              dateCreated: "2026-01-02T03:04:05.000Z",
+              dateUpdated: "2026-01-02T04:04:05.000Z",
+              triggers: { id: "trigger-1", logicType: "any", conditions: [] },
+              actionFilters: [],
+            });
+          },
+        ),
+      );
+
+      const result = await callHandler({
+        url: "https://sentry-mcp-evals.sentry.io/monitors/alerts/852660/",
+      });
+
+      expect(getStructuredContent(result)).toMatchObject({
+        alertRule: { id: "852660", name: "Noisy errors" },
+      });
+      expect(reads).toEqual(["workflow:852660"]);
+    });
+  });
+
   // ─── URL mode: metric alert URLs ───────────────────────────────────────────
   describe("URL mode — metric alert URLs", () => {
     const metricAlertUrl =
@@ -1335,6 +1377,31 @@ describe("event package selection", () => {
               "url": "https://sentry-mcp-evals.sentry.io/issues/CLOUDFLARE-MCP-41",
               "usersImpacted": 1,
             },
+            "relatedIssues": {
+              "investigations": [],
+              "issues": [
+                {
+                  "project": "CLOUDFLARE-MCP",
+                  "relations": [
+                    "similar_stacktrace",
+                    "same_trace",
+                  ],
+                  "shortId": "CLOUDFLARE-MCP-42",
+                  "status": "resolved",
+                  "title": "Error: Tool list_projects is already registered",
+                },
+                {
+                  "project": "web",
+                  "relations": [
+                    "same_trace",
+                  ],
+                  "shortId": "WEB-1A2",
+                  "status": "unresolved",
+                  "title": "TypeError: Failed to fetch",
+                },
+              ],
+              "unavailableTypes": [],
+            },
             "replays": null,
             "seer": null,
             "sideQuests": [
@@ -1350,6 +1417,24 @@ describe("event package selection", () => {
               },
             ],
             "suggestedActions": [
+              {
+                "arguments": {
+                  "issueId": "CLOUDFLARE-MCP-41",
+                  "organizationSlug": "sentry-mcp-evals",
+                },
+                "reason": "List every related issue with its similarity score before resolving or ignoring this one.",
+                "toolName": "find_related_issues",
+                "type": "tool_call",
+              },
+              {
+                "arguments": {
+                  "issueId": "CLOUDFLARE-MCP-41",
+                  "organizationSlug": "sentry-mcp-evals",
+                },
+                "reason": "Chart this issue's events and affected users over time.",
+                "toolName": "render_issue_chart",
+                "type": "tool_call",
+              },
               {
                 "arguments": {
                   "issueUrl": "https://sentry-mcp-evals.sentry.io/issues/CLOUDFLARE-MCP-41",

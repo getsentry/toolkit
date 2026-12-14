@@ -225,6 +225,7 @@ export async function queryMetricsMeta(
   let cursor: string | undefined;
 
   for (let page = 0; page < MAX_PAGINATION_PAGES; page += 1) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const result = await fetchEventsPage(
       regionUrl,
       orgSlug,

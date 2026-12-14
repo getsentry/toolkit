@@ -5,9 +5,36 @@ import {
   type EventFilters,
   type EventColumn,
 } from "@/lib/event-filters.ts";
-import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover.tsx";
+import {
+  ArrowDownUp,
+  Check,
+  ChevronDown,
+  Columns3,
+  ListFilter,
+} from "lucide-react";
+import { useState } from "react";
+import { usePhone } from "@/lib/use-phone.ts";
+import { ResponsivePopover } from "./ui/responsive-popover.tsx";
 import { Button } from "./ui/button.tsx";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "./ui/dropdown-menu.tsx";
 import { pluralize } from "@/lib/presentation.ts";
+
+const SORT_OPTIONS: { value: EventFilters["sort"]; label: string }[] = [
+  { value: "received", label: "Received order" },
+  { value: "newest", label: "Newest first" },
+  { value: "oldest", label: "Oldest first" },
+  { value: "duration", label: "Longest duration" },
+];
+const TOOLBAR_BUTTON = "h-8 gap-1.5 px-2 text-xs text-muted-foreground";
+/** A full-width row, so phone taps land on the label as well as the box. */
+const OPTION_ROW =
+  "flex min-h-9 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted";
+const CHECKBOX = "size-4 shrink-0 accent-primary";
 function toggle(values: string[], value: string) {
   return values.includes(value)
     ? values.filter((entry) => entry !== value)
@@ -30,123 +57,185 @@ export function EventFilterControls({
   const loggers = [
     ...new Set(items.map((item) => loggerForItem(item) ?? "unknown")),
   ].sort();
+  const phone = usePhone();
+  const [sortOpen, setSortOpen] = useState(false);
   const count = filters.levels.length + filters.loggers.length;
+  const sortLabel =
+    SORT_OPTIONS.find((option) => option.value === filters.sort)?.label ??
+    filters.sort;
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-xs">
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button variant="outline" className="h-7 px-2 text-xs">
+    <div className="flex flex-wrap items-center gap-1 text-xs">
+      <ResponsivePopover
+        title="Filters"
+        align="end"
+        className="max-h-80 w-64 overflow-auto p-2"
+        bodyClassName="space-y-3"
+        trigger={
+          <Button
+            variant="ghost"
+            className={`${TOOLBAR_BUTTON} ${count ? "text-foreground" : ""}`}
+          >
+            <ListFilter className="size-3.5" aria-hidden="true" />
             Filters{count ? ` (${count})` : ""}
           </Button>
-        </PopoverTrigger>
-        <PopoverContent
-          align="start"
-          className="max-h-80 w-64 space-y-3 overflow-auto"
-        >
-          <fieldset className="space-y-1">
-            <legend className="mb-1 text-xs font-semibold">Severity</legend>
-            {levels.map((level) => (
-              <label key={level} className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={filters.levels.includes(level)}
-                  onChange={() =>
-                    onChange({
-                      ...filters,
-                      levels: toggle(filters.levels, level),
-                    })
-                  }
-                />
-                {level}
-              </label>
-            ))}
-          </fieldset>
-          {showLogger ? (
-            <fieldset className="space-y-1">
-              <legend className="mb-1 text-xs font-semibold">Logger</legend>
-              {loggers.map((logger) => (
-                <label
-                  key={logger}
-                  className="flex items-start gap-2 break-all text-sm"
-                >
-                  <input
-                    type="checkbox"
-                    className="mt-1"
-                    checked={filters.loggers.includes(logger)}
-                    onChange={() =>
-                      onChange({
-                        ...filters,
-                        loggers: toggle(filters.loggers, logger),
-                      })
-                    }
-                  />
-                  {logger}
-                </label>
-              ))}
-            </fieldset>
-          ) : null}
-        </PopoverContent>
-      </Popover>
-      <label className="flex items-center gap-1">
-        Sort
-        <select
-          className="h-7 rounded border bg-background px-1"
-          value={filters.sort}
-          onChange={(event) =>
-            onChange({
-              ...filters,
-              sort: event.target.value as EventFilters["sort"],
-            })
-          }
-        >
-          <option value="received">Received order</option>
-          <option value="newest">Newest first</option>
-          <option value="oldest">Oldest first</option>
-          <option value="duration">Longest duration</option>
-        </select>
-      </label>
-      <Popover>
-        <PopoverTrigger asChild>
-          <Button variant="ghost" className="h-7 px-2 text-xs">
-            Columns
-          </Button>
-        </PopoverTrigger>
-        <PopoverContent align="start" className="w-48 space-y-2">
-          <p className="text-xs text-muted-foreground">
-            Message is always shown.
-          </p>
-          {(
-            [
-              "time",
-              "type",
-              "level",
-              ...(showLogger ? ["logger"] : []),
-              "duration",
-            ] as EventColumn[]
-          ).map((column) => (
-            <label
-              key={column}
-              className="flex items-center gap-2 text-sm capitalize"
-            >
+        }
+      >
+        <fieldset>
+          <legend className="mb-1 px-2 text-xs font-semibold text-muted-foreground">
+            Severity
+          </legend>
+          {levels.map((level) => (
+            <label key={level} className={OPTION_ROW}>
               <input
                 type="checkbox"
-                checked={filters.columns.includes(column)}
+                className={CHECKBOX}
+                checked={filters.levels.includes(level)}
                 onChange={() =>
                   onChange({
                     ...filters,
-                    columns: toggle(filters.columns, column) as EventColumn[],
+                    levels: toggle(filters.levels, level),
                   })
                 }
               />
-              {column}
+              {level}
             </label>
           ))}
-        </PopoverContent>
-      </Popover>
+        </fieldset>
+        {showLogger ? (
+          <fieldset>
+            <legend className="mb-1 px-2 text-xs font-semibold text-muted-foreground">
+              Logger
+            </legend>
+            {loggers.map((logger) => (
+              <label key={logger} className={`${OPTION_ROW} break-all`}>
+                <input
+                  type="checkbox"
+                  className={CHECKBOX}
+                  checked={filters.loggers.includes(logger)}
+                  onChange={() =>
+                    onChange({
+                      ...filters,
+                      loggers: toggle(filters.loggers, logger),
+                    })
+                  }
+                />
+                {logger}
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
+      </ResponsivePopover>
+      {phone ? (
+        <ResponsivePopover
+          title="Sort"
+          open={sortOpen}
+          onOpenChange={setSortOpen}
+          trigger={
+            <Button
+              variant="ghost"
+              className={TOOLBAR_BUTTON}
+              aria-label={`Sort: ${sortLabel}`}
+            >
+              <ArrowDownUp className="size-3.5" aria-hidden="true" />
+              {sortLabel}
+              <ChevronDown className="size-3" aria-hidden="true" />
+            </Button>
+          }
+        >
+          <div className="flex flex-col">
+            {SORT_OPTIONS.map((option) => (
+              <Button
+                key={option.value}
+                type="button"
+                variant="ghost"
+                aria-pressed={option.value === filters.sort}
+                className="h-11 justify-start gap-3 px-3 text-sm"
+                onClick={() => {
+                  onChange({ ...filters, sort: option.value });
+                  setSortOpen(false);
+                }}
+              >
+                <Check
+                  aria-hidden="true"
+                  className={`size-4 ${option.value === filters.sort ? "" : "invisible"}`}
+                />
+                {option.label}
+              </Button>
+            ))}
+          </div>
+        </ResponsivePopover>
+      ) : (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              className={TOOLBAR_BUTTON}
+              aria-label={`Sort: ${sortLabel}`}
+            >
+              <ArrowDownUp className="size-3.5" aria-hidden="true" />
+              {sortLabel}
+              <ChevronDown className="size-3" aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {SORT_OPTIONS.map((option) => (
+              <DropdownMenuItem
+                key={option.value}
+                onSelect={() => onChange({ ...filters, sort: option.value })}
+              >
+                <Check
+                  aria-hidden="true"
+                  className={`size-3.5 ${option.value === filters.sort ? "" : "invisible"}`}
+                />
+                {option.label}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <ResponsivePopover
+        title="Columns"
+        align="end"
+        className="w-52 p-2"
+        trigger={
+          <Button variant="ghost" className={TOOLBAR_BUTTON}>
+            <Columns3 className="size-3.5" aria-hidden="true" />
+            Columns
+          </Button>
+        }
+      >
+        <p className="px-2 pb-1 text-xs text-muted-foreground">
+          Message is always shown.
+        </p>
+        {(
+          [
+            "time",
+            "type",
+            "level",
+            ...(showLogger ? ["logger"] : []),
+            "duration",
+          ] as EventColumn[]
+        ).map((column) => (
+          <label key={column} className={`${OPTION_ROW} capitalize`}>
+            <input
+              type="checkbox"
+              className={CHECKBOX}
+              checked={filters.columns.includes(column)}
+              onChange={() =>
+                onChange({
+                  ...filters,
+                  columns: toggle(filters.columns, column) as EventColumn[],
+                })
+              }
+            />
+            {column}
+          </label>
+        ))}
+      </ResponsivePopover>
       {count ? (
         <Button
           variant="ghost"
-          className="h-7 px-2 text-xs"
+          className={TOOLBAR_BUTTON}
           onClick={() =>
             onChange({
               ...defaultEventFilters,

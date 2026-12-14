@@ -183,6 +183,55 @@ SENTRY_DSN=https://correct@sentry.io/456`;
     const content = "  SENTRY_DSN=https://key@sentry.io/123";
     expect(extractDsnFromEnvContent(content)).toBe("https://key@sentry.io/123");
   });
+
+  test("returns null for empty quoted values and continues to later assignments", () => {
+    expect(extractDsnFromEnvContent('SENTRY_DSN=""')).toBeNull();
+    expect(extractDsnFromEnvContent("SENTRY_DSN=''")).toBeNull();
+    expect(extractDsnFromEnvContent('SENTRY_DSN="   "')).toBeNull();
+
+    const content = [
+      'SENTRY_DSN=""',
+      "NEXT_PUBLIC_SENTRY_DSN=https://fallback@sentry.io/123",
+    ].join("\n");
+    expect(extractDsnFromEnvContent(content)).toBe(
+      "https://fallback@sentry.io/123",
+    );
+  });
+
+  test("ignores comment-only empty assignment and continues to later assignments", () => {
+    expect(extractDsnFromEnvContent("SENTRY_DSN= # set in prod")).toBeNull();
+
+    const content = [
+      "SENTRY_DSN= # set in prod",
+      'VITE_SENTRY_DSN="https://fallback@sentry.io/456" # active',
+    ].join("\n");
+    expect(extractDsnFromEnvContent(content)).toBe(
+      "https://fallback@sentry.io/456",
+    );
+  });
+
+  test("rejects unclosed quoted values", () => {
+    expect(
+      extractDsnFromEnvContent('SENTRY_DSN="https://key@sentry.io/123'),
+    ).toBeNull();
+    expect(
+      extractDsnFromEnvContent("SENTRY_DSN='https://key@sentry.io/123"),
+    ).toBeNull();
+  });
+
+  test("supports shell-style export assignments", () => {
+    expect(
+      extractDsnFromEnvContent("export SENTRY_DSN=https://key@sentry.io/123"),
+    ).toBe("https://key@sentry.io/123");
+    expect(
+      extractDsnFromEnvContent(
+        'export NEXT_PUBLIC_SENTRY_DSN="https://key@sentry.io/456" # comment',
+      ),
+    ).toBe("https://key@sentry.io/456");
+    expect(
+      extractDsnFromEnvContent("exportSENTRY_DSN=https://key@sentry.io/789"),
+    ).toBeNull();
+  });
 });
 
 // ============================================================================
@@ -450,6 +499,18 @@ describe("integration: file-based detection", () => {
       const result = await detectFromMonorepoEnvFiles(testDir);
       // Should not detect the .env in packages/ root
       expect(result.dsns).toHaveLength(0);
+    });
+
+    test("skips monorepo root entries that are not directories", async () => {
+      writeFileSync(join(testDir, "packages"), "not-a-directory");
+      const appDir = join(testDir, "apps", "web");
+      mkdirSync(appDir, { recursive: true });
+      writeFileSync(join(appDir, ".env"), "SENTRY_DSN=https://web@sentry.io/9");
+
+      const result = await detectFromMonorepoEnvFiles(testDir);
+      expect(result.dsns).toHaveLength(1);
+      expect(at(result.dsns, 0).raw).toBe("https://web@sentry.io/9");
+      expect(at(result.dsns, 0).packagePath).toBe("apps/web");
     });
   });
 }); // end integration: file-based detection

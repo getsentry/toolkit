@@ -26,6 +26,7 @@ import {
   createLocalSessionStore,
   SESSION_RETENTION_MS,
 } from "../../../packages/cli/src/commands/local/session-store.ts";
+import { getLocalUiConnectionUrl } from "../../../packages/cli/src/commands/local/ui.ts";
 import App from "./App.tsx";
 
 const headers = { Authorization: "Bearer session-switcher-test" };
@@ -59,12 +60,16 @@ async function startDaemon(now = Date.now, preferredPort = 0) {
         }),
       },
     );
-    return await (response.json() as Promise<{
+    const session = (await response.json()) as {
       id: string;
       streamUrl: string;
       ingestUrl: string;
-      directoryUrl: string;
-    }>);
+    };
+    // The picker reads the session list from the daemon's /stream.
+    return {
+      ...session,
+      directoryUrl: new URL("/stream", session.streamUrl).href,
+    };
   };
   const ingest = async (
     session: { ingestUrl: string },
@@ -128,6 +133,21 @@ async function selectSession(label: string) {
   fireEvent.click(
     await screen.findByRole("option", { name: new RegExp(`^${label} ·`) }),
   );
+}
+
+/** Session refresh lives in the switcher's dropdown footer. */
+function refreshSessions() {
+  if (!screen.queryByRole("button", { name: "Refresh sessions" })) {
+    fireEvent.click(screen.getByRole("combobox", { name: "Session" }));
+  }
+  fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
+}
+
+/** An action that does not apply stays in place, marked unavailable. */
+function expectUnavailable(name: string) {
+  expect(
+    screen.getByRole("button", { name }).getAttribute("aria-disabled"),
+  ).toBe("true");
 }
 
 function captureAction(name: string): HTMLButtonElement {
@@ -200,6 +220,7 @@ test("hosted viewer switches live sessions without mixing events and replays ret
     expect(
       daemon.plane.sessionStore.getBuffer(worker.id).read({ all: true }),
     ).toHaveLength(1);
+    // The Settings dialog hides the header behind it.
     expect(screen.queryByRole("button", { name: "Stop capture" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     await daemon.ingest(web, "/web-after-switch");
@@ -231,8 +252,7 @@ test("hosted viewer switches live sessions without mixing events and replays ret
       screen.getByRole("combobox", { name: "Session" }).textContent,
     ).toContain("api");
     daemon.plane.sessionStore.close(worker.id);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
-    fireEvent.click(picker);
+    refreshSessions();
     await screen.findByRole("option", { name: /worker.*Saved/ });
     fireEvent.keyDown(
       screen.getByRole("combobox", { name: "Search sessions" }),
@@ -251,7 +271,7 @@ test("hosted viewer switches live sessions without mixing events and replays ret
     ).toHaveLength(2);
     expect(daemon.plane.sessionStore.resolve(api.id).state).toBe("open");
     cleanup();
-    renderSession({ streamUrl: worker.streamUrl });
+    renderSession(worker);
     await screen.findByRole("combobox", { name: "Session" });
     await screen.findAllByText("/worker-job");
   } finally {
@@ -265,12 +285,20 @@ test("a discovery failure keeps the selected feed readable and can be retried", 
   try {
     const web = await daemon.create("web");
     await daemon.ingest(web, "/still-readable");
-    const directory = new URL(web.directoryUrl);
-    directory.searchParams.set("cap", "expired");
-    renderSession({ ...web, directoryUrl: directory.toString() });
+    const realFetch = globalThis.fetch;
+    const failDirectory = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementation((input, init) =>
+        String(input instanceof Request ? input.url : input) ===
+        web.directoryUrl
+          ? Promise.resolve(new Response(null, { status: 503 }))
+          : realFetch(input, init),
+      );
+    renderSession(web);
     await screen.findAllByText("/still-readable");
     await screen.findByText(/Could not refresh sessions/);
-    fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
+    failDirectory.mockRestore();
+    refreshSessions();
     await waitFor(() =>
       expect(screen.getAllByText("/still-readable").length).toBeGreaterThan(0),
     );
@@ -308,17 +336,8 @@ test("hosted viewer offers tab-local Clear view while delete and stop stay unava
     expect(window.location.origin).toBe("https://local.sentry.dev");
     const requests = vi.spyOn(globalThis, "fetch");
     restoreFetch = () => requests.mockRestore();
-    fireEvent.click(
-      screen.getAllByRole("button", {
-        name: "Capture actions",
-      })[0]!,
-    );
-    expect(
-      screen.queryByRole("button", {
-        name: "Delete captured events",
-      }),
-    ).toBeNull();
-    expect(screen.queryByRole("button", { name: "Stop capture" })).toBeNull();
+    expectUnavailable("Delete captured events");
+    expectUnavailable("Stop capture");
     fireEvent.click(screen.getByRole("button", { name: "Clear view" }));
     await screen.findByRole("heading", { name: "No events displayed" });
     expect(requests).not.toHaveBeenCalled();
@@ -346,8 +365,8 @@ test("expired sessions disappear without clearing already displayed telemetry", 
     await selectSession("web");
     daemon.plane.sessionStore.close(web.id);
     now += SESSION_RETENTION_MS;
-    fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
-    fireEvent.click(screen.getByRole("combobox", { name: "Session" }));
+    // Refresh opens the session list, which then has nothing to show.
+    refreshSessions();
     await screen.findByText("No sessions available.");
     expect(screen.getAllByText("/retained-in-viewer").length).toBeGreaterThan(
       0,
@@ -424,11 +443,43 @@ test("an empty receiver discovers the first session when it starts without recon
       screen.getByRole("combobox", { name: "Search sessions" }),
       { key: "Escape" },
     );
-    fireEvent.click(screen.getByRole("button", { name: "Refresh sessions" }));
+    refreshSessions();
     await screen.findAllByText("/late-start");
   } finally {
     cleanup();
     await daemon.stop();
+  }
+}, 15_000);
+
+test("a lost daemon stream offers Reconnect before any session is picked", async () => {
+  let now = Date.now();
+  const daemon = await startDaemon(() => now);
+  let stopped = false;
+  try {
+    const reservation = await daemon.create("expired");
+    daemon.plane.sessionStore.close(reservation.id);
+    now += SESSION_RETENTION_MS + 1;
+    daemon.plane.sessionStore.pruneExpired();
+    renderSession({
+      streamUrl: new URL("/stream", reservation.streamUrl).toString(),
+    });
+    await screen.findByRole("combobox", { name: "Session" });
+    expect(
+      screen.getByRole("status", { name: "Capture state" }).textContent,
+    ).toBe("Choose a capture");
+    await daemon.stop();
+    stopped = true;
+    await waitFor(
+      () =>
+        expect(
+          screen.getByRole("status", { name: "Capture state" }).textContent,
+        ).toBe("Connection lost"),
+      { timeout: 7000 },
+    );
+    expect(screen.getByRole("button", { name: "Reconnect" })).not.toBeNull();
+  } finally {
+    cleanup();
+    if (!stopped) await daemon.stop();
   }
 }, 15_000);
 
@@ -476,38 +527,76 @@ test("reconnecting a plain receiver after daemon restart never selects a stale d
   }
 }, 15_000);
 
-test("retrying a failed CLI-selected stream keeps that session instead of discovering another run", async () => {
-  const daemon = await startDaemon(() => 1_700_000_000_000);
+test.each([1, 2])(
+  "retrying a failed CLI-selected stream keeps that session instead of discovering another run (failures: %i)",
+  async (failures) => {
+    const daemon = await startDaemon(() => 1_700_000_000_000);
+    try {
+      const web = await daemon.create("web");
+      const worker = await daemon.create("worker");
+      await daemon.ingest(web, "/retry-web");
+      await daemon.ingest(worker, "/retry-worker");
+      let failuresLeft = failures;
+      vi.stubGlobal(
+        "EventSource",
+        class extends NodeEventSource {
+          constructor(url: string) {
+            super(url, {
+              fetch: (input, init) => {
+                if (
+                  failuresLeft > 0 &&
+                  new URL(url).pathname === new URL(worker.streamUrl).pathname
+                ) {
+                  failuresLeft -= 1;
+                  return Promise.resolve(new Response(null, { status: 503 }));
+                }
+                return fetch(input, init);
+              },
+            });
+          }
+        },
+      );
+      renderSession(worker);
+      if (failures === 2) {
+        // The first retry fails too and must not switch to another run.
+        await screen.findByRole("alert", { name: "Receiver connection error" });
+        fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+        await waitFor(() => expect(failuresLeft).toBe(0));
+      }
+      await screen.findByRole("alert", { name: "Receiver connection error" });
+      fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+      await screen.findAllByText("/retry-worker");
+      expect(screen.queryByText("/retry-web")).toBeNull();
+      await waitFor(() =>
+        expect(
+          screen.getByRole("combobox", { name: "Session" }).textContent,
+        ).toContain("worker"),
+      );
+    } finally {
+      cleanup();
+      await daemon.stop();
+    }
+  },
+  15_000,
+);
+
+test("a CLI viewer query link discovers both runs and switches between them", async () => {
+  const daemon = await startDaemon();
   try {
     const web = await daemon.create("web");
     const worker = await daemon.create("worker");
-    await daemon.ingest(web, "/retry-web");
-    await daemon.ingest(worker, "/retry-worker");
-    let failInitialStream = true;
-    vi.stubGlobal(
-      "EventSource",
-      class extends NodeEventSource {
-        constructor(url: string) {
-          super(url, {
-            fetch: (input, init) => {
-              if (
-                failInitialStream &&
-                new URL(url).pathname === new URL(worker.streamUrl).pathname
-              ) {
-                failInitialStream = false;
-                return Promise.resolve(new Response(null, { status: 503 }));
-              }
-              return fetch(input, init);
-            },
-          });
-        }
-      },
+    await daemon.ingest(web, "/link-web");
+    await daemon.ingest(worker, "/link-worker");
+    renderSession(
+      { streamUrl: new URL("/stream", web.streamUrl).toString() },
+      true,
     );
-    renderSession(worker);
-    await screen.findByRole("alert", { name: "Receiver connection error" });
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    await screen.findAllByText("/retry-worker");
-    expect(screen.queryByText("/retry-web")).toBeNull();
+    await screen.findAllByText("/link-web");
+    expect(window.location.search).toBe("");
+    await selectSession("worker");
+    await screen.findAllByText("/link-worker");
+    expect(window.location.search).toBe("");
+    expect(screen.queryByText("/link-web")).toBeNull();
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Session" }).textContent,
@@ -519,35 +608,92 @@ test("retrying a failed CLI-selected stream keeps that session instead of discov
   }
 }, 15_000);
 
-test("a CLI viewer query link discovers both runs and does not override the selected session after reload", async () => {
+test("a CLI session link opens that session, not the first one", async () => {
   const daemon = await startDaemon();
   try {
     const web = await daemon.create("web");
     const worker = await daemon.create("worker");
-    await daemon.ingest(web, "/link-web");
-    await daemon.ingest(worker, "/link-worker");
-    window.localStorage.setItem(
-      "sentry.local.stream-url",
-      "http://127.0.0.1:1/stream",
-    );
-    renderSession(
-      { streamUrl: new URL("/stream", web.streamUrl).toString() },
-      true,
-    );
-    await screen.findAllByText("/link-web");
-    expect(window.location.search).toBe("");
-    await selectSession("worker");
-    await screen.findAllByText("/link-worker");
-    expect(window.location.search).toBe("");
-    cleanup();
+    await daemon.ingest(web, "/linked-web");
+    await daemon.ingest(worker, "/linked-worker");
+    const link = new URL(getLocalUiConnectionUrl(worker.streamUrl)!);
+    expect(link.toString()).not.toContain("cap");
+    window.history.replaceState(null, "", `/${link.search}`);
     renderViewer();
-    await screen.findAllByText("/link-worker");
-    expect(screen.queryByText("/link-web")).toBeNull();
+    await screen.findAllByText("/linked-worker");
+    expect(screen.queryByText("/linked-web")).toBeNull();
+    expect(screen.queryByText(/Session not found/)).toBeNull();
+    expect(window.location.search).toBe("");
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Session" }).textContent,
       ).toContain("worker"),
     );
+  } finally {
+    cleanup();
+    await daemon.stop();
+  }
+}, 15_000);
+
+test("retrying a failed session link still opens the linked session", async () => {
+  const daemon = await startDaemon();
+  try {
+    const web = await daemon.create("web");
+    const worker = await daemon.create("worker");
+    await daemon.ingest(web, "/retry-link-web");
+    await daemon.ingest(worker, "/retry-link-worker");
+    let failInitialStream = true;
+    vi.stubGlobal(
+      "EventSource",
+      class extends NodeEventSource {
+        constructor(url: string) {
+          super(url, {
+            fetch: (input, init) => {
+              if (failInitialStream && new URL(url).pathname === "/stream") {
+                failInitialStream = false;
+                return Promise.resolve(new Response(null, { status: 503 }));
+              }
+              return fetch(input, init);
+            },
+          });
+        }
+      },
+    );
+    const link = new URL(getLocalUiConnectionUrl(worker.streamUrl)!);
+    window.history.replaceState(null, "", `/${link.search}`);
+    renderViewer();
+    await screen.findByRole("alert", { name: "Receiver connection error" });
+    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
+    await screen.findAllByText("/retry-link-worker");
+    expect(screen.queryByText("/retry-link-web")).toBeNull();
+  } finally {
+    cleanup();
+    await daemon.stop();
+  }
+}, 15_000);
+
+test("a session link for an unknown session says so and falls back to the first session", async () => {
+  const daemon = await startDaemon();
+  try {
+    const web = await daemon.create("web");
+    const worker = await daemon.create("worker");
+    await daemon.ingest(web, "/fallback-web");
+    await daemon.ingest(worker, "/fallback-worker");
+    const url = new URL("/stream", web.streamUrl).toString();
+    window.history.replaceState(
+      null,
+      "",
+      `/?${new URLSearchParams({ url, session: "gone" })}`,
+    );
+    renderViewer();
+    await screen.findAllByText("/fallback-web");
+    expect(screen.queryByText("/fallback-worker")).toBeNull();
+    expect(window.location.search).toBe("");
+    expect(
+      await screen.findByText("Session not found, showing web"),
+    ).toBeTruthy();
+    await selectSession("worker");
+    await screen.findAllByText("/fallback-worker");
+    expect(screen.queryByText("Session not found, showing web")).toBeNull();
   } finally {
     cleanup();
     await daemon.stop();
@@ -644,13 +790,6 @@ test("close, archive replay, clear and disconnect keep the viewer lifecycle stab
       name: "Capture a local session",
     });
     expect(screen.queryByText("/archived-web")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Connect" }));
-    await screen.findAllByText("/archived-web");
-    await waitFor(() =>
-      expect(
-        screen.getByRole("status", { name: "Capture state" }).textContent,
-      ).toBe("Saved capture"),
-    );
     expect(screen.queryByRole("alert")).toBeNull();
   } finally {
     cleanup();

@@ -111,7 +111,7 @@ function createMockContext() {
   const stdoutWrite = vi.fn<Writer["write"]>(() => true);
   return {
     context: {
-      stdout: { write: stdoutWrite },
+      stdout: { write: stdoutWrite, isTTY: true },
       cwd: "/tmp",
     },
     stdoutWrite,

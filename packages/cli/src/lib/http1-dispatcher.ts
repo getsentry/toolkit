@@ -14,7 +14,8 @@
  * depends on bandwidth, not on latency or header size.
  *
  * The dispatcher is an instance of the runtime's own global dispatcher class,
- * so no undici dependency is bundled and `NODE_USE_ENV_PROXY` still applies.
+ * so no undici dependency is bundled and the environment proxy
+ * (`env-proxy.ts`) still applies.
  * undici 7 (Node 24) already uses HTTP/1.1; there the dispatcher only turns
  * off what is already off.
  */

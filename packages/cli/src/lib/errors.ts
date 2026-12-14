@@ -33,6 +33,7 @@ import { redactCredentialText } from "./credential-redaction.js";
 import {
   buildBillingUrl,
   buildOrgSettingsUrl,
+  buildSeerAutoReloadUrl,
   buildSeerSettingsUrl,
   buildSourceCodeIntegrationsUrl,
 } from "./sentry-urls.js";
@@ -89,7 +90,7 @@ export const EXIT = {
   SEER_NO_BUDGET: 41,
   /** AI features disabled by org admin */
   SEER_AI_DISABLED: 42,
-  /** Organization is out of Seer credits or hit its daily Seer spend limit */
+  /** Organization does not have enough Seer credits or hit its daily Seer spend limit */
   SEER_OUT_OF_CREDITS: 43,
   /** Seer needs a GitHub/GitLab integration or repositories connected to the project */
   SEER_SETUP_REQUIRED: 44,
@@ -729,10 +730,19 @@ export function validationError(
 }
 
 /**
- * `ValidationError` field for `--open` with a non-loopback `--host`: the
- * browser UI only connects to a loopback receiver (CLI-3XY).
+ * `ValidationError` field for `--open` or `--session` with a non-loopback
+ * `--host`: the browser UI only connects to a loopback receiver (CLI-3XY), and
+ * the Local daemon that hosts sessions only listens on loopback (CLI-5CY).
  */
 export const HOST_NOT_LOOPBACK_FIELD = "host.not_loopback";
+
+/**
+ * `ValidationError` field for alert rule input that Sentry rejects or would
+ * reject, such as an environment that doesn't exist, a filter passed as a
+ * trigger, or a rule in the legacy format (CLI-1ZF). The message says what to
+ * pass instead. Error reporting silences it.
+ */
+export const ALERT_RULE_INPUT_FIELD = "alert.input";
 
 /**
  * `ValidationError` field for an argument with a line break that a `.cmd` or
@@ -745,6 +755,29 @@ export const COMMAND_LINE_BREAK_FIELD = "command.line_break";
  * not installed or not on PATH (spawn ENOENT, CLI-3NK).
  */
 export const COMMAND_NOT_FOUND_FIELD = "command.not_found";
+
+/**
+ * `ValidationError` field for an agent handoff whose sign-in did not finish,
+ * usually because the user didn't approve the device code before it expired
+ * or denied it (CLI-5BT). The login flow already printed the reason. Error
+ * reporting silences it.
+ */
+export const HANDOFF_SIGN_IN_FIELD = "handoff.sign_in";
+
+/**
+ * `ValidationError` field for an agent handoff code that Sentry rejected as
+ * malformed (HTTP 400), usually because the user copied only part of the
+ * prompt (CLI-66E). Error reporting silences it.
+ */
+export const HANDOFF_CODE_FIELD = "handoff.code";
+
+/**
+ * `ValidationError` field for an `issue resolve` that Sentry rejected because
+ * of the user's `--in` value or the issue type, such as no releases for
+ * `--in @next` or a commit Sentry doesn't know (CLI-48K). Error reporting
+ * silences it.
+ */
+export const ISSUE_RESOLVE_FIELD = "issue.resolve";
 
 /**
  * `ValidationError` field for a port that another process holds, such as
@@ -777,6 +810,19 @@ export class ValidationError extends CliError {
 }
 
 /**
+ * A subcommand passed through a plural alias that maps to a list command,
+ * such as `sentry releases propose-version`. The list can't run it, so the
+ * CLI runs the singular command instead when it can (see
+ * `runWithV4Equivalent`), and fails with this error otherwise.
+ */
+export class PluralSubcommandError extends ValidationError {
+  constructor(message: string) {
+    super(message);
+    this.name = "PluralSubcommandError";
+  }
+}
+
+/**
  * `sentry local run --verify` saw no event from the user's app: it exited,
  * crashed, or timed out first. This reports on the app's Sentry setup, not a
  * CLI failure.
@@ -788,6 +834,21 @@ export class VerifyFailedError extends CliError {
   constructor(message: string, exitCode: number = EXIT.VERIFY_FAILED) {
     super(message, exitCode);
     this.name = "VerifyFailedError";
+  }
+}
+
+/**
+ * A setup wizard stopped: the user declined or cancelled a prompt (exit
+ * code 0), or the wizard can't continue (1). The wizard has already told the
+ * user why in its own output, so `sentry wizard` exits with `exitCode`
+ * without printing this error.
+ *
+ * @param exitCode - 0 when the user chose to stop, else the failure's code
+ */
+export class WizardExitError extends CliError {
+  constructor(exitCode: number) {
+    super("The setup wizard stopped.", exitCode);
+    this.name = "WizardExitError";
   }
 }
 
@@ -890,7 +951,7 @@ export class SeerError extends CliError {
       not_enabled: "Seer is not enabled for this organization.",
       no_budget: "Seer requires a paid plan.",
       ai_disabled: "AI features are disabled for this organization.",
-      out_of_credits: "Your organization is out of Seer credits.",
+      out_of_credits: "Your organization does not have enough Seer credits.",
       daily_cap_exceeded:
         "Your organization has reached its daily Seer spend limit.",
       scm_integration_required:
@@ -932,8 +993,8 @@ export class SeerError extends CliError {
         // out_of_credits orgs already have Seer, so a trial is not the fix.
         // Sentry doesn't say whether auto-reload is off or has run through its
         // top-ups, so the advice covers both.
-        out_of_credits: `Someone with billing access can adjust Seer spend and auto-reload in Sentry:\n  ${buildBillingUrl(this.orgSlug, "seer")}`,
-        daily_cap_exceeded: `Someone with billing access can raise the limit in Sentry, or you can try again tomorrow:\n  ${buildBillingUrl(this.orgSlug, "seer")}`,
+        out_of_credits: `Someone with billing access can adjust Seer spend and auto-reload in Sentry:\n  ${buildSeerAutoReloadUrl(this.orgSlug)}`,
+        daily_cap_exceeded: `Someone with billing access can raise the limit in Sentry, or you can try again tomorrow:\n  ${buildSeerAutoReloadUrl(this.orgSlug, "daily_cap_exceeded")}`,
         // Setup gaps are fixed in Sentry settings, not with a trial.
         scm_integration_required: `Connect GitHub or GitLab to Sentry:\n  ${buildSourceCodeIntegrationsUrl(this.orgSlug)}`,
         repos_not_linked: `Connect the project's repositories in Seer settings:\n  ${buildSeerSettingsUrl(this.orgSlug)}`,

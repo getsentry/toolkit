@@ -97,6 +97,24 @@ function Invoke-WebRequest {
 Get-Content -Raw -LiteralPath $env:SENTRY_TEST_INSTALL_SCRIPT | Invoke-Expression
 `;
 
+const OPT_OUT_CASES = ["SENTRY_CLI_NO_TELEMETRY", "DO_NOT_TRACK"].flatMap(
+  (name) => [
+    ...["1", "true", "TRUE", "yes", "on"].map((value) => ({
+      name,
+      value,
+      reports: false,
+    })),
+    ...["0", "false", "FALSE", "no", "off", ""].map((value) => ({
+      name,
+      value,
+      reports: true,
+    })),
+  ],
+);
+
+const ENVELOPE_URL =
+  "https://o1.ingest.us.sentry.io/api/4510776311808000/envelope/";
+
 const asset = "sentry-windows-x64.exe";
 const served: ServedAsset = {
   name: asset,
@@ -229,6 +247,25 @@ describe.skipIf(!hasPwsh)("PowerShell install script", () => {
     expect(recorded("post-args")).toEqual(["init"]);
   });
 
+  test("installs the arm64 binary on Windows ARM64", () => {
+    const arm64Asset = "sentry-windows-arm64.exe";
+    env["PROCESSOR_ARCHITECTURE"] = "ARM64";
+    applyScenario(
+      { ...at(INSTALL_SCENARIOS, 0), name: "arm64" },
+      { ...served, name: arm64Asset },
+      testDir,
+      env,
+    );
+
+    const result = run();
+
+    expect(result.status, result.stdout + result.stderr).toBe(0);
+    expect(recorded("urls").at(-1)).toBe(
+      toolkitDownload(LATEST_VERSION, `${arm64Asset}.gz`),
+    );
+    expect(existsSync(join(installDir, "sentry.exe"))).toBe(true);
+  });
+
   test("passes --no-modify-path to setup when SENTRY_NO_MODIFY_PATH=1", () => {
     env["SENTRY_NO_MODIFY_PATH"] = "1";
 
@@ -237,6 +274,22 @@ describe.skipIf(!hasPwsh)("PowerShell install script", () => {
     expect(result.status, result.stdout + result.stderr).toBe(0);
     expect(recorded("setup-args").at(-1)).toBe("--no-modify-path");
   });
+
+  test.each(OPT_OUT_CASES)(
+    "$name=$value sends the error report: $reports",
+    ({ name, value, reports }) => {
+      env["SENTRY_TEST_SETUP_EXIT"] = "3";
+      delete env["SENTRY_CLI_NO_TELEMETRY"];
+      env[name] = value;
+
+      const result = run();
+
+      expect(result.status).not.toBe(0);
+      expect(recorded("urls").some((url) => url === ENVELOPE_URL)).toBe(
+        reports,
+      );
+    },
+  );
 
   test.each([
     {
@@ -249,9 +302,9 @@ describe.skipIf(!hasPwsh)("PowerShell install script", () => {
     {
       name: "unsupported architectures",
       setup: () => {
-        env["PROCESSOR_ARCHITECTURE"] = "ARM64";
+        env["PROCESSOR_ARCHITECTURE"] = "x86";
       },
-      message: "only windows-x64 is supported",
+      message: "only x64 and arm64 are supported",
     },
     {
       name: "the nightly channel",

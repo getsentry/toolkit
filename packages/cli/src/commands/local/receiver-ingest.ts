@@ -6,12 +6,14 @@ import {
   createReceiverEnvelope,
   envelopeEventId,
   readEnvelopeHeader,
+  receiverDuplicateKey,
   type ReceiverBuffer,
   withoutDsnHeader,
   withoutOwnDeliveries,
 } from "./envelope.js";
 export {
   createReceiverEnvelope,
+  duplicateKeyOf,
   prepareReceiverEnvelope,
   receiverEnvelopeId,
   receiverEnvelopeReceivedAt,
@@ -93,10 +95,12 @@ export async function readReceiverBody(
   let size = 0;
   try {
     for (;;) {
+      // oxlint-disable-next-line no-await-in-loop -- reads the request body in order, one chunk at a time
       const { done, value } = await reader.read();
       if (done) return Buffer.concat(chunks, size);
       size += value.byteLength;
       if (size > maxBytes) {
+        // oxlint-disable-next-line no-await-in-loop -- reads the request body in order, one chunk at a time
         await reader
           .cancel()
           .catch(() => logger.debug("Local request body was already closed."));
@@ -177,7 +181,7 @@ export function ingestReceiverEnvelope(
     body: Buffer;
     contentType?: string;
     encoding?: string | undefined;
-    /** Drop the envelope header's `dsn`, which can carry a session capability. */
+    /** Drop the envelope header's `dsn`, which only points back at the session. */
     dropDsnHeader?: boolean;
     /** URL the delivery was posted to, which identifies the receiver's own routes. */
     receiverUrl?: string;
@@ -235,6 +239,7 @@ export function ingestReceiverEnvelope(
       const header = readEnvelopeHeader(body);
       if (!header) return rejected("The envelope header is not a JSON object.");
       const eventId = envelopeEventId(header.header);
+      const duplicateKey = receiverDuplicateKey(body, header);
       const accepted: ReceiverAccepted = {
         status: 200,
         body: eventId ? { id: eventId } : {},
@@ -250,6 +255,7 @@ export function ingestReceiverEnvelope(
           body: delivery,
           contentType: CONTENT_TYPE,
           userAgent: input.userAgent,
+          duplicateKey,
         }),
       );
       return accepted;

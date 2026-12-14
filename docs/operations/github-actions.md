@@ -11,12 +11,14 @@ and docs when `SENTRY_CLIENT_ID` is available.
 
 ### test.yml
 
-Runs on pushes to `main`, pull requests, and merge queue entries. Discovery
+Runs on pushes to `main` and release branches, pull requests, and merge queue
+entries. Discovery
 reads pnpm workspace projects and their package scripts. Pull requests check
 changed projects, their workspace consumers, and semantic dependencies (the CLI
-docs depend on `sentry`). Root-level changes and non-PR events check every
-enabled project. Each project has its own build, lint, typecheck, test, policy,
-and E2E steps when those scripts exist. The always-present `test` job checks
+docs depend on `sentry`). Root-level changes and pushes check every enabled
+project. Merge queue entries select no projects; the quality job typechecks,
+builds, and policy-checks the whole workspace instead. Each project has its own
+build, lint, typecheck, test, policy, and E2E steps when those scripts exist. The always-present `test` job checks
 discovery, installation, repository quality, and every selected project.
 It is the required status check for `main` and `release/**`, so no other
 job may use the check name `test`: GitHub would accept that check in its place.
@@ -89,7 +91,11 @@ prove that the environment copy works before the repository copy is deleted.
 
 ### eval.yml
 
-Runs evaluation tests against the MCP server.
+Runs evaluation tests against the MCP server. `scripts/sentry-evals.mjs` then
+uploads the results to [Sentry Evals](https://evals.sentry.dev) as one run of
+the `sentry-mcp` dataset, tagged with the PR or commit. It needs the
+`SENTRY_EVALS_API_KEY` secret; without it, as on fork PRs, the upload is
+skipped.
 
 ### pr-risk-jev.yml
 
@@ -154,6 +160,39 @@ token pushes the branch and opens the PR, so `test.yml` runs on it.
   branch by hand are lost.
 - The PR is never merged automatically.
 
+### release.yml and build.yml
+
+`release.yml` prepares a release of one package with Craft. Its `product`
+choice is a directory under `packages/`, such as `cli`, `http`, or `logger`.
+GitHub cannot fill a choice from `.craft.yml`, so
+`scripts/workflow-policy.test.mjs` fails when the options and the `packages/`
+workspaces in `.craft.yml` differ.
+
+`build.yml` builds the packages Craft releases, on `main` and on every release
+branch. Its `changes` job runs `scripts/build-scope.mjs`, which picks the
+packages the commit changes and every workspace package that depends on them,
+the same way `scripts/ci-projects.mjs` picks projects for pull requests. A
+push compares against the branch's previous head, and a new release branch
+against `main`. A file outside every package, other than under `docs/`, a
+manual run, or a force push builds everything.
+
+The CLI ships platform binaries, a Homebrew formula, the docs site, and
+`@sentry/mcp-server` along with its npm package, and sets its own artifact
+provider, with named artifacts from this workflow. Its jobs run when
+`packages/cli` or one of its changelog's `includePaths` is picked. Every other
+Craft workspace is an npm library: `build-libraries` builds and packs the
+picked ones with `scripts/pack-npm-libraries.mjs` and uploads them as the
+artifact named after the commit, where Craft's default artifact provider reads
+them. On release branches, both npm jobs sign every tarball with
+`getsentry/craft/attest-npm`, so its npm provenance points at this
+repository's build rather than getsentry/publish, and upload each
+`<tarball>.sigstore` next to its tarball. `test.yml` runs the tests on the
+same commits.
+
+To publish another package from `packages/`, add its directory name to the
+`packages/{...}` workspace key in `.craft.yml` and to `release.yml`'s
+`product` options.
+
 ## Package CI checks
 
 Add a check for one workspace package to that package's `package.json`, not to
@@ -184,6 +223,10 @@ other fields are:
 - `enabled`: `false` removes the package from the matrix.
 - `roles`: names that `node scripts/ci-projects.mjs --roles NAME` resolves to
   the package name and path, so a specialized workflow need not hard-code them.
+
+The `npmRuntime` job also packs and installs the package's one workspace
+optional dependency, such as the CLI's `@sentry/cli-sqlite-wasm`, so a version
+the registry doesn't have yet still installs.
 
 For example, `@sentry/logger` checks its packed tarball from a clean consumer
 project:

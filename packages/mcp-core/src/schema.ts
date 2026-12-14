@@ -133,6 +133,10 @@ const PLATFORM_ALIASES: ReadonlyMap<string, string> = new Map([
   ["csharp", "dotnet"],
   ["javascript-cloudflare", "node-cloudflare-workers"],
   ["javascript-cloudflare-workers", "node-cloudflare-workers"],
+  ["cloudflare", "node-cloudflare-workers"],
+  ["javascript-bun", "bun"],
+  ["javascript-capacitor", "capacitor"],
+  ["javascript-deno", "deno"],
 ]);
 
 export const ParamPlatform = z
@@ -213,7 +217,7 @@ export const ParamAssignedTo = z
   .min(1)
   .nullable()
   .describe(
-    "`user:<id>`, `team:<id>`, or `team:<slug>`. `null` unassigns. `whoami` returns your user ID.",
+    "`user:<id>`, `team:<id>`, or `team:<slug>`. `null` unassigns. `whoami` returns your user ID; `find_project_members` returns the users and teams the project allows.",
   );
 
 export const ParamIgnoreDurationMinutes = z

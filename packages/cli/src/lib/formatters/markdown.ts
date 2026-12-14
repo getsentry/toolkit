@@ -95,9 +95,15 @@ const KV_CELL_TOKEN = /\\[\s\S]|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|\|/g;
  * code span. An escaped pipe (`\|`, as from `tableCell`) becomes │
  * without its backslash. Inside a code span, backslashes are literal and
  * stay. Newlines are collapsed to spaces. Content escaping is the caller's job.
+ *
+ * Values often come straight from API responses, and Sentry-compatible
+ * servers can send a number or `null` where the type says string, such as a
+ * numeric deploy `id`. A number is stringified; `null` and `undefined` render
+ * as "—".
  */
-function kvTableCell(value: string): string {
-  return value.replace(/\n/g, " ").replace(KV_CELL_TOKEN, (token) => {
+function kvTableCell(value: string | number | null | undefined): string {
+  const cell = String(value ?? "—");
+  return cell.replace(/\n/g, " ").replace(KV_CELL_TOKEN, (token) => {
     if (token === "|" || token === "\\|") return "\u2502";
     return token.startsWith("`") ? token.replace(/\|/g, "\u2502") : token;
   });
@@ -109,7 +115,7 @@ function kvTableCell(value: string): string {
  * Each entry is rendered as `| **Label** | value |`.
  */
 export function mdKvTable(
-  rows: ReadonlyArray<readonly [string, string]>,
+  rows: ReadonlyArray<readonly [string, string | number | null | undefined]>,
   heading?: string,
 ): string {
   const lines: string[] = [];

@@ -22,6 +22,7 @@ import {
   extractJsonBody,
   formatApiResponse,
   formatBinaryErrorBody,
+  formatLegacyIssueRouteHint,
   isApiErrorStatus,
   normalizeEndpoint,
   normalizeFields,
@@ -1077,6 +1078,30 @@ describe("formatBinaryErrorBody", () => {
     );
     expect(summary).toContain("unknown");
     expect(summary).toContain("0 bytes");
+  });
+});
+
+describe("formatLegacyIssueRouteHint", () => {
+  test.each([
+    [404, "issues/123/", "organizations/<org>/issues/123/"],
+    [
+      410,
+      "groups/123/events/latest/",
+      "organizations/<org>/issues/123/events/latest/",
+    ],
+  ])("suggests the org-scoped route for %i %s", (status, endpoint, scoped) => {
+    expect(formatLegacyIssueRouteHint(status, endpoint)).toContain(
+      `Use ${scoped} instead.`,
+    );
+  });
+
+  test.each([
+    [500, "issues/123/"],
+    [404, "organizations/my-org/issues/123/"],
+    [404, "issues/"],
+    [404, "projects/my-org/my-project/issues/"],
+  ])("returns undefined for %i %s", (status, endpoint) => {
+    expect(formatLegacyIssueRouteHint(status, endpoint)).toBeUndefined();
   });
 });
 

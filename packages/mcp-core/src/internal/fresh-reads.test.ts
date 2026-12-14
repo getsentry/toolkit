@@ -36,6 +36,7 @@ describe("withFreshReadInput", () => {
     const context = createTestContext();
 
     for (const args of [{ id: "a", fresh: true }, { id: "b" }]) {
+      // oxlint-disable-next-line no-await-in-loop -- calls are recorded in order and checked against it
       await tool.handler(
         prepareToolParams({ tool, params: args, context }),
         context,

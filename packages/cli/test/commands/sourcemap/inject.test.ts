@@ -7,8 +7,10 @@
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { buildApplication, run } from "@stricli/core";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { injectCommand } from "../../../src/commands/sourcemap/inject.js";
+import { buildRouteMap } from "../../../src/lib/route-map.js";
 import { useEnvSandbox, useTestConfigDir } from "../../helpers.js";
 import type { Writer } from "../../../src/types/index.js";
 
@@ -71,5 +73,63 @@ describe("sourcemap inject command — runs without authentication", () => {
     expect(js).toMatch(/^\/\/# debugId=[0-9a-f-]{36}$/m);
     const map = JSON.parse(await readFile(join(dir, "app.js.map"), "utf8"));
     expect(map.debugId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
+describe("sourcemap inject --ignore-file", () => {
+  useTestConfigDir("sentry-inject-ignore-file-");
+
+  let dir: string;
+
+  beforeEach(async () => {
+    dir = await mkdtemp(join(tmpdir(), "sentry-inject-ignore-file-"));
+  });
+
+  afterEach(async () => {
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test("applies the patterns of every --ignore-file", async () => {
+    await Promise.all(
+      ["keep", "a", "b"].flatMap((name) => [
+        writeFile(
+          join(dir, `${name}.js`),
+          `console.log(1);\n//# sourceMappingURL=${name}.js.map\n`,
+        ),
+        writeFile(
+          join(dir, `${name}.js.map`),
+          `{"version":3,"file":"${name}.js","sources":["${name}.ts"],"names":[],"mappings":"AAAA"}\n`,
+        ),
+      ]),
+    );
+    const ignoreA = join(dir, "a.ignore");
+    const ignoreB = join(dir, "b.ignore");
+    await writeFile(ignoreA, "a.js\n");
+    await writeFile(ignoreB, "b.js\n");
+
+    const app = buildApplication(
+      buildRouteMap({
+        routes: { inject: injectCommand },
+        docs: { brief: "Test app" },
+      }),
+      { name: "test", scanner: { caseStyle: "allow-kebab-for-camel" } },
+    );
+    const writer = { write: () => true };
+    await run(
+      app,
+      ["inject", "--ignore-file", ignoreA, "--ignore-file", ignoreB, dir],
+      {
+        process: { stdout: writer, stderr: writer },
+        stdout: writer,
+        stderr: writer,
+        cwd: dir,
+        env: {},
+      } as never,
+    );
+
+    const debugIdLine = /^\/\/# debugId=/m;
+    expect(await readFile(join(dir, "keep.js"), "utf8")).toMatch(debugIdLine);
+    expect(await readFile(join(dir, "a.js"), "utf8")).not.toMatch(debugIdLine);
+    expect(await readFile(join(dir, "b.js"), "utf8")).not.toMatch(debugIdLine);
   });
 });

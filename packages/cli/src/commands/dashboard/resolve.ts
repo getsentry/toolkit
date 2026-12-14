@@ -129,6 +129,7 @@ export async function resolveDashboardId(
   let cursor: string | undefined;
 
   for (let page = 0; page < MAX_PAGINATION_PAGES; page++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const { data, nextCursor } = await withDashboardErrors(
       { orgSlug, operation: "list" },
       () =>
@@ -514,22 +515,21 @@ async function build404Error(
 function build403Error(
   ctx: DashboardErrorContext,
   org: string,
-  detail: string | undefined,
+  detail = "You do not have permission.",
 ): never {
-  const message = detail ?? "You do not have permission.";
   if (ctx.dashboardId) {
     throw new ResolutionError(
       `Dashboard ${ctx.dashboardId} in ${org}`,
       "access denied",
       sentry`dashboard list ${ctx.orgSlug ?? "<org>"}/`,
-      [message, "Check your organization membership and role"],
+      [detail, "Check your organization membership and role"],
     );
   }
   throw new ResolutionError(
     `Dashboards in ${org}`,
     "access denied",
     sentry`org list`,
-    [message, "Check your organization membership and role"],
+    [detail, "Check your organization membership and role"],
   );
 }
 

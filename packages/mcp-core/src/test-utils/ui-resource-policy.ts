@@ -40,7 +40,13 @@ export async function uiResourceProblems(
   if (uris.size !== resources.length) {
     problems.push("Two UI resources share a URI.");
   }
-  for (const resource of resources) {
+  const loaded = await Promise.all(
+    resources.map(async (resource) => ({
+      resource,
+      html: await resource.loadHtml(),
+    })),
+  );
+  for (const { resource, html } of loaded) {
     if (!referenced.has(resource.uri)) {
       problems.push(`No tool names ${resource.uri}, so it is never listed.`);
     }
@@ -57,9 +63,7 @@ export async function uiResourceProblems(
         `${resource.uri} allows ${domains.map(([key]) => key).join(", ")} in its csp. A view loads nothing from the network.`,
       );
     }
-    const sha256 = createHash("sha256")
-      .update(await resource.loadHtml())
-      .digest("hex");
+    const sha256 = createHash("sha256").update(html).digest("hex");
     if (sha256 !== resource.htmlSha256) {
       problems.push(
         `The HTML of ${resource.uri} changed. Hosts cache views by URI, so bump its version and set htmlSha256 to "${sha256}".`,

@@ -138,10 +138,12 @@ async function safeFetchRetrying503(
   { attempts, delayMs }: { attempts: number; delayMs: number },
 ): ReturnType<typeof safeFetch> {
   for (let attempt = 1; ; attempt++) {
+    // oxlint-disable-next-line no-await-in-loop -- retries after a 503, one attempt at a time
     const result = await safeFetch(url, options);
     if (result.response.status !== 503 || attempt >= attempts) {
       return result;
     }
+    // oxlint-disable-next-line no-await-in-loop -- retries after a 503, one attempt at a time
     await new Promise((resolve) => setTimeout(resolve, delayMs));
   }
 }

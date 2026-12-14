@@ -2,6 +2,9 @@
  * Tests for `sentry event send` command func().
  */
 
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { SentryContext } from "../../../src/context.js";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { sendCommand } from "../../../src/commands/event/send.js";
@@ -183,6 +186,42 @@ describe("sendCommand.func()", () => {
     const parsed = JSON.parse(output);
     expect(parsed).toHaveProperty("eventId");
     expect(parsed.eventId).toMatch(/^[0-9a-f]{32}$/);
+  });
+
+  test("sends files concurrently and prints results in file order", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "send-event-files-"));
+    try {
+      const ids = ["a".repeat(32), "b".repeat(32)];
+      const files = ids.map((id, index) => {
+        const file = join(dir, `event-${index}.json`);
+        writeFileSync(file, JSON.stringify({ event_id: id, message: "hi" }));
+        return file;
+      });
+      let releaseFirst: () => void = () => undefined;
+      sendSpy
+        .mockImplementationOnce(
+          () =>
+            new Promise<void>((resolve) => {
+              releaseFirst = resolve;
+            }),
+        )
+        .mockImplementationOnce(async () => {
+          // The second send starts while the first is still in flight.
+          releaseFirst();
+        });
+      const { ctx, writes } = makeContext();
+
+      await func.call(ctx, { "no-environ": true }, SAAS_DSN, ...files);
+
+      expect(sendSpy).toHaveBeenCalledTimes(2);
+      const output = writes.join("");
+      expect(output.indexOf(ids[0] ?? "")).toBeGreaterThanOrEqual(0);
+      expect(output.indexOf(ids[0] ?? "")).toBeLessThan(
+        output.indexOf(ids[1] ?? ""),
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test("nonexistent file throws ValidationError (not raw stack trace)", async () => {

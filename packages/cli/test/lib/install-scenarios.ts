@@ -34,6 +34,8 @@ export interface ServedAsset {
   name: string;
   gz: Buffer;
   raw: string | Buffer;
+  /** zstd download, listed in the registry only when set (bash only). */
+  zst?: Buffer;
 }
 
 type RegistryResponse =
@@ -67,6 +69,9 @@ export function registryTemplate(
   const entries: [string, string | Buffer][] = options.missing
     ? [["sentry-other-platform", "other"]]
     : [
+        ...(served.zst
+          ? [[`${served.name}.zst`, served.zst] as [string, Buffer]]
+          : []),
         [`${served.name}.gz`, served.gz],
         [served.name, served.raw],
       ];
@@ -180,7 +185,7 @@ export const INSTALL_SCENARIOS: InstallScenario[] = [
     name: "stops when the release has no build for this platform",
     registry: { status: 200, missingAsset: true },
     ok: false,
-    output: [`Sentry CLI ${LATEST_VERSION} has no`],
+    output: [`Sentry CLI ${LATEST_VERSION} has no`, "npm install -g sentry"],
     requests: () => [`${REGISTRY}/latest`],
   },
   {

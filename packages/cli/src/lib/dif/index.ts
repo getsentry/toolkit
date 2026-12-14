@@ -7,22 +7,27 @@
  * `sentry-cli`.
  *
  * `@sentry/symbolic` is a build-time (dev) dependency: the JS glue is bundled
- * by esbuild, and the `.wasm` bytes are loaded lazily on first use:
+ * by esbuild, and the `.wasm` bytes are loaded lazily on first use. Builds
+ * ship them Brotli-compressed (`.wasm.br`) and decompress them in memory:
  *   - SEA binary: embedded asset via `node:sea.getRawAsset()`
- *   - npm bundle: the `.wasm` copied next to the bundle at build time
- *   - dev (from source): resolved from the installed `@sentry/symbolic` package
+ *   - npm bundle: file written next to the bundle at build time
+ *   - dev (from source): the raw `.wasm` of the installed `@sentry/symbolic`
  */
 
 import { existsSync, readFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { brotliDecompressSync } from "node:zlib";
 import {
   Archive,
+  type DebugSession,
+  type FileEntry,
   il2cppLineMapping,
   initSync,
   type ObjectFile,
   SourceBundleWriter,
 } from "@sentry/symbolic";
 import { toArrayBufferBytes } from "../bytes.js";
+import { reportCliError } from "../error-reporting.js";
 import { logger } from "../logger.js";
 import { getSeaRawAsset } from "../sea-assets.js";
 
@@ -33,7 +38,7 @@ const _require = createRequire(import.meta.url);
  * SEA asset key for the embedded WASM bytes. Must match the `--assets`
  * argument passed to fossilize in `script/build.ts`.
  */
-const DIF_WASM_ASSET_KEY = "dist-build/symbolic_bg.wasm";
+const DIF_WASM_ASSET_KEY = "dist-build/symbolic_bg.wasm.br";
 
 /**
  * Package subpath for the WASM file, resolved at runtime only in dev (where
@@ -78,17 +83,18 @@ let initialized = false;
  * Load the WASM bytes for the current runtime mode.
  *
  * In a SEA binary the bytes come from the embedded asset (fatal on error — no
- * fallback exists). In the npm bundle the `.wasm` is a sibling copied at build
- * time. In dev it is resolved from the installed `@sentry/symbolic` package.
+ * fallback exists). In the npm bundle they come from a sibling file written
+ * at build time. Both are Brotli-compressed. In dev the raw `.wasm` is
+ * resolved from the installed `@sentry/symbolic` package.
  */
 function loadWasmBytes(): Uint8Array {
   const seaAsset = getSeaRawAsset(DIF_WASM_ASSET_KEY);
   if (seaAsset) {
-    return seaAsset;
+    return brotliDecompressSync(seaAsset);
   }
-  const sibling = new URL("./vendor/symbolic_bg.wasm", import.meta.url);
+  const sibling = new URL("./vendor/symbolic_bg.wasm.br", import.meta.url);
   if (existsSync(sibling)) {
-    return readFileSync(sibling);
+    return brotliDecompressSync(readFileSync(sibling));
   }
   // dev: resolve from the installed @sentry/symbolic package.
   try {
@@ -112,6 +118,37 @@ function ensureInitialized(): void {
 }
 
 /**
+ * Free WASM handles now instead of waiting for their finalizers.
+ *
+ * Every `ObjectFile` and `DebugSession` holds a reference to the full file
+ * bytes copied into WASM memory, so freeing only the `Archive` does not
+ * release them. Finalizers run only between event-loop tasks, and
+ * `debug-files upload` builds source bundles in one synchronous loop, so
+ * without this each file's bytes stay in the 4 GiB WASM heap until the
+ * allocator aborts with `RuntimeError: unreachable`.
+ *
+ * A handle fails to free only when an earlier call trapped and left the
+ * module unusable. The first failure is reported to Sentry, since the caller
+ * may have swallowed the trap itself, and the rest are still freed. Each
+ * `free()` unregisters its finalizer first, so none of them runs later
+ * against a broken module and crashes the process.
+ */
+function freeHandles(handles: readonly { free(): void }[]): void {
+  let reported = false;
+  for (const handle of handles) {
+    try {
+      handle.free();
+    } catch (err) {
+      log.debug("Failed to free a DIF parser handle", err);
+      if (!reported) {
+        reported = true;
+        reportCliError(err, { tags: { "dif.step": "free-handle" } });
+      }
+    }
+  }
+}
+
+/**
  * Parse a debug information file from an in-memory buffer.
  *
  * @param data - The full contents of the object file.
@@ -121,16 +158,18 @@ function ensureInitialized(): void {
  */
 export function parseDebugFile(data: Uint8Array): DifArchiveInfo {
   ensureInitialized();
-  // The mapped result holds only plain values, so the WASM handle can be
+  // The mapped result holds only plain values, so the WASM handles can be
   // freed when this returns.
   const archive = new Archive(data);
+  let objects: ObjectFile[] = [];
   try {
+    objects = archive.objects();
     return {
       fileFormat: archive.fileFormat,
-      objects: archive.objects().map(toObjectInfo),
+      objects: objects.map(toObjectInfo),
     };
   } finally {
-    archive.free();
+    freeHandles([...objects, archive]);
   }
 }
 
@@ -173,14 +212,15 @@ export type DifObjectFile = {
 export function splitDebugFile(data: Uint8Array<ArrayBuffer>): DifObjectFile[] {
   ensureInitialized();
   const archive = new Archive(data);
+  let objects: ObjectFile[] = [];
   try {
-    const objects = archive.objects();
+    objects = archive.objects();
     return objects.map((o) => ({
       object: toObjectInfo(o),
       data: objects.length === 1 ? data : toArrayBufferBytes(o.data()),
     }));
   } finally {
-    archive.free();
+    freeHandles([...objects, archive]);
   }
 }
 
@@ -229,8 +269,10 @@ export function extractEmbeddedPpdb(
 ): EmbeddedPpdbResult | null {
   ensureInitialized();
   const archive = new Archive(data);
+  let objects: ObjectFile[] = [];
   try {
-    for (const object of archive.objects()) {
+    objects = archive.objects();
+    for (const object of objects) {
       const pe = object.asPe();
       if (!pe) {
         continue;
@@ -251,7 +293,7 @@ export function extractEmbeddedPpdb(
     }
     return null;
   } finally {
-    archive.free();
+    freeHandles([...objects, archive]);
   }
 }
 
@@ -319,8 +361,9 @@ export function createSourceBundle(
 ): SourceBundleResult {
   ensureInitialized();
   const archive = new Archive(data);
+  let objects: ObjectFile[] = [];
   try {
-    const objects = archive.objects();
+    objects = archive.objects();
     const objectCount = objects.length;
     const object = selectBundledObject(objects);
     if (!object) {
@@ -348,7 +391,7 @@ export function createSourceBundle(
       writer.writeObject(object, objectName, filter, provider) ?? null;
     return { bundle, debugId: object.debugId, fileCount, objectCount };
   } finally {
-    archive.free();
+    freeHandles([...objects, archive]);
   }
 }
 
@@ -394,8 +437,9 @@ export function createIl2cppLineMapping(
 ): Il2cppMappingResult | null {
   ensureInitialized();
   const archive = new Archive(data);
+  let objects: ObjectFile[] = [];
   try {
-    const objects = archive.objects();
+    objects = archive.objects();
     // Map the caller's targeted object so the mapping content always corresponds
     // to the debug id the DIF advertises; without this a fat archive plus `--id`
     // could stamp one slice's id onto another slice's line mappings.
@@ -415,7 +459,7 @@ export function createIl2cppLineMapping(
     }
     return { mapping, debugId: object.debugId };
   } finally {
-    archive.free();
+    freeHandles([...objects, archive]);
   }
 }
 
@@ -480,49 +524,59 @@ export type DifSourcesInfo = {
 export function listSources(data: Uint8Array): DifSourcesInfo {
   ensureInitialized();
   const archive = new Archive(data);
+  let objects: ObjectFile[] = [];
   try {
-    const objects = archive.objects().map((object) => {
-      const files: DifSourceFile[] = [];
-      let enumerationError: string | null = null;
-      try {
-        const session = object.debugSession();
-        for (const file of session.files()) {
-          const path = file.abs_path_str;
-          const descriptor = session.sourceByPath(path);
-          // Only cheap descriptor metadata is read here. Reading `contents`
-          // would copy the full source text across the wasm/JS boundary — and
-          // re-encode the Rust UTF-8 string to a JS UTF-16 string — for every
-          // referenced file, which listing references never needs.
-          files.push({
-            path,
-            resolved: descriptor !== undefined,
-            type: descriptor?.type ?? null,
-            url: descriptor?.url ?? null,
-            debugId: descriptor?.debugId ?? null,
-            sourceMappingUrl: descriptor?.sourceMappingUrl ?? null,
-          });
-        }
-      } catch (err) {
-        // One slice failing to enumerate must not abort the whole listing, but
-        // the failure is recorded so callers can distinguish it from an object
-        // that simply references no sources. Discard any entries collected before
-        // the error so `files` stays empty when enumeration aborted (per the
-        // DifObjectSources contract) — a partial list paired with an error would
-        // mislead consumers and be hidden by the human formatter.
-        files.length = 0;
-        enumerationError = err instanceof Error ? err.message : String(err);
-        log.debug(`Failed to enumerate sources for ${object.debugId}`, err);
-      }
-      return {
-        debugId: object.debugId,
-        fileFormat: object.fileFormat,
-        hasDebugInfo: object.hasDebugInfo,
-        files,
-        enumerationError,
-      };
-    });
-    return { objects };
+    objects = archive.objects();
+    return { objects: objects.map(listObjectSources) };
   } finally {
-    archive.free();
+    freeHandles([...objects, archive]);
   }
+}
+
+/** List the source files one object references; see {@link listSources}. */
+function listObjectSources(object: ObjectFile): DifObjectSources {
+  const files: DifSourceFile[] = [];
+  let enumerationError: string | null = null;
+  let session: DebugSession | undefined;
+  let entries: FileEntry[] = [];
+  try {
+    session = object.debugSession();
+    entries = session.files();
+    for (const file of entries) {
+      const path = file.abs_path_str;
+      const descriptor = session.sourceByPath(path);
+      // Only cheap descriptor metadata is read here. Reading `contents`
+      // would copy the full source text across the wasm/JS boundary — and
+      // re-encode the Rust UTF-8 string to a JS UTF-16 string — for every
+      // referenced file, which listing references never needs.
+      files.push({
+        path,
+        resolved: descriptor !== undefined,
+        type: descriptor?.type ?? null,
+        url: descriptor?.url ?? null,
+        debugId: descriptor?.debugId ?? null,
+        sourceMappingUrl: descriptor?.sourceMappingUrl ?? null,
+      });
+      descriptor?.free();
+    }
+  } catch (err) {
+    // One slice failing to enumerate must not abort the whole listing, but
+    // the failure is recorded so callers can distinguish it from an object
+    // that simply references no sources. Discard any entries collected before
+    // the error so `files` stays empty when enumeration aborted (per the
+    // DifObjectSources contract) — a partial list paired with an error would
+    // mislead consumers and be hidden by the human formatter.
+    files.length = 0;
+    enumerationError = err instanceof Error ? err.message : String(err);
+    log.debug(`Failed to enumerate sources for ${object.debugId}`, err);
+  } finally {
+    freeHandles(session ? [...entries, session] : entries);
+  }
+  return {
+    debugId: object.debugId,
+    fileFormat: object.fileFormat,
+    hasDebugInfo: object.hasDebugInfo,
+    files,
+    enumerationError,
+  };
 }

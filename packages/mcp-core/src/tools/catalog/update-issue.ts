@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SentryApiService } from "../../api-client";
+import { ISSUE_RELATION_TYPES } from "../../api-client/schema";
 import type {
   AssignedTo,
   Issue,
@@ -381,6 +382,7 @@ function isStatusAlreadySet(
 function getResolvedEffect(
   issue: Issue,
   statusDisplay: IssueStatusDisplay,
+  requestedStatus: string | undefined,
 ): string | null {
   const statusDetails = getIssueStatusDetails(issue);
 
@@ -390,6 +392,12 @@ function getResolvedEffect(
     case "resolvedInNextRelease":
       return "The issue is now marked as resolved in the upcoming release";
     case "resolvedInRelease":
+      // Sentry stores a next-release resolution as resolved in a release when
+      // it can already pick one: the issue's latest release under semver,
+      // otherwise the release after it, if that exists.
+      if (requestedStatus === "resolvedInNextRelease") {
+        return `The issue is now resolved in the next release. Sentry stored this as resolved in release ${getStatusDetailString(statusDetails, "inRelease")}: with semantic versioning that is the latest release seen for this issue, otherwise the release after it. Events from releases newer than the issue's latest release will reopen it as a regression`;
+      }
       return `The issue is now marked as resolved in release ${getStatusDetailString(statusDetails, "inRelease")}. Events from newer releases will reopen it as a regression`;
     case "resolvedInCommit":
       return `The issue is now marked as resolved in commit ${getResolvedCommitId(statusDetails)}. It will be resolved in the first release that contains this commit`;
@@ -849,6 +857,7 @@ async function tryPostReasonComment(
       issueId: string;
       text: string;
     }) => Promise<unknown>;
+    signal?: AbortSignal | undefined;
   },
   organizationSlug: string,
   issueId: string,
@@ -868,7 +877,7 @@ async function tryPostReasonComment(
     if (isDuplicateCommentError(error)) {
       return { posted: true, duplicate: true };
     }
-    if (!(error instanceof ApiClientError)) {
+    if (!apiService.signal?.aborted && !(error instanceof ApiClientError)) {
       logIssue(error);
     }
     return {
@@ -914,10 +923,13 @@ async function tryGetRelatedIssues(
     return await apiService.getRelatedIssues({
       organizationSlug,
       issueId,
+      // The side quest reads only the related issues, not investigations
+      types: ISSUE_RELATION_TYPES,
       limit: RELATED_ISSUES_LIMIT,
     });
   } catch (error) {
     if (
+      !apiService.signal?.aborted &&
       !(error instanceof ApiClientError) &&
       !(error instanceof ConfigurationError)
     ) {
@@ -1199,7 +1211,7 @@ export default defineTool({
       (ignoreBehaviorChanged || params.status === "ignored");
 
     let effect = statusChanged
-      ? getResolvedEffect(updatedIssue, updatedStatusDisplay)
+      ? getResolvedEffect(updatedIssue, updatedStatusDisplay, params.status)
       : null;
     if (
       effect === null &&

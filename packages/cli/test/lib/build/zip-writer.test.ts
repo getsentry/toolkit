@@ -61,6 +61,7 @@ async function writeWithData(entries: Entry[]): Promise<Buffer> {
   const out = join(makeTmpDir(), "out.zip");
   const zip = await DeterministicZipWriter.create(out);
   for (const { name, data, ...options } of entries) {
+    // oxlint-disable-next-line no-await-in-loop -- entries go into the archive in order
     await zip.addData(name, data, options);
   }
   await zip.finalize();
@@ -76,6 +77,7 @@ async function writeWithFiles(entries: Entry[]): Promise<Buffer> {
   for (const { name, data, ...options } of entries) {
     const src = join(dir, `src-${i++}`);
     writeFileSync(src, Buffer.from(data));
+    // oxlint-disable-next-line no-await-in-loop -- entries go into the archive in order
     await zip.addFile(name, src, options);
   }
   await zip.finalize();

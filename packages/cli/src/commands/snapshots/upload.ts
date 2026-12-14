@@ -1,5 +1,5 @@
 /**
- * sentry snapshots upload <path> --app-id <id>
+ * sentry snapshots upload [<org>/<project>] <path> --app-id <id>
  *
  * Upload a folder of screenshot images as a snapshot for visual diffing. Each
  * image is hashed and uploaded to Objectstore (skipping any already present),
@@ -26,7 +26,6 @@ import { isCi } from "../../lib/ci.js";
 import { buildCommand } from "../../lib/command.js";
 import {
   choiceParser,
-  parseDirectoryPath,
   parseFilePath,
   parseGitCommit,
   parseGitRepo,
@@ -34,7 +33,7 @@ import {
   parseVcsRef,
   textParser,
 } from "../../lib/completion-target.js";
-import { ContextError, ValidationError } from "../../lib/errors.js";
+import { ValidationError } from "../../lib/errors.js";
 import {
   colorTag,
   mdKvTable,
@@ -47,7 +46,6 @@ import {
   type ObjectstoreConfig,
   putObjects,
 } from "../../lib/objectstore.js";
-import { resolveOrgAndProject } from "../../lib/resolve-target.js";
 import {
   type CollectedImage,
   collectImages,
@@ -56,11 +54,18 @@ import {
   validateImageSizes,
 } from "../../lib/snapshots/images.js";
 import { sentry } from "../../lib/app-identity.js";
+import {
+  requireOnePath,
+  type UploadArguments,
+  uploadArguments,
+  uploadTargetDescription,
+} from "../../lib/upload-target.js";
 import { omitUndefined } from "../../lib/omit-undefined.js";
 
 const log = logger.withTag("snapshots.upload");
 
-const usageHint = () => sentry`snapshots upload <path> --app-id <id>`;
+const usageHint = () =>
+  sentry`snapshots upload [<org>/<project>] <path> --app-id <id>`;
 
 /** Flags accepted by `snapshots upload`. */
 type UploadFlags = {
@@ -341,7 +346,8 @@ export const uploadCommand = buildCommand({
       "Each image (PNG/JPEG) is hashed and uploaded to Sentry's object store " +
       "(images already present are skipped), then a manifest is created. " +
       "Companion `<image>.json` sidecar files add per-image metadata. " +
-      "This feature only works with Sentry SaaS.",
+      "This feature only works with Sentry SaaS.\n\n" +
+      uploadTargetDescription(true),
     examples: [
       {
         description: "Upload a folder of screenshots as a snapshot for an app",
@@ -362,16 +368,15 @@ export const uploadCommand = buildCommand({
     human: formatUploadResult,
   },
   parameters: {
-    positional: {
-      kind: "tuple",
-      parameters: [
-        {
-          brief: "Path to the folder containing images to upload",
-          parse: parseDirectoryPath,
-          placeholder: "path",
-        },
-      ],
-    },
+    positional: uploadArguments({
+      brief: "[<org>/<project>] <folder containing images to upload>",
+      usageHint,
+      single: {
+        name: "path",
+        brief: "Path to the folder containing images to upload",
+      },
+      directory: true,
+    }),
     flags: {
       "app-id": {
         kind: "parsed",
@@ -470,7 +475,8 @@ export const uploadCommand = buildCommand({
       },
     },
   },
-  async *func(this: SentryContext, flags: UploadFlags, path: string) {
+  async *func(this: SentryContext, flags: UploadFlags, args: UploadArguments) {
+    const path = requireOnePath(args.parsed, "Image folder", usageHint());
     // Resolve against the command's cwd; the walker requires an absolute path.
     const dir = resolve(this.cwd, path);
     const info = await stat(dir).catch(() => null);
@@ -478,14 +484,7 @@ export const uploadCommand = buildCommand({
       throw new ValidationError(`Path is not a directory: ${path}`, "path");
     }
 
-    const resolved = await resolveOrgAndProject({
-      cwd: this.cwd,
-      usageHint: usageHint(),
-    });
-    if (!resolved) {
-      throw new ContextError("Organization and project", usageHint());
-    }
-    const { org, project } = resolved;
+    const { org, project } = await args.resolved;
 
     if (
       flags["all-image-file-names"] !== undefined &&

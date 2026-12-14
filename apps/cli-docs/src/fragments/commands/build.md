@@ -26,7 +26,10 @@
   uploaded to Sentry's preprod system for size analysis. **Sentry SaaS only.**
 - The build must be installable. Builds that are still processing — or that have
   no downloadable artifact — cannot be downloaded.
-- Without `--output`, the artifact is saved as
-  `preprod_artifact_<build-id>.<ext>` in the current directory.
+- Without `--output`, the artifact is saved under the name Sentry gives it
+  (such as `com.example.app-Release@1.2.0+42.ipa`), or as
+  `preprod_artifact_<build-id>.<ext>` when Sentry sends none, in the current
+  directory. `--output -` writes the bytes to stdout. An existing file is
+  replaced only with `--force`.
 - The organization is resolved from `--org`, `SENTRY_ORG`, config defaults, or a
   detected DSN.

@@ -3,6 +3,7 @@ import {
   extractConversationIdFromSearchQuery,
   getAIConversationUrl,
   getEventsExplorerUrl,
+  getInvestigationUrl,
   getIssuesSearchUrl,
   getIssueUrl,
   getLogUrl,
@@ -11,6 +12,7 @@ import {
   getReleaseUrl,
   getReplaysSearchUrl,
   getReplayUrl,
+  getSeerAutoReloadUrl,
   getTraceMetricsExploreUrl,
   getTraceUrl,
   getUptimeMonitorUrl,
@@ -169,6 +171,14 @@ describe("url-utils", () => {
     });
   });
 
+  describe("getSeerAutoReloadUrl", () => {
+    it("links the org's billing settings on a dedicated host", () => {
+      expect(getSeerAutoReloadUrl("acme.my.sentry.io", "myorg")).toBe(
+        "https://acme.my.sentry.io/settings/myorg/billing/overview/#open-seer-auto-reload-modal",
+      );
+    });
+  });
+
   describe("getReleaseUrl", () => {
     it("should encode release versions in the path segment", () => {
       const result = getReleaseUrl(
@@ -306,6 +316,20 @@ describe("url-utils", () => {
       const result = getTraceUrl("sentry.example.com", "myorg", "abc123");
       expect(result).toBe(
         "https://sentry.example.com/organizations/myorg/explore/traces/trace/abc123",
+      );
+    });
+  });
+
+  describe("getInvestigationUrl", () => {
+    it("links the investigation on the org subdomain for SaaS", () => {
+      expect(getInvestigationUrl("us.sentry.io", "myorg", "42")).toBe(
+        "https://myorg.sentry.io/seer/investigations/42/",
+      );
+    });
+
+    it("links the investigation under the org path for self-hosted", () => {
+      expect(getInvestigationUrl("sentry.example.com", "myorg", "42")).toBe(
+        "https://sentry.example.com/organizations/myorg/seer/investigations/42/",
       );
     });
   });

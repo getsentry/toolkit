@@ -94,6 +94,21 @@ describe("ReplayTimelineBuilder", () => {
     });
   });
 
+  it("ignores span ops named after Object.prototype members", () => {
+    expect(
+      build([
+        {
+          type: 5,
+          timestamp: 1000,
+          data: {
+            tag: "performanceSpan",
+            payload: { op: "constructor", startTimestamp: 1 },
+          },
+        },
+      ]),
+    ).toEqual([]);
+  });
+
   it("formats key presses with their modifiers", () => {
     const events = build([
       breadcrumb(1, {

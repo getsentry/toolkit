@@ -18,6 +18,13 @@ import {
 } from "../../lib/api/preprod-artifacts.js";
 import { buildCommand } from "../../lib/command.js";
 import { parseFilePath, parseText } from "../../lib/completion-target.js";
+import {
+  downloadToStdout,
+  OVERWRITE_ALIASES,
+  OVERWRITE_FLAG,
+  STDOUT_OUTPUT,
+  writeDownloadFile,
+} from "../../lib/download-output.js";
 import { ContextError, ResolutionError } from "../../lib/errors.js";
 import { mdKvTable, renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
@@ -57,6 +64,11 @@ export const downloadCommand = buildCommand({
       "Download a mobile build artifact (APK or IPA) previously uploaded to " +
       "Sentry's preprod system for size analysis. The build is resolved by " +
       "ID within the organization; the artifact is streamed to a local file.\n\n" +
+      "The file takes the name Sentry gives the artifact (such as " +
+      "com.example.app-Release@1.2.0+42.ipa) in the current directory, or " +
+      "preprod_artifact_<build-id>.<ext> when Sentry sends none. --output " +
+      "names another path, and --output - writes the bytes to stdout. An " +
+      "existing file is replaced only with --force.\n\n" +
       "This feature only works with Sentry SaaS.",
     examples: [
       {
@@ -66,6 +78,10 @@ export const downloadCommand = buildCommand({
       {
         description: "Download to a specific path",
         run: "build download 1234567890 --output ./app.ipa",
+      },
+      {
+        description: "Write the artifact to stdout",
+        run: "build download 1234567890 --output - > app.ipa",
       },
       {
         description: "Output the result as JSON",
@@ -92,17 +108,16 @@ export const downloadCommand = buildCommand({
         kind: "parsed",
         parse: parseFilePath,
         brief:
-          "Output path (default: preprod_artifact_<build-id>.<ext> in the current directory)",
+          "Output path, or - for stdout (default: the artifact's name in the current directory)",
         optional: true,
       },
+      force: OVERWRITE_FLAG,
     },
-    aliases: {
-      o: "output",
-    },
+    aliases: { ...OVERWRITE_ALIASES, o: "output" },
   },
   async *func(
     this: SentryContext,
-    flags: { output?: string },
+    flags: { output?: string; force: boolean },
     buildId: string,
   ) {
     const resolved = await resolveOrg({ cwd: this.cwd });
@@ -125,13 +140,19 @@ export const downloadCommand = buildCommand({
 
     const url = toBinaryDownloadUrl(details.installUrl);
     const format = buildFormatFromUrl(url);
+    const regionUrl = await resolveOrgRegion(org);
+    const artifact = await downloadBuildArtifact(regionUrl, url);
+    if (flags.output === STDOUT_OUTPUT) {
+      yield* downloadToStdout(artifact.body);
+      return;
+    }
     const output = resolve(
       this.cwd,
-      flags.output ?? `preprod_artifact_${buildId}.${format}`,
+      flags.output ??
+        artifact.fileName ??
+        `preprod_artifact_${buildId}.${format}`,
     );
-
-    const regionUrl = await resolveOrgRegion(org);
-    await downloadBuildArtifact(regionUrl, url, output);
+    await writeDownloadFile(output, artifact.body, flags.force);
 
     yield new CommandOutput({
       buildId,

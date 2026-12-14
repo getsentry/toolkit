@@ -20,6 +20,10 @@ export const UPTIME_HTTP_METHODS = [
 
 export const UPTIME_MONITOR_STATUSES = ["active", "disabled"] as const;
 
+/** How an organization frees or buys an uptime monitor seat. */
+export const UPTIME_SEAT_REMEDY =
+  "a billing admin raises the organization's pay-as-you-go budget in Sentry's billing settings, or another uptime monitor is disabled";
+
 export const ParamUptimeIntervalSeconds = z
   .number()
   .int()

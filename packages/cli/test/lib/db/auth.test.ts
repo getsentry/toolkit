@@ -7,7 +7,8 @@
  * by property tests (isAuthenticated, getActiveEnvVarName).
  */
 
-import { describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import { getActiveAccountRow } from "../../../src/lib/db/accounts.js";
 import {
   ANON_IDENTITY,
   clearAuth,
@@ -30,10 +31,17 @@ import {
 } from "../../../src/lib/db/auth.js";
 import { getDatabase } from "../../../src/lib/db/index.js";
 import { MalformedAuthTokenError } from "../../../src/lib/errors.js";
+import { completeOAuthFlow } from "../../../src/lib/oauth.js";
+import { bootstrapAuthentication } from "../../../src/lib/setup-code.js";
 import { useEnvSandbox, useTestConfigDir } from "../../helpers.js";
 
 useTestConfigDir("auth-env-");
-useEnvSandbox(["SENTRY_AUTH_TOKEN", "SENTRY_TOKEN", "SENTRY_FORCE_ENV_TOKEN"]);
+useEnvSandbox([
+  "SENTRY_AUTH_TOKEN",
+  "SENTRY_TOKEN",
+  "SENTRY_FORCE_ENV_TOKEN",
+  "SENTRY_CLIENT_ID",
+]);
 
 describe("env var auth: getAuthToken edge cases", () => {
   test("ignores empty SENTRY_AUTH_TOKEN", () => {
@@ -552,5 +560,129 @@ describe("getRemainingLifetimeRatio", () => {
   test("is non-positive once the token has expired", () => {
     expect(getRemainingLifetimeRatio(now, now, now)).toBe(0);
     expect(getRemainingLifetimeRatio(now - 1, now - 1, now)).toBeLessThan(0);
+  });
+});
+
+describe("OAuth issuing client ID persistence", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("refreshes with the issuing client ID even after SENTRY_CLIENT_ID changes", async () => {
+    process.env["SENTRY_CLIENT_ID"] = "issuing-client-id";
+    await completeOAuthFlow({
+      access_token: "initial_access",
+      refresh_token: "initial_refresh",
+      expires_in: 3600,
+      token_type: "Bearer",
+    });
+
+    expect(getActiveAccountRow()?.client_id).toBe("issuing-client-id");
+
+    // Change the environment default before refreshing.
+    process.env["SENTRY_CLIENT_ID"] = "different-default-client-id";
+
+    const sentClientIds: (string | null)[] = [];
+    const fetchMock = vi.fn().mockImplementation((_url, init) => {
+      const params = new URLSearchParams(
+        init?.body as string | URLSearchParams,
+      );
+      sentClientIds.push(params.get("client_id"));
+      return Promise.resolve(
+        Response.json({
+          access_token: `refreshed_access_${sentClientIds.length}`,
+          refresh_token: `refreshed_refresh_${sentClientIds.length}`,
+          expires_in: 3600,
+          token_type: "Bearer",
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const first = await refreshToken({ force: true });
+    expect(first.token).toBe("refreshed_access_1");
+    expect(getActiveAccountRow()?.client_id).toBe("issuing-client-id");
+
+    // Subsequent refreshes after token rotation continue to use the issuing client ID.
+    delete process.env["SENTRY_CLIENT_ID"];
+    const second = await refreshToken({ force: true });
+    expect(second.token).toBe("refreshed_access_2");
+    expect(sentClientIds).toEqual(["issuing-client-id", "issuing-client-id"]);
+  });
+
+  test("persists explicit setup-code handoff client ID for later refreshes", async () => {
+    const setupCode = `sntryc_${Buffer.from(JSON.stringify({ url: "https://sentry.io" })).toString("base64")}_${"a".repeat(43)}`;
+    const sentBodies: URLSearchParams[] = [];
+    const fetchMock = vi.fn().mockImplementation((_url, init) => {
+      const params = new URLSearchParams(
+        init?.body as string | URLSearchParams,
+      );
+      sentBodies.push(params);
+      if (params.get("grant_type") === "refresh_token") {
+        return Promise.resolve(
+          Response.json({
+            access_token: "refreshed_handoff_access",
+            refresh_token: "refreshed_handoff_refresh",
+            expires_in: 3600,
+            token_type: "Bearer",
+          }),
+        );
+      }
+      return Promise.resolve(
+        Response.json({
+          access_token: "handoff_access",
+          refresh_token: "handoff_refresh",
+          expires_in: 3600,
+          token_type: "Bearer",
+        }),
+      );
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    await bootstrapAuthentication({
+      code: setupCode,
+      clientId: "handoff-client-id",
+    });
+
+    expect(getActiveAccountRow()?.client_id).toBe("handoff-client-id");
+
+    process.env["SENTRY_CLIENT_ID"] = "different-default-client-id";
+    const refreshed = await refreshToken({ force: true });
+    expect(refreshed.token).toBe("refreshed_handoff_access");
+    expect(sentBodies.map((b) => b.get("client_id"))).toEqual([
+      "handoff-client-id",
+      "handoff-client-id",
+    ]);
+  });
+
+  test("falls back to current client ID resolution when stored client_id is NULL", async () => {
+    setAuthToken("legacy_access", 3600, "legacy_refresh", {
+      host: "https://sentry.io",
+    });
+    expect(getActiveAccountRow()?.client_id).toBeNull();
+
+    process.env["SENTRY_CLIENT_ID"] = "fallback-env-client-id";
+    let requestedClientId: string | null = null;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation((_url, init) => {
+        const params = new URLSearchParams(
+          init?.body as string | URLSearchParams,
+        );
+        requestedClientId = params.get("client_id");
+        return Promise.resolve(
+          Response.json({
+            access_token: "new_access",
+            refresh_token: "new_refresh",
+            expires_in: 3600,
+            token_type: "Bearer",
+          }),
+        );
+      }),
+    );
+
+    const result = await refreshToken({ force: true });
+    expect(result.token).toBe("new_access");
+    expect(requestedClientId).toBe("fallback-env-client-id");
   });
 });

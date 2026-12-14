@@ -103,12 +103,13 @@ export default defineConfig({
     conditions: ["import", "module", "default"],
   },
   test: {
-    setupFiles: ["./test/preload.ts"],
+    setupFiles: ["./test/preload.ts", "./test/instant-retry.ts"],
     testTimeout: 15_000,
     isolate: true,
     pool: "forks",
     include: ["test/**/*.test.ts"],
-    exclude: ["**/node_modules/**", "**/dist/**"],
+    // `test:wizard-e2e` runs these with their own config.
+    exclude: ["**/node_modules/**", "**/dist/**", "test/wizard-e2e/**"],
     coverage: {
       reporter: ["lcov"],
     },

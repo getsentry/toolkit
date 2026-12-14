@@ -14,7 +14,11 @@
 
 import type { SentryContext } from "../../context.js";
 import { buildCommand } from "../../lib/command.js";
-import { type DifArchiveInfo, parseDebugFile } from "../../lib/dif/index.js";
+import {
+  type DifArchiveInfo,
+  type DifObjectInfo,
+  parseDebugFile,
+} from "../../lib/dif/index.js";
 import { parseFilePath } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
 import {
@@ -28,16 +32,37 @@ import { sentry } from "../../lib/app-identity.js";
 
 const usageHint = () => sentry`debug-files check <path>`;
 
-/** Structured result for the check command. */
-type DebugFilesCheckResult = DifArchiveInfo & {
-  /** Path to the inspected file. */
-  path: string;
-  /** Whether the file is usable for symbolication (has ids + features). */
-  usable: boolean;
+type DifFeatures = Pick<
+  DifObjectInfo,
+  "hasSymbols" | "hasDebugInfo" | "hasUnwindInfo" | "hasSources"
+>;
+
+/**
+ * The keys `sentry-cli` v3 printed for `debug-files check --json`, kept next
+ * to the v4 keys so scripts written for either keep working.
+ */
+type V3CheckFields = {
+  /** v3's file type: `fileFormat`, with Mach-O named `dsym`. */
+  type: string;
+  variants: { debug_id: string; code_id: string | null; arch: string }[];
+  /** Features of all objects, such as `symtab, debug`, or `none`. */
+  features: string;
+  is_usable: boolean;
+  /** Why the file is not usable, or `null` when it is. */
+  problem: string | null;
 };
 
-/** Human-readable list of the enabled feature flags for an object. */
-function featureList(o: DebugFilesCheckResult["objects"][number]): string {
+/** Structured result for the check command. */
+type DebugFilesCheckResult = DifArchiveInfo &
+  V3CheckFields & {
+    /** Path to the inspected file. */
+    path: string;
+    /** Whether the file is usable for symbolication (has ids + features). */
+    usable: boolean;
+  };
+
+/** Names of the enabled feature flags, in v3's order. */
+function featureNames(o: DifFeatures): string[] {
   const features: string[] = [];
   if (o.hasSymbols) {
     features.push("symtab");
@@ -51,6 +76,12 @@ function featureList(o: DebugFilesCheckResult["objects"][number]): string {
   if (o.hasSources) {
     features.push("sources");
   }
+  return features;
+}
+
+/** Human-readable list of the enabled feature flags for an object. */
+function featureList(o: DifFeatures): string {
+  const features = featureNames(o);
   return features.length > 0 ? features.join(", ") : colorTag("muted", "none");
 }
 
@@ -109,6 +140,37 @@ function hasFeature(o: DifArchiveInfo["objects"][number]): boolean {
  */
 function isUsable(archive: DifArchiveInfo): boolean {
   return archive.objects.some((o) => hasId(o) && hasFeature(o));
+}
+
+/** Build the v3 keys of the check result, as v3's `DifFile` serialized them, except `note`. */
+function v3CheckFields(
+  archive: DifArchiveInfo,
+  usable: boolean,
+): V3CheckFields {
+  const { objects } = archive;
+  const features = featureNames({
+    hasSymbols: objects.some((o) => o.hasSymbols),
+    hasDebugInfo: objects.some((o) => o.hasDebugInfo),
+    hasUnwindInfo: objects.some((o) => o.hasUnwindInfo),
+    hasSources: objects.some((o) => o.hasSources),
+  });
+  let problem: string | null = null;
+  if (!usable) {
+    problem = objects.some(hasId)
+      ? "missing debug or unwind information"
+      : "missing debug identifier, likely stripped";
+  }
+  return {
+    type: archive.fileFormat === "macho" ? "dsym" : archive.fileFormat,
+    variants: objects.map((o) => ({
+      debug_id: o.debugId,
+      code_id: o.codeId,
+      arch: o.arch,
+    })),
+    features: features.length > 0 ? features.join(", ") : "none",
+    is_usable: usable,
+    problem,
+  };
 }
 
 export const checkCommand = buildCommand({
@@ -179,6 +241,7 @@ export const checkCommand = buildCommand({
       fileFormat: archive.fileFormat,
       objects: archive.objects,
       usable,
+      ...v3CheckFields(archive, usable),
     });
 
     if (!usable) {

@@ -1513,6 +1513,58 @@ describe("ensureRootCauseAnalysis", () => {
     expect(triggerCalled).toBe(true);
   });
 
+  test("sends --instruction with the analysis it starts", async () => {
+    const postBodies: unknown[] = [];
+
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      const req = new Request(input, init);
+      if (req.url.includes("/autofix/") && req.method === "POST") {
+        postBodies.push(await req.json());
+        return Response.json({ sentry_run_id: "run-1" });
+      }
+      return Response.json({
+        autofix:
+          postBodies.length > 0
+            ? { run_id: 12_345, status: "COMPLETED", steps: [] }
+            : null,
+      });
+    };
+
+    await ensureRootCauseAnalysis({
+      org: "test-org",
+      issueId: "123456789",
+      json: true,
+      instruction: "Focus on the retry path",
+    });
+
+    expect(postBodies).toEqual([
+      expect.objectContaining({
+        step: "root_cause",
+        user_context: "Focus on the retry path",
+      }),
+    ]);
+  });
+
+  test("keeps a completed analysis when --instruction comes without --force", async () => {
+    let posted = false;
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
+      posted ||= new Request(input, init).method === "POST";
+      return Response.json({
+        autofix: { run_id: 12_345, status: "COMPLETED", steps: [] },
+      });
+    };
+
+    const result = await ensureRootCauseAnalysis({
+      org: "test-org",
+      issueId: "123456789",
+      json: true,
+      instruction: "Focus on the retry path",
+    });
+
+    expect(result.status).toBe("COMPLETED");
+    expect(posted).toBe(false);
+  });
+
   test("retries when existing analysis has ERROR status", async () => {
     let triggerCalled = false;
 
@@ -2331,7 +2383,13 @@ describe("resolveIssue with share URLs", () => {
 });
 
 describe("resolveIssue with search text", () => {
-  useEnvSandbox(["SENTRY_ORG", "SENTRY_PROJECT", "SENTRY_DSN"]);
+  useEnvSandbox([
+    "SENTRY_ORG",
+    "SENTRY_PROJECT",
+    "SENTRY_DSN",
+    "SENTRY_CLI_SCOPE_ORG",
+    "SENTRY_CLI_SCOPE_PROJECT",
+  ]);
 
   /** Issues the search returns, and the queries it got */
   function mockSearch(
@@ -2340,6 +2398,9 @@ describe("resolveIssue with search text", () => {
     const queries: URLSearchParams[] = [];
     globalThis.fetch = mockFetch(async (input, init) => {
       const url = new URL(new Request(input, init).url);
+      if (url.pathname === "/api/0/projects/my-org/web/") {
+        return Response.json({ id: "7", slug: "web" });
+      }
       if (url.pathname === "/api/0/organizations/my-org/issues/") {
         queries.push(url.searchParams);
         return Response.json(
@@ -2375,6 +2436,21 @@ describe("resolveIssue with search text", () => {
     );
     expect((error as ResolutionError).hint).toBe(
       "sentry issue list my-org/ --query 'login timeout'",
+    );
+  });
+
+  test("in a project scope, no match names the project it searched", async () => {
+    process.env["SENTRY_CLI_SCOPE_ORG"] = "my-org";
+    process.env["SENTRY_CLI_SCOPE_PROJECT"] = "web";
+    const queries = mockSearch([]);
+    const error = await resolve("login timeout").catch((e: unknown) => e);
+    expect(queries[0]?.getAll("project")).toEqual(["7"]);
+    expect(error).toBeInstanceOf(ResolutionError);
+    expect((error as ResolutionError).message).toContain(
+      "matched no issues in 'my-org/web'",
+    );
+    expect((error as ResolutionError).hint).toBe(
+      "sentry issue list my-org/web --query 'login timeout'",
     );
   });
 

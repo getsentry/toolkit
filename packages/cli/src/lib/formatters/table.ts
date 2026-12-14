@@ -15,7 +15,11 @@ import {
   renderInlineMarkdown,
   stripColorTags,
 } from "./markdown.js";
-import { type Alignment, renderTextTable } from "./text-table.js";
+import {
+  type Alignment,
+  renderTextTable,
+  type TruncateFrom,
+} from "./text-table.js";
 
 /**
  * Describes a single column in a table.
@@ -35,6 +39,8 @@ export type Column<T> = {
   shrinkable?: boolean;
   /** Truncate long values with "\u2026" instead of wrapping. @default false */
   truncate?: boolean;
+  /** Which end a truncated value loses, such as "start" for paths. @default "end" */
+  truncateFrom?: TruncateFrom;
 };
 
 /**
@@ -111,6 +117,7 @@ export function formatTable<T>(
   const alignments: Alignment[] = columns.map((c) => c.align ?? "left");
   const minWidths = columns.map((c) => c.minWidth ?? 0);
   const shrinkable = columns.map((c) => c.shrinkable ?? true);
+  const truncateFrom = columns.map((c) => c.truncateFrom ?? "end");
 
   const rows = items.map((item) =>
     columns.map((c) => renderInlineMarkdown(c.value(item))),
@@ -122,6 +129,7 @@ export function formatTable<T>(
     shrinkable,
     maxWidth: options?.maxWidth,
     truncate: options?.truncate,
+    truncateFrom,
     // Strip ANSI color from row separators in plain mode
     rowSeparator: isPlainOutput()
       ? Boolean(options?.rowSeparator)
