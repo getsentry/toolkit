@@ -225,8 +225,9 @@ export async function getRelease(
       version,
     },
     query: omitUndefined({
-      health: options?.health,
-      adoptionStages: options?.adoptionStages,
+      // Sentry reads these as `== "1"`; `true` would serialize as "true".
+      health: options?.health ? ("1" as const) : undefined,
+      adoptionStages: options?.adoptionStages ? ("1" as const) : undefined,
       healthStatsPeriod: options?.healthStatsPeriod as
         | "24h"
         | "7d"
