@@ -1,6 +1,6 @@
 import {
-  mkdirSync,
   mkdtempSync,
+  promises,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -11,7 +11,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { showCopyPasteInstructionsMock } = vi.hoisted(() => ({
   showCopyPasteInstructionsMock: vi.fn(
-    (_options: { filename: string; codeSnippet: string }) => Promise.resolve(),
+    (_options: {
+      filename?: string;
+      instructions?: string;
+      codeSnippet: string;
+    }) => Promise.resolve(),
   ),
 }));
 
@@ -46,6 +50,7 @@ vi.mock("../../../../../src/lib/wizard/utils/clack/index.js", () => ({
 
 import { reportCliError } from "../../../../../src/lib/error-reporting.js";
 import { enableTracingAndInstrumentation } from "../../../../../src/lib/wizard/sveltekit/sdk-setup/svelte-config.js";
+import { Sentry } from "../../../../../src/lib/wizard/telemetry.js";
 
 const configWith = (experimental: string) => `const config = {
   kit: {
@@ -65,7 +70,10 @@ describe("enableTracingAndInstrumentation", () => {
     tmpDir = mkdtempSync(path.join(tmpdir(), "sveltekit-config-test-"));
     configPath = path.join(tmpDir, "svelte.config.js");
     vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
+    vi.spyOn(Sentry, "setTag");
   });
+
+  const snippetCall = () => showCopyPasteInstructionsMock.mock.calls[0]?.[0];
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -147,23 +155,61 @@ describe("enableTracingAndInstrumentation", () => {
     expect(codeSnippet).toMatch(/instrumentation: \{\s*server: true/);
   });
 
-  it("shows the snippet without reporting an error when svelte.config.js is missing", async () => {
-    await enableTracingAndInstrumentation({}, true);
+  it("shows a sveltekit() snippet without reporting an error when the config is missing (CLI-5R5)", async () => {
+    await enableTracingAndInstrumentation({}, true, 2);
 
     expect(reportCliError).not.toHaveBeenCalled();
+    expect(Sentry.setTag).toHaveBeenCalledWith("svelte-config", "missing");
     expect(showCopyPasteInstructionsMock).toHaveBeenCalledTimes(1);
-    const codeSnippet =
-      showCopyPasteInstructionsMock.mock.calls[0]?.[0]?.codeSnippet ?? "";
-    expect(codeSnippet).toMatch(/tracing: \{\s*server: true/);
+    expect(snippetCall()?.instructions).toContain("sveltekit()");
+    expect(snippetCall()?.codeSnippet).toMatch(
+      /^sveltekit\(\{\s*kit: \{\s*experimental: \{\s*instrumentation: \{\s*server: true,\s*\},\s*tracing: \{\s*server: true/,
+    );
+  });
+
+  it("edits svelte.config.ts when there is no svelte.config.js", async () => {
+    const tsConfigPath = path.join(tmpDir, "svelte.config.ts");
+    writeFileSync(tsConfigPath, configWith("{}"));
+
+    await enableTracingAndInstrumentation({}, true, 2);
+
+    const result = readFileSync(tsConfigPath, "utf-8");
+    expect(result).toMatch(/tracing: \{\s*server: true/);
+    expect(result).toMatch(/instrumentation: \{\s*server: true/);
+    expect(showCopyPasteInstructionsMock).not.toHaveBeenCalled();
+  });
+
+  it("doesn't touch the Svelte config on SvelteKit 3 and points at the Vite plugin for tracing", async () => {
+    await enableTracingAndInstrumentation({}, true, 3);
+
+    expect(reportCliError).not.toHaveBeenCalled();
+    expect(Sentry.setTag).toHaveBeenCalledWith("svelte-config", "kit-3");
+    expect(snippetCall()?.instructions).toContain("vite.config");
+    expect(snippetCall()?.codeSnippet).toMatch(
+      /^sveltekit\(\{\s*tracing: \{\s*server: true/,
+    );
+    expect(snippetCall()?.codeSnippet).not.toContain("experimental");
+  });
+
+  it("shows nothing on SvelteKit 3 when tracing was declined", async () => {
+    writeFileSync(configPath, configWith("{}"));
+
+    await enableTracingAndInstrumentation({}, false, 3);
+
+    expect(showCopyPasteInstructionsMock).not.toHaveBeenCalled();
+    expect(readFileSync(configPath, "utf-8")).toBe(configWith("{}"));
   });
 
   it("tags the error code when svelte.config.js can't be read", async () => {
-    mkdirSync(configPath);
+    writeFileSync(configPath, configWith("{}"));
+    vi.spyOn(promises, "readFile").mockRejectedValueOnce(
+      Object.assign(new Error("permission denied"), { code: "EACCES" }),
+    );
 
     await enableTracingAndInstrumentation({}, true);
 
     expect(reportCliError).toHaveBeenCalledWith(expect.any(Error), {
-      tags: { "error-code": "EISDIR" },
+      tags: { "error-code": "EACCES" },
     });
     expect(showCopyPasteInstructionsMock).toHaveBeenCalledTimes(1);
   });

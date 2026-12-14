@@ -36,6 +36,7 @@ import {
   hasPackageInstalled,
 } from "../utils/package-json.js";
 import { NPM } from "../utils/package-manager.js";
+import { getMajorVersion } from "../utils/semver.js";
 import type { WizardOptions } from "../utils/types.js";
 import { offerProjectScopedMcpConfig } from "../utils/clack/mcp-config.js";
 import { createExamplePage } from "./sdk-example.js";
@@ -252,6 +253,7 @@ ${chalk.cyan("https://svelte.dev/docs/kit/observability")}`,
         },
         svelteConfig,
         setupForSvelteKitTracing,
+        getMajorVersion(kitVersion),
       ),
     );
   } catch (e: unknown) {
