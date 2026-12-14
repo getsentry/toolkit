@@ -808,3 +808,28 @@ test("an untimed item in a trace does not stretch the trace to its receive time"
   expect(row.textContent).toMatch(/400(\.0+)? ms/);
   expect(row.textContent).not.toContain("222");
 });
+
+test("a daemon stream with no capture picked keeps Delete unavailable", async () => {
+  const request = vi.fn();
+  vi.stubGlobal("fetch", request);
+  window.history.replaceState(
+    null,
+    "",
+    `/live#${new URLSearchParams({ stream: DIRECTORY, directory: DIRECTORY })}`,
+  );
+  renderViewer();
+  await openSource(sourceFor(`${DIRECTORY}?retention=1`));
+  await sendSessions(sourceFor(DIRECTORY), []);
+  await waitFor(() =>
+    expect(
+      screen.getByRole("status", { name: "Capture state" }).textContent,
+    ).toBe("Choose a capture"),
+  );
+  const remove = captureAction("Delete captured events");
+  expect(remove.getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(remove);
+  expect(
+    screen.queryByRole("dialog", { name: "Delete captured events?" }),
+  ).toBeNull();
+  expect(request).not.toHaveBeenCalled();
+});

@@ -85,6 +85,7 @@ import {
   type NextConfigFileType,
 } from "./utils.js";
 import { SENTRY_NEXTJS_ROOT_IMPORT_PATH } from "./templates.js";
+import { getEdgeConfigDecision } from "./edge-runtime.js";
 import { warnIfNodeVersionUnsupportedBySdkV11 } from "../utils/node-version.js";
 import {
   askShouldReduceDataCollection,
@@ -218,6 +219,9 @@ The wizard will import ${chalk.cyan(
   await traceStep("configure-sdk", async () => {
     const tunnelRoute = await askShouldSetTunnelRoute();
 
+    const edgeConfigDecision = await getEdgeConfigDecision(nextVersion);
+    Sentry.setTag("edge-config-decision", edgeConfigDecision.reason);
+
     return await createOrMergeNextJsFiles(
       selectedProject,
       selfHosted,
@@ -227,6 +231,7 @@ The wizard will import ${chalk.cyan(
         withSentryConfigImportPath,
         reduceDataCollection,
         spotlight,
+        createEdgeConfig: edgeConfigDecision.create,
       },
     );
   });
@@ -492,6 +497,8 @@ type SDKConfigOptions = {
   reduceDataCollection: boolean;
   /** Set up Spotlight only, without a Sentry project. */
   spotlight: boolean;
+  /** Create `sentry.edge.config`. See `getEdgeConfigDecision`. */
+  createEdgeConfig: boolean;
 };
 
 async function createOrMergeNextJsFiles(
@@ -500,7 +507,8 @@ async function createOrMergeNextJsFiles(
   sentryUrl: string,
   sdkConfigOptions: SDKConfigOptions,
 ): Promise<void> {
-  const { reduceDataCollection, spotlight } = sdkConfigOptions;
+  const { reduceDataCollection, spotlight, createEdgeConfig } =
+    sdkConfigOptions;
   const dsn = selectedProject.keys[0].dsn.public;
   const selectedFeatures = await featureSelectionPrompt([
     {
@@ -517,7 +525,9 @@ async function createOrMergeNextJsFiles(
 
   const typeScriptDetected = isUsingTypeScript();
 
-  const configVariants = ["server", "edge"] as const;
+  const configVariants: ReadonlyArray<"server" | "edge"> = createEdgeConfig
+    ? ["server", "edge"]
+    : ["server"];
 
   for (const configVariant of configVariants) {
     // oxlint-disable-next-line no-await-in-loop -- each config step can prompt the user, so the steps run in turn
@@ -589,6 +599,11 @@ async function createOrMergeNextJsFiles(
     });
   }
 
+  // Only load the edge config from `instrumentation.ts` when the file exists.
+  const includeEdgeInInstrumentation =
+    existsSync(path.join(process.cwd(), "sentry.edge.config.ts")) ||
+    existsSync(path.join(process.cwd(), "sentry.edge.config.js"));
+
   await traceStep("setup-instrumentation-hook", async () => {
     const hasRootAppDirectory = hasDirectoryPathFromRoot("app");
     const hasRootPagesDirectory = hasDirectoryPathFromRoot("pages");
@@ -651,7 +666,10 @@ async function createOrMergeNextJsFiles(
 
       const successfullyCreated = await createNewConfigFile(
         newInstrumentationHookPath,
-        getInstrumentationHookContent(newInstrumentationHookLocation),
+        getInstrumentationHookContent(
+          newInstrumentationHookLocation,
+          includeEdgeInInstrumentation,
+        ),
       );
 
       if (!successfullyCreated) {
@@ -659,6 +677,7 @@ async function createOrMergeNextJsFiles(
           filename: newInstrumentationFileName,
           codeSnippet: getInstrumentationHookCopyPasteSnippet(
             newInstrumentationHookLocation,
+            includeEdgeInInstrumentation,
           ),
           hint: "create the file if it doesn't already exist",
         });
@@ -673,6 +692,7 @@ async function createOrMergeNextJsFiles(
               : newInstrumentationFileName,
         codeSnippet: getInstrumentationHookCopyPasteSnippet(
           instrumentationHookLocation,
+          includeEdgeInInstrumentation,
         ),
       });
     }

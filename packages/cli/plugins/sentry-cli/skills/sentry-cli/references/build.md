@@ -11,7 +11,7 @@ requires:
 
 Manage mobile build artifacts
 
-### `sentry build upload <path...>`
+### `sentry build upload <org/project/path...>`
 
 Upload builds to a project
 
@@ -19,7 +19,7 @@ Upload builds to a project
 
 | Argument | Description |
 |----------|-------------|
-| `<path...>` | Path(s) to the build(s) to upload (APK, AAB, IPA, or XCArchive) |
+| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;build&gt;... (APK, AAB, IPA, or XCArchive) |
 
 **Flags:**
 - `--build-configuration <value> - Build configuration for the upload (defaults to the current version)`
@@ -74,7 +74,7 @@ Download a build artifact
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: the artifact's name in the current directory)`
-- `--force - Replace the output file if it already exists`
+- `-f, --force - Replace the output file if it already exists`
 
 **Examples:**
 

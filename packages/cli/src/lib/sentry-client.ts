@@ -150,9 +150,11 @@ export function getResponseCredentialIdentity(
 
 /**
  * Reject requests whose host the credential is not scoped to, then add the
- * CLI's headers. The transport sets Authorization and User-Agent afterwards.
+ * CLI's headers. The transport sets Authorization afterwards.
  *
- * Only sets tracing and custom headers. Content-Type is intentionally NOT set
+ * Only sets User-Agent, tracing, and custom headers. User-Agent is set per
+ * request because it reads `SENTRY_PIPELINE` from the invocation's env, and
+ * library-mode invocations share one transport. Content-Type is intentionally NOT set
  * here — callers are responsible for setting it based on their needs:
  * - SDK functions set their own Content-Type
  * - apiRequestToRegion always sends JSON and sets it explicitly
@@ -169,6 +171,10 @@ function prepareHeaders(
   // URL-arg / rc-shim entry points; this catches any code path that mutated
   // SENTRY_HOST/SENTRY_URL without going through those guards.
   assertCredentialScope(input, credential);
+
+  if (!headers.has("User-Agent")) {
+    headers.set("User-Agent", getUserAgent());
+  }
 
   if (isManualHttpTracing()) {
     const traceData = getTraceData();
@@ -413,7 +419,6 @@ function createCliTransport({
     }),
     timeoutMs: timeoutMs ?? resolveTimeoutMs,
     fetch: (input, init) => fetchWithCustomTls(input, init, dispatcher),
-    userAgent: getUserAgent(),
     prepareHeaders,
     isIdempotent: isIdempotentOperation,
     refreshedRequestHeader: RETRY_MARKER_HEADER,

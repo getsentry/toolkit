@@ -188,6 +188,37 @@ describe("sentry dart-symbol-map upload", () => {
     expect(exitCode).not.toBe(0);
   });
 
+  test("takes a missing <org>/<project> first argument as the target", async () => {
+    const mapPath = join(tempDir, "map.json");
+    await writeFile(mapPath, JSON.stringify(["obfuscated", "original"]));
+
+    const { output, exitCode } = await runUpload([
+      "--debug-id",
+      VALID_DEBUG_ID,
+      "--no-upload",
+      "--json",
+      "acme/app",
+      mapPath,
+    ]);
+    expect(JSON.parse(output)).toHaveProperty("path", mapPath);
+    expect(exitCode).toBe(0);
+  });
+
+  test("rejects more than one map", async () => {
+    const mapPath = join(tempDir, "map.json");
+    await writeFile(mapPath, JSON.stringify(["obfuscated", "original"]));
+
+    const { output, exitCode } = await runUpload([
+      "--debug-id",
+      VALID_DEBUG_ID,
+      "--no-upload",
+      mapPath,
+      mapPath,
+    ]);
+    expect(output).toBe("");
+    expect(exitCode).not.toBe(0);
+  });
+
   test("rejects nonexistent file", async () => {
     const { exitCode } = await runUpload([
       "--debug-id",

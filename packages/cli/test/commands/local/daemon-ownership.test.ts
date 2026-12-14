@@ -220,9 +220,10 @@ describe("Local daemon ownership", () => {
       token: "live",
       version: 1,
     });
-    await expect(claimDaemonOwnership(directory)).rejects.toThrow(
-      "already running",
-    );
+    await expect(claimDaemonOwnership(directory)).rejects.toMatchObject({
+      name: "CliError",
+      message: expect.stringContaining("local daemon stop"),
+    });
     expect(await readFile(owner, "utf8")).toBe(String(process.ppid));
   });
 

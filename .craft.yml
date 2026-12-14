@@ -45,6 +45,7 @@ workspaces:
             - "npm-package-sentry-cli"
             - "/^pypi-wheel-.*$/"
             - "mcp-server-npm-package"
+            - "npm-provenance"
             - "vercel"
             - "install-scripts"
             - "maven-sentry-cli"

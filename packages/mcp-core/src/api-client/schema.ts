@@ -2615,6 +2615,9 @@ export type IngestionMeta = z.infer<typeof IngestionMetaSchema>;
  * or anything after `meta.ingestion.completeThrough`).
  * `value` is passed through from the query unchanged, so date-typed
  * aggregates such as `max(timestamp)` return ISO datetime strings.
+ * EAP datasets also return the bucket's sampling: the average `sampleRate`
+ * of its stored events (null for an empty bucket), and the `confidence` of
+ * the extrapolated value.
  */
 export const EventsTimeSeriesValueSchema = z
   .object({
@@ -2624,6 +2627,9 @@ export const EventsTimeSeriesValueSchema = z
     incompleteReason: z.string().optional(),
     filled: z.boolean().optional(),
     smoothed: z.boolean().optional(),
+    sampleRate: z.number().nullish(),
+    // "low" or "high"; a string so a new level does not fail the parse.
+    confidence: z.string().nullish(),
   })
   .passthrough();
 

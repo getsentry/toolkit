@@ -7,10 +7,7 @@ import {
   ParamRegionUrl,
 } from "../../schema";
 import { SEARCH_ATTRIBUTES_DATASETS } from "../support/search-attributes/config";
-import {
-  TraceItemAttributeSourceSchema,
-  TraceItemAttributeTypeSchema,
-} from "../../api-client";
+import { TraceItemAttributeTypeSchema } from "../../api-client";
 
 export default defineTool({
   name: "update_attribute",
@@ -27,9 +24,10 @@ export default defineTool({
     projectSlug: ParamProjectSlugOrAll.describe(
       "The project to set the context in, or lowercase `all` for the whole organization.",
     ),
-    dataset: z
-      .enum(SEARCH_ATTRIBUTES_DATASETS)
-      .describe("Dataset the attribute belongs to."),
+    // NOTE for future: remember to map `metrics` to `tracemetrics` when passing to endpoint
+    datasets: z
+      .array(z.enum(SEARCH_ATTRIBUTES_DATASETS))
+      .describe("Datasets the attribute context should be updated for."),
     attributeKey: z
       .string()
       .trim()
@@ -37,9 +35,6 @@ export default defineTool({
       .describe("The attribute key, exactly as search_attributes returns it."),
     attributeType: TraceItemAttributeTypeSchema.describe(
       "The attribute's stored type, as search_attributes returns it.",
-    ),
-    attributeSource: TraceItemAttributeSourceSchema.shape.source_type.describe(
-      "The attribute source, as search_attributes returns it.",
     ),
     brief: z
       .string()
