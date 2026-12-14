@@ -67,6 +67,7 @@ import {
   addSentryInit,
   sessionReplayOnErrorSampleRate,
   sessionReplaySampleRate,
+  shouldSetUpReactNavigation,
   wrapRootComponent,
 } from "./javascript.js";
 import { patchMetroWithSentryConfig } from "./metro.js";
@@ -332,15 +333,24 @@ Or setup using ${chalk.cyan(
     );
   }
 
+  const setUpReactNavigation = shouldSetUpReactNavigation(
+    enableTracing,
+    packageJson,
+  );
+  Sentry.setTag("set-up-react-navigation", setUpReactNavigation);
+
   await traceStep("patch-app-js", () =>
-    addSentryInit({
-      dsn: selectedProject.keys[0].dsn.public,
-      enableSessionReplay,
-      enableFeedbackWidget,
-      enableLogs,
-      enableTracing,
-      enableProfiling,
-    }),
+    addSentryInit(
+      {
+        dsn: selectedProject.keys[0].dsn.public,
+        enableSessionReplay,
+        enableFeedbackWidget,
+        enableLogs,
+        enableTracing,
+        enableProfiling,
+      },
+      setUpReactNavigation ? { sdkVersion } : undefined,
+    ),
   );
 
   await traceStep("patch-app-js-wrap", () => wrapRootComponent());
