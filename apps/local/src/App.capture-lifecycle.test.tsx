@@ -15,7 +15,6 @@ import { ThemeProvider } from "./components/theme-provider.tsx";
 import { LocalWorkspaceRoute } from "./routes/local-workspace-route.tsx";
 import App from "./App.tsx";
 import { LOCAL_SESSIONS_EVENT } from "../../../packages/cli/src/commands/local/viewer-protocol.ts";
-import {} from "./lib/spotlight.ts";
 import {
   pythonLoggingEvent,
   sdkErrorMessage,
