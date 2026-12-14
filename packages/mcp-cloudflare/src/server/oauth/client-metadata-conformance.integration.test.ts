@@ -64,27 +64,28 @@ describe("authorization with a nonconforming client metadata document", () => {
         extra: {
           clientIdHost: "client.example.com",
           "app.client.cimd.nonconformance": "redirect_followed",
+          "app.client.cimd.requirement": "must",
         },
       }),
     );
   });
 
-  it("logs a metadata document that the provider rejects", async () => {
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      Response.json({ client_id: CLIENT_ID, redirect_uris: [REDIRECT_URI] }),
-    );
+  it("does not log a metadata document that the provider rejects", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+      const metadata = Response.json({
+        client_id: CLIENT_ID,
+        redirect_uris: [REDIRECT_URI],
+      });
+      Object.defineProperty(metadata, "redirected", { value: true });
+      return metadata;
+    });
 
     const response = await authorize();
 
     expect(response.status).toBe(400);
-    expect(logWarn).toHaveBeenCalledWith(
+    expect(logWarn).not.toHaveBeenCalledWith(
       "OAuth client metadata does not conform to CIMD",
-      expect.objectContaining({
-        extra: {
-          clientIdHost: "client.example.com",
-          "app.client.cimd.nonconformance": "client_name_missing",
-        },
-      }),
+      expect.anything(),
     );
   });
 });

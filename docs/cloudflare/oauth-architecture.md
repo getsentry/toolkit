@@ -200,13 +200,15 @@ matches provider error messages, so check it when upgrading the provider.
 The provider accepts some metadata fetches that the CIMD draft forbids, such
 as a fetch that followed an HTTP redirect. A stricter authorization server may
 reject those clients. Our provider patch adds `onClientIdMetadataDocumentFetched`,
-which [`client-metadata-conformance.ts`](../../packages/mcp-cloudflare/src/server/oauth/client-metadata-conformance.ts)
+called after a fetched document is accepted, which
+[`client-metadata-conformance.ts`](../../packages/mcp-cloudflare/src/server/oauth/client-metadata-conformance.ts)
 uses to log each difference with `logWarn` (`clientIdHost`,
-`app.client.cimd.nonconformance`) and count it in the
-`app.oauth.cimd.nonconformance` metric. The categories are listed in that file.
-Only documents fetched from their origin are checked: cached and
-operator-managed documents are not, and one authorization request can fetch a
-document more than once, so counts are per fetch, not per client.
+`app.client.cimd.nonconformance`, `app.client.cimd.requirement`) and
+count it in the `app.oauth.cimd.nonconformance` metric. Each category is
+labeled `must` or `should` by the draft's requirement level; that file lists
+them. Only accepted documents fetched from their origin are checked: rejected,
+cached, and operator-managed documents are not, and one authorization request
+can fetch a document more than once, so counts are per fetch, not per client.
 
 #### Operator-managed client metadata
 

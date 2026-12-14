@@ -402,7 +402,7 @@ packageExtensionsChecksum: sha256-PIoL2jn0sFpFHgcMKW97dNeqBXVNxH6qFIzsWIBFOMY=
 pnpmfileChecksum: sha256-Ov3KZHuKeE0QxRj4zRZgvSDmIYPKMRpTDJcVa6X3RPs=
 
 patchedDependencies:
-  '@cloudflare/workers-oauth-provider@0.10.3': 4d8ce61369d80881f37fd0aceb44986c76cd3e81cf9640fa2bd186827811c4ac
+  '@cloudflare/workers-oauth-provider@0.10.3': 4c8810c7459cd028639748560291609ade926153919959724b99b4af0a3e65ee
   '@stricli/core@1.2.8': 9e4597470900d9652fe132b82d5d05961d15e6dba829fb510aca3712f8d264d4
 
 importers:
@@ -961,7 +961,7 @@ importers:
         version: 3.0.232(react@19.2.8)(zod@4.6.7)
       '@cloudflare/workers-oauth-provider':
         specifier: 'catalog:'
-        version: 0.10.3(patch_hash=4d8ce61369d80881f37fd0aceb44986c76cd3e81cf9640fa2bd186827811c4ac)
+        version: 0.10.3(patch_hash=4c8810c7459cd028639748560291609ade926153919959724b99b4af0a3e65ee)
       '@modelcontextprotocol/server':
         specifier: 'catalog:'
         version: 2.4.0
@@ -10068,7 +10068,7 @@ snapshots:
   '@cloudflare/workerd-windows-64@1.20261101.1':
     optional: true
 
-  '@cloudflare/workers-oauth-provider@0.10.3(patch_hash=4d8ce61369d80881f37fd0aceb44986c76cd3e81cf9640fa2bd186827811c4ac)': {}
+  '@cloudflare/workers-oauth-provider@0.10.3(patch_hash=4c8810c7459cd028639748560291609ade926153919959724b99b4af0a3e65ee)': {}
 
   '@cloudflare/workers-types@4.20260405.1': {}
 

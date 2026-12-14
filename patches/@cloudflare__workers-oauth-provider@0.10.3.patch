@@ -1,30 +1,26 @@
 diff --git a/dist/oauth-provider.d.ts b/dist/oauth-provider.d.ts
-index 01141b6b4e708a7f40b32667ed8dd9cf33592888..6fe9f519f3cacef7b754211941779955a20f5154 100644
+index 01141b6b4e708a7f40b32667ed8dd9cf33592888..63898f9574cb36b80f00f36fe1b37a58f036b8b9 100644
 --- a/dist/oauth-provider.d.ts
 +++ b/dist/oauth-provider.d.ts
-@@ -509,6 +509,21 @@ interface ResolveExternalTokenResult {
+@@ -509,6 +509,17 @@ interface ResolveExternalTokenResult {
     */
    audience?: string | string[];
  }
 +/**
-+ * A Client ID Metadata Document fetched from its origin, before validation.
++ * A Client ID Metadata Document fetched from its origin and accepted.
 + */
 +interface ClientIdMetadataDocumentFetchedEvent {
 +  /** The client ID URL that was fetched. */
 +  metadataUrl: string;
 +  /** The 200 response. Its body has been read. */
 +  response: Response;
-+  /** The parsed JSON document. */
++  /** The parsed JSON document, as fetched. */
 +  document: unknown;
-+  /** Grant types this server supports. */
-+  serverGrantTypes: readonly string[];
-+  /** Response types this server supports. */
-+  serverResponseTypes: readonly string[];
 +}
  interface OAuthProviderOptions<Env = Cloudflare.Env> {
    /**
     * URL(s) for API routes. Requests with URLs starting with any of these prefixes
-@@ -684,6 +699,18 @@ interface OAuthProviderOptions<Env = Cloudflare.Env> {
+@@ -684,6 +695,18 @@ interface OAuthProviderOptions<Env = Cloudflare.Env> {
     * Defaults to false.
     */
    clientIdMetadataDocumentEnabled?: boolean;
@@ -35,15 +31,15 @@ index 01141b6b4e708a7f40b32667ed8dd9cf33592888..6fe9f519f3cacef7b754211941779955
 +   */
 +  clientIdMetadataDocuments?: Readonly<Record<string, unknown>>;
 +  /**
-+   * Called with each Client ID Metadata Document fetched from its origin, after
-+   * it parses as JSON and before it is validated. Errors it throws are ignored.
-+   * Cached and operator-managed documents are not reported.
++   * Called with each Client ID Metadata Document fetched from its origin and
++   * accepted by validation. Errors it throws are ignored. Cached and
++   * operator-managed documents are not reported.
 +   */
 +  onClientIdMetadataDocumentFetched?: (event: ClientIdMetadataDocumentFetchedEvent) => void;
    /**
     * When true, requested-vs-granted resource validation compares origins only
     * (scheme + host + port) instead of exact URIs. This allows an origin-only
-@@ -697,6 +724,14 @@ interface OAuthProviderOptions<Env = Cloudflare.Env> {
+@@ -697,6 +720,14 @@ interface OAuthProviderOptions<Env = Cloudflare.Env> {
     * multi-tenant deployments. Prefer configuring `resourceMetadata.resource`.
     */
    resourceMatchOriginOnly?: boolean;
@@ -58,7 +54,7 @@ index 01141b6b4e708a7f40b32667ed8dd9cf33592888..6fe9f519f3cacef7b754211941779955
    /**
     * Optional metadata for RFC 9728 OAuth 2.0 Protected Resource Metadata.
     * Controls the response served at /.well-known/oauth-protected-resource.
-@@ -1551,4 +1586,4 @@ declare function getJwtCryptoAlgorithms(alg: string): {
+@@ -1551,4 +1582,4 @@ declare function getJwtCryptoAlgorithms(alg: string): {
    verifyAlgorithm: Parameters<SubtleCrypto['verify']>[0];
  };
  //#endregion
@@ -67,7 +63,7 @@ index 01141b6b4e708a7f40b32667ed8dd9cf33592888..6fe9f519f3cacef7b754211941779955
 +export { AuthRequest, AuthorizationError, type AuthorizationErrorCode, type AuthorizationErrorOptions, CimdFetchError, ClientIdMetadataDocumentFetchedEvent, ClientInfo, ClientRegistrationCallbackOptions, ClientRegistrationCallbackResult, CompleteAuthorizationOptions, type EmaClaimsMapper, type EmaClaimsMapperInput, type EmaClaimsMapperResult, type EmaIdJagClaims, type EmaOptions, type EmaTrustedIssuer, type EmaTrustedIssuerResolver, type EmaTrustedIssuerResolverInput, type EmaValidationError, ExchangeTokenOptions, ExternalTokenError, ExternalTokenErrorOptions, Grant, GrantSummary, GrantType, ListOptions, ListResult, OAuthError, OAuthErrorOptions, OAuthHelpers, OAuthProvider, OAuthProvider as default, OAuthProviderOptions, OAuthTokenErrorCode, PurgeOptions, PurgeResult, ResolveExternalTokenInput, ResolveExternalTokenResult, Token, TokenBase, TokenExchangeCallbackOptions, TokenExchangeCallbackResult, TokenSummary, base64UrlToBytes, getJwtCryptoAlgorithms, getOAuthApi, isValidOAuthScopeToken, parseJwtJsonPart, resourceMatches, validateResourceUri };
 \ No newline at end of file
 diff --git a/dist/oauth-provider.js b/dist/oauth-provider.js
-index c15348c226f1064f6c277f45f10740b9266219e9..49a17c1ccc5003397514e60fffda2a94c9b9eec0 100644
+index c15348c226f1064f6c277f45f10740b9266219e9..d6d41e6f6e516be0bc4a0e6b691fe869c0ddb58b 100644
 --- a/dist/oauth-provider.js
 +++ b/dist/oauth-provider.js
 @@ -524,7 +524,7 @@ async function tryResolveFromCache(cache, metadataUrl, server, signal) {
@@ -79,23 +75,21 @@ index c15348c226f1064f6c277f45f10740b9266219e9..49a17c1ccc5003397514e60fffda2a94
  	validateClientIdentifierUrl(metadataUrl);
  	const abortController = new AbortController();
  	const timeoutId = setTimeout(() => abortController.abort(), CIMD_FETCH_TIMEOUT_MS);
-@@ -535,6 +535,15 @@ async function fetchClientIdMetadataDocument(metadataUrl, server) {
- 		const response = await fetchCimdOrigin(metadataUrl, abortController.signal);
+@@ -536,6 +536,13 @@ async function fetchClientIdMetadataDocument(metadataUrl, server) {
  		if (!response.ok) throw new Error(`Failed to fetch client metadata: HTTP ${response.status}`);
  		const { value, bytes } = await readJsonWithSizeLimit$1(response, CIMD_MAX_SIZE_BYTES, abortController.signal);
+ 		const resolved = resolveClientIdMetadataDocument(metadataUrl, value, server);
 +		if (onFetched) try {
 +			onFetched({
 +				metadataUrl,
 +				response,
-+				document: value,
-+				serverGrantTypes: server.grantTypes,
-+				serverResponseTypes: server.responseTypes
++				document: value
 +			});
 +		} catch {}
- 		const resolved = resolveClientIdMetadataDocument(metadataUrl, value, server);
  		clearTimeout(timeoutId);
  		await cacheValidatedDocument(cache, metadataUrl, response, bytes);
-@@ -2693,7 +2702,7 @@ var OAuthProviderImpl = class {
+ 		return resolved;
+@@ -2693,7 +2700,7 @@ var OAuthProviderImpl = class {
  			if (tokenData.audience) {
  				const requestUrl = new URL(request.url);
  				const resourceServer = `${requestUrl.protocol}//${requestUrl.host}${requestUrl.pathname}${requestUrl.search}`;
@@ -104,7 +98,7 @@ index c15348c226f1064f6c277f45f10740b9266219e9..49a17c1ccc5003397514e60fffda2a94
  					description: "Token audience does not match resource server",
  					statusCode: 401,
  					headers: { "WWW-Authenticate": this.buildWwwAuthenticateHeader(resourceMetadataUrl, "invalid_token", "Invalid audience") }
-@@ -2727,7 +2736,7 @@ var OAuthProviderImpl = class {
+@@ -2727,7 +2734,7 @@ var OAuthProviderImpl = class {
  			if (ext.audience) {
  				const requestUrl = new URL(request.url);
  				const resourceServer = `${requestUrl.protocol}//${requestUrl.host}${requestUrl.pathname}${requestUrl.search}`;
@@ -113,7 +107,7 @@ index c15348c226f1064f6c277f45f10740b9266219e9..49a17c1ccc5003397514e60fffda2a94
  					description: "Token audience does not match resource server",
  					statusCode: 401,
  					headers: { "WWW-Authenticate": this.buildWwwAuthenticateHeader(resourceMetadataUrl, "invalid_token", "Invalid audience") }
-@@ -2806,7 +2815,12 @@ var OAuthProviderImpl = class {
+@@ -2806,7 +2813,12 @@ var OAuthProviderImpl = class {
  			}
  			if (!this.hasGlobalFetchStrictlyPublic()) throw new Error(`CIMD is enabled but 'global_fetch_strictly_public' compatibility flag is not set.`);
  			try {
@@ -127,7 +121,7 @@ index c15348c226f1064f6c277f45f10740b9266219e9..49a17c1ccc5003397514e60fffda2a94
  			} catch (error) {
  				console.warn(`CIMD fetch failed for ${clientId}:`, error instanceof Error ? error.message : error);
  				throw new CimdFetchError(clientId, error);
-@@ -2836,10 +2850,11 @@ var OAuthProviderImpl = class {
+@@ -2836,10 +2848,11 @@ var OAuthProviderImpl = class {
  			throw new OAuthError("invalid_target", { description: "The authorization grant is not bound to the configured resource" });
  		}
  		const originOnly = !!this.options.resourceMatchOriginOnly;
@@ -140,7 +134,7 @@ index c15348c226f1064f6c277f45f10740b9266219e9..49a17c1ccc5003397514e60fffda2a94
  		}
  		return requestedAudience ?? grantedAudience;
  	}
-@@ -3135,19 +3150,27 @@ function validateResourceUri(uri) {
+@@ -3135,19 +3148,27 @@ function validateResourceUri(uri) {
  * @param audienceValue - The audience value from token
  * @returns true if they match, false otherwise
  */
@@ -172,7 +166,7 @@ index c15348c226f1064f6c277f45f10740b9266219e9..49a17c1ccc5003397514e60fffda2a94
  * Parses and validates the resource parameter from a token request (RFC 8707)
  * Handles single string or array of strings (from multiple form parameters)
  * @param value - The resource parameter value from the request body
-@@ -3169,10 +3192,13 @@ function isExactResource(value, configuredResource) {
+@@ -3169,10 +3190,13 @@ function isExactResource(value, configuredResource) {
  * When originOnly is true, compares only the origin (scheme + host + port),
  * allowing path-aware resources to match origin-only grants.
  */

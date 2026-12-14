@@ -33,8 +33,6 @@ function find({
     metadataUrl,
     response,
     document,
-    serverGrantTypes: ["authorization_code", "refresh_token"],
-    serverResponseTypes: ["code"],
   });
 }
 
@@ -70,8 +68,6 @@ describe("findClientMetadataNonconformances", () => {
         metadataUrl: CLIENT_ID,
         response,
         document: VALID_DOCUMENT,
-        serverGrantTypes: ["authorization_code"],
-        serverResponseTypes: ["code"],
       }),
     ).toEqual(["redirect_followed"]);
   });
@@ -102,38 +98,5 @@ describe("findClientMetadataNonconformances", () => {
         },
       }),
     ).toEqual(["jwks_and_jwks_uri"]);
-  });
-
-  it("finds grant or response types with nothing in common", () => {
-    expect(
-      find({
-        document: { ...VALID_DOCUMENT, grant_types: ["client_credentials"] },
-      }),
-    ).toEqual(["empty_capability_intersection"]);
-    expect(
-      find({ document: { ...VALID_DOCUMENT, response_types: ["token"] } }),
-    ).toEqual(["empty_capability_intersection"]);
-    expect(
-      find({
-        document: {
-          ...VALID_DOCUMENT,
-          grant_types: ["authorization_code", "client_credentials"],
-        },
-      }),
-    ).toEqual([]);
-  });
-
-  it("finds a missing client_name", () => {
-    const { client_name: _, ...withoutName } = VALID_DOCUMENT;
-    expect(find({ document: withoutName })).toEqual(["client_name_missing"]);
-    expect(find({ document: { ...VALID_DOCUMENT, client_name: " " } })).toEqual(
-      ["client_name_missing"],
-    );
-  });
-
-  it("checks only the fetch for a document that is not an object", () => {
-    expect(find({ document: [], contentType: "text/plain" })).toEqual([
-      "non_json_content_type",
-    ]);
   });
 });
