@@ -46,9 +46,11 @@ import {
 import { toSearchQueryError, ValidationError } from "../lib/errors.js";
 import { toExploreFieldError } from "../lib/explore-errors.js";
 import {
-  parseTimeSeriesInterval,
   resolveTimeSeriesInterval,
-} from "../lib/explore-timeseries.js";
+  TIME_SERIES_ALIASES,
+  TIME_SERIES_FLAG,
+  timeSeriesFlagInterval,
+} from "../lib/time-series.js";
 import {
   type ExploreTimeSeriesData,
   formatExploreTimeSeriesHuman,
@@ -176,17 +178,19 @@ type ExploreFlags = {
 /** Data yielded by the explore command for both JSON and human output */
 type ExploreData = {
   data: Record<string, unknown>[];
-  meta?: {
-    fields?: Record<string, string>;
-    units?: Record<string, string | null>;
-  };
+  meta?:
+    | {
+        fields?: Record<string, string> | undefined;
+        units?: Record<string, string | null> | undefined;
+      }
+    | undefined;
   hasMore: boolean;
   hasPrev: boolean;
-  nextCursor?: string | null;
+  nextCursor?: string | null | undefined;
   dataset: string;
   org: string;
   /** Project filter, when target was `org/project` */
-  project?: string;
+  project?: string | undefined;
   /** The fields the user requested, in their original order — drives column order */
   requestedFields: string[];
 };
@@ -321,7 +325,7 @@ function jsonTransformExplore(
     data.nextCursor !== undefined &&
     data.nextCursor !== ""
   ) {
-    envelope.nextCursor = data.nextCursor;
+    envelope["nextCursor"] = data.nextCursor;
   }
   return envelope;
 }
@@ -470,7 +474,7 @@ type DatasetConfig = {
     timeRange: TimeRange;
   }) => Promise<{
     data: { data: Record<string, unknown>[]; meta?: ExploreData["meta"] };
-    nextCursor?: string;
+    nextCursor?: string | undefined;
   }>;
 };
 
@@ -641,7 +645,7 @@ function resolveDatasetConfig(params: {
   // duplicating and skipping rows (#1519) and makes --limit a top N (#1477).
   const { fields, sort } = resolveEventsSort({
     fields: fieldList,
-    sort: flags.sort,
+    sort: flags.sort ?? null,
   });
 
   const query = resolved.query;
@@ -751,6 +755,27 @@ export const exploreCommand = buildListCommand("explore", {
       {
         description: "Top spans by count",
         run: 'explore my-org/cli -F span.op -F "count()" --dataset spans --sort "-count()"',
+      },
+      {
+        description: "Most used agent tools, with their failure rates",
+        run: 'explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F "count()" -F "failure_rate()" -q "gen_ai.operation.type:tool" --sort "-count()" --period 7d',
+      },
+      {
+        description: "Agent tools ranked by failed calls, not failure rate",
+        run: 'explore my-org/my-agent --dataset spans -F gen_ai.tool.name -F "count()" -F "failure_rate()" -F "equation|failure_rate() * count()" -q "gen_ai.operation.type:tool" --sort "-equation|failure_rate() * count()" --period 7d',
+      },
+      {
+        description: "Agent model calls, tokens, and cost in USD by model",
+        run: 'explore my-org/my-agent --dataset spans -F gen_ai.request.model -F "count()" -F "sum(gen_ai.usage.total_tokens)" -F "sum(gen_ai.cost.total_tokens)" -q "gen_ai.operation.type:ai_client" --sort "-sum(gen_ai.cost.total_tokens)" --period 7d',
+      },
+      {
+        description:
+          "Agent runs, conversations, p95 latency, and failure rate by agent",
+        run: 'explore my-org/my-agent --dataset spans -F gen_ai.agent.name -F "count()" -F "count_unique(gen_ai.conversation.id)" -F "p95(span.duration)" -F "failure_rate()" -q "gen_ai.operation.type:agent" --sort "-count()" --period 7d',
+      },
+      {
+        description: "Daily calls to one agent tool",
+        run: 'explore my-org/my-agent --dataset spans -F "count()" -q "gen_ai.operation.type:tool gen_ai.tool.name:search_issues" --time-series 1d --period 7d',
       },
       {
         description: "Error counts in 15-minute buckets over the last hour",
@@ -866,19 +891,7 @@ export const exploreCommand = buildListCommand("explore", {
         brief: `Number of table rows (1-${LIST_MAX_LIMIT}, default: ${DEFAULT_LIMIT})`,
         optional: true,
       },
-      "time-series": {
-        kind: "parsed",
-        parse: textParser((value: string) =>
-          value === "" || value === "auto"
-            ? "auto"
-            : parseTimeSeriesInterval(value),
-        ),
-        placeholder: "auto|interval",
-        brief:
-          "Query time series (default: auto; optional bucket duration, e.g., 15m)",
-        optional: true,
-        inferEmpty: true,
-      },
+      "time-series": TIME_SERIES_FLAG,
       period: {
         kind: "parsed" as const,
         parse: parsePeriod,
@@ -895,7 +908,7 @@ export const exploreCommand = buildListCommand("explore", {
       q: "query",
       s: "sort",
       n: "limit",
-      b: "time-series",
+      ...TIME_SERIES_ALIASES,
     },
   },
   async *func(
@@ -981,7 +994,7 @@ export const exploreCommand = buildListCommand("explore", {
       const timeParams = timeRangeToApiParams(timeRange);
       const interval = resolveTimeSeriesInterval(
         timeParams,
-        flags["time-series"] === "auto" ? undefined : flags["time-series"],
+        timeSeriesFlagInterval(flags["time-series"]),
       );
       const response = await withProgress(
         {

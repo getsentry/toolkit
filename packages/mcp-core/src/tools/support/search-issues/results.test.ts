@@ -64,7 +64,6 @@ describe("buildIssueResults", () => {
           "query": "is:unresolved",
           "sort": "date",
         },
-        "explanation": null,
         "issues": [
           {
             "assignedTo": null,
@@ -198,7 +197,7 @@ describe("buildIssueResults", () => {
 
     expect(
       structuredContent.suggestedActions.map((action) => [
-        action.arguments.resourceId,
+        action.arguments["resourceId"],
         action.reason,
       ]),
     ).toEqual([

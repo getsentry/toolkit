@@ -29,6 +29,7 @@ export type AccountRow = {
   name: string | null;
   token: string | null;
   refresh_token: string | null;
+  client_id: string | null;
   expires_at: number | null;
   issued_at: number | null;
   is_active: number;
@@ -57,9 +58,9 @@ export function toEnvAccountSummary(
   host: string,
   user?: {
     id?: string;
-    email?: string | null;
-    username?: string | null;
-    name?: string | null;
+    email?: string | null | undefined;
+    username?: string | null | undefined;
+    name?: string | null | undefined;
   },
 ): AccountSummary {
   return {
@@ -106,7 +107,12 @@ export function listAccountRows(): AccountRow[] {
 export function insertActiveAccountRow(
   values: Pick<
     AccountRow,
-    "host" | "token" | "refresh_token" | "expires_at" | "issued_at"
+    | "host"
+    | "token"
+    | "refresh_token"
+    | "client_id"
+    | "expires_at"
+    | "issued_at"
   >,
   now: number,
 ): string {
@@ -115,14 +121,15 @@ export function insertActiveAccountRow(
   db.transaction(() => {
     db.query("UPDATE accounts SET is_active = 0 WHERE is_active = 1").run();
     db.query(
-      `INSERT INTO accounts (account_id, host, token, refresh_token, expires_at,
+      `INSERT INTO accounts (account_id, host, token, refresh_token, client_id, expires_at,
         issued_at, is_active, created_at, updated_at, last_used_at)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)`,
     ).run(
       accountId,
       values.host,
       values.token,
       values.refresh_token,
+      values.client_id,
       values.expires_at,
       values.issued_at,
       now,
@@ -312,7 +319,7 @@ export function accountSelectorOf(account: AccountSummary): string {
  * assumes HTTPS for a bare host. `undefined` when no host is recorded.
  */
 export function accountServerOf(account: {
-  readonly host?: string;
+  readonly host?: string | undefined;
 }): string | undefined {
   const host = account.host;
   const origin = normalizeHttpOrigin(host);
@@ -412,7 +419,7 @@ function matchesIdentity(account: AccountSummary, needle: string): boolean {
  * or both SaaS (`*.sentry.io`). `false` for an account without a host.
  */
 export function isAccountOnServer(
-  account: { readonly host?: string | null },
+  account: { readonly host?: string | null | undefined },
   url: string,
 ): boolean {
   return account.host ? isSameServer(account.host, url) : false;
@@ -509,9 +516,8 @@ export function listUsableAccountRowsByRecency(): AccountRow[] {
  */
 export function listUsableAccountRowsForOrg(
   orgSlug: string,
-  orgId?: string,
+  orgId: string | null = null,
 ): AccountRow[] {
-  const id = orgId ?? null;
   return getDatabase()
     .query(
       `SELECT * FROM accounts
@@ -527,7 +533,7 @@ export function listUsableAccountRowsForOrg(
        ) AND ${USABLE_ACCOUNT_SQL}
        ${BY_RECENCY}`,
     )
-    .all(orgSlug, id, id, Date.now()) as AccountRow[];
+    .all(orgSlug, orgId, orgId, Date.now()) as AccountRow[];
 }
 
 /**

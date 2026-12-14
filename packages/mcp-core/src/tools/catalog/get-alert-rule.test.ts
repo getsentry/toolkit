@@ -1,6 +1,6 @@
 import { mswServer } from "@sentry/mcp-server-mocks";
 import { HttpResponse, http } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { assert, beforeEach, describe, expect, it } from "vitest";
 import { getStructuredContent } from "../../test-utils/structured-content";
 import { prepareToolParams } from "../catalog-runtime/availability";
 import getAlertRule, { getAlertRuleOutputSchema } from "./get-alert-rule.js";
@@ -273,7 +273,7 @@ describe("get_alert_rule", () => {
           return HttpResponse.json({ detectorId: "789" });
         }),
         http.get(`${organizationApi}/detectors/:id/`, ({ params }) => {
-          reads.push(`detector:${String(params.id)}`);
+          reads.push(`detector:${String(params["id"])}`);
           return HttpResponse.json(detector);
         }),
       );
@@ -454,8 +454,30 @@ describe("get_alert_rule", () => {
     });
   });
 
-  it("treats digit-only values as exact names with kind all", async () => {
+  it("resolves a numeric Alert ID with kind all, as linked from alert notifications", async () => {
     mswServer.use(
+      http.get(`${organizationApi}/workflows/`, () => {
+        throw new Error("An Alert ID should not run a name search");
+      }),
+      http.get(`${organizationApi}/detectors/`, () => {
+        throw new Error("An Alert ID should not run a name search");
+      }),
+    );
+
+    expect(
+      getStructuredContent(
+        await getRule({ kind: "all", projectSlug: project.slug }),
+      ),
+    ).toMatchObject({
+      alertRule: { id: issueAlertRule.id, name: issueAlertRule.name },
+    });
+  });
+
+  it("falls back to exact names after a numeric ID miss with kind all", async () => {
+    mswServer.use(
+      http.get(`${organizationApi}/workflows/123/project-scope/`, () =>
+        HttpResponse.json({ detail: "Not found" }, { status: 404 }),
+      ),
       http.get(`${organizationApi}/workflows/`, () => HttpResponse.json([])),
       http.get(`${organizationApi}/detectors/`, () =>
         HttpResponse.json([{ ...detector, name: "123" }]),
@@ -487,6 +509,21 @@ describe("get_alert_rule", () => {
       );
     },
   );
+
+  it("names the other ID forms when a numeric ID matches nothing", async () => {
+    mswServer.use(
+      http.get(`${organizationApi}/workflows/404/project-scope/`, () =>
+        HttpResponse.json({ detail: "Not found" }, { status: 404 }),
+      ),
+      http.get(`${organizationApi}/workflows/`, () => HttpResponse.json([])),
+      http.get(`${organizationApi}/detectors/`, () => HttpResponse.json([])),
+    );
+    await expect(
+      getRule({ kind: "all", projectSlug: project.slug, ruleIdOrName: "404" }),
+    ).rejects.toThrow(
+      'Alert rule "404" was not found as an Alert ID or exact name. For a legacy metric alert ID use kind=metric; for a Metric Monitor ID use detector:<id>. To list alert rules, use find_alert_rules.',
+    );
+  });
 
   it("points to find_alert_rules when no rule matches", async () => {
     mswServer.use(
@@ -527,8 +564,10 @@ describe("get_alert_rule", () => {
       ...issueAlertRule.triggers.conditions[0],
       id: `condition-${i}`,
     }));
+    const [actionFilter] = issueAlertRule.actionFilters;
+    assert(actionFilter, "Fixture has no action filter");
     const actions = Array.from({ length: 6 }, (_, i) => ({
-      ...issueAlertRule.actionFilters[0].actions[0],
+      ...actionFilter.actions[0],
       id: `action-${i}`,
     }));
     const groups = Array.from({ length: 6 }, (_, i) => ({

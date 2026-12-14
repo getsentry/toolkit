@@ -25,7 +25,7 @@ export type AttributeTypePage = {
   positions: (string | undefined)[];
   /** Keys on each raw page fetched, by that page's cursor ("" for the first). */
   pageKeys: Map<string, Set<string>>;
-  nextCursor?: string;
+  nextCursor?: string | undefined;
 };
 
 /** Map key for a raw page's cursor (the first page has none). */
@@ -96,6 +96,7 @@ export async function fetchAttributeTypePage(
   // coordinate system, so paginate()'s row-count bookmarks do not apply.
   // oxlint-disable-next-line sentry-cli/no-manual-pagination -- requires key bookmarks and cross-page deduplication
   for (let pageIndex = 0; pageIndex < MAX_PAGINATION_PAGES; pageIndex++) {
+    // oxlint-disable-next-line no-await-in-loop -- each page needs the cursor from the page before
     const page = await listTraceItemAttributes(org, {
       ...options,
       attributeTypes: [type],

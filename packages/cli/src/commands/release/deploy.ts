@@ -24,6 +24,8 @@ import { type ReleaseTarget, releaseParameter } from "./parse.js";
 import { ReleaseDeployOutputSchema } from "../../generated/output-schemas/release.js";
 import type { ReleaseDeployOutputFields } from "../../output-schemas/release.js";
 import { sentry } from "../../lib/app-identity.js";
+import { omitUndefined } from "../../lib/omit-undefined.js";
+import { parseTimestamp } from "../../lib/time-range.js";
 
 const usageHint = () =>
   sentry`release deploy [<org>/]<version> <environment> [name]`;
@@ -45,7 +47,8 @@ function formatDeployCreated(deploy: DeployOutput): string {
   lines.push("");
   const kvRows: [string, string][] = [];
   kvRows.push(["ID", deploy.id ?? "—"]);
-  kvRows.push(["Environment", inlineCode(deploy.environment)]);
+  // oxlint-disable-next-line typescript/no-unnecessary-condition -- Sentry-compatible servers can omit it
+  kvRows.push(["Environment", inlineCode(deploy.environment ?? "—")]);
   kvRows.push(["Name", deploy.name || "—"]);
   kvRows.push(["URL", deploy.url || "—"]);
   kvRows.push([
@@ -74,7 +77,7 @@ function formatDeployCreated(deploy: DeployOutput): string {
 function parseDeployArgs(
   environment: string | undefined,
   name?: string,
-): { environment: string; name?: string } {
+): { environment: string; name?: string | undefined } {
   if (!environment) {
     throw new ContextError("Environment", usageHint(), []);
   }
@@ -141,14 +144,14 @@ export const deployCommand = buildCommand({
       },
       started: {
         kind: "parsed",
-        parse: parseText,
-        brief: "Deploy start time (ISO 8601)",
+        parse: parseTimestamp,
+        brief: "Deploy start time (ISO 8601 or Unix timestamp)",
         optional: true,
       },
       finished: {
         kind: "parsed",
-        parse: parseText,
-        brief: "Deploy finish time (ISO 8601)",
+        parse: parseTimestamp,
+        brief: "Deploy finish time (ISO 8601 or Unix timestamp)",
         optional: true,
       },
       time: {
@@ -210,19 +213,22 @@ export const deployCommand = buildCommand({
     }
 
     if (flags["dry-run"]) {
-      yield new CommandOutput({
-        dryRun: true,
-        version,
-        environment,
-        name,
-        url: flags.url,
-        dateStarted: body.dateStarted,
-        dateFinished: body.dateFinished,
-      });
+      yield new CommandOutput(
+        omitUndefined({
+          dryRun: true as const,
+          version,
+          environment,
+          name,
+          url: flags.url,
+          dateStarted: body.dateStarted,
+          dateFinished: body.dateFinished,
+        }),
+      );
       return { hint: "Dry run — no deploy was created." };
     }
 
     const deploy = await createReleaseDeploy(org, version, body);
     yield new CommandOutput(deploy);
+    return;
   },
 });

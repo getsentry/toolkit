@@ -104,29 +104,40 @@ export async function detectDocsContextFromReader(
   const languages = new Set<string>();
   let sentryConfigured = false;
 
-  for (const manifest of DOCS_CONTEXT_MANIFESTS) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-    try {
-      const contents = await reader.readManifest(manifest);
-      if (contents === undefined) {
-        continue;
-      }
-      addLanguageSignal(manifest, languages);
-      addFrameworkSignals(contents, frameworks);
-      sentryConfigured ||= containsSentrySdk(contents);
-    } catch {
-      // Missing/unreadable metadata is optional and must not block lookup.
-    }
-  }
+  const [manifests, configs] = await Promise.all([
+    Promise.all(
+      DOCS_CONTEXT_MANIFESTS.map(async (manifest) => {
+        // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+        try {
+          return { manifest, contents: await reader.readManifest(manifest) };
+        } catch {
+          // Missing/unreadable metadata is optional and must not block lookup.
+          return { manifest, contents: undefined };
+        }
+      }),
+    ),
+    Promise.all(
+      DOCS_CONTEXT_CONFIGS.map(async (config) => {
+        // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
+        try {
+          return await reader.hasConfig(config);
+        } catch {
+          // Config presence is an optional signal only.
+          return false;
+        }
+      }),
+    ),
+  ]);
 
-  for (const config of DOCS_CONTEXT_CONFIGS) {
-    // oxlint-disable-next-line sentry-cli/no-silent-catch -- grandfathered silent catch — see #1531; drain by adding log.debug()/log.warn() or re-throwing.
-    try {
-      sentryConfigured ||= await reader.hasConfig(config);
-    } catch {
-      // Config presence is an optional signal only.
+  for (const { manifest, contents } of manifests) {
+    if (contents === undefined) {
+      continue;
     }
+    addLanguageSignal(manifest, languages);
+    addFrameworkSignals(contents, frameworks);
+    sentryConfigured ||= containsSentrySdk(contents);
   }
+  sentryConfigured ||= configs.includes(true);
 
   return {
     frameworks: [...frameworks].sort(),

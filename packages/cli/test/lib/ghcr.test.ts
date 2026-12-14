@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { UPGRADE_SOURCES } from "../../src/lib/binary.js";
+import { UPGRADE_SOURCE } from "../../src/lib/binary.js";
 import { UpgradeError } from "../../src/lib/errors.js";
 import { extractInputUrl } from "../../src/lib/fetch-input.js";
 import {
@@ -23,6 +23,7 @@ import {
   listTags,
   type OciManifest,
 } from "../../src/lib/ghcr.js";
+import { without } from "../helpers.js";
 
 /** Store original fetch for restoration */
 let originalFetch: typeof globalThis.fetch;
@@ -104,7 +105,7 @@ describe("getAnonymousToken", () => {
       });
     });
 
-    await expect(getAnonymousToken(UPGRADE_SOURCES[0])).resolves.toBe(
+    await expect(getAnonymousToken(UPGRADE_SOURCE)).resolves.toBe(
       "toolkit-token",
     );
   });
@@ -236,8 +237,8 @@ describe("fetchNightlyManifest", () => {
 
     const result = await fetchNightlyManifest("my-token");
     expect(result).toEqual(manifest);
-    expect(capturedHeaders.authorization).toBe("Bearer my-token");
-    expect(capturedHeaders.accept).toBe(
+    expect(capturedHeaders["authorization"]).toBe("Bearer my-token");
+    expect(capturedHeaders["accept"]).toBe(
       "application/vnd.oci.image.manifest.v1+json",
     );
   });
@@ -252,7 +253,7 @@ describe("fetchNightlyManifest", () => {
     });
 
     await expect(
-      fetchNightlyManifest("token", undefined, UPGRADE_SOURCES[0]),
+      fetchNightlyManifest("token", undefined, UPGRADE_SOURCE),
     ).resolves.toEqual(manifest);
   });
 
@@ -292,7 +293,7 @@ describe("getNightlyVersion", () => {
   });
 
   test("throws UpgradeError when annotations object is absent", () => {
-    const manifest = makeManifest({ annotations: undefined });
+    const manifest = without(makeManifest(), "annotations");
     expect(() => getNightlyVersion(manifest)).toThrow(UpgradeError);
   });
 
@@ -387,7 +388,7 @@ describe("downloadNightlyBlob", () => {
     expect(requestCount).toBe(2);
     expect(response.status).toBe(200);
     // Auth header must NOT be forwarded to Azure
-    expect(secondRequestHeaders.authorization).toBeUndefined();
+    expect(secondRequestHeaders["authorization"]).toBeUndefined();
     const body = await response.arrayBuffer();
     expect(new Uint8Array(body)).toEqual(binaryContent);
   });

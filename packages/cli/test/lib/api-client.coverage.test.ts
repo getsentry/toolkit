@@ -6,6 +6,7 @@
  * pattern as api-client.seer.test.ts.
  */
 
+import { buffer } from "node:stream/consumers";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as Sentry from "@sentry/node";
 import { number, object, string } from "valibot";
@@ -20,9 +21,11 @@ import {
   createProject,
   createProjectWithAutoTeam,
   createTeam,
+  downloadEventAttachment,
   getCurrentUser,
   getDetailedTrace,
   getEvent,
+  getEventAttachment,
   findIssueInOrgs,
   getIssueByShortId,
   getIssueInOrg,
@@ -51,7 +54,7 @@ import { setAuthToken } from "../../src/lib/db/auth.js";
 import { getCachedCompletionEntities } from "../../src/lib/db/completion-cache.js";
 import { setOrgRegion } from "../../src/lib/db/regions.js";
 import { ApiError, AuthError, TimeoutError } from "../../src/lib/errors.js";
-import { mockFetch, useTestConfigDir } from "../helpers.js";
+import { mockFetch, useTestConfigDir, at } from "../helpers.js";
 
 // --- Shared test setup ---
 
@@ -505,7 +508,7 @@ describe("teams.ts", () => {
 
       const result = await listProjectTeams("test-org", "test-project");
       expect(result).toHaveLength(1);
-      expect(result[0].slug).toBe("test-team");
+      expect(at(result, 0).slug).toBe("test-team");
     });
   });
 
@@ -868,7 +871,7 @@ describe("projects.ts", () => {
         status: "active",
       });
       expect(result).toHaveLength(1);
-      expect(result[0].dsn.public).toBe("https://abc@sentry.io/1");
+      expect(at(result, 0).dsn.public).toBe("https://abc@sentry.io/1");
     });
   });
 
@@ -966,27 +969,12 @@ describe("projects.ts", () => {
       );
 
       const captureSpy = vi.spyOn(Sentry, "captureException");
-      const withScopeSpy = vi.spyOn(Sentry, "withScope");
-      withScopeSpy.mockImplementation((fn: (scope: unknown) => void) => {
-        fn({
-          setTag() {
-            /* noop */
-          },
-          setContext() {
-            /* noop */
-          },
-          setFingerprint() {
-            /* noop */
-          },
-        });
-      });
       try {
         const dsn = await tryGetPrimaryDsn("test-org", "test-project");
         expect(dsn).toBeNull();
         expect(captureSpy).toHaveBeenCalledTimes(1);
       } finally {
         captureSpy.mockRestore();
-        withScopeSpy.mockRestore();
       }
     });
   });
@@ -1161,6 +1149,55 @@ describe("events.ts", () => {
     });
   });
 
+  describe("event attachment download", () => {
+    const target = {
+      org: "test-org",
+      project: "test-project",
+      eventId: "evt-abc",
+      attachmentId: "42",
+    };
+    test("getEventAttachment reads metadata without download", async () => {
+      globalThis.fetch = mockFetch(async (input, init) => {
+        const url = new URL(new Request(input, init).url);
+        expect(url.pathname).toContain(
+          "/projects/test-org/test-project/events/evt-abc/attachments/42/",
+        );
+        expect(url.searchParams.has("download")).toBe(false);
+        return Response.json({ id: "42", name: "dump.dmp" });
+      });
+
+      const attachment = await getEventAttachment(target);
+
+      expect(attachment).toMatchObject({ id: "42", name: "dump.dmp" });
+    });
+
+    test("downloadEventAttachment streams the bytes", async () => {
+      const bytes = new Uint8Array([0, 1, 2, 255, 254]);
+      globalThis.fetch = mockFetch(async (input, init) => {
+        const url = new URL(new Request(input, init).url);
+        expect(url.pathname).toContain(
+          "/projects/test-org/test-project/events/evt-abc/attachments/42/",
+        );
+        expect(url.searchParams.get("download")).toBe("1");
+        return new Response(bytes, {
+          status: 200,
+          headers: { "Content-Type": "application/octet-stream" },
+        });
+      });
+      const body = await downloadEventAttachment(target);
+
+      expect(new Uint8Array(await buffer(body))).toEqual(bytes);
+    });
+
+    test("downloadEventAttachment throws on an API error", async () => {
+      globalThis.fetch = mockFetch(async () =>
+        Response.json({ detail: "Not found" }, { status: 404 }),
+      );
+
+      await expect(downloadEventAttachment(target)).rejects.toThrow(ApiError);
+    });
+  });
+
   describe("resolveEventInOrg", () => {
     test("returns resolved event on success", async () => {
       const resolved = {
@@ -1244,7 +1281,7 @@ describe("traces.ts", () => {
         timestamp: 1_700_000_000,
       });
       expect(result).toHaveLength(1);
-      expect(result[0].span_id).toBe("span-1");
+      expect(at(result, 0).span_id).toBe("span-1");
     });
   });
 });
@@ -1277,7 +1314,7 @@ describe("repositories.ts", () => {
 
       const result = await listRepositories("test-org");
       expect(result).toHaveLength(1);
-      expect(result[0].name).toBe("getsentry/sentry");
+      expect(at(result, 0).name).toBe("getsentry/sentry");
     });
   });
 
@@ -1364,7 +1401,7 @@ describe("logs.ts", () => {
 
       const result = await listLogs("test-org", "my-project");
       expect(result).toHaveLength(1);
-      expect(result[0]["sentry.item_id"]).toBe("log-1");
+      expect(at(result, 0)["sentry.item_id"]).toBe("log-1");
     });
 
     test("uses numeric project ID via project param", async () => {
@@ -1926,7 +1963,7 @@ describe("traces.ts (transactions)", () => {
         limit: 1,
       });
       expect(result.data).toHaveLength(1);
-      expect(result.data[0].transaction).toBe("GET /api/users");
+      expect(at(result.data, 0).transaction).toBe("GET /api/users");
       expect(result.nextCursor).toContain("txn-next");
     });
 
@@ -2026,7 +2063,7 @@ describe("logs.ts (detailed)", () => {
 
       const result = await getLogs("test-org", "test-project", ["log-1"]);
       expect(result).toHaveLength(1);
-      expect(result[0]["sentry.item_id"]).toBe("log-1");
+      expect(at(result, 0)["sentry.item_id"]).toBe("log-1");
     });
 
     test("splits into batches when over API_MAX_PER_PAGE", async () => {
@@ -2101,7 +2138,7 @@ describe("logs.ts (detailed)", () => {
 
       const result = await listTraceLogs("test-org", "abc123def456");
       expect(result).toHaveLength(1);
-      expect(result[0].id).toBe("tlog-1");
+      expect(at(result, 0).id).toBe("tlog-1");
     });
 
     test("passes custom statsPeriod and limit", async () => {

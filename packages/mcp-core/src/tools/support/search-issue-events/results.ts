@@ -26,7 +26,6 @@ const nullableString = z.string().nullable();
  */
 export const searchIssueEventsOutputSchema = z.object({
   query: z.string(),
-  explanation: nullableString,
   executedSearch: z.object({
     issueId: z.string(),
     query: z.string(),
@@ -91,10 +90,11 @@ export interface BuildIssueEventResultsParams {
   query: string;
   timeRange: { statsPeriod?: string; start?: string; end?: string };
   sort: string;
-  explanation?: string;
+  /** Notes on how the query was repaired or kept, shown before other notes. */
+  queryNotes?: readonly string[];
   experimentalMode?: boolean;
-  availableToolNames?: ReadonlySet<string>;
-  directToolNames?: ReadonlySet<string>;
+  availableToolNames?: ReadonlySet<string> | undefined;
+  directToolNames?: ReadonlySet<string> | undefined;
 }
 
 function readString(value: unknown): string | null {
@@ -111,19 +111,19 @@ function mapUser(value: unknown): IssueEvent["user"] {
   if (!isPlainObject(value)) {
     return null;
   }
-  const geo = isPlainObject(value.geo)
+  const geo = isPlainObject(value["geo"])
     ? {
-        countryCode: readString(value.geo.country_code),
-        city: readString(value.geo.city),
-        region: readString(value.geo.region),
+        countryCode: readString(value["geo"]["country_code"]),
+        city: readString(value["geo"]["city"]),
+        region: readString(value["geo"]["region"]),
       }
     : null;
   const user = {
-    id: readString(value.id),
-    email: readString(value.email),
-    username: readString(value.username),
-    name: readString(value.name),
-    ipAddress: readString(value.ip_address),
+    id: readString(value["id"]),
+    email: readString(value["email"]),
+    username: readString(value["username"]),
+    name: readString(value["name"]),
+    ipAddress: readString(value["ip_address"]),
     geo: geo && !allNull(geo) ? geo : null,
   };
   return allNull(user) ? null : user;
@@ -137,8 +137,8 @@ function mapTags(value: unknown): IssueEvent["tags"] {
     if (!isPlainObject(tag)) {
       return [];
     }
-    const key = readString(tag.key);
-    const tagValue = readString(tag.value);
+    const key = readString(tag["key"]);
+    const tagValue = readString(tag["value"]);
     // Tags with an empty value are dropped on purpose.
     return key && tagValue !== null ? [{ key, value: tagValue }] : [];
   });
@@ -148,22 +148,22 @@ function mapEvent(
   event: Record<string, unknown>,
   issueUrl: string,
 ): IssueEvent | null {
-  const id = readString(event.eventID) ?? readString(event.id);
+  const id = readString(event["eventID"]) ?? readString(event["id"]);
   if (!id) {
     return null;
   }
   return {
     id,
     url: `${issueUrl}/events/${id}/`,
-    eventType: readString(event["event.type"]) ?? readString(event.type),
-    title: readString(event.title),
-    message: readString(event.message),
-    culprit: readString(event.culprit),
-    location: readString(event.location),
-    platform: readString(event.platform),
-    dateCreated: readString(event.dateCreated),
-    user: mapUser(event.user),
-    tags: mapTags(event.tags),
+    eventType: readString(event["event.type"]) ?? readString(event["type"]),
+    title: readString(event["title"]),
+    message: readString(event["message"]),
+    culprit: readString(event["culprit"]),
+    location: readString(event["location"]),
+    platform: readString(event["platform"]),
+    dateCreated: readString(event["dateCreated"]),
+    user: mapUser(event["user"]),
+    tags: mapTags(event["tags"]),
   };
 }
 
@@ -200,7 +200,6 @@ export function buildIssueEventResults(
 
   return structuredResult({
     query: params.inputQuery,
-    explanation: params.explanation || null,
     executedSearch: {
       issueId: params.issueId,
       query: params.query,
@@ -214,6 +213,7 @@ export function buildIssueEventResults(
     issueUrl: params.issueUrl,
     presentationHint: PRESENTATION_HINT,
     notes: [
+      ...(params.queryNotes ?? []),
       ...(params.sort === DEFAULT_SORT ? [] : [SORT_NOTE]),
       ...(events.length === 0 ? [EMPTY_NOTE] : []),
     ],

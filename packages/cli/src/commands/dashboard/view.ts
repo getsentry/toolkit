@@ -6,7 +6,12 @@
  */
 
 import type { SentryContext } from "../../context.js";
-import { getDashboard, queryAllWidgets } from "../../lib/api-client.js";
+import {
+  type DashboardDroppedData,
+  getDashboard,
+  queryAllWidgets,
+  queryDashboardDroppedData,
+} from "../../lib/api-client.js";
 import { openInBrowser } from "../../lib/browser.js";
 import { buildCommand } from "../../lib/command.js";
 import { textParser } from "../../lib/completion-target.js";
@@ -19,7 +24,11 @@ import {
   FRESH_FLAG,
 } from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
-import { withProgress } from "../../lib/polling.js";
+import {
+  abortableSleep,
+  parsePollInterval,
+  withProgress,
+} from "../../lib/polling.js";
 import { resolveOrgRegion } from "../../lib/region.js";
 import { buildDashboardUrl } from "../../lib/sentry-web-urls.js";
 import type { GraphicsRendererPreference } from "../../lib/sixel.js";
@@ -65,34 +74,9 @@ function parseRefresh(value: string): number {
   if (value === "") {
     return DEFAULT_REFRESH_INTERVAL;
   }
-  const num = Number.parseInt(value, 10);
-  if (Number.isNaN(num) || num < MIN_REFRESH_INTERVAL) {
-    throw new Error(
-      `--refresh interval must be at least ${MIN_REFRESH_INTERVAL} seconds`,
-    );
-  }
-  return num;
-}
-
-/**
- * Sleep that resolves early when an AbortSignal fires.
- * Resolves (not rejects) on abort for clean generator shutdown.
- */
-function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      signal.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal.addEventListener("abort", onAbort, { once: true });
+  return parsePollInterval(value, {
+    flag: "--refresh",
+    min: MIN_REFRESH_INTERVAL,
   });
 }
 
@@ -103,8 +87,8 @@ function buildViewData(
   dashboard: {
     id: string;
     title: string;
-    dateCreated?: string;
-    environment?: string[];
+    dateCreated?: string | undefined;
+    environment?: string[] | undefined;
   },
   widgetResults: Map<number, WidgetDataResult>,
   widgets: DashboardWidget[],
@@ -113,6 +97,7 @@ function buildViewData(
     rendererPreference: GraphicsRendererPreference;
     graphicsCap: boolean;
     url: string;
+    droppedData: DashboardDroppedData[];
   },
 ): DashboardViewData {
   return {
@@ -129,7 +114,7 @@ function buildViewData(
       title: w.title,
       displayType: w.displayType,
       widgetType: w.widgetType,
-      description: (w as Record<string, unknown>).description as
+      description: (w as Record<string, unknown>)["description"] as
         | string
         | undefined,
       layout: w.layout,
@@ -139,6 +124,7 @@ function buildViewData(
         message: "No data returned",
       },
     })),
+    ...(opts.droppedData.length > 0 ? { droppedData: opts.droppedData } : {}),
   };
 }
 
@@ -159,6 +145,7 @@ function resolveViewTimeRange(
 }
 
 export const viewCommand = buildCommand({
+  streams: { flag: "refresh" },
   docs: {
     brief: "View a dashboard",
     fullDescription:
@@ -313,7 +300,7 @@ export const viewCommand = buildCommand({
 
       // Library mode: honor external abort signal (e.g., consumer break)
       const externalSignal = (this.process as { abortSignal?: AbortSignal })
-        ?.abortSignal;
+        .abortSignal;
       if (externalSignal) {
         externalSignal.addEventListener("abort", stop, { once: true });
       }
@@ -322,12 +309,14 @@ export const viewCommand = buildCommand({
 
       try {
         while (!controller.signal.aborted) {
-          const widgetData = await queryAllWidgets(
-            regionUrl,
-            orgSlug,
-            dashboard,
-            { ...widgetTimeOpts, periodSeconds },
-          );
+          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
+          const [widgetData, droppedData] = await Promise.all([
+            queryAllWidgets(regionUrl, orgSlug, dashboard, {
+              ...widgetTimeOpts,
+              periodSeconds,
+            }),
+            queryDashboardDroppedData(orgSlug, dashboard, widgetTimeOpts),
+          ]);
 
           // Build output data before clearing so clear→render is instantaneous
           const viewData = buildViewData(dashboard, widgetData, widgets, {
@@ -335,6 +324,7 @@ export const viewCommand = buildCommand({
             rendererPreference: flags.renderer,
             graphicsCap: !flags["no-graphics-cap"],
             url,
+            droppedData,
           });
 
           if (!isFirstRender) {
@@ -344,6 +334,7 @@ export const viewCommand = buildCommand({
 
           yield new CommandOutput(viewData);
 
+          // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
           await abortableSleep(interval * 1000, controller.signal);
         }
       } finally {
@@ -353,13 +344,16 @@ export const viewCommand = buildCommand({
     }
 
     // ── Single fetch mode ──
-    const widgetData = await withProgress(
+    const [widgetData, droppedData] = await withProgress(
       { message: "Querying widget data...", json: flags.json },
       () =>
-        queryAllWidgets(regionUrl, orgSlug, dashboard, {
-          ...widgetTimeOpts,
-          periodSeconds,
-        }),
+        Promise.all([
+          queryAllWidgets(regionUrl, orgSlug, dashboard, {
+            ...widgetTimeOpts,
+            periodSeconds,
+          }),
+          queryDashboardDroppedData(orgSlug, dashboard, widgetTimeOpts),
+        ]),
     );
 
     yield new CommandOutput(
@@ -368,6 +362,7 @@ export const viewCommand = buildCommand({
         rendererPreference: flags.renderer,
         graphicsCap: !flags["no-graphics-cap"],
         url,
+        droppedData,
       }),
     );
     return { hint: `Dashboard: ${url}` };

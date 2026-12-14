@@ -1,0 +1,184 @@
+import { describe, expect, it } from "vitest";
+import type {
+  TraceItemAttribute,
+  TraceItemAttributeDetails,
+} from "../../../api-client";
+import { buildFindResult, buildListResult } from "./format";
+
+function attribute(
+  key: string,
+  overrides: Partial<TraceItemAttribute> = {},
+): TraceItemAttribute {
+  return {
+    key,
+    name: key,
+    type: "string",
+    attributeSource: { source_type: "user" },
+    ...overrides,
+  };
+}
+
+describe("buildFindResult", () => {
+  it("maps the best match's details and leaves the missing ones empty", () => {
+    expect(
+      buildFindResult({
+        dataset: "logs",
+        period: "14d",
+        query: "log level",
+        totalAttributes: 12,
+        matches: {
+          best: attribute("log.legacy_level", {
+            attributeSource: { source_type: "sentry" },
+            secondaryAliases: ["level"],
+            context: { isDeprecated: true },
+          }),
+          candidates: [],
+          reason: null,
+        },
+        bestMatchAttributeDetails: undefined,
+      }),
+    ).toMatchObject({
+      resultType: "matches",
+      best: {
+        key: "log.legacy_level",
+        type: "string",
+        source: "sentry",
+        description: null,
+        examples: [],
+        aliases: ["level"],
+        deprecated: true,
+        isInOtel: null,
+        hasCustomDescription: null,
+        replacementKey: null,
+        changelog: [],
+        lastSeen: null,
+        datasets: [],
+        unit: null,
+      },
+      attributes: [],
+      notes: ["Use a key with `search_logs` to query its values."],
+    });
+  });
+
+  it("fills in what only the details have, and takes their context", () => {
+    const details: TraceItemAttributeDetails = {
+      // The endpoint can resolve a span key to its stored `sentry.` name.
+      name: "sentry.http.route",
+      attributeType: "string",
+      attributeSource: { source_type: "user" },
+      datasets: ["spans"],
+      context: { brief: "The matched route.", isInOtel: true, isCustom: true },
+      stats: { spans: { lastSeen: null, cardinality: 4, modifiedCount: 0 } },
+      lastSeen: "2026-11-30T10:00:00+00:00",
+      changelog: [{ version: "0.2.0", prs: [123] }],
+    };
+
+    const output = buildFindResult({
+      dataset: "spans",
+      period: "14d",
+      query: "route",
+      totalAttributes: 5,
+      matches: {
+        best: attribute("http.route", {
+          attributeSource: { source_type: "sentry" },
+          context: { brief: "Stale description." },
+        }),
+        candidates: [attribute("app.route")],
+        reason: null,
+      },
+      bestMatchAttributeDetails: details,
+    });
+
+    expect(output.best).toMatchObject({
+      key: "http.route",
+      name: "http.route",
+      // The attribute's own source wins over the details'.
+      source: "sentry",
+      description: "The matched route.",
+      isInOtel: true,
+      hasCustomDescription: true,
+      changelog: [{ version: "0.2.0", prs: [123] }],
+      lastSeen: "2026-11-30T10:00:00+00:00",
+    });
+    // Candidates leave out the fields only the best match gets.
+    expect(output.attributes[0]).toEqual({
+      key: "app.route",
+      name: "app.route",
+      type: "string",
+      description: null,
+      examples: [],
+      aliases: [],
+      deprecated: false,
+      replacementKey: null,
+      source: "user",
+    });
+  });
+
+  it("says when nothing was seen, rather than that nothing matched", () => {
+    const output = buildFindResult({
+      dataset: "spans",
+      period: "24h",
+      query: "payment provider",
+      totalAttributes: 0,
+      matches: { candidates: [], reason: null },
+      bestMatchAttributeDetails: undefined,
+    });
+
+    expect(output.notes).toEqual([
+      "No span attributes were seen in the last 24h.",
+      "Try a longer `period` or a different `dataset`.",
+    ]);
+  });
+});
+
+describe("buildListResult", () => {
+  it("keeps whole descriptions and example types", () => {
+    const output = buildListResult({
+      dataset: "spans",
+      period: "14d",
+      query: null,
+      limit: 50,
+      attributes: [
+        attribute("app.note", {
+          context: { brief: "First line\nsecond | part", examples: ["a|b"] },
+        }),
+        attribute("app.long", { context: { brief: "x".repeat(300) } }),
+        attribute("app.retries", {
+          type: "number",
+          context: { examples: [3, 0] },
+        }),
+      ],
+    });
+
+    const byKey = new Map(output.attributes.map((a) => [a.key, a]));
+    expect(byKey.get("app.long")?.description).toBe("x".repeat(300));
+    // Line breaks are flattened
+    expect(byKey.get("app.note")).toMatchObject({
+      description: "First line second | part",
+      examples: ["a|b"],
+    });
+    expect(byKey.get("app.retries")?.examples).toEqual([3, 0]);
+  });
+
+  it("puts the fallback note first, even when nothing was seen", () => {
+    const output = buildListResult({
+      dataset: "metrics",
+      period: "7d",
+      query: "retries",
+      limit: 50,
+      attributes: [],
+      fallbackNote: "The AI provider couldn't match `query` right now.",
+    });
+
+    expect(output).toMatchObject({
+      resultType: "list",
+      query: "retries",
+      presentationHint: null,
+      notes: [
+        "The AI provider couldn't match `query` right now.",
+        "No metric attributes were seen in the last 7d.",
+        "Try a longer `period` or a different `dataset`.",
+      ],
+    });
+  });
+});

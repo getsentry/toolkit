@@ -6,8 +6,17 @@ import { ValidationError } from "../../../src/lib/errors.js";
 function finalize(input: Partial<McpMergedArgs>) {
   return finalizeMcpConfig({
     agentProviderFromFlag: false,
+    insecureHttp: false,
+    allSkills: false,
+    experimental: false,
     ...input,
   });
+}
+
+/** Whether the config grants `skill`, including names that are not skills. */
+function grants(cfg: ReturnType<typeof finalize>, skill: string): boolean {
+  const skills: ReadonlySet<string> = cfg.finalSkills;
+  return skills.has(skill);
 }
 
 describe("finalizeMcpConfig", () => {
@@ -159,26 +168,27 @@ describe("finalizeMcpConfig", () => {
 
   it("grants all active skills when no skills specified", () => {
     const cfg = finalize({});
-    expect(cfg.finalSkills.size).toBe(4);
+    expect(cfg.finalSkills.size).toBe(5);
     expect(cfg.finalSkills.has("inspect")).toBe(true);
     expect(cfg.finalSkills.has("triage")).toBe(true);
     expect(cfg.finalSkills.has("project-management")).toBe(true);
     expect(cfg.finalSkills.has("seer")).toBe(true);
     expect(cfg.finalSkills.has("docs")).toBe(false);
-    expect(cfg.finalSkills.has("preprod")).toBe(false);
+    expect(cfg.finalSkills.has("snapshots")).toBe(true);
+    expect(grants(cfg, "preprod")).toBe(false);
   });
 
   it("grants all active skills with --all-skills", () => {
     const cfg = finalize({
       allSkills: true,
     });
-    expect(cfg.finalSkills.size).toBe(4);
+    expect(cfg.finalSkills.size).toBe(5);
     expect(cfg.finalSkills.has("inspect")).toBe(true);
     expect(cfg.finalSkills.has("triage")).toBe(true);
     expect(cfg.finalSkills.has("project-management")).toBe(true);
     expect(cfg.finalSkills.has("seer")).toBe(true);
     expect(cfg.finalSkills.has("docs")).toBe(false);
-    expect(cfg.finalSkills.has("preprod")).toBe(false);
+    expect(grants(cfg, "preprod")).toBe(false);
   });
 
   // Self-hosted defaults
@@ -197,7 +207,7 @@ describe("finalizeMcpConfig", () => {
     expect(cfg.finalSkills.has("inspect")).toBe(true);
     expect(cfg.finalSkills.has("triage")).toBe(true);
     expect(cfg.finalSkills.has("project-management")).toBe(true);
-    expect(cfg.finalSkills.size).toBe(3);
+    expect(cfg.finalSkills.size).toBe(4);
   });
 
   it("excludes seer from the default set when self-hosted host comes from --url", () => {
@@ -222,7 +232,7 @@ describe("finalizeMcpConfig", () => {
       allSkills: true,
     });
     expect(cfg.finalSkills.has("seer")).toBe(true);
-    expect(cfg.finalSkills.size).toBe(4);
+    expect(cfg.finalSkills.size).toBe(5);
   });
 
   it("does not fail when --disable-skills=seer is used on a self-hosted host", () => {
@@ -231,7 +241,7 @@ describe("finalizeMcpConfig", () => {
       disableSkills: "seer",
     });
     expect(cfg.finalSkills.has("seer")).toBe(false);
-    expect(cfg.finalSkills.size).toBe(3);
+    expect(cfg.finalSkills.size).toBe(4);
   });
 
   it("rejects combining --all-skills with --skills", () => {
@@ -249,12 +259,12 @@ describe("finalizeMcpConfig", () => {
       disableSkills: "seer",
     });
     expect(cfg.finalSkills.has("seer")).toBe(false);
-    expect(cfg.finalSkills.size).toBe(3);
+    expect(cfg.finalSkills.size).toBe(4);
     expect(cfg.finalSkills.has("inspect")).toBe(true);
     expect(cfg.finalSkills.has("triage")).toBe(true);
     expect(cfg.finalSkills.has("project-management")).toBe(true);
     expect(cfg.finalSkills.has("docs")).toBe(false);
-    expect(cfg.finalSkills.has("preprod")).toBe(false);
+    expect(grants(cfg, "preprod")).toBe(false);
   });
 
   it("removes disabled skills when combined with --skills", () => {
@@ -291,7 +301,7 @@ describe("finalizeMcpConfig", () => {
     });
     expect(cfg.finalSkills.has("seer")).toBe(false);
     expect(cfg.finalSkills.has("docs")).toBe(false);
-    expect(cfg.finalSkills.size).toBe(3);
+    expect(cfg.finalSkills.size).toBe(4);
   });
 
   it("silently ignores disabling a skill not in the active set", () => {

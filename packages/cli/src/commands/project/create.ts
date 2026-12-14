@@ -26,6 +26,7 @@ import {
   listTeams,
   MEMBER_PROJECT_CREATION_DISABLED_DETAIL,
 } from "../../lib/api-client.js";
+import { ORG_FANOUT_CONCURRENCY } from "../../lib/api/infrastructure.js";
 import { sentry } from "../../lib/app-identity.js";
 import { parseOrgProjectInput } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
@@ -38,6 +39,7 @@ import {
   ValidationError,
   withAuthGuard,
 } from "../../lib/errors.js";
+import { mapBounded } from "../../lib/fan-out.js";
 import {
   formatProjectCreateOutput,
   type ProjectCreatedResult,
@@ -73,6 +75,7 @@ const usageHint = () => sentry`project create [<org>/]<name>:<platform>...`;
 
 type CreateFlags = {
   readonly team?: string;
+  readonly "default-rules"?: boolean;
   readonly "dry-run": boolean;
   readonly json: boolean;
   readonly fields?: string[];
@@ -156,7 +159,7 @@ async function handleCreateProject404(opts: {
   teamSlug: string;
   name: string;
   platform: string;
-  detectedFrom?: string;
+  detectedFrom?: string | undefined;
 }): Promise<never> {
   const { orgSlug, teamSlug, name, platform, detectedFrom } = opts;
 
@@ -219,8 +222,8 @@ async function handleCreateProject404(opts: {
 async function resolveDryRunTeam(
   orgSlug: string,
   opts: {
-    team?: string;
-    detectedFrom?: string;
+    team?: string | undefined;
+    detectedFrom?: string | undefined;
     autoCreateSlug: string;
   },
 ): Promise<ResolvedTeam> {
@@ -253,6 +256,8 @@ type CreateProjectBaseOpts = {
   name: string;
   /** Validated Sentry platform identifier. */
   platform: string;
+  /** Pass `false` to skip creating the default alert rule. */
+  defaultRules?: boolean | undefined;
 };
 
 /** Inputs required by the team-scoped project-creation endpoint. */
@@ -260,7 +265,7 @@ type CreateProjectOpts = CreateProjectBaseOpts & {
   /** Team slug that will own the project. */
   teamSlug: string;
   /** Source used to resolve the organization, when auto-detected. */
-  detectedFrom?: string;
+  detectedFrom?: string | undefined;
 };
 
 /**
@@ -279,10 +284,14 @@ async function createProjectWithAutoTeamFallback(
     teamSource: ResolvedTeam["source"];
   }
 > {
-  const { orgSlug, name, platform } = opts;
+  const { orgSlug, name, platform, defaultRules } = opts;
   let result: Awaited<ReturnType<typeof createProjectWithAutoTeam>>;
   try {
-    result = await createProjectWithAutoTeam(orgSlug, { name, platform });
+    result = await createProjectWithAutoTeam(orgSlug, {
+      name,
+      platform,
+      ...(defaultRules !== undefined && { default_rules: defaultRules }),
+    });
   } catch (error) {
     if (!(error instanceof ApiError)) {
       throw error;
@@ -359,9 +368,13 @@ function handleCreateApiError(
 async function createProjectWithErrors(
   opts: CreateProjectOpts,
 ): Promise<CreatedProjectDetails> {
-  const { orgSlug, teamSlug, name, platform } = opts;
+  const { orgSlug, teamSlug, name, platform, defaultRules } = opts;
   try {
-    return await createProjectWithDsn(orgSlug, teamSlug, { name, platform });
+    return await createProjectWithDsn(orgSlug, teamSlug, {
+      name,
+      platform,
+      ...(defaultRules !== undefined && { default_rules: defaultRules }),
+    });
   } catch (error) {
     if (!(error instanceof ApiError)) {
       throw error;
@@ -376,7 +389,7 @@ async function createProjectWithErrors(
 /** A validated project specification parsed from the command positionals. */
 type ParsedProjectSpec = {
   /** Explicit organization slug, when the name used org/name syntax. */
-  org?: string;
+  org?: string | undefined;
   /** Project display name. */
   name: string;
   /** Validated Sentry platform identifier. */
@@ -386,10 +399,10 @@ type ParsedProjectSpec = {
 /** `project create`'s positionals, parsed. */
 type ProjectSpecsInput = {
   /** Org prefix the names share, if any */
-  readonly explicitOrg?: string;
+  readonly explicitOrg?: string | undefined;
   readonly parsed: readonly ParsedProjectSpec[];
   /** Server of a pasted Sentry URL, for `applySentryUrlContext` */
-  readonly baseUrl?: string;
+  readonly baseUrl?: string | undefined;
   readonly warnings: readonly string[];
 };
 
@@ -580,13 +593,13 @@ async function createOneProject(opts: {
   name: string;
   platform: string;
   flags: CreateFlags;
-  detectedFrom?: string;
+  detectedFrom?: string | undefined;
   /**
    * Slug to use when auto-creating a team in an org with no teams. Shared
    * across a multi-project batch so every project lands in (or previews) the
    * one team the first project creates — rather than each resolving its own.
    */
-  teamAutoCreateSlug?: string;
+  teamAutoCreateSlug?: string | undefined;
 }): Promise<ProjectCreatedResult> {
   const { orgSlug, name, platform, flags, detectedFrom } = opts;
   const expectedSlug = slugify(name);
@@ -615,6 +628,7 @@ async function createOneProject(opts: {
   let teamSlug: string;
   let teamSource: ResolvedTeam["source"];
   let projectDetails: CreatedProjectDetails;
+  const defaultRules = flags["default-rules"];
 
   try {
     const team: ResolvedTeam = await resolveOrCreateTeam(orgSlug, {
@@ -630,6 +644,7 @@ async function createOneProject(opts: {
       teamSlug,
       name,
       platform,
+      defaultRules,
       detectedFrom,
     });
   } catch (error) {
@@ -650,6 +665,7 @@ async function createOneProject(opts: {
       orgSlug,
       name,
       platform,
+      defaultRules,
     });
     teamSlug = fallback.teamSlug;
     teamSource = fallback.teamSource;
@@ -698,6 +714,10 @@ export const createCommand = buildCommand({
         run: "project create my-org/my-new-app:python --team backend-team",
       },
       {
+        description: "Create a project without the default alert rule",
+        run: "project create my-app:node --no-default-rules",
+      },
+      {
         description: "Preview without creating",
         run: "project create my-new-app:node --dry-run",
       },
@@ -732,6 +752,11 @@ export const createCommand = buildCommand({
         brief: "Team to create the project under",
         optional: true,
       },
+      "default-rules": {
+        kind: "boolean",
+        brief: "Create the default alert rule for the project (on by default)",
+        optional: true,
+      },
       "dry-run": DRY_RUN_FLAG,
     },
     aliases: { ...DRY_RUN_ALIASES, t: "team" },
@@ -758,29 +783,54 @@ export const createCommand = buildCommand({
       .map((p) => slugify(p.name))
       .find((slug) => slug !== "");
 
-    // Create sequentially to respect rate limits. Results are emitted as one
-    // value so --json stays parseable, including partial success before an error.
+    const create = ({ name, platform }: (typeof parsed)[number]) =>
+      createOneProject({
+        orgSlug,
+        name,
+        platform,
+        flags,
+        detectedFrom: resolved.detectedFrom,
+        teamAutoCreateSlug,
+      });
+
+    // The first project goes alone: in an org with no teams it creates the
+    // team the rest then reuse, and concurrent creates would race to make it.
+    // The rest go concurrently, with no new create started after a failure.
+    // Results are emitted as one value so --json stays parseable, including
+    // partial success before an error.
+    const [first, ...rest] = parsed;
     const results: ProjectCreatedResult[] = [];
-    try {
-      for (const { name, platform } of parsed) {
-        results.push(
-          await createOneProject({
-            orgSlug,
-            name,
-            platform,
-            flags,
-            detectedFrom: resolved.detectedFrom,
-            teamAutoCreateSlug,
-          }),
-        );
+    if (first) {
+      results.push(await create(first));
+    }
+    let failure: { error: unknown } | undefined;
+    const settled = await mapBounded(
+      rest,
+      async (project) => {
+        if (failure) {
+          return undefined;
+        }
+        try {
+          return await create(project);
+        } catch (error) {
+          failure ??= { error };
+          return undefined;
+        }
+      },
+      ORG_FANOUT_CONCURRENCY,
+    );
+    for (const result of settled) {
+      if (result) {
+        results.push(result);
       }
-    } catch (error) {
+    }
+    if (failure) {
       if (results.length > 0) {
         yield new CommandOutput(
           buildProjectCreateOutput(results, parsed.length),
         );
       }
-      throw error;
+      throw failure.error;
     }
 
     yield new CommandOutput(buildProjectCreateOutput(results, parsed.length));

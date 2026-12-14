@@ -1,10 +1,13 @@
-import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { useTestConfigDir } from "../../helpers.js";
 import {
   claimDaemonOwnership,
+  getRunningLocalDaemon,
+  LOCAL_DAEMON_STATE_FILENAME,
   waitForLocalDaemonShutdown,
+  writeLocalDaemonState,
 } from "../../../src/commands/local/daemon.js";
 
 vi.mock("node:fs/promises", async (importOriginal) => {
@@ -34,6 +37,37 @@ describe("Local daemon ownership", () => {
       await release();
     },
   );
+
+  test("treats discovery that a shutting-down daemon removes during stale recovery as released", async () => {
+    const directory = getConfigDir();
+    await mkdir(directory, { recursive: true });
+    await writeFile(
+      join(directory, "local-control-plane.owner"),
+      String(process.pid),
+    );
+    await writeLocalDaemonState(directory, {
+      host: "127.0.0.1",
+      port: 9,
+      pid: process.pid,
+      token: "stale",
+      version: 1,
+    });
+    const refused = Object.assign(new TypeError("fetch failed"), {
+      cause: Object.assign(new Error("connect ECONNREFUSED"), {
+        code: "ECONNREFUSED",
+      }),
+    });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(refused));
+    vi.mocked(stat).mockImplementationOnce(async () => {
+      await rm(join(directory, LOCAL_DAEMON_STATE_FILENAME));
+      throw Object.assign(new Error("discovery removed"), { code: "ENOENT" });
+    });
+    try {
+      await expect(getRunningLocalDaemon()).resolves.toBeUndefined();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 
   test("claims an invalid owner that expires on the last recovery inspection", async () => {
     const fs =
@@ -157,6 +191,40 @@ describe("Local daemon ownership", () => {
     );
     expect(await readFile(owner, "utf8")).toBe(String(process.pid));
     expect(await readFile(guard, "utf8")).toBe("42");
+  });
+
+  test("reclaims an old owner lock whose live PID never published discovery (CLI-5WG)", async () => {
+    const directory = getConfigDir();
+    await mkdir(directory, { recursive: true });
+    const owner = join(directory, "local-control-plane.owner");
+    // A live PID that is not a Local daemon, as after an unclean exit and PID reuse.
+    await writeFile(owner, String(process.ppid));
+    const old = new Date(Date.now() - 10 * 60_000);
+    await utimes(owner, old, old);
+    const release = await claimDaemonOwnership(directory);
+    expect(await readFile(owner, "utf8")).toBe(String(process.pid));
+    await release();
+  });
+
+  test("keeps an old owner lock whose PID owns discovery", async () => {
+    const directory = getConfigDir();
+    await mkdir(directory, { recursive: true });
+    const owner = join(directory, "local-control-plane.owner");
+    await writeFile(owner, String(process.ppid));
+    const old = new Date(Date.now() - 10 * 60_000);
+    await utimes(owner, old, old);
+    await writeLocalDaemonState(directory, {
+      host: "127.0.0.1",
+      port: 9,
+      pid: process.ppid,
+      token: "live",
+      version: 1,
+    });
+    await expect(claimDaemonOwnership(directory)).rejects.toMatchObject({
+      name: "CliError",
+      message: expect.stringContaining("local daemon stop"),
+    });
+    expect(await readFile(owner, "utf8")).toBe(String(process.ppid));
   });
 
   test("propagates an unreadable owner without removing it", async () => {

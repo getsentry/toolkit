@@ -4,10 +4,13 @@
  * Functions for retrieving, listing, and resolving Sentry events.
  */
 
+import { Readable } from "node:stream";
+import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 import {
   type EventAttachmentDetailsResponse,
   getOrganizationIssueEvent,
   getProjectEvent,
+  getProjectEventAttachment,
   listOrganizationIssueEvents,
   listProjectEventAttachments,
   resolveOrganizationEventId as sdkResolveAnEventId,
@@ -30,6 +33,7 @@ import {
   unwrapResult,
 } from "./infrastructure.js";
 import { listOrganizations } from "./organizations.js";
+import { omitUndefined } from "../omit-undefined.js";
 
 /**
  * Get the latest event for an issue.
@@ -119,6 +123,76 @@ export async function listEventAttachments(
   return data;
 }
 
+/** Path of one event attachment, for the attachment endpoints. */
+type EventAttachmentPath = {
+  org: string;
+  project: string;
+  eventId: string;
+  attachmentId: string;
+};
+
+function attachmentPath(target: EventAttachmentPath) {
+  return {
+    organization_id_or_slug: target.org,
+    project_id_or_slug: target.project,
+    event_id: target.eventId,
+    attachment_id: target.attachmentId,
+  };
+}
+
+/**
+ * Get one event attachment's metadata.
+ *
+ * @throws {ApiError} On API errors, such as 404 for an unknown attachment
+ */
+export async function getEventAttachment(
+  target: EventAttachmentPath,
+): Promise<EventAttachmentDetailsResponse> {
+  const result = await getProjectEventAttachment({
+    ...getOrgSdkConfig(),
+    path: attachmentPath(target),
+  });
+  return unwrapResult<EventAttachmentDetailsResponse>(
+    result,
+    "Failed to get event attachment",
+  );
+}
+
+/**
+ * Open an event attachment's bytes as a stream, without buffering them.
+ *
+ * Sentry redirects an attachment kept in Objectstore to its region's
+ * Objectstore proxy, which the transport follows like any trusted redirect.
+ *
+ * @throws {ApiError} On API errors, or when the response has no body
+ */
+export async function downloadEventAttachment(
+  target: EventAttachmentPath,
+): Promise<Readable> {
+  const result = await getProjectEventAttachment({
+    ...getOrgSdkConfig(),
+    path: attachmentPath(target),
+    // Any value asks for the bytes instead of the metadata
+    query: { download: "1" },
+    parseAs: "stream",
+  });
+  // With parseAs "stream", data is the response body, not parsed JSON.
+  // lib DOM's ReadableStream is not node:stream/web's, though Node's fetch
+  // returns one.
+  const body = unwrapResult<NodeReadableStream<Uint8Array> | null>(
+    result,
+    "Failed to download event attachment",
+  );
+  if (!body) {
+    throw new ApiError(
+      "Failed to download event attachment",
+      result.response?.status ?? 0,
+      "The response had no body",
+    );
+  }
+  return Readable.fromWeb(body);
+}
+
 /**
  * Result of resolving an event ID to an org and project.
  * Includes the full event so the caller can avoid a second API call.
@@ -170,7 +244,7 @@ export async function resolveEventInOrg(
 /** Options for {@link findEventAcrossOrgs}. */
 export type FindEventAcrossOrgsOptions = {
   /** Org slugs to skip (already searched by the caller). */
-  excludeOrgs?: string[];
+  excludeOrgs?: string[] | undefined;
 };
 
 /**
@@ -227,11 +301,11 @@ export type ListIssueEventsOptions = {
   /** Max items to return (total across all auto-paginated pages). @default 25 */
   limit?: number;
   /** Search query (Sentry search syntax). */
-  query?: string;
+  query?: string | undefined;
   /** Include full event body (stacktraces, breadcrumbs). */
   full?: boolean;
   /** Pagination cursor from a previous response. */
-  cursor?: string;
+  cursor?: string | undefined;
   /** Relative time period (e.g., "7d", "24h"). Overrides start/end on the API. */
   statsPeriod?: string;
   /** Absolute start datetime (ISO-8601). Mutually exclusive with statsPeriod. */
@@ -268,7 +342,7 @@ export async function listIssueEvents(
         organization_id_or_slug: orgSlug,
         issue_id: issueId,
       },
-      query: {
+      query: omitUndefined({
         query: query || undefined,
         full,
         cursor: pageCursor,
@@ -278,7 +352,7 @@ export async function listIssueEvents(
         // `per_page` is accepted at runtime but absent from the generated query
         // type, so widen via cast.
         per_page: perPage,
-      },
+      }),
     });
     return unwrapPaginatedResult<IssueEvent[]>(
       result,

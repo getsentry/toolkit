@@ -39,7 +39,7 @@ export type ProguardMapping = {
   /** The UUID for this mapping (content-derived or user-forced). */
   uuid: string;
   /** Pre-read content buffer (avoids double-read when UUID was computed). */
-  content: Buffer;
+  content: Buffer<ArrayBuffer>;
 };
 
 /** Options for {@link uploadProguardMappings}. */
@@ -170,8 +170,9 @@ export async function uploadProguardMappings(
     return;
   }
 
-  // Step 5: Upload missing chunks in parallel across all mappings
+  // Step 5: Upload missing chunks, one mapping at a time
   for (const cm of chunkedMappings) {
+    // oxlint-disable-next-line no-await-in-loop -- each call already uploads its chunks at serverOptions.concurrency; one mapping at a time keeps that cap
     await uploadMissingBufferChunks({
       chunks: cm.chunks,
       missingChecksums,
@@ -205,8 +206,10 @@ async function pollDifAssembly(params: {
   const deadline = Date.now() + ASSEMBLE_MAX_WAIT_MS;
 
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
 
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const pollResult = await assemble();
 
     const { allDone } = checkAssembleResponse(pollResult, checksums, endpoint);

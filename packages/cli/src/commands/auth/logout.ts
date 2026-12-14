@@ -48,7 +48,7 @@ export type LogoutResult = {
   /** Accounts that were removed */
   removed?: AccountSummary[];
   /** Account that is active after logout, if any remain */
-  activeAccount?: AccountSummary;
+  activeAccount?: AccountSummary | undefined;
   /** Set when `all` was requested */
   all?: boolean;
 };
@@ -204,6 +204,7 @@ async function removeAccounts(accounts: AccountSummary[]): Promise<void> {
     (a, b) => Number(a.active) - Number(b.active),
   );
   for (const account of ordered) {
+    // oxlint-disable-next-line no-await-in-loop -- each removal promotes the next account, so accounts are removed in order
     await removeAccount(account.id, { promoteNext: true });
   }
 }

@@ -53,8 +53,10 @@ test("errors expose captured breadcrumbs, contexts, locals and editor actions", 
   expect(screen.getByText("Firefox")).toBeDefined();
   expect(screen.getByText("cartSize")).toBeDefined();
   expect(
-    screen.getByRole("link", { name: /Open in VS Code/ }).getAttribute("href"),
-  ).toContain("checkout.ts:12");
+    screen
+      .getByRole("link", { name: "Open in Grok Build" })
+      .getAttribute("href"),
+  ).toBe("cursor://file/app/checkout.ts:12");
   expect(screen.getByRole("button", { name: "Copy for AI" })).toBeDefined();
 });
 
@@ -302,8 +304,8 @@ test.each([
     );
     const create = vi.fn((_blob: Blob) => "blob:attachment");
     class TestURL extends URL {
-      static createObjectURL = create;
-      static revokeObjectURL = vi.fn();
+      static override createObjectURL = create;
+      static override revokeObjectURL = vi.fn();
     }
     vi.stubGlobal("URL", TestURL);
     render(<AttachmentDetail item={item!} />);
@@ -329,8 +331,8 @@ test("raw SSE envelopes decode attachment previews on demand and keep the origin
   ]);
   const create = vi.fn((_blob: Blob) => "blob:attachment");
   class TestURL extends URL {
-    static createObjectURL = create;
-    static revokeObjectURL = vi.fn();
+    static override createObjectURL = create;
+    static override revokeObjectURL = vi.fn();
   }
   vi.stubGlobal("URL", TestURL);
   render(

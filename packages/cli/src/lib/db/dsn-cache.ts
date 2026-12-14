@@ -14,6 +14,8 @@ import type {
   ResolvedProjectInfo,
 } from "../dsn/types.js";
 import { invocationState } from "../env.js";
+import { mapBounded } from "../fan-out.js";
+import { CONCURRENCY_LIMIT } from "../scan/constants.js";
 import { getDatabase, maybeCleanupCaches, recordCacheHit } from "./index.js";
 import { safeParseJson } from "./json.js";
 import { runUpsert, touchCacheEntry } from "./utils.js";
@@ -289,13 +291,13 @@ async function validateSourceMtimes(
   projectRoot: string,
   sourceMtimes: Record<string, number>,
 ): Promise<boolean> {
-  for (const [relativePath, cachedMtime] of Object.entries(sourceMtimes)) {
-    const fullPath = join(projectRoot, relativePath);
-    if (!(await validateFileMtime(fullPath, cachedMtime))) {
-      return false;
-    }
-  }
-  return true;
+  const matches = await mapBounded(
+    Object.entries(sourceMtimes),
+    ([relativePath, cachedMtime]) =>
+      validateFileMtime(join(projectRoot, relativePath), cachedMtime),
+    CONCURRENCY_LIMIT,
+  );
+  return matches.every(Boolean);
 }
 
 /**
@@ -310,13 +312,13 @@ async function validateDirMtimes(
   projectRoot: string,
   dirMtimes: Record<string, number>,
 ): Promise<boolean> {
-  for (const [relativePath, cachedMtime] of Object.entries(dirMtimes)) {
-    const fullPath = join(projectRoot, relativePath);
-    if (!(await validateDirMtime(fullPath, cachedMtime))) {
-      return false;
-    }
-  }
-  return true;
+  const matches = await mapBounded(
+    Object.entries(dirMtimes),
+    ([relativePath, cachedMtime]) =>
+      validateDirMtime(join(projectRoot, relativePath), cachedMtime),
+    CONCURRENCY_LIMIT,
+  );
+  return matches.every(Boolean);
 }
 
 /** Type guard: value is a plain object with all-numeric values (mtimes record). */

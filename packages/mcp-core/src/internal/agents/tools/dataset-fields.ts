@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { SentryApiService } from "../../../api-client";
+import { lookupKnownKey } from "../../type-guards";
 import { agentTool } from "./utils";
 
 export type DatasetType = "events" | "errors" | "replays" | "search_issues";
@@ -9,7 +10,7 @@ export interface DatasetField {
   key: string;
   name: string;
   totalValues: number;
-  examples?: string[];
+  examples?: string[] | undefined;
 }
 
 export interface DatasetFieldsResult {
@@ -104,6 +105,43 @@ const REPLAY_BUILT_IN_FIELDS = [
 ] as const;
 
 /**
+ * List the tags for a dataset from Sentry's tags API.
+ *
+ * Issue search covers error issues and issue platform issues, but the
+ * search_issues dataset only holds issue platform occurrences. Like Sentry's
+ * issue search UI, also list error event tags (dataset=events) so custom tags
+ * set only on errors are discoverable.
+ */
+async function listDatasetTags(
+  apiService: SentryApiService,
+  organizationSlug: string,
+  dataset: DatasetType,
+  projectId: string | undefined,
+): Promise<DatasetTag[]> {
+  const listTags = (tagDataset: DatasetType) =>
+    apiService.listTags({
+      organizationSlug,
+      dataset: tagDataset,
+      project: projectId,
+      statsPeriod: "14d",
+    });
+
+  if (dataset !== "search_issues") {
+    return await listTags(dataset);
+  }
+
+  const [issuePlatformTags, errorTags] = await Promise.all([
+    listTags("search_issues"),
+    listTags("events"),
+  ]);
+  const keys = new Set(issuePlatformTags.map((tag) => tag.key));
+  return [
+    ...issuePlatformTags,
+    ...errorTags.filter((tag) => !keys.has(tag.key)),
+  ];
+}
+
+/**
  * Discover available fields for a dataset by querying Sentry's tags API.
  * Replay search mirrors Sentry's UI by merging built-in replay fields, click/tap fields, and custom tags.
  */
@@ -112,18 +150,17 @@ export async function discoverDatasetFields(
   organizationSlug: string,
   dataset: DatasetType,
   options: {
-    projectId?: string;
+    projectId?: string | undefined;
   } = {},
 ): Promise<DatasetFieldsResult> {
   const { projectId } = options;
 
-  // Get available tags for the dataset
-  const tags = await apiService.listTags({
+  const tags = await listDatasetTags(
+    apiService,
     organizationSlug,
     dataset,
-    project: projectId,
-    statsPeriod: "14d",
-  });
+    projectId,
+  );
 
   if (dataset === "replays") {
     const fields = buildReplayFields(tags);
@@ -162,7 +199,7 @@ export function createDatasetFieldsTool(options: {
   apiService: SentryApiService;
   organizationSlug: string;
   dataset: DatasetType;
-  projectId?: string;
+  projectId?: string | undefined;
 }) {
   const { apiService, organizationSlug, dataset, projectId } = options;
   return agentTool({
@@ -292,16 +329,16 @@ export function getFieldExamples(
   };
 
   if (dataset === "search_issues") {
-    return issueExamples[key];
+    return lookupKnownKey(issueExamples, key);
   }
   if (dataset === "replays") {
-    return replayExamples[key];
+    return lookupKnownKey(replayExamples, key);
   }
   if (dataset === "events" || dataset === "errors") {
-    return eventExamples[key];
+    return lookupKnownKey(eventExamples, key);
   }
 
-  return commonExamples[key];
+  return lookupKnownKey(commonExamples, key);
 }
 
 /**

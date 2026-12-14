@@ -27,6 +27,7 @@ import {
   normalizeHttpOrigin,
   normalizeRegionBaseUrl,
 } from "./sentry-urls.js";
+import { rethrow } from "./rethrow.js";
 
 /**
  * Promise cache for org region resolution, keyed by orgSlug.
@@ -37,9 +38,20 @@ import {
  *
  * Rejected promises (e.g., AuthError) are automatically evicted so that
  * retries after re-authentication can succeed without restarting the CLI.
+ *
+ * A fallback from failed discovery (a 403 or 5xx on the org endpoint, or a
+ * network error) is never persisted to SQLite, but it stays here for
+ * {@link FALLBACK_RETRY_MS}. Without that, every page of a paginated call
+ * repeated the failed discovery request, retries included.
  */
 type RegionResolution = { cacheable: boolean; url: string };
 const regionCache = new Map<string, Promise<RegionResolution>>();
+
+/** How long a discovery fallback serves before discovery runs again. */
+const FALLBACK_RETRY_MS = 60_000;
+
+/** When each fallback in {@link regionCache} expires, by the same key. */
+const fallbackExpiresAt = new Map<string, number>();
 
 /**
  * Resolve the region URL for an organization.
@@ -67,12 +79,22 @@ export function resolveOrgRegion(orgSlug: string): Promise<string> {
   }
   const baseUrl = getApiBaseUrl(credential);
   const key = `${credential.identity}\0${baseUrl}\0${orgSlug}`;
-  return resolveCachedRegion(
-    regionCache,
-    key,
-    () => resolveOrgRegionUncached(orgSlug, credential, baseUrl),
-    (resolution) => resolution.cacheable,
-  ).then((resolution) => resolution.url);
+  const expiresAt = fallbackExpiresAt.get(key);
+  if (expiresAt !== undefined && expiresAt <= Date.now()) {
+    fallbackExpiresAt.delete(key);
+    regionCache.delete(key);
+  }
+  return resolveCachedRegion(regionCache, key, async () => {
+    const resolution = await resolveOrgRegionUncached(
+      orgSlug,
+      credential,
+      baseUrl,
+    );
+    if (!resolution.cacheable) {
+      fallbackExpiresAt.set(key, Date.now() + FALLBACK_RETRY_MS);
+    }
+    return resolution;
+  }).then((resolution) => resolution.url);
 }
 
 /** Sentry org slugs are never entirely numeric, so digits are an org id. */
@@ -82,8 +104,12 @@ const NUMERIC_ORG_ID = /^\d+$/;
  * Switch this invocation to the stored account that knows the org, if the
  * current one doesn't. Accepts DSN-style `oNNNN` identifiers and the bare
  * numeric ids DSN resolution can yield too.
+ *
+ * {@link resolveOrgRegion} does this before its lookup. Control-silo
+ * requests, which skip the region lookup, call it directly so the configured
+ * base URL is the server of the org's account.
  */
-function useAccountForOrg(orgSlug: string): void {
+export function useAccountForOrg(orgSlug: string): void {
   const numericId = stripDsnOrgPrefix(orgSlug);
   const orgId =
     numericId !== orgSlug || NUMERIC_ORG_ID.test(orgSlug)
@@ -153,7 +179,7 @@ async function resolveOrgRegionUncached(
     // Throw SDK errors so withAuthGuard can discriminate:
     // AuthError propagates, others fall back to default URL
     if (response.error !== undefined) {
-      throw response.error;
+      rethrow(response.error);
     }
 
     // Self-hosted instances may return a relative regionUrl (e.g. "/") which
@@ -167,7 +193,9 @@ async function resolveOrgRegionUncached(
     const responseIdentity = rawResponse
       ? getResponseCredentialIdentity(rawResponse)
       : undefined;
-    const rawRegionUrl = response.data?.links?.regionUrl;
+    // Sentry before 22.9 sends no `links`.
+    const links = response.data?.links as { regionUrl?: string } | undefined;
+    const rawRegionUrl = links?.regionUrl;
     const regionUrl = getResolvedRegionUrl(
       rawRegionUrl,
       responseOrigin,
@@ -242,6 +270,7 @@ function resolveOrgFromCache(orgSlug: string): string | undefined {
       return match.slug;
     }
   }
+  return undefined;
 }
 
 /**
@@ -302,7 +331,8 @@ export async function resolveEffectiveOrg(orgSlug: string): Promise<string> {
   // DSN numeric ID: refresh the full org list to populate ID → slug mapping.
   // listOrganizationsUncached() populates org_regions with slug, region, org_id, and name.
   try {
-    const { listOrganizationsUncached } = await import("./api-client.js");
+    const { listOrganizationsUncached } =
+      await import("./api/organizations.js");
     await listOrganizationsUncached();
   } catch (error) {
     // Same as above: the command fails downstream and is reported there.

@@ -764,7 +764,7 @@ export type ListTargetOptions = {
 export type ListTargetInput = {
   readonly target: ListTarget;
   /** Base URL of a pasted Sentry web URL, for `applySentryUrlContext` */
-  readonly baseUrl?: string;
+  readonly baseUrl?: string | undefined;
 };
 
 /**
@@ -881,14 +881,12 @@ export const ISSUE_SELECTORS: Readonly<Record<IssueSelector, string>> = {
 
 /**
  * {@link ISSUE_SELECTORS} as `fullDescription` lines of an issue format list,
- * `  @latest          - Most recent unresolved issue`.
- *
- * @param width - Column the selectors are padded to, to align with the
- *   other lines of the list
+ * `  @latest          - Most recent unresolved issue`, padded to align with
+ * the other lines of the list.
  */
-export function issueSelectorHelp(width = 16): string {
+export function issueSelectorHelp(): string {
   return Object.entries(ISSUE_SELECTORS)
-    .map(([selector, picks]) => `  ${selector.padEnd(width)} - ${picks}\n`)
+    .map(([selector, picks]) => `  ${selector.padEnd(16)} - ${picks}\n`)
     .join("");
 }
 

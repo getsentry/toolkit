@@ -16,14 +16,19 @@ import {
   type CredentialRequest,
   extractUrlPath,
   getValidatedResponseSource,
+  parseRetryDelayMs,
   type ResponseBodyMode,
-  type RetryPolicy,
   type TransportCache,
 } from "@sentry/api/client";
+import type { RetryPolicy } from "@sentry/http";
+import { sentryRetry } from "@sentry/toolkit-core/sentry-retry";
 import { sentry } from "./app-identity.js";
 import { formatAuthHeader } from "./auth-header.js";
 import { seedCompletions } from "./api/completion-seed.js";
-import { maybeWarnEnvTokenIgnored } from "./auth-hint.js";
+import {
+  maybeWarnClaimlessCiToken,
+  maybeWarnEnvTokenIgnored,
+} from "./auth-hint.js";
 import {
   DEFAULT_SENTRY_URL,
   getConfiguredSentryUrl,
@@ -46,12 +51,14 @@ import {
 } from "./db/auth.js";
 import {
   ApiError,
+  CliError,
   HostScopeError,
   MalformedAuthTokenError,
   RateLimitError,
   TimeoutError,
 } from "./errors.js";
 import { extractInputUrl } from "./fetch-input.js";
+import type { Http1Dispatcher, NodeRequestInit } from "./http1-dispatcher.js";
 import { isIdempotentOperation } from "./idempotent-operations.js";
 import { logger } from "./logger.js";
 import { isSentrySaasUrl } from "./sentry-urls.js";
@@ -61,10 +68,12 @@ import {
   lookupCachedResponse,
   storeCachedResponse,
 } from "./response-cache.js";
+import { scopeRequest } from "./target-scope.js";
 import { isManualHttpTracing, withTracingSpan } from "./telemetry.js";
 import {
   assertCredentialScope,
   isRequestOriginTrustedForContext,
+  isRequestOriginTrustedForCustomHeadersInContext,
 } from "./token-host.js";
 
 const log = logger.withTag("http");
@@ -88,8 +97,8 @@ const ENDPOINT_TIMEOUT_OVERRIDES: TimeoutOverride[] = [
 ];
 
 /**
- * Caps for automatic retries. Which statuses and methods retry is the shared
- * rule in `@sentry/api/client`.
+ * Caps for automatic retries. Which statuses and methods retry is Sentry's
+ * rule in `@sentry/toolkit-core/sentry-retry`.
  *
  * `maxDelayMs` caps the jittered backoff and the server-requested wait
  * (`Retry-After`, rate-limit reset); a longer server-requested wait is not
@@ -141,9 +150,11 @@ export function getResponseCredentialIdentity(
 
 /**
  * Reject requests whose host the credential is not scoped to, then add the
- * CLI's headers. The transport sets Authorization and User-Agent afterwards.
+ * CLI's headers. The transport sets Authorization afterwards.
  *
- * Only sets tracing and custom headers. Content-Type is intentionally NOT set
+ * Only sets User-Agent, tracing, and custom headers. User-Agent is set per
+ * request because it reads `SENTRY_PIPELINE` from the invocation's env, and
+ * library-mode invocations share one transport. Content-Type is intentionally NOT set
  * here — callers are responsible for setting it based on their needs:
  * - SDK functions set their own Content-Type
  * - apiRequestToRegion always sends JSON and sets it explicitly
@@ -161,6 +172,10 @@ function prepareHeaders(
   // SENTRY_HOST/SENTRY_URL without going through those guards.
   assertCredentialScope(input, credential);
 
+  if (!headers.has("User-Agent")) {
+    headers.set("User-Agent", getUserAgent());
+  }
+
   if (isManualHttpTracing()) {
     const traceData = getTraceData();
     if (traceData["sentry-trace"]) {
@@ -176,7 +191,7 @@ function prepareHeaders(
   applyCustomHeaders(
     headers,
     input,
-    isRequestOriginTrustedForContext(input, credential),
+    isRequestOriginTrustedForCustomHeadersInContext(input, credential),
   );
 }
 
@@ -260,7 +275,7 @@ function buildTimeoutHint(idempotent: boolean): string {
 async function fetchWithCustomTls(
   input: Request | string | URL,
   init: RequestInit | undefined,
-  dispatcher: RequestInit["dispatcher"],
+  dispatcher: Http1Dispatcher | undefined,
 ): Promise<Response> {
   // On Bun, this passes `tls: { ca }` to fetch(); on Node, the extra
   // property is harmless (Node honors NODE_EXTRA_CA_CERTS natively).
@@ -268,11 +283,12 @@ async function fetchWithCustomTls(
   if (customTls) {
     warnIfSaasWithEnvCa(extractInputUrl(input));
   }
-  return await fetch(input, {
+  const requestInit: NodeRequestInit = {
     ...init,
     ...customTls,
     ...(dispatcher && { dispatcher }),
-  });
+  };
+  return await fetch(input, requestInit);
 }
 
 /** Best-effort `detail` from a Sentry error body. */
@@ -304,6 +320,16 @@ const responseCache: TransportCache = {
     );
   },
 };
+
+/**
+ * Whether a failed attempt may be sent again: a timeout (the transport's
+ * `ApiTimeoutError`, mapped to {@link TimeoutError} only after the last
+ * attempt), or a network or body error. CLI errors, such as a TLS failure, a
+ * host-scope rejection, or an auth error, will not change on a retry.
+ */
+function isRetryableError(error: unknown): boolean {
+  return !(error instanceof CliError);
+}
 
 /** Wrap a request in an `http.client` span when the CLI traces HTTP by hand. */
 async function withHttpSpan(
@@ -352,13 +378,15 @@ function selectAccountForRequest({ url, scope }: CredentialRequest): void {
 
 /**
  * The CLI's transport options: stored credentials, host-scope checks, the
- * response cache, and the CLI's error classes. Retries, timeouts, the 401
- * refresh, and redirect validation are in `@sentry/api/client`.
+ * response cache, and the CLI's error classes. Timeouts, the 401 refresh,
+ * and redirect validation are in `@sentry/api/client`. The transport retries
+ * each attempt through {@link sentryRetry}.
  */
 function createCliTransport({
   credential,
   timeoutMs,
   dispatcher,
+  retryLockConflict,
 }: AuthenticatedFetchOptions) {
   return createApiTransport<CredentialContext>({
     credentials: {
@@ -373,16 +401,24 @@ function createCliTransport({
             "Authentication state was not available after refresh",
           );
         }
+        maybeWarnClaimlessCiToken(current);
         return current;
       },
       prepare: prepareCredential,
       refresh: refreshAfterUnauthorized,
       authorization: (current) => formatAuthHeader(current.token),
     },
-    retry: RETRY_POLICY,
+    retry: sentryRetry({
+      policy: RETRY_POLICY,
+      isRetryableError,
+      retryLockConflict: retryLockConflict === true,
+      onRetry: ({ attempt, delayMs }, { method, url }) =>
+        log.debug(
+          `${method} ${extractUrlPath(url)} → retry ${attempt + 1}/${RETRY_POLICY.maxRetries} after ${Math.round(delayMs)}ms`,
+        ),
+    }),
     timeoutMs: timeoutMs ?? resolveTimeoutMs,
     fetch: (input, init) => fetchWithCustomTls(input, init, dispatcher),
-    userAgent: getUserAgent(),
     prepareHeaders,
     isIdempotent: isIdempotentOperation,
     refreshedRequestHeader: RETRY_MARKER_HEADER,
@@ -406,8 +442,6 @@ function createCliTransport({
               buildTlsErrorDetail(error as Error),
             )
           : undefined,
-      rateLimited: async (response, { path, retryAfterMs }) =>
-        new RateLimitError(path, retryAfterMs, await readErrorDetail(response)),
     },
     cache: responseCache,
     logger: log,
@@ -439,8 +473,8 @@ function createCliTransport({
  * @returns A fetch-compatible function for use with @sentry/api SDK functions
  */
 type AuthenticatedFetchOptions = {
-  credential?: CredentialContext;
-  validatedRedirects?: boolean;
+  credential?: CredentialContext | undefined;
+  validatedRedirects?: boolean | undefined;
   /** Complete successful GET bodies inside the retry/timeout budget. */
   bufferResponseBody?: boolean;
   /**
@@ -449,7 +483,13 @@ type AuthenticatedFetchOptions = {
    * without this; set it for writes the server dedupes that the catalog
    * cannot match, such as chunk uploads to the server-provided URL.
    */
-  idempotent?: boolean;
+  idempotent?: boolean | undefined;
+  /**
+   * Also retry a 409, which the endpoint sends while another request holds
+   * its lock, such as release commits during a parallel `set-commits`. Only
+   * for endpoints whose 409 rejects the request before it changes anything.
+   */
+  retryLockConflict?: boolean | undefined;
   /**
    * Per-attempt timeout for every request through this fetch, replacing
    * {@link resolveTimeoutMs}. For callers whose URL comes from the server,
@@ -457,7 +497,7 @@ type AuthenticatedFetchOptions = {
    */
   timeoutMs?: number;
   /** undici dispatcher for every request, such as one from `createHttp1Dispatcher`. */
-  dispatcher?: RequestInit["dispatcher"];
+  dispatcher?: Http1Dispatcher | undefined;
 };
 
 function createAuthenticatedFetch(
@@ -481,26 +521,50 @@ function createAuthenticatedFetch(
 
     const method =
       init?.method ?? (input instanceof Request ? input.method : "GET");
-    return await transport.request(input, init, {
+    const path = extractUrlPath(input);
+    // Keyed by the SDK's Request, so read from `input` itself.
+    const responseBody =
+      method.toUpperCase() !== "GET"
+        ? "stream"
+        : ((input instanceof Request
+            ? sdkResponseBodyModes.get(input)
+            : undefined) ?? (options.bufferResponseBody ? "buffer" : "stream"));
+    // A target-scoped invocation (`limitToTarget`) refuses a request
+    // outside its scope here, for every caller. Its own lookups come back
+    // through this fetch.
+    const scoped = await scopeRequest(input, init, (lookup) =>
+      scopedFetch(lookup),
+    );
+    if (scoped.response) {
+      return scoped.response;
+    }
+    const response = await transport.request(scoped.input, init, {
       validateRedirects: options.validatedRedirects === true,
       idempotent: options.idempotent === true,
-      responseBody:
-        method.toUpperCase() !== "GET"
-          ? "stream"
-          : ((input instanceof Request
-              ? sdkResponseBodyModes.get(input)
-              : undefined) ??
-            (options.bufferResponseBody ? "buffer" : "stream")),
+      responseBody,
     });
+    if (response.status === 429) {
+      throw new RateLimitError(
+        path,
+        parseRetryDelayMs(response.status, response.headers),
+        await readErrorDetail(response),
+      );
+    }
+    await scoped.verify(response);
+    return response;
   };
   // Every API response, fresh or cached, seeds shell completion, so no API
   // function has to remember to. Awaited so a command that exits right
   // after its request still stores the entities.
-  return async (input, init) =>
+  const scopedFetch = async (
+    input: Request | string | URL,
+    init?: RequestInit,
+  ): Promise<Response> =>
     await seedCompletions(
       extractInputUrl(input),
       await authenticatedFetch(input, init),
     );
+  return scopedFetch;
 }
 
 /** Singleton authenticated fetch instance - reused across all requests */
@@ -518,6 +582,7 @@ function getAuthenticatedFetch(
     options.validatedRedirects ||
     options.bufferResponseBody ||
     options.idempotent ||
+    options.retryLockConflict ||
     options.timeoutMs !== undefined ||
     options.dispatcher
   ) {

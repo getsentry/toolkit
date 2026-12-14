@@ -1,11 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { assert, beforeEach, describe, expect, it, vi } from "vitest";
 import { signState } from "../oauth/state";
 import {
+  clientIdAlreadyApproved,
   getRememberedSkillsForClient,
   parseRedirectApproval,
   renderApprovalDialog,
   SKILL_PREFERENCES_COOKIE_NAME,
 } from "./approval-dialog";
+
+const { logError, logWarn } = vi.hoisted(() => ({
+  logError: vi.fn(),
+  logWarn: vi.fn(),
+}));
+
+vi.mock("@sentry/mcp-core/telem/logging", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@sentry/mcp-core/telem/logging")>()),
+  logError,
+  logWarn,
+}));
 
 function skillInputAttributes(html: string, skillId: string): string {
   const match = html.match(
@@ -31,6 +43,13 @@ function extractCookiePair(setCookie: string, cookieName: string): string {
   const rest = setCookie.slice(start);
   const end = rest.indexOf(";");
   return end === -1 ? rest : rest.slice(0, end);
+}
+
+/** Returns the signed state embedded in the approval form. */
+function extractSignedState(html: string): string {
+  const state = html.match(/name="state" value="([^"]+)"/)?.[1];
+  assert(state, "approval form should include a signed state");
+  return state;
 }
 
 describe("approval-dialog", () => {
@@ -87,6 +106,21 @@ describe("approval-dialog", () => {
       expectSkillChecked(html, "seer");
       expectSkillChecked(html, "triage");
       expectSkillChecked(html, "project-management");
+    });
+
+    it("does not show per-skill tool counts", async () => {
+      const response = await renderApprovalDialog(
+        new Request("https://example.com/oauth/authorize"),
+        {
+          client: mockClient,
+          server: { name: "Test Server" },
+          state: { oauthReqInfo: { clientId: "test-client" } },
+          cookieSecret: TEST_SECRET,
+        },
+      );
+      const html = await response.text();
+
+      expect(html).not.toMatch(/\d+ tools?\b/);
     });
 
     it("uses remembered skill defaults when provided", async () => {
@@ -183,12 +217,8 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain("Session scope");
-      expect(html).toContain("This session will be limited to the");
-      expect(html).toContain(">sentry</strong> organization");
-      expect(html).toContain(
-        "The permissions below apply only within this scope.",
-      );
+      expect(html).toContain('aria-label="Session scope"');
+      expect(html).toContain("Scoped to <strong>sentry</strong></p>");
     });
 
     it("should render project scope summary when provided", async () => {
@@ -208,8 +238,27 @@ describe("approval-dialog", () => {
 
       const html = await response.text();
 
-      expect(html).toContain(">javascript</strong> project");
-      expect(html).toContain(">sentry</strong> organization");
+      expect(html).toContain(
+        "Scoped to <strong>sentry</strong> / <strong>javascript</strong>",
+      );
+    });
+  });
+
+  describe("clientIdAlreadyApproved", () => {
+    it("treats an approval cookie with an empty signature as unsigned, without reporting an error", async () => {
+      const payload = btoa(JSON.stringify(["test-client"]));
+      const request = new Request("https://example.com/oauth/authorize", {
+        headers: { Cookie: `mcp-approved-clients=.${payload}` },
+      });
+
+      await expect(
+        clientIdAlreadyApproved(request, "test-client", TEST_SECRET),
+      ).resolves.toBe(false);
+      expect(logWarn).toHaveBeenCalledWith(
+        "Signed cookie signature verification failed",
+        expect.anything(),
+      );
+      expect(logError).not.toHaveBeenCalled();
     });
   });
 
@@ -235,12 +284,11 @@ describe("approval-dialog", () => {
       const html = await response.text();
 
       // Extract the signed state from the HTML form
-      const stateMatch = html.match(/name="state" value="([^"]+)"/);
-      expect(stateMatch).toBeTruthy();
-      const signedState = stateMatch![1];
+      const signedState = extractSignedState(html);
 
       // Step 2: Tamper with the state (try to change clientId)
       const [sig, b64] = signedState.split(".");
+      assert(sig && b64, "signed state should be <signature>.<payload>");
       const payload = JSON.parse(atob(b64));
 
       // Modify the clientId to a malicious one
@@ -319,8 +367,7 @@ describe("approval-dialog", () => {
       );
 
       const html = await response.text();
-      const stateMatch = html.match(/name="state" value="([^"]+)"/);
-      const encodedState = stateMatch![1];
+      const encodedState = extractSignedState(html);
 
       // Step 2: Submit valid form
       const formData = new FormData();
@@ -360,8 +407,7 @@ describe("approval-dialog", () => {
         },
       );
       const html = await response.text();
-      const stateMatch = html.match(/name="state" value="([^"]+)"/);
-      const encodedState = stateMatch![1];
+      const encodedState = extractSignedState(html);
 
       const formData = new FormData();
       formData.append("state", encodedState);
@@ -401,6 +447,7 @@ describe("approval-dialog", () => {
           redirectUri: "https://example.com/callback",
           scope: ["read"],
         };
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const encodedState = await signState(
           {
             req: { oauthReqInfo },
@@ -413,6 +460,7 @@ describe("approval-dialog", () => {
         formData.append("state", encodedState);
         formData.append("skill", "triage");
 
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const result = await parseRedirectApproval(
           new Request("https://example.com/oauth/authorize", {
             method: "POST",
@@ -474,6 +522,7 @@ describe("approval-dialog", () => {
         "client-0",
         "client-10",
       ]) {
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const encodedState = await signState(
           {
             req: {
@@ -492,6 +541,7 @@ describe("approval-dialog", () => {
         formData.append("state", encodedState);
         formData.append("skill", "triage");
 
+        // oxlint-disable-next-line no-await-in-loop -- each approval adds to the cookie the next one reads
         const result = await parseRedirectApproval(
           new Request("https://example.com/oauth/authorize", {
             method: "POST",
@@ -541,8 +591,7 @@ describe("approval-dialog", () => {
       );
 
       const html = await response.text();
-      const stateMatch = html.match(/name="state" value="([^"]+)"/);
-      const signedState = stateMatch![1];
+      const signedState = extractSignedState(html);
 
       // Try to verify with different secret
       const formData = new FormData();
@@ -556,6 +605,31 @@ describe("approval-dialog", () => {
 
       await expect(parseRedirectApproval(request, "secret-2")).rejects.toThrow(
         /invalid signature/i,
+      );
+    });
+
+    it("rejects signed state whose request has no redirect URI", async () => {
+      const now = Date.now();
+      const signedState = await signState(
+        {
+          req: { oauthReqInfo: { clientId: "test-client", scope: ["read"] } },
+          iat: now,
+          exp: now + 10 * 60 * 1000,
+        },
+        TEST_SECRET,
+      );
+
+      const formData = new FormData();
+      formData.append("state", signedState);
+      formData.append("skill", "inspect");
+
+      const request = new Request("https://example.com/oauth/authorize", {
+        method: "POST",
+        body: formData,
+      });
+
+      await expect(parseRedirectApproval(request, TEST_SECRET)).rejects.toThrow(
+        /could not extract clientId/i,
       );
     });
   });

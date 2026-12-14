@@ -49,6 +49,7 @@ import {
   destroyHttp1Dispatcher,
 } from "../http1-dispatcher.js";
 import { logger } from "../logger.js";
+import { resolveOrgRegion } from "../region.js";
 import { getSdkConfig } from "../sentry-client.js";
 import {
   getOrgSdkConfig,
@@ -188,18 +189,46 @@ export async function getChunkUploadOptions(
     `organizations/${orgSlug}/chunk-upload/`,
   );
 
-  // Self-hosted Sentry instances may return a chunk-upload URL that embeds
-  // DSN credentials (e.g. https://<token>@host/...). Node.js 25+ rejects
-  // constructing a fetch Request from such a URL per the Fetch spec. Strip
-  // them here — auth is already handled by the authFetch wrapper.
-  const parsedUrl = new URL(data.url);
-  if (parsedUrl.username || parsedUrl.password) {
-    parsedUrl.username = "";
-    parsedUrl.password = "";
-    return { ...data, url: parsedUrl.href };
-  }
+  // Self-hosted Sentry returns a relative chunk-upload URL when no upload or
+  // URL prefix is configured: either relative to the API root
+  // (`organizations/<org>/chunk-upload/`) or path-only (`/api/0/...`).
+  // Resolve it against the org's API root so chunk POSTs get an absolute URL.
+  const regionUrl = (await resolveOrgRegion(orgSlug)).replace(/\/+$/, "");
+  const parsedUrl = resolveChunkUploadUrl(data.url, regionUrl);
 
-  return data;
+  // Self-hosted Sentry instances may also return a chunk-upload URL that
+  // embeds DSN credentials (e.g. https://<token>@host/...). Node.js 25+
+  // rejects constructing a fetch Request from such a URL per the Fetch spec.
+  // Strip them here — auth is already handled by the authFetch wrapper.
+  parsedUrl.username = "";
+  parsedUrl.password = "";
+  if (parsedUrl.href === data.url) {
+    return data;
+  }
+  return { ...data, url: parsedUrl.href };
+}
+
+/**
+ * Resolve a server-returned chunk-upload URL against the org's region URL.
+ *
+ * A path-absolute value (`/api/0/...`) would otherwise replace the region
+ * URL's whole path, dropping the install prefix of a self-hosted Sentry
+ * served under a subpath (e.g. `https://host/sentry`). Keep that prefix
+ * unless the server already included it.
+ *
+ * Exported for testing.
+ */
+export function resolveChunkUploadUrl(url: string, regionUrl: string): URL {
+  const base = regionUrl.replace(/\/+$/, "");
+  if (url.startsWith("/") && !url.startsWith("//")) {
+    const prefix = new URL(`${base}/`).pathname.replace(/\/+$/, "");
+    const path =
+      prefix && url !== prefix && !url.startsWith(`${prefix}/`)
+        ? `${prefix}${url}`
+        : url;
+    return new URL(path, `${base}/`);
+  }
+  return new URL(url, `${base}/api/0/`);
 }
 
 /**
@@ -238,9 +267,9 @@ export function pickUploadEncoding(
  * with `concurrency=8`, eight uploads truly compress in parallel.
  */
 export async function encodeChunk(
-  buf: Buffer,
+  buf: Buffer<ArrayBuffer>,
   encoding: UploadEncoding | undefined,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   if (encoding === "zstd") {
     // pickUploadEncoding never selects zstd when the runtime lacks it, so this
     // should be unreachable. Fail loudly rather than return raw bytes that the
@@ -295,7 +324,7 @@ export async function uploadChunk(params: {
   const { chunk, tmpZipPath, encoding, fetch: authFetch, url } = params;
 
   const chunkFh = await open(tmpZipPath, "r");
-  let buf: Buffer;
+  let buf: Buffer<ArrayBuffer>;
   try {
     buf = Buffer.alloc(chunk.size);
     await chunkFh.read(buf, 0, chunk.size, chunk.offset);
@@ -345,6 +374,7 @@ export async function hashChunks(
     for (let offset = 0; offset < fileSize; offset += chunkSize) {
       const size = Math.min(chunkSize, fileSize - offset);
       const buf = Buffer.alloc(size);
+      // oxlint-disable-next-line no-await-in-loop -- reads the file into one reused buffer, one chunk at a time
       await fh.read(buf, 0, size, offset);
       const sha1 = createHash("sha1").update(buf).digest("hex");
       overallHasher.update(buf);
@@ -369,7 +399,7 @@ export async function hashChunks(
  * @returns Per-chunk metadata and an overall SHA-1 checksum of the entire buffer
  */
 export function hashBuffer(
-  content: Buffer,
+  content: Buffer<ArrayBuffer>,
   chunkSize: number,
 ): { chunks: ChunkInfo[]; overallChecksum: string } {
   const chunks: ChunkInfo[] = [];
@@ -503,7 +533,7 @@ export async function uploadMissingChunks(params: {
 /** One chunk's bytes, keyed by its checksum, ready to upload. */
 export type ChunkPayload = {
   sha1: string;
-  data: Buffer;
+  data: Buffer<ArrayBuffer>;
 };
 
 /**
@@ -553,8 +583,14 @@ async function uploadChunkBatch(params: {
 
   const fieldName = encoding === "gzip" ? "file_gzip" : "file";
   const form = new FormData();
-  for (const chunk of batch) {
-    const payload = await encodeChunk(chunk.data, encoding);
+  // The batch is capped by the server's chunksPerRequest, so encode it at once.
+  const encoded = await Promise.all(
+    batch.map(async (chunk) => ({
+      chunk,
+      payload: await encodeChunk(chunk.data, encoding),
+    })),
+  );
+  for (const { chunk, payload } of encoded) {
     form.append(
       fieldName,
       new Blob([payload], { type: "application/octet-stream" }),
@@ -573,14 +609,18 @@ async function uploadChunkBatch(params: {
 /**
  * Upload chunks in batched requests (see {@link batchChunkPayloads}), with
  * `concurrency` requests in flight at once.
+ *
+ * `onUploaded`, when given, is called after each batch finishes with that
+ * batch's uncompressed byte count, so callers can report upload progress.
  */
 export async function uploadChunkPayloads(params: {
   chunks: readonly ChunkPayload[];
   serverOptions: ChunkServerOptions;
   encoding: UploadEncoding | undefined;
   regionUrl: string;
+  onUploaded?: ((bytes: number) => void) | undefined;
 }): Promise<void> {
-  const { chunks, serverOptions, encoding, regionUrl } = params;
+  const { chunks, serverOptions, encoding, regionUrl, onUploaded } = params;
   if (chunks.length === 0) {
     return;
   }
@@ -590,14 +630,15 @@ export async function uploadChunkPayloads(params: {
   await withChunkUploadFetch(regionUrl, (authFetch) =>
     Promise.all(
       batchChunkPayloads(chunks, serverOptions).map((batch) =>
-        limit(() =>
-          uploadChunkBatch({
+        limit(async () => {
+          await uploadChunkBatch({
             batch,
             encoding,
             fetch: authFetch,
             url: serverOptions.url,
-          }),
-        ),
+          });
+          onUploaded?.(batch.reduce((sum, c) => sum + c.data.length, 0));
+        }),
       ),
     ),
   );
@@ -613,7 +654,7 @@ export async function uploadChunkPayloads(params: {
 export async function uploadMissingBufferChunks(params: {
   chunks: ChunkInfo[];
   missingChecksums: Set<string>;
-  content: Buffer;
+  content: Buffer<ArrayBuffer>;
   serverOptions: ChunkServerOptions;
   encoding: UploadEncoding | undefined;
   regionUrl: string;
@@ -693,7 +734,7 @@ export async function assembleArtifactBundle(
       `organizations/${org}/artifactbundle/assemble/`,
     );
   } catch (error) {
-    const projects = body.projects ?? [];
+    const { projects } = body;
     if (projects.length > 0 && isInvalidProjectsError(error)) {
       throw projectsNotFoundError(org, projects);
     }
@@ -745,8 +786,10 @@ export async function pollAssembly(params: {
   const deadline = Date.now() + deadlineMs;
 
   while (Date.now() < deadline) {
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     await new Promise((r) => setTimeout(r, ASSEMBLE_POLL_INTERVAL_MS));
 
+    // oxlint-disable-next-line no-await-in-loop -- sequential by design (poll/retry/stream/cursor)
     const pollResult = await assemble();
 
     if (pollResult.state === "ok") {

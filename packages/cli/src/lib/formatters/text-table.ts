@@ -32,9 +32,13 @@ import {
   BorderChars,
   type BorderStyle,
 } from "./border.js";
+import { stripAnsi } from "./strip-ansi.js";
 
 /** Column alignment. */
 export type Alignment = "left" | "right" | "center";
+
+/** Which end of a truncated cell gives way to "\u2026". */
+export type TruncateFrom = "start" | "end";
 
 /** Options for rendering a text table. */
 export type TextTableOptions = {
@@ -45,7 +49,7 @@ export type TextTableOptions = {
   /** Horizontal cell padding (each side). @default 1 */
   cellPadding?: number;
   /** Maximum table width in columns. @default process.stdout.columns or 80 */
-  maxWidth?: number;
+  maxWidth?: number | undefined;
   /** Per-column alignment (indexed by column). Defaults to "left". */
   alignments?: Array<Alignment | null>;
   /** Whether to include a separator row after the header. @default true */
@@ -55,7 +59,9 @@ export type TextTableOptions = {
   /** Per-column shrinkable flags. Non-shrinkable columns keep intrinsic width. */
   shrinkable?: boolean[];
   /** Truncate cells to one line with "\u2026" instead of wrapping. @default false */
-  truncate?: boolean;
+  truncate?: boolean | undefined;
+  /** Per-column end that truncation cuts. Defaults to "end". */
+  truncateFrom?: TruncateFrom[];
   /**
    * Hide the header row entirely (omit from rendered output).
    *
@@ -77,7 +83,7 @@ export type TextTableOptions = {
    *   borders (horizontal lines, vertical bars, corners) are colored with
    *   the given prefix, making the frame visually subdued relative to content.
    */
-  rowSeparator?: boolean | string;
+  rowSeparator?: boolean | string | undefined;
 };
 
 /**
@@ -106,6 +112,7 @@ export function renderTextTable(
     minWidths = [],
     shrinkable = [],
     truncate = false,
+    truncateFrom = [],
     rowSeparator = false,
   } = options;
 
@@ -145,7 +152,9 @@ export function renderTextTable(
 
   // Data rows
   for (const row of rows) {
-    allRows.push(wrapRow(row, columnWidths, cellPadding, truncate));
+    allRows.push(
+      wrapRow(row, columnWidths, cellPadding, truncate, truncateFrom),
+    );
   }
 
   // Render the grid
@@ -455,6 +464,32 @@ function truncateLine(line: string, maxWidth: number): string {
   return `${first}\u2026`;
 }
 
+const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+
+/**
+ * Truncate a single line to `maxWidth` from the start, keeping its end, such
+ * as the last folders of a path. Uses the same width as {@link truncateLine}.
+ * Cuts on grapheme boundaries. ANSI styling is dropped, since it cannot be
+ * cut safely from the left.
+ */
+function truncateLineStart(line: string, maxWidth: number): string {
+  const budget = Math.max(1, maxWidth - 2);
+  const chars = Array.from(
+    graphemes.segment(stripAnsi(line)),
+    (s) => s.segment,
+  );
+  let tail = "";
+  let width = 0;
+  for (let i = chars.length - 1; i >= 0; i--) {
+    const char = chars[i] ?? "";
+    const charWidth = stringWidth(char);
+    if (width + charWidth > budget) break;
+    tail = char + tail;
+    width += charWidth;
+  }
+  return `\u2026${tail}`;
+}
+
 /**
  * Wrap a row's cell values to their allocated column widths.
  * Returns an array of lines per cell (for multi-line rows).
@@ -464,6 +499,7 @@ function wrapRow(
   columnWidths: number[],
   cellPadding: number,
   truncate: boolean,
+  truncateFrom: TruncateFrom[] = [],
 ): string[][] {
   const wrappedCells: string[][] = [];
   for (let c = 0; c < columnWidths.length; c++) {
@@ -486,7 +522,11 @@ function wrapRow(
       });
       const subLines = wrapped.split("\n");
       if (truncate && subLines.length > 1) {
-        outputLines.push(truncateLine(inputLine, contentWidth));
+        outputLines.push(
+          truncateFrom[c] === "start"
+            ? truncateLineStart(inputLine, contentWidth)
+            : truncateLine(inputLine, contentWidth),
+        );
       } else {
         outputLines.push(...subLines);
       }

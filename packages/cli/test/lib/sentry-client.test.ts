@@ -11,6 +11,7 @@ import {
 } from "@sentry/node";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { setAuthToken } from "../../src/lib/db/auth.js";
+import { withEnv } from "../../src/lib/env.js";
 import { RateLimitError, TimeoutError } from "../../src/lib/errors.js";
 import {
   __injectTimeoutOverrideForTests,
@@ -18,6 +19,7 @@ import {
   getSdkConfig,
   resetAuthenticatedFetch,
 } from "../../src/lib/sentry-client.js";
+import type { Http1Dispatcher } from "../../src/lib/http1-dispatcher.js";
 import { initSentry } from "../../src/lib/telemetry.js";
 import { mockFetch, useEnvSandbox, useTestConfigDir } from "../helpers.js";
 
@@ -52,7 +54,7 @@ function jsonResponse(
   init: { status?: number; headers?: Record<string, string> } = {},
 ): Response {
   return new Response(JSON.stringify(body), {
-    status: init.status,
+    ...(init.status !== undefined && { status: init.status }),
     headers: { "Content-Type": "application/json", ...init.headers },
   });
 }
@@ -351,7 +353,9 @@ describe("non-idempotent requests", () => {
   test("replays a POST Request body after a 401 token refresh", async () => {
     // The server rejected the request before processing it, so the refresh
     // retry applies to every method.
-    process.env.SENTRY_CLIENT_ID = "test-client-id";
+    // The server rejected the request before processing it, so the refresh
+    // retry applies to every method.
+    process.env["SENTRY_CLIENT_ID"] = "test-client-id";
     setAuthToken("initial-token", 3600, "test-refresh-token");
     const seen: { auth: string | null; body: string }[] = [];
     globalThis.fetch = mockFetch(async (input, init) => {
@@ -699,7 +703,7 @@ describe("fetchWithTimeout internal timeout classification", () => {
 
 describe("dispatcher option", () => {
   test("passes the dispatcher to every fetch", async () => {
-    const dispatcher = {} as NonNullable<RequestInit["dispatcher"]>;
+    const dispatcher = {} as Http1Dispatcher;
     const seen: unknown[] = [];
     globalThis.fetch = mockFetch(async (_input, init) => {
       seen.push((init as { dispatcher?: unknown } | undefined)?.dispatcher);
@@ -772,9 +776,10 @@ describe("API request tracing", () => {
         init?.headers ?? (input instanceof Request ? input.headers : undefined),
       );
       const span = getActiveSpan();
-      activeSpanOp = span
-        ? spanToJSON(span).attributes?.[SEMANTIC_ATTRIBUTE_SENTRY_OP]
+      const op = span
+        ? spanToJSON(span).attributes[SEMANTIC_ATTRIBUTE_SENTRY_OP]
         : undefined;
+      activeSpanOp = typeof op === "string" ? op : undefined;
       return jsonResponse({ ok: true });
     });
     await startSpan({ name: "host", op: "test" }, () =>
@@ -835,5 +840,30 @@ describe("resolveTimeoutMs", () => {
         "https://us.sentry.io/api/0/autofixation-report/",
       ),
     ).toBe(30_000);
+  });
+});
+
+describe("User-Agent", () => {
+  test("uses each invocation's SENTRY_PIPELINE with one shared fetch", async () => {
+    const userAgents: (string | null)[] = [];
+    globalThis.fetch = mockFetch(async (input, init) => {
+      userAgents.push(new Request(input, init).headers.get("user-agent"));
+      return jsonResponse({ ok: true });
+    });
+    const url = `${REGION_URL}/api/0/organizations/`;
+
+    const { SENTRY_PIPELINE: _, ...env } = process.env;
+
+    await withEnv(
+      { ...env, SENTRY_PIPELINE: "github-action-release/3.9.2" },
+      () => getAuthenticatedFetch()(url),
+    );
+    await withEnv(env, () => getAuthenticatedFetch()(url));
+
+    expect(userAgents[0]).toMatch(
+      /^sentry-cli\/\S+ .* github-action-release\/3\.9\.2$/,
+    );
+    expect(userAgents[1]).toMatch(/^sentry-cli\//);
+    expect(userAgents[1]).not.toContain("github-action-release");
   });
 });

@@ -9,6 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { formatErrorForUser } from "../../internal/error-handling.js";
 import analyzeIssueWithSeer from "./analyze-issue-with-seer.js";
 
+const AUTO_RELOAD_URL =
+  "https://sentry-mcp-evals.sentry.io/settings/billing/overview/#open-seer-auto-reload-modal";
+
 describe("analyze_issue_with_seer", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -18,7 +21,7 @@ describe("analyze_issue_with_seer", () => {
         ({ params }) =>
           HttpResponse.json(
             createUnsupportedIssue({
-              shortId: String(params.issueId),
+              shortId: String(params["issueId"]),
             }),
           ),
       ),
@@ -43,9 +46,7 @@ describe("analyze_issue_with_seer", () => {
         issueUrl: undefined,
       },
       {
-        constraints: {
-          organizationSlug: undefined,
-        },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -125,9 +126,7 @@ describe("analyze_issue_with_seer", () => {
         issueUrl: undefined,
       },
       {
-        constraints: {
-          organizationSlug: undefined,
-        },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -190,9 +189,7 @@ describe("analyze_issue_with_seer", () => {
         issueId: "CLOUDFLARE-MCP-99",
       },
       {
-        constraints: {
-          organizationSlug: undefined,
-        },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -236,9 +233,7 @@ describe("analyze_issue_with_seer", () => {
         issueId: "CLOUDFLARE-MCP-500",
       },
       {
-        constraints: {
-          organizationSlug: undefined,
-        },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -292,9 +287,7 @@ describe("analyze_issue_with_seer", () => {
         issueId: "CLOUDFLARE-MCP-TIMEOUT",
       },
       {
-        constraints: {
-          organizationSlug: undefined,
-        },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -345,9 +338,7 @@ describe("analyze_issue_with_seer", () => {
         issueId: "CLOUDFLARE-MCP-ERRORS",
       },
       {
-        constraints: {
-          organizationSlug: undefined,
-        },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -355,6 +346,7 @@ describe("analyze_issue_with_seer", () => {
 
     // Fast-forward through polling intervals
     for (let i = 0; i < 10; i++) {
+      // oxlint-disable-next-line no-await-in-loop -- fake timers advance one poll at a time
       await vi.advanceTimersByTimeAsync(5000);
     }
 
@@ -405,9 +397,7 @@ describe("analyze_issue_with_seer", () => {
         instruction,
       },
       {
-        constraints: {
-          organizationSlug: undefined,
-        },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -448,7 +438,37 @@ describe("analyze_issue_with_seer", () => {
           "Your organization does not have enough credits to start an Autofix run.",
         code: "seer_out_of_credits",
       },
-      "Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
+      `Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}`,
+    ],
+    [
+      "out of credits, not enough credits",
+      {
+        detail:
+          "Your organization does not have enough credits to start an Autofix run.",
+        code: "seer_out_of_credits",
+        denialReason: "not_enough_credits",
+      },
+      `Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}:not_enough_credits`,
+    ],
+    [
+      "out of credits, null denial reason",
+      {
+        detail:
+          "Your organization does not have enough credits to start an Autofix run.",
+        code: "seer_out_of_credits",
+        denialReason: null,
+      },
+      `Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}`,
+    ],
+    [
+      "daily spend limit reached",
+      {
+        detail:
+          "Your organization does not have enough credits to start an Autofix run.",
+        code: "seer_out_of_credits",
+        denialReason: "daily_cap_exceeded",
+      },
+      `Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}:daily_cap_exceeded`,
     ],
     [
       "out of quota",
@@ -487,7 +507,7 @@ describe("analyze_issue_with_seer", () => {
           instruction: undefined,
         },
         {
-          constraints: { organizationSlug: undefined },
+          constraints: {},
           accessToken: "access-token",
           userId: "1",
         },
@@ -500,6 +520,89 @@ describe("analyze_issue_with_seer", () => {
       expect(getCallCount).toBe(1);
     },
   );
+
+  it.each([
+    [
+      "repos_not_linked",
+      "Seer Autofix requires repositories to be connected to this project before a new run can be started.",
+    ],
+    [
+      "scm_integration_required",
+      "Seer Autofix requires a supported SCM integration (GitHub or GitLab) to be installed for your organization before a new run can be started.",
+    ],
+  ])(
+    "explains why the run did not start when Sentry answers 409 (%s)",
+    async (code, detail) => {
+      let getCallCount = 0;
+
+      mswServer.use(
+        http.get(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-409/autofix/",
+          () => {
+            getCallCount++;
+            return HttpResponse.json({ autofix: null });
+          },
+        ),
+        http.post(
+          "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-409/autofix/",
+          () => HttpResponse.json({ detail, code }, { status: 409 }),
+        ),
+      );
+
+      const result = await analyzeIssueWithSeer.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          issueId: "CLOUDFLARE-MCP-409",
+          instruction: undefined,
+        },
+        {
+          constraints: {},
+          accessToken: "access-token",
+          userId: "1",
+        },
+      );
+
+      expect(result).toBe(
+        `# Seer Analysis for Issue CLOUDFLARE-MCP-409\n\n## Analysis Not Started\n\n${detail}\n\nRetrying won't help until someone sets this up in Sentry. Investigate without Seer by reading the issue and its events.\n`,
+      );
+      // No polling after a refused start.
+      expect(getCallCount).toBe(1);
+    },
+  );
+
+  it("still throws a 409 that is not a setup code", async () => {
+    mswServer.use(
+      http.get(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-409-OTHER/autofix/",
+        () => HttpResponse.json({ autofix: null }),
+      ),
+      http.post(
+        "https://sentry.io/api/0/organizations/sentry-mcp-evals/issues/CLOUDFLARE-MCP-409-OTHER/autofix/",
+        () =>
+          HttpResponse.json(
+            { detail: "Something else conflicted" },
+            { status: 409 },
+          ),
+      ),
+    );
+
+    await expect(
+      analyzeIssueWithSeer.handler(
+        {
+          organizationSlug: "sentry-mcp-evals",
+          regionUrl: null,
+          issueId: "CLOUDFLARE-MCP-409-OTHER",
+          instruction: undefined,
+        },
+        {
+          constraints: {},
+          accessToken: "access-token",
+          userId: "1",
+        },
+      ),
+    ).rejects.toThrow("Something else conflicted");
+  });
 
   it("names the accepted scopes when Sentry refuses the start for a missing scope", async () => {
     mswServer.use(
@@ -532,7 +635,7 @@ describe("analyze_issue_with_seer", () => {
           instruction: undefined,
         },
         {
-          constraints: { organizationSlug: undefined },
+          constraints: {},
           accessToken: "access-token",
           userId: "1",
         },
@@ -604,7 +707,7 @@ describe("analyze_issue_with_seer", () => {
         instruction: undefined,
       },
       {
-        constraints: { organizationSlug: undefined },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -670,7 +773,7 @@ describe("analyze_issue_with_seer", () => {
     expect(postCallCount).toBe(1);
     expect(result).toContain("## Analysis Not Started");
     expect(result).toContain(
-      "Your organization does not have enough credits to start an Autofix run.",
+      "Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
     );
     expect(result).toContain(
       "The previous analysis (Run ID: 456) failed before it finished. Its partial results:",
@@ -679,17 +782,50 @@ describe("analyze_issue_with_seer", () => {
     expect(result).toContain("The request used the wrong bottle ID.");
   });
 
-  it("explains a run that stopped because the org ran out of credits", async () => {
-    const { result } = await analyzeWithStates(
-      [{ autofix: null }, failedRun(456, "out_of_credits")],
-      () => HttpResponse.json({ run_id: 456 }),
-    );
-
-    expect(result).toContain("## Analysis Failed");
-    expect(result).toContain(
+  it.each([
+    [
+      undefined,
       "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
-    );
-  });
+      "",
+    ],
+    [
+      "daily_cap_exceeded",
+      "Your organization has reached its daily Seer spend limit. Someone with billing access can raise the limit in Sentry, or you can try again tomorrow.",
+      ":daily_cap_exceeded",
+    ],
+    [
+      "not_enough_credits",
+      "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
+      ":not_enough_credits",
+    ],
+    [
+      "constructor",
+      "Your organization does not have enough credits to continue your Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.",
+      "",
+    ],
+  ])(
+    "explains a run that stopped because the org ran out of credits, with credit denial reason %s",
+    async (creditDenialReason, message, reasonSuffix) => {
+      const run = failedRun(456, "out_of_credits");
+      const { result } = await analyzeWithStates(
+        [
+          { autofix: null },
+          {
+            autofix: {
+              ...run.autofix,
+              credit_denial_reason: creditDenialReason,
+            },
+          },
+        ],
+        () => HttpResponse.json({ run_id: 456 }),
+      );
+
+      expect(result).toContain("## Analysis Failed");
+      expect(result).toContain(
+        `${message}\n\n**Configure auto-reload**: ${AUTO_RELOAD_URL}${reasonSuffix}\n`,
+      );
+    },
+  );
 
   it("returns unsupported message for metric issues without calling Seer", async () => {
     let autofixRequests = 0;
@@ -716,9 +852,7 @@ describe("analyze_issue_with_seer", () => {
         instruction: undefined,
       },
       {
-        constraints: {
-          organizationSlug: undefined,
-        },
+        constraints: {},
         accessToken: "access-token",
         userId: "1",
       },
@@ -741,7 +875,6 @@ describe("analyze_issue_with_seer", () => {
         },
         {
           constraints: {
-            organizationSlug: undefined,
             projectSlug: "frontend",
           },
           accessToken: "access-token",

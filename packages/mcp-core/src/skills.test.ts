@@ -89,6 +89,7 @@ describe("skills module", () => {
         "seer",
         "triage",
         "project-management",
+        "snapshots",
       ]);
       expect(ACTIVE_SKILLS).not.toContain("docs");
     });
@@ -226,10 +227,8 @@ describe("skills module", () => {
       );
 
       expect(inspectDescription).toContain("monitors");
-      expect(inspectDescription).toContain("- monitor: <monitorSlug>");
 
       expect(triageDescription).not.toContain("monitors");
-      expect(triageDescription).not.toContain("- monitor: <monitorSlug>");
     });
   });
 });

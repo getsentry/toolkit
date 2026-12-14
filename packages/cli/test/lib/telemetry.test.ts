@@ -15,9 +15,10 @@ import {
   expect,
   test,
   vi,
+  type MockInstance,
 } from "vitest";
 import { formatAuthHeader } from "../../src/lib/auth-header.js";
-import { Database } from "../../src/lib/db/sqlite.js";
+import { __setDriverForTests, Database } from "../../src/lib/db/sqlite.js";
 import {
   ApiError,
   AuthError,
@@ -26,6 +27,7 @@ import {
 } from "../../src/lib/errors.js";
 import {
   createTracedDatabase,
+  dropChunkModules,
   getSentryTracePropagationTargets,
   initSentry,
   isEbadfError,
@@ -560,9 +562,10 @@ describe("isEpipeError", () => {
   });
 
   test("detects EPIPE in node_system_error context", () => {
-    const event = {
+    const event: Sentry.ErrorEvent = {
+      type: undefined,
       contexts: { node_system_error: { code: "EPIPE" } },
-    } as Sentry.ErrorEvent;
+    };
     expect(isEpipeError(event)).toBe(true);
   });
 
@@ -596,9 +599,10 @@ describe("isEbadfError", () => {
   });
 
   test("detects EBADF in node_system_error context", () => {
-    const event = {
+    const event: Sentry.ErrorEvent = {
+      type: undefined,
       contexts: { node_system_error: { code: "EBADF" } },
-    } as Sentry.ErrorEvent;
+    };
     expect(isEbadfError(event)).toBe(true);
   });
 
@@ -611,6 +615,43 @@ describe("isEbadfError", () => {
 
   test("returns false for events without exceptions or contexts", () => {
     expect(isEbadfError({} as Sentry.ErrorEvent)).toBe(false);
+  });
+});
+
+describe("dropChunkModules", () => {
+  test("drops content-hashed chunk modules and keeps stable ones", () => {
+    const event: Sentry.ErrorEvent = {
+      type: undefined,
+      exception: {
+        values: [
+          {
+            stacktrace: {
+              frames: [
+                { module: "@sentry.cli.dist:chunk-YAYT2EDP" },
+                { module: "sentry.dist:chunk-WO4CZ5E5" },
+                { module: "chunk-TMTDOOET" },
+                { module: "sentry.dist:index" },
+                { module: "sentry.dist:lazy-telemetry" },
+                { module: "loader" },
+                { filename: "/dist/chunk-TMTDOOET.cjs" },
+              ],
+            },
+          },
+        ],
+      },
+    };
+
+    dropChunkModules(event);
+
+    expect(event.exception?.values?.[0]?.stacktrace?.frames).toEqual([
+      {},
+      {},
+      {},
+      { module: "sentry.dist:index" },
+      { module: "sentry.dist:lazy-telemetry" },
+      { module: "loader" },
+      { filename: "/dist/chunk-TMTDOOET.cjs" },
+    ]);
   });
 });
 
@@ -688,10 +729,34 @@ describe("setOrgProjectContext", () => {
       setOrgProjectContext(["org1", "org2"], ["proj1", "proj2"]),
     ).not.toThrow();
   });
+
+  test("sets organization.slug for a single org", () => {
+    const setTagSpy = vi.spyOn(Sentry, "setTag");
+    try {
+      setOrgProjectContext(["my-org"], []);
+      expect(setTagSpy).toHaveBeenCalledWith("organization.slug", "my-org");
+    } finally {
+      setTagSpy.mockRestore();
+    }
+  });
+
+  test("leaves organization.slug unset for multiple orgs", () => {
+    const setTagSpy = vi.spyOn(Sentry, "setTag");
+    try {
+      setOrgProjectContext(["org1", "org2"], []);
+      expect(setTagSpy).toHaveBeenCalledWith("sentry.org", "org1,org2");
+      expect(setTagSpy).not.toHaveBeenCalledWith(
+        "organization.slug",
+        expect.anything(),
+      );
+    } finally {
+      setTagSpy.mockRestore();
+    }
+  });
 });
 
 describe("setFlagContext", () => {
-  let setTagSpy: ReturnType<typeof spyOn>;
+  let setTagSpy: MockInstance<(typeof Sentry)["setTag"]>;
 
   beforeEach(() => {
     setTagSpy = vi.spyOn(Sentry, "setTag");
@@ -821,7 +886,7 @@ describe("setFlagContext", () => {
 });
 
 describe("setArgsContext", () => {
-  let setContextSpy: ReturnType<typeof spyOn>;
+  let setContextSpy: MockInstance<(typeof Sentry)["setContext"]>;
 
   beforeEach(() => {
     setContextSpy = vi.spyOn(Sentry, "setContext");
@@ -1011,6 +1076,23 @@ describe("withTracingSpan", () => {
 });
 
 describe("createTracedDatabase", () => {
+  test.each([
+    ["node", "native"],
+    ["wasm", "wasm"],
+  ] as const)("tags a %s driver run as cli.sqlite_driver=%s", (kind, tag) => {
+    const setTagSpy = vi.spyOn(Sentry, "setTag");
+    __setDriverForTests(kind);
+    const db = new Database(":memory:");
+    try {
+      createTracedDatabase(db);
+      expect(setTagSpy).toHaveBeenCalledWith("cli.sqlite_driver", tag);
+    } finally {
+      db.close();
+      __setDriverForTests(null);
+      setTagSpy.mockRestore();
+    }
+  });
+
   test("wraps database and traces query().get()", () => {
     const db = new Database(":memory:");
     db.exec("CREATE TABLE test (id INTEGER PRIMARY KEY, name TEXT)");
@@ -1100,7 +1182,7 @@ describe("createTracedDatabase", () => {
 
     // columnNames is bun:sqlite-specific; skip assertion on Node.js
     if ("columnNames" in stmt) {
-      expect(stmt.columnNames).toEqual(["id", "name"]);
+      expect(stmt["columnNames"]).toEqual(["id", "name"]);
     }
     expect(typeof stmt.toString).toBe("function");
 
@@ -1122,8 +1204,9 @@ describe("createTracedDatabase", () => {
     }
 
     // finalize() is bun:sqlite-specific; skip on Node.js
-    if (typeof stmt.finalize === "function") {
-      expect(() => stmt.finalize()).not.toThrow();
+    const finalize = stmt["finalize"];
+    if (typeof finalize === "function") {
+      expect(() => finalize.call(stmt)).not.toThrow();
     }
 
     db.close();

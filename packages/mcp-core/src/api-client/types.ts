@@ -55,16 +55,11 @@ import type {
   AssignedToSchema,
   AutofixRunSchema,
   AutofixRunStateSchema,
-  SearchAgentStartSchema,
-  SearchAgentStateSchema,
   ClientKeyListSchema,
   ClientKeySchema,
   CommitListSchema,
   CommitSchema,
   CommittersResponseSchema,
-  DashboardListItemSchema,
-  DashboardSchema,
-  DashboardWidgetSchema,
   DefaultEventSchema,
   DeployListSchema,
   DeploySchema,
@@ -81,6 +76,7 @@ import type {
   FlamegraphProfileSchema,
   FlamegraphSchema,
   GenericEventSchema,
+  ISSUE_RELATION_TYPES,
   IssueActivityListResponseSchema,
   IssueActivitySchema,
   IssueAlertRuleListSchema,
@@ -93,8 +89,6 @@ import type {
   IssueSchema,
   IssueTagKeyListSchema,
   IssueTagValuesSchema,
-  MetricAlertRuleListSchema,
-  MetricAlertRuleSchema,
   MonitorCheckInListSchema,
   MonitorCheckInSchema,
   MonitorListSchema,
@@ -112,6 +106,8 @@ import type {
   ProjectListSchema,
   ProjectRepositoryMappingSchema,
   ProjectSchema,
+  RELATED_ISSUE_TYPES,
+  RelatedIssuesResponseSchema,
   ReleaseDetailsSchema,
   ReleaseListSchema,
   ReleaseSchema,
@@ -120,10 +116,12 @@ import type {
   SentryAppComponentListSchema,
   SentryAppExternalRequestOptionsSchema,
   SentryAppInstallationListSchema,
+  SourceMapDebugSchema,
   StacktraceLinkSchema,
   TagListSchema,
   TagSchema,
   TeamListSchema,
+  ProjectMemberListSchema,
   TeamSchema,
   TraceIssueSchema,
   TraceMetaSchema,
@@ -160,16 +158,16 @@ export type AlertRuleProjectScope = z.infer<typeof AlertRuleProjectScopeSchema>;
 export type Detector = z.infer<typeof DetectorSchema>;
 export type MetricMonitorUpdate = {
   name?: string;
-  description?: string | null;
+  description?: string | null | undefined;
   enabled?: boolean;
-  owner?: string | null;
+  owner?: string | null | undefined;
   workflowIds?: string[];
   config?: Record<string, unknown>;
   conditionGroup?: {
-    id?: string | number;
+    id?: string | number | undefined;
     logicType: string;
     conditions: Array<{
-      id?: string | number;
+      id?: string | number | undefined;
       type: string;
       comparison: unknown;
       conditionResult: unknown;
@@ -182,7 +180,7 @@ export type MetricMonitorUpdate = {
     timeWindow: number;
     environment: string | null;
     eventTypes: string[];
-    extrapolationMode?: string | null;
+    extrapolationMode?: string | null | undefined;
   }>;
 };
 export type MetricMonitorCreate = Pick<
@@ -199,14 +197,13 @@ export type AlertRuleUpdate = {
   name: string;
   enabled: boolean;
   config?: Record<string, unknown>;
-  environment?: string | null;
-  owner?: string | null;
-  triggers?: NonNullable<IssueAlertRule["triggers"]>;
+  environment?: string | null | undefined;
+  owner?: string | null | undefined;
+  triggers?: NonNullable<IssueAlertRule["triggers"]> | undefined;
   actionFilters?: NonNullable<IssueAlertRule["actionFilters"]>;
   detectorIds?: string[];
 };
 export type AlertRuleCreate = AlertRuleUpdate & { detectorIds: string[] };
-export type MetricAlertRule = z.infer<typeof MetricAlertRuleSchema>;
 export type ClientKey = z.infer<typeof ClientKeySchema>;
 export type Release = z.infer<typeof ReleaseSchema>;
 export type ReleaseDetails = z.infer<typeof ReleaseDetailsSchema>;
@@ -250,22 +247,24 @@ export type Event =
   | GenericEvent
   | UnknownEvent;
 export type StacktraceLink = z.infer<typeof StacktraceLinkSchema>;
+export type SourceMapDebug = z.infer<typeof SourceMapDebugSchema>;
+export type RelatedIssues = z.infer<typeof RelatedIssuesResponseSchema>;
+export type RelatedIssueType = (typeof RELATED_ISSUE_TYPES)[number];
+export type IssueRelationType = (typeof ISSUE_RELATION_TYPES)[number];
 
 export type EventAttachment = z.infer<typeof EventAttachmentSchema>;
 export type Tag = z.infer<typeof TagSchema>;
 export type AutofixRun = z.infer<typeof AutofixRunSchema>;
 export type AutofixRunState = z.infer<typeof AutofixRunStateSchema>;
-export type SearchAgentStart = z.infer<typeof SearchAgentStartSchema>;
-export type SearchAgentState = z.infer<typeof SearchAgentStateSchema>;
 export type AssignedTo = z.infer<typeof AssignedToSchema>;
 export type ReplayDetails = z.infer<typeof ReplayDetailsSchema>;
 export type ReplayList = z.infer<typeof ReplayListResponseSchema>["data"];
 
 export type OrganizationList = z.infer<typeof OrganizationListSchema>;
 export type TeamList = z.infer<typeof TeamListSchema>;
+export type ProjectMemberList = z.infer<typeof ProjectMemberListSchema>;
 export type ProjectList = z.infer<typeof ProjectListSchema>;
 export type IssueAlertRuleList = z.infer<typeof IssueAlertRuleListSchema>;
-export type MetricAlertRuleList = z.infer<typeof MetricAlertRuleListSchema>;
 export type ReleaseList = z.infer<typeof ReleaseListSchema>;
 export type DeployList = z.infer<typeof DeployListSchema>;
 export type CommitList = z.infer<typeof CommitListSchema>;
@@ -288,11 +287,6 @@ export type OrganizationEnvironmentList = z.infer<
 >;
 export type TagList = z.infer<typeof TagListSchema>;
 export type ClientKeyList = z.infer<typeof ClientKeyListSchema>;
-
-// Dashboard types
-export type Dashboard = z.infer<typeof DashboardSchema>;
-export type DashboardListItem = z.infer<typeof DashboardListItemSchema>;
-export type DashboardWidget = z.infer<typeof DashboardWidgetSchema>;
 
 // Trace types
 export type TraceMeta = z.infer<typeof TraceMetaSchema>;
@@ -329,9 +323,9 @@ export type LegacySpeedscopeProfile = z.infer<
 >;
 
 export function isLegacySpeedscopeProfile(
-  profile: TransactionProfile | LegacySpeedscopeProfile,
+  profile: TransactionProfile | ProfileChunk | LegacySpeedscopeProfile,
 ): profile is LegacySpeedscopeProfile {
-  return profile.format === "speedscope";
+  return "format" in profile && profile.format === "speedscope";
 }
 export type TransactionProfileSample = z.infer<
   typeof TransactionProfileSampleSchema

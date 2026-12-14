@@ -1,8 +1,7 @@
 import { getActiveSpan } from "@sentry/core";
 import { z } from "zod";
+import { ApiValidationError } from "../../api-client";
 import { UserInputError } from "../../errors";
-import { hasAgentProvider } from "../../internal/agents/provider-factory";
-import { withProviderFallback } from "../../internal/agents/provider-fallback";
 import { apiServiceFromContext } from "../../internal/tool-helpers/api";
 import { defineTool } from "../../internal/tool-helpers/define";
 import { ensureIssueWithinProjectConstraint } from "../../internal/tool-helpers/issue";
@@ -14,96 +13,46 @@ import {
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 import type { ServerContext } from "../../types";
-import { searchIssueEventsAgent } from "../support/search-issue-events/agent";
+import { suggestSearchIssueEventsFix } from "../support/search-issue-events/agent";
 import { RECOMMENDED_FIELDS } from "../support/search-issue-events/config";
 import {
   buildIssueEventResults,
   searchIssueEventsOutputSchema,
 } from "../support/search-issue-events/results";
+import {
+  EVENT_SEARCH_SYNTAX_POINTER,
+  ISSUE_EVENT_QUERY_DESCRIPTION,
+} from "../support/search-events/search-syntax";
+import { timeRangeFromTimestampFilters } from "../support/search-events/utils";
 import { parseIssueParams } from "../support/search-issue-events/utils";
-
-function buildIssueEventSearchRepairPrompt(params: {
-  query?: string;
-  sort?: string;
-  statsPeriod?: string;
-}): string {
-  return [
-    "Fix this Sentry issue event search request.",
-    "The query may be natural language or already-valid Sentry event search syntax.",
-    "Preserve valid explicit parameters, but correct query syntax, fields, sort, and time range when they conflict or would fail.",
-    "",
-    `User query: ${params.query || "(empty)"}`,
-    "Current parameters:",
-    JSON.stringify(
-      {
-        sort: params.sort ?? null,
-        statsPeriod: params.statsPeriod ?? null,
-      },
-      null,
-      2,
-    ),
-  ].join("\n");
-}
 
 export default defineTool({
   name: "search_issue_events",
   title: "Search Issue Events",
   skills: ["inspect", "triage"], // Available in inspect and triage skills
   requiredScopes: ["event:read"],
-  description: [
-    "Search and filter events within a specific issue.",
-    "",
-    "Provide `query` as natural language or Sentry event search syntax. When an embedded agent is configured, it fixes filters and time range before running. Results are always newest first; fields and sort only shape the Sentry link.",
-    "",
-    "The tool automatically constrains results to the specified issue.",
-    "",
-    "Common Query Filters:",
-    "- environment:production - Filter by environment",
-    "- release:1.0.0 - Filter by release version",
-    "- user.email:alice@example.com - Filter by user",
-    "- trace:TRACE_ID - Filter by trace ID",
-    "",
-    "For cross-issue searches use search_issues. For single issue or event details use get_sentry_resource.",
-    "",
-    "<examples>",
-    "search_issue_events(issueId='MCP-41', organizationSlug='my-org', query='from last hour')",
-    "search_issue_events(issueId='MCP-41', organizationSlug='my-org', query='environment:production')",
-    "search_issue_events(issueUrl='https://sentry.io/.../issues/123/', query='release:v1.0.0', period='7d')",
-    "</examples>",
-  ].join("\n"),
+  description: `Search and filter the individual events (occurrences) of one Sentry issue, newest first, by environment, release, user, trace, or time. ${EVENT_SEARCH_SYNTAX_POINTER} Use search_issues to search across issues.`,
   inputSchema: {
     // Issue identification - one method required
     organizationSlug: ParamOrganizationSlug.nullable()
       .default(null)
       .describe(
-        "Organization slug. Required when using issueId. Not needed when using issueUrl.",
+        "The organization slug, from `find_organizations`. Not needed with an issue URL.",
       ),
     issueId: z
       .string()
       .optional()
       .describe(
-        "Issue ID (e.g., 'MCP-41', 'PROJECT-123'). Requires organizationSlug. Alternatively, use issueUrl.",
+        "The issue short ID, e.g. `PROJECT-123`. Give this or issueUrl.",
       ),
-    issueUrl: z
-      .string()
-      .url()
-      .optional()
-      .describe(
-        "Full Sentry issue URL (e.g., 'https://sentry.io/organizations/my-org/issues/123/'). Includes both organization and issue ID.",
-      ),
+    issueUrl: z.string().url().optional().describe("The Sentry issue URL."),
 
-    query: z
-      .string()
-      .trim()
-      .optional()
-      .describe(
-        "Natural language or Sentry event search query syntax for filtering within the issue.",
-      ),
+    query: z.string().trim().optional().describe(ISSUE_EVENT_QUERY_DESCRIPTION),
     sort: z
       .string()
       .optional()
       .describe(
-        "Sort for the Sentry link (prefix with - for descending). Results are always newest first. Default: -timestamp",
+        "Sort for the Sentry link only, e.g. `-timestamp`; returned events are always newest first.",
       ),
     period: ParamPeriod.optional(),
 
@@ -111,11 +60,9 @@ export default defineTool({
     projectSlug: ParamProjectSlug.nullable()
       .default(null)
       .describe(
-        "Project slug for better tag discovery. Optional - helps find project-specific tags.",
+        "The project slug. Helps suggest fixes that use project-specific tags.",
       ),
-    regionUrl: ParamRegionUrl.nullable()
-      .default(null)
-      .describe("Sentry region URL. Optional - defaults to main region."),
+    regionUrl: ParamRegionUrl.nullable().default(null),
 
     // Output control
     limit: z
@@ -123,13 +70,7 @@ export default defineTool({
       .min(1)
       .max(100)
       .default(50)
-      .describe("Maximum number of events to return (1-100, default: 50)"),
-    includeExplanation: z
-      .boolean()
-      .default(false)
-      .describe(
-        "Include explanation of how the query was translated or repaired",
-      ),
+      .describe("Maximum events to return."),
   },
   outputSchema: searchIssueEventsOutputSchema,
   annotations: {
@@ -161,7 +102,7 @@ export default defineTool({
       projectSlug: context.constraints.projectSlug,
     });
 
-    // Resolve project ID if project slug provided (for better tag discovery in NL mode)
+    // Resolve the project ID, if given, so suggestions see its tags.
     let projectId: string | undefined;
     if (params.projectSlug) {
       try {
@@ -176,76 +117,56 @@ export default defineTool({
       }
     }
 
-    let query: string;
-    let fields: string[];
-    let sortParam: string;
-    let timeParams: { statsPeriod?: string; start?: string; end?: string };
-    let explanation: string | undefined;
-
-    if (hasAgentProvider()) {
-      // Agent mode: repair either natural language or already-structured params.
-      // If the optional AI provider is unavailable, execute the direct request.
-      const parsed = await withProviderFallback<
-        Awaited<ReturnType<typeof searchIssueEventsAgent>>["result"]
-      >({
-        operation: "search_issue_events.rewrite",
-        fallback: () => ({
-          query: params.query ?? "",
-          fields: RECOMMENDED_FIELDS,
-          // Treat empty string like missing so fallback matches direct mode.
-          sort: params.sort || "-timestamp",
-          timeRange: { statsPeriod: params.period ?? "14d" },
-          explanation: "",
-        }),
-        run: async () =>
-          (
-            await searchIssueEventsAgent({
-              query: buildIssueEventSearchRepairPrompt({
-                query: params.query,
-                sort: params.sort,
-                statsPeriod: params.period,
-              }),
-              organizationSlug,
-              apiService,
-              projectId,
-            })
-          ).result,
+    // The query runs as written. When Sentry rejects it or it matches
+    // nothing, the agent only suggests a fix, which the caller can choose to
+    // run.
+    const query = params.query ?? "";
+    const fields = RECOMMENDED_FIELDS;
+    // Empty string is allowed by the schema; treat it like missing.
+    const sortParam = params.sort || "-timestamp";
+    // `period`, else the bounds of absolute `timestamp:` filters, so the 14d
+    // default doesn't cut them off.
+    const timeParams: { statsPeriod?: string; start?: string; end?: string } =
+      params.period !== undefined
+        ? { statsPeriod: params.period }
+        : (timeRangeFromTimestampFilters(params.query) ?? {
+            statsPeriod: "14d",
+          });
+    const suggestFix = (problem: string) =>
+      suggestSearchIssueEventsFix({
+        query,
+        problem,
+        statsPeriod: params.period,
+        organizationSlug,
+        apiService,
+        projectId,
       });
 
-      if (!parsed.sort) {
-        throw new UserInputError(
-          `Search Issue Events Agent response missing required 'sort' parameter. Received: ${JSON.stringify(parsed, null, 2)}. The agent must specify how to sort results (e.g., '-timestamp' for newest first).`,
-        );
+    let eventsResponse: Awaited<
+      ReturnType<typeof apiService.listEventsForIssue>
+    >;
+    try {
+      eventsResponse = await apiService.listEventsForIssue({
+        organizationSlug,
+        issueId,
+        query,
+        limit: params.limit,
+        ...timeParams,
+      });
+    } catch (error) {
+      if (!(error instanceof ApiValidationError)) {
+        throw error;
       }
-
-      query = parsed.query || "";
-      sortParam = parsed.sort;
-      explanation = parsed.explanation;
-
-      const requestedFields = parsed.fields;
-      fields =
-        requestedFields.length > 0 ? requestedFields : RECOMMENDED_FIELDS;
-
-      timeParams = parsed.timeRange
-        ? { ...parsed.timeRange }
-        : { statsPeriod: "14d" };
-    } else {
-      // Direct mode: use provided params as-is
-      query = params.query ?? "";
-      fields = RECOMMENDED_FIELDS;
-      // Empty string is allowed by the schema; treat it like missing.
-      sortParam = params.sort || "-timestamp";
-      timeParams = { statsPeriod: params.period ?? "14d" };
+      const suggestion = await suggestFix(
+        `Sentry rejected it as written: ${error.toUserMessage()}`,
+      );
+      if (!suggestion) {
+        throw error;
+      }
+      throw new UserInputError(`${error.toUserMessage()}\n\n${suggestion}`, {
+        cause: error,
+      });
     }
-
-    // Execute search using issue-specific endpoint
-    const eventsResponse = await apiService.listEventsForIssue({
-      organizationSlug,
-      issueId,
-      query,
-      limit: params.limit,
-      ...timeParams,
-    });
 
     // Generate explorer URL (include issue: prefix for the explorer)
     const explorerQuery = query
@@ -285,6 +206,12 @@ export default defineTool({
       "gen_ai.tool.call.result.count",
       eventsResponse.length,
     );
+    const emptySuggestion =
+      eventsResponse.length === 0
+        ? await suggestFix(
+            "It ran as written and matched no events of this issue. If a filter key or value looks wrong, such as a misspelled tag or a value in the wrong format, suggest a corrected query. Otherwise return the query unchanged.",
+          )
+        : null;
 
     const naturalLanguageContext = params.query
       ? `Events in issue ${issueId}: ${params.query}`
@@ -300,7 +227,9 @@ export default defineTool({
       query,
       timeRange: timeParams,
       sort: sortParam,
-      explanation: params.includeExplanation ? explanation : undefined,
+      queryNotes: emptySuggestion
+        ? [`**Note:** Nothing matched the query as written. ${emptySuggestion}`]
+        : [],
       experimentalMode: context.experimentalMode ?? false,
       availableToolNames: context.availableToolNames,
       directToolNames: context.directToolNames,

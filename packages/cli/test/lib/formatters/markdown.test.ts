@@ -45,7 +45,7 @@ function withEnv(
   const savedEnv: Record<string, string | undefined> = {};
   const savedTTY = process.stdout.isTTY;
 
-  for (const [key, val] of Object.entries(vars)) {
+  for (const [key, val] of Object.entries<string | undefined>(vars)) {
     savedEnv[key] = process.env[key];
     if (val === undefined) {
       delete process.env[key];
@@ -493,6 +493,17 @@ describe("mdKvTable", () => {
   test("handles single row", () => {
     const result = mdKvTable([["Only", "Row"]]);
     expect(result).toContain("| **Only** | Row |");
+  });
+
+  test("stringifies numbers and renders null or undefined as a dash", () => {
+    const result = mdKvTable([
+      ["ID", 42],
+      ["Name", null],
+      ["URL", undefined],
+    ]);
+    expect(result).toContain("| **ID** | 42 |");
+    expect(result).toContain("| **Name** | — |");
+    expect(result).toContain("| **URL** | — |");
   });
 
   test("keeps a literal backslash before a pipe in a code span or raw value", () => {

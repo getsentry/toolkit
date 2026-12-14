@@ -95,9 +95,15 @@ const KV_CELL_TOKEN = /\\[\s\S]|(?<!`)(`+)(?!`)[\s\S]*?(?<!`)\1(?!`)|\|/g;
  * code span. An escaped pipe (`\|`, as from `tableCell`) becomes │
  * without its backslash. Inside a code span, backslashes are literal and
  * stay. Newlines are collapsed to spaces. Content escaping is the caller's job.
+ *
+ * Values often come straight from API responses, and Sentry-compatible
+ * servers can send a number or `null` where the type says string, such as a
+ * numeric deploy `id`. A number is stringified; `null` and `undefined` render
+ * as "—".
  */
-function kvTableCell(value: string): string {
-  return value.replace(/\n/g, " ").replace(KV_CELL_TOKEN, (token) => {
+function kvTableCell(value: string | number | null | undefined): string {
+  const cell = String(value ?? "—");
+  return cell.replace(/\n/g, " ").replace(KV_CELL_TOKEN, (token) => {
     if (token === "|" || token === "\\|") return "\u2502";
     return token.startsWith("`") ? token.replace(/\|/g, "\u2502") : token;
   });
@@ -109,7 +115,7 @@ function kvTableCell(value: string): string {
  * Each entry is rendered as `| **Label** | value |`.
  */
 export function mdKvTable(
-  rows: ReadonlyArray<readonly [string, string]>,
+  rows: ReadonlyArray<readonly [string, string | number | null | undefined]>,
   heading?: string,
 ): string {
   const lines: string[] = [];
@@ -233,7 +239,7 @@ function renderHtmlToken(raw: string): string {
 function flattenInline(token: Token): Token[] {
   if (
     "tokens" in token &&
-    token.tokens &&
+    Array.isArray(token.tokens) &&
     token.type !== "strong" &&
     token.type !== "em" &&
     token.type !== "link"
@@ -270,10 +276,10 @@ function renderOneInline(token: Token): string {
     case "link": {
       const link = token as Tokens.Link;
       let linkText = renderInline(link.tokens);
-      let href = link.href ?? "";
+      let href = link.href;
       // GFM autolinks absorb backslash-escapes literally (\_astro → \_astro).
       // Detect autolinks via link.raw (starts with URL, not "[") and strip artifacts.
-      const raw = link.raw ?? "";
+      const raw = link.raw;
       if (raw.startsWith("http://") || raw.startsWith("https://")) {
         const stripEscapes = (s: string) =>
           s.replace(/\\([_*`[\]<>\\])/g, "$1");
@@ -297,7 +303,7 @@ function renderOneInline(token: Token): string {
       }
       return (token as Tokens.Text).text;
     case "html": {
-      const raw = (token as Tokens.HTML).raw ?? (token as Tokens.HTML).text;
+      const raw = (token as Tokens.HTML).raw;
       return renderHtmlToken(raw);
     }
     default:
@@ -324,9 +330,7 @@ function renderInline(tokens: Token[]): string {
 
     // Check for color tag open: <red>, <green>, etc.
     if (token.type === "html") {
-      const raw = (
-        (token as Tokens.HTML).raw ?? (token as Tokens.HTML).text
-      ).trim();
+      const raw = (token as Tokens.HTML).raw.trim();
       const openMatch = RE_OPEN_TAG.exec(raw);
       if (openMatch) {
         const tagName = (openMatch[1] ?? "").toLowerCase();
@@ -340,9 +344,8 @@ function renderInline(tokens: Token[]): string {
             const t = tokens[i] as Token;
             if (
               t.type === "html" &&
-              ((t as Tokens.HTML).raw ?? (t as Tokens.HTML).text)
-                .trim()
-                .toLowerCase() === closeTag.toLowerCase()
+              (t as Tokens.HTML).raw.trim().toLowerCase() ===
+                closeTag.toLowerCase()
             ) {
               i += 1; // consume close tag
               break;
@@ -374,9 +377,9 @@ const WHITESPACE_RE = /\s+/;
  * into the language and the line-number gutter options.
  */
 function parseCodeInfo(info: string | undefined): {
-  language?: string;
-  start?: number;
-  highlight?: number;
+  language?: string | undefined;
+  start?: number | undefined;
+  highlight?: number | undefined;
 } {
   const [language, ...rest] = (info ?? "").trim().split(WHITESPACE_RE);
   const attrs: Record<string, number> = {};
@@ -387,8 +390,8 @@ function parseCodeInfo(info: string | undefined): {
   }
   return {
     language: language || undefined,
-    start: attrs.start,
-    highlight: attrs.highlight,
+    start: attrs["start"],
+    highlight: attrs["highlight"],
   };
 }
 
@@ -528,7 +531,7 @@ function renderList(list: Tokens.List, depth = 0): string {
     if (!item) {
       continue;
     }
-    const start = Number(list.start ?? 1);
+    const start = Number(list.start);
     const bullet = list.ordered ? `${start + i}.` : "•";
     const body = item.tokens
       .map((t) => {
@@ -539,7 +542,7 @@ function renderList(list: Tokens.List, depth = 0): string {
           return renderInline((t as Tokens.Text).tokens ?? []);
         }
         if ("tokens" in t && (t as Tokens.Generic).tokens) {
-          return renderInline(((t as Tokens.Generic).tokens as Token[]) ?? []);
+          return renderInline((t as Tokens.Generic).tokens as Token[]);
         }
         return (t as { raw?: string }).raw ?? "";
       })
@@ -598,10 +601,10 @@ export function renderMarkdown(md: string): string {
     // Parse and render to get structural formatting (headings, tables, lists),
     // then strip ANSI codes. This produces human-readable output with aligned
     // tables and proper heading emphasis, without ANSI escape sequences.
-    const tokens = marked.lexer(md ?? "");
+    const tokens = marked.lexer(md);
     return stripAnsi(renderBlocks(tokens)).trimEnd();
   }
-  const tokens = marked.lexer(md ?? "");
+  const tokens = marked.lexer(md);
   return renderBlocks(tokens).trimEnd();
 }
 
@@ -618,7 +621,7 @@ export function renderMarkdown(md: string): string {
  * @returns Styled string (TTY) or plain text (non-TTY / plain mode)
  */
 export function renderInlineMarkdown(md: string): string {
-  const tokens = marked.lexer(md ?? "");
+  const tokens = marked.lexer(md);
   const rendered = renderInline(tokens.flatMap(flattenInline));
   return isPlainOutput() ? stripAnsi(rendered) : rendered;
 }

@@ -6,34 +6,40 @@
  */
 
 import { isatty } from "node:tty";
+import { text } from "@sentry/toolkit-core/markdown";
 import type { SentryContext } from "../../context.js";
 import { triggerSolutionPlanning } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
-import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import { buildCommand } from "../../lib/command.js";
 import { ApiError, CliError, SeerError } from "../../lib/errors.js";
+import { renderMarkdown } from "../../lib/formatters/markdown.js";
 import { CommandOutput } from "../../lib/formatters/output.js";
+import { issueArgumentInHint } from "../../lib/issue-arguments.js";
 import {
   formatSolution,
   handleSeerApiError,
 } from "../../lib/formatters/seer.js";
-import {
-  applyFreshFlag,
-  FRESH_ALIASES,
-  FRESH_FLAG,
-} from "../../lib/list-command.js";
 import { logger } from "../../lib/logger.js";
 import { prompt } from "../../lib/prompt.js";
 import {
   type AutofixState,
+  type CodeChange,
+  extractCodeChanges,
   extractExaminedFiles,
   extractNoSolutionReason,
+  extractPullRequests,
   extractRootCauses,
+  extractSingleRunStop,
   extractSolution,
+  isSingleRun,
+  isTerminalStatus,
   requireAutofixRunId,
+  type PullRequestLink,
+  type SingleRunStop,
   type SolutionArtifact,
 } from "../../types/seer.js";
 import {
+  ISSUE_FORMATS_HELP,
   type IssueTarget,
   issuePositional,
   requireIssueArgument,
@@ -42,12 +48,13 @@ import {
   ensureRootCauseAnalysis,
   pollAutofixState,
   resolveOrgAndIssueId,
+  SEER_INSTRUCTION_FLAG,
 } from "./utils.js";
 
 type PlanFlags = {
   readonly json: boolean;
   readonly force: boolean;
-  readonly fresh: boolean;
+  readonly instruction?: string;
   readonly fields?: string[];
 };
 
@@ -69,7 +76,49 @@ type PlanData = {
   solution: SolutionArtifact["data"] | null;
   /** Context about why no solution was produced. Only present when solution is null. */
   no_solution_context?: NoSolutionContext;
+  code_changes?: CodeChange[];
+  pull_requests?: PullRequestLink[];
+  stop?: SingleRunStop;
 };
+
+function formatSingleRunFix(data: PlanData, changes: CodeChange[]): string {
+  const lines: string[] = [];
+  if (data.no_solution_context?.root_cause) {
+    lines.push(
+      `**Root cause:** ${text(data.no_solution_context.root_cause)}`,
+      "",
+    );
+  }
+
+  if (changes.length > 0) {
+    lines.push("## Code changes", "");
+    for (const repo of new Set(changes.map((change) => change.repo))) {
+      lines.push(`**${text(repo)}**`, "");
+      for (const change of changes.filter((c) => c.repo === repo)) {
+        lines.push(
+          `- ${text(change.path)} (+${change.added} −${change.removed})`,
+        );
+      }
+      lines.push("");
+    }
+  } else if (data.stop) {
+    lines.push(`**Seer stopped:** ${text(data.stop.reason)}`, "");
+    lines.push(text(data.stop.suggestion), "");
+  } else {
+    lines.push(
+      "Seer stopped after the root cause without changing code, for example because of the project's settings. Open the issue in Sentry for details.",
+    );
+  }
+
+  if (data.pull_requests?.length) {
+    lines.push("## Pull requests", "");
+    for (const pr of data.pull_requests) {
+      lines.push(`- ${text(pr.url)}`);
+    }
+  }
+
+  return renderMarkdown(lines.join("\n"));
+}
 
 /**
  * Format solution plan data for human-readable terminal output.
@@ -78,6 +127,9 @@ type PlanData = {
  * why no solution was produced.
  */
 function formatPlanOutput(data: PlanData): string {
+  if (data.code_changes) {
+    return formatSingleRunFix(data, data.code_changes);
+  }
   if (data.solution) {
     return formatSolution({ key: "solution", data: data.solution });
   }
@@ -156,9 +208,57 @@ function buildPlanData(state: AutofixState): PlanData {
   };
 
   if (!solution) {
-    data.no_solution_context = buildNoSolutionContext(state);
+    const noSolutionContext = buildNoSolutionContext(state);
+    if (noSolutionContext) {
+      data.no_solution_context = noSolutionContext;
+    }
   }
 
+  return data;
+}
+
+async function waitForSingleRun(
+  state: AutofixState,
+  org: string,
+  issueId: string,
+  json: boolean,
+  issueInHint: string,
+): Promise<PlanData> {
+  const finalState = isTerminalStatus(state.status)
+    ? state
+    : await pollAutofixState({
+        orgSlug: org,
+        issueId,
+        json,
+        timeoutMessage:
+          "Seer is still working on the fix after 6 minutes. Try again or check the issue in Sentry web UI.",
+        timeoutHint:
+          "The fix may still be in progress.\n" +
+          `  Or retry: ${sentry`issue plan ${issueInHint}`}`,
+      });
+
+  if (finalState.status === "ERROR") {
+    if (finalState.failure_reason === "out_of_credits") {
+      throw new SeerError("out_of_credits", org);
+    }
+    throw new Error("Autofix failed. Check the Sentry web UI for details.");
+  }
+  if (finalState.status === "CANCELLED") {
+    throw new Error("Autofix was cancelled.");
+  }
+
+  const data: PlanData = {
+    ...buildPlanData(finalState),
+    code_changes: extractCodeChanges(finalState),
+  };
+  const pullRequests = extractPullRequests(finalState);
+  if (pullRequests.length > 0) {
+    data.pull_requests = pullRequests;
+  }
+  const stop = extractSingleRunStop(finalState);
+  if (stop) {
+    data.stop = stop;
+  }
   return data;
 }
 
@@ -204,6 +304,24 @@ async function confirmRootCauseAndContinue(
   );
 }
 
+/**
+ * Warn that `--instruction` had no effect because the command kept existing
+ * Seer output instead of starting a step.
+ *
+ * @param instruction - The `--instruction` value, if any
+ * @param why - What was kept and how to apply the instruction
+ */
+function warnInstructionUnused(
+  instruction: string | undefined,
+  why: string,
+): void {
+  if (instruction) {
+    logger
+      .withTag("issue.plan")
+      .warn(`--instruction was not sent to Seer. ${why}`);
+  }
+}
+
 export const planCommand = buildCommand({
   docs: {
     brief: "Generate a solution plan using Seer AI",
@@ -211,15 +329,11 @@ export const planCommand = buildCommand({
       "Generate a solution plan for a Sentry issue using Seer AI.\n\n" +
       "This command automatically runs root cause analysis if needed, then " +
       "generates a solution plan with specific implementation steps to fix the issue.\n\n" +
-      "Use --force to regenerate a plan even if one already exists.\n\n" +
-      "Issue formats:\n" +
-      issueSelectorHelp() +
-      "  <org>/ID         - Explicit org: sentry/EXTENSION-7, sentry/cli-G\n" +
-      "  <org>/@selector  - Selector with org: my-org/@latest\n" +
-      "  <project>-suffix - Project + suffix: cli-G, spotlight-electron-4Y\n" +
-      "  ID               - Short ID: CLI-G (uses configured org when set)\n" +
-      "  suffix           - Suffix only: G (requires DSN context)\n" +
-      "  numeric          - Numeric ID: 123456789\n\n" +
+      "Use --force to regenerate a plan even if one already exists.\n" +
+      "--instruction gives Seer extra guidance for the plan it creates; an\n" +
+      "existing plan is kept as it is unless you also pass --force.\n\n" +
+      ISSUE_FORMATS_HELP +
+      "\n\n" +
       "Full short IDs use SENTRY_ORG, .sentryclirc, or 'sentry cli defaults' for the org.\n" +
       "Without a configured org, the CLI uses a matching DSN or searches accessible orgs.\n\n" +
       "Prerequisites:\n" +
@@ -242,6 +356,10 @@ export const planCommand = buildCommand({
         description: "Force a fresh plan even if one already exists",
         run: "issue plan 123456789 --force",
       },
+      {
+        description: "Create a new plan with extra guidance for Seer",
+        run: 'issue plan 123456789 --force --instruction "Keep the public API unchanged"',
+      },
     ],
   },
   output: {
@@ -255,14 +373,14 @@ export const planCommand = buildCommand({
         brief: "Force new plan even if one exists",
         default: false,
       },
-      fresh: FRESH_FLAG,
+      instruction: SEER_INSTRUCTION_FLAG,
     },
-    aliases: FRESH_ALIASES,
+    aliases: { f: "force" },
   },
   async *func(this: SentryContext, flags: PlanFlags, target: IssueTarget) {
-    applyFreshFlag(flags);
     const { cwd } = this;
     const issueArg = requireIssueArgument(target.parsed, { command: "plan" });
+    const issueInHint = issueArgumentInHint(issueArg);
 
     let resolvedOrg: string | undefined;
 
@@ -281,6 +399,22 @@ export const planCommand = buildCommand({
         json: flags.json,
       });
 
+      if (isSingleRun(state)) {
+        warnInstructionUnused(
+          flags.instruction,
+          `Seer runs this issue in a single run that the plan step cannot change. Use '${sentry`issue explain ${issueInHint} --force --instruction <text>`}' to start a new run with it.`,
+        );
+        return yield new CommandOutput(
+          await waitForSingleRun(
+            state,
+            org,
+            numericId,
+            flags.json,
+            issueInHint,
+          ),
+        );
+      }
+
       // Root cause analysis can pause waiting for the user to confirm the
       // root cause before planning. When running interactively, confirm in the
       // terminal and continue; otherwise point them at the Sentry UI.
@@ -292,6 +426,10 @@ export const planCommand = buildCommand({
       if (!flags.force) {
         const existingSolution = extractSolution(state);
         if (existingSolution) {
+          warnInstructionUnused(
+            flags.instruction,
+            "Kept the existing plan. Pass --force to create a new plan with it.",
+          );
           return yield new CommandOutput(buildPlanData(state));
         }
       }
@@ -307,7 +445,12 @@ export const planCommand = buildCommand({
         }
       }
 
-      await triggerSolutionPlanning(org, numericId, requireAutofixRunId(state));
+      await triggerSolutionPlanning(
+        org,
+        numericId,
+        requireAutofixRunId(state),
+        flags.instruction,
+      );
 
       // Poll until solution is ready or terminal
       const finalState = await pollAutofixState({
@@ -319,7 +462,7 @@ export const planCommand = buildCommand({
           "Plan creation timed out after 6 minutes. Try again or check the issue in Sentry web UI.",
         timeoutHint:
           "The plan may still be generated in the background.\n" +
-          `  Or retry: ${sentry`issue plan ${issueArg.text}`}`,
+          `  Or retry: ${sentry`issue plan ${issueInHint}`}`,
       });
 
       if (finalState.status === "ERROR") {
@@ -350,6 +493,7 @@ export const planCommand = buildCommand({
           error.detail,
           resolvedOrg,
           error.code,
+          error.denialReason,
         );
       }
       throw error;

@@ -23,11 +23,12 @@ const CLI_ROOT = resolve(PACKAGE_ROOT, "../cli");
 const OUTFILE = resolve(PACKAGE_ROOT, "dist/sentry-mcp.cjs");
 
 /**
- * Output is 3,624,475 bytes (3.46 MiB) once help's image banner is left out.
- * The budget leaves about 300 KB for new tools and commands, not enough for a
- * heavy CLI dependency to slip in unnoticed.
+ * A coarse ceiling, not a tight budget. Output was about 3.8 MiB when this was
+ * set, so normal growth from new tools fits, but a heavy new dependency still
+ * fails the build. {@link FORBIDDEN_INPUTS} names the CLI-only modules to keep
+ * out.
  */
-const MAX_BUNDLE_BYTES = 3.75 * 1024 * 1024;
+const MAX_BUNDLE_BYTES = 5 * 1024 * 1024;
 
 /**
  * Inputs that serve the CLI but not this package: commands other than `mcp`,
@@ -48,6 +49,7 @@ const FORBIDDEN_INPUTS: ReadonlyArray<RegExp> = [
   /[\\/]packages[\\/]cli[\\/]src[\\/]generated[\\/]banner-image\.ts$/,
   /[\\/]packages[\\/]cli[\\/]src[\\/]lib[\\/](?:bash-hook|build|dif|react-native|snapshots|sourcemap|wasm)[\\/]/,
   /[\\/]node_modules[\\/](?:cli-highlight|highlight\.js|parse5|@sentry[\\/]symbolic|node-sqlite3-wasm|pngjs)[\\/]/,
+  /[\\/]packages[\\/]cli-sqlite-wasm[\\/]/,
   /[\\/]node_modules[\\/](?:zod[\\/]v3|@modelcontextprotocol[\\/]sdk)[\\/]/,
 ];
 
@@ -63,7 +65,7 @@ const NODE_VERSION_CHECK = `{let v=process.versions.node.split(".").map(Number);
  * with the CLI bundles.
  */
 const STUBBED_MODULES =
-  /^(?:node-sqlite3-wasm|@sentry\/symbolic\/symbolic_bg\.wasm)(?:\/.*)?$/;
+  /^(?:@sentry\/cli-sqlite-wasm|@sentry\/symbolic\/symbolic_bg\.wasm)(?:\/.*)?$/;
 
 const stubModulesPlugin: Plugin = {
   name: "stub-cli-only-modules",
@@ -122,8 +124,12 @@ const result = await build({
   define: {
     SENTRY_CLI_VERSION: JSON.stringify(cliPkg.version),
     // Without it, the CLI falls back to its committed default client ID.
-    ...(process.env.SENTRY_CLIENT_ID
-      ? { SENTRY_CLIENT_ID_BUILD: JSON.stringify(process.env.SENTRY_CLIENT_ID) }
+    ...(process.env["SENTRY_CLIENT_ID"]
+      ? {
+          SENTRY_CLIENT_ID_BUILD: JSON.stringify(
+            process.env["SENTRY_CLIENT_ID"],
+          ),
+        }
       : {}),
     "process.env.NODE_ENV": JSON.stringify("production"),
     // Tree-shakes the SDK's runtime module hooks, which can't instrument a

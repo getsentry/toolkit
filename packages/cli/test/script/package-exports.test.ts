@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "vitest";
 import pkg from "../../package.json";
@@ -29,9 +29,9 @@ describe("package.json exports (dual ESM/CJS)", () => {
     expect(dot.require?.types).toBe("./dist/index.d.cts");
   });
 
-  test("ships every chunk of both formats and the type declarations", () => {
-    // The bundles are code-split: an entry point requires its chunks
-    // (`dist/chunk-*.cjs`, `dist/chunk-*.mjs`, `dist/lazy-*.cjs`)
+  test("ships every chunk, the ESM wrapper, and the type declarations", () => {
+    // The bundle is code-split: an entry point requires its chunks
+    // (`dist/chunk-*.cjs`, `dist/lazy-*.cjs`)
     for (const f of [
       "dist/*.mjs",
       "dist/*.cjs",
@@ -62,18 +62,38 @@ describe("package.json exports (dual ESM/CJS)", () => {
     expect(files).toEqual(expect.arrayContaining(chunks));
     expect(files.filter((path) => path.endsWith(".map"))).toEqual([]);
   });
-  test.runIf(built)("built ESM entry exposes createSentrySDK", () => {
-    // Load the built bundle in Node, outside Vitest's source-map transformer.
-    execFileSync(
-      process.execPath,
-      [
-        "--input-type=module",
-        "--eval",
-        "import assert from 'node:assert/strict'; const mod = await import(process.argv[1]); assert.equal(typeof mod.default, 'function'); assert.equal(typeof mod.createSentrySDK, 'function');",
-        resolve("dist/index.mjs"),
-      ],
-      { timeout: 15_000 },
+  test.runIf(built)(
+    "built ESM entry re-exports the CJS entry, with createSentrySDK as default",
+    () => {
+      // Load the built bundle in Node, outside Vitest's source-map transformer.
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "--eval",
+          [
+            "import assert from 'node:assert/strict';",
+            "import { createRequire } from 'node:module';",
+            "const esm = await import(process.argv[1]);",
+            "const cjs = createRequire(import.meta.url)(process.argv[2]);",
+            "assert.equal(esm.default, cjs.createSentrySDK);",
+            "const names = Object.keys(esm).filter((name) => name !== 'module.exports');",
+            "assert.deepEqual(names.sort(), Object.keys(cjs).sort());",
+            "for (const name of names) if (name !== 'default') assert.equal(esm[name], cjs[name], name);",
+          ].join(" "),
+          resolve("dist/index.mjs"),
+          resolve("dist/index.cjs"),
+        ],
+        { timeout: 15_000 },
+      );
+    },
+  );
+
+  test.runIf(built)("the library is built once, as CommonJS", () => {
+    const esmFiles = readdirSync(resolve("dist")).filter((name) =>
+      name.endsWith(".mjs"),
     );
+    expect(esmFiles).toEqual(["index.mjs"]);
   });
 
   test.runIf(built)("built CJS entry exposes createSentrySDK", () => {
@@ -81,26 +101,4 @@ describe("package.json exports (dual ESM/CJS)", () => {
     expect(typeof mod.createSentrySDK).toBe("function");
     expect(typeof mod.default).toBe("function");
   });
-
-  // The ESM entry must be link-safe on the oldest supported runtime: named
-  // imports of version-gated builtin exports (zstd* landed in Node 22.15)
-  // fail at LINK time on older Node — before any code runs — taking the whole
-  // module down. The build shims node:zlib through a namespace import; this
-  // guards against a regression (e.g. a new dep importing from bare "zlib",
-  // which the shim must also cover).
-  test.runIf(built)(
-    "built ESM chunks have no link-fatal named zlib imports",
-    () => {
-      const namedZlibImport =
-        /import\s*\{[^}]*zstd[^}]*\}\s*from\s*["'](?:node:)?zlib["']/;
-      const chunks = readdirSync(resolve("dist")).filter((name) =>
-        name.endsWith(".mjs"),
-      );
-      expect(chunks.length).toBeGreaterThan(1);
-      for (const chunk of chunks) {
-        const src = readFileSync(resolve(`dist/${chunk}`), "utf-8");
-        expect(src, chunk).not.toMatch(namedZlibImport);
-      }
-    },
-  );
 });

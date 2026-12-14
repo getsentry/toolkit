@@ -28,6 +28,7 @@ import {
 } from "@modelcontextprotocol/server";
 import {
   getActiveSpan,
+  type Span,
   type SpanAttributeValue,
   setUser,
   setAttributes,
@@ -35,6 +36,8 @@ import {
 } from "@sentry/core";
 import { wrapMcpServerWithSentry } from "@sentry/core/server";
 import { isApiAuthenticationErrorDeep } from "./api-client";
+import { withCallSignal } from "./internal/tool-helpers/call-signal";
+import { openOutputSchema } from "./internal/tool-helpers/output-schema";
 import { isUnauthorizedHandled } from "./internal/tool-helpers/credential-routing";
 import { MAX_TOOL_INPUT_ELEMENTS } from "@sentry/toolkit-core/mcp-limits";
 import { MCP_SERVER_INFO } from "./constants";
@@ -45,7 +48,8 @@ import {
   recordToolFailure,
 } from "./internal/error-handling";
 import type { Skill } from "./skills";
-import { type LogIssueOptions, logIssue } from "./telem/logging";
+import { type LogIssueOptions, logIssue, logWarn } from "./telem/logging";
+import { isClientTransportRejection } from "./telem/sentry";
 import {
   executeToolHandler,
   getAvailableTools,
@@ -56,8 +60,9 @@ import {
 } from "./tools/catalog-runtime/availability";
 import tools from "./tools/index";
 import { isCatalogInfrastructureToolName } from "./tools/surfaces";
-import type { StructuredToolOutput } from "./tools/types";
+import type { StructuredToolOutput, ToolOutput } from "./tools/types";
 import type { ServerContext } from "./types";
+import { registerUiResources } from "./ui-resources";
 import { getServerVersion } from "./version";
 
 function getSkillGrantedAttributeName(skill: Skill): string {
@@ -129,7 +134,7 @@ function markUnknownToolCalls(
   }
 
   requestHandlers.set("tools/call", async (request, ctx) => {
-    const name = request.params?.name;
+    const name = request.params?.["name"];
     if (typeof name !== "string" || registeredToolNames.has(name)) {
       return await handleToolsCall(request, ctx);
     }
@@ -230,17 +235,18 @@ function toWellFormedOutput<T>(value: T): T {
     return value;
   }
   if (Array.isArray(value)) {
+    const items: unknown[] = value;
     let copy: unknown[] | undefined;
-    for (let index = 0; index < value.length; index++) {
-      const next = toWellFormedOutput(value[index]);
-      if (next !== value[index]) {
-        copy ??= [...value];
+    for (let index = 0; index < items.length; index++) {
+      const next = toWellFormedOutput(items[index]);
+      if (next !== items[index]) {
+        copy ??= [...items];
         copy[index] = next;
       }
     }
     return (copy ?? value) as T;
   }
-  const prototype = Object.getPrototypeOf(value);
+  const prototype: unknown = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) {
     return value;
   }
@@ -260,6 +266,55 @@ function toWellFormedOutput<T>(value: T): T {
     index++;
   }
   return (entries ? Object.fromEntries(entries) : value) as T;
+}
+
+/**
+ * Converts handler output into the MCP CallToolResult sent to the client.
+ */
+function toCallToolResult(output: ToolOutput): CallToolResult {
+  // if the tool returns a string, assume it's a message
+  if (typeof output === "string") {
+    return { content: [{ type: "text" as const, text: output }] };
+  }
+  // if the tool returns a list, assume it's a content list
+  if (Array.isArray(output)) {
+    return { content: output };
+  }
+  // Some tools return a full MCP CallToolResult for custom content
+  // payloads such as images or resources.
+  if (isCallToolResult(output)) {
+    return output;
+  }
+  if (isStructuredToolOutput(output)) {
+    return structuredOutputToCallToolResult(output);
+  }
+  throw new Error(
+    `Invalid tool output: ${typeof output === "object" ? JSON.stringify(output) : String(output)}`,
+  );
+}
+
+/**
+ * Sets `gen_ai.tool.call.result.size` to the UTF-8 byte length of the
+ * result's text content, which clients hand to the model. Clients cap tool
+ * output by tokens, so this finds the tools whose results they cut or reject.
+ *
+ * `Buffer.byteLength` counts without encoding a copy, which matters for
+ * multi-megabyte results in a Worker's memory limit.
+ */
+function recordResultSize(
+  span: Span | undefined,
+  result: CallToolResult,
+): CallToolResult {
+  if (span) {
+    let size = 0;
+    for (const item of result.content) {
+      if (item.type === "text") {
+        size += Buffer.byteLength(item.text, "utf8");
+      }
+    }
+    span.setAttribute("gen_ai.tool.call.result.size", size);
+  }
+  return result;
 }
 
 /**
@@ -310,6 +365,9 @@ export function buildServer({
     tools: customTools,
     toolCallSpanAttributes,
   });
+  const instructions = buildServerInstructions(
+    new Set(registrations.map(({ name }) => name)),
+  );
   const server = new McpServer(
     {
       ...MCP_SERVER_INFO,
@@ -317,9 +375,7 @@ export function buildServer({
     },
     {
       maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
-      instructions: buildServerInstructions(
-        new Set(registrations.map(({ name }) => name)),
-      ),
+      ...(instructions !== undefined && { instructions }),
     },
   );
   server.server.onerror = (error) => {
@@ -332,11 +388,34 @@ export function buildServer({
       },
     };
 
+    // Malformed client requests (e.g. a missing `Accept: text/event-stream`)
+    // are already answered with a 4xx by the transport. They are client
+    // mistakes, so log them without creating a Sentry issue.
+    if (isClientTransportRejection(error)) {
+      logWarn(error, {
+        loggerScope: ["server", "transport"],
+        extra: { phase: "server.onerror" },
+      });
+      return;
+    }
+
     logIssue(error, transportLogOptions);
   };
   for (const { name, config, handler } of registrations) {
-    server.registerTool(name, config, handler);
+    server.registerTool(
+      name,
+      {
+        ...config,
+        outputSchema:
+          config.outputSchema && openOutputSchema(config.outputSchema),
+      },
+      handler,
+    );
   }
+  registerUiResources(
+    server,
+    registrations.map(({ config }) => config),
+  );
   // Registration enables this by default, but each server's tool catalog is fixed.
   if (registrations.length > 0) {
     server.server.registerCapabilities({ tools: { listChanged: false } });
@@ -364,7 +443,7 @@ function configureServer({
 }: {
   context: ServerContext;
   experimentalMode?: boolean;
-  tools?: ToolRegistry;
+  tools?: ToolRegistry | undefined;
   toolCallSpanAttributes: Record<string, SpanAttributeValue>;
 }) {
   const registrations = [];
@@ -402,12 +481,18 @@ function configureServer({
       title: tool.title,
       description: resolvedDescription,
       inputSchema: filteredInputSchema,
-      outputSchema:
-        tool.outputSchema ??
-        (experimentalMode ? tool.experimentalOutputSchema : undefined),
+      outputSchema: tool.outputSchema,
       annotations: tool.annotations,
+      ...(tool._meta && { _meta: tool._meta }),
     };
-    const handleToolCall = async (params: unknown): Promise<CallToolResult> => {
+    const handleToolCall = async (
+      params: unknown,
+      mcpContext?: { mcpReq?: { signal?: AbortSignal } },
+    ): Promise<CallToolResult> => {
+      // Cancellation stays scoped to this call; concurrent calls on the
+      // session keep running.
+      const signal = mcpContext?.mcpReq?.signal;
+      const callContext = withCallSignal(contextWithToolAvailability, signal);
       // Get the active MCP server span and attach request-scoped attributes.
       const activeSpan = getActiveSpan();
 
@@ -466,7 +551,7 @@ function configureServer({
           await executeToolHandler({
             tool,
             params: rawParams,
-            context: contextWithToolAvailability,
+            context: callContext,
           }),
         );
 
@@ -476,35 +561,18 @@ function configureServer({
           });
         }
 
-        // if the tool returns a string, assume it's a message
-        if (typeof output === "string") {
-          return {
-            content: [
-              {
-                type: "text" as const,
-                text: output,
-              },
-            ],
-          };
-        }
-        // if the tool returns a list, assume it's a content list
-        if (Array.isArray(output)) {
-          return {
-            content: output,
-          };
-        }
-        // Some tools return a full MCP CallToolResult for custom content
-        // payloads such as images or resources.
-        if (isCallToolResult(output)) {
-          return output;
-        }
-        if (isStructuredToolOutput(output)) {
-          return structuredOutputToCallToolResult(output);
-        }
-        throw new Error(
-          `Invalid tool output: ${typeof output === "object" ? JSON.stringify(output) : String(output)}`,
-        );
+        return recordResultSize(activeSpan, toCallToolResult(output));
       } catch (error) {
+        // The SDK drops the response of a cancelled call, and the error is
+        // only the abort reason (which MCP clients may send as a string), so
+        // it is neither recorded nor formatted.
+        if (signal?.aborted) {
+          activeSpan?.setStatus({ code: 2, message: "cancelled" });
+          return {
+            content: [{ type: "text" as const, text: "Tool call cancelled." }],
+            isError: true,
+          };
+        }
         if (activeSpan) {
           activeSpan.setStatus({
             code: 2, // error
@@ -552,7 +620,7 @@ function configureServer({
         // - System errors: Sentry event IDs for debugging
         //
         // DO NOT change this to throw error - it breaks error handling!
-        return {
+        return recordResultSize(activeSpan, {
           content: [
             {
               type: "text" as const,
@@ -565,7 +633,7 @@ function configureServer({
             },
           ],
           isError: true,
-        };
+        });
       }
     };
 

@@ -162,13 +162,15 @@ describe("injectDirectory — discovery", () => {
     const originalCwd = process.cwd();
     process.chdir(dir);
     try {
-      for (const relDir of ["./", ".", "./."]) {
-        const results = await injectDirectory(relDir, { dryRun: true });
-        expect(results).toHaveLength(1);
-        // The jsPath must still be absolute — consumers expect
-        // absolute paths for downstream file ops.
-        expect(results[0]?.jsPath).toMatch(/^\//);
-      }
+      await Promise.all(
+        ["./", ".", "./."].map(async (relDir) => {
+          const results = await injectDirectory(relDir, { dryRun: true });
+          expect(results).toHaveLength(1);
+          // The jsPath must still be absolute — consumers expect
+          // absolute paths for downstream file ops.
+          expect(results[0]?.jsPath).toMatch(/^\//);
+        }),
+      );
     } finally {
       process.chdir(originalCwd);
     }
@@ -428,6 +430,29 @@ describe("injectDirectory — debug ID uniqueness (regression #3350)", () => {
     const ids = debugIdsByName(await injectDirectory(dir));
     expect(ids["a.js"]).toBe(ids["b.js"]);
   });
+
+  test("derives the same debug IDs as earlier releases", async () => {
+    // Pinned IDs: a change to how the content is hashed must not move the
+    // debug ID of an unchanged artifact. Non-ASCII text pins the encoding.
+    const js = 'const greeting = "héllo wörld — 👋";\nconsole.log(greeting);\n';
+    const map = {
+      version: 3,
+      sources: ["greeting.ts"],
+      names: [],
+      mappings: "AAAA;AACA",
+    };
+    writeFileSync(join(dir, "external.js"), js);
+    writeFileSync(join(dir, "external.js.map"), JSON.stringify(map));
+    writeFileSync(
+      join(dir, "inline.js"),
+      `${js}//# sourceMappingURL=${toDataUrl(map)}\n`,
+    );
+
+    expect(debugIdsByName(await injectDirectory(dir))).toEqual({
+      "external.js": "a5990d77-f6cd-4d7f-883b-c5edf83942c8",
+      "inline.js": "aa29bd7c-8da6-4078-b014-71baf34f6c5f",
+    });
+  });
 });
 
 /**
@@ -599,6 +624,7 @@ describe("injectDirectory — pre-existing sourcemap debug ID", () => {
     writeFileSync(`${jsPath}.map`, map);
 
     for (const dryRun of [true, false]) {
+      // oxlint-disable-next-line no-await-in-loop -- the dry run must go before the real run
       const results = await injectDirectory(dir, {
         extensions: [".bundle"],
         dryRun,
@@ -638,6 +664,20 @@ describe.each(["external", "inline"] as const)(
 })();`,
       // Emitted by Next.js 16 with `turbopack.debugIds` (getsentry/toolkit#2189).
       turbopack: `;!function(){try { var e="undefined"!=typeof globalThis?globalThis:"undefined"!=typeof global?global:"undefined"!=typeof window?window:"undefined"!=typeof self?self:{},n=(new e.Error).stack;n&&((e._debugIds|| (e._debugIds={}))[n]="${debugId}")}catch(e){}}();`,
+      // A bundler plugin's snippet after Oxc minification in Vite 8, which
+      // rewrites its string literals to template literals
+      // (getsentry/toolkit#2267).
+      templateLiterals: `(function(){try{var e=typeof globalThis<\`u\`?globalThis:typeof window<\`u\`?window:typeof global<\`u\`?global:typeof self<\`u\`?self:{};var t=new e.Error().stack;t&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[t]=\`${debugId}\`,e._sentryDebugIdIdentifier=\`sentry-dbid-${debugId}\`)}catch{}})();`,
+      // Turbopack's snippet after the same minification, which also folds
+      // the inline registry initialization into a logical assignment.
+      turbopackLogicalAssignment: `(function(){try{var e=typeof globalThis<\`u\`?globalThis:typeof global<\`u\`?global:typeof window<\`u\`?window:typeof self<\`u\`?self:{},t=new e.Error().stack;t&&((e._debugIds||={})[t]=\`${debugId}\`)}catch{}})();`,
+      // Emitted by the React Native Metro plugin, which registers on a bare
+      // global instead of a property of the global object.
+      reactNativeMetro: `var _sentryDebugIds,_sentryDebugIdIdentifier;void 0===_sentryDebugIds&&(_sentryDebugIds={});try{var stack=(new Error).stack;stack&&(_sentryDebugIds[stack]="${debugId}",_sentryDebugIdIdentifier="sentry-dbid-${debugId}")}catch(e){}`,
+      // No minifier tested emits these two, but the registration check
+      // accepts them, so they pin those branches.
+      nullishAssignment: `(function(){var e=globalThis,t=new e.Error().stack;t&&((e._debugIds??={})[t]=\`${debugId}\`)})();`,
+      bracketTemplateRegistry: `(function(){var e=globalThis,t=new e.Error().stack;e[\`_sentryDebugIds\`]=e[\`_sentryDebugIds\`]||{};e[\`_sentryDebugIds\`][t]=\`${debugId}\`})();`,
     };
 
     test.each(Object.keys(snippets))(
@@ -663,6 +703,7 @@ describe.each(["external", "inline"] as const)(
         }
 
         for (const options of [{ dryRun: true }, {}]) {
+          // oxlint-disable-next-line no-await-in-loop -- the dry run must go before the real run
           expect((await injectDirectory(dir, options))[0]).toMatchObject({
             debugId,
             injected: false,
@@ -682,6 +723,112 @@ describe.each(["external", "inline"] as const)(
         ).toEqual([debugId]);
       },
     );
+
+    // What a bundler plugin leaves in its output directory: the snippet, but
+    // neither the comment nor a map ID (getsentry/toolkit#2269).
+    const pluginSnippet = (id: string): string =>
+      `!function(){try{var e="undefined"!=typeof globalThis?globalThis:"undefined"!=typeof window?window:"undefined"!=typeof global?global:"undefined"!=typeof self?self:{};var n=(new e.Error).stack;n&&(e._sentryDebugIds=e._sentryDebugIds||{},e._sentryDebugIds[n]="${id}",e._sentryDebugIdIdentifier="sentry-dbid-${id}");}catch(e){}}();`;
+
+    /** Write `main.js` with no debug ID comment and a map with no ID. */
+    function writeUnstampedBundle(body: string): {
+      jsPath: string;
+      js: string;
+    } {
+      const jsPath = join(dir, "main.js");
+      const mapContent = JSON.stringify({
+        version: 3,
+        sources: ["main.ts"],
+        names: [],
+        mappings: ";AAAA",
+      });
+      const mapUrl =
+        kind === "inline"
+          ? `data:application/json;base64,${Buffer.from(mapContent).toString("base64")}`
+          : "main.js.map";
+      const js = `${body}\n//# sourceMappingURL=${mapUrl}\n`;
+      writeFileSync(jsPath, js);
+      if (kind === "external") {
+        writeFileSync(`${jsPath}.map`, mapContent);
+      }
+      return { jsPath, js };
+    }
+
+    /** Read back the map that injection wrote, external or inline. */
+    function readInjectedMap(jsPath: string): Record<string, unknown> {
+      if (kind === "external") {
+        return JSON.parse(readFileSync(`${jsPath}.map`, "utf-8"));
+      }
+      const url = readFileSync(jsPath, "utf-8").match(
+        /\/\/# sourceMappingURL=(\S+)/,
+      )?.[1];
+      return tryDecodeInlineSourcemap(url ?? "")?.map as Record<
+        string,
+        unknown
+      >;
+    }
+
+    test("reuses an ID that is only registered at runtime", async () => {
+      const snippet = pluginSnippet(debugId);
+      const { jsPath, js } = writeUnstampedBundle(snippet);
+
+      expect((await injectDirectory(dir, { dryRun: true }))[0]).toMatchObject({
+        debugId,
+        injected: true,
+      });
+      expect(readFileSync(jsPath, "utf-8")).toBe(js);
+
+      expect((await injectDirectory(dir))[0]).toMatchObject({
+        debugId,
+        injected: true,
+      });
+      const after = readFileSync(jsPath, "utf-8");
+      // No second snippet: the bundle still starts with its own.
+      expect(after.startsWith(snippet)).toBe(true);
+      expect(after).toContain(`//# debugId=${debugId}`);
+      expect(readInjectedMap(jsPath)).toMatchObject({
+        debug_id: debugId,
+        debugId,
+        mappings: ";AAAA",
+      });
+      const sandbox: { _sentryDebugIds?: Record<string, string> } = {};
+      runInNewContext(after, sandbox, { filename: "main.js" });
+      expect(Object.values(sandbox._sentryDebugIds ?? {})).toEqual([debugId]);
+
+      // A second run finds the comment and the registration, and does nothing.
+      expect((await injectDirectory(dir))[0]).toMatchObject({
+        debugId,
+        injected: false,
+      });
+      expect(readFileSync(jsPath, "utf-8")).toBe(after);
+    });
+
+    test("reuses an ID that is registered more than once", async () => {
+      writeUnstampedBundle(
+        `${pluginSnippet(debugId)}\n${pluginSnippet(debugId)}`,
+      );
+
+      expect((await injectDirectory(dir))[0]).toMatchObject({
+        debugId,
+        injected: true,
+      });
+    });
+
+    const otherId = "99999999-8888-5777-9666-555555555555";
+    test.each([
+      ["two different IDs", [debugId, otherId]],
+      ["a repeated ID and then another", [debugId, debugId, otherId]],
+    ])("mints an ID when %s are registered at runtime", async (_, ids) => {
+      const { jsPath } = writeUnstampedBundle(
+        ids.map((id) => pluginSnippet(id)).join("\n"),
+      );
+
+      const [result] = await injectDirectory(dir);
+      expect(result?.injected).toBe(true);
+      expect([debugId, otherId]).not.toContain(result?.debugId);
+      // Two chunks concatenated into one file do not identify one bundle, so
+      // the file gets its own ID and snippet as before.
+      expect(readFileSync(jsPath, "utf-8").startsWith(";!function")).toBe(true);
+    });
 
     test.each(["comment", "debugId", "debug_id", "comment and map"])(
       "registers an ID from %s exactly once",
@@ -759,6 +906,53 @@ describe.each(["external", "inline"] as const)(
             injected: false,
           },
         );
+      },
+    );
+
+    // Near misses of the accepted forms that do not register the ID, so
+    // injection must still happen.
+    const nearMisses: Record<string, string> = {
+      interpolatedTemplate: `var e=globalThis,t="s";e._sentryDebugIds=e._sentryDebugIds||{};e._sentryDebugIds[t]=\`\${t}${debugId}\`;`,
+      andAssignment: `var e=globalThis,t="s";try{(e._debugIds&&={})[t]=\`${debugId}\`}catch{}`,
+      comparison: `var e=globalThis,t="s";e._sentryDebugIds=e._sentryDebugIds||{};e._sentryDebugIds[t]==\`${debugId}\`;`,
+      // A different identifier that only ends with the registry name.
+      longerIdentifier: `var my_sentryDebugIds={},t="s";my_sentryDebugIds[t]="${debugId}";`,
+    };
+
+    test.each(Object.keys(nearMisses))(
+      "injects despite a %s near miss",
+      async (format) => {
+        const jsPath = join(dir, "main.js");
+        const mapContent = JSON.stringify({
+          version: 3,
+          sources: ["main.ts"],
+          names: [],
+          mappings: "AAAA",
+          debugId,
+        });
+        const mapUrl =
+          kind === "inline"
+            ? `data:application/json;base64,${Buffer.from(mapContent).toString("base64")}`
+            : "main.js.map";
+        const js = `${nearMisses[format]}\n//# debugId=${debugId}\n//# sourceMappingURL=${mapUrl}\n`;
+        writeFileSync(jsPath, js);
+        if (kind === "external") {
+          writeFileSync(`${jsPath}.map`, mapContent);
+        }
+
+        expect((await injectDirectory(dir))[0]).toMatchObject({
+          debugId,
+          injected: true,
+        });
+        const sandbox: { _sentryDebugIds?: Record<string, string> } = {};
+        runInNewContext(readFileSync(jsPath, "utf-8"), sandbox, {
+          filename: "main.js",
+        });
+        expect(
+          Object.values(sandbox._sentryDebugIds ?? {}).filter(
+            (id) => id === debugId,
+          ),
+        ).toHaveLength(1);
       },
     );
   },
@@ -881,6 +1075,106 @@ describe("injectDirectory — Bun bundles", () => {
       (results[0]?.injectedMapContent ?? Buffer.alloc(0)).toString(),
     );
     expect(uploaded.mappings).toBe(";;AAAA");
+  });
+});
+
+describe("injectDirectory — directives", () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), "sentry-inject-directive-"));
+  });
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const MAPPINGS = "AAAA;AACA";
+  /** Throws a TypeError in strict mode and is a silent no-op otherwise. */
+  const STRICT_PROBE = "Object.freeze(module.exports).x = 1;";
+
+  /** Write `app.js` with an external map, inject, and return the result. */
+  async function inject(source: string) {
+    const jsPath = join(dir, "app.js");
+    writeFileSync(jsPath, `${source}\n//# sourceMappingURL=app.js.map\n`);
+    writeFileSync(
+      `${jsPath}.map`,
+      JSON.stringify({ version: 3, sources: ["app.ts"], mappings: MAPPINGS }),
+    );
+    const results = await injectDirectory(dir);
+    const js = readFileSync(jsPath, "utf-8");
+    const hashbang = js.startsWith("#!")
+      ? js.slice(0, js.indexOf("\n") + 1)
+      : "";
+    return {
+      js,
+      hashbang,
+      snippet: getDebugIdSnippet(results[0]?.debugId ?? ""),
+      mappings: JSON.parse(readFileSync(`${jsPath}.map`, "utf-8")).mappings,
+      run: () =>
+        runInNewContext(js.slice(hashbang.length), { module: { exports: {} } }),
+    };
+  }
+
+  test.each([
+    ["on its own line", `"use strict";\n${STRICT_PROBE}`, `"use strict";`],
+    ["single-quoted", `'use strict';\n${STRICT_PROBE}`, `'use strict';`],
+    [
+      "sharing a line with code",
+      `"use strict";${STRICT_PROBE}\n`,
+      `"use strict";`,
+    ],
+    [
+      "after comments",
+      `/* banner */\n// more\n"use strict";\n${STRICT_PROBE}`,
+      `"use strict";`,
+    ],
+    [
+      "after a hashbang",
+      `#!/usr/bin/env node\n"use strict";\n${STRICT_PROBE}`,
+      `"use strict";`,
+    ],
+    [
+      "after another directive",
+      `"use client";\n// note\n"use strict";\n${STRICT_PROBE}`,
+      `"use client";"use strict";`,
+    ],
+  ])("keeps strict mode for a directive %s", async (_, source, prologue) => {
+    const { js, hashbang, snippet, mappings, run } = await inject(source);
+
+    // The original is untouched below one added line.
+    const body = source.slice(hashbang.length);
+    expect(js.startsWith(`${hashbang}${prologue}${snippet}\n${body}\n`)).toBe(
+      true,
+    );
+    expect(run).toThrow("not extensible");
+    expect(mappings).toBe(hashbang ? "AAAA;;AACA" : ";AAAA;AACA");
+  });
+
+  test.each([
+    ['"use client"', `"use client";\nexport const a = 1;`],
+    ["'use server'", `'use server';\nexport async function f() {}`],
+  ])("keeps a %s directive first", async (_, source) => {
+    const { js, snippet } = await inject(source);
+    const directive = source.slice(0, source.indexOf("\n"));
+
+    expect(js.startsWith(`${directive}${snippet}\n${source}\n`)).toBe(true);
+  });
+
+  test.each([
+    ["no directive", "var a = 1;"],
+    ["a string assigned to a variable", 'var s = "use strict";'],
+    ["a string that starts an expression", '"use strict".length;'],
+    ["a string continued on the next line", '"use strict"\n.length;'],
+    ["a directive after the first statement", 'var a = 1;\n"use strict";'],
+    ["a commented-out directive", '// "use strict";'],
+    ["an escaped spelling", '"use\\x20strict";'],
+  ])("leaves a file sloppy with %s", async (_, opening) => {
+    const source = `${opening}\n${STRICT_PROBE}`;
+    const { js, snippet, run } = await inject(source);
+
+    expect(js.startsWith(`${snippet}\n${source}\n`)).toBe(true);
+    expect(run).not.toThrow();
   });
 });
 

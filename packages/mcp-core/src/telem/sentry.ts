@@ -1,3 +1,5 @@
+import { isPlainObject } from "../internal/type-guards";
+
 interface ScrubPattern {
   pattern: RegExp;
   replacement: string;
@@ -92,14 +94,29 @@ function scrubValue(value: unknown, depth = 0): [unknown, boolean, string[]] {
  * Sentry beforeSend hook that scrubs sensitive data from events
  * and applies custom fingerprinting for specific error types.
  */
-export function sentryBeforeSend(event: any, _hint: any): any {
+export function sentryBeforeSend<TEvent extends object>(
+  event: TEvent,
+  _hint: unknown,
+): TEvent {
   // Custom fingerprinting for AI SDK API call errors.
   // These errors share the same stack trace but have different messages
   // (e.g., "Country, region, or territory not supported", temperature issues).
   // Without custom fingerprinting, they all get grouped into a single issue.
-  const firstException = event?.exception?.values?.[0];
-  if (firstException?.type === "AI_APICallError" && firstException.value) {
-    event.fingerprint = ["AI_APICallError", firstException.value];
+  const exception: unknown = "exception" in event ? event.exception : undefined;
+  const exceptionValues = isPlainObject(exception)
+    ? exception["values"]
+    : undefined;
+  const firstException: unknown = Array.isArray(exceptionValues)
+    ? exceptionValues[0]
+    : undefined;
+  if (
+    isPlainObject(firstException) &&
+    firstException["type"] === "AI_APICallError" &&
+    firstException["value"]
+  ) {
+    Object.assign(event, {
+      fingerprint: ["AI_APICallError", firstException["value"]],
+    });
   }
 
   // Always scrub the entire event
@@ -114,7 +131,80 @@ export function sentryBeforeSend(event: any, _hint: any): any {
     );
   }
 
-  return scrubbedEvent as any;
+  // scrubValue copies objects and arrays key by key and only rewrites string
+  // leaves, so the scrubbed event keeps the event's shape.
+  return scrubbedEvent as TEvent;
+}
+
+/**
+ * Messages the MCP SDK's Streamable HTTP transport passes to `onerror` right
+ * before it answers a malformed client request with a 4xx response (for
+ * example a missing `Accept: text/event-stream` gets a 406). The server
+ * behaves correctly in these cases, so they are client mistakes rather than
+ * server errors and must not become Sentry issues.
+ */
+const CLIENT_TRANSPORT_REJECTION_PATTERNS: readonly RegExp[] = [
+  /^Not Acceptable:/,
+  /^Unsupported Media Type:/,
+  /^Bad Request:/,
+  /^Invalid Request:/,
+  /^Conflict:/,
+  /^Method not allowed\.?$/,
+  /^Session not found$/,
+];
+
+/**
+ * Returns true when an error (or error message) is an MCP transport rejection
+ * of a malformed client request.
+ */
+export function isClientTransportRejection(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : undefined;
+  if (!message) return false;
+  return CLIENT_TRANSPORT_REJECTION_PATTERNS.some((pattern) =>
+    pattern.test(message),
+  );
+}
+
+/**
+ * Returns true for events the Sentry MCP server integration captured from
+ * transport `onerror` for a rejected client request.
+ */
+function isClientTransportRejectionEvent(event: object): boolean {
+  const exception: unknown = "exception" in event ? event.exception : undefined;
+  const exceptionValues = isPlainObject(exception)
+    ? exception["values"]
+    : undefined;
+  if (!Array.isArray(exceptionValues)) return false;
+  const lastException: unknown = exceptionValues[exceptionValues.length - 1];
+  if (!isPlainObject(lastException)) return false;
+  const mechanism = lastException["mechanism"];
+  if (!isPlainObject(mechanism) || mechanism["type"] !== "auto.ai.mcp_server") {
+    return false;
+  }
+  const data = mechanism["data"];
+  if (!isPlainObject(data) || data["error_type"] !== "transport") {
+    return false;
+  }
+  return isClientTransportRejection(lastException["value"]);
+}
+
+/**
+ * beforeSend hook for hosted MCP servers: drops transport rejections of
+ * malformed client requests, then applies {@link sentryBeforeSend}.
+ */
+export function mcpServerBeforeSend<TEvent extends object>(
+  event: TEvent,
+  hint: unknown,
+): TEvent | null {
+  if (isClientTransportRejectionEvent(event)) {
+    return null;
+  }
+  return sentryBeforeSend(event, hint);
 }
 
 // Emails in free-form text we log (search queries, error messages) are redacted

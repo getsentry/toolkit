@@ -2,11 +2,13 @@
 import { uuidv7 } from "uuidv7";
 import { logger } from "../../lib/logger.js";
 import {
+  duplicateKeyOf,
   prepareReceiverEnvelope,
   withReceiverBarrier,
   type ReceiverEnvelope,
   type ReceiverBuffer,
 } from "./receiver-ingest.js";
+import { exceptionValues } from "./exception-values.js";
 import { textParser } from "../../lib/completion-target.js";
 import { ValidationError } from "../../lib/errors.js";
 import {
@@ -18,12 +20,14 @@ import {
 type Subscriber = {
   callback: Parameters<ReceiverBuffer["subscribe"]>[0];
   position: number;
-  scheduled?: NodeJS.Immediate;
+  scheduled?: NodeJS.Immediate | undefined;
 };
 type RetainedEnvelope = {
   item: ReceiverEnvelope;
   arrivedAt: number;
   position: number;
+  /** What makes a later copy of this envelope a duplicate. */
+  duplicateKey?: string | undefined;
 };
 export type RetentionSettings = {
   maxEnvelopes: number;
@@ -73,21 +77,21 @@ function record(value: unknown): Record<string, unknown> {
 }
 
 function hasStackFilename(payload: unknown, filename: string): boolean {
-  const values = record(record(payload).exception).values;
-  return (
-    Array.isArray(values) &&
-    values.some((value) => {
-      const frames = record(record(value).stacktrace).frames;
-      return (
-        Array.isArray(frames) &&
-        frames.some((frame) => {
-          const candidate = record(frame).filename;
-          return typeof candidate === "string" && candidate.endsWith(filename);
-        })
-      );
-    })
-  );
+  return exceptionValues(record(payload)["exception"]).some((value) => {
+    const frames = record(record(value)["stacktrace"])["frames"];
+    return (
+      Array.isArray(frames) &&
+      frames.some((frame) => {
+        // sentry-go frames carry only `abs_path`. Matching a suffix of the full
+        // path is deliberate, unlike frameFile's basename, so `app/main.go` works.
+        const { filename: name, abs_path: path } = record(frame);
+        const candidate = typeof name === "string" && name ? name : path;
+        return typeof candidate === "string" && candidate.endsWith(filename);
+      })
+    );
+  });
 }
+
 export const MAX_ENVELOPES_FLAG = {
   ...limitFlag,
   default: String(DEFAULT_MAX_ENVELOPES),
@@ -103,6 +107,8 @@ export function createLocalRetentionBuffer(
   validateMaxEnvelopes(maxEnvelopes);
   const subscribers = new Map<string, Subscriber>();
   const entries = new Map<string, RetainedEnvelope>();
+  /** Duplicate keys of retained envelopes, so a resent event is kept once. */
+  const retainedKeys = new Set<string>();
   let newest: RetainedEnvelope | undefined;
   let position = 0;
   const listeners = new Set<(settings: RetentionSettings) => void>();
@@ -112,19 +118,32 @@ export function createLocalRetentionBuffer(
   });
   const clear = () => {
     entries.clear();
+    retainedKeys.clear();
     newest = undefined;
   };
   const buffer: ReceiverBuffer = {
     put(item) {
       const id = prepareReceiverEnvelope(item);
       if (entries.has(id)) return;
+      const key = duplicateKeyOf(item);
+      if (key && retainedKeys.has(key)) return;
       // Replay pending subscription history before any entry can be evicted.
       for (const readerId of subscribers.keys()) buffer.stream(readerId);
-      newest = { item, arrivedAt: Date.now(), position: ++position };
+      newest = {
+        item,
+        arrivedAt: Date.now(),
+        position: ++position,
+        duplicateKey: key,
+      };
       entries.set(id, newest);
+      if (key) retainedKeys.add(key);
       if (entries.size > maxEnvelopes) {
-        const oldest = entries.keys().next().value;
-        if (oldest !== undefined) entries.delete(oldest);
+        const [oldest] = entries;
+        if (oldest !== undefined) {
+          entries.delete(oldest[0]);
+          if (oldest[1].duplicateKey)
+            retainedKeys.delete(oldest[1].duplicateKey);
+        }
       }
       for (const readerId of subscribers.keys()) buffer.stream(readerId);
     },
@@ -139,7 +158,6 @@ export function createLocalRetentionBuffer(
         .filter((entry) => {
           if (
             "timeWindow" in filters &&
-            filters.timeWindow !== undefined &&
             entry.arrivedAt <= Date.now() - filters.timeWindow * 1000
           )
             return false;

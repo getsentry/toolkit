@@ -32,6 +32,7 @@ async function preview(): Promise<void> {
   }
   const chosen: string[] = [];
   for (const prompt of [organization, project]) {
+    // oxlint-disable-next-line no-await-in-loop -- interactive prompts run one after another
     const value = await selectWithFilter(prompt);
     if (value === null) {
       return;

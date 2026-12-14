@@ -8,6 +8,7 @@ import type { ResolvedTarget } from "../../../../src/lib/resolve-target.js";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- needed for spyOn mocking
 import * as resolveTarget from "../../../../src/lib/resolve-target.js";
 import { useTestConfigDir } from "../../../helpers.js";
+import type { Writer } from "../../../../src/types/index.js";
 
 const getConfigDir = useTestConfigDir("test-alert-issues-edit-", {
   isolateProjectRoot: true,
@@ -44,8 +45,8 @@ type EditFlags = {
 
 function createContext() {
   return {
-    stdout: { write: vi.fn(() => true) },
-    stderr: { write: vi.fn(() => true) },
+    stdout: { write: vi.fn<Writer["write"]>(() => true) },
+    stderr: { write: vi.fn<Writer["write"]>(() => true) },
     cwd: getConfigDir(),
   };
 }
@@ -138,6 +139,46 @@ describe("alert issues edit", () => {
     });
   });
 
+  test("leaves out the groups an edit didn't touch (CLI-1ZE)", async () => {
+    // The server checks every group it receives against today's rules, so
+    // resending a trigger the rule was saved with can fail `--status`.
+    const context = createContext();
+    resolveSpy.mockResolvedValue({ targets: [sampleTarget] });
+    getRuleSpy.mockResolvedValue(sampleRule);
+    getDocSpy.mockResolvedValue({
+      id: "42",
+      name: "Rule Alpha",
+      enabled: true,
+      config: { frequency: 30 },
+      triggers: {
+        logicType: "any-short",
+        conditions: [{ type: "event_frequency_count" }],
+      },
+      actionFilters: [
+        { logicType: "all", conditions: [], actions: [{ id: "old-action" }] },
+      ],
+    });
+    putSpy.mockResolvedValue({ id: "42", name: "Rule Alpha", enabled: false });
+    const func = (await editCommand.loader()) as unknown as (
+      this: unknown,
+      flags: EditFlags,
+      arg: string,
+    ) => Promise<void>;
+
+    await func.call(
+      context,
+      { status: "disabled", json: true },
+      "test-org/test-project/42",
+    );
+
+    expect(putSpy).toHaveBeenCalledWith("test-org", "42", {
+      id: "42",
+      name: "Rule Alpha",
+      enabled: false,
+      config: { frequency: 30 },
+    });
+  });
+
   test("seeds logicType and conditions when the rule has no action filter yet", async () => {
     const context = createContext();
     resolveSpy.mockResolvedValue({ targets: [sampleTarget] });
@@ -170,10 +211,6 @@ describe("alert issues edit", () => {
       name: "Rule Alpha",
       enabled: true,
       config: { frequency: 30 },
-      triggers: {
-        logicType: "any-short",
-        conditions: [{ id: "old-condition" }],
-      },
       actionFilters: [
         { logicType: "all", conditions: [], actions: [{ id: "new-action" }] },
       ],

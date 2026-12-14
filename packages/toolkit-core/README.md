@@ -18,19 +18,9 @@ user-facing errors.
 The shared Sentry API client (request core, transport, retry policy,
 pagination, response cache policy, errors, and endpoint wrappers) is
 `@sentry/api/client` and `@sentry/api/client/endpoints`, published from
-[getsentry/sentry-api-schema](https://github.com/getsentry/sentry-api-schema#shared-client),
+[getsentry/sentry `static/packages/api`](https://github.com/getsentry/sentry/tree/master/static/packages/api#shared-client),
 so the CLI, the MCP, and other hosts share one copy. That includes bearer token
 validation, API URL assembly, and path identifier encoding.
-
-## Response cache codec
-
-`response-cache/codec` compresses cached response bodies with `node:zlib`, so
-it stays here rather than in the portable client: zstd level 3 where the
-runtime has it (Node 22.15+, Workers with `nodejs_compat`), brotli quality 4
-otherwise, and no compression below 256 bytes. It implements the client's
-`BodyCodec`. Each entry records its encoding and original size; `decode`
-returns `undefined` for an entry this runtime cannot read, such as zstd on
-older Node, so the caller treats it as a miss.
 
 ## Markdown
 

@@ -7,6 +7,7 @@ import {
   isEquation,
   isTracemetricsAggregate,
   parseFunction,
+  parseSingleFunction,
 } from "./events-fields.js";
 
 /** Every string up to `maxLength` over `alphabet`. */
@@ -63,6 +64,32 @@ describe("parseFunction", () => {
     expect(parseFunction("title")).toBeNull();
     expect(parseFunction("tags[foo(bar)]")).toBeNull();
     expect(parseFunction("equation|count() / 60")).toBeNull();
+  });
+});
+
+describe("parseSingleFunction", () => {
+  it("rejects multiple calls and unclosed argument delimiters", () => {
+    expect(parseSingleFunction("sum(value) + count()")).toBeNull();
+    expect(parseSingleFunction('sum(value,"widget)')).toBeNull();
+  });
+
+  it("preserves parentheses in filters, tags, and quoted strings", () => {
+    const filter = "(region:us OR region:eu)";
+    expect(
+      parseSingleFunction(
+        `count_unique_if(\`${filter}\`,tags[build(name)],"request(count)",counter,none)`,
+      ),
+    ).toEqual({
+      name: "count_unique_if",
+      arguments: [
+        `\`${filter}\``,
+        "tags[build(name)]",
+        '"request(count)"',
+        "counter",
+        "none",
+      ],
+      filter,
+    });
   });
 });
 
