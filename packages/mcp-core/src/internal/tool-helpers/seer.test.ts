@@ -10,7 +10,6 @@ import {
   getAutofixArtifactSummaries,
   getSeerPaymentRequiredMessage,
   getSeerSetupRequiredMessage,
-  SEER_START_OUT_OF_CREDITS_MESSAGE,
 } from "./seer";
 import type { AutofixRunState } from "../../api-client/index";
 
@@ -150,46 +149,32 @@ describe("seer-utils", () => {
   });
 
   describe("getSeerPaymentRequiredMessage", () => {
-    it("explains each 402 code from the API schema", () => {
-      expect(
-        getSeerPaymentRequiredMessage({
-          detail: "Out of credits",
-          code: "seer_out_of_credits",
-        }),
-      ).toBe(SEER_START_OUT_OF_CREDITS_MESSAGE);
-      expect(
-        getSeerPaymentRequiredMessage({
-          detail: "No quota",
-          code: "seer_out_of_quota",
-        }),
-      ).toContain("not have enough Seer quota");
-    });
+    const autoReloadUrl = "https://my-org.sentry.io/billing#modal";
 
-    it.each([
-      ["daily_cap_exceeded", "daily Seer spend limit"],
-      ["not_enough_credits", SEER_START_OUT_OF_CREDITS_MESSAGE],
-      [null, SEER_START_OUT_OF_CREDITS_MESSAGE],
-      ["constructor", SEER_START_OUT_OF_CREDITS_MESSAGE],
-    ])(
-      "explains an out-of-credits 402 with denial reason %s",
-      (denialReason, message) => {
-        expect(
-          getSeerPaymentRequiredMessage({
+    it("links without a reason when the denial reason is unknown", () => {
+      expect(
+        getSeerPaymentRequiredMessage(
+          {
             detail: "Out of credits",
             code: "seer_out_of_credits",
-            denialReason,
-          }),
-        ).toContain(message);
-      },
-    );
-
-    it("treats a 402 without a known code as out of quota", () => {
-      expect(getSeerPaymentRequiredMessage("No budget")).toContain(
-        "not have enough Seer quota",
+            denialReason: "constructor",
+          },
+          autoReloadUrl,
+        ),
+      ).toBe(
+        `Your organization does not have enough credits to start an Autofix run. Someone with billing access can adjust Seer spend and auto-reload in Sentry.\n\n**Configure auto-reload**: ${autoReloadUrl}`,
       );
+    });
+
+    it("treats a 402 with an unknown code as out of quota", () => {
       expect(
-        getSeerPaymentRequiredMessage({ detail: "x", code: "constructor" }),
-      ).toContain("not have enough Seer quota");
+        getSeerPaymentRequiredMessage(
+          { detail: "x", code: "constructor" },
+          autoReloadUrl,
+        ),
+      ).toBe(
+        "Your organization does not have enough Seer quota to start an Autofix run.",
+      );
     });
   });
 

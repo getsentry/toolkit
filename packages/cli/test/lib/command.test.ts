@@ -64,28 +64,33 @@ type TestContext = CommandContext & {
  * Use as: `const ctx = createTestContext();`
  * Then pass to `run(app, args, ctx as TestContext)`.
  * Access collected output via `ctx.output`.
+ *
+ * stdout is a terminal unless `isTTY` is false, which models piped output.
  */
-function createTestContext() {
+function createTestContext(isTTY = true) {
   const stdoutCollected: string[] = [];
   const stderrCollected: string[] = [];
   const stdoutWriter = {
+    isTTY,
     write: (s: string) => {
       stdoutCollected.push(s);
+      return true;
+    },
+  };
+  const stderrWriter = {
+    write: (s: string) => {
+      stderrCollected.push(s);
       return true;
     },
   };
   return {
     process: {
       stdout: stdoutWriter,
-      stderr: {
-        write: (s: string) => {
-          stderrCollected.push(s);
-          return true;
-        },
-      },
+      stderr: stderrWriter,
     },
     /** stdout on context — used by buildCommand's return-based output handler */
     stdout: stdoutWriter,
+    stderr: stderrWriter,
     /** stdout output chunks only */
     output: stdoutCollected,
     /** stderr output chunks only */
@@ -154,6 +159,7 @@ test("derives prompt availability from parsed flags instead of ambiguous aliases
 
   try {
     for (const testCase of cases) {
+      // oxlint-disable-next-line no-await-in-loop -- each run's prompt state is read from the shared promptStates
       await run(app, testCase.args, ctx as TestContext);
       expect(promptStates.at(-1)).toBe(testCase.expected);
     }
@@ -455,9 +461,18 @@ describe("buildCommand telemetry integration", () => {
 // ---------------------------------------------------------------------------
 
 describe("LOG_LEVEL_FLAG", () => {
-  test("is an enum flag with all log level names", () => {
-    expect(LOG_LEVEL_FLAG.kind).toBe("enum");
-    expect(LOG_LEVEL_FLAG.values).toEqual([...LOG_LEVEL_NAMES]);
+  test("accepts every log level name in any case", () => {
+    for (const name of LOG_LEVEL_NAMES) {
+      expect(LOG_LEVEL_FLAG.parse(name)).toBe(name);
+      expect(LOG_LEVEL_FLAG.parse(name.toUpperCase())).toBe(name);
+    }
+    expect(LOG_LEVEL_FLAG.parse(" Debug ")).toBe("debug");
+  });
+
+  test("rejects an unknown level", () => {
+    expect(() => LOG_LEVEL_FLAG.parse("verbose")).toThrow(
+      "Invalid log level: verbose",
+    );
   });
 
   test("is optional and hidden", () => {
@@ -650,6 +665,28 @@ describe("buildCommand", () => {
     await run(app, ["test", "--log-level=error"], ctx as TestContext);
 
     expect(logger.level).toBe(0); // error
+  });
+
+  test("--log-level accepts uppercase names", async () => {
+    const command = buildCommand<Record<string, never>, [], TestContext>({
+      auth: false,
+      docs: { brief: "Test" },
+      parameters: {},
+      async *func() {
+        // no-op
+      },
+    });
+
+    const routeMap = buildRouteMap({
+      routes: { test: command },
+      docs: { brief: "Test app" },
+    });
+    const app = buildApplication(routeMap, { name: "test" });
+    const ctx = createTestContext();
+
+    await run(app, ["test", "--log-level", "TRACE"], ctx as TestContext);
+
+    expect(logger.level).toBe(5); // trace
   });
 
   test("strips logging flags from func's flags parameter", async () => {
@@ -1562,6 +1599,71 @@ describe("buildCommand return-based output", () => {
     const jsonRaw = ctx2.output.join("");
     expect(jsonRaw).not.toContain("Detected from");
     expect(JSON.parse(jsonRaw)).toEqual({ org: "sentry" });
+  });
+
+  test("piped stdout gets only the data; the hint goes to stderr", async () => {
+    const command = buildCommand<
+      { json: boolean; fields?: string[] },
+      [],
+      TestContext,
+      { version: string }
+    >({
+      auth: false,
+      docs: { brief: "Test" },
+      output: { human: (d: { version: string }) => d.version },
+      parameters: {},
+      async *func(this: TestContext) {
+        yield new CommandOutput({ version: "1.2.3" });
+        return { hint: "Detected from git HEAD" };
+      },
+    });
+    const app = buildApplication(
+      buildRouteMap({ routes: { test: command }, docs: { brief: "Test app" } }),
+      { name: "test" },
+    );
+    const ctx = createTestContext(false);
+    await run(app, ["test"], ctx as TestContext);
+
+    expect(ctx.output.join("")).toBe("1.2.3\n");
+    expect(ctx.errors.join("")).toContain("Detected from git HEAD");
+  });
+
+  test("piped stdout still gets the renderer's finalize output, without the hint", async () => {
+    const finalizeHints: (string | undefined)[] = [];
+    const command = buildCommand<
+      { json: boolean; fields?: string[] },
+      [],
+      TestContext,
+      { row: string }
+    >({
+      auth: false,
+      docs: { brief: "Test" },
+      output: {
+        human: () => ({
+          render: (d: { row: string }) => d.row,
+          finalize: (hint?: string) => {
+            finalizeHints.push(hint);
+            return `-- end of table --\n${hint ?? ""}`;
+          },
+        }),
+      },
+      parameters: {},
+      async *func(this: TestContext) {
+        yield new CommandOutput({ row: "a" });
+        return { hint: "Showing 1 of 5. Next page: -c next" };
+      },
+    });
+    const app = buildApplication(
+      buildRouteMap({ routes: { test: command }, docs: { brief: "Test app" } }),
+      { name: "test" },
+    );
+    const ctx = createTestContext(false);
+    await run(app, ["test"], ctx as TestContext);
+
+    expect(finalizeHints).toEqual([undefined]);
+    expect(ctx.output.join("")).toContain("-- end of table --");
+    expect(ctx.output.join("")).not.toContain("Next page");
+    expect(ctx.errors.join("")).toContain("Showing 1 of 5. Next page: -c next");
   });
 
   test("OutputError renders data and exits with error code", async () => {

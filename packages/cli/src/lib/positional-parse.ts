@@ -58,14 +58,6 @@ const argumentParsers = new WeakMap<object, ArgumentsParser>();
 const skippedArguments = new WeakMap<object, string>();
 
 /**
- * Whether the user typed `help` (or a mistyped help flag) as an argument,
- * which `buildCommand` answers with the command's help.
- */
-export function isHelpArgument(raw: unknown): boolean {
-  return raw === "help" || raw === "--h" || raw === "-help";
-}
-
-/**
  * A parsed positional value bound to its resolver, which runs once, on the
  * first `resolved` read.
  */
@@ -228,6 +220,35 @@ export function skipLeadingArgument<P>(
 export function skippedArgument(value: unknown): string | undefined {
   return value instanceof BoundPositional
     ? skippedArguments.get(value)
+    : undefined;
+}
+
+/** SDK param names of {@link withSdkParams} positionals. */
+const sdkParams = new WeakMap<object, readonly SdkParam[]>();
+
+/** One named SDK param of a {@link withSdkParams} positional. */
+export type SdkParam = { readonly name: string; readonly brief: string };
+
+/**
+ * Give a {@link boundArguments} positional named SDK params, in argument
+ * order, instead of `...positional`, so a command that had a tuple keeps its
+ * SDK call (`sdk.sourcemap.upload({ directory })`). The SDK passes an omitted
+ * param before a given one as `""`, which the parser must read as omitted.
+ */
+export function withSdkParams<P extends object>(
+  positional: P,
+  params: readonly SdkParam[],
+): P {
+  sdkParams.set(positional, params);
+  return positional;
+}
+
+/** The {@link withSdkParams} params of a positional, if any. */
+export function sdkParamsOf(
+  positional: unknown,
+): readonly SdkParam[] | undefined {
+  return typeof positional === "object" && positional !== null
+    ? sdkParams.get(positional)
     : undefined;
 }
 

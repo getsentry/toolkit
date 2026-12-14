@@ -57,7 +57,7 @@ const OUTPUT_SCHEMA_EXEMPT: Record<string, string> = {
  * its PR merges; a test below fails until you do.
  */
 const OUTPUT_SCHEMA_PENDING: Record<string, string> = {
-  search_attributes: "pending: experimental-only, no outputSchema PR yet",
+  update_attribute: "experimental stub; its handler is not implemented yet",
 };
 
 const CATALOG_DIR = path.join(
@@ -107,8 +107,14 @@ const MODES = { stable: false, experimental: true } as const;
 const surfaces = new Map<string, ClientSurface>();
 
 beforeAll(async () => {
-  for (const [mode, experimentalMode] of Object.entries(MODES)) {
-    surfaces.set(mode, await readSurface(experimentalMode));
+  const read = await Promise.all(
+    Object.entries(MODES).map(
+      async ([mode, experimentalMode]) =>
+        [mode, await readSurface(experimentalMode)] as const,
+    ),
+  );
+  for (const [mode, surface] of read) {
+    surfaces.set(mode, surface);
   }
 });
 

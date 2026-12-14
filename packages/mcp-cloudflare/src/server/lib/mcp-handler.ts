@@ -339,6 +339,7 @@ async function handleAuthenticatedMcpRequest(
 
   const activeSpan = Sentry.getActiveSpan();
   activeSpan?.setAttribute("app.transport", "http");
+  activeSpan?.setAttribute("app.server.distribution", "cloud");
   activeSpan?.setAttribute(
     ACCESS_METHOD_ATTRIBUTE,
     auth.kind === "oauth" ? "mcp_grant" : "sentry_access",
@@ -462,6 +463,7 @@ async function handleAuthenticatedMcpRequest(
     ...(env.MCP_URL !== undefined && { mcpUrl: env.MCP_URL }),
     experimentalMode: isExperimentalMode,
     transport: "http",
+    distribution: "cloud",
   };
 
   // `createMcpHandler` from agents only forwards `maxRequestBodySize` to the

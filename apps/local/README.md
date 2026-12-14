@@ -51,12 +51,21 @@ number of passes. It stops with a nonzero exit status when a request is rejected
 or times out. The command does not clear existing capture history. Raise the
 receiver's envelope retention limit when replaying a large corpus.
 
+## Error reporting
+
+Deployed builds report the viewer's own errors to the `cli-local-website`
+Sentry project. Only errors are sent: no tracing or replay, and no captured
+telemetry, network calls, console output, or receiver URLs. `vite dev` and
+tests report nothing. Vercel builds upload source maps when `SENTRY_AUTH_TOKEN`
+is set.
+
 ## Investigation views
 
 - Errors include exception causes, captured source lines and local variables,
   level, handled state, environment, release, server name, user, breadcrumbs,
-  request/context data, tags, modules, VS Code links for absolute
-  local paths, a copyable Markdown summary for AI assistants, and the
+  request/context data, tags, modules, "Open in" links for absolute
+  local paths (Grok Build by default; VS Code, Zed and Devin Desktop from the menu,
+  and the last pick is remembered), a copyable Markdown summary for AI assistants, and the
   attachments the SDK sent for the event (collapsed until previewed).
 - AI inspection reads standard `gen_ai.*` and Vercel AI fields from both embedded
   transaction spans and standalone spans. Prompts, responses, token usage and

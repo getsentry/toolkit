@@ -27,7 +27,7 @@ import {
 import { toSearchQueryError } from "../../lib/errors.js";
 import { formatRelativeTime, formatTable } from "../../lib/formatters/index.js";
 import { filterFields } from "../../lib/formatters/json.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import type { Column } from "../../lib/formatters/table.js";
 import { formatDurationCompact } from "../../lib/formatters/time-utils.js";
 import {
@@ -308,7 +308,7 @@ export const listCommand = buildListCommand("replay", {
   output: {
     human: formatReplayListHuman,
     jsonTransform: jsonTransformReplayList,
-    schema: ReplayListItemOutputSchema,
+    schema: listOf(ReplayListItemOutputSchema),
   },
   parameters: {
     positional: {

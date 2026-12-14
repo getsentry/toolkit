@@ -14,7 +14,8 @@ account.
   app exits, and pick which event to open from a JSON summary, without viewing
   every event.
 - Telemetry stays on the machine and is temporary. It lives in memory, is
-  reachable only over loopback, and ends when the daemon stops.
+  reachable only over loopback unless the user binds a receiver to another
+  interface, and ends when the daemon stops.
 - Existing Sentry SDK Spotlight transports work unchanged.
 
 ## Entry points
@@ -31,23 +32,48 @@ account.
 ## Rules
 
 - No `sentry local` command needs a login.
-- The daemon and receivers listen only on loopback addresses and answer only
-  requests addressed to loopback.
-- A session's ingest, stream, and directory URLs are credentials, and the
-  terminal output of `local run` never prints them
-  (`sentry-local#capability-redacted`).
+- The daemon listens only on loopback addresses and answers only requests
+  addressed to loopback, so `--session` takes only a loopback `--host`.
+- A receiver that `local serve` or `local run` starts listens on loopback
+  unless the user passes another `--host`, such as `0.0.0.0` inside a
+  container. It then accepts events from that interface, and `--open` is not
+  available.
+- Each session has one URL, `http://localhost:8969/stream/<id>`: SDKs post
+  envelopes to it and viewers read its stream. The daemon's own `/stream`
+  sends its session list and updates it as sessions start and close.
+- Session URLs carry no key. Any process on the machine can read or send to a
+  session; browser pages can reach the daemon only from loopback origins and
+  the hosted viewer.
+- Browser pages can reach a receiver that `local serve` or `local run` starts
+  from loopback origins and the hosted viewer, and also from the origins and
+  hostnames the user lists with `--allowed-origin`. The hosted viewer can only
+  read the stream and change retention, even when listed. The daemon takes no
+  listed origins.
 - A closed session stays queryable for three hours, and every session ends
   when the daemon stops (`sentry-local#session-retained`,
   `sentry-local#stop-clears`).
 - Each session or receiver keeps its most recent envelopes, 500 by default,
   and a user can set the limit from 1 to 50,000.
+- `local run --session <name>` joins the open session with that name, and
+  creates one only when none is open, so runs at the same time share one
+  session. A run holds the session only while it runs, even when it is killed.
+- A session or receiver stores and shows an error, transaction, or feedback
+  once per event ID while it retains that event, so an SDK that sends to both
+  Spotlight and a DSN does not show it twice. Replay segments, check-ins, logs,
+  and spans are never dropped this way.
 - A session name reads from its newest open session, or its newest session
-  when none is open, because every `local run --session` creates a new one.
-  Close, reset, and retention changes refuse a name that several open sessions
-  share. A session ID always selects that session.
+  when none is open. Close, reset, and retention changes refuse a name that
+  several open sessions share. A session ID always selects that session.
 - A missing or evicted session, event, or envelope is a not-found error that
   names what is missing and the list command to run
   (`sentry-local#missing-session-exit`).
+- `local run` leaves the app the terminal by default. With
+  `--capture-output`, it records each line the app writes to stdout or
+  stderr as a log in its session or receiver, and still passes the output to
+  the terminal. Human tails don't print those logs, so no line shows twice.
+  Captured output adds at most one envelope per second.
+- A `sentry local` command started by a capturing run neither records nor
+  prints captured output, so output never loops back into itself.
 - `--verify` succeeds only when the app sends an event
   (`sentry-local#verify-receives`, `sentry-local#verify-no-event`).
 

@@ -217,7 +217,7 @@ describe("viewCommand.func", () => {
     const stdoutWrite = vi.fn<Writer["write"]>(() => true);
     return {
       context: {
-        stdout: { write: stdoutWrite },
+        stdout: { write: stdoutWrite, isTTY: true },
         stderr: { write: vi.fn<Writer["write"]>(() => true) },
         cwd: "/tmp",
       },

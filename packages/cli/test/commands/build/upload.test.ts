@@ -39,6 +39,7 @@ function createContext() {
           );
           return true;
         },
+        isTTY: true,
       },
       stderr: { write: () => true },
       cwd: tmpDir,
@@ -74,7 +75,7 @@ async function runViaApp(
     cwd: tmpDir,
     homeDir: tmpDir,
     configDir: tmpDir,
-    stdout: { write: () => true },
+    stdout: { write: () => true, isTTY: true },
     stderr: {
       write: (data: string | Uint8Array) => {
         stderr +=

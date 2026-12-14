@@ -1949,6 +1949,39 @@ describe("formatDashboardWithData", () => {
       expect(output).toContain("Query 1 · count() (aggregate 1): none");
     });
   });
+
+  describe("dropped data (plain mode)", () => {
+    test("adds a section per dataset with material drops", () => {
+      const output = formatDashboardWithData(
+        makeDashboardData({
+          droppedData: [
+            {
+              dataset: "spans",
+              totalDropped: 12_345,
+              share: 0.256,
+              dominantReasons: ["key_quota", "spike_protection"],
+            },
+          ],
+        }),
+      );
+      const section = output.slice(output.indexOf("Dropped data"));
+      expect(section).toContain(
+        "Sentry dropped 12,345 spans (25.6% of volume) across this dashboard's projects in this period.",
+      );
+      expect(section).toContain(
+        "Dominant reasons: key_quota, spike_protection",
+      );
+      expect(section).toContain(
+        "event analytics <org>/<project> --dataset spans",
+      );
+    });
+
+    test("adds nothing without dropped data", () => {
+      expect(formatDashboardWithData(makeDashboardData())).not.toContain(
+        "Dropped data",
+      );
+    });
+  });
 });
 
 // ===========================================================================

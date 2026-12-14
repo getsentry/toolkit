@@ -53,7 +53,7 @@ test("reports a receiver-side retention race without claiming a successful save"
     <RetentionSettings
       limit={500}
       count={8}
-      streamUrl="http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=test"
+      streamUrl="http://127.0.0.1:8969/stream/web?cap=test"
       editable
     />,
   );
@@ -72,9 +72,7 @@ test("reports a receiver-side retention race without claiming a successful save"
     ).toBe(false),
   );
   expect(fetch).toHaveBeenCalledWith(
-    new URL(
-      "http://127.0.0.1:8969/_local/v1/sessions/web/ui/retention?cap=test",
-    ),
+    new URL("http://127.0.0.1:8969/stream/web/ui/retention?cap=test"),
     expect.objectContaining({ body: '{"maxEnvelopes":8}' }),
   );
   expect(screen.getByLabelText<HTMLInputElement>("Envelope limit").value).toBe(
@@ -143,7 +141,7 @@ test.each([1, 50000])(
       <RetentionSettings
         limit={500}
         count={0}
-        streamUrl="http://127.0.0.1:8969/_local/v1/sessions/web/stream?cap=test"
+        streamUrl="http://127.0.0.1:8969/stream/web?cap=test"
         editable
       />,
     );

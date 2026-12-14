@@ -2,10 +2,12 @@
  * HTTP control surface for the singleton Sentry Local daemon.
  *
  * The daemon owns all session metadata and telemetry buffers. CLI processes use
- * its bearer-protected API while SDKs receive only scoped ingestion URLs.
+ * its bearer-protected API under `/_local/v1`. Each session has one URL,
+ * `/stream/<id>`: SDKs POST envelopes to it and viewers GET its event stream.
+ * Session URLs need no key: the daemon answers only loopback requests, and
+ * browser origins are limited.
  */
 
-import { randomBytes } from "node:crypto";
 import { Buffer } from "node:buffer";
 import {
   drainReceiver,
@@ -25,11 +27,16 @@ import { HTTPException } from "hono/http-exception";
 import { streamSSE } from "hono/streaming";
 import { stringifyUnknown } from "../../lib/errors.js";
 import { SENTRY_CONTENT_TYPE } from "../../lib/formatters/local.js";
-import { formatLocalServerUrl } from "./ui.js";
-import { AMBIGUOUS_EVENT_CODE, matchEventIds } from "./event-lookup.js";
+import { formatLocalServerUrl, getLocalUiConnectionUrl } from "./ui.js";
+import {
+  AMBIGUOUS_EVENT_CODE,
+  envelopeLookupId,
+  matchEventIds,
+  replaySegmentNumber,
+} from "./event-lookup.js";
 import { summarizeEnvelope } from "./event-summary.js";
 import type { ParsedReceiverEnvelope } from "./envelope.js";
-import { isLoopbackHost } from "./loopback.js";
+import { isLoopbackHost, normalizeLocalHostname } from "./loopback.js";
 import {
   buildSSEHandler,
   MAX_BODY_BYTES,
@@ -39,6 +46,7 @@ import { logger } from "../../lib/logger.js";
 import {
   AMBIGUOUS_SESSION_CODE,
   createLocalSessionStore,
+  type LocalSession,
   type LocalSessionChoice,
   type LocalSessionStore,
   SESSION_CHOICE_HEADER,
@@ -47,9 +55,9 @@ import {
 
 import {
   isHostedUiOrigin,
-  LOCAL_DIRECTORY_EVENT,
   LOCAL_OVERSIZED_EVENT,
   LOCAL_SESSION_EVENT,
+  LOCAL_SESSIONS_EVENT,
   type LocalSessionEvent,
 } from "./viewer-protocol.js";
 import { LOCAL_RETENTION_EVENT } from "./retention-limits.js";
@@ -61,25 +69,42 @@ import {
 export const CONTROL_PLANE_PREFIX = "/_local/v1";
 const LOOPBACK_ORIGIN_RE =
   /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
-const SESSION_UI_ACTION_RE =
-  /^\/_local\/v1\/sessions\/[^/]+\/ui\/(reset|close|retention)$/;
+/** A session's URL: SDKs POST envelopes to it, viewers GET its stream. */
+const SESSION_PATH = "/stream/:id";
+const sessionPath = (id: string) => `/stream/${id}`;
 /**
- * Paths that write to a session; each carries the ingest capability. SDKs
- * post to the ingest URL itself (Node, Python), add `/stream` to it (PHP's
- * Spotlight transport), or build `<path>/api/<project>/envelope/` from a DSN
- * under it (Go, Rust, PHP, Ruby).
+ * More paths that write to a session. PHP's Spotlight transport adds `/stream`
+ * to the session URL, and Go, Rust, PHP, and Ruby build
+ * `<path>/api/<project>/envelope/` from a DSN under it.
  */
 const SESSION_INGEST_PATHS = [
-  "",
   "/stream",
   "/api/:projectId/envelope",
   "/api/:projectId/envelope/",
-].map((suffix) => `${CONTROL_PLANE_PREFIX}/sessions/:id/ingest/:cap${suffix}`);
-const SESSION_INGEST_RE = new RegExp(
-  `^(?:${SESSION_INGEST_PATHS.map((path) => path.replace(/:\w+/g, "[^/]+")).join("|")})$`,
-);
-const VIEWER_SESSIONS_PATH = "/_local/v1/ui/sessions";
-const SESSION_STREAM_RE = /^\/_local\/v1\/sessions\/[^/]+\/stream$/;
+].map((suffix) => `${SESSION_PATH}${suffix}`);
+const SESSION_UI_ACTIONS = new Set(["reset", "close", "retention"]);
+
+/**
+ * Host and port for a session DSN. SDKs without Spotlight support (Go, Rust)
+ * resolve `localhost` on their own and can pick the other IP family than the
+ * daemon bound, so the DSN names the address the request arrived on. Requests
+ * that carry no socket (tests) fall back to 127.0.0.1 for `localhost`.
+ */
+function dsnAuthority(c: Context, host: string, port: number): string {
+  const env: unknown = c.env;
+  const local =
+    typeof env === "object" && env !== null && "incoming" in env
+      ? (env as { incoming?: { socket?: { localAddress?: unknown } } }).incoming
+          ?.socket?.localAddress
+      : undefined;
+  const address =
+    typeof local === "string" && isLoopbackHost(local)
+      ? local
+      : normalizeLocalHostname(host) === "localhost"
+        ? "127.0.0.1"
+        : host;
+  return new URL(formatLocalServerUrl(address, port)).host;
+}
 
 /** Authenticated HTTP application and its in-memory session registry. */
 export type LocalControlPlane = {
@@ -100,22 +125,9 @@ function hasControlCapability(request: Request, controlToken: string): boolean {
   return request.headers.get("authorization") === `Bearer ${controlToken}`;
 }
 
-function isSessionUiAction(path: string): boolean {
-  return SESSION_UI_ACTION_RE.test(path);
-}
-
 function isLoopbackBrowserRequest(request: Request): boolean {
   const origin = request.headers.get("origin");
   return origin === null || LOOPBACK_ORIGIN_RE.test(origin);
-}
-
-/** Only nonempty string IDs from event-bearing envelope fields are lookup keys. */
-function eventIdFrom(value: unknown): string | undefined {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    return undefined;
-  }
-  const id = (value as Record<string, unknown>)["event_id"];
-  return typeof id === "string" && id.length > 0 ? id : undefined;
 }
 
 /**
@@ -129,16 +141,16 @@ function replaySegmentId(items: unknown[]): number | undefined {
       continue;
     }
     const [itemHeader, payload] = item as [unknown, unknown];
-    const segmentId =
+    const segmentId = replaySegmentNumber(
       typeof payload === "object" && payload !== null
         ? (payload as Record<string, unknown>)["segment_id"]
-        : undefined;
+        : undefined,
+    );
     if (
       typeof itemHeader === "object" &&
       itemHeader !== null &&
       (itemHeader as Record<string, unknown>)["type"] === "replay_event" &&
-      typeof segmentId === "number" &&
-      Number.isInteger(segmentId)
+      segmentId !== undefined
     ) {
       return segmentId;
     }
@@ -155,23 +167,13 @@ function eventSummary(parsed: {
   envelope: [Record<string, unknown>, unknown[]];
 }): { envelopeId: string; eventId: string; itemTypes: string[] } {
   const [header, items] = parsed.envelope;
-  const itemEventId = items.flatMap((item) => {
-    if (
-      !Array.isArray(item) ||
-      typeof item[0] !== "object" ||
-      item[0] === null
-    ) {
-      return [];
-    }
-    const type = (item[0] as Record<string, unknown>)["type"];
-    if (type !== "event" && type !== "transaction") {
-      return [];
-    }
-    const id = eventIdFrom(item[0]) ?? eventIdFrom(item[1]);
-    return id ? [id] : [];
-  })[0];
   const envelopeId = spotlightEnvelopeId(header);
-  const eventId = eventIdFrom(header) ?? itemEventId;
+  const eventId = envelopeLookupId(
+    header,
+    items.flatMap((item) =>
+      Array.isArray(item) ? [{ header: item[0], payload: () => item[1] }] : [],
+    ),
+  );
   const segmentId = replaySegmentId(items);
   return {
     envelopeId,
@@ -217,10 +219,6 @@ export function createLocalControlPlane({
 }: CreateLocalControlPlaneOptions): LocalControlPlane {
   const app = new Hono();
   const baseUrl = formatLocalServerUrl(host, port);
-  // Separate opt-in capability: a scoped stream never grants sibling discovery.
-  // This token dies with the daemon and never authorizes the control API.
-  const viewerCapability = randomBytes(24).toString("base64url");
-  const directoryUrl = `${baseUrl}${VIEWER_SESSIONS_PATH}?cap=${viewerCapability}`;
   /**
    * Resolve the route's session ID or name once per request, so a session
    * created or closed mid-request cannot switch the target. A name that
@@ -243,7 +241,7 @@ export function createLocalControlPlane({
     }
     const { session, others } = choice;
     if (others.length === 0) return session.id;
-    // Capability-scoped stream, ingest, and UI requests never see sibling IDs.
+    // Only control clients see sibling IDs; stream, ingest, and UI requests don't.
     const control = hasControlCapability(c.req.raw, controlToken);
     if (access === "write") {
       const sessions = [session, ...others];
@@ -301,17 +299,13 @@ export function createLocalControlPlane({
     return c.text("OK");
   });
 
+  // Same link as `daemon status`: the viewer lists the daemon's sessions.
+  app.get("/", (c) => {
+    const viewerUrl = getLocalUiConnectionUrl(c.req.url);
+    return viewerUrl ? c.redirect(viewerUrl) : c.notFound();
+  });
+
   app.use(`${CONTROL_PLANE_PREFIX}/*`, async (c, next) => {
-    if (
-      c.req.path === VIEWER_SESSIONS_PATH ||
-      SESSION_STREAM_RE.test(c.req.path) ||
-      ((c.req.method === "POST" || c.req.method === "OPTIONS") &&
-        SESSION_INGEST_RE.test(c.req.path)) ||
-      isSessionUiAction(c.req.path)
-    ) {
-      await next();
-      return;
-    }
     if (!hasControlCapability(c.req.raw, controlToken)) {
       return c.body(null, 401);
     }
@@ -340,26 +334,20 @@ export function createLocalControlPlane({
     allowMethods: ["GET", "OPTIONS"],
     origin: (origin) => (isHostedUiOrigin(origin) ? origin : null),
   });
-  for (const path of [
-    `${CONTROL_PLANE_PREFIX}/sessions/:id/stream`,
-    VIEWER_SESSIONS_PATH,
-    "/stream",
-  ])
+  for (const path of [SESSION_PATH, "/stream"])
     app.use(path, async (c, next) => {
-      if (c.req.path === VIEWER_SESSIONS_PATH || c.req.path === "/stream") {
+      if (c.req.path === "/stream") {
         if (
           (c.req.method !== "GET" && c.req.method !== "OPTIONS") ||
           (c.req.method === "OPTIONS" &&
             c.req.header("access-control-request-method") !== "GET")
         )
           return c.body(null, 403);
-        if (
-          !isLoopbackBrowserRequest(c.req.raw) &&
-          !isHostedUiOrigin(c.req.header("origin") ?? "")
-        )
-          return c.body(null, 403);
       }
       const origin = c.req.header("origin") ?? "";
+      // Session URLs carry no key, so other sites must not even open them.
+      if (!isLoopbackBrowserRequest(c.req.raw) && !isHostedUiOrigin(origin))
+        return c.body(null, 403);
       const isWrite =
         c.req.method === "POST" ||
         (c.req.method === "OPTIONS" &&
@@ -399,7 +387,7 @@ export function createLocalControlPlane({
         ? origin
         : null,
   });
-  app.use(`${CONTROL_PLANE_PREFIX}/sessions/:id/ui/*`, async (c, next) => {
+  app.use(`${SESSION_PATH}/ui/*`, async (c, next) => {
     const hostedRetention =
       c.req.path.endsWith("/ui/retention") &&
       isHostedUiOrigin(c.req.header("origin"));
@@ -416,45 +404,44 @@ export function createLocalControlPlane({
     return await sessionUiCors(c, next);
   });
 
-  // Choosing the daemon-wide entry point opts into discovering its sessions.
-  // Browser origins remain restricted; scoped streams never emit this metadata.
+  // The daemon-wide entry point streams the session list: once on connect,
+  // then on every change. Browser origins remain restricted, and session
+  // streams never send it.
   app.get("/stream", (c) => {
+    // Stay on the exact loopback origin the viewer chose (localhost/127.0.0.1/::1).
+    const viewerBaseUrl = new URL(c.req.url).origin;
+    const sessionsMessage = (sessions: readonly LocalSession[]) => ({
+      event: LOCAL_SESSIONS_EVENT,
+      data: JSON.stringify({
+        sessions: sessions.map(
+          ({ id, label, cwd, state, createdAt, expiresAt }) => ({
+            id,
+            label,
+            cwd,
+            state,
+            createdAt,
+            expiresAt,
+            streamUrl: `${viewerBaseUrl}${sessionPath(id)}`,
+          }),
+        ),
+      }),
+    });
     const response = streamSSE(c, async (stream) => {
-      await stream.writeSSE({
-        event: LOCAL_DIRECTORY_EVENT,
-        data: JSON.stringify({
-          directoryUrl: new URL(
-            `${VIEWER_SESSIONS_PATH}?cap=${viewerCapability}`,
-            c.req.url,
-          ).toString(),
-        }),
-      });
+      let pending = Promise.resolve();
+      const send = (sessions: readonly LocalSession[]) => {
+        pending = pending
+          .then(() => stream.writeSSE(sessionsMessage(sessions)))
+          .catch((error) => logger.debug("Local session list closed", error));
+      };
+      const unwatch = sessionStore.watch(send);
+      sessionStore.pruneExpired();
+      send(sessionStore.list());
       await new Promise<void>((resolve) => stream.onAbort(resolve));
+      unwatch();
     });
     c.header("Cache-Control", "no-store");
     response.headers.set("Cache-Control", "no-store");
     return response;
-  });
-
-  app.get(VIEWER_SESSIONS_PATH, (c) => {
-    if (c.req.query("cap") !== viewerCapability) return c.body(null, 401);
-    sessionStore.pruneExpired();
-    c.header("Cache-Control", "no-store");
-    // Stay on the exact loopback origin the viewer chose (localhost/127.0.0.1/::1).
-    const viewerBaseUrl = new URL(c.req.url).origin;
-    return c.json({
-      sessions: sessionStore
-        .list()
-        .map(({ id, label, cwd, state, createdAt, expiresAt }) => ({
-          id,
-          label,
-          cwd,
-          state,
-          createdAt,
-          expiresAt,
-          streamUrl: `${viewerBaseUrl}${CONTROL_PLANE_PREFIX}/sessions/${id}/stream?cap=${sessionStore.getCapabilities(id).stream}`,
-        })),
-    });
   });
 
   app.get(`${CONTROL_PLANE_PREFIX}/sessions`, (c) => {
@@ -462,20 +449,25 @@ export function createLocalControlPlane({
     return c.json({ sessions: sessionStore.list() });
   });
 
+  /** A session with the URLs and DSN that SDKs and viewers connect to. */
+  const sessionWithUrls = (c: Context, session: LocalSession) => {
+    const path = sessionPath(session.id);
+    return {
+      ...session,
+      // One URL takes envelopes and serves the stream; both fields stay for
+      // clients that read either.
+      ingestUrl: `${baseUrl}${path}`,
+      streamUrl: `${baseUrl}${path}`,
+      dsn: `http://key@${dsnAuthority(c, host, port)}${path}/0`,
+    };
+  };
+
   app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id`, (c) => {
     const id = routeSessionId(c);
     if (!id) {
       return c.body(null, 404);
     }
-    const session = sessionStore.resolve(id);
-    const capabilities = sessionStore.getCapabilities(session.id);
-    const path = `${CONTROL_PLANE_PREFIX}/sessions/${session.id}`;
-    return c.json({
-      ...session,
-      directoryUrl,
-      ingestUrl: `${baseUrl}${path}/ingest/${capabilities.ingest}`,
-      streamUrl: `${baseUrl}${path}/stream?cap=${capabilities.stream}`,
-    });
+    return c.json(sessionWithUrls(c, sessionStore.resolve(id)));
   });
 
   app.post(`${CONTROL_PLANE_PREFIX}/sessions`, async (c) => {
@@ -490,15 +482,18 @@ export function createLocalControlPlane({
       typeof (input as { label?: unknown }).label !== "string" ||
       typeof (input as { cwd?: unknown }).cwd !== "string" ||
       ("clientId" in input &&
-        typeof (input as { clientId?: unknown }).clientId !== "string")
+        typeof (input as { clientId?: unknown }).clientId !== "string") ||
+      ("reuse" in input &&
+        typeof (input as { reuse?: unknown }).reuse !== "boolean")
     ) {
       return c.json({ error: "label and cwd are required." }, 400);
     }
-    const { clientId, label, cwd, maxEnvelopes } = input as {
+    const { clientId, label, cwd, maxEnvelopes, reuse } = input as {
       clientId?: string;
       label: string;
       cwd: string;
       maxEnvelopes?: number;
+      reuse?: boolean;
     };
     if (maxEnvelopes !== undefined) {
       try {
@@ -510,30 +505,27 @@ export function createLocalControlPlane({
       }
     }
     sessionStore.pruneExpired();
+    // A run joins the open session with its name, so concurrent runs share
+    // one session instead of creating look-alikes; it releases on exit.
+    if (reuse) {
+      const lease = sessionStore.acquire({ label, cwd, maxEnvelopes });
+      return c.json(
+        {
+          ...sessionWithUrls(c, lease.session),
+          reused: lease.reused,
+          leaseId: lease.leaseId,
+        },
+        lease.reused ? 200 : 201,
+      );
+    }
     const session = sessionStore.create({ clientId, label, cwd, maxEnvelopes });
-    const capabilities = sessionStore.getCapabilities(session.id);
-    const path = `${CONTROL_PLANE_PREFIX}/sessions/${session.id}`;
-    return c.json(
-      {
-        ...session,
-        directoryUrl,
-        ingestUrl: `${baseUrl}${path}/ingest/${capabilities.ingest}`,
-        streamUrl: `${baseUrl}${path}/stream?cap=${capabilities.stream}`,
-      },
-      201,
-    );
+    return c.json(sessionWithUrls(c, session), 201);
   });
 
-  // Node SDK Spotlight transports send pathname only, so the ingest capability
-  // must live in the path. Keep query-based ingestion for existing raw clients.
   const ingest = async (c: Context) => {
     const id = routeSessionId(c);
     if (!id) {
       return c.body(null, 404);
-    }
-    const capabilities = sessionStore.getCapabilities(id);
-    if ((c.req.param("cap") ?? c.req.query("cap")) !== capabilities.ingest) {
-      return c.body(null, 401);
     }
 
     const isClosed = () => sessionStore.resolve(id).state === "retained";
@@ -576,19 +568,24 @@ export function createLocalControlPlane({
       sessionStore.recordActivity(id);
     return ingestResponse(c, outcome);
   };
-  for (const path of SESSION_INGEST_PATHS) app.post(path, ingest);
-  app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/stream`, ingest);
+  for (const path of [SESSION_PATH, ...SESSION_INGEST_PATHS])
+    app.post(path, ingest);
 
-  app.get(`${CONTROL_PLANE_PREFIX}/sessions/:id/stream`, (c) => {
+  app.get(SESSION_PATH, (c) => {
     const id = routeSessionId(c);
     if (!id) {
       return c.body(null, 404);
     }
-    const capabilities = sessionStore.getCapabilities(id);
     const buffer = sessionStore.getBuffer(id);
-    if (c.req.query("cap") !== capabilities.stream) {
-      return c.body(null, 401);
-    }
+    // A run's tail names its lease. Once the run has had no tail for a short
+    // grace, the lease ends, so a run that is killed or loses its terminal
+    // cannot keep the session open, while a tail that reconnects keeps it.
+    const requestedLease = c.req.query("lease");
+    const leaseId =
+      requestedLease !== undefined &&
+      sessionStore.attachLease(id, requestedLease)
+        ? requestedLease
+        : undefined;
     return streamSSE(c, async (stream) => {
       const retention = sessionStore.getRetention(id);
       // Serialize metadata and envelopes so a close notification is the final
@@ -663,6 +660,9 @@ export function createLocalControlPlane({
         unsubscribeSettings();
         unsubscribeOversized();
         unsubscribeSession();
+        if (leaseId !== undefined) {
+          sessionStore.detachLease(id, leaseId);
+        }
       }
     });
   });
@@ -706,6 +706,39 @@ export function createLocalControlPlane({
     return c.body(null, 204);
   });
 
+  app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/release`, async (c) => {
+    const id = routeSessionId(c, "write");
+    if (!id) {
+      return c.body(null, 404);
+    }
+    const input = await c.req.json<unknown>().catch(() => undefined);
+    const { leaseId, discardIfEmpty } =
+      typeof input === "object" && input !== null
+        ? (input as { leaseId?: unknown; discardIfEmpty?: unknown })
+        : {};
+    if (typeof leaseId !== "string") {
+      return c.json({ error: "leaseId is required." }, 400);
+    }
+    const session = sessionStore.release(id, leaseId);
+    if (discardIfEmpty !== true || session.state !== "retained") {
+      return c.json(session);
+    }
+    // An ingest admitted before the close may still be reading or decoding
+    // its body, so the buffer can look empty for a moment. Let it land, then
+    // remove the session only if it is still empty.
+    await drainReceiver(sessionStore.getBuffer(id));
+    if (sessionStore.discardIfEmpty(id)) {
+      return c.body(null, 204);
+    }
+    try {
+      return c.json(sessionStore.resolve(id));
+    } catch (error) {
+      // A concurrent release of the same session removed it while it drained.
+      logger.debug("Local session was removed while it drained", error);
+      return c.body(null, 204);
+    }
+  });
+
   app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/close`, (c) => {
     const id = routeSessionId(c, "write");
     if (!id) {
@@ -714,16 +747,13 @@ export function createLocalControlPlane({
     return c.json(sessionStore.close(id));
   });
 
-  app.post(`${CONTROL_PLANE_PREFIX}/sessions/:id/ui/:action`, async (c) => {
-    if (!isSessionUiAction(c.req.path)) {
+  app.post(`${SESSION_PATH}/ui/:action`, async (c) => {
+    if (!SESSION_UI_ACTIONS.has(c.req.param("action"))) {
       return c.body(null, 404);
     }
     const id = routeSessionId(c, "write");
     if (!id) {
       return c.body(null, 404);
-    }
-    if (c.req.query("cap") !== sessionStore.getCapabilities(id).stream) {
-      return c.body(null, 401);
     }
     if (c.req.param("action") === "retention")
       return await updateRetention(c, id);

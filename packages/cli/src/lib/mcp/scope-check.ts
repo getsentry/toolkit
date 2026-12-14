@@ -58,6 +58,11 @@ function projectNotFound(org: string, project: string): ResolutionError {
  * not exist for `accessToken`. Resolves when the scope exists, when there is
  * no scope, and when the check is inconclusive.
  *
+ * The scope may name the project by numeric ID, while tools compare the
+ * constraint with each resource's `project.slug`, so this resolves to the
+ * slug Sentry returned for the project. Without a project or a conclusive
+ * check, it resolves to the configured project.
+ *
  * @throws {ResolutionError} When Sentry answers 404 for the scope
  */
 export async function assertMcpScopeExists(
@@ -67,10 +72,10 @@ export async function assertMcpScopeExists(
   >,
   accessToken: string,
   timeoutMs = SCOPE_CHECK_TIMEOUT_MS,
-): Promise<void> {
+): Promise<string | undefined> {
   const { organizationSlug, projectSlug } = config;
   if (!organizationSlug) {
-    return;
+    return projectSlug;
   }
   const scope = `${organizationSlug}/${projectSlug ?? ""}`;
   const api = new SentryApiService({
@@ -101,4 +106,5 @@ export async function assertMcpScopeExists(
   if (projectSlug && project?.status === "not-found") {
     throw projectNotFound(organizationSlug, projectSlug);
   }
+  return project?.status === "ok" ? project.value.slug : projectSlug;
 }

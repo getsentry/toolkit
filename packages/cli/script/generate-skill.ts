@@ -301,7 +301,12 @@ function formatFlag(flag: FlagInfo, aliases: Record<string, string>): string {
   if (alias) {
     syntax = `-${alias}, ${syntax}`;
   }
-  if ((flag.kind === "parsed" || flag.kind === "enum") && !flag.variadic) {
+  if (flag.inlineOnly) {
+    syntax += "[=<value>]";
+  } else if (
+    (flag.kind === "parsed" || flag.kind === "enum") &&
+    !flag.variadic
+  ) {
     syntax += " <value>";
   } else if (flag.variadic) {
     syntax += " <value>...";
@@ -682,12 +687,14 @@ export async function emit(): Promise<void> {
 
   // The public references are a symlink to these generated plugin references.
   rmSync(`${SKILL_DIR}/references`, { recursive: true, force: true });
-  for (const [relativePath, content] of files) {
-    const fullPath = `${SKILL_DIR}/${relativePath}`;
-    const dir = fullPath.substring(0, fullPath.lastIndexOf("/"));
-    mkdirSync(dir, { recursive: true });
-    await writeFile(fullPath, content);
-  }
+  await Promise.all(
+    [...files].map(([relativePath, content]) => {
+      const fullPath = `${SKILL_DIR}/${relativePath}`;
+      const dir = fullPath.substring(0, fullPath.lastIndexOf("/"));
+      mkdirSync(dir, { recursive: true });
+      return writeFile(fullPath, content);
+    }),
+  );
 
   const publicSkill = files.get("SKILL.md");
   if (publicSkill === undefined) {

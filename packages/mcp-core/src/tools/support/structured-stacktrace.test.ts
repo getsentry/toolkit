@@ -77,6 +77,29 @@ describe("mapStructuredStacktrace", () => {
     ]);
   });
 
+  it("tolerates context lines Sentry has no source for", () => {
+    const stacktrace = mapStructuredStacktrace({
+      frames: [
+        sentryFrame({
+          filename: "app.py",
+          function: "handler",
+          lineNo: 10,
+          inApp: true,
+          context: [
+            [9, null],
+            [10, null],
+            [11, "return value"],
+          ],
+        }),
+      ],
+      framesOmitted: null,
+    });
+
+    expect(stacktrace?.frames[0]).not.toHaveProperty("contextLine");
+    expect(stacktrace?.frames[0]?.preContext).toEqual([""]);
+    expect(stacktrace?.frames[0]?.postContext).toEqual(["return value"]);
+  });
+
   it("gives context and vars only to the most relevant in-app frame", () => {
     const stacktrace = mapStructuredStacktrace({
       frames: [
@@ -217,6 +240,72 @@ describe("mapStructuredStacktrace", () => {
       module: "app.views",
       inApp: true,
       vars: { user_id: 42 },
+    });
+  });
+
+  describe("collapseLibraryFrames", () => {
+    const library = (name: string) =>
+      sentryFrame({ function: name, module: "net/http" });
+    const app = (name: string) =>
+      sentryFrame({ function: name, module: "example.com/api", inApp: true });
+
+    it("keeps in-app frames and their neighbors and counts the rest", () => {
+      const stacktrace = mapStructuredStacktrace(
+        {
+          frames: [
+            library("goexit"),
+            library("serve"),
+            library("ServeHTTP"),
+            library("chi.routeHTTP"),
+            app("handleOrder"),
+            app("loadOrder"),
+            library("sql.Query"),
+            library("sql.conn"),
+            library("pq.send"),
+          ],
+          framesOmitted: null,
+        },
+        { collapseLibraryFrames: true },
+      );
+
+      expect(stacktrace?.frames.map((frame) => frame.function)).toEqual([
+        "chi.routeHTTP",
+        "handleOrder",
+        "loadOrder",
+        "sql.Query",
+      ]);
+      expect(stacktrace?.libraryFramesOmitted).toBe(5);
+      expect(structuredStacktraceSchema.parse(stacktrace)).toEqual(stacktrace);
+    });
+
+    it("keeps the most recent frames of a stack with no in-app frame", () => {
+      const stacktrace = mapStructuredStacktrace(
+        {
+          frames: Array.from({ length: 25 }, (_, index) =>
+            library(`frame${index}`),
+          ),
+          framesOmitted: null,
+        },
+        { collapseLibraryFrames: true },
+      );
+
+      expect(stacktrace?.frames.map((frame) => frame.function)).toEqual(
+        Array.from({ length: 10 }, (_, index) => `frame${index + 15}`),
+      );
+      expect(stacktrace?.libraryFramesOmitted).toBe(15);
+    });
+
+    it("leaves libraryFramesOmitted out when nothing was left out", () => {
+      const stacktrace = mapStructuredStacktrace(
+        {
+          frames: [library("ServeHTTP"), app("handleOrder")],
+          framesOmitted: null,
+        },
+        { collapseLibraryFrames: true },
+      );
+
+      expect(stacktrace?.frames).toHaveLength(2);
+      expect(stacktrace).not.toHaveProperty("libraryFramesOmitted");
     });
   });
 });

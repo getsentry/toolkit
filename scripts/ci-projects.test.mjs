@@ -50,9 +50,26 @@ describe("workspace CI selection", () => {
     assert.equal(cli.policy, "ci:policy");
     assert.equal(cli.e2e, "test:e2e");
     assert.equal(cli.coverage, "packages/cli/coverage/lcov.info");
+    assert.equal(cli.runtimeOptional, "@sentry/cli-sqlite-wasm");
     assert.equal(
       matrix.include.find(({ name }) => name === "@sentry/mcp-core").junit,
       "packages/mcp-core/tests.junit.xml",
+    );
+  });
+
+  it("names the one workspace optional dependency of a project", () => {
+    const optional = (dependencies) =>
+      buildProjects([
+        entry("driver", "packages/driver", {}),
+        entry("driver-2", "packages/driver-2", {}),
+        entry("cli", "packages/cli", { optionalDependencies: dependencies }),
+      ]).find(({ name }) => name === "cli").runtimeOptional;
+
+    assert.equal(optional({ driver: "1.0.0", "left-pad": "1.0.0" }), "driver");
+    assert.equal(optional({ "left-pad": "1.0.0" }), "");
+    assert.throws(
+      () => optional({ driver: "1.0.0", "driver-2": "1.0.0" }),
+      /cli has more than one workspace optional dependency/,
     );
   });
 
@@ -154,7 +171,6 @@ describe("workspace CI selection", () => {
       ...rootFiles.map((file) => [[file], "pull_request"]),
       [["packages/deleted/package.json"], "pull_request"],
       [[], "push"],
-      [[], "merge_group"],
     ]) {
       assert.deepEqual(
         buildMatrix(selectAffectedProjects(projects, files, event)).include.map(
@@ -163,6 +179,10 @@ describe("workspace CI selection", () => {
         ["one", "two"],
       );
     }
+    assert.deepEqual(
+      buildMatrix(selectAffectedProjects(projects, [], "merge_group")),
+      { include: [] },
+    );
   });
 
   it("keeps a stable CI status and one dynamic job per package", () => {

@@ -17,6 +17,7 @@
     SENTRY_INIT             Set to 1 to run `sentry init` after installing
     SENTRY_NO_MODIFY_PATH   Set to 1 to leave the user PATH unchanged
     SENTRY_CLI_NO_TELEMETRY Set to 1 to disable installer error reporting
+    DO_NOT_TRACK            Same as SENTRY_CLI_NO_TELEMETRY
 
   For the nightly channel, install stable first and then run
   `sentry cli upgrade nightly`.
@@ -41,12 +42,14 @@ function Install-SentryCli {
     Write-Verbose "Could not enable TLS 1.2: $_"
   }
 
-  $asset = 'sentry-windows-x64.exe'
+  # Where there is no standalone binary, the npm package runs on Node.js.
+  $npmFallback = 'Install Node.js 20 or later and run: npm install -g sentry'
   # What error reports say about the install. Each step updates it.
   $state = @{ Step = 'start'; Version = 'unknown'; Arch = 'unknown' }
 
   function Invoke-Install {
-    Assert-WindowsX64
+    # The functions below read $asset from this scope.
+    $asset = Get-WindowsAsset
     $release = Resolve-Release
     $binary = Save-Binary $release
     try {
@@ -62,7 +65,8 @@ function Install-SentryCli {
   # Step 1: check that this machine can run the binary
   # -------------------------------------------------------------------------
 
-  function Assert-WindowsX64 {
+  # Returns the release file name for this machine's architecture.
+  function Get-WindowsAsset {
     $state.Step = 'detect-os'
     if ($env:OS -ne 'Windows_NT') {
       Stop-Install 'This installer is for Windows. On macOS and Linux, run: curl https://cli.sentry.dev/install -fsS | bash'
@@ -73,10 +77,14 @@ function Install-SentryCli {
     # PROCESSOR_ARCHITEW6432 to the real architecture.
     $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
     $state.Arch = "$arch"
-    if ($arch -ne 'AMD64') {
-      Stop-Install "Unsupported: windows-$arch (only windows-x64 is supported). Install Node.js and run: npm install -g sentry"
+    switch ($arch) {
+      'AMD64' { $state.Arch = 'x64' }
+      'ARM64' { $state.Arch = 'arm64' }
+      default {
+        Stop-Install "Unsupported: windows-$arch (only x64 and arm64 are supported). $npmFallback"
+      }
     }
-    $state.Arch = 'x64'
+    return "sentry-windows-$($state.Arch).exe"
   }
 
   # -------------------------------------------------------------------------
@@ -115,7 +123,7 @@ function Install-SentryCli {
       }
       $state.Version = $release.Version
       if ($null -eq $release.Gz -and $null -eq $release.Raw) {
-        Stop-Install "Sentry CLI $($release.Version) has no $asset build"
+        Stop-Install "Sentry CLI $($release.Version) has no $asset build. $npmFallback"
       }
       return $release
     }
@@ -302,10 +310,17 @@ function Install-SentryCli {
     return 0
   }
 
+  # Whether a boolean environment variable is on: any value except an empty or
+  # false-like one (0, false, f, n, no, off; -contains ignores case), as the
+  # CLI reads its telemetry opt-outs.
+  function Test-EnvFlag([string]$Value) {
+    return -not (@('', '0', 'false', 'f', 'n', 'no', 'off') -contains $Value)
+  }
+
   # Fire-and-forget error report via the envelope API, mirroring the bash
   # installer. Uses the CLI's public write-only DSN. No PII collected.
   function Send-InstallError([string]$Message) {
-    if ($env:SENTRY_CLI_NO_TELEMETRY -eq '1') { return }
+    if ((Test-EnvFlag $env:SENTRY_CLI_NO_TELEMETRY) -or (Test-EnvFlag $env:DO_NOT_TRACK)) { return }
     try {
       $dsnKey = '1188a86f3f8168f089450587b00bca66'
       $projectId = '4510776311808000'

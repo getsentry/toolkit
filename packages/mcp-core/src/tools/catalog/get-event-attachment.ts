@@ -221,13 +221,13 @@ export default defineTool({
 
     output += `Found ${attachments.length} attachment(s):\n\n`;
 
-    attachments.forEach((attachment, index) => {
+    for (const [index, attachment] of attachments.entries()) {
       output += `## Attachment ${index + 1}\n\n`;
       output += `**ID:** ${attachment.id}\n`;
       output += `**Name:** ${attachment.name}\n`;
       output += `**Type:** ${attachment.type}\n`;
       output += `**Size:** ${attachment.size} bytes\n`;
-      output += `**MIME Type:** ${attachment.mimetype}\n`;
+      output += `**MIME Type:** ${attachment.mimetype ?? "unknown"}\n`;
       output += `**Created:** ${attachment.dateCreated}\n\n`;
       output += "To download this attachment with the attachmentId provided:\n";
       output += `${formatToolCallInstruction({
@@ -242,7 +242,7 @@ export default defineTool({
         availableToolNames: context.availableToolNames,
         directToolNames: context.directToolNames,
       })}\n\n`;
-    });
+    }
 
     return output;
   },

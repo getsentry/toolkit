@@ -7,14 +7,24 @@ import { defineTool } from "../../internal/tool-helpers/define";
 import { getUserAgent } from "../../version";
 
 const DOC_NOT_FOUND_MESSAGE =
-  "Documentation not found at this path. The page may have been moved or removed. Use `search_docs()` to find the current path, and pass the `path` from its results exactly.";
+  "Documentation not found at this path. The page may have been moved or removed. Use `search_docs()` to find the current path, and pass the `path` from its results exactly. If `search_docs()` returned this path, that result is out of date: try a different result instead of this path again.";
 
 // docs.sentry.io answers unknown paths with 200 and a "Page Not Found" page,
 // marked with this header.
 const NOT_FOUND_HEADER = "x-sentry-docs-not-found";
 
 const DOCS_BASE_URL = "https://docs.sentry.io";
-const ALLOWED_HOSTS = ["docs.sentry.io", "develop.sentry.io"];
+// Hosts with no markdown pages, only an llms.txt index at the root.
+const LLMS_TXT_HOSTS = ["mcp.sentry.dev"];
+// Hosts that serve each page as markdown at <path>.md, plus LLMS_TXT_HOSTS.
+// Not all of *.sentry.dev: Vercel preview deployments of unreviewed branches
+// live there too.
+const ALLOWED_HOSTS = [
+  "docs.sentry.io",
+  "develop.sentry.io",
+  "cli.sentry.dev",
+  ...LLMS_TXT_HOSTS,
+];
 const MAX_REDIRECTS = 5;
 
 /**
@@ -23,7 +33,9 @@ const MAX_REDIRECTS = 5;
  * Accepts `/path.md`, `/path/`, `/path`, or an https URL on an allowed host,
  * with or without a query or fragment. A page path maps to `<path>.md`, so
  * `/platforms/javascript/` becomes `/platforms/javascript.md` and `/`
- * becomes `/index.md`. Returns null for anything outside the allowlist.
+ * becomes `/index.md`. On an llms.txt-only host, the root maps to `/llms.txt`.
+ * Returns null for anything outside the allowlist, and for other paths on an
+ * llms.txt-only host.
  */
 export function resolveDocUrl(
   input: string,
@@ -46,6 +58,13 @@ export function resolveDocUrl(
   }
   url.search = "";
   url.hash = "";
+  if (LLMS_TXT_HOSTS.includes(url.hostname)) {
+    if (!["/", "/llms.txt"].includes(url.pathname)) {
+      return null;
+    }
+    url.pathname = "/llms.txt";
+    return url;
+  }
   const pagePath = url.pathname.replace(/\/+$/, "") || "/index";
   url.pathname = pagePath.endsWith(".md") ? pagePath : `${pagePath}.md`;
   return url;
@@ -87,6 +106,7 @@ export default defineTool({
     // off the allowed hosts is reported as a missing page.
     let response: Response;
     for (let redirects = 0; ; redirects++) {
+      // oxlint-disable-next-line no-await-in-loop -- follows redirects one hop at a time so each hop is checked against the allowlist
       response = await fetchWithTimeout(
         docUrl,
         {
@@ -107,7 +127,12 @@ export default defineTool({
         break;
       }
       const nextUrl = resolveDocUrl(location, docUrl);
-      if (!nextUrl || redirects >= MAX_REDIRECTS) {
+      if (!nextUrl) {
+        throw new UserInputError(
+          `This documentation page redirects to ${location}, outside the docs sites that get_doc can read. Do not retry this path.`,
+        );
+      }
+      if (redirects >= MAX_REDIRECTS) {
         throw new UserInputError(DOC_NOT_FOUND_MESSAGE);
       }
       docUrl = nextUrl;

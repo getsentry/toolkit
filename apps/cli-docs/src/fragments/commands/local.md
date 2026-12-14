@@ -48,6 +48,19 @@ The `<PREFIX>` variants put the URL where your bundler can inline it into browse
 
 When `local run` sees `wrangler dev` and a `wrangler.json`, `wrangler.jsonc`, or `wrangler.toml`, it also adds `--var SENTRY_SPOTLIGHT:<url>`, because Wrangler does not pass process env vars to Worker code. An explicit `--var SENTRY_SPOTLIGHT:...` is kept. No project file is changed.
 
+### App output as logs
+
+With `--capture-output`, `local run` records each line your app writes to standard output or standard error as a Sentry log, so the viewer shows the app's output next to its errors and traces, and `--format json` adds a `log` record for each line. Your terminal still shows the output, and the terminal tail doesn't print these logs again. It's off by default, because the app loses its terminal (see below).
+
+- A line from standard output is an `info` log and a line from standard error an `error` log, as in `spotlight run`, so the viewer's Errors view lists standard error lines too. Each log has the attributes `log.iostream` (`stdout` or `stderr`), `process.command_line`, and `process.pid`.
+- The log keeps the text a terminal shows: ANSI color codes are removed, and a line redrawn with a carriage return, like a progress bar, keeps its last state. Blank lines are skipped, and lines longer than 8,192 characters are split.
+- Lines go to the receiver at most once a second, up to 200 lines per batch, so captured output adds at most one envelope per second toward `--max-envelopes`. A steady stream still fills the default 500 in about 8 minutes and pushes out older errors and traces, so raise `--max-envelopes` for a chatty app. When the app writes faster than that, the oldest waiting lines are dropped, and `local run` warns once.
+- To read the output, `local run` gets it through a pipe instead of handing the app your terminal. So that Python output isn't held back until exit and color stays on, it sets `PYTHONUNBUFFERED=1` and, when standard output is a terminal, `FORCE_COLOR=1`, unless you set them or `NO_COLOR`. Other runtimes, such as Ruby or C programs, may hold output back until they exit, and tools that check for a terminal change their output or turn off interactive prompts. Lines written to standard output and standard error at nearly the same time can show in a different order than they would on a terminal.
+- If your SDK already sends console or `logging` output as logs, such as with `consoleLoggingIntegration` or Python's `enable_logs`, each line arrives twice.
+- A `sentry local` command that your app starts, such as a `local run` in its `dev` script, leaves the output alone, since the outer run already records it.
+
+`--verify` never records output, since a log from the app's own output would count as its first event.
+
 ### Stop after a set time with `--timeout`
 
 `sentry local run --timeout <seconds> -- <command>` stops your app after that many seconds and exits 124, as GNU `timeout` does, whatever exit code the app gives when it stops. If the app exits on its own first, `local run` exits with the app's code.
@@ -79,7 +92,7 @@ On Laravel, uncomment this line in `config/sentry.php`:
 'spotlight' => env('SENTRY_SPOTLIGHT', false),
 ```
 
-**Go and Rust.** Their SDKs have no Spotlight support. Point the DSN at the local server's regular Sentry ingest path, and pin the port so the two match: set `SENTRY_DSN=http://key@localhost:8970/0` and run `sentry local run --port 8970`. Without `--port`, a run moves to a free port when the Local daemon holds 8969, and the daemon drops DSN-style posts, so events would vanish without an error. Everything the SDK sends then goes to the local server, so leave your real DSN out while you do this.
+**Go and Rust.** Their SDKs have no Spotlight support. With `--session`, `local run` hands them the session's DSN; see [Daemon-owned sessions](#daemon-owned-sessions). Without it, point the DSN at the local server's regular Sentry ingest path, and pin the port so the two match: set `SENTRY_DSN=http://key@localhost:8970/0` and run `sentry local run --port 8970`. Without `--port`, a run moves to a free port when the Local daemon holds 8969, and the daemon drops DSN-style posts, so events would vanish without an error. Everything the SDK sends then goes to the local server, so leave your real DSN out while you do this.
 
 **Browser apps** (Next.js, Vite, and other bundlers). Pass the prefixed variable to the Spotlight integration in your client config:
 
@@ -122,6 +135,8 @@ Sentry.init({
 });
 ```
 
+If an SDK sends to both Spotlight and a DSN on the same receiver, Local keeps the first copy of each error, transaction, and feedback, matched by event ID. Logs and spans carry no event ID, so they still show twice.
+
 If your backend runs on a different origin than the page, even just another port, also add it to `tracePropagationTargets`. By default the browser SDK adds trace headers only to same-origin requests, so without it browser and server traces still do not link. The backend's CORS settings must allow the `sentry-trace` and `baggage` headers:
 
 ```ts
@@ -133,13 +148,21 @@ Sentry.init({
 });
 ```
 
+**Custom dev origins.** The local server accepts browser requests from `localhost`, `127.0.0.1`, and `[::1]` on any port, and from the hosted viewer. A browser app served from another origin, such as `https://myapp.local` or a tunnel, needs `--allowed-origin` (`-A`), as in `sentry local run -A https://myapp.local -- npm run dev`.
+
+A full origin such as `https://myapp.local:3000` matches only that scheme, host, and port. A bare hostname such as `myapp.local` matches that host on any scheme and port. There are no wildcards, so `myapp.local` doesn't match `api.myapp.local`. Repeat the flag or separate values with commas. A listed origin gets the same access as a `localhost` page: it can send envelopes, read the event stream and single envelopes, clear events, and change retention. `-A` applies only to a server the command starts: it can't be combined with `--session`, and a server already running on the port keeps its own allowed origins.
+
 **Not supported yet.** The Next.js edge runtime (`@sentry/vercel-edge`) has no Spotlight support. Edge errors still arrive through the Node.js server, but edge messages and logs do not.
 
 ## Browser UI
 
-Use `--open` with `sentry local` or `sentry local run` to launch the Sentry Local UI ([local.sentry.dev](https://local.sentry.dev)) in your browser. The UI connects to the local receiver via the loopback stream endpoint and provides a visual workspace for browsing errors, traces, logs, and AI spans captured during the session.
+Use `--open` (`-o`) with `sentry local` or `sentry local run` to launch the Sentry Local UI ([local.sentry.dev](https://local.sentry.dev)) in your browser. The UI connects to the local receiver via the loopback stream endpoint and provides a visual workspace for browsing errors, traces, logs, and AI spans captured during the session.
+
+The viewer connects on load only from a link: the **View events at** link that `local run` and `local serve` print, or the one `--open` opens. Opening the receiver itself, such as `http://localhost:8969/`, redirects to that link. A plain visit to local.sentry.dev shows a connect screen with `http://localhost:8969/stream` filled in and waits for you to click **Connect**. The viewer saves no receivers or sessions in the browser, so after a reload you paste a custom or remote address again.
 
 The `--open` flag requires a loopback `--host` (localhost, 127.0.0.1, or ::1). The hosted UI reads the SSE stream without changing retained receiver data. A loopback-served viewer can clear a receiver and reset or close a scoped daemon session. Session data stays in memory for the duration of the server; nothing is sent to sentry.io unless a DSN is configured.
+
+Chrome asks before a public site like local.sentry.dev can reach localhost. If the UI can't connect, allow **Local network access** when Chrome prompts. The UI shows an **Allow access** button while the permission is unanswered, and steps to turn it back on in site settings if you blocked it.
 
 ## Endpoints
 
@@ -149,6 +172,7 @@ The `--open` flag requires a loopback `--host` (localhost, 127.0.0.1, or ::1). T
 | `POST` | `/api/{projectId}/envelope/`    | Sentry SDK ingest path                             |
 | `GET`  | `/stream`                       | Server-Sent Events feed of incoming envelopes      |
 | `GET`  | `/health`                       | Liveness check (returns `OK`)                      |
+| `GET`  | `/`                             | Redirects a browser to the hosted viewer           |
 
 ## Tail output
 
@@ -167,7 +191,7 @@ Events and logs use the same labels: a warning is `[WARNING]` whether the SDK se
 
 The source tag comes from the event's platform and runtime, so a Next.js or SvelteKit app shows `[BROWSER]` for client events and `[SERVER]` for server events. Logs and spans don't carry that, so they're tagged from the SDK name. Server-only SDKs such as Node, Bun, or Cloudflare always show `[SERVER]`. SDKs that run on both sides, such as Next.js, SvelteKit, Nuxt, Remix, or Astro, show `[BROWSER]` when the item has signs of the browser SDK (a `pageload`, `navigation`, `ui.*` or `resource.*` span, a browser instrumentation origin, `browser.*` attributes, or a session replay ID) and `[SERVER]` otherwise. A browser log sent while no replay is recording, or a custom browser span outside a pageload or navigation, has none of these, so it shows `[SERVER]`.
 
-A session replay prints one line the first time the tail sees it, with its short ID and page, such as `[REPLAY]  [BROWSER] replay 4d1c5b0e http://localhost:3000/`. The segments it sends every few seconds after that don't print anything. A replay the tail first sees partway through prints without a page, since later segments only list the pages visited during them, which is often none.
+A session replay prints one line the first time the tail sees it, with its short ID, page, and the segment the tail first saw, such as `[REPLAY]  [BROWSER] replay 4d1c5b0e http://localhost:3000/ [from segment 0]`. The segments it sends every few seconds after that don't print anything, so they don't bury errors and logs; `local event list` lists every segment, and `--format json` has a record for each one. A replay the tail first sees partway through prints without a page, since later segments only list the pages visited during them, which is often none.
 
 Use `--filter` / `-f` to narrow the output to specific event types. The flag is
 repeatable, so `-f error -f log` shows only errors and logs. The `error` filter
@@ -223,14 +247,18 @@ In JSON mode, event records are versioned NDJSON on standard output. Startup,
 connection, and shutdown messages stay on standard error, so an agent can pipe
 the evidence stream without parsing terminal status text. Records include
 `schema_version`, `trace_id`, and, when supplied by the SDK, `event_id` and
-`envelope_id` for exact correlation. `timestamp` is always epoch seconds, even
-when the SDK sends ISO 8601 strings. Strings never contain ANSI color codes, so
-colored log output from tools like werkzeug or uvicorn comes through as plain
-text. Log records list only custom attributes, like the tail; add `-a` to also
+`envelope_id` for exact correlation. Replay records (`replay_event` and
+`replay_recording`) also carry `replay_id` and `segment_id`, since every
+segment of a replay has the replay ID as its `event_id`. `timestamp` is always
+epoch seconds, even when the SDK sends ISO 8601 strings. Strings never contain
+ANSI color codes, so colored log output from tools like werkzeug or uvicorn
+comes through as plain text. Log records list only custom attributes, like the tail; add `-a` to also
 get the attributes the SDK adds (except `sentry.*`). `level` is the value the
 SDK sent, so logs use `warn` and events use `warning`. In `local run --format
 json`, the wrapped app's standard output is also forwarded to standard error,
-leaving standard output exclusively for NDJSON observations.
+leaving standard output exclusively for NDJSON observations. Each line of the
+app's output is also a `log` record there, with `log.iostream` in its
+`attributes` (see [App output as logs](#app-output-as-logs)).
 
 ## Agent-debugging fixture
 
@@ -284,40 +312,66 @@ capture, inspect sessions, events, and envelopes, then reset, close, and stop
 the daemon. `sentry local serve --session worker` captures into a session the
 same way without wrapping a command.
 
-`sentry local session create <name> --json` returns separate SDK ingest and
-viewer read capability URLs. Keep these URLs private. `--clientId <key>` makes
-retried session creation idempotent.
+The **View events at** link that `run --session`, `serve --session`, and
+`session create` or `view` print opens that session in the viewer, for
+example
+`https://local.sentry.dev/?url=http%3A%2F%2Flocalhost%3A8969%2Fstream&session=<id>`.
+The link holds only the daemon address and the session ID, and `--open` opens
+the same link. If the session is gone, the viewer says so and opens the first
+session instead.
 
-Each `local run --session` creates a new session, so names repeat. Commands
-that read, such as `event list` and `session view`, use the name's newest open
-session, or its newest session when none is open. When several open sessions
-share the name, they use the newest and note the others on stderr. `session
-close` and other commands that change a session refuse a name that several open
-sessions share and list them, so pass the session ID instead.
+`sentry local session create <name> --json` returns the session's SDK ingest
+URL and viewer stream URL. They carry no key: anything on your machine can
+read or send to a session, but other websites can't. `--clientId <key>` makes retried
+session creation idempotent.
+
+`local run --session <name>` joins the open session with that name, and
+creates one only when none is open, so two runs at the same time capture into
+the same session. `local serve --session <name>` joins the same way. A session
+the runs created closes when the last of them exits, even one that was killed
+or whose terminal closed. A session you made with `session create` stays open
+until you close it. If the app can't start, the run drops the empty session it
+created.
+
+Once a session closes, the next run with that name creates a new one, so names
+can repeat. Commands that read, such as `event list` and `session view`, use the
+name's newest open session, or its newest session when none is open. When
+several open sessions share the name, they use the newest and note the others
+on stderr. `session close` and other commands that change a session refuse a
+name that several open sessions share and list them, so pass the session ID
+instead.
 
 How an SDK reaches a session depends on its Spotlight support:
 
-- **Node.js and Python** send to the session's ingest URL as is, so
-  `local run --session` needs no setup.
-- **PHP**: set the `spotlight` option to the ingest URL. PHP adds `/stream` to
-  it, which the session accepts.
-- **Go, Rust, and Ruby** (and PHP, if you prefer) send through a DSN, which
-  `local run --session` doesn't set. It also creates a new session on every
-  run, so create one session and run the app yourself:
+- **Node.js and Python** send to the session's URL,
+  `http://localhost:8969/stream/<id>`, as is, so `local run --session` needs no
+  setup.
+- **PHP**: set the `spotlight` option to the session's URL. PHP adds `/stream`
+  to it, which the session accepts.
+- **Go, Rust, Elixir, and Ruby** send through a DSN. When you haven't set
+  `SENTRY_DSN`, `local run --session` sets it to the session's DSN for:
+  - Ruby, Go, and Rust apps that `local run` detects, such as a Rails `bin/dev`
+  - `go`, `cargo`, `mix`, `iex`, `elixir`, `ruby`, `bundle`, `rails`, `rake`,
+    `rackup`, `puma`, `sidekiq`, and `rspec`
+  - `foreman`, `overmind`, and `bin/` scripts in a project with a `Gemfile`
 
-  1. Run `sentry local session create <name> --json` and take its `ingestUrl`.
-  2. Add `local@` after `http://` and `/0` at the end to get
-     `SENTRY_DSN=http://local@127.0.0.1:<port>/_local/v1/sessions/<id>/ingest/<cap>/0`.
-  3. Start the app directly with that `SENTRY_DSN`, not under
-     `local run --session`.
-  4. Read what it sent with `sentry local event list <id>`.
+  If a `.env` file also sets `SENTRY_DSN`, the run warns you: a dotenv loader
+  that keeps existing variables will use the session DSN. For anything else,
+  such as a compiled Go or Rust binary, take `dsn` from
+  `sentry local session create <name> --json` and start the app with it as
+  `SENTRY_DSN`, either on its own or under `local run --session <name>`, which
+  joins that session. `local run --session` leaves `SENTRY_DSN` alone for
+  Node.js and Python, which would otherwise send every event twice.
+- **Deno**: `@sentry/deno` doesn't read `SENTRY_DSN`, so pass it the `dsn`
+  from `sentry local session view <name> --json`. An app that uses
+  `npm:@sentry/node` reads `SENTRY_SPOTLIGHT` like Node.js.
 
   Ruby uses only the host and port from `SENTRY_SPOTLIGHT` and posts to
-  `/stream`, so the session path and its key are lost. Set
+  `/stream`, so the session path is lost. Set
   `config.spotlight = false` only if your app turns Spotlight on itself.
 
 The daemon removes the `dsn` from each envelope header it captures into a
-session, because that DSN holds the ingest capability.
+session, because that DSN only points back at the session.
 
 `sentry local session list`, `sentry local event list`, and
 `sentry local envelope list` print tables; add `--json` for the full records.

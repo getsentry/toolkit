@@ -36,7 +36,7 @@ import { parseLoginEmail } from "./db/accounts.js";
 import type { CompletionEntityKind } from "./db/completion-cache.js";
 import { parseReleaseChannel, RELEASE_CHANNELS } from "./db/release-channel.js";
 import { sanitizeIssueQuery, sanitizeQuery } from "./search-query.js";
-import { parsePeriod, UNIT_SECONDS } from "./time-range.js";
+import { parsePeriod, parseTimestamp, UNIT_SECONDS } from "./time-range.js";
 
 /** What shell completion suggests for an argument: a key of the completer map. */
 export type { CompletionTarget };
@@ -497,6 +497,7 @@ const PARSER_TARGETS: ReadonlyMap<
   [sanitizeIssueQuery, ISSUE_QUERY_TARGET],
   [sanitizeQuery, TEXT_TARGET],
   [parsePeriod, PERIOD_TARGET],
+  [parseTimestamp, TEXT_TARGET],
   [parseLoginEmail, ACCOUNT_TARGET],
   [numberParser, TEXT_TARGET],
   [parseCursorFlag, CURSOR_NAVIGATION],

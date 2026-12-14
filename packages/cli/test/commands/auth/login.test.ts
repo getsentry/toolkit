@@ -1194,7 +1194,7 @@ describe("applyLoginUrl (trust anchor registration)", () => {
     ).toBe(true);
   });
 
-  test("SENTRY_HOST from boot env registers trust anchor (shell export is trusted)", async () => {
+  test("SENTRY_HOST from boot env alone does not register a trust anchor", async () => {
     process.env["SENTRY_HOST"] = "https://sentry.acme.com";
     const { captureEnvTokenHost } =
       await import("../../../src/lib/env-token-host.js");
@@ -1208,7 +1208,7 @@ describe("applyLoginUrl (trust anchor registration)", () => {
       isRequestOriginTrustedForCustomHeaders(
         "https://sentry.acme.com/oauth/device/code/",
       ),
-    ).toBe(true);
+    ).toBe(false);
   });
 
   test("rc-poisoned SENTRY_URL does NOT register trust anchor (attacker path)", async () => {
@@ -1367,16 +1367,19 @@ describe("loginCommand.func scope selection (--read-only / --scope)", () => {
     expect(runInteractiveLoginSpy).not.toHaveBeenCalled();
   });
 
-  test("invalid --scope value throws ValidationError", async () => {
+  test("an unknown --scope value is still requested", async () => {
     const { context } = createContext();
-    await expect(
-      func.call(context, {
-        force: false,
-        timeout: 900,
-        scope: ["not:a:scope"],
-      }),
-    ).rejects.toBeInstanceOf(ValidationError);
-    expect(runInteractiveLoginSpy).not.toHaveBeenCalled();
+    await func.call(context, {
+      force: false,
+      timeout: 900,
+      scope: ["org:read", "brand:new"],
+    });
+
+    expect(runInteractiveLoginSpy).toHaveBeenCalledTimes(1);
+    const opts = runInteractiveLoginSpy.mock.calls[0]?.[0] as {
+      scope?: string;
+    };
+    expect(opts.scope).toBe("org:read brand:new");
   });
 
   test("--read-only forwards the read-only scope set to runInteractiveLogin", async () => {

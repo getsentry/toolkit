@@ -9,6 +9,7 @@
  */
 
 import { type LazyCommand, sentry } from "../../lib/app-identity.js";
+import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import { ISSUE_TARGET } from "../../lib/completion-target.js";
 import { ContextError } from "../../lib/errors.js";
 import {
@@ -50,7 +51,24 @@ type IssueTargetContext = { readonly cwd: string };
 
 /** Brief of an issue positional, listing the forms it takes. */
 const ISSUE_POSITIONAL_BRIEF =
-  "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, or suffix";
+  "Issue: @latest, @most_frequent, <org>/ID, <org>/<project>#ID, <project>-suffix, ID, suffix, or quoted search text";
+
+/**
+ * The forms an issue argument takes, as `fullDescription` lines, for every
+ * command that takes one. The docs-site table comes from the `@form` lines
+ * of `grammar/issue-argument.pegjs`; keep the two in step.
+ */
+export const ISSUE_FORMATS_HELP =
+  "Issue formats:\n" +
+  issueSelectorHelp() +
+  "  <org>/ID         - Explicit org: sentry/EXTENSION-7, sentry/cli-G\n" +
+  "  <org>/@selector  - Selector with org: my-org/@latest\n" +
+  "  <project>-suffix - Project + suffix: cli-G, spotlight-electron-4Y\n" +
+  "  ID               - Short ID: CLI-G (uses configured org when set)\n" +
+  "  suffix           - Suffix only: G (requires DSN context)\n" +
+  "  numeric          - Numeric ID: 123456789\n" +
+  "  org/project#ID   - GitHub-style: my-org/my-project#PROJ-123\n" +
+  '  "<text>"         - Search text with spaces, matching one issue: "Network request failed"';
 
 function parseIssueTargetInput(raw: string | undefined) {
   return raw === undefined ? undefined : parseIssueArgument(raw);
@@ -124,10 +142,24 @@ export type IssuesArguments = BoundArguments<
   readonly IssueArgument[]
 >;
 
+/** The issues without repeats, keeping the first of each. */
+function distinctIssues(
+  issues: readonly IssueArgument[],
+): readonly IssueArgument[] {
+  const seen = new Set<string>();
+  return issues.filter(({ text }) => {
+    if (seen.has(text)) {
+      return false;
+    }
+    seen.add(text);
+    return true;
+  });
+}
+
 /**
  * A positional that takes several issues (`<issue>...`), each in any form
- * {@link issuePositional} takes, except search text: every
- * whitespace-separated word is an issue (see `parseIssueArguments`).
+ * {@link issuePositional} takes. Every whitespace-separated word is an
+ * issue, unless they are search text (see `parseIssueArguments`).
  *
  * @param options.brief - The positional's help text
  * @param options.usageHint - Usage shown when no issue is given
@@ -152,18 +184,67 @@ export function issuesPositional(options: {
         usageHint: usageHint(),
         optional,
       });
-      if (!distinct) {
-        return issues;
-      }
-      const seen = new Set<string>();
-      return issues.filter(({ text }) => {
-        if (seen.has(text)) {
-          return false;
-        }
-        seen.add(text);
-        return true;
-      });
+      return distinct ? distinctIssues(issues) : issues;
     },
     resolve: (issues: readonly IssueArgument[]) => Promise.resolve(issues),
+  });
+}
+
+/** Issues and the value after them, such as the assignee of `issue assign`. */
+export type IssuesWithValue<V> = {
+  readonly issues: readonly IssueArgument[];
+  readonly value: V;
+};
+
+/**
+ * {@link IssuesWithValue}, parsed. Like {@link IssuesArguments}, the issues
+ * come back unresolved.
+ */
+export type IssuesWithValueArguments<V> = BoundArguments<
+  IssuesWithValue<V>,
+  IssuesWithValue<V>
+>;
+
+/**
+ * A positional that takes several issues and one value after them,
+ * `<issue>... <value>`, for a command that cannot run without the value
+ * (`issue assign CLI-G5 CLI-G6 @me`). The last argument is the value, and
+ * the ones before it are issues, as {@link issuesPositional} parses them;
+ * repeated issues are dropped. `func` declares the value's type, as
+ * {@link IssuesWithValueArguments}.
+ *
+ * @param options.placeholder - Name of the arguments in usage lines
+ * @param options.brief - The positional's help text
+ * @param options.usageHint - Usage shown when an issue or the value is missing
+ * @param options.value.label - What the value is, for the missing-value error
+ * @param options.value.parse - Parses the value; may throw
+ */
+export function issuesWithValuePositional(options: {
+  readonly placeholder: string;
+  readonly brief: string;
+  readonly usageHint: LazyCommand;
+  readonly value: {
+    readonly label: string;
+    readonly parse: (raw: string) => unknown;
+  };
+}) {
+  const { placeholder, brief, usageHint, value } = options;
+  return boundArguments({
+    placeholder,
+    brief,
+    kind: ISSUE_TARGET,
+    parse: (raw): IssuesWithValue<unknown> => {
+      if (raw.length === 1) {
+        throw new ContextError(value.label, usageHint(), []);
+      }
+      const issues = parseIssueArguments(raw.slice(0, -1), {
+        usageHint: usageHint(),
+      });
+      return {
+        issues: distinctIssues(issues),
+        value: value.parse(raw.at(-1) ?? ""),
+      };
+    },
+    resolve: (parsed: IssuesWithValue<unknown>) => Promise.resolve(parsed),
   });
 }

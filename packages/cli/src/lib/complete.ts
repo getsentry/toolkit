@@ -74,10 +74,11 @@ type Completion = {
 /**
  * Run `sentry __complete`.
  *
- * `src/bin.ts` and the packages' main script (`src/chunk-main.ts`, which
- * runs `complete.cjs`) call this before anything else of the CLI loads, so a TAB press loads only
- * this module's imports. `test/script/cli-startup.test.ts` keeps them free of
- * `@sentry/node`, the API client, and the command tree.
+ * `src/bin.ts` (from source) and the packages' main script
+ * (`src/chunk-main.ts`, which runs `complete.cjs`) call this before anything
+ * else of the CLI loads, so a TAB press loads only this module's imports.
+ * `test/script/cli-startup.test.ts` keeps them free of `@sentry/node`, the
+ * API client, and the command tree.
  *
  * @param args - The words after `__complete`
  */
@@ -844,6 +845,7 @@ async function positionalOrg(
   positionals: readonly string[],
 ): Promise<string | undefined> {
   for (const word of positionals) {
+    // oxlint-disable-next-line no-await-in-loop -- checks positionals in order and stops at the first that names an org
     const scope = await parseTargetScope(word);
     if (scope?.org) {
       return scope.org;

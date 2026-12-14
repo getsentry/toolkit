@@ -151,6 +151,11 @@ const FlexibleSchema = BaseSchema.partial().passthrough();
 z.union([DateSchema, z.null()]);
 ```
 
+For a list that Sentry builds with `serialize()`, use `serializedList(ItemSchema)`
+instead of `z.array(ItemSchema)`. Sentry returns `null` for an item whose
+serializer raises, and `serializedList` drops it instead of failing the
+response.
+
 See Zod patterns in [common-patterns.md](common-patterns.md#zod-schema-patterns).
 
 ### Type Safety

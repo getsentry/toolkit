@@ -143,7 +143,51 @@ describe("getEventExceptions", () => {
         line: 0,
         column: 3,
         source: "throw error;",
+        sourceLines: [{ text: "throw error;", culprit: true }],
       },
     ]);
+  });
+
+  test("numbers Node SDK source context and keeps the in_app flag", () => {
+    const [exception] = getEventExceptions({
+      exception: {
+        values: [
+          {
+            type: "Error",
+            stacktrace: {
+              frames: [
+                {
+                  filename: "node:internal/process/task_queues",
+                  function: "process.processTicksAndRejections",
+                  lineno: 105,
+                  colno: 5,
+                  in_app: false,
+                },
+                {
+                  filename: "/app/checkout.ts",
+                  function: "submitOrder",
+                  lineno: 42,
+                  colno: 7,
+                  in_app: true,
+                  pre_context: ["function submitOrder() {"],
+                  context_line: '  throw new Error("boom");',
+                  post_context: ["}"],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    expect(exception?.frames.map((frame) => frame.inApp)).toEqual([
+      true,
+      false,
+    ]);
+    expect(exception?.frames[0]?.sourceLines).toEqual([
+      { number: 41, text: "function submitOrder() {", culprit: false },
+      { number: 42, text: '  throw new Error("boom");', culprit: true },
+      { number: 43, text: "}", culprit: false },
+    ]);
+    expect(exception?.frames[1]?.sourceLines).toBeUndefined();
   });
 });

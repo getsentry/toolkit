@@ -240,7 +240,7 @@ describe("withoutDsnHeader", () => {
 
   test("drops the dsn key, even after a UTF-8 BOM, and keeps item bytes", () => {
     const body = Buffer.from(
-      `\uFEFF{"event_id":"e1","dsn":"http://local@127.0.0.1:8969/_local/v1/sessions/s/ingest/cap/0"}${items}`,
+      `\uFEFF{"event_id":"e1","dsn":"http://local@127.0.0.1:8969/stream/s/0"}${items}`,
     );
     expect(withoutDsnHeader(body).toString("utf8")).toBe(
       `{"event_id":"e1"}${items}`,

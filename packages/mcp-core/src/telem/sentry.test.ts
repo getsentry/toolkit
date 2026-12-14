@@ -1,6 +1,10 @@
 import type { Event as SentryEvent } from "@sentry/core";
 import { describe, it, expect } from "vitest";
-import { sentryBeforeSend } from "./sentry";
+import {
+  isClientTransportRejection,
+  mcpServerBeforeSend,
+  sentryBeforeSend,
+} from "./sentry";
 
 describe("sentry", () => {
   describe("OpenAI API key scrubbing", () => {
@@ -200,5 +204,73 @@ describe("sentry", () => {
       expect(result).toBeDefined();
       expect(result.message).toBe("Deep nesting test");
     });
+  });
+});
+
+describe("client transport rejections", () => {
+  const transportEvent = (value: string, errorType = "transport") =>
+    ({
+      exception: {
+        values: [
+          {
+            type: "Error",
+            value,
+            mechanism: {
+              type: "auto.ai.mcp_server",
+              handled: false,
+              data: { error_type: errorType },
+            },
+          },
+        ],
+      },
+    }) satisfies SentryEvent;
+
+  it("classifies SDK transport rejections of malformed client requests", () => {
+    expect(
+      isClientTransportRejection(
+        new Error(
+          "Not Acceptable: Client must accept both application/json and text/event-stream",
+        ),
+      ),
+    ).toBe(true);
+    expect(
+      isClientTransportRejection(
+        "Unsupported Media Type: Content-Type must be application/json",
+      ),
+    ).toBe(true);
+    expect(isClientTransportRejection(new Error("Method not allowed."))).toBe(
+      true,
+    );
+    expect(isClientTransportRejection(new Error("boom"))).toBe(false);
+    expect(isClientTransportRejection(undefined)).toBe(false);
+  });
+
+  it("drops MCP transport events for rejected client requests", () => {
+    expect(
+      mcpServerBeforeSend(
+        transportEvent(
+          "Not Acceptable: Client must accept both application/json and text/event-stream",
+        ),
+        {},
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps other MCP transport errors", () => {
+    const event = transportEvent("Stream write failed");
+    expect(mcpServerBeforeSend(event, {})).toEqual(event);
+  });
+
+  it("keeps rejection messages captured by other mechanisms", () => {
+    const event = transportEvent("Not Acceptable: nope", "protocol");
+    expect(mcpServerBeforeSend(event, {})).toEqual(event);
+  });
+
+  it("still scrubs events it keeps", () => {
+    const result = mcpServerBeforeSend(
+      { message: "token sntrys_abc123" } satisfies SentryEvent,
+      {},
+    );
+    expect(result?.message).toBe("token [REDACTED_SENTRY_TOKEN]");
   });
 });

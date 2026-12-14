@@ -7,7 +7,6 @@
 import type { SentryContext } from "../../context.js";
 import { listIssueEvents } from "../../lib/api-client.js";
 import { sentry } from "../../lib/app-identity.js";
-import { issueSelectorHelp } from "../../lib/arg-parsing.js";
 import {
   advancePaginationState,
   buildPaginationContextKey,
@@ -15,7 +14,7 @@ import {
   resolveCursor,
 } from "../../lib/db/pagination.js";
 import { toSearchQueryError } from "../../lib/errors.js";
-import { CommandOutput } from "../../lib/formatters/output.js";
+import { CommandOutput, listOf } from "../../lib/formatters/output.js";
 import { buildListCommand, paginationHint } from "../../lib/list-command.js";
 import { withProgress } from "../../lib/polling.js";
 import {
@@ -30,7 +29,11 @@ import {
   formatEventsHuman,
   jsonTransformEvents,
 } from "../event/shared-events.js";
-import { type IssueTarget, issuePositional } from "./positional.js";
+import {
+  ISSUE_FORMATS_HELP,
+  type IssueTarget,
+  issuePositional,
+} from "./positional.js";
 import { IssueEventSchema } from "../../generated/output-schemas/event.js";
 
 // ---------------------------------------------------------------------------
@@ -71,13 +74,7 @@ export const eventsCommand = buildListCommand("issue", {
   docs: {
     brief: "List events for a specific issue",
     fullDescription:
-      "List events belonging to a Sentry issue.\n\n" +
-      "Issue formats:\n" +
-      issueSelectorHelp() +
-      "  <org>/ID         - Explicit org: sentry/EXTENSION-7\n" +
-      "  <project>-suffix - Project + suffix: cli-G\n" +
-      "  ID               - Short ID: CLI-G\n" +
-      "  numeric          - Numeric ID: 123456789",
+      "List events belonging to a Sentry issue.\n\n" + ISSUE_FORMATS_HELP,
     examples: [
       {
         description: "List recent events for an issue",
@@ -112,7 +109,7 @@ export const eventsCommand = buildListCommand("issue", {
   output: {
     human: formatEventsHuman,
     jsonTransform: jsonTransformEvents,
-    schema: IssueEventSchema,
+    schema: listOf(IssueEventSchema),
   },
   parameters: {
     positional: issuePositional({ command: COMMAND_NAME }),

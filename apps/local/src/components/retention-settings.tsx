@@ -5,6 +5,7 @@ import {
   isValidMaxEnvelopes,
   MAX_ENVELOPES,
 } from "../../../../packages/cli/src/commands/local/retention-limits.ts";
+import { isSessionStreamPath, sessionActionUrl } from "../lib/spotlight.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
 
@@ -47,10 +48,9 @@ export function RetentionSettings({
   });
   const save = form.handleSubmit(async ({ maxEnvelopes }) => {
     form.clearErrors("root");
-    const url = new URL(streamUrl);
-    url.pathname = /^\/_local\/v1\/sessions\/[^/]+\/stream$/.test(url.pathname)
-      ? url.pathname.replace(/\/stream$/, "/ui/retention")
-      : "/retention";
+    const url = isSessionStreamPath(new URL(streamUrl).pathname)
+      ? sessionActionUrl(streamUrl, "retention")
+      : new URL("/retention", streamUrl);
     try {
       const response = await fetch(url, {
         method: "POST",

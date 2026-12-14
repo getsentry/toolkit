@@ -11,7 +11,7 @@
 
 import { createRequire } from "node:module";
 import { API_BASE_PATH } from "@sentry/api";
-import type { Metric, TransactionEvent } from "@sentry/core";
+import { envToBool, type Metric, type TransactionEvent } from "@sentry/core";
 // oxlint-disable-next-line sentry-cli/no-namespace-import -- Sentry SDK recommends namespace import
 import * as Sentry from "@sentry/node";
 
@@ -114,7 +114,7 @@ export function markSessionCrashed(): void {
   }
 }
 
-/** Env var that disables CLI telemetry when set to `"1"`. */
+/** Env var that disables CLI telemetry (see {@link computeTelemetryEffective}). */
 export const TELEMETRY_ENV_VAR = "SENTRY_CLI_NO_TELEMETRY";
 
 /** Industry-standard env var for opting out of telemetry. */
@@ -138,20 +138,24 @@ export type TelemetryEffective = {
  * Resolve the effective telemetry state with source attribution.
  *
  * Priority (highest to lowest):
- * 1. `SENTRY_CLI_NO_TELEMETRY=1` — explicit CLI env var opt-out
- * 2. `DO_NOT_TRACK=1` — industry-standard opt-out
+ * 1. `SENTRY_CLI_NO_TELEMETRY` — explicit CLI env var opt-out
+ * 2. `DO_NOT_TRACK` — industry-standard opt-out
  * 3. SQLite persistent preference — `sentry cli defaults telemetry on/off`
  * 4. Default: enabled
+ *
+ * An env var opts out when the SDK's `envToBool` reads it as true: any value
+ * but an empty or false-like one (`0`, `false`, `no`, `off`, `f`, `n`, any
+ * case). A false-like value does not opt in either: the next source decides.
  *
  * The DB read is wrapped in try/catch — if the database is uninitialized
  * or corrupted, we fall through to the default (enabled).
  */
 export function computeTelemetryEffective(): TelemetryEffective {
-  if (getEnv()[TELEMETRY_ENV_VAR] === "1") {
+  if (envToBool(getEnv()[TELEMETRY_ENV_VAR])) {
     return { enabled: false, source: `env:${TELEMETRY_ENV_VAR}` };
   }
 
-  if (getEnv()[DO_NOT_TRACK_ENV_VAR] === "1") {
+  if (envToBool(getEnv()[DO_NOT_TRACK_ENV_VAR])) {
     return { enabled: false, source: `env:${DO_NOT_TRACK_ENV_VAR}` };
   }
 
@@ -213,8 +217,8 @@ export function scrubAnonymousMetric(metric: Metric): Metric {
  * paths that bypass this function's try/catch.
  *
  * Telemetry can be disabled via:
- * - `SENTRY_CLI_NO_TELEMETRY=1` environment variable
- * - `DO_NOT_TRACK=1` environment variable
+ * - `SENTRY_CLI_NO_TELEMETRY` environment variable (`1`, `true`, ...)
+ * - `DO_NOT_TRACK` environment variable (`1`, `true`, ...)
  * - `sentry cli defaults telemetry off` (persistent preference)
  *
  * @param callback - The CLI execution function to wrap, receives the span for naming
@@ -387,6 +391,29 @@ export function isEpipeError(event: Sentry.ErrorEvent): boolean {
   }
 
   return false;
+}
+
+/** A frame module of a build chunk, whose name hashes its content: `sentry.dist:chunk-WO4CZ5E5`. */
+const CHUNK_MODULE_RE = /\bchunk-[A-Z0-9]{8}$/;
+
+/**
+ * Drop the `module` of frames in build chunks.
+ *
+ * Sentry groups a frame by its module before its filename, and a chunk's
+ * name changes whenever its content does, so every release split the same
+ * error into a new issue. Without the module, Sentry groups the frame by
+ * the source file that the sourcemap resolves.
+ *
+ * @internal Exported for testing
+ */
+export function dropChunkModules(event: Sentry.ErrorEvent): void {
+  for (const exc of event.exception?.values ?? []) {
+    for (const frame of exc.stacktrace?.frames ?? []) {
+      if (frame.module && CHUNK_MODULE_RE.test(frame.module)) {
+        delete frame.module;
+      }
+    }
+  }
 }
 
 /**
@@ -832,6 +859,7 @@ export function initSentry(
       // when generating tilde-prefixed URL candidates (e.g., "~/dist-bin/bin.js"),
       // silently skipping resolution for relative paths.
       normalizeFramePaths(event);
+      dropChunkModules(event);
 
       // Enrich events with cli_error.* tags for server-side fingerprint rules.
       // reportCliError already sets these for command-level errors; this
@@ -958,6 +986,13 @@ export function setCommandSpanName(
 export function setOrgProjectContext(orgs: string[], projects: string[]): void {
   if (orgs.length > 0) {
     Sentry.setTag("sentry.org", orgs.join(","));
+  }
+  // `organization.slug` is the key `sentry mcp` tool calls send (mcp-core's
+  // `setTargetTagsAndAttributes`), so CLI and MCP spans share one org field.
+  // It names a single org, so multi-org commands keep only `sentry.org`.
+  const [org] = orgs;
+  if (orgs.length === 1 && org) {
+    Sentry.setTag("organization.slug", org);
   }
   if (projects.length > 0) {
     Sentry.setTag("sentry.project", projects.join(","));
@@ -1222,7 +1257,9 @@ export function withDbSpan<T>(operation: string, fn: () => T): T {
  * Wrap a SQLite Database to trace every query, on top of the schema
  * auto-repair and read-only handling from {@link createResilientDatabase}.
  *
- * Each get/run/all/values call gets a span named after the SQL query.
+ * Each get/run/all/values call gets a span named after the SQL query. Also
+ * tags the run with the SQLite driver (`cli.sqlite_driver`: `native` or
+ * `wasm`).
  *
  * @param db - The SQLite Database to wrap
  * @returns A proxied Database with automatic query tracing
@@ -1237,6 +1274,10 @@ export function withDbSpan<T>(operation: string, fn: () => T): T {
  * ```
  */
 export function createTracedDatabase(db: Database): Database {
+  Sentry.setTag(
+    "cli.sqlite_driver",
+    db.driverKind === "node" ? "native" : "wasm",
+  );
   return createResilientDatabase(db, (sql, execute) =>
     Sentry.startSpan(
       {

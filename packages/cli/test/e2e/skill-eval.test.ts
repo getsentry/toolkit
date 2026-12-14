@@ -65,17 +65,18 @@ describe.skipIf(!provider)("skill eval", () => {
     const client = createClient(provider);
     const skillContent = await readFile(SKILL_PATH, "utf-8");
 
-    const results: CaseResult[] = [];
-    for (const testCase of testCases) {
-      const plan = await generatePlan(
-        client,
-        model,
-        skillContent,
-        testCase.prompt,
-      );
-      const result = await judgePlan(client, testCase, plan);
-      results.push(result);
-    }
+    // Cases are independent: each one plans, then judges its own plan.
+    const results: CaseResult[] = await Promise.all(
+      testCases.map(async (testCase) => {
+        const plan = await generatePlan(
+          client,
+          model,
+          skillContent,
+          testCase.prompt,
+        );
+        return await judgePlan(client, testCase, plan);
+      }),
+    );
 
     const passed = results.filter((r) => r.passed).length;
     const score = passed / testCases.length;

@@ -275,7 +275,7 @@ pnpm -w run cli --mcp-host=http://localhost:5173/mcp/sentry "find_projects(organ
 **Verify OAuth consent shows the constraint:**
 
 - Start a fresh OAuth flow against a constrained MCP URL such as `http://localhost:5173/mcp/sentry` or `http://localhost:5173/mcp/sentry/javascript`
-- On the approval page, confirm the "Session scope" banner matches the constrained organization or project before approving
+- On the approval page, confirm the "Scoped to" line under the heading matches the constrained organization or project before approving
 
 **Note:** When testing with constraints, some tools are automatically filtered:
 

@@ -36,6 +36,10 @@ import createSentrySDK from "sentry";
 const sdk = createSentrySDK({ token: "sntrys_..." });
 ```
 
+Commands and groups with a dash in their name also have a camelCase name, so
+`sdk.release.setCommits` is the same method as `sdk.release["set-commits"]`,
+and `sdk.debugFiles` is the same group as `sdk["debug-files"]`.
+
 ### Organizations
 
 ```typescript
@@ -169,8 +173,9 @@ const sdk = createSentrySDK({ token: "...", text: true, cwd: "/my/project" });
 |--------|------|---------|-------------|
 | `token` | `string` | Auto-detected | Auth token for this invocation |
 | `url` | `string` | `sentry.io` | Sentry instance URL for self-hosted |
-| `org` | `string` | Auto-detected | Default organization slug |
-| `project` | `string` | Auto-detected | Default project slug |
+| `org` | `string` | Auto-detected | Organization slug; also a limit while `limitToTarget` is on |
+| `project` | `string` | Auto-detected | Project slug; also a limit while `limitToTarget` is on |
+| `limitToTarget` | `boolean` | `true` | Refuse any request outside `org` and `project`, including what an ID alone names (`12345`, `@latest`, an event ID). With a `project`, requests the CLI has no rule for, such as organization-wide writes, are refused too; read-only organization metadata, such as DSN lookups, stays allowed. Set `false` to use `org` and `project` only as defaults |
 | `text` | `boolean` | `false` | Return human-readable text instead of parsed JSON (`run()` only) |
 | `cwd` | `string` | `process.cwd()` | Working directory for DSN auto-detection |
 | `headers` | `Record<string, string>` | — | Extra HTTP headers for self-hosted instances behind a reverse proxy (same as [`SENTRY_CUSTOM_HEADERS`](../configuration/#sentry_custom_headers)); ignored for sentry.io |
@@ -186,12 +191,24 @@ by default, or a trimmed string for commands without JSON support.
 
 ```typescript
 // Typed methods → typed return
-const issues = await sdk.issue.list({ orgProject: "acme/frontend" });
-// IssueListResult type with known fields
+const org = await sdk.org.view({ org: "acme" });
+// OrgViewResult type with known fields
 
 // run() → parsed JSON or string
 const version = await sdk.run("--version");
 // "sentry 0.21.0"
+```
+
+A list method returns what its command prints with `--json`: a page
+(`ListEnvelope<Item>`, with `data`, `hasMore`, `hasPrev`, and `nextCursor`), a
+flat array of items, or either one, depending on the command and its target.
+Its result type says which, and `<Command>Item` types one item:
+
+```typescript
+const result = await sdk.issue.list({ orgProject: "acme/", limit: 10 });
+// IssueListResult = ListEnvelope<IssueListItem> | IssueListItem[]
+const issues = Array.isArray(result) ? result : result.data;
+const nextCursor = Array.isArray(result) ? undefined : result.nextCursor;
 ```
 
 ## Error Handling
@@ -269,7 +286,7 @@ const sdk = createSentrySDK({
 
 ## Requirements
 
-- **Node.js >= 20**. On Node.js 22.15+ the built-in `node:sqlite` module is used; on Node.js 20–22.14 the CLI transparently falls back to a bundled WASM SQLite driver, so no native module or extra install step is required.
+- **Node.js >= 20**. On Node.js 22.15+ the built-in `node:sqlite` module is used; on Node.js 20–22.14 the CLI falls back to a WASM SQLite driver from the optional `@sentry/cli-sqlite-wasm` dependency, which npm and pnpm install only on those versions, so no native module or extra install step is required. An install made on Node.js 22.15+ (such as a shared global install, an `npx` cache, or a project whose build tool runs an older Node.js) doesn't have the driver. Without it, commands that only need an auth token from `SENTRY_AUTH_TOKEN` still run, without caching; commands that save state, such as `sentry auth login`, fail with exit code 20. Install again on the older Node.js to get the driver.
 
 :::caution
 The WASM SQLite fallback (Node.js 20–22.14) does not support [WAL mode](https://www.sqlite.org/wal.html), so concurrent access from multiple processes is slower and its local cache reads/writes are less efficient. For the best performance and reliability we **strongly recommend** the [standalone binary](../getting-started/) (which bundles a modern runtime) or running on **Node.js 22.15+** so the native `node:sqlite` driver is used.

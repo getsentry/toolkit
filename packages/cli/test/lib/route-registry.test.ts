@@ -83,10 +83,10 @@ describe("route registry", () => {
       "help",
     ]);
 
-    let hint = "";
-    const stderr = { write: (s: string) => (hint += s) };
-    expect(interceptSubcommand("login", stderr, "auth")).toBeUndefined();
-    expect(hint).toContain("sentry auth login");
+    const stderr = { write: () => undefined };
+    expect(() => interceptSubcommand("login", stderr, "auth")).toThrow(
+      "sentry auth login",
+    );
   });
 
   test("library modules never import app.ts", async () => {

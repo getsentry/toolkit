@@ -9,30 +9,6 @@ export type ConnectionState =
   | "missing"
   | "failed";
 
-export type ConnectionPresentation = {
-  label: string;
-  tone: "neutral" | "success" | "warning";
-};
-
-export function getConnectionPresentation(
-  connection: ConnectionState,
-): ConnectionPresentation {
-  switch (connection) {
-    case "connected":
-      return { label: "Connected to local receiver", tone: "success" };
-    case "closed":
-      return { label: "Capture stopped", tone: "neutral" };
-    case "connecting":
-      return { label: "Connecting to local receiver", tone: "neutral" };
-    case "reconnecting":
-      return { label: "Reconnecting to local receiver", tone: "warning" };
-    case "missing":
-      return { label: "Waiting for a local stream", tone: "neutral" };
-    case "failed":
-      return { label: "Receiver unavailable", tone: "warning" };
-  }
-}
-
 export function getWorkspaceEmptyState({
   view,
   label,
@@ -96,6 +72,36 @@ export function getWorkspaceEmptyState({
   return { title: `No ${items} captured`, description: triggers[view] };
 }
 
+/**
+ * The last folder of a POSIX or Windows path, such as `cli` for
+ * `/src/toolkit/packages/cli/`. A root such as `/` or `C:\\` stays whole.
+ */
+export function folderName(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  const name = trimmed.slice(
+    Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\")) + 1,
+  );
+  return name && !name.endsWith(":") ? name : path;
+}
+
+/**
+ * The last three folders of a POSIX or Windows path after "…", such as
+ * `…/toolkit/packages/cli`, so runs from same-named folders stay apart.
+ * Shorter paths stay whole.
+ */
+export function shortPath(path: string): string {
+  const trimmed = path.replace(/[\\/]+$/, "");
+  let start = trimmed.length;
+  for (let folders = 0; folders < 3; folders++) {
+    start = Math.max(
+      trimmed.lastIndexOf("/", start - 1),
+      trimmed.lastIndexOf("\\", start - 1),
+    );
+    if (start <= 0) return path;
+  }
+  return `\u2026${trimmed.slice(start)}`;
+}
+
 /** A count with its noun, such as "1 span" or "3 spans". */
 export function pluralize(count: number, noun: string): string {
   return `${count} ${noun}${count === 1 ? "" : "s"}`;
@@ -139,4 +145,20 @@ export function formatDateTime(
   return date.toDateString() === new Date().toDateString()
     ? time
     : `${date.toLocaleDateString()} ${time}`;
+}
+
+const TIME_AGO_UNITS = [
+  { ms: 86_400_000, unit: "day" },
+  { ms: 3_600_000, unit: "hour" },
+  { ms: 60_000, unit: "min" },
+] as const;
+
+/** How long ago a time was, such as "just now", "2 mins ago" or "1 hour ago". */
+export function formatTimeAgo(time: number, now: number): string {
+  const elapsed = Math.max(0, now - time);
+  for (const { ms, unit } of TIME_AGO_UNITS) {
+    if (elapsed >= ms)
+      return `${pluralize(Math.floor(elapsed / ms), unit)} ago`;
+  }
+  return "just now";
 }

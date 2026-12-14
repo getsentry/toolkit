@@ -91,6 +91,7 @@ export async function verifyPlannedCommands(
       stderr += d;
     });
 
+    // oxlint-disable-next-line no-await-in-loop -- runs one CLI process at a time
     const exitCode = await new Promise<number>((resolve) =>
       proc.on("close", (code) => resolve(code ?? 1)),
     );

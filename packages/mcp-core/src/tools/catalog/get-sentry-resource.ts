@@ -55,7 +55,8 @@ export type ResolvedResourceType =
   | RecognizedType
   | "profile"
   | "span"
-  | "metric_alert";
+  | "metric_alert"
+  | "alert";
 
 export interface ResolvedResourceParams {
   type: ResolvedResourceType;
@@ -283,7 +284,7 @@ function resolveFromParsedUrl(
     }
     throw new UserInputError(
       "Could not determine resource type from URL. " +
-        "Supported URL patterns: issues, events, traces, agent conversations, profiles, replays, monitors, metric alerts, dashboards, and releases.",
+        "Supported URL patterns: issues, events, traces, agent conversations, profiles, replays, monitors, alerts, metric alerts, dashboards, and releases.",
     );
   }
 
@@ -452,6 +453,16 @@ function resolveFromParsedUrl(
         organizationSlug,
         alertRuleId: parsed.alertRuleId,
       };
+
+    case "alert":
+      if (!parsed.alertRuleId) {
+        throw new UserInputError("Could not extract alert ID from URL.");
+      }
+      return {
+        type: "alert",
+        organizationSlug,
+        alertRuleId: parsed.alertRuleId,
+      };
   }
 }
 
@@ -539,7 +550,7 @@ export default defineTool({
         ? ["monitors"]
         : []),
       ...(isToolAvailable("get_alert_rule", availableToolNames)
-        ? ["metric alerts"]
+        ? ["alerts", "metric alerts"]
         : []),
       ...(isToolAvailable("get_dashboard_details", availableToolNames)
         ? ["dashboards"]
@@ -771,6 +782,19 @@ export default defineTool({
               "dashboardIdOrTitle",
             ),
             regionUrl: context.constraints.regionUrl ?? null,
+          },
+          context,
+        );
+
+      case "alert":
+        assertCatalogToolAvailable(context, "get_alert_rule", "Alert");
+        return await getAlertRule.handler(
+          {
+            organizationSlug: resolved.organizationSlug,
+            regionUrl: context.constraints.regionUrl ?? null,
+            kind: "issue",
+            projectSlug: null,
+            ruleIdOrName: requireResolved(resolved.alertRuleId, "alertRuleId"),
           },
           context,
         );

@@ -9,6 +9,7 @@
 import { describe, expect, test } from "vitest";
 import {
   buildOrgAwareAliases,
+  buildProjectAliasMap,
   findCommonWordPrefix,
   findShortestUniquePrefixes,
 } from "../../src/lib/alias.js";
@@ -205,5 +206,38 @@ describe("buildOrgAwareAliases specific outputs", () => {
     for (const alias of aliases) {
       expect(alias.endsWith("-")).toBe(false);
     }
+  });
+});
+
+describe("buildProjectAliasMap", () => {
+  const target = (org: string, project: string) => ({
+    target: { org, project },
+  });
+
+  test("never derives an alias from a numeric project ID", () => {
+    // An uncached DSN target carries the DSN's numeric IDs. Aliases built from
+    // them looked like `451077-17r` instead of `c-17r`.
+    const { aliasMap, entries } = buildProjectAliasMap([
+      target("1", "4510776311808000"),
+      target("1", "4510798755856384"),
+      target("sentry", "cli"),
+      target("sentry", "cli-website"),
+    ]);
+
+    expect([...aliasMap.entries()]).toEqual([
+      ["sentry/cli", "c"],
+      ["sentry/cli-website", "w"],
+    ]);
+    expect(Object.keys(entries)).toEqual(["c", "w"]);
+  });
+
+  test("gives no aliases when every project is a numeric ID", () => {
+    const { aliasMap, entries } = buildProjectAliasMap([
+      target("1", "4510776311808000"),
+      target("1", "4509062593708032"),
+    ]);
+
+    expect(aliasMap.size).toBe(0);
+    expect(entries).toEqual({});
   });
 });

@@ -7,7 +7,11 @@ import type {
 import type { z } from "zod";
 import type { Scope } from "../permissions";
 import type { Skill } from "../skills";
-import type { ProjectCapabilities, ServerContext } from "../types";
+import type {
+  Distribution,
+  ProjectCapabilities,
+  ServerContext,
+} from "../types";
 
 export type ToolContent = TextContent | ImageContent | EmbeddedResource;
 export interface StructuredToolOutput<
@@ -122,6 +126,23 @@ export function isToolVisibleInMode(
   return true;
 }
 
+/**
+ * Whether `distribution` serves the tool. A tool without `distributions` is
+ * served everywhere; a tool with a list is never served when the
+ * distribution is unknown.
+ */
+export function isToolInDistribution(
+  tool: { distributions?: readonly Distribution[] },
+  distribution: Distribution | undefined,
+): boolean {
+  if (!tool.distributions) {
+    return true;
+  }
+  return (
+    distribution !== undefined && tool.distributions.includes(distribution)
+  );
+}
+
 export interface ToolConfig<
   TSchema extends Record<string, z.ZodType> = Record<string, z.ZodType>,
   TOutputSchema extends ToolOutputSchema | undefined =
@@ -138,6 +159,11 @@ export interface ToolConfig<
   requiredScopes: Scope[]; // LEGACY: Which API scopes needed (deprecated, for backward compatibility)
   experimental?: boolean; // Mark tool as experimental (only shown in experimental mode)
   hideInExperimentalMode?: boolean; // Hide tool when experimental mode is active (for tools replaced by unified tools)
+  /**
+   * The programs that serve this tool, such as `["cli"]` for a tool only
+   * `sentry mcp` can run. Omit it to serve the tool everywhere.
+   */
+  distributions?: readonly Distribution[];
   /**
    * Marks a name kept only for backward compatibility. Deprecated tools are
    * never listed in tools/list (see isTopLevelTool in surfaces.ts) but stay

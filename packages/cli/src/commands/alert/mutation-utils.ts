@@ -6,7 +6,12 @@ import type {
   DatasetCompletion,
   DatasetFields,
 } from "../../lib/completion-target.js";
-import { ValidationError } from "../../lib/errors.js";
+import {
+  ALERT_RULE_INPUT_FIELD,
+  ApiError,
+  lookupKnownKey,
+  ValidationError,
+} from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import {
   METRIC_ALERT_DATASET_ALIASES,
@@ -376,9 +381,31 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
+/** A workflow-format example for each issue alert flag, shown in errors. */
+const WORKFLOW_EXAMPLES: Readonly<Record<string, string>> = {
+  filter:
+    '\'{"type":"event_frequency_count","comparison":{"value":50,"interval":"1d"},"conditionResult":true}\'',
+  action:
+    '\'{"type":"email","data":{},"config":{"targetType":"user","targetIdentifier":"<user-id>"}}\'',
+};
+
 function toObject(value: unknown, field: string): Record<string, unknown> {
   if (!isJsonObject(value)) {
     throw new ValidationError(`${field} entries must be JSON objects.`, field);
+  }
+  // Legacy issue alert rules name each condition and action by its Python
+  // class (`sentry.rules.conditions.…`, `sentry.mail.actions.…`). Workflows
+  // take a `type` instead, and reject a string `id` (CLI-1ZF).
+  const { id } = value;
+  if (typeof id === "string" && id.startsWith("sentry.")) {
+    const example =
+      field === "condition"
+        ? TRIGGER_USAGE
+        : `Pass one like ${WORKFLOW_EXAMPLES[field] ?? "the workflow format"}.`;
+    throw new ValidationError(
+      `--${field} '${id}' is the legacy alert rule format, which Sentry no longer accepts.\n  ${example}`,
+      ALERT_RULE_INPUT_FIELD,
+    );
   }
   return value;
 }
@@ -483,6 +510,98 @@ export function validateIssueTriggers(
     `Pass at least one --condition trigger, or --filter conditions to check on every event.\n  ${TRIGGER_USAGE}`,
     "condition",
   );
+}
+
+/** The condition type in Sentry's "not a valid … condition" 400s. */
+const CONDITION_TYPE_RE = /Condition type '([^']+)' is not a valid/;
+
+/**
+ * Sentry's `code`s for issue alert input it rejects, each with the message
+ * pattern that identifies it on servers that don't send codes yet, such as
+ * older self-hosted ones.
+ */
+const ISSUE_ALERT_FAILURES = {
+  environment_not_found: /Environment is not part of this organization/,
+  invalid_trigger_condition: /is not a valid workflow_trigger condition/,
+  invalid_filter_condition: /is not a valid action_filter condition/,
+} as const;
+
+type IssueAlertFailure = keyof typeof ISSUE_ALERT_FAILURES;
+
+/** Which known issue alert failure a 400 is: by its `code`, else by its message. */
+function issueAlertFailure(error: ApiError): IssueAlertFailure | undefined {
+  if (lookupKnownKey(ISSUE_ALERT_FAILURES, error.code)) {
+    return error.code as IssueAlertFailure;
+  }
+  const { detail } = error;
+  if (!detail) {
+    return;
+  }
+  return (Object.keys(ISSUE_ALERT_FAILURES) as IssueAlertFailure[]).find(
+    (failure) => ISSUE_ALERT_FAILURES[failure].test(detail),
+  );
+}
+
+/**
+ * Turn Sentry's 400s for issue alert input into errors that say what to pass
+ * instead (CLI-1ZF): an environment that doesn't exist yet, a filter passed
+ * as a `--condition` trigger, or a trigger passed as a `--filter`. Any other
+ * error is returned unchanged.
+ *
+ * @param environments - Lists the project's environments for the error. Only
+ *   called for an unknown environment; a failure leaves the list out.
+ */
+export async function explainIssueAlertError(
+  error: unknown,
+  environment: string | undefined,
+  environments: () => Promise<readonly string[]>,
+): Promise<unknown> {
+  if (!(error instanceof ApiError && error.status === 400)) {
+    return error;
+  }
+  const failure = issueAlertFailure(error);
+  if (failure === "environment_not_found" && environment !== undefined) {
+    const known = await environments().catch((listError: unknown) => {
+      log.debug("Could not list environments", listError);
+      return [];
+    });
+    const list =
+      known.length > 0
+        ? `Environments in this project: ${known.join(", ")}.`
+        : "Sentry creates an environment when it receives the first event that names it.";
+    return new ValidationError(
+      `Environment '${environment}' doesn't exist in this organization. ${list}\n  Pass one of them with --environment, or leave --environment out to alert in every environment.`,
+      ALERT_RULE_INPUT_FIELD,
+    );
+  }
+  if (
+    failure === "invalid_trigger_condition" ||
+    failure === "invalid_filter_condition"
+  ) {
+    // The type only appears in the message; leave it out if that changes
+    const type = error.detail?.match(CONDITION_TYPE_RE)?.[1];
+    const named = type ? `'${type}'` : "A condition";
+    return new ValidationError(
+      failure === "invalid_trigger_condition"
+        ? `${named} is a filter, not a trigger. Pass it with --filter, and pick a trigger for --condition.\n  ${TRIGGER_USAGE}`
+        : `${named} is a trigger, not a filter. Pass it with --condition.`,
+      ALERT_RULE_INPUT_FIELD,
+    );
+  }
+  return error;
+}
+
+/**
+ * Require `--frequency` to be a whole number of minutes, 0 or more. 0 is the
+ * UI's "Get notified on every trigger" (CLI-1ZT).
+ */
+export function validateFrequency(frequency: number): void {
+  if (!Number.isInteger(frequency) || frequency < 0) {
+    throw new ValidationError(
+      "frequency must be a whole number of minutes, 0 or more (0 notifies on every trigger).",
+      "frequency",
+    );
+  }
 }
 
 /** Require at least one entry in the actions array. */

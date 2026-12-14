@@ -268,6 +268,7 @@ describe("sentry api", () => {
       ["next", 2, true],
       ["first", 0, false],
     ] as const) {
+      // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last run stored
       const result = await ctx.run([...args, "-c", cursor]);
       expect(result.exitCode, result.stderr + result.stdout).toBe(0);
       const page = JSON.parse(result.stdout);
@@ -411,6 +412,7 @@ describe("sentry api", () => {
         ["next", rows.slice(2), true],
         ["prev", rows.slice(1, 2), false],
       ] as const) {
+        // oxlint-disable-next-line no-await-in-loop -- each page uses the cursor the last run stored
         const result = await ctx.run([...args, "--cursor", pageCursor]);
         expect(result.exitCode, result.stderr + result.stdout).toBe(0);
         const page = JSON.parse(result.stdout);

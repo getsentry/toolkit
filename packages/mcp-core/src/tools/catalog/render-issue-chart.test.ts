@@ -25,6 +25,7 @@ const baseParams = {
   period: "5m",
   start: null,
   end: null,
+  groupBy: null,
 };
 
 /** Records the query params of each events-timeseries request. */
@@ -62,6 +63,7 @@ describe("render_issue_chart", () => {
         "interval": "1m",
         "outsideRetention": [],
         "peak": {
+          "lowConfidence": false,
           "series": "Events",
           "time": "2025-09-10T23:58:00.000Z",
           "value": 235,
@@ -71,6 +73,7 @@ describe("render_issue_chart", () => {
           {
             "count": 421,
             "label": "Events",
+            "lowConfidence": [],
             "total": 421,
             "values": [
               56,
@@ -83,6 +86,7 @@ describe("render_issue_chart", () => {
           {
             "count": null,
             "label": "Users",
+            "lowConfidence": [],
             "total": null,
             "values": [
               13,
@@ -139,6 +143,53 @@ describe("render_issue_chart", () => {
     expect(requests[0]?.get("dataset")).toBe("issuePlatform");
     expect(chart.dataset).toBe("issuePlatform");
     expect(chart.series[0]?.total).toBeGreaterThan(0);
+  });
+
+  it("splits an error issue's events by release, busiest first", async () => {
+    const requests = captureTimeSeriesRequests();
+
+    const chart = getStructuredContent<ChartResult>(
+      await renderIssueChart.handler(
+        { ...baseParams, period: "24h", groupBy: "release" },
+        context,
+      ),
+    );
+
+    expect(Object.fromEntries(requests[0] ?? [])).toMatchObject({
+      dataset: "errors",
+      query: "issue.id:6507376925",
+      topEvents: "5",
+      sort: "-count()",
+    });
+    expect(requests[0]?.getAll("yAxis")).toEqual(["count()"]);
+    expect(requests[0]?.getAll("groupBy")).toEqual(["release", "count()"]);
+    expect(chart.groupBy).toBe("release");
+    expect(chart.title).toBe(
+      "CLOUDFLARE-MCP-41 by release: Error: Tool list_organizations is already registered",
+    );
+    expect(chart.yAxis).toBe("count()");
+    expect(chart.peak).toBeNull();
+    expect(chart.series).toHaveLength(5);
+    expect(chart.series[0]?.label).toBe("3f9c2e1a".repeat(5));
+    const counts = chart.series.map((s) => s.count ?? 0);
+    expect(counts).toEqual([...counts].sort((a, b) => b - a));
+  });
+
+  // Sentry's events-timeseries has no top events for the issue platform.
+  it("rejects a split for an issue that is not an error", async () => {
+    const requests = captureTimeSeriesRequests();
+
+    await expect(
+      renderIssueChart.handler(
+        { ...baseParams, issueId: "PERF-N1-001", groupBy: "release" },
+        context,
+      ),
+    ).rejects.toThrow(
+      new UserInputError(
+        "Sentry can split only error issues by an attribute, and PERF-N1-001 is not an error issue. Remove `groupBy`.",
+      ),
+    );
+    expect(requests).toEqual([]);
   });
 
   it.each([

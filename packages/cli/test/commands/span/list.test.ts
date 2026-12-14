@@ -215,6 +215,7 @@ describe("listCommand.func (trace mode)", () => {
           write: vi.fn((s: string) => {
             stdoutChunks.push(s);
           }),
+          isTTY: true,
         },
         stderr: {
           write: vi.fn((_s: string) => {
@@ -675,6 +676,7 @@ describe("listCommand.func (project mode)", () => {
           write: vi.fn((s: string) => {
             stdoutChunks.push(s);
           }),
+          isTTY: true,
         },
         stderr: {
           write: vi.fn((_s: string) => {

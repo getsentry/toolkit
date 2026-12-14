@@ -182,12 +182,14 @@ describe("collectDsymEntries", () => {
 
   test("rejects symlinks in directory markers and ignored metadata", async () => {
     for (const name of ["MyApp.app.dSYM/", "__MACOSX/._link"]) {
+      // oxlint-disable-next-line no-await-in-loop -- both cases write the same temp zip path
       const path = await zip(
         zipSync({
           [ZIP_SYMBOL_PATH]: strToU8("symbols"),
           [name]: [strToU8("/secret"), SYMLINK_OPTIONS],
         }),
       );
+      // oxlint-disable-next-line no-await-in-loop -- both cases write the same temp zip path
       await expect(collect([path])).rejects.toThrow(/symlinks/i);
     }
   });

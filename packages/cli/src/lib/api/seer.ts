@@ -57,23 +57,36 @@ export function normalizeAgentStatus(
   }
 }
 
+/** The `user_context` body field for an instruction, or nothing without one. */
+function userContext(instruction: string | undefined): {
+  user_context?: string;
+} {
+  return instruction ? { user_context: instruction } : {};
+}
+
 /**
  * Trigger root cause analysis for an issue using Seer AI.
  * Uses the agent-based endpoint with region-aware routing.
  *
  * @param orgSlug - The organization slug
  * @param issueId - The numeric Sentry issue ID
+ * @param instruction - Extra guidance Seer appends to the step's prompt
  * @returns The trigger response with `sentry_run_id` and the legacy `run_id`
  * @throws {ApiError} On API errors (402 = no budget, 403 = not enabled)
  */
 export async function triggerRootCauseAnalysis(
   orgSlug: string,
   issueId: string,
+  instruction?: string,
 ): Promise<{ run_id?: number; sentry_run_id: string | null }> {
   const result = await startOrganizationIssueAutofix({
     ...getOrgSdkConfig(),
     path: { organization_id_or_slug: orgSlug, issue_id: issueId },
-    body: { step: "root_cause", referrer: "api.cli" },
+    body: {
+      step: "root_cause",
+      referrer: "api.cli",
+      ...userContext(instruction),
+    },
   });
   return unwrapResult<StartOrganizationIssueAutofixResponse>(
     result,
@@ -122,12 +135,14 @@ export async function getAutofixState(
  * @param orgSlug - The organization slug
  * @param issueId - The numeric Sentry issue ID
  * @param runId - The autofix run ID (see {@link requireAutofixRunId})
+ * @param instruction - Extra guidance Seer appends to the step's prompt
  * @returns The response from the API
  */
 export async function triggerSolutionPlanning(
   orgSlug: string,
   issueId: string,
   runId: string | number,
+  instruction?: string,
 ): Promise<unknown> {
   // A UUID sent under run_id (an IntegerField) fails server-side validation.
   const runIdBodyField =
@@ -136,7 +151,12 @@ export async function triggerSolutionPlanning(
   const result = await startOrganizationIssueAutofix({
     ...getOrgSdkConfig(),
     path: { organization_id_or_slug: orgSlug, issue_id: issueId },
-    body: { step: "solution", ...runIdBodyField, referrer: "api.cli" },
+    body: {
+      step: "solution",
+      ...runIdBodyField,
+      referrer: "api.cli",
+      ...userContext(instruction),
+    },
   });
   return unwrapResult<StartOrganizationIssueAutofixResponse>(
     result,
