@@ -22,6 +22,7 @@ import {
   REQUIRE_ALIAS_FILTER,
   requireAliasPlugin,
 } from "./lib/require-alias-plugin.js";
+import { assertRelativeModulesShipped } from "./lib/relative-requires.js";
 import { buildSplitBundle, removeBundleOutputs } from "./lib/split-bundle.js";
 import { umdRequirePlugin } from "./lib/umd-require-plugin.js";
 import { zodEnglishLocalesPlugin } from "./lib/zod-locales-plugin.js";
@@ -218,6 +219,9 @@ await copyFile(
   "./dist/assets/spleen-8x16.bin",
 );
 logger.log("  -> dist/assets/spleen-8x16.bin (dashboard font)");
+
+// Node and host bundlers resolve every relative require() against dist/.
+await assertRelativeModulesShipped(DIST);
 
 /** Total size of `files` in KB. */
 async function sizeKb(files: readonly string[]): Promise<string> {
