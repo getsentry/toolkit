@@ -192,8 +192,7 @@ Download a Session Replay as rrweb JSON
 
 **Flags:**
 - `-o, --output <value> - Output path, or - for stdout (default: <replay-id>.rrweb.json in the current directory)`
-- `--force - Replace the output file if it already exists`
-- `-f, --fresh - Bypass cache, re-detect projects, and fetch fresh data`
+- `-f, --force - Replace the output file if it already exists`
 
 **Examples:**
 

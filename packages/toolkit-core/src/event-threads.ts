@@ -162,6 +162,8 @@ export type StructuredStacktrace = {
   /** Most recent call last */
   frames: StructuredFrame[];
   framesOmitted: number | null;
+  /** Library frames left out by `collapseLibraryFrames` */
+  libraryFramesOmitted?: number;
 };
 
 export type StructuredThreadSummary = {
@@ -302,25 +304,62 @@ export function countFramesOmitted(
   return null;
 }
 
+/** Frames kept from the end of a stack that has no in-app frame. */
+const LIBRARY_ONLY_FRAMES_KEPT = 10;
+
+/**
+ * The frames to keep when library frames collapse: each in-app frame and its
+ * neighbors, which show where application code enters and leaves a library.
+ * A stack with no in-app frame keeps its most recent frames.
+ */
+function framesToKeep<F extends FrameInput>(frames: readonly F[]): Set<F> {
+  const kept = new Set<F>();
+  for (const [index, frame] of frames.entries()) {
+    if (frame.inApp === true) {
+      for (const neighbor of frames.slice(Math.max(0, index - 1), index + 2)) {
+        kept.add(neighbor);
+      }
+    }
+  }
+  if (kept.size === 0) {
+    for (const frame of frames.slice(-LIBRARY_ONLY_FRAMES_KEPT)) {
+      kept.add(frame);
+    }
+  }
+  return kept;
+}
+
 /**
  * Maps a stacktrace. With `detail`, the most relevant frame (the last in-app
  * frame, as Sentry picks it) also gets its surrounding context and variables.
+ * With `collapseLibraryFrames`, runs of library frames away from application
+ * code are left out and counted in `libraryFramesOmitted`.
  */
 export function mapStructuredStacktrace(
   stacktrace: StacktraceInput | null | undefined,
-  { detail = true }: { detail?: boolean } = {},
+  {
+    detail = true,
+    collapseLibraryFrames = false,
+  }: { detail?: boolean; collapseLibraryFrames?: boolean } = {},
 ): StructuredStacktrace | null {
   const frames = stacktrace?.frames;
   if (!frames?.length) {
     return null;
   }
   const relevantFrame = detail ? findMostRelevantInAppFrame(frames) : undefined;
-  return {
-    frames: frames.map((frame) =>
-      mapStructuredFrame(frame, { detail: frame === relevantFrame }),
-    ),
+  const kept = collapseLibraryFrames ? framesToKeep(frames) : undefined;
+  const mapped: StructuredStacktrace = {
+    frames: frames
+      .filter((frame) => !kept || kept.has(frame))
+      .map((frame) =>
+        mapStructuredFrame(frame, { detail: frame === relevantFrame }),
+      ),
     framesOmitted: countFramesOmitted(stacktrace?.framesOmitted),
   };
+  if (kept && kept.size < frames.length) {
+    mapped.libraryFramesOmitted = frames.length - kept.size;
+  }
+  return mapped;
 }
 
 export function mapStructuredThreadSummary(

@@ -11,8 +11,11 @@ import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import {
   getCliEnvironment,
   getConfiguredSentryUrl,
+  getUserAgent,
   normalizeUrl,
+  sanitizePipeline,
 } from "../../src/lib/constants.js";
+import { withEnv } from "../../src/lib/env.js";
 
 describe("normalizeUrl", () => {
   test("returns undefined for undefined", () => {
@@ -160,5 +163,54 @@ describe("getConfiguredSentryUrl", () => {
   test("preserves http:// for local development", () => {
     process.env["SENTRY_HOST"] = "http://localhost:8000";
     expect(getConfiguredSentryUrl()).toBe("http://localhost:8000");
+  });
+});
+
+describe("sanitizePipeline", () => {
+  test("returns undefined when unset or empty", () => {
+    expect(sanitizePipeline(undefined)).toBeUndefined();
+    expect(sanitizePipeline("")).toBeUndefined();
+    expect(sanitizePipeline(" \t ")).toBeUndefined();
+  });
+
+  test("keeps a plain name/version token", () => {
+    expect(sanitizePipeline("github-action-release/3.9.2")).toBe(
+      "github-action-release/3.9.2",
+    );
+    expect(sanitizePipeline("@sentry/webpack-plugin/3.0.0+build.1")).toBe(
+      "@sentry/webpack-plugin/3.0.0+build.1",
+    );
+  });
+
+  test("replaces CR, LF, and other disallowed characters", () => {
+    expect(sanitizePipeline("plugin/1.0\r\nX-Injected: yes")).toBe(
+      "plugin/1.0 X-Injected yes",
+    );
+    expect(sanitizePipeline('plugin/1.0\u0000\u{1F680}"')).toBe("plugin/1.0");
+  });
+
+  test("returns undefined when only disallowed characters are left", () => {
+    expect(sanitizePipeline("\r\n\u0000")).toBeUndefined();
+  });
+
+  test("caps the length at 128 characters", () => {
+    const cleaned = sanitizePipeline(`  ${"a".repeat(200)}`);
+    expect(cleaned).toBe("a".repeat(128));
+  });
+});
+
+describe("getUserAgent", () => {
+  test("has no pipeline suffix when SENTRY_PIPELINE is unset", () => {
+    const userAgent = withEnv({}, () => getUserAgent());
+    expect(userAgent).toMatch(/^sentry-cli\/\S+ \(\S+\) (node|bun)\/\S+$/);
+  });
+
+  test("appends the sanitized SENTRY_PIPELINE after the CLI prefix", () => {
+    const userAgent = withEnv(
+      { SENTRY_PIPELINE: "github-action-release/3.9.2\r\n" },
+      () => getUserAgent(),
+    );
+    expect(userAgent).toMatch(/^sentry-cli\//);
+    expect(userAgent.endsWith(" github-action-release/3.9.2")).toBe(true);
   });
 });

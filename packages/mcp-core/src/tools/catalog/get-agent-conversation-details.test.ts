@@ -1160,12 +1160,10 @@ describe("get_agent_conversation_details", () => {
       });
       expect(all.timeline).toHaveLength(24);
       expect(all.timeline.map((event) => event.spanId)).toEqual(
-        longSpans
-          .slice(1)
-          .flatMap((span) => [span["span_id"], span["span_id"]]),
+        longSpans.slice(1).flatMap((span) => [span.span_id, span.span_id]),
       );
       expect(all.spanSummaries.map((summary) => summary.spanId)).toEqual(
-        longSpans.map((span) => span["span_id"]),
+        longSpans.map((span) => span.span_id),
       );
     });
 

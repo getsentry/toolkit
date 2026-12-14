@@ -31,6 +31,7 @@ import {
 } from "../../../git.js";
 import { isSea } from "../../../react-native/wrap-call.js";
 import { spawnUserCommand } from "../../../windows-spawn.js";
+import { stripAnsi } from "../../../formatters/strip-ansi.js";
 import { Sentry, traceStep } from "../../telemetry.js";
 import { debug } from "../debug.js";
 import {
@@ -48,8 +49,8 @@ import { fulfillsVersionRange } from "../semver.js";
 import type { Feature } from "../types.js";
 import {
   answerFlagQuestion,
-  answerOrAsk,
   type WizardAnswerFlag,
+  type WizardQuestionId,
 } from "../answers.js";
 import { clack } from "./prompts.js";
 
@@ -214,6 +215,7 @@ export async function confirmContinueIfNoOrDirtyGitRepo({
 
       const continueWithoutGit = await abortIfCancelled(
         clack.confirm({
+          id: "force",
           message:
             "You are not inside a git repository. The wizard will create and update files. Do you want to continue anyway?",
         }),
@@ -250,6 +252,7 @@ The wizard will create and update files.`,
 
       const continueWithDirtyRepo = await abortIfCancelled(
         clack.confirm({
+          id: "force",
           message: "Do you want to continue anyway?",
         }),
       );
@@ -266,19 +269,28 @@ The wizard will create and update files.`,
 export async function askToInstallSentryCLI(): Promise<boolean> {
   return await abortIfCancelled(
     clack.confirm({
+      id: "install-package",
       message:
         "You don't have Sentry CLI installed. Do you want to install it?",
     }),
   );
 }
 
+/**
+ * Ask which of `items` to use.
+ *
+ * @param id - The question's id, as a string literal at each call, so
+ *   `script/generate.ts wizard-questions` finds it
+ */
 export async function askForItemSelection(
   items: string[],
   message: string,
+  id: WizardQuestionId,
 ): Promise<{ value: string; index: number }> {
   const selection: { value: string; index: number } | symbol =
     await abortIfCancelled(
       clack.select({
+        id: id,
         maxItems: 12,
         message: message,
         options: items.map((item, index) => {
@@ -331,6 +343,7 @@ export async function confirmContinueIfPackageVersionNotSupported({
     );
     const continueWithUnsupportedVersion = await abortIfCancelled(
       clack.confirm({
+        id: "continue-unsupported",
         message: "Do you want to continue anyway?",
       }),
     );
@@ -427,14 +440,13 @@ export async function installPackage({
 }: InstallPackageOptions): Promise<{ packageManager?: PackageManager }> {
   return await traceStep("install-package", async () => {
     if (alreadyInstalled && askBeforeUpdating) {
-      const shouldUpdatePackage = await answerOrAsk("update-packages", () =>
-        abortIfCancelled(
-          clack.confirm({
-            message: `The ${chalk.bold.cyan(
-              packageNameDisplayLabel ?? packageName,
-            )} package is already installed. Do you want to update it to the latest version?`,
-          }),
-        ),
+      const shouldUpdatePackage = await abortIfCancelled(
+        clack.confirm({
+          id: "update-packages",
+          message: `The ${chalk.bold.cyan(
+            packageNameDisplayLabel ?? packageName,
+          )} package is already installed. Do you want to update it to the latest version?`,
+        }),
       );
 
       if (!shouldUpdatePackage) {
@@ -478,11 +490,19 @@ export async function installPackage({
           " ",
         )}`;
 
+        // A command that fails to start emits `error` and then `close`, so
+        // report only the first failure.
+        let failed = false;
         function handleErrorAndReject(
           code: number | null,
           cause: Error | string,
           type: "spawn_error" | "process_error",
+          signal: NodeJS.Signals | null = null,
         ) {
+          if (failed) {
+            return;
+          }
+          failed = true;
           const output = [stdout, stderr].filter(Boolean).join("\n");
           // Write a log file so we can better troubleshoot issues
           writeFileSync(
@@ -500,6 +520,9 @@ export async function installPackage({
               "package-manager": pkgManager.name,
               "package-name": packageName,
               "error-type": type,
+              "exit-code": String(code ?? "none"),
+              "install-error-code": getInstallErrorCode(output, cause),
+              signal: signal ?? "none",
             },
           });
 
@@ -545,9 +568,9 @@ export async function installPackage({
           handleErrorAndReject(null, err, "spawn_error");
         });
 
-        installProcess.on("close", (code) => {
+        installProcess.on("close", (code, signal) => {
           if (code !== 0) {
-            handleErrorAndReject(code, stderr, "process_error");
+            handleErrorAndReject(code, stderr, "process_error", signal);
           } else {
             resolve();
           }
@@ -573,6 +596,28 @@ export async function installPackage({
 
     return { packageManager: pkgManager };
   });
+}
+
+/**
+ * `npm error code EAI_AGAIN` (`npm ERR! code` before npm 10), or `ERR_PNPM_*`.
+ * Each match is one uppercase token, never free text.
+ */
+const INSTALL_ERROR_CODE_RE =
+  /npm (?:error|ERR!) code ([A-Z][A-Z0-9_]{0,63})\b|\b(ERR_PNPM_[A-Z0-9_]{1,64})\b/;
+
+/**
+ * The package manager's error code for a failed install, such as `ERESOLVE`
+ * from npm or `ERR_PNPM_PEER_DEP_ISSUES` from pnpm, or the system error code
+ * when the package manager could not start, such as `ENOENT`. Only npm and
+ * pnpm print a code line; yarn and bun get `unknown`. The install output
+ * stays in the local log file; only this code goes to Sentry.
+ */
+function getInstallErrorCode(output: string, cause: Error | string): string {
+  if (cause instanceof Error) {
+    return String((cause as NodeJS.ErrnoException).code ?? "unknown");
+  }
+  const match = INSTALL_ERROR_CODE_RE.exec(stripAnsi(output));
+  return match?.[1] ?? match?.[2] ?? "unknown";
 }
 
 export async function addSentryCliConfig(
@@ -977,8 +1022,8 @@ function runFormatterCommand(
  * @param message - The question, which names the formatters the project has
  */
 async function confirmRunFormatters(message: string): Promise<boolean> {
-  return await answerOrAsk("run-formatters", () =>
-    abortIfCancelled(clack.confirm({ message })),
+  return await abortIfCancelled(
+    clack.confirm({ id: "run-formatters", message }),
   );
 }
 
@@ -1224,6 +1269,7 @@ export async function ensurePackageIsInstalled(
       Sentry.setTag(`${packageName.toLowerCase()}-installed`, false);
       const continueWithoutPackage = await abortIfCancelled(
         clack.confirm({
+          id: "continue-unsupported",
           message: `${packageName} does not seem to be installed. Do you still want to continue?`,
           initialValue: false,
         }),
@@ -1325,6 +1371,7 @@ export async function getPackageManager(
 
   const selectedPackageManager = await abortIfCancelled(
     clack.select({
+      id: "package-manager",
       message: "Please select your package manager.",
       options: packageManagers.map((packageManager) => ({
         value: packageManager,
@@ -1368,6 +1415,7 @@ export async function askForToolConfigPath(
 ): Promise<string | undefined> {
   const hasConfig = await abortIfCancelled(
     clack.confirm({
+      id: "has-tool-config",
       message: `Do you have a ${toolName} config file (e.g. ${chalk.cyan(
         configFileName,
       )})?`,
@@ -1381,6 +1429,7 @@ export async function askForToolConfigPath(
 
   return await abortIfCancelled(
     clack.text({
+      id: "tool-config-path",
       message: `Please enter the path to your ${toolName} config file:`,
       placeholder: join(".", configFileName),
       validate: (value) => {
@@ -1454,7 +1503,11 @@ export async function showCopyPasteInstructions(
   clack.rawOutput(`\n${opts.codeSnippet}\n`);
 
   await abortIfCancelled(
-    clack.select({
+    clack.atTerminal.select({
+      followUp:
+        "filename" in opts
+          ? `Add the code above to your ${basename(opts.filename)} file.`
+          : "Apply the code above.",
       message: "Did you apply the snippet above?",
       options: [{ label: "Yes, continue!", value: true }],
       initialValue: true,
@@ -1561,33 +1614,32 @@ type FlagQuestionHints = {
 };
 
 /**
- * Ask the yes/no question `flag` answers, in the wording
- * `WIZARD_ANSWER_FLAGS` gives it, unless the flag already answered it.
+ * Ask the yes/no question `flag`, in the wording `WIZARD_ANSWER_FLAGS`
+ * gives it, unless its flag or the `--answers` file already answered it.
  * "Yes" is preselected.
  */
 export async function askFlagQuestion(
   flag: WizardAnswerFlag,
   { enabledHint, disabledHint }: FlagQuestionHints = {},
 ): Promise<boolean> {
-  return await answerOrAsk(flag, () =>
-    abortIfCancelled(
-      clack.select({
-        message: answerFlagQuestion(flag),
-        initialValue: true,
-        options: [
-          {
-            value: true,
-            label: "Yes",
-            ...(enabledHint && { hint: enabledHint }),
-          },
-          {
-            value: false,
-            label: "No",
-            ...(disabledHint && { hint: disabledHint }),
-          },
-        ],
-      }),
-    ),
+  return await abortIfCancelled(
+    clack.select({
+      id: flag,
+      message: answerFlagQuestion(flag),
+      initialValue: true,
+      options: [
+        {
+          value: true,
+          label: "Yes",
+          ...(enabledHint && { hint: enabledHint }),
+        },
+        {
+          value: false,
+          label: "No",
+          ...(disabledHint && { hint: disabledHint }),
+        },
+      ],
+    }),
   );
 }
 
@@ -1599,7 +1651,7 @@ export async function askShouldCreateExamplePage(
   const route = chalk.cyan(customRoute ?? "/sentry-example-page");
 
   const createExamplePage = await traceStep("ask-create-example-page", () =>
-    askFlagQuestion("example-page", {
+    askFlagQuestion("example", {
       enabledHint: `Creates ${route}. ${EXAMPLE_HINT}`,
     }),
   );
@@ -1610,7 +1662,7 @@ export async function askShouldCreateExamplePage(
 
 export async function askShouldCreateExampleComponent(): Promise<boolean> {
   return await traceStep("ask-create-example-component", () =>
-    askFlagQuestion("example-component", { enabledHint: EXAMPLE_HINT }),
+    askFlagQuestion("example", { enabledHint: EXAMPLE_HINT }),
   );
 }
 
@@ -1638,6 +1690,7 @@ export async function askShouldInstallPackage(
   return await traceStep(`ask-install-package`, () =>
     abortIfCancelled(
       clack.confirm({
+        id: "install-package",
         message: `Do you want to install ${chalk.cyan(pkgName)}?`,
       }),
     ),
@@ -1651,6 +1704,7 @@ export async function askShouldAddPackageOverride(
   return await traceStep(`ask-add-package-override`, () =>
     abortIfCancelled(
       clack.confirm({
+        id: "add-package-override",
         message: `Do you want to add an override for ${chalk.cyan(
           pkgName,
         )} version ${chalk.cyan(pkgVersion)}?`,
@@ -1697,6 +1751,7 @@ export async function askToRunBuildOrEnterPathOrProceed({
 
   const whatToDo = await abortIfCancelled(
     clack.select({
+      id: "missing-build-artifacts",
       message: `We couldn't find build artifacts at "${relativeArtifactPath}". What would you like to do?`,
       options,
       initialValue: buildCommand ? "run-build" : "manual",
@@ -1747,6 +1802,7 @@ async function promptForAlternativeArtifactPath(): Promise<string | undefined> {
 
     const confirmed = await abortIfCancelled(
       clack.select({
+        id: "use-detected-build-folder",
         message: `Detected one possible build folder. Use "${onlyFolder}" as your build artifacts folder?`,
         options: [
           {
@@ -1763,6 +1819,7 @@ async function promptForAlternativeArtifactPath(): Promise<string | undefined> {
 
   const selected = await abortIfCancelled(
     clack.select<string | false>({
+      id: "detected-build-folder",
       message: `Detected multiple possible build folders. Is one of these your build artifacts folder?`,
       options: [
         ...folders.map((f) => ({ value: f, label: f })),

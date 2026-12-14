@@ -509,6 +509,7 @@ export function ProfileWorkspace({
                   <button
                     type="button"
                     aria-label={`View ${item.type.replaceAll("_", " ")}: ${label}`}
+                    data-opens-detail
                     aria-current={selected.id === item.id ? "true" : undefined}
                     className="w-full border-b border-border p-3 text-left text-sm hover:bg-muted aria-current:bg-muted"
                     onClick={() => onSelect(item.id)}

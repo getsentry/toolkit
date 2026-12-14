@@ -63,7 +63,7 @@ sentry debug-files find <debug-id> --type dsym --path ./build
 sentry debug-files find <debug-id> --no-cwd --no-well-known -p /symbols --json
 ```
 
-### `sentry debug-files upload <path...>`
+### `sentry debug-files upload <org/project/path...>`
 
 Upload debug information files to Sentry
 
@@ -71,7 +71,7 @@ Upload debug information files to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<path...>` | Files or directories to scan for debug information files |
+| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;file or directory&gt;... to scan |
 
 **Flags:**
 - `-t, --type <value>... - Only upload files of this type (repeatable): dsym, elf, pe, pdb, portablepdb, wasm, breakpad, sourcebundle, jvm, dxil`
@@ -93,6 +93,9 @@ Upload debug information files to Sentry
 ```bash
 # Upload debug information files (scans directories recursively)
 sentry debug-files upload ./build
+
+# Upload to a given org and project
+sentry debug-files upload my-org/my-project ./build
 
 # Attach a source bundle to each file
 sentry debug-files upload ./libexample.so --include-sources
@@ -196,7 +199,7 @@ sentry debug-files bundle-jvm --output ./out --debug-id <uuid> --exclude generat
 sentry debug-files bundle-jvm --output ./out --debug-id <uuid> --json ./src
 ```
 
-### `sentry debug-files proguard upload <path...>`
+### `sentry debug-files proguard upload <org/project/path...>`
 
 Upload ProGuard/R8 mapping files to Sentry
 
@@ -204,7 +207,7 @@ Upload ProGuard/R8 mapping files to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<path...>` | Paths to ProGuard/R8 mapping files |
+| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;mapping file&gt;... |
 
 **Flags:**
 - `-u, --uuid <value> - Force a specific UUID instead of computing from file content (only valid with a single file)`
@@ -220,6 +223,9 @@ sentry debug-files proguard upload ./app/build/outputs/mapping/release/mapping.t
 
 # Upload multiple mapping files
 sentry debug-files proguard upload mapping-release.txt mapping-debug.txt
+
+# Upload to a given org and project
+sentry debug-files proguard upload my-org/my-project mapping.txt
 
 # Validate without uploading
 sentry debug-files proguard upload mapping.txt --no-upload
@@ -251,7 +257,7 @@ sentry debug-files proguard uuid ./app/build/outputs/mapping/release/mapping.txt
 sentry debug-files proguard uuid mapping.txt --json
 ```
 
-### `sentry debug-files dart-symbol-map upload <path>`
+### `sentry debug-files dart-symbol-map upload <org/project/path...>`
 
 Upload a Dart/Flutter symbol map to Sentry
 
@@ -259,7 +265,7 @@ Upload a Dart/Flutter symbol map to Sentry
 
 | Argument | Description |
 |----------|-------------|
-| `<path>` | Path to the dart symbol map JSON file |
+| `<org/project/path...>` | [&lt;org&gt;/&lt;project&gt;] &lt;dart symbol map JSON file&gt; |
 
 **Flags:**
 - `-d, --debug-id <value> - Debug ID (UUID) from the companion native debug file`

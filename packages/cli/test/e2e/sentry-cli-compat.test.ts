@@ -108,6 +108,14 @@ describe("run as sentry-cli", () => {
     expect(result.stderr).toBe(SENTRY_CLI_WARNING);
   });
 
+  test("-V prints the version, as in v3", () => {
+    const result = run(["-V"], "sentry-cli");
+
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toBe(version);
+    expect(result.stderr).toBe(SENTRY_CLI_WARNING);
+  });
+
   test("runs v4 syntax, and keeps --json output free of the warning", () => {
     const result = run(
       ["debug-files", "check", LIBCRASH, "--json"],

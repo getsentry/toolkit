@@ -51,6 +51,7 @@ describe("render_sentry_chart", () => {
         "interval": "15m",
         "outsideRetention": [],
         "peak": {
+          "lowConfidence": false,
           "series": "count()",
           "time": "2025-09-10T23:30:00.000Z",
           "value": 140,
@@ -60,6 +61,7 @@ describe("render_sentry_chart", () => {
           {
             "count": 308,
             "label": "count()",
+            "lowConfidence": [],
             "total": 308,
             "values": [
               56,
@@ -153,10 +155,64 @@ describe("render_sentry_chart", () => {
       "2025-09-11T00:00:00.000Z",
     ]);
     expect(chart.series).toEqual([
-      { label: "2.4.1", count: 40, total: null, values: [120, null] },
-      { label: "(none)", count: 39, total: null, values: [119, null] },
+      {
+        label: "2.4.1",
+        count: 40,
+        total: null,
+        values: [120, null],
+        lowConfidence: [],
+      },
+      {
+        label: "(none)",
+        count: 39,
+        total: null,
+        values: [119, null],
+        lowConfidence: [],
+      },
     ]);
     expect(chart.peak).toBeNull();
+  });
+
+  it("marks the buckets and peak that have low confidence", async () => {
+    // As Sentry returns for EAP: only the spike comes from too few samples.
+    const sampling = [
+      { value: 120, confidence: "high", sampleRate: 0.5, sampleCount: 240 },
+      { value: 310, confidence: "low", sampleRate: 0.01, sampleCount: 2 },
+      { value: 118, confidence: "high", sampleRate: 0.5, sampleCount: 236 },
+      { value: 121, confidence: "high", sampleRate: 0.5, sampleCount: 242 },
+    ];
+    mswServer.use(
+      http.get(TIMESERIES_URL, () =>
+        HttpResponse.json({
+          timeSeries: [
+            {
+              yAxis: "p95(span.duration)",
+              values: sampling.map((bucket, index) => ({
+                ...bucket,
+                timestamp: 1757545200000 + index * 3600000,
+                incomplete: index === sampling.length - 1,
+              })),
+              meta: {
+                interval: 3600000,
+                valueType: "duration",
+                valueUnit: "millisecond",
+                dataScanned: "full",
+              },
+            },
+          ],
+        }),
+      ),
+    );
+
+    const chart = getStructuredContent<ChartResult>(
+      await renderSentryChart.handler(
+        { ...baseParams, dataset: "spans", yAxis: "p95(span.duration)" },
+        context,
+      ),
+    );
+
+    expect(chart.series[0]?.lowConfidence).toEqual([1]);
+    expect(chart.peak).toMatchObject({ value: 310, lowConfidence: true });
   });
 
   // The errors dataset selects only the `groupBy` columns, so Sentry rejects

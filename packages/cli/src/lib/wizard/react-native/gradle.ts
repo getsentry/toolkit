@@ -5,6 +5,7 @@
 
 import { readFileSync, writeFileSync } from "node:fs";
 import { reportCliError } from "../../error-reporting.js";
+import { debug } from "../utils/debug.js";
 import { clack } from "../utils/clack/prompts.js";
 
 const applyFrom = `apply from: new File(["node", "--print", "require.resolve('@sentry/react-native/package.json')"].execute().text.trim(), "../sentry.gradle")`;
@@ -37,7 +38,14 @@ export function writeAppBuildGradle(
     return "written";
   } catch (error) {
     clack.log.error(`Error while writing ${path}`);
-    reportCliError(new Error("Error while writing app/build.gradle"));
+    debug(error);
+    reportCliError(new Error("Error while writing app/build.gradle"), {
+      tags: {
+        "error-code": String(
+          (error as NodeJS.ErrnoException).code ?? "unknown",
+        ),
+      },
+    });
     return "failed";
   }
 }

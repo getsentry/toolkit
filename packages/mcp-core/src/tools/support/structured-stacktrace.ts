@@ -63,6 +63,12 @@ export const structuredStacktraceSchema = z.object({
       "Most recent call last. The most relevant frame is the last in-app frame.",
     ),
   framesOmitted: z.number().nullable(),
+  libraryFramesOmitted: z
+    .number()
+    .optional()
+    .describe(
+      "Library frames left out away from application code. get_event_stacktrace returns every frame.",
+    ),
 });
 
 export const structuredThreadSummarySchema = z.object({

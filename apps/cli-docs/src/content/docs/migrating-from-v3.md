@@ -309,6 +309,18 @@ are the exception: their v3 names still work for now, hidden from `--help`, so
 build scripts that call them keep running. They may be removed later, so switch
 to the new names.
 
+Upload commands take the org and project as an optional first argument, as
+other v4 commands do, instead of `-o` and `-p`: `sourcemap upload`,
+`debug-files upload`, `debug-files proguard upload`,
+`debug-files dart-symbol-map upload`, `build upload`, `snapshots upload` and
+`code-mappings upload`. `sentry-cli upload-dif -o my-org -p my-project ./build`
+becomes `sentry debug-files upload my-org/my-project ./build`, and v4 runs the
+v3 line that way. A first argument that is an existing file or directory is
+always a path, and so is a lone argument of a command that takes one path,
+such as `sourcemap upload dist`. Without a target, `SENTRY_ORG`,
+`SENTRY_PROJECT`, and the rest of the [configuration](#configuration) pick the
+project, as before.
+
 `debug-files upload`, `sourcemap react-native gradle` and `sourcemap react-native xcode` take the
 same `--wait[=seconds]` as `sourcemap upload`: replace v3's `--wait-for 600`
 with `--wait=600`; `--wait=0` waits with no limit. The value must be attached
@@ -343,7 +355,7 @@ biggest migration gotcha is flags that silently no longer exist.
 | — | `--json`, `--fields` (new — structured output) |
 
 Global flags work before or after the command. Use the long forms: v4 has no
-`-o` (`--org`) or `-V` (`--version`). `-p` means `--project` only on
+`-o` (`--org`). `-V` still prints the version before the command. `-p` means `--project` only on
 `release create` and `alert metrics create`/`edit`, and `--platform` on
 `project list` and `event send`. `-r` (`--release`) is left only on
 `event send` and `bash-hook`.
@@ -533,7 +545,7 @@ sentry release list --json | jq -r '.[].version'
 If a script parsed the old plain-text tables, switch it to `--json` — it's far
 more robust than screen-scraping.
 
-`sentry --version` prints only the version number, without the v3
+`sentry --version` (or `-V`) prints only the version number, without the v3
 `sentry-cli ` prefix.
 
 ## Authentication
