@@ -97,8 +97,8 @@ export function ConnectionForm({
 }
 
 /**
- * The receivers this browser connected to last. Phones and narrow dialogs
- * stack it under the form; desktop layouts put it in a column on the right.
+ * The receivers this browser connected to last. The desktop connect screen
+ * puts it in a right-hand column; elsewhere it sits under the form.
  */
 export function RecentReceivers({
   recentReceivers,

@@ -230,8 +230,9 @@ A plain visit or reload shows the connection screen with
 `http://localhost:8969/stream` filled in and waits for **Connect**.
 
 **Recent receivers** lists the last five receivers the viewer connected to,
-newest first, from `localStorage`. It sits to the right of the connect form on
-wide screens and below it on phones. Click one to
+newest first, from `localStorage`. On the connect screen it sits to the right
+of the form on wide screens and below it on phones. **Switch receiver** always
+shows it below the form. Click one to
 connect, or the X to forget it. A daemon session is saved as its daemon's
 `/stream`, because session IDs change every run. Remote URLs with a query
 string are not saved, since the query may carry a token. The viewer never

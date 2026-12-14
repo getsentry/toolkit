@@ -122,7 +122,7 @@ test("no recent receivers section until one is saved", () => {
   expect(screen.queryByRole("region", { name: "Recent receivers" })).toBeNull();
 });
 
-test("Switch receiver lists recent receivers next to the form", () => {
+test("Switch receiver lists recent receivers under the form", () => {
   const onSelectRecent = vi.fn();
   render(
     <ReceiverDialog
