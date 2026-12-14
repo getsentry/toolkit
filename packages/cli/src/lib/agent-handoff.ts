@@ -1,4 +1,8 @@
-import { claimAgentHandoff, SentryApiError } from "@sentry/api";
+import {
+  claimAgentHandoff,
+  isSentryErrorCode,
+  SentryApiError,
+} from "@sentry/api";
 import { parseRetryDelayMs } from "@sentry/api/client";
 import { vClaimAgentHandoffResponse } from "@sentry/api/valibot";
 import {
@@ -19,6 +23,7 @@ import { customFetch, warnIfSaasWithEnvCa } from "./custom-ca.js";
 import { applyCustomHeaders } from "./custom-headers.js";
 import {
   ApiError,
+  HANDOFF_CODE_FIELD,
   HANDOFF_SIGN_IN_FIELD,
   HostScopeError,
   RateLimitError,
@@ -108,6 +113,16 @@ export async function exchangeAgentHandoff(
     }
 
     const detail = responseDetail(result.error);
+    // `agent-handoff-malformed` means the code doesn't match the handoff code
+    // format, so the user has to copy the prompt again. Any other 400, such
+    // as a body Sentry couldn't parse or a proxy's error page, stays an
+    // ApiError and is reported.
+    if (isSentryErrorCode(result.error, "agent-handoff-malformed")) {
+      throw new ValidationError(
+        `Sentry agent handoff failed. ${redactCredentialText(result.error.detailMessage)}`,
+        HANDOFF_CODE_FIELD,
+      );
+    }
     if (response.status === 429) {
       throw new RateLimitError(
         response.url,
