@@ -320,5 +320,5 @@ https://docs.sentry.io/platforms/javascript/guides/remix/`,
 
 /**
  * Offers to add a project-scoped MCP server configuration for the Sentry MCP.
- * Supports Cursor, VS Code, and Claude Code.
+ * Supports Grok Build, VS Code, and Claude Code.
  */

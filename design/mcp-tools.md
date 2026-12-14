@@ -1,7 +1,7 @@
 # MCP tools
 
 Sentry MCP gives an agent tools to read and change Sentry data from the
-harness the user already works in, such as Claude Code, Codex, or Cursor.
+harness the user already works in, such as Claude Code, Codex, or Grok Build.
 
 ## Intent
 
@@ -9,7 +9,7 @@ harness the user already works in, such as Claude Code, Codex, or Cursor.
   search. Sentry MCP lists every tool the session can call, and does not hide
   long-tail tools behind a search tool of its own, because tier 1 harnesses
   now load tool schemas on demand.
-- A change works in every tier 1 harness (Codex, Claude Code, Cursor). Tier 2
+- A change works in every tier 1 harness (Codex, Claude Code, Grok Build). Tier 2
   harnesses (OpenCode, Pi, VS Code with Copilot) do not break, and a known
   tier 2 gap is written down in the supported harnesses guide before it ships.
 - A session lists only the tools it can call. Skills, the org or project

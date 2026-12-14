@@ -107,7 +107,7 @@ describe("get_issue_activity", () => {
 
   it.each([
     ["mcp:claude-code", "Claude via MCP"],
-    ["mcp:cursor", "Cursor via MCP"],
+    ["mcp:cursor", "Grok Build via MCP"],
     ["mcp", "via MCP"],
     ["mcp:new-client", "via MCP"],
     ["api", "via API"],

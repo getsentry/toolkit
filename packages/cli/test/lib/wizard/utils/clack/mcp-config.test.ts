@@ -118,7 +118,7 @@ describe("mcp-config", () => {
       );
     });
 
-    it("should configure for Cursor when selected", async () => {
+    it("should configure for Grok Build when selected", async () => {
       const { clack, clackUtils } = await getMocks();
 
       vi.mocked(clack.select).mockResolvedValueOnce("yes");
@@ -158,7 +158,7 @@ describe("mcp-config", () => {
         expect.stringContaining(".cursor/mcp.json"),
       );
       expect(clack.log.success).toHaveBeenCalledWith(
-        "Added project-scoped Sentry MCP configuration for Cursor.",
+        "Added project-scoped Sentry MCP configuration for Grok Build.",
       );
       expect(clack.log.info).toHaveBeenCalledWith(
         expect.stringContaining("reload your editor"),
@@ -225,7 +225,7 @@ describe("mcp-config", () => {
       );
     });
 
-    it("should update existing Cursor config file", async () => {
+    it("should update existing Grok Build config file", async () => {
       const { clack, clackUtils } = await getMocks();
 
       vi.mocked(clack.select).mockResolvedValueOnce("yes");
@@ -511,7 +511,7 @@ describe("mcp-config", () => {
       expect(clackUtils.showCopyPasteInstructions).not.toHaveBeenCalled();
     });
 
-    it("should handle file write errors gracefully for Cursor", async () => {
+    it("should handle file write errors gracefully for Grok Build", async () => {
       const { clack, clackUtils } = await getMocks();
 
       vi.mocked(clack.select).mockResolvedValueOnce("yes");
@@ -858,7 +858,7 @@ describe("mcp-config", () => {
       vi.mocked(clack.select)
         .mockResolvedValueOnce("explain") // User selects "What is MCP?"
         .mockResolvedValueOnce(true); // User selects "Yes" after explanation
-      vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor"]); // User selects Cursor
+      vi.mocked(clack.multiselect).mockResolvedValueOnce(["cursor"]); // User selects Grok Build
 
       vi.mocked(clackUtils.abortIfCancelled).mockImplementation(
         (value: unknown) => Promise.resolve(value),
@@ -1013,7 +1013,7 @@ describe("mcp-config", () => {
 
       // Should show success messages for each (twice per editor: filename + editor-specific message)
       expect(clack.log.success).toHaveBeenCalledWith(
-        "Added project-scoped Sentry MCP configuration for Cursor.",
+        "Added project-scoped Sentry MCP configuration for Grok Build.",
       );
       expect(clack.log.success).toHaveBeenCalledWith(
         "Added project-scoped Sentry MCP configuration for VS Code.",
@@ -1055,7 +1055,7 @@ describe("mcp-config", () => {
       const mockReadFile = vi.fn().mockRejectedValue(fileNotFound());
       const mockWriteFile = vi
         .fn()
-        .mockResolvedValueOnce(undefined) // Cursor succeeds
+        .mockResolvedValueOnce(undefined) // Grok Build succeeds
         .mockRejectedValueOnce(new Error("Permission denied")); // VS Code fails
       const mockMkdirSync = vi.fn();
 
@@ -1065,7 +1065,7 @@ describe("mcp-config", () => {
 
       await offerProjectScopedMcpConfig();
 
-      // Cursor should succeed
+      // Grok Build should succeed
       expect(clack.log.success).toHaveBeenCalledWith(
         expect.stringContaining(".cursor/mcp.json"),
       );

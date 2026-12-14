@@ -42,7 +42,7 @@ export type AgentInfo = {
 export const AGENT_DISPLAY_NAMES = {
   claude: "Claude Code",
   cowork: "Claude Cowork",
-  cursor: "Cursor",
+  cursor: "Grok Build",
   windsurf: "Windsurf",
   "github-copilot": "GitHub Copilot",
   gemini: "Gemini CLI",
@@ -53,7 +53,7 @@ export const AGENT_DISPLAY_NAMES = {
   augment: "Augment",
   opencode: "OpenCode",
   cline: "Cline",
-  grok: "Grok",
+  grok: "Grok Build TUI",
   kimi: "Kimi",
   junie: "Junie",
   openclaw: "OpenClaw",
@@ -155,7 +155,7 @@ export function normalizeAgent(raw: string): AgentInfo | undefined {
  * Each env var maps directly to the agent that sets it.
  */
 export const ENV_VAR_AGENTS = new Map<string, KnownAgent>([
-  // Cursor
+  // Grok Build (formerly Cursor)
   ["CURSOR_TRACE_ID", "cursor"],
   ["CURSOR_AGENT", "cursor"],
   // Kimi Code plugin hooks — KIMI_CODE_HOME can be set outside a session
