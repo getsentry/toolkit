@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { type FormEvent, type ReactNode, useId } from "react";
 import { useCopyToClipboard } from "@uidotdev/usehooks";
+import { cn } from "@/lib/utils.ts";
 import { Button } from "./ui/button.tsx";
 import { Input } from "./ui/input.tsx";
 import {
@@ -23,21 +24,23 @@ export type ConnectionFormProps = {
   isConnecting: boolean;
   onConnect: () => void;
   onEndpointChange: (value: string) => void;
+};
+
+export type RecentReceiversProps = {
   recentReceivers: string[];
   onSelectRecent: (url: string) => void;
   onForgetRecent: (url: string) => void;
 };
 
-/** Shared receiver entry and recent receivers for the landing and modal. */
+export type ConnectionPickerProps = ConnectionFormProps & RecentReceiversProps;
+
+/** Shared receiver entry for the landing and modal. */
 export function ConnectionForm({
   endpoint,
   error,
   isConnecting,
   onConnect,
   onEndpointChange,
-  recentReceivers,
-  onSelectRecent,
-  onForgetRecent,
 }: ConnectionFormProps) {
   const inputId = useId();
   const errorId = useId();
@@ -89,69 +92,69 @@ export function ConnectionForm({
           </p>
         ) : null}
       </form>
-      {recentReceivers.length ? (
-        <RecentReceivers
-          receivers={recentReceivers}
-          disabled={isConnecting}
-          onSelect={onSelectRecent}
-          onForget={onForgetRecent}
-        />
-      ) : null}
     </div>
   );
 }
 
-function RecentReceivers({
-  receivers,
+/**
+ * The receivers this browser connected to last. Phones and narrow dialogs
+ * stack it under the form; desktop layouts put it in a column on the right.
+ */
+export function RecentReceivers({
+  recentReceivers,
+  onSelectRecent,
+  onForgetRecent,
   disabled,
-  onSelect,
-  onForget,
-}: {
-  receivers: string[];
-  disabled: boolean;
-  onSelect: (url: string) => void;
-  onForget: (url: string) => void;
-}) {
+}: RecentReceiversProps & { disabled: boolean }) {
   const titleId = useId();
   return (
-    <section aria-labelledby={titleId} className="space-y-1.5">
+    <section aria-labelledby={titleId} className="min-w-0 space-y-2">
       <h3
         id={titleId}
-        className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"
+        className="flex items-center gap-1.5 text-sm font-medium"
       >
-        <History className="size-3.5" aria-hidden="true" />
+        <History className="size-4 text-muted-foreground" aria-hidden="true" />
         Recent receivers
       </h3>
-      <ul className="divide-y overflow-hidden rounded-md border">
-        {receivers.map((url) => (
-          <li key={url} className="flex min-w-0 items-center">
-            <button
-              type="button"
-              disabled={disabled}
-              title={url}
-              aria-label={`Connect to ${url}`}
-              onClick={() => onSelect(url)}
-              className="flex min-h-11 min-w-0 flex-1 items-center gap-2 px-3 text-left font-mono text-xs outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50 sm:min-h-9"
-            >
-              <Radio
-                className="size-3.5 shrink-0 text-muted-foreground"
-                aria-hidden="true"
-              />
-              <span className="truncate">{url}</span>
-            </button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              title="Forget receiver"
-              aria-label={`Forget ${url}`}
-              onClick={() => onForget(url)}
-              className="size-11 shrink-0 rounded-none text-muted-foreground sm:size-9"
-            >
-              <X className="size-3.5" aria-hidden="true" />
-            </Button>
-          </li>
-        ))}
+      <ul className="divide-y overflow-hidden rounded-md border bg-background">
+        {recentReceivers.map((url) => {
+          const { host, pathname, protocol } = new URL(url);
+          const scheme = protocol.slice(0, -1);
+          return (
+            <li key={url} className="flex min-w-0 items-center">
+              <button
+                type="button"
+                disabled={disabled}
+                title={url}
+                aria-label={`Connect to ${url}`}
+                onClick={() => onSelectRecent(url)}
+                className="flex min-h-12 min-w-0 flex-1 items-center gap-2.5 px-3 py-2 text-left outline-none hover:bg-muted/60 focus-visible:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset disabled:pointer-events-none disabled:opacity-50"
+              >
+                <Radio
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-hidden="true"
+                />
+                <span className="flex min-w-0 flex-col">
+                  <span className="truncate text-sm font-medium">{host}</span>
+                  <span className="truncate font-mono text-xs text-muted-foreground">
+                    {scheme} · {pathname}
+                  </span>
+                </span>
+              </button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                title="Forget receiver"
+                aria-label={`Forget ${url}`}
+                onClick={() => onForgetRecent(url)}
+                className="size-11 shrink-0 rounded-none text-muted-foreground sm:size-9"
+              >
+                <X className="size-3.5" aria-hidden="true" />
+              </Button>
+            </li>
+          );
+        })}
       </ul>
     </section>
   );
@@ -207,7 +210,7 @@ export function LoopbackPermissionCard({ endpoint }: { endpoint: string }) {
   );
 }
 
-export type ConnectionLandingProps = ConnectionFormProps & {
+export type ConnectionLandingProps = ConnectionPickerProps & {
   phase: "probing" | "failed" | "editing";
 };
 
@@ -216,8 +219,15 @@ const NPX_COMMAND = `npx sentry@latest ${RUN_ARGS}`;
 const RUN_COMMAND = `sentry ${RUN_ARGS}`;
 
 /** A focused landing when no captured events are available to inspect. */
-export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
+export function ConnectionLanding({
+  phase,
+  recentReceivers,
+  onSelectRecent,
+  onForgetRecent,
+  ...form
+}: ConnectionLandingProps) {
   const titleId = useId();
+  const hasRecent = recentReceivers.length > 0;
   const isProbing = phase === "probing";
   const [copied, copyToClipboard] = useCopyToClipboard();
   return (
@@ -225,78 +235,97 @@ export function ConnectionLanding({ phase, ...form }: ConnectionLandingProps) {
       aria-labelledby={titleId}
       className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto bg-muted/10 px-4 py-8 sm:p-8"
     >
-      <div className="my-auto w-full max-w-lg space-y-6 rounded-xl border bg-card p-5 shadow-sm sm:p-7">
-        <LoopbackPermissionCard endpoint={form.endpoint} />
-        <div>
-          <div className="flex items-center gap-3">
-            <div
-              role={isProbing ? "status" : undefined}
-              aria-label={isProbing ? "Checking receiver" : undefined}
-              className="relative flex size-5 shrink-0 items-center justify-center"
-            >
-              {isProbing ? (
-                <span className="absolute -inset-1 rounded-full border-2 border-primary/15 border-r-primary/50 border-t-primary motion-safe:animate-[spin_1.1s_linear_infinite] motion-reduce:animate-none" />
-              ) : null}
-              <Radio
-                className={`size-5 ${isProbing ? "text-primary" : "text-muted-foreground"}`}
-                aria-hidden="true"
-              />
+      <div
+        className={cn(
+          "my-auto w-full max-w-lg overflow-hidden rounded-xl border bg-card shadow-sm",
+          hasRecent && "lg:flex lg:max-w-4xl",
+        )}
+      >
+        <div className="min-w-0 flex-1 space-y-6 p-5 sm:p-7">
+          <LoopbackPermissionCard endpoint={form.endpoint} />
+          <div>
+            <div className="flex items-center gap-3">
+              <div
+                role={isProbing ? "status" : undefined}
+                aria-label={isProbing ? "Checking receiver" : undefined}
+                className="relative flex size-5 shrink-0 items-center justify-center"
+              >
+                {isProbing ? (
+                  <span className="absolute -inset-1 rounded-full border-2 border-primary/15 border-r-primary/50 border-t-primary motion-safe:animate-[spin_1.1s_linear_infinite] motion-reduce:animate-none" />
+                ) : null}
+                <Radio
+                  className={`size-5 ${isProbing ? "text-primary" : "text-muted-foreground"}`}
+                  aria-hidden="true"
+                />
+              </div>
+              <h2 id={titleId} className="text-lg font-semibold tracking-tight">
+                {isProbing
+                  ? "Connecting to receiver"
+                  : "Capture a local session"}
+              </h2>
             </div>
-            <h2 id={titleId} className="text-lg font-semibold tracking-tight">
-              {isProbing ? "Connecting to receiver" : "Capture a local session"}
-            </h2>
+            <p className="mt-2 text-sm text-muted-foreground">
+              {isProbing
+                ? "Establishing a connection…"
+                : "See the errors, traces, and logs your app sends while you develop."}
+            </p>
           </div>
-          <p className="mt-2 text-sm text-muted-foreground">
-            {isProbing
-              ? "Establishing a connection…"
-              : "See the errors, traces, and logs your app sends while you develop."}
-          </p>
+          <LandingStep title="Start your app">
+            <CommandLine
+              command={NPX_COMMAND}
+              copied={copied}
+              onCopy={copyToClipboard}
+              copyLabel="Copy npx local run command"
+            />
+            <p className="text-xs text-muted-foreground">
+              With{" "}
+              <a
+                className="text-primary underline"
+                href="https://cli.sentry.dev/"
+                target="_blank"
+                rel="noreferrer"
+              >
+                Sentry CLI
+              </a>{" "}
+              installed:
+            </p>
+            <CommandLine
+              command={RUN_COMMAND}
+              copied={copied}
+              onCopy={copyToClipboard}
+              copyLabel="Copy local run command"
+            />
+            <p className="text-xs leading-5 text-muted-foreground">
+              Run it in your project. It finds your dev command and opens this
+              page. Add{" "}
+              <code className="font-mono whitespace-nowrap">
+                -- &lt;command&gt;
+              </code>{" "}
+              to pick it yourself.
+            </p>
+          </LandingStep>
+          <div
+            aria-hidden="true"
+            className="flex items-center gap-3 text-xs text-muted-foreground"
+          >
+            <span className="h-px flex-1 bg-border" />
+            or
+            <span className="h-px flex-1 bg-border" />
+          </div>
+          <LandingStep title="Connect to a running app">
+            <ConnectionForm {...form} />
+          </LandingStep>
         </div>
-        <LandingStep title="Start your app">
-          <CommandLine
-            command={NPX_COMMAND}
-            copied={copied}
-            onCopy={copyToClipboard}
-            copyLabel="Copy npx local run command"
-          />
-          <p className="text-xs text-muted-foreground">
-            With{" "}
-            <a
-              className="text-primary underline"
-              href="https://cli.sentry.dev/"
-              target="_blank"
-              rel="noreferrer"
-            >
-              Sentry CLI
-            </a>{" "}
-            installed:
-          </p>
-          <CommandLine
-            command={RUN_COMMAND}
-            copied={copied}
-            onCopy={copyToClipboard}
-            copyLabel="Copy local run command"
-          />
-          <p className="text-xs leading-5 text-muted-foreground">
-            Run it in your project. It finds your dev command and opens this
-            page. Add{" "}
-            <code className="font-mono whitespace-nowrap">
-              -- &lt;command&gt;
-            </code>{" "}
-            to pick it yourself.
-          </p>
-        </LandingStep>
-        <div
-          aria-hidden="true"
-          className="flex items-center gap-3 text-xs text-muted-foreground"
-        >
-          <span className="h-px flex-1 bg-border" />
-          or
-          <span className="h-px flex-1 bg-border" />
-        </div>
-        <LandingStep title="Connect to a running app">
-          <ConnectionForm {...form} />
-        </LandingStep>
+        {hasRecent ? (
+          <aside className="border-t bg-muted/30 p-5 sm:p-7 lg:w-80 lg:shrink-0 lg:border-t-0 lg:border-l">
+            <RecentReceivers
+              recentReceivers={recentReceivers}
+              onSelectRecent={onSelectRecent}
+              onForgetRecent={onForgetRecent}
+              disabled={form.isConnecting}
+            />
+          </aside>
+        ) : null}
       </div>
     </section>
   );

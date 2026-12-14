@@ -121,3 +121,23 @@ test("no recent receivers section until one is saved", () => {
   render(<ConnectionLanding {...form} phase="editing" />);
   expect(screen.queryByRole("region", { name: "Recent receivers" })).toBeNull();
 });
+
+test("Switch receiver lists recent receivers next to the form", () => {
+  const onSelectRecent = vi.fn();
+  render(
+    <ReceiverDialog
+      {...form}
+      recentReceivers={["https://app.dev.example/stream"]}
+      onSelectRecent={onSelectRecent}
+      open
+      onOpenChange={vi.fn()}
+      triggerRef={{ current: null }}
+    />,
+  );
+  fireEvent.click(
+    screen.getByRole("button", {
+      name: "Connect to https://app.dev.example/stream",
+    }),
+  );
+  expect(onSelectRecent).toHaveBeenCalledWith("https://app.dev.example/stream");
+});
