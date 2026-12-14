@@ -646,6 +646,12 @@ export type IosBuild = {
 const XCODEBUILD_LOG_TAIL_LINES = 150;
 
 /**
+ * Time for the Release build: below the suite's 15-minute test timeout, so a
+ * build that hangs still prints the end of its log.
+ */
+const XCODEBUILD_TIMEOUT = 840_000;
+
+/**
  * Check that `xcodebuild` builds the React Native app in `projectDir` in
  * Release for the iOS Simulator, and return its log and the built app. Run
  * `pod install` first.
@@ -655,10 +661,7 @@ const XCODEBUILD_LOG_TAIL_LINES = 150;
  * nothing. DerivedData and the log go to `ios/build/`, which the app's
  * `.gitignore` ignores. When the build fails, it logs the end of the log.
  */
-export async function checkIfIosBuilds(
-  projectDir: string,
-  timeout: number,
-): Promise<IosBuild> {
+export async function checkIfIosBuilds(projectDir: string): Promise<IosBuild> {
   const iosDir = join(projectDir, "ios");
   const buildDir = join(iosDir, "build");
   mkdirSync(buildDir, { recursive: true });
@@ -698,8 +701,8 @@ export async function checkIfIosBuilds(
   try {
     result = await withTimeout(
       exited,
-      timeout,
-      `did not finish in ${timeout} ms`,
+      XCODEBUILD_TIMEOUT,
+      `did not finish in ${XCODEBUILD_TIMEOUT} ms`,
     );
   } catch (error) {
     result = error instanceof Error ? error.message : String(error);

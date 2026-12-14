@@ -97,7 +97,7 @@ jobs:
     needs: react-native-ios-changes
     if: needs.react-native-ios-changes.outputs.run == 'true'
     runs-on: macos-26
-    timeout-minutes: 75
+    timeout-minutes: 35
     env:
       SENTRY_CLIENT_ID: test-client-id
       SENTRY_CLI_NO_TELEMETRY: "1"

@@ -21,15 +21,10 @@ import {
 
 /**
  * Time for the wizard's `pod repo update` and `pod install`, which download
- * React Native's prebuilt pods.
+ * React Native's prebuilt pods. With the npm install, the wizard run stays
+ * within the suite's 15-minute hook timeout.
  */
-const POD_INSTALL_TIMEOUT = 900_000;
-
-/** Time for the whole wizard run: the npm install, then `pod install`. */
-const WIZARD_TIMEOUT = 1_200_000;
-
-/** Time for the Release build. */
-const XCODEBUILD_TIMEOUT = 2_400_000;
+const POD_INSTALL_TIMEOUT = 600_000;
 
 describe.runIf(process.platform === "darwin")("React Native on iOS", () => {
   let wizardExitCode: number;
@@ -54,7 +49,7 @@ describe.runIf(process.platform === "darwin")("React Native on iOS", () => {
         ...REACT_NATIVE_ANSWER_FLAGS,
         "--pod-install",
       ]);
-  }, WIZARD_TIMEOUT);
+  });
 
   afterAll(() => {
     cleanup?.();
@@ -70,13 +65,9 @@ describe.runIf(process.platform === "darwin")("React Native on iOS", () => {
     expect(readFileSync(podfileLock, "utf-8")).toContain("RNSentry");
   });
 
-  test(
-    "builds with Xcode in Release",
-    async () => {
-      build = await checkIfIosBuilds(projectDir, XCODEBUILD_TIMEOUT);
-    },
-    XCODEBUILD_TIMEOUT,
-  );
+  test("builds with Xcode in Release", async () => {
+    build = await checkIfIosBuilds(projectDir);
+  });
 
   // The SDK's scripts print these lines when SENTRY_DISABLE_AUTO_UPLOAD is
   // set. `set -x` also prints each `echo` command, with a leading `+`, so
