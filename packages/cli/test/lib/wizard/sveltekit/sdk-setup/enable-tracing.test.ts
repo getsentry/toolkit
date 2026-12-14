@@ -1,4 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -38,6 +44,7 @@ vi.mock("../../../../../src/lib/wizard/utils/clack/index.js", () => ({
     ),
 }));
 
+import { reportCliError } from "../../../../../src/lib/error-reporting.js";
 import { enableTracingAndInstrumentation } from "../../../../../src/lib/wizard/sveltekit/sdk-setup/svelte-config.js";
 
 const configWith = (experimental: string) => `const config = {
@@ -138,5 +145,26 @@ describe("enableTracingAndInstrumentation", () => {
       showCopyPasteInstructionsMock.mock.calls[0]?.[0]?.codeSnippet ?? "";
     expect(codeSnippet).toMatch(/tracing: \{\s*server: false/);
     expect(codeSnippet).toMatch(/instrumentation: \{\s*server: true/);
+  });
+
+  it("shows the snippet without reporting an error when svelte.config.js is missing", async () => {
+    await enableTracingAndInstrumentation({}, true);
+
+    expect(reportCliError).not.toHaveBeenCalled();
+    expect(showCopyPasteInstructionsMock).toHaveBeenCalledTimes(1);
+    const codeSnippet =
+      showCopyPasteInstructionsMock.mock.calls[0]?.[0]?.codeSnippet ?? "";
+    expect(codeSnippet).toMatch(/tracing: \{\s*server: true/);
+  });
+
+  it("tags the error code when svelte.config.js can't be read", async () => {
+    mkdirSync(configPath);
+
+    await enableTracingAndInstrumentation({}, true);
+
+    expect(reportCliError).toHaveBeenCalledWith(expect.any(Error), {
+      tags: { "error-code": "EISDIR" },
+    });
+    expect(showCopyPasteInstructionsMock).toHaveBeenCalledTimes(1);
   });
 });

@@ -114,8 +114,18 @@ export async function enableTracingAndInstrumentation(
   // Never turn off server tracing that the project already enabled.
   const tracingServer = enableTracing || hasTracingEnabled;
 
+  const configPath = path.join(process.cwd(), SVELTE_CONFIG_FILE);
+  // A project can have no `svelte.config.js`, such as one that passes its
+  // config to the `sveltekit()` Vite plugin. That's not a wizard failure.
+  if (!existsSync(configPath)) {
+    clack.log.warning(
+      `Couldn't find ${chalk.cyan(SVELTE_CONFIG_FILE)}, so tracing and instrumentation weren't turned on automatically.`,
+    );
+    await showFallbackConfigSnippet(tracingServer);
+    return;
+  }
+
   try {
-    const configPath = path.join(process.cwd(), SVELTE_CONFIG_FILE);
     const svelteConfigContent = await promises.readFile(configPath, "utf-8");
 
     const { error, result } = _enableTracingAndInstrumentationInConfig(
@@ -153,6 +163,11 @@ export async function enableTracingAndInstrumentation(
       new Error(
         `Failed to enable tracing and instrumentation in ${SVELTE_CONFIG_FILE}`,
       ),
+      {
+        tags: {
+          "error-code": String((e as NodeJS.ErrnoException).code ?? "unknown"),
+        },
+      },
     );
     await showFallbackConfigSnippet(tracingServer);
     return;
