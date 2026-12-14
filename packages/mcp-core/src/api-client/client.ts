@@ -5281,26 +5281,24 @@ export class SentryApiService {
   async updateInboxItems(
     organizationSlug: string,
     selection: string[] | "all",
-    action: "mark_read" | "mark_unread" | "remove",
+    action: "mark_read" | "mark_unread" | "archive",
   ) {
     const path = apiPath`/organizations/${organizationSlug}/inbox/`;
     const query = new URLSearchParams();
-    // A request without id filters changes every active item in the user's inbox.
+    // A request without id filters changes every unarchived item in the user's inbox.
     if (selection !== "all") {
       if (!selection.length || selection.some((id) => !/^\d+$/.test(id))) {
         throw new UserInputError("Select at least one numeric inbox item ID.");
       }
       for (const id of selection) query.append("id", id);
     }
-    if (action === "remove") {
-      await this.requestInbox(organizationSlug, path, query, {
-        method: "DELETE",
-      });
-      return;
-    }
+    const update =
+      action === "archive"
+        ? { isArchived: true }
+        : { isRead: action === "mark_read" };
     const response = await this.requestInbox(organizationSlug, path, query, {
       method: "PUT",
-      body: JSON.stringify({ isRead: action === "mark_read" }),
+      body: JSON.stringify(update),
     });
     return z
       .object({ updatedCount: z.number() })

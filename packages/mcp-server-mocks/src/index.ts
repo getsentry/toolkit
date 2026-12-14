@@ -1822,11 +1822,6 @@ export const restHandlers: HttpHandler[] = buildHandlers([
     },
   },
   {
-    method: "delete",
-    path: "/api/0/organizations/sentry-mcp-evals/inbox/",
-    fetch: () => new HttpResponse(null, { status: 204 }),
-  },
-  {
     method: "get",
     path: "/api/0/organizations/:org/inbox/count/",
     fetch: ({ request }) =>

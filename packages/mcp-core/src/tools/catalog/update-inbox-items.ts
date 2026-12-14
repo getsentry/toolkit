@@ -10,7 +10,7 @@ import {
 } from "../../schema";
 import { setTargetTagsAndAttributes } from "../../telem/scope";
 
-const actionSchema = z.enum(["mark_read", "mark_unread", "remove"]);
+const actionSchema = z.enum(["mark_read", "mark_unread", "archive"]);
 
 export default defineTool({
   name: "update_inbox_items",
@@ -20,7 +20,7 @@ export default defineTool({
   skills: ["triage"],
   requiredScopes: ["inbox:write"],
   description:
-    "Mark items read or unread, or remove them from your personal Sentry Inbox. Removal hides them immediately and schedules deletion in one hour.",
+    "Mark items read or unread, or archive them in your personal Sentry Inbox. Archiving preserves read state and history. New activity returns the item to your Inbox.",
   inputSchema: {
     organizationSlug: ParamOrganizationSlug,
     regionUrl: ParamRegionUrl.nullable().default(null),
@@ -35,7 +35,7 @@ export default defineTool({
       .boolean()
       .default(false)
       .describe(
-        "Set only when the user asks to change every item. Omit itemIds.",
+        "Set only when the user asks to change every unarchived item. Omit itemIds.",
       ),
     action: actionSchema,
   },
@@ -50,10 +50,7 @@ export default defineTool({
     selection: z.union([z.literal("all"), z.array(z.string())]),
     matchedCount: z
       .number()
-      .optional()
-      .describe(
-        "Selected items matched, including unchanged items. Omitted for removals.",
-      ),
+      .describe("Selected items matched, including unchanged items."),
   }),
   async handler(
     { organizationSlug, regionUrl, itemIds, all, action },
@@ -72,10 +69,6 @@ export default defineTool({
       selection,
       action,
     );
-    return structuredResult({
-      action,
-      selection,
-      ...(matchedCount === undefined ? {} : { matchedCount }),
-    });
+    return structuredResult({ action, selection, matchedCount });
   },
 });

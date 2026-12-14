@@ -55,22 +55,44 @@ it("changes read state for selected IDs or an explicit whole Inbox", async () =>
   ]);
 });
 
+it("archives the entire Inbox only with an explicit all selection", async () => {
+  mswServer.use(
+    http.put(url, async ({ request }) => {
+      expect(new URL(request.url).searchParams.has("id")).toBe(false);
+      expect(await request.json()).toEqual({ isArchived: true });
+      return HttpResponse.json({ updatedCount: 2 });
+    }),
+  );
+  const result = await update({ action: "archive", all: true });
+  expect(result.structuredContent).toEqual({
+    action: "archive",
+    selection: "all",
+    matchedCount: 2,
+  });
+});
+
+it("rejects the old remove action", async () => {
+  await expect(update({ action: "remove", itemIds: ["101"] })).rejects.toThrow(
+    z.ZodError,
+  );
+});
+
 it.each([
   {},
   { itemIds: [] },
   { itemIds: ["bad"] },
   { all: true, itemIds: ["101"] },
 ])(
-  "rejects unsafe selections (%j) before removing anything",
+  "rejects unsafe selections (%j) before archiving anything",
   async (selection) => {
     let requests = 0;
     mswServer.use(
-      http.delete(url, () => {
+      http.put(url, () => {
         requests++;
-        return new HttpResponse(null, { status: 204 });
+        return HttpResponse.json({ updatedCount: 2 });
       }),
     );
-    await expect(update({ action: "remove", ...selection })).rejects.toThrow();
+    await expect(update({ action: "archive", ...selection })).rejects.toThrow();
     expect(requests).toBe(0);
   },
 );
@@ -83,14 +105,14 @@ it("asks for a selection when neither itemIds nor all is set", async () => {
 
 it("names the missing scope when Sentry denies an Inbox change", async () => {
   mswServer.use(
-    http.delete(url, () =>
+    http.put(url, () =>
       HttpResponse.json(
         { detail: "You do not have permission to perform this action." },
         { status: 403 },
       ),
     ),
   );
-  await expect(update({ action: "remove", itemIds: ["101"] })).rejects.toThrow(
+  await expect(update({ action: "archive", itemIds: ["101"] })).rejects.toThrow(
     "Changing your Inbox needs the inbox:write scope.",
   );
 });

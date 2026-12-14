@@ -231,13 +231,14 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
       expect(result.structuredContent).toEqual({ items: [], nextCursor: null });
     });
 
-    it("removes only the selected IDs from the session organization's Inbox", async () => {
+    it("archives only the selected Inbox items without changing their read state", async () => {
       mswServer.use(
-        http.delete(url, ({ request }) => {
+        http.put(url, async ({ request }) => {
           expect(new URL(request.url).searchParams.getAll("id")).toEqual([
             "102",
           ]);
-          return new HttpResponse(null, { status: 204 });
+          expect(await request.json()).toEqual({ isArchived: true });
+          return HttpResponse.json({ updatedCount: 1 });
         }),
       );
       const result = await withClient(
@@ -245,13 +246,14 @@ describe.skipIf(!EXPOSE_ALL_TOOLS)("buildServer with EXPOSE_ALL_TOOLS", () => {
         (client) =>
           client.callTool({
             name: "update_inbox_items",
-            arguments: { action: "remove", itemIds: ["102"] },
+            arguments: { action: "archive", itemIds: ["102"] },
           }),
         true,
       );
       expect(result.structuredContent).toEqual({
-        action: "remove",
+        action: "archive",
         selection: ["102"],
+        matchedCount: 1,
       });
     });
   });
